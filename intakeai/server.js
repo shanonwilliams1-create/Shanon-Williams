@@ -1120,7 +1120,7 @@ app.post('/api/phone/inbound', async (req, res) => {
 });
 
 // If an attorney doesn't answer, try the next available one, then fall back to AI intake
-app.post('/api/phone/dial-fallback', (req, res) => {
+app.post('/api/phone/dial-fallback', async (req, res) => {
   const callSid    = req.query.sid;
   const dialStatus = req.body?.DialCallStatus || '';
   const from       = req.body?.From || '';
@@ -1132,6 +1132,31 @@ app.post('/api/phone/dial-fallback', (req, res) => {
   }
 
   const session = phoneSessions.get(callSid);
+
+  // Caller asked for in-person appointment; we tried an attorney but they're unavailable
+  if (session?.phase === 'holding-for-appt') {
+    const v = session.voice || VOICE_FEMALE;
+    const attyName = session.attorneys?.find(a => a.phone)?.name || 'the attorney';
+    console.log(`Phone: ${attyName} busy (${dialStatus}) for ${session.name} — offering ${session.apptType} scheduling`);
+    const busyMsg = `${attyName} is currently with another client and wasn't able to take your call. No problem — let me help you schedule ${session.apptType === 'phone' ? 'a phone consultation' : 'an in-person visit'} instead.`;
+    session.phase = 'appointment';
+    session.step  = 0;
+    const primaryCal = session.attorneys?.find(a => a.calendar_url)?.calendar_url || null;
+    const slots = await findAvailableSlots({
+      calendarUrl: primaryCal,
+      tz:        session.firmTz    || 'America/Chicago',
+      workOpen:  session.firmOpen  || '09:00',
+      workClose: session.firmClose || '17:00',
+    });
+    session.availableSlots = slots;
+    if (slots.length > 0) {
+      const opts = slots.map((s, i) => `Option ${i + 1}: ${s.label}`).join('. ');
+      const apptTypeLabel = session.apptType === 'phone' ? 'phone consultation' : 'in-person visit';
+      return res.type('text/xml').send(twiml(gather(gatherUrl,
+        `${busyMsg} Here are the next available times for your ${apptTypeLabel}: ${opts}. Which works best — just say option 1, 2, or another choice?`, v)));
+    }
+    return res.type('text/xml').send(twiml(gather(gatherUrl, busyMsg + ' ' + PHONE_APPT_STEPS[0].prompt(), v)));
+  }
 
   // Sequential retry — try next attorney in the available list before going to AI
   if (session?.phase === 'dialing') {
@@ -1253,9 +1278,20 @@ app.post('/api/phone/gather', async (req, res) => {
   const session = phoneSessions.get(callSid);
 
   if (!session) {
-    return res.type('text/xml').send(
-      twiml(say("I'm sorry, your session expired. Please call back to start a new intake.") + '<Hangup/>')
-    );
+    // Session was lost (server restart mid-call). NEVER tell a caller to "call back" —
+    // someone may be calling from jail and only have one chance. Restart within this call.
+    const from = req.body?.From || '';
+    console.log(`Phone: session missing for ${callSid} (${from}) — restarting intake within same call`);
+    const recovered = {
+      phase: 'intro', step: 0, phone: from, name: '', intent: '',
+      caseType: '', description: '', urgency: '',
+      apptDay: '', apptTime: '', apptMatter: '', email: '',
+      source: 'phone-recovered', firmName: '', attorneys: [],
+    };
+    phoneSessions.set(callSid, recovered);
+    return res.type('text/xml').send(twiml(
+      gather(gatherUrl, "I apologize for the interruption — let's continue. " + phoneIntroPrompt(''), VOICE_FEMALE)
+    ));
   }
 
   const v = session.voice || VOICE_FEMALE; // firm's chosen voice
@@ -1265,18 +1301,23 @@ app.post('/api/phone/gather', async (req, res) => {
   // Covers: caller said nothing, line noise, Twilio couldn't parse, actionOnEmptyResult
   if (!speech || speech.length < 2) {
     session.emptyCount = (session.emptyCount || 0) + 1;
-    if (session.emptyCount >= 3) {
-      phoneSessions.delete(callSid);
+    if (session.emptyCount >= 4) {
+      // Never tell a caller to call back — someone may be in jail with one call.
+      // Note their number and end gracefully.
       sendPostCallSms(session.phone, session.name, session.email, session.firmName).catch(console.error);
+      phoneSessions.delete(callSid);
       return res.type('text/xml').send(twiml(
-        say(`I'm having trouble hearing you. Please try calling back, or you can visit our website to submit your information. Take care.`, v) +
+        say(`I'm having trouble hearing you on this connection. I've noted your phone number and someone from our team will reach out to you shortly. You do not need to call back. Take care.`, v) +
         '<Hangup/>'
       ));
     }
     const reprompt = getCurrentPhasePrompt(session);
-    const prefix = session.emptyCount > 1
-      ? "I still couldn't hear you clearly. Let me try again. "
-      : "I didn't catch that — let me ask again. ";
+    const prefixes = [
+      "I didn't catch that — let me ask again. ",
+      "I'm still having trouble hearing you. Let's try once more. ",
+      "One more time — please speak as clearly as you can. ",
+    ];
+    const prefix = prefixes[Math.min(session.emptyCount - 1, prefixes.length - 1)];
     return res.type('text/xml').send(twiml(gather(gatherUrl, prefix + reprompt, v)));
   }
   session.emptyCount = 0; // reset on any real response
@@ -1345,9 +1386,24 @@ app.post('/api/phone/gather', async (req, res) => {
     const wantsAppt = wantsPhoneAppt || wantsInPersonAppt;
 
     if (wantsAppt) {
-      session.phase    = 'appointment';
-      session.step     = 0;
       session.apptType = wantsPhoneAppt ? 'phone' : 'in-person';
+
+      // For in-person: put caller on hold and try to connect with an available attorney first
+      if (!wantsPhoneAppt) {
+        const availableAtty = session.attorneys?.find(a => a.phone && a.status === 'available');
+        if (availableAtty) {
+          session.phase = 'holding-for-appt';
+          console.log(`Phone: ${session.name} wants in-person — trying live connect with ${availableAtty.name} (${availableAtty.phone})`);
+          return res.type('text/xml').send(twiml(
+            say(`Of course, ${session.name}. Please hold for just a moment while I check if ${availableAtty.name || 'an attorney'} is available to speak with you right now.`, v) +
+            `<Dial timeout="15" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">${availableAtty.phone}</Dial>`
+          ));
+        }
+      }
+
+      // Phone consultation or no available attorney — go straight to scheduling
+      session.phase = 'appointment';
+      session.step  = 0;
       const primaryCal = session.attorneys?.find(a => a.calendar_url)?.calendar_url || null;
       const slots = await findAvailableSlots({
         calendarUrl: primaryCal,
@@ -1514,23 +1570,21 @@ app.post('/api/phone/gather', async (req, res) => {
       }
     }
 
-    // Not confirmed — offer a retry or skip after 3 attempts
+    // Not confirmed — offer one retry, then skip gracefully
     session.emailAttempts = (session.emailAttempts || 1) + 1;
-    if (session.emailAttempts > 3) {
+    if (session.emailAttempts > 2) {
       session.email = '';
-      const skipMsg = `No problem at all. We will follow up with you by text message at the number you called from. ` +
+      const skipMsg = `That is perfectly okay. We have everything we need. We will follow up with you by text message at the number you called from. ` +
         (session.emailPhaseReturn === 'appointment'
-          ? `Your appointment request has been received. We look forward to meeting you. Take care.`
-          : `Your case information has been sent to the attorneys and someone will be in touch. You are in good hands. Take care.`);
+          ? `Your appointment request has been received. We look forward to speaking with you. Take care.`
+          : `Your information has been sent to the attorneys and someone will be in touch soon. You are in good hands. Take care.`);
       phoneSessions.delete(callSid);
       sendPostCallSms(session.phone, session.name, '', session.firmName).catch(console.error);
       return res.type('text/xml').send(twiml(say(skipMsg, v) + '<Hangup/>'));
     }
 
     session.phase = 'email_respell';
-    const retryPrompt = session.emailAttempts === 3
-      ? `Let me try one more time. Spell the part before the at sign one letter at a time, then say "at", then say the provider name like "gmail" or "icloud" as a whole word, then say "dot com". Take your time.`
-      : `No problem. Spell out just the letters of your username one at a time, then say "at", then say the provider — like "gmail" or "icloud" — as one word, then "dot com". For example: S — H — A — N — O — N, at, gmail, dot com.`;
+    const retryPrompt = `Let me try one more time. Spell out the letters of your username one at a time — for example S, H, A, N, O, N — then say "at", then say the provider name as one word — like "gmail" or "icloud" — then say "dot com". Take all the time you need.`;
     return res.type('text/xml').send(twiml(gather(gatherUrl, retryPrompt, v)));
   }
 
