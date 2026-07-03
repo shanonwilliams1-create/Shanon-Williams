@@ -13,6 +13,7 @@ const PORT = process.env.PORT || 3000;
 const NOTIFY_EMAIL = process.env.NOTIFY_EMAIL || process.env.SALES_EMAIL || '';
 const SENDGRID_KEY = process.env.SENDGRID_API_KEY || '';
 const FROM_EMAIL   = process.env.FROM_EMAIL || 'no-reply@intakeai.app';
+const APP_URL      = process.env.APP_URL || 'https://www.myintakeai.com';
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: false })); // Twilio webhooks send form-encoded POST
@@ -2523,7 +2524,6 @@ const STRIPE_PRICE_MANAGED   = process.env.STRIPE_PRICE_MANAGED || '';
 const STRIPE_PRICE_SETUP     = process.env.STRIPE_PRICE_MANAGED_SETUP || '';
 const STRIPE_PRICE_FIRM      = process.env.STRIPE_PRICE_FIRM || '';
 const STRIPE_PRICE_FIRM_SETUP = process.env.STRIPE_PRICE_FIRM_SETUP || '';
-const APP_URL = process.env.APP_URL || 'https://www.myintakeai.com';
 
 app.post('/api/stripe/checkout', async (req, res) => {
   const { plan } = req.body || {};
