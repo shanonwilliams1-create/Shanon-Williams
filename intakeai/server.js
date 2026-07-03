@@ -346,6 +346,27 @@ function parseSpokenEmail(speech) {
   return parsed ? parsed[0] : result;
 }
 
+// Strict letter-by-letter parser — used after repeated failures to avoid phonetic
+// correction silently mangling unusual name spellings (e.g. "Shanon" → "Shannon").
+// Only accepts single letters, digits, and explicit keywords (at, dot, dash, underscore).
+function parseLetterStrict(speech) {
+  let s = (speech || '').toLowerCase().trim();
+  s = s
+    .replace(/\bat\s+sign\b/g, '@').replace(/\bat\b/g, '@')
+    .replace(/\bdot\b/g, '.').replace(/\bperiod\b/g, '.')
+    .replace(/\bdash\b/g, '-').replace(/\bhyphen\b/g, '-')
+    .replace(/\bunderscore\b/g, '_').replace(/\bblank\b/g, '')
+    .replace(/\bspace\b/g, '').replace(/\bno\s+space\b/g, '');
+  const numMap = { one:'1',two:'2',three:'3',four:'4',five:'5',six:'6',seven:'7',eight:'8',nine:'9',zero:'0' };
+  const tokens = s.split(/\s+/);
+  return tokens.map(t => {
+    if (/^[@._\-]$/.test(t)) return t;
+    if (t.length === 1 && /[a-z0-9]/.test(t)) return t;
+    if (numMap[t]) return numMap[t];
+    return '';
+  }).join('');
+}
+
 function spellEmail(email) {
   const [local, domain] = (email || '').split('@');
   const spellPart = (s) => (s || '').split('').map(c => {
@@ -569,7 +590,7 @@ function gather(action, text, voice = VOICE_FEMALE) {
   return (
     say(text, voice) +
     `<Gather input="speech" action="${action}" method="POST" ` +
-    `speechTimeout="2" timeout="7" language="en-US" ` +
+    `speechTimeout="3" timeout="12" language="en-US" ` +
     `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
     `</Gather>` +
     `<Redirect method="POST">${action}</Redirect>`
@@ -617,7 +638,7 @@ function normalizePhone(phone) {
 }
 
 const PHONE_ROUTING_PROMPT = (name) =>
-  `Hi ${name || 'there'}! Are you hoping to speak with an attorney, schedule an in-person appointment, or would you like to leave a voicemail message?`;
+  `Hi ${name || 'there'}! How can we help you today? You can speak with an attorney right now, schedule a phone consultation, or schedule an in-person visit. Just let me know which works best for you.`;
 
 // Path A — leave a message / intake for attorney follow-up
 // Prompts are functions so they can acknowledge what the caller just said
@@ -1287,7 +1308,7 @@ app.post('/api/phone/gather', async (req, res) => {
     return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_ROUTING_PROMPT(session.name), v)));
   }
 
-  // ── Routing: speak with attorney, book appointment, or leave voicemail ───
+  // ── Routing: speak with attorney, schedule phone or in-person appointment ──
   if (session.phase === 'routing') {
     session.intent = speech;
     const lower = speech.toLowerCase();
@@ -1301,23 +1322,14 @@ app.post('/api/phone/gather', async (req, res) => {
       ));
     }
 
-    const wantsVoicemail = /voicemail|leave.*message|message.*attorney|just.*message|can.*leave|leave a|message for/.test(lower);
-    const wantsAppt = /appoint|schedul|meet|come in|visit|in.?person|office|see/.test(lower);
-
-    if (wantsVoicemail) {
-      session.phase = 'voicemail';
-      const actionUrl = `/api/phone/recording-complete?token=${encodeURIComponent(session.clientToken || '')}&phone=${encodeURIComponent(session.phone || '')}&name=${encodeURIComponent(session.name || '')}&voice=${encodeURIComponent(v)}`;
-      const prompt = `Of course, ${session.name || 'there'}. Please leave your message after the tone. Take as much time as you need. Press pound when finished, or simply hang up.`;
-      phoneSessions.delete(callSid);
-      return res.type('text/xml').send(twiml(
-        say(prompt, v) +
-        `<Record action="${actionUrl}" maxLength="180" finishOnKey="#" playBeep="true" timeout="5" />`
-      ));
-    }
+    const wantsPhoneAppt = /phone.*consult|consult.*phone|phone.*appoint|call.*back|schedule.*call|schedule.*phone|phone.*schedul|consultation|by phone|over the phone|phone appointment/.test(lower);
+    const wantsInPersonAppt = /appoint|schedul|meet|come in|visit|in.?person|office|see|in person/.test(lower);
+    const wantsAppt = wantsPhoneAppt || wantsInPersonAppt;
 
     if (wantsAppt) {
-      session.phase = 'appointment';
-      session.step  = 0;
+      session.phase    = 'appointment';
+      session.step     = 0;
+      session.apptType = wantsPhoneAppt ? 'phone' : 'in-person';
       const primaryCal = session.attorneys?.find(a => a.calendar_url)?.calendar_url || null;
       const slots = await findAvailableSlots({
         calendarUrl: primaryCal,
@@ -1328,7 +1340,8 @@ app.post('/api/phone/gather', async (req, res) => {
       session.availableSlots = slots;
       if (slots.length > 0) {
         const opts = slots.map((s, i) => `Option ${i + 1}: ${s.label}`).join('. ');
-        const slotPrompt = `I have ${slots.length} open times available for you: ${opts}. Which works best — just say option 1, 2, ${slots.length > 2 ? '3,' : ''} or another choice?`;
+        const apptTypeLabel = session.apptType === 'phone' ? 'phone consultation' : 'in-person visit';
+        const slotPrompt = `I have ${slots.length} open times available for your ${apptTypeLabel}: ${opts}. Which works best — just say option 1, 2, ${slots.length > 2 ? '3,' : ''} or another choice?`;
         return res.type('text/xml').send(twiml(gather(gatherUrl, slotPrompt, v)));
       }
       return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_APPT_STEPS[0].prompt(), v)));
@@ -1470,11 +1483,15 @@ app.post('/api/phone/gather', async (req, res) => {
         sendPostCallSms(session.phone, session.name, session.email, session.firmName).catch(console.error);
         const holiday = getHolidayGreeting();
         const holidaySuffix = holiday ? ` ${holiday}!` : '';
+        const apptTypeLabel = session.apptType === 'phone' ? 'phone consultation' : 'appointment';
         const slotConfirm = session.apptSlot
-          ? `Your appointment is confirmed for ${session.apptDay}. A calendar invitation will be sent to ${session.email}.`
-          : `Your appointment request for ${session.apptDay || 'the time you requested'} has been submitted. Someone will confirm with you at ${session.email} shortly.`;
+          ? `Your ${apptTypeLabel} is confirmed for ${session.apptDay}. A calendar invitation will be sent to ${session.email}.`
+          : `Your ${apptTypeLabel} request for ${session.apptDay || 'the time you requested'} has been submitted. Someone will confirm with you at ${session.email} shortly.`;
+        const closingLine = session.apptType === 'phone'
+          ? `We will call you at your number on file at that time.`
+          : `We look forward to meeting you.`;
         return res.type('text/xml').send(twiml(
-          say(`Thank you, ${session.name}. ${slotConfirm} We look forward to meeting you.${holidaySuffix} Take care.`, v) + '<Hangup/>'
+          say(`Thank you, ${session.name}. ${slotConfirm} ${closingLine}${holidaySuffix} Take care.`, v) + '<Hangup/>'
         ));
       }
     }
@@ -1501,7 +1518,11 @@ app.post('/api/phone/gather', async (req, res) => {
 
   // ── Email respell: receive the corrected email ─────────────────────────────
   if (session.phase === 'email_respell') {
-    const parsed = parseSpokenEmail(speech);
+    // After the first failed confirmation, switch to strict letter-by-letter parsing
+    // so phonetic correction can't silently alter unusual name spellings (e.g. Shanon → Shannon).
+    const parsed = (session.emailAttempts || 1) >= 2
+      ? parseLetterStrict(speech)
+      : parseSpokenEmail(speech);
     session.email     = parsed;
     session.emailRaw  = speech;
     session.phase     = 'email_confirm';
