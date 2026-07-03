@@ -81,7 +81,7 @@ const FAQS = [
   },
   {
     q: 'How much does IntakeAI cost?',
-    a: 'Self-Serve is $250/month — no setup fee, cancel anytime. Managed is $200/month plus a one-time $500 setup retainer (first month: $500 setup only, then $200/month). Firm is $750/month plus a one-time $1,500 setup fee (first month: $1,500 setup only, then $750/month) — includes multiple attorney profiles, round-robin lead distribution, and a dedicated account manager. All plans include unlimited intakes and your first month free.',
+    a: 'Self-Serve is $250/month + tax — no setup fee, cancel anytime. Managed is $200/month + tax plus a one-time $500 setup retainer + tax (first month: $500 setup only, then $200/month). Firm is $750/month + tax plus a one-time $1,500 setup fee + tax (first month: $1,500 setup only, then $750/month) — includes multiple attorney profiles, round-robin lead distribution, and a dedicated account manager. All plans include unlimited intakes and your first month free.',
   },
   {
     q: 'Can multiple attorneys share one IntakeAI account?',
@@ -443,7 +443,7 @@ export default function LandingPage() {
             <p className="text-sm text-gray-500 mb-6">Set it up yourself — no retainer required.</p>
             <div className="flex items-end gap-1 mb-2">
               <span className="text-4xl font-extrabold text-gray-900">$250</span>
-              <span className="text-sm text-gray-500 mb-2">/month</span>
+              <span className="text-sm text-gray-500 mb-2">/month + tax</span>
             </div>
             <p className="text-xs text-gray-400 mb-8">First month free · No setup fee · Cancel anytime</p>
             <ul className="space-y-3 mb-8 flex-1">
@@ -481,9 +481,9 @@ export default function LandingPage() {
             <p className="text-sm text-violet-200 mb-6">We handle setup, onboarding, and installation for you.</p>
             <div className="flex items-end gap-1 mb-2">
               <span className="text-4xl font-extrabold text-white">$200</span>
-              <span className="text-sm text-violet-200 mb-2">/month</span>
+              <span className="text-sm text-violet-200 mb-2">/month + tax</span>
             </div>
-            <p className="text-xs text-violet-300 mb-1">+ $500 one-time setup retainer</p>
+            <p className="text-xs text-violet-300 mb-1">+ $500 one-time setup retainer + tax</p>
             <p className="text-xs text-violet-400 mb-8">First month: $500 setup only · Then $200/month</p>
             <ul className="space-y-3 mb-8 flex-1">
               {[
@@ -521,9 +521,9 @@ export default function LandingPage() {
             <p className="text-xs text-indigo-600 font-medium mb-4">Enterprise — 5+ attorneys required</p>
             <div className="flex items-end gap-1 mb-2">
               <span className="text-4xl font-extrabold text-gray-900">$750</span>
-              <span className="text-sm text-gray-500 mb-2">/month</span>
+              <span className="text-sm text-gray-500 mb-2">/month + tax</span>
             </div>
-            <p className="text-xs text-gray-400 mb-1">+ $1,500 one-time setup fee</p>
+            <p className="text-xs text-gray-400 mb-1">+ $1,500 one-time setup fee + tax</p>
             <p className="text-xs text-gray-400 mb-8">First month: $1,500 setup only · Then $750/month</p>
             <ul className="space-y-3 mb-8 flex-1">
               {[
