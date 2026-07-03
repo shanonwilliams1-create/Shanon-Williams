@@ -1523,6 +1523,7 @@ app.post('/api/phone/gather', async (req, res) => {
 
   // ── Mid-call pivot: caller changes their mind during intake or appointment ──
   if (session.phase === 'intake' || session.phase === 'appointment') {
+    const lower = speech.toLowerCase();
     const pivotPhone   = /\bphone\b.*\binstead\b|\bphone\b.*\bcall\b.*\binstead\b|switch.*\bphone\b|do.*by.*phone|over the phone.*instead|actually.*phone|phone.*consult/.test(lower);
     const pivotPerson  = /\bin.?person\b.*\binstead\b|switch.*in.?person|actually.*come in|actually.*visit|in.?person.*instead/.test(lower);
     const pivotLive    = /\bspeak\b.*\battorney\b|\btalk\b.*\battorney\b|\bspeak\b.*\blawyer\b|\btalk\b.*\blawyer\b|speak.*someone.*now|connect.*attorney|transfer.*attorney/.test(lower);
