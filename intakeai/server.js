@@ -348,7 +348,8 @@ function parseSpokenEmail(speech) {
 
 // Strict letter-by-letter parser — used after repeated failures to avoid phonetic
 // correction silently mangling unusual name spellings (e.g. "Shanon" → "Shannon").
-// Only accepts single letters, digits, and explicit keywords (at, dot, dash, underscore).
+// Accepts single letters, digits, explicit keywords (at, dot, dash), common domain
+// names, and TLDs verbatim. Does NOT apply NATO phonetic alphabet expansion.
 function parseLetterStrict(speech) {
   let s = (speech || '').toLowerCase().trim();
   s = s
@@ -358,11 +359,28 @@ function parseLetterStrict(speech) {
     .replace(/\bunderscore\b/g, '_').replace(/\bblank\b/g, '')
     .replace(/\bspace\b/g, '').replace(/\bno\s+space\b/g, '');
   const numMap = { one:'1',two:'2',three:'3',four:'4',five:'5',six:'6',seven:'7',eight:'8',nine:'9',zero:'0' };
+  // Spoken letter-sound mappings (Twilio STT often transcribes "A" as "ay", "S" as "es", etc.)
+  const letterSounds = {
+    ay:'a', ae:'a', bee:'b', see:'c', sea:'c', dee:'d', ef:'f', eff:'f',
+    gee:'g', ge:'g', aitch:'h', haitch:'h', eye:'i', aye:'i', jay:'j',
+    kay:'k', el:'l', em:'m', en:'n', oh:'o', owe:'o', pee:'p', cue:'q',
+    ar:'r', ess:'s', es:'s', tee:'t', vee:'v', ex:'x', why:'y', wye:'y',
+    zee:'z', zed:'z',
+  };
+  // Common email domain names and TLDs — pass through verbatim
+  const domainWords = new Set([
+    'gmail','yahoo','hotmail','icloud','outlook','aol','msn','live','proton','protonmail',
+    'me','mac','googlemail','comcast','verizon','att','sbcglobal','bellsouth','cox',
+    'earthlink','mail','email','google','apple','microsoft',
+  ]);
+  const tldWords = new Set(['com','net','org','edu','gov','io','co','us','info','biz','law','legal']);
   const tokens = s.split(/\s+/);
   return tokens.map(t => {
     if (/^[@._\-]$/.test(t)) return t;
     if (t.length === 1 && /[a-z0-9]/.test(t)) return t;
     if (numMap[t]) return numMap[t];
+    if (letterSounds[t]) return letterSounds[t];
+    if (domainWords.has(t) || tldWords.has(t)) return t;
     return '';
   }).join('');
 }
@@ -1500,7 +1518,7 @@ app.post('/api/phone/gather', async (req, res) => {
     session.emailAttempts = (session.emailAttempts || 1) + 1;
     if (session.emailAttempts > 3) {
       session.email = '';
-      const skipMsg = `No problem at all. We will follow up with you by phone at the number you called from. ` +
+      const skipMsg = `No problem at all. We will follow up with you by text message at the number you called from. ` +
         (session.emailPhaseReturn === 'appointment'
           ? `Your appointment request has been received. We look forward to meeting you. Take care.`
           : `Your case information has been sent to the attorneys and someone will be in touch. You are in good hands. Take care.`);
@@ -1511,8 +1529,8 @@ app.post('/api/phone/gather', async (req, res) => {
 
     session.phase = 'email_respell';
     const retryPrompt = session.emailAttempts === 3
-      ? `Let me try one more time. Please spell your email address out loud, one letter at a time. Take your time.`
-      : `No problem. Please spell your email address one letter at a time. For example: J — O — H — N, at, G — M — A — I — L, dot, C — O — M.`;
+      ? `Let me try one more time. Spell the part before the at sign one letter at a time, then say "at", then say the provider name like "gmail" or "icloud" as a whole word, then say "dot com". Take your time.`
+      : `No problem. Spell out just the letters of your username one at a time, then say "at", then say the provider — like "gmail" or "icloud" — as one word, then "dot com". For example: S — H — A — N — O — N, at, gmail, dot com.`;
     return res.type('text/xml').send(twiml(gather(gatherUrl, retryPrompt, v)));
   }
 
