@@ -81,7 +81,7 @@ const FAQS = [
   },
   {
     q: 'How much does IntakeAI cost?',
-    a: 'Self-Serve is $250/month — no setup fee, cancel anytime. Managed is $200/month plus a one-time $500 setup retainer (first month: $700, then $200/month). Firm is $750/month plus a one-time $1,500 setup fee (first month: $2,250, then $750/month) — includes multiple attorney profiles, round-robin lead distribution, and a dedicated account manager. All plans include unlimited intakes and a 14-day free trial.',
+    a: 'Self-Serve is $250/month — no setup fee, cancel anytime. Managed is $200/month plus a one-time $500 setup retainer (first month: $500 setup only, then $200/month). Firm is $750/month plus a one-time $1,500 setup fee (first month: $1,500 setup only, then $750/month) — includes multiple attorney profiles, round-robin lead distribution, and a dedicated account manager. All plans include unlimited intakes and your first month free.',
   },
   {
     q: 'Can multiple attorneys share one IntakeAI account?',
@@ -222,7 +222,7 @@ export default function LandingPage() {
               How It Works
             </a>
           </div>
-          <p className="text-violet-300 text-sm mt-6">No credit card required · 14-day free trial</p>
+          <p className="text-violet-300 text-sm mt-6">No credit card required · First month free</p>
         </div>
       </section>
 
@@ -410,7 +410,7 @@ export default function LandingPage() {
               <span className="text-4xl font-extrabold text-gray-900">$250</span>
               <span className="text-sm text-gray-500 mb-2">/month</span>
             </div>
-            <p className="text-xs text-gray-400 mb-8">No setup fee · Cancel anytime</p>
+            <p className="text-xs text-gray-400 mb-8">First month free · No setup fee · Cancel anytime</p>
             <ul className="space-y-3 mb-8 flex-1">
               {[
                 'Chat widget + phone intake',
@@ -432,7 +432,7 @@ export default function LandingPage() {
                                disabled:opacity-70 transition-colors flex items-center justify-center gap-2">
               {checkoutLoading === 'selfserve'
                 ? <><span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" /> Redirecting…</>
-                : 'Get Started — No Retainer'}
+                : 'Start Free — First Month On Us'}
             </button>
           </div>
 
@@ -449,7 +449,7 @@ export default function LandingPage() {
               <span className="text-sm text-violet-200 mb-2">/month</span>
             </div>
             <p className="text-xs text-violet-300 mb-1">+ $500 one-time setup retainer</p>
-            <p className="text-xs text-violet-400 mb-8">First month total: $700 · Then $200/month</p>
+            <p className="text-xs text-violet-400 mb-8">First month: $500 setup only · Then $200/month</p>
             <ul className="space-y-3 mb-8 flex-1">
               {[
                 'Everything in Self-Serve',
@@ -489,7 +489,7 @@ export default function LandingPage() {
               <span className="text-sm text-gray-500 mb-2">/month</span>
             </div>
             <p className="text-xs text-gray-400 mb-1">+ $1,500 one-time setup fee</p>
-            <p className="text-xs text-gray-400 mb-8">First month total: $2,250 · Then $750/month</p>
+            <p className="text-xs text-gray-400 mb-8">First month: $1,500 setup only · Then $750/month</p>
             <ul className="space-y-3 mb-8 flex-1">
               {[
                 'Everything in Managed',
