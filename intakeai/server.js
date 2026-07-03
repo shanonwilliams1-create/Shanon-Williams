@@ -540,20 +540,57 @@ function getHolidayGreeting() {
 function twiml(inner) {
   return `<?xml version="1.0" encoding="UTF-8"?><Response>${inner}</Response>`;
 }
-const VOICE_FEMALE = 'Polly.Joanna';
-const VOICE_MALE   = 'Polly.Matthew';
+const VOICE_FEMALE = 'Polly.Joanna-Neural';
+const VOICE_MALE   = 'Polly.Matthew-Neural';
 
 function say(text, voice = VOICE_FEMALE) {
-  return `<Say voice="${voice}">${text}</Say>`;
+  // Escape XML entities so Polly doesn't choke on special chars
+  const safe = (text || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  return `<Say voice="${voice}">${safe}</Say>`;
 }
 function gather(action, text, voice = VOICE_FEMALE) {
   return (
-    `<Gather input="speech" action="${action}" method="POST" speechTimeout="3" language="en-US">` +
+    `<Gather input="speech" action="${action}" method="POST" ` +
+    `speechTimeout="auto" timeout="10" language="en-US" ` +
+    `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
     say(text, voice) +
     `</Gather>` +
     say("Sorry, I didn't catch that.", voice) +
     `<Redirect method="POST">${action}</Redirect>`
   );
+}
+
+// Returns the correct re-prompt for whatever phase/step the session is in
+function getCurrentPhasePrompt(session) {
+  switch (session.phase) {
+    case 'intro':
+      return phoneIntroPrompt(session.firmName || '');
+    case 'routing':
+      return PHONE_ROUTING_PROMPT(session.name);
+    case 'emergency_check':
+      return 'Are you or anyone with you in immediate danger right now?';
+    case 'intake': {
+      const step = PHONE_INTAKE_STEPS[session.step];
+      return step ? step.prompt(session) : "Could you say that again?";
+    }
+    case 'appointment': {
+      if (session.availableSlots?.length && session.step === 0) {
+        const opts = session.availableSlots.map((s, i) => `Option ${i + 1}: ${s.label}`).join('. ');
+        return `Here are your options again: ${opts}. Which works best — say option 1, 2, or ${session.availableSlots.length > 2 ? '3' : '2'}?`;
+      }
+      const step = PHONE_APPT_STEPS[session.step];
+      return step ? step.prompt() : "Could you say that again?";
+    }
+    case 'email_confirm':
+      return `Let me try that again. ${spellEmail(session.email)}. Is that correct? Please say yes or no.`;
+    case 'email_respell':
+      return 'Please say your email address slowly and clearly. For example: john at gmail dot com.';
+    default:
+      return "I'm sorry, could you repeat that?";
+  }
 }
 
 const phoneIntroPrompt = (firmName) =>
@@ -1172,6 +1209,26 @@ app.post('/api/phone/gather', async (req, res) => {
   const v = session.voice || VOICE_FEMALE; // firm's chosen voice
   const gatherUrl = `/api/phone/gather?sid=${encodeURIComponent(callSid)}`;
 
+  // ── Empty / silence guard — re-ask if nothing was heard ──────────────────
+  // Covers: caller said nothing, line noise, Twilio couldn't parse, actionOnEmptyResult
+  if (!speech || speech.length < 2) {
+    session.emptyCount = (session.emptyCount || 0) + 1;
+    if (session.emptyCount >= 3) {
+      phoneSessions.delete(callSid);
+      sendPostCallSms(session.phone, session.name, session.firmName).catch(console.error);
+      return res.type('text/xml').send(twiml(
+        say(`I'm having trouble hearing you. Please try calling back, or you can visit our website to submit your information. Take care.`, v) +
+        '<Hangup/>'
+      ));
+    }
+    const reprompt = getCurrentPhasePrompt(session);
+    const prefix = session.emptyCount > 1
+      ? "I still couldn't hear you clearly. Let me try again. "
+      : "I didn't catch that — let me ask again. ";
+    return res.type('text/xml').send(twiml(gather(gatherUrl, prefix + reprompt, v)));
+  }
+  session.emptyCount = 0; // reset on any real response
+
   // ── Emergency safety check — triggered any time alarming words are heard ──
   if (session.phase === 'emergency_check') {
     const lower = speech.toLowerCase();
@@ -1191,7 +1248,13 @@ app.post('/api/phone/gather', async (req, res) => {
 
   // ── Intro: collect caller's name ──────────────────────────────────────────
   if (session.phase === 'intro') {
-    session.name = speech.split(' ')[0] || speech;
+    const firstName = speech.split(' ')[0] || '';
+    if (firstName.length < 2) {
+      return res.type('text/xml').send(twiml(
+        gather(gatherUrl, "I didn't catch your name. Could you say your first name for me?", v)
+      ));
+    }
+    session.name = firstName;
 
     // Check for emergency keywords even in the name response
     const distress = detectDistress(speech);
@@ -1293,6 +1356,16 @@ app.post('/api/phone/gather', async (req, res) => {
       return res.type('text/xml').send(twiml(
         gather(gatherUrl,
           `Got it. Let me read that back — ${spelled}. Is that correct? Please say yes or no.`, v)
+      ));
+    }
+
+    // Garbled / too-short answer for substantive fields — re-ask before saving
+    const MIN_LEN = { caseType: 3, description: 5, urgency: 2, name: 2 };
+    const minLen = MIN_LEN[currentField] || 2;
+    if (speech.length < minLen) {
+      const reprompt = steps[session.step]?.prompt(session) || "Could you say that again?";
+      return res.type('text/xml').send(twiml(
+        gather(gatherUrl, "I didn't quite catch that. " + reprompt, v)
       ));
     }
 
