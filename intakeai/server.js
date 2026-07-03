@@ -3236,48 +3236,8 @@ app.get('*', (_req, res) => {
   res.sendFile(join(__dirname, 'dist', 'index.html'));
 });
 
-async function registerTwilioStatusCallback() {
-  if (!TWILIO_SID || !TWILIO_TOKEN || !TWILIO_FROM) {
-    console.log('Twilio: skipping status callback registration — credentials or FROM not set');
-    return;
-  }
-  const statusCallbackUrl = 'https://www.myintakeai.com/api/phone/status';
-  try {
-    const auth = Buffer.from(`${TWILIO_SID}:${TWILIO_TOKEN}`).toString('base64');
-    // Look up the IncomingPhoneNumber SID by phone number
-    const searchUrl = `https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/IncomingPhoneNumbers.json?PhoneNumber=${encodeURIComponent(TWILIO_FROM)}`;
-    const searchRes = await fetch(searchUrl, { headers: { Authorization: `Basic ${auth}` } });
-    if (!searchRes.ok) {
-      console.error(`Twilio: failed to look up phone number — ${searchRes.status}`);
-      return;
-    }
-    const { incoming_phone_numbers: numbers } = await searchRes.json();
-    if (!numbers?.length) {
-      console.error(`Twilio: phone number ${TWILIO_FROM} not found in account — check TWILIO_FROM_NUMBER`);
-      return;
-    }
-    const sid = numbers[0].sid;
-    // Update StatusCallback on the number
-    const updateUrl = `https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/IncomingPhoneNumbers/${sid}.json`;
-    const updateRes = await fetch(updateUrl, {
-      method: 'POST',
-      headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ StatusCallback: statusCallbackUrl, StatusCallbackMethod: 'POST' }).toString(),
-    });
-    if (updateRes.ok) {
-      console.log(`Twilio: status callback registered → ${statusCallbackUrl}`);
-    } else {
-      const err = await updateRes.text().catch(() => '');
-      console.error(`Twilio: failed to register status callback — ${updateRes.status} ${err}`);
-    }
-  } catch (e) {
-    console.error('Twilio: status callback registration error:', e.message);
-  }
-}
-
 app.listen(PORT, async () => {
   console.log(`IntakeAI on port ${PORT} | notify → ${NOTIFY_EMAIL || '(no email set)'}`);
   await initDb();
   startScheduler();
-  await registerTwilioStatusCallback();
 });
