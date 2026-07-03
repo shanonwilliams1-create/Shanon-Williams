@@ -602,14 +602,12 @@ function say(text, voice = VOICE_FEMALE) {
   return `<Say voice="${voice}">${safe}</Say>`;
 }
 
-// Play the prompt BEFORE opening Gather so Neural TTS latency doesn't
-// cause distortion or clipping at the start of the listening window.
 function gather(action, text, voice = VOICE_FEMALE) {
   return (
-    say(text, voice) +
     `<Gather input="speech" action="${action}" method="POST" ` +
     `speechTimeout="3" timeout="12" language="en-US" ` +
     `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
+    say(text, voice) +
     `</Gather>` +
     `<Redirect method="POST">${action}</Redirect>`
   );
@@ -1132,6 +1130,28 @@ app.post('/api/phone/inbound', async (req, res) => {
   res.type('text/xml').send(twiml(gather(`/api/phone/gather?sid=${encodeURIComponent(callSid)}`, phoneIntroPrompt(''))));
 });
 
+// Screens the attorney before bridging — they must press 1 to accept.
+// This prevents voicemail audio from playing to the waiting caller.
+app.post('/api/phone/screen-call', (req, res) => {
+  const name = req.query.name || 'a client';
+  return res.type('text/xml').send(twiml(
+    `<Gather numDigits="1" action="/api/phone/screen-accept" method="POST">` +
+    say(`Incoming client call from ${name}. Press 1 to accept.`, VOICE_FEMALE) +
+    `</Gather>` +
+    `<Hangup/>`
+  ));
+});
+
+app.post('/api/phone/screen-accept', (req, res) => {
+  const digit = (req.body?.Digits || '').trim();
+  if (digit === '1') {
+    return res.type('text/xml').send(twiml(
+      say('Connecting you now.', VOICE_FEMALE)
+    ));
+  }
+  return res.type('text/xml').send(twiml('<Hangup/>'));
+});
+
 // If an attorney doesn't answer, try the next available one, then fall back to AI intake
 app.post('/api/phone/dial-fallback', async (req, res) => {
   const callSid    = req.query.sid;
@@ -1180,9 +1200,12 @@ app.post('/api/phone/dial-fallback', async (req, res) => {
       session.attemptIdx = nextIdx;
       const prevName = session.attorneys[nextIdx - 1]?.name || 'the first line';
       console.log(`Phone: ${prevName} no answer (${dialStatus}), trying ${nextAtty.name}`);
+      const screenUrl2 = `${APP_URL}/api/phone/screen-call?name=${encodeURIComponent(session.name || 'a client')}`;
       return res.type('text/xml').send(twiml(
         say('One moment, let me try another line.', session.voice || VOICE_FEMALE) +
-        `<Dial timeout="10" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">${nextAtty.phone}</Dial>`
+        `<Dial timeout="15" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">` +
+        `<Number url="${screenUrl2}" method="POST">${nextAtty.phone}</Number>` +
+        `</Dial>`
       ));
     }
 
@@ -1443,10 +1466,13 @@ app.post('/api/phone/gather', async (req, res) => {
     if (wantsSpeakNow && !wantsAppt && dialableAtty) {
       session.phase    = 'holding-for-appt';
       session.apptType = 'intake';
+      const screenUrl  = `${APP_URL}/api/phone/screen-call?name=${encodeURIComponent(session.name || 'a client')}`;
       console.log(`Phone: ${session.name} wants to speak with attorney — trying live connect with ${dialableAtty.name} (${dialableAtty.phone})`);
       return res.type('text/xml').send(twiml(
         say(`Of course, ${session.name}. Please hold for just a moment while I check if ${dialableAtty.name || 'an attorney'} is available right now.`, v) +
-        `<Dial timeout="20" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">${dialableAtty.phone}</Dial>`
+        `<Dial timeout="15" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">` +
+        `<Number url="${screenUrl}" method="POST">${dialableAtty.phone}</Number>` +
+        `</Dial>`
       ));
     }
 
@@ -1456,10 +1482,13 @@ app.post('/api/phone/gather', async (req, res) => {
       // For in-person or phone appt: try to connect with any attorney with a phone first
       if (dialableAtty) {
         session.phase = 'holding-for-appt';
+        const screenUrl = `${APP_URL}/api/phone/screen-call?name=${encodeURIComponent(session.name || 'a client')}`;
         console.log(`Phone: ${session.name} wants ${session.apptType} — trying live connect with ${dialableAtty.name} (${dialableAtty.phone})`);
         return res.type('text/xml').send(twiml(
           say(`Of course, ${session.name}. Please hold for just a moment while I check if ${dialableAtty.name || 'an attorney'} is available to speak with you right now.`, v) +
-          `<Dial timeout="20" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">${dialableAtty.phone}</Dial>`
+          `<Dial timeout="15" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">` +
+          `<Number url="${screenUrl}" method="POST">${dialableAtty.phone}</Number>` +
+          `</Dial>`
         ));
       }
 
@@ -1488,6 +1517,42 @@ app.post('/api/phone/gather', async (req, res) => {
         session.distressed = true;
       }
       return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_INTAKE_STEPS[0].prompt(session), v)));
+    }
+  }
+
+  // ── Mid-call pivot: caller changes their mind during intake or appointment ──
+  if (session.phase === 'intake' || session.phase === 'appointment') {
+    const pivotPhone   = /\bphone\b.*\binstead\b|\bphone\b.*\bcall\b.*\binstead\b|switch.*\bphone\b|do.*by.*phone|over the phone.*instead|actually.*phone|phone.*consult/.test(lower);
+    const pivotPerson  = /\bin.?person\b.*\binstead\b|switch.*in.?person|actually.*come in|actually.*visit|in.?person.*instead/.test(lower);
+    const pivotLive    = /\bspeak\b.*\battorney\b|\btalk\b.*\battorney\b|\bspeak\b.*\blawyer\b|\btalk\b.*\blawyer\b|speak.*someone.*now|connect.*attorney|transfer.*attorney/.test(lower);
+
+    const FALLBACK_ATTORNEY_PIVOT = { name: 'an attorney', phone: '+18302653957' };
+    const dialableAttyPivot = session.attorneys?.find(a => a.phone) || FALLBACK_ATTORNEY_PIVOT;
+
+    if (pivotLive && dialableAttyPivot) {
+      session.phase    = 'holding-for-appt';
+      session.apptType = 'intake';
+      const screenUrlP = `${APP_URL}/api/phone/screen-call?name=${encodeURIComponent(session.name || 'a client')}`;
+      return res.type('text/xml').send(twiml(
+        say(`Of course, ${session.name}. Let me check if an attorney is available right now — please hold.`, v) +
+        `<Dial timeout="15" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">` +
+        `<Number url="${screenUrlP}" method="POST">${dialableAttyPivot.phone}</Number>` +
+        `</Dial>`
+      ));
+    }
+
+    if (pivotPhone || pivotPerson) {
+      const newType = pivotPhone ? 'phone' : 'in-person';
+      const label   = pivotPhone ? 'phone consultation' : 'in-person visit';
+      session.apptType = newType;
+      session.phase    = 'holding-for-appt';
+      const screenUrlP = `${APP_URL}/api/phone/screen-call?name=${encodeURIComponent(session.name || 'a client')}`;
+      return res.type('text/xml').send(twiml(
+        say(`No problem — let me switch that to a ${label}. One moment while I check attorney availability.`, v) +
+        `<Dial timeout="15" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">` +
+        `<Number url="${screenUrlP}" method="POST">${dialableAttyPivot.phone}</Number>` +
+        `</Dial>`
+      ));
     }
   }
 
