@@ -2241,6 +2241,7 @@ app.post('/api/stripe/checkout', async (req, res) => {
       cancel_url: `${APP_URL}/#pricing`,
       allow_promotion_codes: 'true',
       'billing_address_collection': 'required',
+      'subscription_data[trial_period_days]': '30',
     };
 
     if (plan === 'selfserve') {
@@ -2252,6 +2253,7 @@ app.post('/api/stripe/checkout', async (req, res) => {
       params['line_items[0][price]']    = STRIPE_PRICE_MANAGED;
       params['line_items[0][quantity]'] = '1';
       if (STRIPE_PRICE_SETUP) {
+        // Setup fee is billed immediately; the monthly subscription starts after the 30-day trial
         params['subscription_data[add_invoice_items][0][price]']    = STRIPE_PRICE_SETUP;
         params['subscription_data[add_invoice_items][0][quantity]'] = '1';
       }
