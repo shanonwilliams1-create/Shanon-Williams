@@ -156,6 +156,7 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
       ${lead.urgency ? `<tr><td style="padding:8px 0;color:#6b7280;vertical-align:top">Urgency</td><td style="padding:8px 0;color:#111827">${lead.urgency}</td></tr>` : ''}
       ${lead.phone  ? `<tr><td style="padding:8px 0;color:#6b7280">Phone</td><td style="padding:8px 0;color:#111827;font-weight:500">${lead.phone}</td></tr>` : ''}
       ${lead.email  ? `<tr><td style="padding:8px 0;color:#6b7280">Email</td><td style="padding:8px 0;color:#111827">${lead.email}</td></tr>` : ''}
+      ${lead.preferred_contact ? `<tr><td style="padding:8px 0;color:#e97316;vertical-align:top;font-weight:600">Best Contact</td><td style="padding:8px 0;color:#111827;font-weight:600">${lead.preferred_contact}</td></tr>` : ''}
       ${lead.preferred_attorney ? `<tr><td style="padding:8px 0;color:#6b7280">Requested</td><td style="padding:8px 0;color:#7c3aed;font-weight:500">Requested ${lead.preferred_attorney} specifically</td></tr>` : ''}
     </table>
     <div style="margin-top:28px;display:flex;gap:12px;flex-wrap:wrap">
@@ -168,7 +169,7 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
 </div>
 </body></html>`;
 
-  const text = `New IntakeAI ${lead.source} Lead — ${lead.name}\nScore: ${lead.score}\nCase: ${lead.case_type || lead.appt_matter || ''}\nPhone: ${lead.phone}\nEmail: ${lead.email}\nClaim: ${claimUrl}`;
+  const text = `New IntakeAI ${lead.source} Lead — ${lead.name}\nScore: ${lead.score}\nCase: ${lead.case_type || lead.appt_matter || ''}\nPhone: ${lead.phone}\nEmail: ${lead.email}${lead.preferred_contact ? `\nBest Contact: ${lead.preferred_contact}` : ''}\nClaim: ${claimUrl}`;
   return { html, text };
 }
 
@@ -626,6 +627,12 @@ function longGather(action, text, voice = VOICE_FEMALE) {
   );
 }
 
+// Detects when a caller says they have no email address
+function noEmailDetected(speech) {
+  const s = (speech || '').toLowerCase();
+  return /\bno email\b|\bdon'?t have\b|\bdo not have\b|\bno account\b|\bskip\b|\bnone\b|\bn\/a\b|\bpass\b|\bno thanks?\b|\bwithout email\b|\bi don'?t\b/.test(s);
+}
+
 // Comprehensive urgency keyword detection — returns { urgent, keywords[] }
 function detectUrgency(text) {
   const s = (text || '').toLowerCase();
@@ -648,8 +655,9 @@ function detectUrgency(text) {
 function getCurrentPhasePrompt(session) {
   switch (session.phase) {
     case 'intro':
-    case 'name':
       return phoneGreeting(session.firmName || '');
+    case 'name':
+      return "Could you say your first name for me?";
     case 'hours-route':
       return session.duringHours
         ? `How may I direct your call, ${session.name}?`
@@ -660,6 +668,10 @@ function getCurrentPhasePrompt(session) {
       const attyName = session.attorneys?.find(a => a.phone)?.name || 'the attorney';
       return `Would you like me to try reaching ${attyName} right now?`;
     }
+    case 'contact-confirm':
+      return `Is the number you're calling from the best way to reach you?`;
+    case 'contact-collect':
+      return `What's the best way to reach you — a different phone number, email address, or a mailing address?`;
     case 'listen':
     case 'post-listen':
       return 'Would you prefer a phone call back or an in-person visit?';
@@ -1456,7 +1468,21 @@ app.post('/api/phone/gather', async (req, res) => {
     return res.type('text/xml').send(twiml(gather(gatherUrl, safeResponse, v)));
   }
 
-  // ── Name: collect caller's name then route based on business hours ──────────
+  // Helper: build the hours-route question response (during vs after hours)
+  function routingQuestion(sess, gUrl, voice) {
+    sess.phase = 'hours-route';
+    if (sess.duringHours) {
+      const staffList = sess.attorneys?.map(a => a.name).filter(Boolean).join(', ') || 'an attorney';
+      return res.type('text/xml').send(twiml(
+        gather(gUrl, `How may I direct your call? I can connect you with ${staffList}, or a paralegal. Who would you like to reach?`, voice)
+      ));
+    }
+    return res.type('text/xml').send(twiml(
+      gather(gUrl, `Our office is currently closed. Would you prefer a phone call back or an in-person visit?`, voice)
+    ));
+  }
+
+  // ── Name: collect caller's name then ask contact confirmation ────────────
   if (session.phase === 'name') {
     const firstName = speech.trim().split(/\s+/)[0] || '';
     if (firstName.length < 2) {
@@ -1477,20 +1503,35 @@ app.post('/api/phone/gather', async (req, res) => {
 
     const duringN = session.duringHours ?? isBusinessHours(session.firmTz || 'America/Chicago', session.firmOpen || '09:00', session.firmClose || '17:00');
     session.duringHours = duringN;
-    session.phase = 'hours-route';
 
-    if (duringN) {
-      // Build attorney/staff list for routing
-      const staffList = session.attorneys?.map(a => a.name).filter(Boolean).join(', ') || 'an attorney';
+    // Ask if the number they're calling from is the best way to reach them
+    session.phase = 'contact-confirm';
+    return res.type('text/xml').send(twiml(
+      gather(gatherUrl, `Thank you, ${firstName}. Is the number you're calling from the best way to reach you?`, v)
+    ));
+  }
+
+  // ── Contact-confirm: verify best contact method ───────────────────────────
+  if (session.phase === 'contact-confirm') {
+    const lowerCC = speech.toLowerCase();
+    const isNo = /\bno\b|\bnope\b|\bdifferent\b|\banother\b|\bother\b|\bchange\b|\bnot really\b|\bnot that\b|\bsomeone else\b/.test(lowerCC);
+
+    if (isNo) {
+      session.phase = 'contact-collect';
       return res.type('text/xml').send(twiml(
-        gather(gatherUrl, `Thank you, ${firstName}. How may I direct your call? I can connect you with ${staffList}, or a paralegal. Who would you like to reach?`, v)
+        gather(gatherUrl, `No problem. What's the best way to reach you — a different phone number, email address, or a mailing address?`, v)
       ));
     }
 
-    // After hours — ask phone or in-person
-    return res.type('text/xml').send(twiml(
-      gather(gatherUrl, `Thank you, ${firstName}. Our office is currently closed. Would you prefer a phone call back or an in-person visit?`, v)
-    ));
+    // Yes (or unclear — assume yes), proceed to routing
+    return routingQuestion(session, gatherUrl, v);
+  }
+
+  // ── Contact-collect: save alternate contact then route ────────────────────
+  if (session.phase === 'contact-collect') {
+    session.preferredContact = speech;
+    console.log(`Phone: preferred contact for ${session.name}: ${speech}`);
+    return routingQuestion(session, gatherUrl, v);
   }
 
   // ── Hours-route: during hours → dial chosen person; after hours → schedule ──
@@ -1808,6 +1849,13 @@ app.post('/api/phone/gather', async (req, res) => {
 
     // Email step: parse and confirm before finalising
     if (currentField === 'email') {
+      if (noEmailDetected(speech)) {
+        session.email = '';
+        const skipMsg = `That is perfectly okay. We will reach out to you at the number you called from. Your information has been sent to the attorneys and someone will be in touch soon. You are in good hands. Take care.`;
+        phoneSessions.delete(callSid);
+        sendPostCallSms(session.phone, session.name, '', session.firmName).catch(console.error);
+        return res.type('text/xml').send(twiml(say(skipMsg, v) + '<Hangup/>'));
+      }
       const parsed = parseSpokenEmail(speech);
       session.email            = parsed;
       session.emailRaw         = speech;
@@ -1854,6 +1902,7 @@ app.post('/api/phone/gather', async (req, res) => {
         email: session.email, case_type: session.caseType, description: session.description,
         urgency: session.urgency, score, source: session.source || 'phone',
         preferred_attorney: session.preferredAttorney || null, attorneys: session.attorneys || [],
+        preferred_contact: session.preferredContact || null,
       });
       phoneSessions.delete(callSid);
       sendPostCallSms(session.phone, session.name, session.email, session.firmName).catch(console.error);
@@ -1895,6 +1944,7 @@ app.post('/api/phone/gather', async (req, res) => {
           email: session.email, case_type: session.caseType, description: session.description,
           urgency: session.urgency, score, source: session.source || 'phone',
           preferred_attorney: session.preferredAttorney || null, attorneys: session.attorneys || [],
+          preferred_contact: session.preferredContact || null,
         });
         phoneSessions.delete(callSid);
         sendPostCallSms(session.phone, session.name, session.email, session.firmName).catch(console.error);
@@ -1914,6 +1964,7 @@ app.post('/api/phone/gather', async (req, res) => {
           appt_matter: session.apptMatter, appt_slot: session.apptSlot || null,
           score: 6, source: 'appointment',
           preferred_attorney: session.preferredAttorney || null, attorneys: session.attorneys || [],
+          preferred_contact: session.preferredContact || null,
         });
         phoneSessions.delete(callSid);
         sendPostCallSms(session.phone, session.name, session.email, session.firmName).catch(console.error);
@@ -1980,6 +2031,13 @@ app.post('/api/phone/gather', async (req, res) => {
       }
       if (session.step === 2) {
         // Email step — parse, confirm, then complete from email_confirm
+        if (noEmailDetected(speech)) {
+          session.email = '';
+          const skipMsg = `That is perfectly okay. We will reach out to you at the number you called from. Your appointment request has been received. We look forward to speaking with you. Take care.`;
+          phoneSessions.delete(callSid);
+          sendPostCallSms(session.phone, session.name, '', session.firmName).catch(console.error);
+          return res.type('text/xml').send(twiml(say(skipMsg, v) + '<Hangup/>'));
+        }
         const parsed = parseSpokenEmail(speech);
         session.email            = parsed;
         session.emailRaw         = speech;
@@ -2001,6 +2059,13 @@ app.post('/api/phone/gather', async (req, res) => {
       }
       // Email step: parse and confirm
       if (steps[session.step]?.field === 'email') {
+        if (noEmailDetected(speech)) {
+          session.email = '';
+          const skipMsg = `That is perfectly okay. We will reach out to you at the number you called from. Your appointment request has been received. We look forward to speaking with you. Take care.`;
+          phoneSessions.delete(callSid);
+          sendPostCallSms(session.phone, session.name, '', session.firmName).catch(console.error);
+          return res.type('text/xml').send(twiml(say(skipMsg, v) + '<Hangup/>'));
+        }
         const parsed = parseSpokenEmail(speech);
         session.email            = parsed;
         session.emailRaw         = speech;
