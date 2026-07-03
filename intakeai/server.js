@@ -83,7 +83,9 @@ function clearCookie(res, name) {
 }
 
 async function sendSMS(to, body) {
-  if (!TWILIO_SID || !TWILIO_TOKEN || !TWILIO_FROM || !to) return false;
+  if (!TWILIO_SID || !TWILIO_TOKEN) { console.error('SMS: missing TWILIO_ACCOUNT_SID or TWILIO_AUTH_TOKEN'); return false; }
+  if (!TWILIO_FROM) { console.error('SMS: missing TWILIO_FROM_NUMBER env var'); return false; }
+  if (!to) { console.error('SMS: no recipient number'); return false; }
   try {
     const auth = Buffer.from(`${TWILIO_SID}:${TWILIO_TOKEN}`).toString('base64');
     const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Messages.json`, {
@@ -91,6 +93,10 @@ async function sendSMS(to, body) {
       headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ To: to, From: TWILIO_FROM, Body: body }).toString(),
     });
+    if (!r.ok) {
+      const errBody = await r.text().catch(() => '');
+      console.error(`SMS: Twilio ${r.status} — ${errBody}`);
+    }
     return r.ok;
   } catch (e) {
     console.error('SMS error:', e.message);
@@ -341,14 +347,15 @@ function parseSpokenEmail(speech) {
 }
 
 function spellEmail(email) {
-  return (email || '').split('').map(c => {
-    if (c === '@') return 'at sign';
-    if (c === '.') return 'dot';
-    if (c === '-') return 'dash';
-    if (c === '_') return 'underscore';
-    if (/[a-z0-9]/i.test(c)) return c.toUpperCase();
-    return c;
-  }).join(', ');
+  const [local, domain] = (email || '').split('@');
+  const spellPart = (s) => (s || '').split('').map(c => {
+    if (c === '.') return ' dot ';
+    if (c === '-') return ' dash ';
+    if (c === '_') return ' underscore ';
+    return /[a-z0-9]/i.test(c) ? c.toUpperCase() : c;
+  }).join(' ');
+  if (!domain) return spellPart(email || '');
+  return `${spellPart(local)}, at, ${spellPart(domain)}`;
 }
 
 // Returns true for jail lines, anonymous numbers, and toll-free collect-call services
@@ -365,14 +372,18 @@ function isRestrictedLine(from) {
   return false;
 }
 
-async function sendPostCallSms(to, name, firmName) {
-  if (!to || isRestrictedLine(to)) return;
+async function sendPostCallSms(to, name, email, firmName) {
+  if (!to || isRestrictedLine(to)) {
+    console.log(`SMS post-call: skipped — ${!to ? 'no number' : 'restricted line ' + to}`);
+    return;
+  }
   const firmLine = firmName ? ` from ${firmName}` : '';
-  const body =
-    `Hi ${name || 'there'} — this is your intake confirmation${firmLine}. ` +
-    `Reply to this message with your email address and we will send your case summary right over. ` +
-    `Reply STOP to opt out.`;
-  await sendSMS(to, body);
+  const body = email
+    ? `Hi ${name || 'there'} — your intake${firmLine} is submitted. An attorney will follow up at ${email} within one business day. Reply STOP to opt out.`
+    : `Hi ${name || 'there'} — thanks for calling${firmLine}. Reply with your email address and we'll send your case summary. Reply STOP to opt out.`;
+  console.log(`SMS post-call: attempting to ${to.slice(-4)} (email collected: ${!!email})`);
+  const ok = await sendSMS(to, body);
+  console.log(`SMS post-call: ${ok ? 'sent OK' : 'FAILED'} to ...${to.slice(-4)}`);
 }
 
 function parseIntakeInput(step, input, session) {
@@ -540,25 +551,27 @@ function getHolidayGreeting() {
 function twiml(inner) {
   return `<?xml version="1.0" encoding="UTF-8"?><Response>${inner}</Response>`;
 }
-const VOICE_FEMALE = 'Polly.Joanna-Neural';
+// Salli is frequently rated clearest US female voice over compressed phone audio
+const VOICE_FEMALE = 'Polly.Salli-Neural';
 const VOICE_MALE   = 'Polly.Matthew-Neural';
 
 function say(text, voice = VOICE_FEMALE) {
-  // Escape XML entities so Polly doesn't choke on special chars
   const safe = (text || '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
   return `<Say voice="${voice}">${safe}</Say>`;
 }
+
+// Play the prompt BEFORE opening Gather so Neural TTS latency doesn't
+// cause distortion or clipping at the start of the listening window.
 function gather(action, text, voice = VOICE_FEMALE) {
   return (
-    `<Gather input="speech" action="${action}" method="POST" ` +
-    `speechTimeout="auto" timeout="10" language="en-US" ` +
-    `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
     say(text, voice) +
+    `<Gather input="speech" action="${action}" method="POST" ` +
+    `speechTimeout="2" timeout="7" language="en-US" ` +
+    `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
     `</Gather>` +
-    say("Sorry, I didn't catch that.", voice) +
     `<Redirect method="POST">${action}</Redirect>`
   );
 }
@@ -585,9 +598,9 @@ function getCurrentPhasePrompt(session) {
       return step ? step.prompt() : "Could you say that again?";
     }
     case 'email_confirm':
-      return `Let me try that again. ${spellEmail(session.email)}. Is that correct? Please say yes or no.`;
+      return `I have your email as: ${spellEmail(session.email)}. Is that right? Say yes to confirm, or no to try again.`;
     case 'email_respell':
-      return 'Please say your email address slowly and clearly. For example: john at gmail dot com.';
+      return 'Please spell your email one letter at a time. For example: J — O — H — N, at, G — M — A — I — L, dot, C — O — M.';
     default:
       return "I'm sorry, could you repeat that?";
   }
@@ -637,7 +650,7 @@ const PHONE_INTAKE_STEPS = [
   },
   {
     field: 'email',
-    prompt: () => "Almost done — I just need one more thing. What email address should we send your case summary to so the attorney has everything when they reach out?",
+    prompt: () => "Almost done — one last thing. What is your email address? You can spell it out one letter at a time if that is easier. For example: J — O — H — N, at, G — M — A — I — L, dot, C — O — M.",
   },
 ];
 
@@ -646,7 +659,7 @@ const PHONE_APPT_STEPS = [
   { field: 'apptDay',    prompt: () => "Of course. What day works best for you — for example, Monday, Wednesday, or Friday?" },
   { field: 'apptTime',   prompt: () => "And do you prefer morning or afternoon?" },
   { field: 'apptMatter', prompt: () => "Got it. In just a few words, what will this appointment be about — for example, a car accident, divorce, or a criminal matter?" },
-  { field: 'email',      prompt: () => "Last thing — what email address should we send your appointment confirmation to?" },
+  { field: 'email',      prompt: () => "Last thing — what is your email address? Feel free to spell it out one letter at a time." },
 ];
 
 function isBusinessHours(tz = 'America/Chicago', open = '09:00', close = '17:00') {
@@ -1215,7 +1228,7 @@ app.post('/api/phone/gather', async (req, res) => {
     session.emptyCount = (session.emptyCount || 0) + 1;
     if (session.emptyCount >= 3) {
       phoneSessions.delete(callSid);
-      sendPostCallSms(session.phone, session.name, session.firmName).catch(console.error);
+      sendPostCallSms(session.phone, session.name, session.email, session.firmName).catch(console.error);
       return res.type('text/xml').send(twiml(
         say(`I'm having trouble hearing you. Please try calling back, or you can visit our website to submit your information. Take care.`, v) +
         '<Hangup/>'
@@ -1355,7 +1368,7 @@ app.post('/api/phone/gather', async (req, res) => {
       const spelled = spellEmail(parsed);
       return res.type('text/xml').send(twiml(
         gather(gatherUrl,
-          `Got it. Let me read that back — ${spelled}. Is that correct? Please say yes or no.`, v)
+          `I have your email as: ${spelled}. Is that right? Say yes to confirm, or no to try again.`, v)
       ));
     }
 
@@ -1394,7 +1407,7 @@ app.post('/api/phone/gather', async (req, res) => {
         preferred_attorney: session.preferredAttorney || null, attorneys: session.attorneys || [],
       });
       phoneSessions.delete(callSid);
-      sendPostCallSms(session.phone, session.name, session.firmName).catch(console.error);
+      sendPostCallSms(session.phone, session.name, session.email, session.firmName).catch(console.error);
       const holiday = getHolidayGreeting();
       const holidaySuffix = holiday ? ` ${holiday}!` : '';
       const closing = urgent
@@ -1435,7 +1448,7 @@ app.post('/api/phone/gather', async (req, res) => {
           preferred_attorney: session.preferredAttorney || null, attorneys: session.attorneys || [],
         });
         phoneSessions.delete(callSid);
-        sendPostCallSms(session.phone, session.name, session.firmName).catch(console.error);
+        sendPostCallSms(session.phone, session.name, session.email, session.firmName).catch(console.error);
         const holiday = getHolidayGreeting();
         const holidaySuffix = holiday ? ` ${holiday}!` : '';
         const closing = urgent
@@ -1454,7 +1467,7 @@ app.post('/api/phone/gather', async (req, res) => {
           preferred_attorney: session.preferredAttorney || null, attorneys: session.attorneys || [],
         });
         phoneSessions.delete(callSid);
-        sendPostCallSms(session.phone, session.name, session.firmName).catch(console.error);
+        sendPostCallSms(session.phone, session.name, session.email, session.firmName).catch(console.error);
         const holiday = getHolidayGreeting();
         const holidaySuffix = holiday ? ` ${holiday}!` : '';
         const slotConfirm = session.apptSlot
@@ -1469,21 +1482,20 @@ app.post('/api/phone/gather', async (req, res) => {
     // Not confirmed — offer a retry or skip after 3 attempts
     session.emailAttempts = (session.emailAttempts || 1) + 1;
     if (session.emailAttempts > 3) {
-      // Too many attempts — skip email, complete the call
       session.email = '';
-      const skipMsg = `No problem at all. We will follow up with you by phone. ` +
+      const skipMsg = `No problem at all. We will follow up with you by phone at the number you called from. ` +
         (session.emailPhaseReturn === 'appointment'
           ? `Your appointment request has been received. We look forward to meeting you. Take care.`
           : `Your case information has been sent to the attorneys and someone will be in touch. You are in good hands. Take care.`);
       phoneSessions.delete(callSid);
-      sendPostCallSms(session.phone, session.name, session.firmName).catch(console.error);
+      sendPostCallSms(session.phone, session.name, '', session.firmName).catch(console.error);
       return res.type('text/xml').send(twiml(say(skipMsg, v) + '<Hangup/>'));
     }
 
     session.phase = 'email_respell';
     const retryPrompt = session.emailAttempts === 3
-      ? `No problem. This is your last chance — please say your email one more time, slowly. Or after this call, you can simply reply to our text message with your email.`
-      : `No problem at all. Please say your email address again, slowly and clearly. For example, say: john at gmail dot com.`;
+      ? `Let me try one more time. Please spell your email address out loud, one letter at a time. Take your time.`
+      : `No problem. Please spell your email address one letter at a time. For example: J — O — H — N, at, G — M — A — I — L, dot, C — O — M.`;
     return res.type('text/xml').send(twiml(gather(gatherUrl, retryPrompt, v)));
   }
 
@@ -1495,7 +1507,7 @@ app.post('/api/phone/gather', async (req, res) => {
     session.phase     = 'email_confirm';
     const spelled = spellEmail(parsed);
     return res.type('text/xml').send(twiml(
-      gather(gatherUrl, `I heard: ${spelled}. Is that correct? Say yes or no.`, v)
+      gather(gatherUrl, `I have: ${spelled}. Is that your email? Say yes to confirm, or no to try again.`, v)
     ));
   }
 
