@@ -605,10 +605,10 @@ function say(text, voice = VOICE_FEMALE) {
 
 function gather(action, text, voice = VOICE_FEMALE) {
   return (
+    say(text, voice) +
     `<Gather input="speech" action="${action}" method="POST" ` +
     `speechTimeout="3" timeout="12" language="en-US" ` +
     `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
-    say(text, voice) +
     `</Gather>` +
     `<Redirect method="POST">${action}</Redirect>`
   );
