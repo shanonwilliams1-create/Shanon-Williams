@@ -1523,10 +1523,18 @@ app.post('/api/phone/gather', async (req, res) => {
 
   // ── Mid-call pivot: caller changes their mind during intake or appointment ──
   if (session.phase === 'intake' || session.phase === 'appointment') {
-    const lower = speech.toLowerCase();
-    const pivotPhone   = /\bphone\b.*\binstead\b|\bphone\b.*\bcall\b.*\binstead\b|switch.*\bphone\b|do.*by.*phone|over the phone.*instead|actually.*phone|phone.*consult/.test(lower);
-    const pivotPerson  = /\bin.?person\b.*\binstead\b|switch.*in.?person|actually.*come in|actually.*visit|in.?person.*instead/.test(lower);
-    const pivotLive    = /\bspeak\b.*\battorney\b|\btalk\b.*\battorney\b|\bspeak\b.*\blawyer\b|\btalk\b.*\blawyer\b|speak.*someone.*now|connect.*attorney|transfer.*attorney/.test(lower);
+    const lowerPivot = speech.toLowerCase();
+
+    // Wants to speak to a live attorney right now
+    const pivotLive = /speak.*attorney|talk.*attorney|speak.*lawyer|talk.*lawyer|transfer.*attorney|connect.*attorney|speak.*someone.*now|live.*person/.test(lowerPivot);
+
+    // Wants to switch appointment type (broader matching for natural speech)
+    const pivotPhone = !pivotLive && (
+      /phone.*instead|phone.*call|switch.*phone|by phone|over.*phone|rather.*phone|do.*phone|phone.*work|change.*phone|phone.*visit|phone.*consult|call.*instead/.test(lowerPivot)
+    );
+    const pivotPerson = !pivotLive && !pivotPhone && (
+      /in.?person.*instead|come in|switch.*in.?person|rather.*in.?person|visit.*instead|office.*instead|in.?person.*visit|in.?person.*work/.test(lowerPivot)
+    );
 
     const FALLBACK_ATTORNEY_PIVOT = { name: 'an attorney', phone: '+18302653957' };
     const dialableAttyPivot = session.attorneys?.find(a => a.phone) || FALLBACK_ATTORNEY_PIVOT;
@@ -1543,18 +1551,23 @@ app.post('/api/phone/gather', async (req, res) => {
       ));
     }
 
+    // For type switches — just restart scheduling with the new type, no dialing needed
     if (pivotPhone || pivotPerson) {
       const newType = pivotPhone ? 'phone' : 'in-person';
       const label   = pivotPhone ? 'phone consultation' : 'in-person visit';
       session.apptType = newType;
-      session.phase    = 'holding-for-appt';
-      const screenUrlP = `${APP_URL}/api/phone/screen-call?name=${encodeURIComponent(session.name || 'a client')}`;
-      return res.type('text/xml').send(twiml(
-        say(`No problem — let me switch that to a ${label}. One moment while I check attorney availability.`, v) +
-        `<Dial timeout="15" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">` +
-        `<Number url="${screenUrlP}" method="POST">${dialableAttyPivot.phone}</Number>` +
-        `</Dial>`
-      ));
+      session.phase    = 'appointment';
+      session.step     = 0;
+      session.apptDay  = '';
+      session.apptTime = '';
+      session.apptSlot = '';
+      if (session.availableSlots?.length > 0) {
+        const opts = session.availableSlots.map((s, i) => `Option ${i + 1}: ${s.label}`).join('. ');
+        return res.type('text/xml').send(twiml(gather(gatherUrl,
+          `No problem — switching to a ${label}. Here are the available times: ${opts}. Which works best?`, v)));
+      }
+      return res.type('text/xml').send(twiml(gather(gatherUrl,
+        `No problem — switching to a ${label}. ${PHONE_APPT_STEPS[0].prompt()}`, v)));
     }
   }
 
