@@ -2519,7 +2519,6 @@ async function initDb() {
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS vip_phones TEXT DEFAULT '[]'`);
     await dbPool.query(`ALTER TABLE intakeai_clients   ADD COLUMN IF NOT EXISTS voice TEXT DEFAULT 'Polly.Joanna'`);
     await dbPool.query(`ALTER TABLE intakeai_clients   ADD COLUMN IF NOT EXISTS escalation_minutes INTEGER DEFAULT 5`);
-    await dbPool.query(`ALTER TABLE intakeai_leads     ADD COLUMN IF NOT EXISTS appt_slot TIMESTAMPTZ`);
 
     // ── Attorney auth tables ──────────────────────────────────────────────────
     await dbPool.query(`
@@ -2604,6 +2603,7 @@ async function initDb() {
         created_at         TIMESTAMPTZ DEFAULT NOW()
       )
     `);
+    await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS appt_slot TIMESTAMPTZ`);
     await dbPool.query(`
       CREATE TABLE IF NOT EXISTS intakeai_lead_alerts (
         id              SERIAL PRIMARY KEY,
