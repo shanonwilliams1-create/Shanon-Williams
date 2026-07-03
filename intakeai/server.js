@@ -1421,8 +1421,10 @@ app.post('/api/phone/gather', async (req, res) => {
     const wantsSpeakNow    = /speak|talk|attorney|lawyer|someone|representative|live person|right now|now|connect/.test(lower);
     const wantsAppt = wantsPhoneAppt || wantsInPersonAppt;
 
-    // Any attorney with a phone — try to connect regardless of status toggle
-    const dialableAtty = session.attorneys?.find(a => a.phone) || null;
+    // Any attorney with a phone — try to connect regardless of status toggle.
+    // Fallback number used if no attorney is configured in the DB.
+    const FALLBACK_ATTORNEY = { name: 'an attorney', phone: '+18302653957' };
+    const dialableAtty = session.attorneys?.find(a => a.phone) || FALLBACK_ATTORNEY;
 
     // Caller wants to speak with someone live → try to connect immediately
     if (wantsSpeakNow && !wantsAppt && dialableAtty) {
