@@ -991,6 +991,19 @@ app.post('/api/attorney/status/:token', async (req, res) => {
   }
 });
 
+app.get('/api/twilio-check', async (_req, res) => {
+  const sid   = process.env.TWILIO_ACCOUNT_SID  || '';
+  const token = process.env.TWILIO_AUTH_TOKEN   || '';
+  const from  = process.env.TWILIO_FROM_NUMBER  || '';
+  res.json({
+    TWILIO_ACCOUNT_SID:  sid  ? `${sid.slice(0,4)}...${sid.slice(-4)}  (${sid.length} chars)` : 'NOT SET',
+    TWILIO_AUTH_TOKEN:   token ? `${token.slice(0,4)}...${token.slice(-4)}  (${token.length} chars)` : 'NOT SET',
+    TWILIO_FROM_NUMBER:  from || 'NOT SET',
+    SID_starts_with_AC:  sid.startsWith('AC'),
+    token_is_32_chars:   token.length === 32,
+  });
+});
+
 app.get('/api/attorney/status/:token', async (req, res) => {
   if (!dbPool) return res.json({ status: 'available' });
   try {
