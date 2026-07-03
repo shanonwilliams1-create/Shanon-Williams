@@ -3121,6 +3121,111 @@ app.post('/api/outreach/unsubscribe', async (req, res) => {
   res.json({ ok: true });
 });
 
+// ── Legal pages (served before static so they're always reachable) ───────────
+const LEGAL_STYLE = `
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#1f2937;background:#f9fafb;padding:40px 20px}
+    .wrap{max-width:720px;margin:0 auto;background:#fff;border-radius:12px;padding:48px;box-shadow:0 1px 8px rgba(0,0,0,.08)}
+    h1{font-size:28px;font-weight:700;margin-bottom:8px;color:#111827}
+    .sub{color:#6b7280;font-size:14px;margin-bottom:36px}
+    h2{font-size:17px;font-weight:600;margin:28px 0 10px;color:#111827}
+    p,li{font-size:15px;line-height:1.7;color:#374151}
+    ul{padding-left:20px;margin-top:6px}
+    li{margin-bottom:6px}
+    a{color:#7c3aed}
+    .footer{margin-top:40px;padding-top:24px;border-top:1px solid #e5e7eb;font-size:13px;color:#9ca3af}
+  </style>`;
+
+app.get('/policy', (_req, res) => {
+  res.type('text/html').send(`<!doctype html><html lang="en"><head>${LEGAL_STYLE}<title>Privacy Policy — IntakeAI</title></head><body>
+<div class="wrap">
+  <h1>Privacy Policy</h1>
+  <p class="sub">IntakeAI &nbsp;·&nbsp; Last updated: ${new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})}</p>
+
+  <h2>1. Who We Are</h2>
+  <p>IntakeAI ("we," "us," or "our") provides an automated phone and chat intake service for law firms. Our service collects information from prospective legal clients on behalf of the law firm you contacted.</p>
+
+  <h2>2. Information We Collect</h2>
+  <ul>
+    <li>Your name and phone number (captured automatically when you call)</li>
+    <li>Email address (if provided during intake)</li>
+    <li>A description of your legal matter, case type, and urgency</li>
+    <li>Appointment preferences</li>
+    <li>Call recordings (voicemail only, where applicable)</li>
+  </ul>
+
+  <h2>3. How We Use Your Information</h2>
+  <ul>
+    <li>To route your inquiry to the appropriate attorney or law firm</li>
+    <li>To send you SMS confirmation messages and follow-up communications</li>
+    <li>To schedule appointments and send reminders</li>
+    <li>To improve the accuracy and quality of our intake system</li>
+  </ul>
+
+  <h2>4. SMS Messaging</h2>
+  <p>By calling our intake line, you consent to receive SMS messages from us regarding your intake submission, appointment confirmations, and follow-up communications. Message and data rates may apply. You can opt out at any time by replying <strong>STOP</strong> to any message. For help, reply <strong>HELP</strong>.</p>
+
+  <h2>5. Data Sharing</h2>
+  <p>Your information is shared only with the law firm you contacted. We do not sell, rent, or share your personal information with any third parties for marketing purposes.</p>
+
+  <h2>6. Data Retention</h2>
+  <p>We retain your intake information for up to 2 years or until the law firm requests deletion, whichever comes first.</p>
+
+  <h2>7. Your Rights</h2>
+  <p>You may request access to, correction of, or deletion of your personal information at any time by contacting us at the address below.</p>
+
+  <h2>8. Security</h2>
+  <p>We use industry-standard encryption and security practices to protect your information in transit and at rest.</p>
+
+  <h2>9. Contact Us</h2>
+  <p>For privacy-related questions: <a href="mailto:support@myintakeai.com">support@myintakeai.com</a></p>
+
+  <div class="footer">© ${new Date().getFullYear()} IntakeAI. All rights reserved. &nbsp;·&nbsp; <a href="/terms">Terms of Service</a></div>
+</div></body></html>`);
+});
+
+app.get('/terms', (_req, res) => {
+  res.type('text/html').send(`<!doctype html><html lang="en"><head>${LEGAL_STYLE}<title>Terms of Service — IntakeAI</title></head><body>
+<div class="wrap">
+  <h1>Terms of Service</h1>
+  <p class="sub">IntakeAI &nbsp;·&nbsp; Last updated: ${new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})}</p>
+
+  <h2>1. Acceptance of Terms</h2>
+  <p>By calling our intake line or using any IntakeAI service, you agree to these Terms of Service. If you do not agree, please discontinue use.</p>
+
+  <h2>2. Description of Service</h2>
+  <p>IntakeAI provides an automated voice and chat intake system that collects information from prospective legal clients and forwards that information to the relevant law firm. IntakeAI is not a law firm and does not provide legal advice.</p>
+
+  <h2>3. No Attorney-Client Relationship</h2>
+  <p>Submitting information through IntakeAI does not create an attorney-client relationship. An attorney-client relationship is formed only when a law firm explicitly agrees to represent you in writing.</p>
+
+  <h2>4. SMS Communications</h2>
+  <p>By providing your phone number and calling our intake line, you consent to receive automated SMS messages related to your intake, including confirmations, appointment reminders, and follow-up messages. You may opt out at any time by replying <strong>STOP</strong>. Message and data rates may apply.</p>
+
+  <h2>5. Accuracy of Information</h2>
+  <p>You agree to provide accurate and truthful information during the intake process. Providing false information may affect the ability of an attorney to assist you.</p>
+
+  <h2>6. Limitation of Liability</h2>
+  <p>IntakeAI is provided "as is." We are not liable for any delays in attorney response, missed communications, or outcomes of your legal matter. Our liability is limited to the maximum extent permitted by law.</p>
+
+  <h2>7. Privacy</h2>
+  <p>Your use of our service is also governed by our <a href="/policy">Privacy Policy</a>, which is incorporated into these Terms by reference.</p>
+
+  <h2>8. Changes to Terms</h2>
+  <p>We may update these Terms at any time. Continued use of the service after changes constitutes acceptance of the revised Terms.</p>
+
+  <h2>9. Governing Law</h2>
+  <p>These Terms are governed by the laws of the State of Texas, without regard to conflict of law principles.</p>
+
+  <h2>10. Contact Us</h2>
+  <p>For questions about these Terms: <a href="mailto:support@myintakeai.com">support@myintakeai.com</a></p>
+
+  <div class="footer">© ${new Date().getFullYear()} IntakeAI. All rights reserved. &nbsp;·&nbsp; <a href="/policy">Privacy Policy</a></div>
+</div></body></html>`);
+});
+
 // ── Static frontend ───────────────────────────────────────────────────────────
 app.use(express.static(join(__dirname, 'dist')));
 app.get('*', (_req, res) => {
