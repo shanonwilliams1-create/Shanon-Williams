@@ -1638,7 +1638,7 @@ app.post('/api/phone/gather', async (req, res) => {
   if (session.phase === 'urgency-check') {
     const lowerUC = speech.toLowerCase();
     const wantsContact = /yes|yeah|please|do|try|go ahead|sure|absolutely/.test(lowerUC);
-    const FALLBACK_ATTORNEY_UC = { name: 'an attorney', phone: '+18302653957' };
+    const FALLBACK_ATTORNEY_UC = { name: 'an attorney', phone: '+18302012262' };
     const dialableAttyUC = session.attorneys?.find(a => a.phone) || FALLBACK_ATTORNEY_UC;
 
     if (wantsContact && dialableAttyUC) {
