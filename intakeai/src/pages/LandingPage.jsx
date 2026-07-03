@@ -200,13 +200,13 @@ export default function LandingPage() {
             AI-powered intake — live in one day
           </div>
           <h1 className="text-4xl sm:text-5xl md:text-6xl font-extrabold leading-tight mb-6 max-w-4xl mx-auto">
-            Replace Your Receptionist.<br />
-            <span className="text-violet-300">Never Miss a Client Again.</span>
+            Getting No One on the Phone<br />
+            <span className="text-violet-300">Is So Much Worse Than a Voicemail.</span>
           </h1>
           <p className="text-lg md:text-xl text-violet-100 mb-10 max-w-2xl mx-auto leading-relaxed">
-            IntakeAI answers every call and chat — day, night, weekends — qualifies the client,
-            scores urgency, and alerts your attorney instantly. A full-time receptionist costs $40,000/year.
-            IntakeAI starts at $250/month.
+            When a potential client calls your firm and hits voicemail, they hang up and call your competitor.
+            IntakeAI answers every call and chat 24/7, qualifies the client, scores urgency, and texts your
+            attorney — before that client even puts their phone down.
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
             <a href="#demo"
@@ -237,6 +237,33 @@ export default function LandingPage() {
         </div>
       </div>
 
+      {/* ── Missed call pain ── */}
+      <section className="bg-gray-950 py-16 text-white">
+        <div className="max-w-4xl mx-auto px-4 text-center">
+          <p className="text-xs font-semibold tracking-widest text-violet-400 uppercase mb-4">The problem every firm has</p>
+          <h2 className="text-2xl md:text-3xl font-bold mb-6">
+            Every missed call is a case walking out the door.
+          </h2>
+          <p className="text-gray-400 max-w-2xl mx-auto mb-10 leading-relaxed">
+            62% of callers won't leave a voicemail. They hang up and dial the next result on Google.
+            After-hours, weekends, holidays — those are exactly the moments clients are searching for an attorney.
+            IntakeAI is there every single time.
+          </p>
+          <div className="grid sm:grid-cols-3 gap-6 text-center">
+            {[
+              { stat: '62%', label: 'of callers hang up instead of leaving a voicemail' },
+              { stat: '5 min', label: 'average response time for IntakeAI vs. hours for a callback' },
+              { stat: '24 / 7', label: 'coverage — nights, weekends, and holidays included' },
+            ].map(({ stat, label }) => (
+              <div key={stat} className="bg-white/5 rounded-2xl p-6 border border-white/10">
+                <p className="text-3xl font-extrabold text-violet-300 mb-2">{stat}</p>
+                <p className="text-sm text-gray-400 leading-snug">{label}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
       {/* ── How It Works ── */}
       <section id="how-it-works" className="max-w-6xl mx-auto px-4 py-24">
         <div className="text-center mb-14">
@@ -263,24 +290,32 @@ export default function LandingPage() {
       <section id="demo" className="bg-violet-50 py-24">
         <div className="max-w-6xl mx-auto px-4">
           <div className="text-center mb-10">
-            <h2 className="text-3xl md:text-4xl font-bold mb-3">See It In Action</h2>
+            <h2 className="text-3xl md:text-4xl font-bold mb-3">Try It Live — Right Now</h2>
             <p className="text-gray-500 max-w-xl mx-auto">
-              Click the <strong className="text-violet-700">"Free Case Review"</strong> button
-              in the bottom-right corner to try the live intake chat right now.
+              This is the real intake bot your clients would interact with. Go ahead — give it a case.
             </p>
           </div>
-          <div className="grid md:grid-cols-3 gap-6 max-w-3xl mx-auto">
-            {[
-              { icon: '💬', label: 'Click the chat button', sub: 'Bottom-right corner of this page' },
-              { icon: '📋', label: 'Answer a few questions', sub: 'Name, case type, description, urgency' },
-              { icon: '⚡', label: 'See instant scoring', sub: 'Urgency detection fires in real time' },
-            ].map(({ icon, label, sub }) => (
-              <div key={label} className="bg-white rounded-2xl p-6 text-center shadow-sm border border-violet-100">
-                <div className="text-4xl mb-3">{icon}</div>
-                <p className="font-semibold text-gray-900 mb-1">{label}</p>
-                <p className="text-sm text-gray-500">{sub}</p>
-              </div>
-            ))}
+          <div className="flex flex-col md:flex-row gap-10 items-start justify-center">
+            {/* Inline chat panel */}
+            <div className="w-full max-w-sm mx-auto md:mx-0 flex-shrink-0">
+              <IntakeChatWidget inline />
+            </div>
+            {/* Side callouts */}
+            <div className="flex flex-col gap-5 max-w-xs mx-auto md:mx-0 pt-2">
+              {[
+                { icon: '🎯', title: 'Instant lead scoring', body: 'Try mentioning an arrest, a deadline, or an emergency. Watch the urgency flag fire.' },
+                { icon: '📲', title: 'Attorney alert fires', body: 'In production, your attorney gets an SMS and email the moment intake completes.' },
+                { icon: '🌙', title: 'Works at 2am', body: 'This same bot answers calls and chats on nights, weekends, and holidays — no human needed.' },
+              ].map(({ icon, title, body }) => (
+                <div key={title} className="flex gap-4 items-start">
+                  <div className="text-2xl flex-shrink-0 mt-0.5">{icon}</div>
+                  <div>
+                    <p className="font-semibold text-gray-900 text-sm mb-1">{title}</p>
+                    <p className="text-sm text-gray-500 leading-relaxed">{body}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </section>

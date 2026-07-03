@@ -404,15 +404,30 @@ app.get('/widget.js', (req, res) => {
   res.sendFile(join(__dirname, 'widget.js'));
 });
 
-app.post('/api/intake/chat/start', widgetCors, (req, res) => {
+app.post('/api/intake/chat/start', widgetCors, async (req, res) => {
   const id = uid();
+  const clientToken = (req.body?.client_token || '').trim() || null;
+
+  let firmName = '';
+  if (clientToken && dbPool) {
+    try {
+      const { rows } = await dbPool.query(
+        'SELECT firm_name FROM intakeai_clients WHERE client_token=$1', [clientToken]
+      );
+      firmName = rows[0]?.firm_name || '';
+    } catch (e) {
+      console.error('chat/start firmName lookup:', e.message);
+    }
+  }
+
   const session = {
     step: 0,
     source: req.body?.source || 'chat',
-    clientToken: (req.body?.client_token || '').trim() || null,
+    clientToken,
+    firmName,
   };
   intakeSessions.set(id, session);
-  res.json({ session_id: id, message: INTAKE_STEPS[0](session), done: false });
+  res.json({ session_id: id, message: INTAKE_STEPS[0](session), done: false, firm_name: firmName });
 });
 
 app.post('/api/intake/chat/message', widgetCors, async (req, res) => {

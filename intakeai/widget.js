@@ -191,7 +191,7 @@
             <svg viewBox="0 0 24 24"><path d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg>
           </div>
           <div class="hdr-text">
-            <p>Legal Intake Assistant</p>
+            <p id="WGT_TITLE">Legal Intake Assistant</p>
             <p>Available 24/7 &mdash; replies instantly</p>
           </div>
         </div>
@@ -387,6 +387,10 @@
       const d = await r.json();
       sid = d.session_id;
       sessionStorage.setItem(SID_KEY, sid);
+      if (d.firm_name) {
+        const titleEl = shadow.getElementById('WGT_TITLE');
+        if (titleEl) titleEl.textContent = d.firm_name;
+      }
       hideTyping();
       if (d.message) addMsg(d.message, 'ai');
     } catch {
