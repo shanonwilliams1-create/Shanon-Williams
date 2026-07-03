@@ -71,7 +71,7 @@ function CopyBox({ value }) {
   );
 }
 
-function StepFirmInfo({ data, update, togglePractice }) {
+function StepFirmInfo({ data, update, togglePractice, plan }) {
   return (
     <div className="space-y-6">
       <div>
@@ -644,7 +644,7 @@ export default function OnboardingPage() {
         </div>
 
         <div className="bg-white rounded-2xl border border-gray-200 p-8 shadow-sm">
-          {step === 1 && <StepFirmInfo data={data} update={update} togglePractice={togglePractice} />}
+          {step === 1 && <StepFirmInfo data={data} update={update} togglePractice={togglePractice} plan={plan} />}
           {step === 2 && <StepAlerts data={data} update={update} />}
           {step === 3 && <StepPhone data={data} update={update} />}
 
