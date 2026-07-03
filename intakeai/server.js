@@ -1416,27 +1416,39 @@ app.post('/api/phone/gather', async (req, res) => {
       ));
     }
 
-    const wantsPhoneAppt = /phone.*consult|consult.*phone|phone.*appoint|call.*back|schedule.*call|schedule.*phone|phone.*schedul|consultation|by phone|over the phone|phone appointment/.test(lower);
+    const wantsPhoneAppt   = /phone.*consult|consult.*phone|phone.*appoint|call.*back|schedule.*call|schedule.*phone|phone.*schedul|consultation|by phone|over the phone|phone appointment/.test(lower);
     const wantsInPersonAppt = /appoint|schedul|meet|come in|visit|in.?person|office|see|in person/.test(lower);
+    const wantsSpeakNow    = /speak|talk|attorney|lawyer|someone|representative|live person|right now|now|connect/.test(lower);
     const wantsAppt = wantsPhoneAppt || wantsInPersonAppt;
+
+    // Any attorney with a phone — try to connect regardless of status toggle
+    const dialableAtty = session.attorneys?.find(a => a.phone) || null;
+
+    // Caller wants to speak with someone live → try to connect immediately
+    if (wantsSpeakNow && !wantsAppt && dialableAtty) {
+      session.phase    = 'holding-for-appt';
+      session.apptType = 'intake';
+      console.log(`Phone: ${session.name} wants to speak with attorney — trying live connect with ${dialableAtty.name} (${dialableAtty.phone})`);
+      return res.type('text/xml').send(twiml(
+        say(`Of course, ${session.name}. Please hold for just a moment while I check if ${dialableAtty.name || 'an attorney'} is available right now.`, v) +
+        `<Dial timeout="20" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">${dialableAtty.phone}</Dial>`
+      ));
+    }
 
     if (wantsAppt) {
       session.apptType = wantsPhoneAppt ? 'phone' : 'in-person';
 
-      // For in-person: put caller on hold and try to connect with an available attorney first
-      if (!wantsPhoneAppt) {
-        const availableAtty = session.attorneys?.find(a => a.phone && a.status === 'available');
-        if (availableAtty) {
-          session.phase = 'holding-for-appt';
-          console.log(`Phone: ${session.name} wants in-person — trying live connect with ${availableAtty.name} (${availableAtty.phone})`);
-          return res.type('text/xml').send(twiml(
-            say(`Of course, ${session.name}. Please hold for just a moment while I check if ${availableAtty.name || 'an attorney'} is available to speak with you right now.`, v) +
-            `<Dial timeout="15" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">${availableAtty.phone}</Dial>`
-          ));
-        }
+      // For in-person or phone appt: try to connect with any attorney with a phone first
+      if (dialableAtty) {
+        session.phase = 'holding-for-appt';
+        console.log(`Phone: ${session.name} wants ${session.apptType} — trying live connect with ${dialableAtty.name} (${dialableAtty.phone})`);
+        return res.type('text/xml').send(twiml(
+          say(`Of course, ${session.name}. Please hold for just a moment while I check if ${dialableAtty.name || 'an attorney'} is available to speak with you right now.`, v) +
+          `<Dial timeout="20" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">${dialableAtty.phone}</Dial>`
+        ));
       }
 
-      // Phone consultation or no available attorney — go straight to scheduling
+      // No attorney phone on file — go straight to scheduling
       session.phase = 'appointment';
       session.step  = 0;
       const primaryCal = session.attorneys?.find(a => a.calendar_url)?.calendar_url || null;
@@ -1457,7 +1469,6 @@ app.post('/api/phone/gather', async (req, res) => {
     } else {
       session.phase = 'intake';
       session.step  = 0;
-      // If they described a crisis while answering the routing question, capture it
       if (distress.crisis || distress.emotional) {
         session.distressed = true;
       }
@@ -1605,38 +1616,16 @@ app.post('/api/phone/gather', async (req, res) => {
       }
     }
 
-    // Not confirmed — offer one retry, then skip gracefully
-    session.emailAttempts = (session.emailAttempts || 1) + 1;
-    if (session.emailAttempts > 2) {
-      session.email = '';
-      const skipMsg = `That is perfectly okay. We have everything we need. We will follow up with you by text message at the number you called from. ` +
-        (session.emailPhaseReturn === 'appointment'
-          ? `Your appointment request has been received. We look forward to speaking with you. Take care.`
-          : `Your information has been sent to the attorneys and someone will be in touch soon. You are in good hands. Take care.`);
-      phoneSessions.delete(callSid);
-      sendPostCallSms(session.phone, session.name, '', session.firmName).catch(console.error);
-      return res.type('text/xml').send(twiml(say(skipMsg, v) + '<Hangup/>'));
-    }
-
-    session.phase = 'email_respell';
-    const retryPrompt = `Let me try one more time. Spell out the letters of your username one at a time — for example S, H, A, N, O, N — then say "at", then say the provider name as one word — like "gmail" or "icloud" — then say "dot com". Take all the time you need.`;
-    return res.type('text/xml').send(twiml(gather(gatherUrl, retryPrompt, v)));
-  }
-
-  // ── Email respell: receive the corrected email ─────────────────────────────
-  if (session.phase === 'email_respell') {
-    // After the first failed confirmation, switch to strict letter-by-letter parsing
-    // so phonetic correction can't silently alter unusual name spellings (e.g. Shanon → Shannon).
-    const parsed = (session.emailAttempts || 1) >= 2
-      ? parseLetterStrict(speech)
-      : parseSpokenEmail(speech);
-    session.email     = parsed;
-    session.emailRaw  = speech;
-    session.phase     = 'email_confirm';
-    const spelled = spellEmail(parsed);
-    return res.type('text/xml').send(twiml(
-      gather(gatherUrl, `I have: ${spelled}. Is that your email? Say yes to confirm, or no to try again.`, v)
-    ));
+    // Not confirmed — skip email gracefully after one attempt.
+    // Letter-by-letter spelling is too unreliable over phone STT — don't retry it.
+    session.email = '';
+    const skipMsg = `That is perfectly okay. We have everything we need. We will reach out to you at the number you called from. ` +
+      (session.emailPhaseReturn === 'appointment'
+        ? `Your appointment request has been received. We look forward to speaking with you. Take care.`
+        : `Your information has been sent to the attorneys and someone will be in touch soon. You are in good hands. Take care.`);
+    phoneSessions.delete(callSid);
+    sendPostCallSms(session.phone, session.name, '', session.firmName).catch(console.error);
+    return res.type('text/xml').send(twiml(say(skipMsg, v) + '<Hangup/>'));
   }
 
   // ── Appointment: schedule in-person visit ─────────────────────────────────
