@@ -1272,6 +1272,41 @@ app.post('/api/phone/recording-complete', async (req, res) => {
   }
 });
 
+// POST /api/phone/status — Twilio calls this when a call ends (configure as Status Callback URL)
+// This is the safety net: if the call drops before intake completes, we still send an SMS.
+// Sessions are deleted when intake completes normally, so a session still present here
+// means the call ended before the flow finished.
+app.post('/api/phone/status', async (req, res) => {
+  const callSid    = req.body?.CallSid    || '';
+  const callStatus = req.body?.CallStatus || '';
+  const from       = req.body?.From       || '';
+
+  res.sendStatus(204); // Twilio doesn't use the response body — reply immediately
+
+  if (callStatus !== 'completed') return;
+
+  const session = phoneSessions.get(callSid);
+  if (!session) return; // intake completed normally and already sent SMS — nothing to do
+
+  const phone = session.phone || from;
+  const name  = session.name  || '';
+  console.log(`Phone status: call ${callSid} ended (${callStatus}) — session still open for ${phone}, sending follow-up SMS`);
+
+  phoneSessions.delete(callSid);
+
+  if (!phone || isRestrictedLine(phone)) {
+    console.log(`Phone status: skipping SMS — ${!phone ? 'no number' : 'restricted line ' + phone}`);
+    return;
+  }
+
+  const firmLine = session.firmName ? ` from ${session.firmName}` : '';
+  const greeting = name ? `Hi ${name}` : 'Hi there';
+  const body = `${greeting} — we didn't get to finish your intake${firmLine}. Please reply to this message with your email address and a brief description of your situation, and an attorney will follow up with you within one business day. Reply STOP to opt out.`;
+
+  const ok = await sendSMS(phone, body);
+  console.log(`Phone status: follow-up SMS ${ok ? 'sent OK' : 'FAILED'} to ...${phone.slice(-4)}`);
+});
+
 app.post('/api/phone/gather', async (req, res) => {
   const callSid = req.query.sid;
   const speech  = (req.body?.SpeechResult || '').trim();
