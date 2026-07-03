@@ -614,12 +614,12 @@ function gather(action, text, voice = VOICE_FEMALE) {
   );
 }
 
-// Long-listen gather: <Say> before <Gather> (Polly Neural requirement), auto speech timeout
+// Long-listen gather: 5s silence before submitting so pauses mid-story don't cut the caller off
 function longGather(action, text, voice = VOICE_FEMALE) {
   return (
     say(text, voice) +
     `<Gather input="speech" action="${action}" method="POST" ` +
-    `speechTimeout="auto" timeout="20" language="en-US" ` +
+    `speechTimeout="5" timeout="20" language="en-US" ` +
     `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
     `</Gather>` +
     `<Redirect method="POST">${action}</Redirect>`
@@ -1432,6 +1432,7 @@ app.post('/api/phone/gather', async (req, res) => {
   // ── Listen: caller tells us their situation, we route based on hours ────────
   if (session.phase === 'listen') {
     session.description = speech;
+    session.apptMatter  = speech; // already have the story — don't ask again later
 
     // Try to pull their name from what they said
     if (!session.name) {
@@ -1825,6 +1826,12 @@ app.post('/api/phone/gather', async (req, res) => {
         const chosen = session.availableSlots[Math.min(idx, session.availableSlots.length - 1)];
         session.apptSlot = chosen.iso;
         session.apptDay  = chosen.label;
+        // Skip "what's this about" if we already captured it from the listen phase
+        if (session.apptMatter) {
+          session.step = 2;
+          return res.type('text/xml').send(twiml(gather(gatherUrl,
+            `Perfect! I have you down for ${chosen.label}. What email address should we send your confirmation to?`, v)));
+        }
         session.step = 1;
         return res.type('text/xml').send(twiml(gather(gatherUrl,
           `Perfect! I have you down for ${chosen.label}. In a few words, what will this appointment be about — for example, a car accident, injury case, or divorce?`,
@@ -1856,6 +1863,10 @@ app.post('/api/phone/gather', async (req, res) => {
     } else {
       // Free-form fallback (no calendar connected or fully booked)
       const steps = PHONE_APPT_STEPS;
+      // Skip apptMatter step if already captured from listen phase
+      if (steps[session.step]?.field === 'apptMatter' && session.apptMatter) {
+        session.step += 1;
+      }
       // Email step: parse and confirm
       if (steps[session.step]?.field === 'email') {
         const parsed = parseSpokenEmail(speech);
