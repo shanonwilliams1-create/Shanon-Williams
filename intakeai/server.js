@@ -1138,7 +1138,7 @@ app.post('/api/phone/dial-fallback', async (req, res) => {
     const v = session.voice || VOICE_FEMALE;
     const attyName = session.attorneys?.find(a => a.phone)?.name || 'the attorney';
     console.log(`Phone: ${attyName} busy (${dialStatus}) for ${session.name} — offering ${session.apptType} scheduling`);
-    const busyMsg = `${attyName} is currently with another client and wasn't able to take your call. No problem — let me help you schedule ${session.apptType === 'phone' ? 'a phone consultation' : 'an in-person visit'} instead.`;
+    const busyMsg = `${attyName} is unavailable right now. Let me schedule ${session.apptType === 'phone' ? 'a phone consultation' : 'an in-person visit'} for you.`;
     session.phase = 'appointment';
     session.step  = 0;
     const primaryCal = session.attorneys?.find(a => a.calendar_url)?.calendar_url || null;
