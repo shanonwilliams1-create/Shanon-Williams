@@ -302,6 +302,79 @@ function detectDistress(speech) {
   return { emergency, crisis, emotional, distressed: crisis || emotional || fragmented };
 }
 
+// ── Email spelling helpers ────────────────────────────────────────────────────
+const PHONETIC_MAP = {
+  alpha:'a',bravo:'b',charlie:'c',delta:'d',echo:'e',foxtrot:'f',golf:'g',
+  hotel:'h',india:'i',juliet:'j',kilo:'k',lima:'l',mike:'m',november:'n',
+  oscar:'o',papa:'p',quebec:'q',romeo:'r',sierra:'s',tango:'t',uniform:'u',
+  victor:'v',whiskey:'w','x-ray':'x',xray:'x',yankee:'y',zulu:'z',
+  ay:'a',bee:'b',see:'c',sea:'c',dee:'d',ef:'f',eff:'f',gee:'g',aitch:'h',
+  eye:'i',jay:'j',kay:'k',el:'l',em:'m',en:'n',oh:'o',owe:'o',pee:'p',
+  cue:'q',ar:'r',ess:'s',tee:'t',vee:'v',double:'w',ex:'x',why:'y',
+  zee:'z',zed:'z',
+};
+
+function parseSpokenEmail(speech) {
+  let s = (speech || '').toLowerCase().trim();
+  // Already a valid email? Return it directly.
+  const direct = s.match(/[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}/);
+  if (direct) return direct[0];
+  // Replace spoken words with symbols
+  s = s
+    .replace(/\bat\s+sign\b/g, '@').replace(/\bat\b/g, '@')
+    .replace(/\bdot\b/g, '.').replace(/\bperiod\b/g, '.')
+    .replace(/\bdash\b/g, '-').replace(/\bhyphen\b/g, '-')
+    .replace(/\bunderscore\b/g, '_').replace(/\bblank\b/g, '')
+    .replace(/\bspace\b/g, '').replace(/\bno\s+space\b/g, '');
+  // Map phonetic words to single letters, collapse spaced-out letters
+  const tokens = s.split(/\s+/);
+  const mapped = tokens.map(t => {
+    if ('@._-'.includes(t)) return t;
+    if (t.length === 1 && /[a-z0-9]/.test(t)) return t;
+    if (PHONETIC_MAP[t]) return PHONETIC_MAP[t];
+    return t; // domain words like "gmail", "yahoo", etc.
+  });
+  const result = mapped.join('');
+  // Try to find email in the result
+  const parsed = result.match(/[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}/);
+  return parsed ? parsed[0] : result;
+}
+
+function spellEmail(email) {
+  return (email || '').split('').map(c => {
+    if (c === '@') return 'at sign';
+    if (c === '.') return 'dot';
+    if (c === '-') return 'dash';
+    if (c === '_') return 'underscore';
+    if (/[a-z0-9]/i.test(c)) return c.toUpperCase();
+    return c;
+  }).join(', ');
+}
+
+// Returns true for jail lines, anonymous numbers, and toll-free collect-call services
+function isRestrictedLine(from) {
+  if (!from) return true;
+  const lower = from.toLowerCase().trim();
+  if (/^(anonymous|restricted|blocked|unknown|private)$/.test(lower)) return true;
+  if (lower === '+266696687') return true; // T-Mobile anonymous placeholder
+  const digits = from.replace(/\D/g, '');
+  if (digits.length < 7) return true;
+  // Toll-free prefixes used by Securus, GTL/ViaPath, ICSolutions and similar jail phone carriers
+  const areaCode = digits.length >= 10 ? digits.slice(-10, -7) : '';
+  if (['800','833','844','855','866','877','888'].includes(areaCode)) return true;
+  return false;
+}
+
+async function sendPostCallSms(to, name, firmName) {
+  if (!to || isRestrictedLine(to)) return;
+  const firmLine = firmName ? ` from ${firmName}` : '';
+  const body =
+    `Hi ${name || 'there'} — this is your intake confirmation${firmLine}. ` +
+    `Reply to this message with your email address and we will send your case summary right over. ` +
+    `Reply STOP to opt out.`;
+  await sendSMS(to, body);
+}
+
 function parseIntakeInput(step, input, session) {
   const txt = input.trim();
   if (step === 0) session.name = txt.split(' ')[0];
@@ -1182,7 +1255,7 @@ app.post('/api/phone/gather', async (req, res) => {
   // ── Intake: message + details for attorney follow-up ─────────────────────
   if (session.phase === 'intake') {
     const steps = PHONE_INTAKE_STEPS;
-    session[steps[session.step].field] = speech;
+    const currentField = steps[session.step]?.field;
 
     // Check for emergency at any point during intake
     const distress = detectDistress(speech);
@@ -1193,9 +1266,26 @@ app.post('/api/phone/gather', async (req, res) => {
       ));
     }
 
+    // Email step: parse and confirm before finalising
+    if (currentField === 'email') {
+      const parsed = parseSpokenEmail(speech);
+      session.email            = parsed;
+      session.emailRaw         = speech;
+      session.emailAttempts    = 1;
+      session.phase            = 'email_confirm';
+      session.emailPhaseReturn = 'intake';
+      const spelled = spellEmail(parsed);
+      return res.type('text/xml').send(twiml(
+        gather(gatherUrl,
+          `Got it. Let me read that back — ${spelled}. Is that correct? Please say yes or no.`, v)
+      ));
+    }
+
+    session[currentField] = speech;
     session.step += 1;
 
     if (session.step >= steps.length) {
+      // Reached completion without an email step (shouldn't happen but handle gracefully)
       const score  = scoreIntake(session);
       const urgent = score >= 8;
       const summary =
@@ -1216,6 +1306,7 @@ app.post('/api/phone/gather', async (req, res) => {
         preferred_attorney: session.preferredAttorney || null, attorneys: session.attorneys || [],
       });
       phoneSessions.delete(callSid);
+      sendPostCallSms(session.phone, session.name, session.firmName).catch(console.error);
       const holiday = getHolidayGreeting();
       const holidaySuffix = holiday ? ` ${holiday}!` : '';
       const closing = urgent
@@ -1227,10 +1318,102 @@ app.post('/api/phone/gather', async (req, res) => {
     return res.type('text/xml').send(twiml(gather(gatherUrl, steps[session.step].prompt(session), v)));
   }
 
+  // ── Email confirm: read back parsed email and ask yes/no ──────────────────
+  if (session.phase === 'email_confirm') {
+    const lower     = speech.toLowerCase();
+    const confirmed = /\b(yes|yeah|yep|correct|right|that.?s right|sure|good|perfect|uh.?huh|affirmative)\b/.test(lower);
+    const denied    = !confirmed && /\b(no|nope|wrong|incorrect|that.?s wrong|not right|change|different|try again)\b/.test(lower);
+
+    if (confirmed) {
+      // ── Intake completion ─────────────────────────────────────────────────
+      if (session.emailPhaseReturn === 'intake') {
+        const score  = scoreIntake(session);
+        const urgent = score >= 8;
+        const summary =
+          `New IntakeAI Phone Lead (score: ${score}/10${urgent ? ' — URGENT' : ''})\n` +
+          `Name:        ${session.name}\n` +
+          `Case Type:   ${session.caseType}\n` +
+          `Description: ${session.description}\n` +
+          `Urgency:     ${session.urgency}\n` +
+          `Phone:       ${session.phone}\n` +
+          `Email:       ${session.email}\n` +
+          `Source:      ${session.source || 'phone'}\n` +
+          `Time:        ${new Date().toLocaleString()}`;
+        console.log('\n── PHONE LEAD ──────────────────\n' + summary + '\n────────────────────────────────');
+        await saveLead({
+          client_token: session.clientToken, name: session.name, phone: session.phone,
+          email: session.email, case_type: session.caseType, description: session.description,
+          urgency: session.urgency, score, source: session.source || 'phone',
+          preferred_attorney: session.preferredAttorney || null, attorneys: session.attorneys || [],
+        });
+        phoneSessions.delete(callSid);
+        sendPostCallSms(session.phone, session.name, session.firmName).catch(console.error);
+        const holiday = getHolidayGreeting();
+        const holidaySuffix = holiday ? ` ${holiday}!` : '';
+        const closing = urgent
+          ? `Thank you, ${session.name}. I have flagged your case as urgent. An attorney will reach out to you as soon as possible — please keep your phone nearby. You did the right thing by calling.${holidaySuffix} Take care.`
+          : `Thank you, ${session.name}. Everything has been sent to the attorneys and someone will follow up with you within one business day. You are in good hands.${holidaySuffix} Take care.`;
+        return res.type('text/xml').send(twiml(say(closing, v) + '<Hangup/>'));
+      }
+      // ── Appointment completion ────────────────────────────────────────────
+      if (session.emailPhaseReturn === 'appointment') {
+        console.log(`\n── APPOINTMENT ${session.apptSlot ? 'BOOKED' : 'REQUEST'} ──\nName: ${session.name} | Slot: ${session.apptDay} | Matter: ${session.apptMatter}\n`);
+        await saveLead({
+          client_token: session.clientToken, name: session.name, phone: session.phone,
+          email: session.email, appt_day: session.apptDay, appt_time: session.apptTime,
+          appt_matter: session.apptMatter, appt_slot: session.apptSlot || null,
+          score: 6, source: 'appointment',
+          preferred_attorney: session.preferredAttorney || null, attorneys: session.attorneys || [],
+        });
+        phoneSessions.delete(callSid);
+        sendPostCallSms(session.phone, session.name, session.firmName).catch(console.error);
+        const holiday = getHolidayGreeting();
+        const holidaySuffix = holiday ? ` ${holiday}!` : '';
+        const slotConfirm = session.apptSlot
+          ? `Your appointment is confirmed for ${session.apptDay}. A calendar invitation will be sent to ${session.email}.`
+          : `Your appointment request for ${session.apptDay || 'the time you requested'} has been submitted. Someone will confirm with you at ${session.email} shortly.`;
+        return res.type('text/xml').send(twiml(
+          say(`Thank you, ${session.name}. ${slotConfirm} We look forward to meeting you.${holidaySuffix} Take care.`, v) + '<Hangup/>'
+        ));
+      }
+    }
+
+    // Not confirmed — offer a retry or skip after 3 attempts
+    session.emailAttempts = (session.emailAttempts || 1) + 1;
+    if (session.emailAttempts > 3) {
+      // Too many attempts — skip email, complete the call
+      session.email = '';
+      const skipMsg = `No problem at all. We will follow up with you by phone. ` +
+        (session.emailPhaseReturn === 'appointment'
+          ? `Your appointment request has been received. We look forward to meeting you. Take care.`
+          : `Your case information has been sent to the attorneys and someone will be in touch. You are in good hands. Take care.`);
+      phoneSessions.delete(callSid);
+      sendPostCallSms(session.phone, session.name, session.firmName).catch(console.error);
+      return res.type('text/xml').send(twiml(say(skipMsg, v) + '<Hangup/>'));
+    }
+
+    session.phase = 'email_respell';
+    const retryPrompt = session.emailAttempts === 3
+      ? `No problem. This is your last chance — please say your email one more time, slowly. Or after this call, you can simply reply to our text message with your email.`
+      : `No problem at all. Please say your email address again, slowly and clearly. For example, say: john at gmail dot com.`;
+    return res.type('text/xml').send(twiml(gather(gatherUrl, retryPrompt, v)));
+  }
+
+  // ── Email respell: receive the corrected email ─────────────────────────────
+  if (session.phase === 'email_respell') {
+    const parsed = parseSpokenEmail(speech);
+    session.email     = parsed;
+    session.emailRaw  = speech;
+    session.phase     = 'email_confirm';
+    const spelled = spellEmail(parsed);
+    return res.type('text/xml').send(twiml(
+      gather(gatherUrl, `I heard: ${spelled}. Is that correct? Say yes or no.`, v)
+    ));
+  }
+
   // ── Appointment: schedule in-person visit ─────────────────────────────────
   if (session.phase === 'appointment') {
     const hasSlots = !!(session.availableSlots?.length);
-    let done = false;
 
     if (hasSlots) {
       // Calendar-aware flow: slot was offered in routing, caller picks one
@@ -1257,38 +1440,41 @@ app.post('/api/phone/gather', async (req, res) => {
         )));
       }
       if (session.step === 2) {
-        session.email = speech;
-        done = true;
+        // Email step — parse, confirm, then complete from email_confirm
+        const parsed = parseSpokenEmail(speech);
+        session.email            = parsed;
+        session.emailRaw         = speech;
+        session.emailAttempts    = 1;
+        session.phase            = 'email_confirm';
+        session.emailPhaseReturn = 'appointment';
+        const spelled = spellEmail(parsed);
+        return res.type('text/xml').send(twiml(
+          gather(gatherUrl,
+            `Got it. Let me read that back — ${spelled}. Is that correct? Say yes or no.`, v)
+        ));
       }
     } else {
       // Free-form fallback (no calendar connected or fully booked)
       const steps = PHONE_APPT_STEPS;
+      // Email step: parse and confirm
+      if (steps[session.step]?.field === 'email') {
+        const parsed = parseSpokenEmail(speech);
+        session.email            = parsed;
+        session.emailRaw         = speech;
+        session.emailAttempts    = 1;
+        session.phase            = 'email_confirm';
+        session.emailPhaseReturn = 'appointment';
+        const spelled = spellEmail(parsed);
+        return res.type('text/xml').send(twiml(
+          gather(gatherUrl,
+            `Got it. Let me read that back — ${spelled}. Is that correct? Say yes or no.`, v)
+        ));
+      }
       session[steps[session.step].field] = speech;
       session.step += 1;
       if (session.step < steps.length) {
         return res.type('text/xml').send(twiml(gather(gatherUrl, steps[session.step].prompt(), v)));
       }
-      done = true;
-    }
-
-    if (done) {
-      console.log(`\n── APPOINTMENT ${session.apptSlot ? 'BOOKED' : 'REQUEST'} ──\nName: ${session.name} | Slot: ${session.apptDay} | Matter: ${session.apptMatter}\n`);
-      await saveLead({
-        client_token: session.clientToken, name: session.name, phone: session.phone,
-        email: session.email, appt_day: session.apptDay, appt_time: session.apptTime,
-        appt_matter: session.apptMatter, appt_slot: session.apptSlot || null,
-        score: 6, source: 'appointment',
-        preferred_attorney: session.preferredAttorney || null, attorneys: session.attorneys || [],
-      });
-      phoneSessions.delete(callSid);
-      const holiday = getHolidayGreeting();
-      const holidaySuffix = holiday ? ` ${holiday}!` : '';
-      const slotConfirm = session.apptSlot
-        ? `Your appointment is confirmed for ${session.apptDay}. A calendar invitation will be sent to ${session.email}.`
-        : `Your appointment request for ${session.apptDay || 'the time you requested'} has been submitted. Someone will confirm with you at ${session.email} shortly.`;
-      return res.type('text/xml').send(twiml(
-        say(`Thank you, ${session.name}. ${slotConfirm} We look forward to meeting you.${holidaySuffix} Take care.`, v) + '<Hangup/>'
-      ));
     }
   }
 
