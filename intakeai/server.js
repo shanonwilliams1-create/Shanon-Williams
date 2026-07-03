@@ -614,11 +614,27 @@ function gather(action, text, voice = VOICE_FEMALE) {
   );
 }
 
+// Long-listen gather: <Say> before <Gather> (Polly Neural requirement), auto speech timeout
+function longGather(action, text, voice = VOICE_FEMALE) {
+  return (
+    say(text, voice) +
+    `<Gather input="speech" action="${action}" method="POST" ` +
+    `speechTimeout="auto" timeout="20" language="en-US" ` +
+    `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
+    `</Gather>` +
+    `<Redirect method="POST">${action}</Redirect>`
+  );
+}
+
 // Returns the correct re-prompt for whatever phase/step the session is in
 function getCurrentPhasePrompt(session) {
   switch (session.phase) {
+    case 'listen':
+      return phoneGreeting(session.firmName || '');
+    case 'post-listen':
+      return 'Would you prefer a phone call back or an in-person visit?';
     case 'intro':
-      return phoneIntroPrompt(session.firmName || '');
+      return phoneGreeting(session.firmName || '');
     case 'routing':
       return PHONE_ROUTING_PROMPT(session.name);
     case 'emergency_check':
@@ -644,10 +660,13 @@ function getCurrentPhasePrompt(session) {
   }
 }
 
-const phoneIntroPrompt = (firmName) =>
+const phoneGreeting = (firmName) =>
   firmName
-    ? `Thank you for calling ${firmName}. I'm the virtual intake assistant for ${firmName}. Can I start with your name?`
-    : "Thank you for calling. I'm the virtual intake assistant. Can I start with your name?";
+    ? `Hello, this is ${firmName}. How may I help you today?`
+    : `Hello. How may I help you today?`;
+
+// Keep legacy alias
+const phoneIntroPrompt = phoneGreeting;
 
 function normalizePhone(phone) {
   const digits = (phone || '').replace(/\D/g, '');
@@ -1093,24 +1112,15 @@ app.post('/api/phone/inbound', async (req, res) => {
         }
 
         if (duringHours && allUnavailable) {
-          // Determine best message based on statuses
-          const inCourt = attorneys.some(a => a.status === 'court');
-          const allOut  = attorneys.every(a => a.status === 'out');
-          const situation = inCourt
-            ? 'Our attorney is currently in court.'
-            : allOut
-              ? 'Our office is currently closed.'
-              : 'All of our attorneys are currently with clients.';
-          phoneSessions.set(callSid, { phase: 'intro', step: 0, phone: from, name: '', intent: '', caseType: '', description: '', urgency: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', clientToken, firmName, attorneys, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice });
+          phoneSessions.set(callSid, { phase: 'listen', step: 0, phone: from, name: '', intent: '', caseType: '', description: '', urgency: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', clientToken, firmName, attorneys, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice, duringHours });
           return res.type('text/xml').send(twiml(
-            say(situation, firmVoice) +
-            gather(`/api/phone/gather?sid=${encodeURIComponent(callSid)}`, phoneIntroPrompt(firmName), firmVoice)
+            longGather(`/api/phone/gather?sid=${encodeURIComponent(callSid)}`, phoneGreeting(firmName), firmVoice)
           ));
         }
 
         // After hours or always-on mode
-        phoneSessions.set(callSid, { phase: 'intro', step: 0, phone: from, name: '', intent: '', caseType: '', description: '', urgency: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', clientToken, firmName, attorneys, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice });
-        return res.type('text/xml').send(twiml(gather(`/api/phone/gather?sid=${encodeURIComponent(callSid)}`, phoneIntroPrompt(firmName), firmVoice)));
+        phoneSessions.set(callSid, { phase: 'listen', step: 0, phone: from, name: '', intent: '', caseType: '', description: '', urgency: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', clientToken, firmName, attorneys, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice, duringHours });
+        return res.type('text/xml').send(twiml(longGather(`/api/phone/gather?sid=${encodeURIComponent(callSid)}`, phoneGreeting(firmName), firmVoice)));
       }
     } catch (e) {
       console.error('Multi-attorney routing error:', e.message);
@@ -1127,8 +1137,8 @@ app.post('/api/phone/inbound', async (req, res) => {
   }
 
   console.log(`Phone: AI intake (mode=${mode}) from ${from}`);
-  phoneSessions.set(callSid, { phase: 'intro', step: 0, phone: from, name: '', intent: '', caseType: '', description: '', urgency: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone' });
-  res.type('text/xml').send(twiml(gather(`/api/phone/gather?sid=${encodeURIComponent(callSid)}`, phoneIntroPrompt(''))));
+  phoneSessions.set(callSid, { phase: 'listen', step: 0, phone: from, name: '', intent: '', caseType: '', description: '', urgency: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', duringHours });
+  res.type('text/xml').send(twiml(longGather(`/api/phone/gather?sid=${encodeURIComponent(callSid)}`, phoneGreeting(''))));
 });
 
 // Screens the attorney before bridging — they must press 1 to accept.
@@ -1167,12 +1177,20 @@ app.post('/api/phone/dial-fallback', async (req, res) => {
 
   const session = phoneSessions.get(callSid);
 
-  // Caller asked for in-person appointment; we tried an attorney but they're unavailable
+  // Attorney tried but unavailable — offer scheduling
   if (session?.phase === 'holding-for-appt') {
     const v = session.voice || VOICE_FEMALE;
     const attyName = session.attorneys?.find(a => a.phone)?.name || 'the attorney';
-    console.log(`Phone: ${attyName} busy (${dialStatus}) for ${session.name} — offering ${session.apptType} scheduling`);
-    const busyMsg = `${attyName} is unavailable right now. Let me schedule ${session.apptType === 'phone' ? 'a phone consultation' : 'an in-person visit'} for you.`;
+    console.log(`Phone: ${attyName} busy (${dialStatus}) for ${session.name} — offering scheduling`);
+
+    // If they came from the listen flow (apptType=intake), ask phone or in-person first
+    if (session.apptType === 'intake') {
+      session.phase = 'post-listen';
+      return res.type('text/xml').send(twiml(gather(gatherUrl,
+        `${attyName} is unavailable right now. I want to make sure someone follows up with you. Would you prefer a phone call back or an in-person visit?`, v)));
+    }
+
+    const busyMsg = `${attyName} is unavailable right now.`;
     session.phase = 'appointment';
     session.step  = 0;
     const primaryCal = session.attorneys?.find(a => a.calendar_url)?.calendar_url || null;
@@ -1215,12 +1233,12 @@ app.post('/api/phone/dial-fallback', async (req, res) => {
     console.log(`Phone: all ${tried} attorney(s) unavailable (${dialStatus}), starting AI intake for ${from}`);
     const v = session.voice || VOICE_FEMALE;
     Object.assign(session, {
-      phase: 'intro', step: 0, name: '', intent: '',
+      phase: 'listen', step: 0, name: '', intent: '',
       caseType: '', description: '', urgency: '',
       apptDay: '', apptTime: '', apptMatter: '', email: '',
       source: 'phone-fallback',
     });
-    return res.type('text/xml').send(twiml(gather(gatherUrl, phoneIntroPrompt(session.firmName || ''), v)));
+    return res.type('text/xml').send(twiml(longGather(gatherUrl, phoneGreeting(session.firmName || ''), v)));
   }
 
   // Legacy / no session (single-attorney or session expired)
@@ -1409,6 +1427,76 @@ app.post('/api/phone/gather', async (req, res) => {
     session.phase = 'routing';
     const safeResponse = `I am glad you are safe. Take a breath. You called the right place and I am going to make sure you get the help you need. ${PHONE_ROUTING_PROMPT(session.name)}`;
     return res.type('text/xml').send(twiml(gather(gatherUrl, safeResponse, v)));
+  }
+
+  // ── Listen: caller tells us their situation, we route based on hours ────────
+  if (session.phase === 'listen') {
+    session.description = speech;
+
+    // Try to pull their name from what they said
+    if (!session.name) {
+      const nm = speech.match(/(?:my name(?:'s| is)|this is|i'm|i am)\s+([A-Za-z]+)/i);
+      if (nm) session.name = nm[1];
+    }
+
+    // Emergency check
+    const distressL = detectDistress(speech);
+    if (distressL.emergency) {
+      session.phase = 'emergency_check';
+      return res.type('text/xml').send(twiml(
+        gather(gatherUrl, `Before we go further — do you or anyone with you need emergency services right now?`, v)
+      ));
+    }
+
+    const FALLBACK_ATTORNEY_L = { name: 'an attorney', phone: '+18302653957' };
+    const dialableAttyL = session.attorneys?.find(a => a.phone) || FALLBACK_ATTORNEY_L;
+    const duringL = session.duringHours ?? isBusinessHours(session.firmTz || 'America/Chicago', session.firmOpen || '09:00', session.firmClose || '17:00');
+
+    if (duringL && dialableAttyL) {
+      session.phase    = 'holding-for-appt';
+      session.apptType = 'intake';
+      const screenUrlL = `${APP_URL}/api/phone/screen-call?name=${encodeURIComponent(session.name || 'a client')}`;
+      return res.type('text/xml').send(twiml(
+        say(`Thank you. Let me get you to someone right now — please hold for just a moment.`, v) +
+        `<Dial timeout="15" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">` +
+        `<Number url="${screenUrlL}" method="POST">${dialableAttyL.phone}</Number>` +
+        `</Dial>`
+      ));
+    }
+
+    // After hours or no attorney — ask phone call or in-person
+    session.phase = 'post-listen';
+    const closedMsg = duringL
+      ? `All of our attorneys are currently unavailable.`
+      : `Our office is currently closed.`;
+    return res.type('text/xml').send(twiml(
+      gather(gatherUrl, `${closedMsg} I want to make sure someone follows up with you. Would you prefer a phone call back or an in-person visit?`, v)
+    ));
+  }
+
+  // ── Post-listen: caller picks phone or in-person, then we schedule ─────────
+  if (session.phase === 'post-listen') {
+    const lowerPL = speech.toLowerCase();
+    const wantsPhonePL = /phone|call|call back|by phone/.test(lowerPL);
+    session.apptType = wantsPhonePL ? 'phone' : 'in-person';
+    session.phase    = 'appointment';
+    session.step     = 0;
+
+    const primaryCalPL = session.attorneys?.find(a => a.calendar_url)?.calendar_url || null;
+    const slotsPL = await findAvailableSlots({
+      calendarUrl: primaryCalPL,
+      tz:        session.firmTz    || 'America/Chicago',
+      workOpen:  session.firmOpen  || '09:00',
+      workClose: session.firmClose || '17:00',
+    });
+    session.availableSlots = slotsPL;
+    const labelPL = wantsPhonePL ? 'phone call' : 'in-person visit';
+    if (slotsPL.length > 0) {
+      const opts = slotsPL.map((s, i) => `Option ${i + 1}: ${s.label}`).join('. ');
+      return res.type('text/xml').send(twiml(gather(gatherUrl,
+        `Here are the next available times for your ${labelPL}: ${opts}. Which works best?`, v)));
+    }
+    return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_APPT_STEPS[0].prompt(), v)));
   }
 
   // ── Intro: collect caller's name ──────────────────────────────────────────
