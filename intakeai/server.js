@@ -6034,6 +6034,244 @@ app.get('/max-splash.png', (req, res) => {
 </svg>`);
 });
 
+// ── Alexa Skill — "Alexa, ask Max to order paper towels" ─────────────────────
+//
+//  Setup steps (one-time, takes ~15 minutes):
+//  1. Go to developer.amazon.com → Alexa Developer Console → Create Skill
+//  2. Skill name: "Max"  |  Invocation name: "max"  |  Model: Custom  |  Hosting: Provision your own
+//  3. In Endpoint → HTTPS → paste: https://www.myintakeai.com/api/alexa
+//  4. In Interaction Model → JSON Editor → paste the output of GET /alexa-skill-model.json
+//  5. Build the model, enable the skill on your Alexa app → say "Alexa, open Max"
+//  6. Optional: set ALEXA_SKILL_ID env var for request verification
+//
+const ALEXA_SKILL_ID = process.env.ALEXA_SKILL_ID || '';
+const AMAZON_ASSOC   = process.env.AMAZON_ASSOCIATES_ID || '';  // earn commission on purchases
+
+function alexaReply(text, repromptText = null, endSession = true) {
+  const clean = text.replace(/\*\*(.*?)\*\*/g,'$1').replace(/\*(.*?)\*/g,'$1').replace(/[#_~`]/g,'').slice(0, 8000);
+  const out = {
+    version: '1.0',
+    response: {
+      outputSpeech: { type: 'PlainText', text: clean },
+      shouldEndSession: endSession,
+    },
+  };
+  if (repromptText) {
+    out.response.reprompt = { outputSpeech: { type: 'PlainText', text: repromptText } };
+  }
+  return out;
+}
+
+function amazonSearchUrl(item) {
+  const base = `https://www.amazon.com/s?k=${encodeURIComponent(item)}`;
+  return AMAZON_ASSOC ? `${base}&tag=${encodeURIComponent(AMAZON_ASSOC)}` : base;
+}
+
+function amazonCartUrl(item) {
+  // Direct "add to cart" link for specific ASIN — works if Max resolves to a known product
+  // For generic searches, we use the search URL
+  return `https://www.amazon.com/s?k=${encodeURIComponent(item)}&i=aps${AMAZON_ASSOC ? '&tag='+encodeURIComponent(AMAZON_ASSOC) : ''}`;
+}
+
+app.post('/api/alexa', async (req, res) => {
+  // Verify the request is from Alexa (check application ID if set)
+  const body = req.body || {};
+  if (ALEXA_SKILL_ID && body.session?.application?.applicationId !== ALEXA_SKILL_ID) {
+    return res.status(401).json({ error: 'invalid application ID' });
+  }
+
+  const reqType = body.request?.type || '';
+
+  // ── Launch ────────────────────────────────────────────────────
+  if (reqType === 'LaunchRequest') {
+    return res.json(alexaReply(
+      "Hey! Max here. What do you need? You can say things like: order paper towels, add milk to my list, or just ask me anything.",
+      "What can I help you with?",
+      false
+    ));
+  }
+
+  // ── Session ended ─────────────────────────────────────────────
+  if (reqType === 'SessionEndedRequest') {
+    return res.json({ version: '1.0', response: {} });
+  }
+
+  // ── Intents ───────────────────────────────────────────────────
+  if (reqType === 'IntentRequest') {
+    const intent     = body.request.intent || {};
+    const intentName = intent.name || '';
+    const slots      = intent.slots || {};
+
+    // Built-in stop / cancel
+    if (['AMAZON.StopIntent','AMAZON.CancelIntent'].includes(intentName)) {
+      return res.json(alexaReply("Alright, talk later!"));
+    }
+    if (intentName === 'AMAZON.HelpIntent') {
+      return res.json(alexaReply(
+        "You can ask me to order anything from Amazon, add things to your shopping list, answer questions, tell jokes, help with math, or anything else. Just tell me what you need.",
+        "What would you like?",
+        false
+      ));
+    }
+
+    // ── ORDER INTENT — "ask Max to order toilet paper" ────────────
+    if (intentName === 'OrderIntent') {
+      const item = slots.item?.value || slots.Item?.value || '';
+      if (!item) {
+        return res.json(alexaReply("What would you like me to order?", "What would you like to order?", false));
+      }
+
+      const searchUrl = amazonSearchUrl(item);
+      const cartUrl   = amazonCartUrl(item);
+
+      // Use Claude to understand the item better + compose a smart message
+      let smartMsg = `Max is searching Amazon for "${item}": ${searchUrl}`;
+      if (ANTHROPIC_KEY) {
+        try {
+          const suggestion = await callClaudeBuddy(
+            'You help people shop on Amazon. Given an item someone wants to order, give a one-sentence tip about what to look for (brand, size, etc.) then say the search link is being sent to their phone. Keep it under 100 words. No markdown.',
+            [],
+            `I want to order: ${item}`,
+            'en'
+          );
+          smartMsg = suggestion + `\n\nAmazon search link: ${searchUrl}`;
+        } catch (_) {}
+      }
+
+      // Send the Amazon link to the owner's phone via SMS (Twilio) or email (SendGrid)
+      if (SENDGRID_KEY && NOTIFY_EMAIL) {
+        sendNotification(
+          NOTIFY_EMAIL,
+          `Max: Order "${item}" on Amazon`,
+          smartMsg + `\n\nDirect link: ${cartUrl}`
+        ).catch(() => {});
+      }
+
+      return res.json(alexaReply(
+        `Got it. I'm finding ${item} on Amazon and sending the link to your phone. Check your messages in a second.`
+      ));
+    }
+
+    // ── SHOPPING LIST — "add milk to my list" ────────────────────
+    if (intentName === 'AddToListIntent') {
+      const item = slots.item?.value || slots.Item?.value || '';
+      if (!item) {
+        return res.json(alexaReply("What do you want to add to your list?", "What should I add?", false));
+      }
+
+      // Send to owner as a reminder since Alexa list API requires OAuth permission grant
+      const msg = `Add to shopping list: ${item}\n\nAmazon search: ${amazonSearchUrl(item)}`;
+      if (SENDGRID_KEY && NOTIFY_EMAIL) {
+        sendNotification(NOTIFY_EMAIL, `Max Shopping List: ${item}`, msg).catch(() => {});
+      }
+
+      return res.json(alexaReply(`Added ${item} to your shopping list and sent you a reminder.`));
+    }
+
+    // ── GENERAL ASK — "ask Max what's the best blender" ──────────
+    if (['AskMaxIntent','AMAZON.FallbackIntent'].includes(intentName) || intentName.includes('Ask')) {
+      const query = slots.query?.value || slots.Query?.value || slots.utterance?.value || '';
+
+      if (query && ANTHROPIC_KEY) {
+        try {
+          const reply = await callClaudeBuddy(
+            buildBuddySystemPrompt({ tools: [], botName: 'Max', botType: 'buddy', botDescription: 'You are answering via Amazon Alexa — keep responses concise and natural for speaking aloud. No markdown, no lists unless simple, no long paragraphs.' }),
+            [],
+            query,
+            'en'
+          );
+          return res.json(alexaReply(reply.slice(0, 1200)));
+        } catch (e) {
+          return res.json(alexaReply("I ran into a problem. Try again in a moment."));
+        }
+      }
+
+      // Fallback: bounce the query to Max AI even without a parsed slot
+      const rawUtterance = body.request?.intent?.name || '';
+      if (ANTHROPIC_KEY) {
+        try {
+          const reply = await callClaudeBuddy(
+            buildBuddySystemPrompt({ tools: [], botName: 'Max', botType: 'buddy' }),
+            [],
+            rawUtterance || 'Say hello and ask what the user needs.',
+            'en'
+          );
+          return res.json(alexaReply(reply.slice(0, 1200), "Anything else?", false));
+        } catch (_) {}
+      }
+
+      return res.json(alexaReply(
+        "I didn't quite catch that. You can ask me to order something, add it to your list, or just ask me a question.",
+        "What would you like?",
+        false
+      ));
+    }
+  }
+
+  return res.json(alexaReply("I'm not sure what you meant. Try asking me to order something or answer a question."));
+});
+
+// ── Alexa Skill Interaction Model — paste this into the Alexa Developer Console ─
+app.get('/alexa-skill-model.json', (req, res) => {
+  res.json({
+    interactionModel: {
+      languageModel: {
+        invocationName: "max",
+        intents: [
+          {
+            name: "OrderIntent",
+            slots: [{ name: "item", type: "AMAZON.SearchQuery" }],
+            samples: [
+              "order {item}",
+              "order me {item}",
+              "buy {item}",
+              "buy me {item}",
+              "get {item}",
+              "get me {item}",
+              "I need {item}",
+              "can you order {item}",
+              "order {item} from Amazon",
+              "find {item} on Amazon",
+              "search for {item}",
+              "look up {item}",
+              "I want to order {item}",
+              "add {item} to my cart",
+            ],
+          },
+          {
+            name: "AddToListIntent",
+            slots: [{ name: "item", type: "AMAZON.SearchQuery" }],
+            samples: [
+              "add {item} to my list",
+              "add {item} to my shopping list",
+              "put {item} on my list",
+              "remember to get {item}",
+              "remind me to buy {item}",
+            ],
+          },
+          {
+            name: "AskMaxIntent",
+            slots: [{ name: "query", type: "AMAZON.SearchQuery" }],
+            samples: [
+              "{query}",
+              "ask {query}",
+              "what is {query}",
+              "tell me {query}",
+              "help me with {query}",
+              "I need help with {query}",
+            ],
+          },
+          { name: "AMAZON.StopIntent",   samples: [] },
+          { name: "AMAZON.CancelIntent", samples: [] },
+          { name: "AMAZON.HelpIntent",   samples: [] },
+          { name: "AMAZON.FallbackIntent", samples: [] },
+        ],
+        types: [],
+      },
+    },
+  });
+});
+
 // ── Public purchase page — /buy ───────────────────────────────────────────────
 app.get('/buy', (req, res) => {
   const origin = APP_URL || `${req.protocol}://${req.get('host')}`;
