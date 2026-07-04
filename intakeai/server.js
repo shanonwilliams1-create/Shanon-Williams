@@ -3434,27 +3434,46 @@ app.delete('/api/attorney/vip-contacts/:index', requireAttorneyAuth, async (req,
   }
 });
 
-// ── Stripe Checkout + Billing ─────────────────────────────────────────────────
+// ── Payment Provider: Square (primary) + Stripe (legacy fallback) ────────────
+// Set SQUARE_ACCESS_TOKEN in Railway to activate Square billing.
+// If only STRIPE_SECRET_KEY is set, Stripe is used as fallback.
+
+// Square credentials (from Square Developer Dashboard)
+const SQUARE_TOKEN   = process.env.SQUARE_ACCESS_TOKEN    || '';
+const SQUARE_APP_ID  = process.env.SQUARE_APP_ID          || '';
+const SQUARE_LOC_ID  = process.env.SQUARE_LOCATION_ID     || '';
+const SQUARE_SIG_KEY = process.env.SQUARE_WEBHOOK_SIG_KEY || '';
+const SQUARE_BASE    = (process.env.SQUARE_ENVIRONMENT || 'production') === 'sandbox'
+  ? 'https://connect.squareupsandbox.com/v2'
+  : 'https://connect.squareup.com/v2';
+
+// Stripe credentials (legacy — leave blank if using Square)
 const STRIPE_SECRET         = process.env.STRIPE_SECRET_KEY     || '';
 const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || '';
 
+// Active payment provider — Square wins when token is set
+const USE_SQUARE = !!SQUARE_TOKEN;
+
 // ── Central plan config — add / edit tiers here only ─────────────────────────
-// To add a new tier: add an entry below, set stripe_price to the env var name,
-// add the env var in Railway, and the pricing page updates automatically.
+// To add a new tier: add an entry here, set the env vars in Railway,
+// and the pricing page + billing routes update automatically.
 const PLANS = {
   starter: {
-    key:         'starter',
-    name:        'Starter',
-    tagline:     'Web chat intake on your site — up and running today.',
-    price:       149,
-    seat_price:  null,
-    retainer:    null,
-    interval:    'month',
-    trial_days:  30,
-    stripe_price: process.env.STRIPE_PRICE_STARTER || process.env.STRIPE_PRICE_SELFSERVE || '',
-    badge:       null,
-    highlight:   false,
-    cta:         'Start Free — First Month On Us',
+    key:           'starter',
+    name:          'Starter',
+    tagline:       'Web chat intake on your site — up and running today.',
+    price:         149,
+    seat_price:    null,
+    retainer:      null,
+    interval:      'month',
+    trial_days:    30,
+    // Square: catalog subscription plan variation ID (Square Dashboard → Items → Subscriptions)
+    square_plan_id: process.env.SQUARE_PLAN_STARTER || '',
+    // Stripe (legacy): price ID from Stripe Dashboard
+    stripe_price:  process.env.STRIPE_PRICE_STARTER || process.env.STRIPE_PRICE_SELFSERVE || '',
+    badge:         null,
+    highlight:     false,
+    cta:           'Start Free — First Month On Us',
     contact_sales: false,
     features: [
       'AI web chat widget — your firm name',
@@ -3466,19 +3485,20 @@ const PLANS = {
     ],
   },
   pro: {
-    key:         'pro',
-    name:        'Pro',
-    tagline:     'Chat + AI phone intake — never miss a call again.',
-    price:       299,
-    seat_price:  null,
-    retainer:    null,
-    interval:    'month',
-    trial_days:  30,
-    stripe_price: process.env.STRIPE_PRICE_PRO || process.env.STRIPE_PRICE_MANAGED || '',
-    badge:       'Most Popular',
-    badge_style: 'yellow',
-    highlight:   true,
-    cta:         'Get Started — Pro',
+    key:           'pro',
+    name:          'Pro',
+    tagline:       'Chat + AI phone intake — never miss a call again.',
+    price:         299,
+    seat_price:    null,
+    retainer:      null,
+    interval:      'month',
+    trial_days:    30,
+    square_plan_id: process.env.SQUARE_PLAN_PRO || '',
+    stripe_price:  process.env.STRIPE_PRICE_PRO || process.env.STRIPE_PRICE_MANAGED || '',
+    badge:         'Most Popular',
+    badge_style:   'yellow',
+    highlight:     true,
+    cta:           'Get Started — Pro',
     contact_sales: false,
     features: [
       'Everything in Starter',
@@ -3490,19 +3510,20 @@ const PLANS = {
     ],
   },
   elite: {
-    key:         'elite',
-    name:        'Elite',
-    tagline:     'For firms with multiple attorneys sharing one intake line.',
-    price:       499,
-    seat_price:  null,
-    retainer:    null,
-    interval:    'month',
-    trial_days:  30,
-    stripe_price: process.env.STRIPE_PRICE_ELITE || process.env.STRIPE_PRICE_FIRM || '',
-    badge:       'Multi-Attorney',
-    badge_style: 'indigo',
-    highlight:   false,
-    cta:         'Get Started — Elite',
+    key:           'elite',
+    name:          'Elite',
+    tagline:       'For firms with multiple attorneys sharing one intake line.',
+    price:         499,
+    seat_price:    null,
+    retainer:      null,
+    interval:      'month',
+    trial_days:    30,
+    square_plan_id: process.env.SQUARE_PLAN_ELITE || '',
+    stripe_price:  process.env.STRIPE_PRICE_ELITE || process.env.STRIPE_PRICE_FIRM || '',
+    badge:         'Multi-Attorney',
+    badge_style:   'indigo',
+    highlight:     false,
+    cta:           'Get Started — Elite',
     contact_sales: false,
     features: [
       'Everything in Pro',
@@ -3514,19 +3535,20 @@ const PLANS = {
     ],
   },
   enterprise: {
-    key:         'enterprise',
-    name:        'Enterprise',
-    tagline:     'Built for firms with 10+ attorneys.',
-    price:       4000,
-    seat_price:  125,
-    retainer:    15000,
-    interval:    'month',
-    trial_days:  0,
-    stripe_price: process.env.STRIPE_PRICE_ENTERPRISE || '',
-    badge:       'Large Firms',
-    badge_style: 'dark',
-    highlight:   false,
-    cta:         'Contact Sales',
+    key:           'enterprise',
+    name:          'Enterprise',
+    tagline:       'Built for firms with 10+ attorneys.',
+    price:         4000,
+    seat_price:    125,
+    retainer:      15000,
+    interval:      'month',
+    trial_days:    0,
+    square_plan_id: process.env.SQUARE_PLAN_ENTERPRISE || '',
+    stripe_price:  process.env.STRIPE_PRICE_ENTERPRISE || '',
+    badge:         'Large Firms',
+    badge_style:   'dark',
+    highlight:     false,
+    cta:           'Contact Sales',
     contact_sales: true,
     features: [
       'Everything in Elite',
@@ -3538,21 +3560,45 @@ const PLANS = {
     ],
   },
   // ── Add new tiers below this line ───────────────────────────────────────────
-  // Example:
-  // law_library: {
-  //   key: 'law_library', name: 'Law Library', price: 125, seat_price: 125, ...
-  // }
 };
 
-// Public endpoint — pricing page reads from this
+// Public endpoint — pricing page reads from this (never exposes payment IDs)
 app.get('/api/plans', (_req, res) => {
-  const safe = Object.values(PLANS).map(p => ({ ...p, stripe_price: undefined }));
+  const safe = Object.values(PLANS).map(p => ({ ...p, square_plan_id: undefined, stripe_price: undefined }));
   res.json(safe);
 });
 
-const PLAN_PRICES = Object.fromEntries(
-  Object.values(PLANS).map(p => [p.key, p.stripe_price])
-);
+// Plan ID lookups (used by checkout and upgrade routes)
+const PLAN_SQUARE_IDS = Object.fromEntries(Object.values(PLANS).map(p => [p.key, p.square_plan_id]));
+const PLAN_PRICES     = Object.fromEntries(Object.values(PLANS).map(p => [p.key, p.stripe_price]));
+
+// ── Square API helpers ────────────────────────────────────────────────────────
+async function squarePost(path, body) {
+  const r = await fetch(`${SQUARE_BASE}${path}`, {
+    method: 'POST',
+    headers: {
+      Authorization:   `Bearer ${SQUARE_TOKEN}`,
+      'Content-Type':  'application/json',
+      'Square-Version': '2024-01-18',
+    },
+    body: JSON.stringify(body),
+  });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.errors?.[0]?.detail || `Square ${r.status}`);
+  return data;
+}
+
+async function squareGet(path) {
+  const r = await fetch(`${SQUARE_BASE}${path}`, {
+    headers: {
+      Authorization:   `Bearer ${SQUARE_TOKEN}`,
+      'Square-Version': '2024-01-18',
+    },
+  });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.errors?.[0]?.detail || `Square ${r.status}`);
+  return data;
+}
 
 async function stripePost(path, params) {
   const r = await fetch(`https://api.stripe.com/v1${path}`, {
@@ -3574,6 +3620,64 @@ async function stripeGet(path) {
   return data;
 }
 
+// ── Provider-agnostic checkout — Square if configured, Stripe as fallback ────
+// POST /api/checkout — used by landing page "Get Started" buttons
+app.post('/api/checkout', async (req, res) => {
+  const { plan, client_token } = req.body || {};
+  const planCfg = PLANS[plan];
+  if (!planCfg || planCfg.contact_sales) return res.status(400).json({ error: 'Invalid plan' });
+
+  if (USE_SQUARE) {
+    const planVariationId = PLAN_SQUARE_IDS[plan];
+    if (!planVariationId) return res.status(503).json({ error: `Square plan ID not configured for: ${plan}. Add SQUARE_PLAN_${plan.toUpperCase()} to Railway env vars.` });
+    try {
+      const result = await squarePost('/online-checkout/payment-links', {
+        idempotency_key: uid(),
+        checkout_options: {
+          redirect_url: `${APP_URL}/attorney/dashboard?billing=success&plan=${plan}`,
+          ask_for_shipping_address: false,
+        },
+        order: {
+          location_id: SQUARE_LOC_ID,
+          line_items: [{ quantity: '1', catalog_object_id: planVariationId }],
+          metadata: { client_token: client_token || '', plan },
+        },
+      });
+      console.log(`Square checkout: ${plan} → ${result.payment_link?.url}`);
+      return res.json({ url: result.payment_link?.url });
+    } catch (e) {
+      console.error('Square checkout error:', e.message);
+      return res.status(500).json({ error: e.message });
+    }
+  }
+
+  // Stripe fallback
+  if (!STRIPE_SECRET) return res.status(503).json({ error: 'Payment not configured. Set SQUARE_ACCESS_TOKEN or STRIPE_SECRET_KEY in Railway.' });
+  const price = PLAN_PRICES[plan];
+  if (!price) return res.status(503).json({ error: `Stripe price ID not configured for: ${plan}` });
+  try {
+    const params = {
+      mode: 'subscription',
+      success_url: `${APP_URL}/attorney/dashboard?billing=success&plan=${plan}`,
+      cancel_url:  `${APP_URL}/#pricing`,
+      allow_promotion_codes: 'true',
+      'billing_address_collection': 'required',
+      'subscription_data[trial_period_days]': planCfg.trial_days > 0 ? String(planCfg.trial_days) : '0',
+      'line_items[0][price]':    price,
+      'line_items[0][quantity]': '1',
+      'automatic_tax[enabled]': 'true',
+    };
+    if (client_token) params['client_reference_id'] = client_token;
+    const session = await stripePost('/checkout/sessions', params);
+    console.log(`Stripe checkout (fallback): ${plan} → ${session.url}`);
+    return res.json({ url: session.url });
+  } catch (e) {
+    console.error('Stripe checkout error:', e.message);
+    return res.status(500).json({ error: e.message });
+  }
+});
+
+// Legacy Stripe checkout route (keep for backward compat during migration)
 app.post('/api/stripe/checkout', async (req, res) => {
   const { plan, client_token } = req.body || {};
   if (!STRIPE_SECRET) return res.status(503).json({ error: 'not_configured' });
@@ -3690,17 +3794,80 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async
   }
 });
 
+// ── Square Webhook ────────────────────────────────────────────────────────────
+// Receives subscription lifecycle events from Square
+app.post('/api/square/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
+  res.sendStatus(200); // always ack first
+
+  // Verify signature: HMAC-SHA256(key=SIG_KEY, msg=notificationUrl+body) → Base64
+  if (SQUARE_SIG_KEY) {
+    const notificationUrl = `${APP_URL}/api/square/webhook`;
+    const sig = req.headers['x-square-hmacsha256-signature'];
+    const payload = req.body.toString('utf8');
+    const expected = createHmac('sha256', SQUARE_SIG_KEY).update(notificationUrl + payload).digest('base64');
+    if (expected !== sig) { console.warn('Square webhook: bad signature'); return; }
+  }
+
+  let event;
+  try { event = JSON.parse(req.body); } catch { return; }
+  const type = event.type || '';
+  console.log(`Square webhook: ${type}`);
+
+  if (!dbPool) return;
+
+  // subscription.created — new subscriber
+  if (type === 'subscription.created' || type === 'subscription.updated') {
+    const sub = event.data?.object?.subscription;
+    if (!sub) return;
+    const clientToken = sub.metadata?.client_token || sub.order_template_metadata?.client_token;
+    const planKey     = sub.metadata?.plan || Object.keys(PLAN_SQUARE_IDS).find(k => PLAN_SQUARE_IDS[k] === sub.plan_id);
+    const status      = sub.status === 'ACTIVE' ? 'active' : sub.status === 'CANCELED' ? 'cancelled' : sub.status === 'SUSPENDED' ? 'past_due' : 'trial';
+    if (clientToken) {
+      await dbPool.query(
+        `UPDATE intakeai_clients SET square_subscription_id=$1, square_customer_id=$2,
+         subscription_status=$3${planKey ? ', plan=$4' : ''}, plan_activated_at=NOW()
+         WHERE client_token=${planKey ? '$5' : '$4'}`,
+        planKey ? [sub.id, sub.customer_id, status, planKey, clientToken] : [sub.id, sub.customer_id, status, clientToken]
+      ).catch(e => console.error('Square webhook DB error:', e.message));
+      console.log(`Square: activated ${clientToken} → ${planKey || 'unknown'} (${status})`);
+    }
+  }
+
+  // payment.completed — payment succeeded, ensure active
+  if (type === 'payment.completed') {
+    const payment  = event.data?.object?.payment;
+    const customerId = payment?.customer_id;
+    if (customerId) {
+      await dbPool.query(
+        `UPDATE intakeai_clients SET subscription_status='active' WHERE square_customer_id=$1`,
+        [customerId]
+      ).catch(() => {});
+    }
+  }
+
+  // invoice.payment_failed or subscription suspended
+  if (type === 'invoice.payment_failed') {
+    const customerId = event.data?.object?.invoice?.customer_id;
+    if (customerId) {
+      await dbPool.query(
+        `UPDATE intakeai_clients SET subscription_status='past_due' WHERE square_customer_id=$1`,
+        [customerId]
+      ).catch(() => {});
+    }
+  }
+});
+
 // ── Custom Billing Management API ────────────────────────────────────────────
-// These routes replace the Stripe-hosted billing portal with IntakeAI-native UI.
-// All Stripe calls are isolated here — swap STRIPE_* functions for Square/etc. later.
+// These routes are provider-agnostic — Square when configured, Stripe as fallback.
 
 // GET /api/billing/status
-// Returns plan, status, next billing date, and payment method from DB + Stripe
+// Returns plan, status, next billing date, payment method — Square or Stripe
 app.get('/api/billing/status', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   try {
     const { rows } = await dbPool.query(
       `SELECT plan, subscription_status, trial_ends_at, plan_activated_at,
+              square_customer_id, square_subscription_id,
               stripe_customer_id, stripe_subscription_id
        FROM intakeai_clients WHERE client_token=$1`,
       [req.attorney.client_token]
@@ -3709,32 +3876,41 @@ app.get('/api/billing/status', requireAttorneyAuth, async (req, res) => {
     if (!client) return res.status(404).json({ error: 'Client not found' });
 
     const base = {
-      plan:               client.plan || 'starter',
-      status:             client.subscription_status || 'trial',
-      trialEndsAt:        client.trial_ends_at,
-      planActivatedAt:    client.plan_activated_at,
-      nextBillingDate:    null,
-      paymentLast4:       null,
-      paymentBrand:       null,
-      currentPeriodEnd:   null,
-      cancelAtPeriodEnd:  false,
-      hasStripe:          !!client.stripe_customer_id,
+      plan:              client.plan || 'starter',
+      status:            client.subscription_status || 'trial',
+      trialEndsAt:       client.trial_ends_at,
+      planActivatedAt:   client.plan_activated_at,
+      nextBillingDate:   null,
+      paymentLast4:      null,
+      paymentBrand:      null,
+      cancelAtPeriodEnd: false,
+      provider:          USE_SQUARE ? 'square' : 'stripe',
     };
 
-    if (STRIPE_SECRET && client.stripe_subscription_id) {
+    // Square subscription details
+    if (USE_SQUARE && client.square_subscription_id) {
+      try {
+        const { subscription: sub } = await squareGet(`/subscriptions/${client.square_subscription_id}`);
+        base.nextBillingDate   = sub.charged_through_date ? new Date(sub.charged_through_date).toISOString() : null;
+        base.cancelAtPeriodEnd = sub.status === 'CANCELED' && !!sub.canceled_date;
+        // Get card info from customer
+        if (sub.customer_id) {
+          const { customer } = await squareGet(`/customers/${sub.customer_id}`);
+          const card = customer?.cards?.[0];
+          if (card) { base.paymentLast4 = card.last_4; base.paymentBrand = card.card_brand?.toLowerCase() || 'card'; }
+        }
+      } catch (e) { console.warn('billing/status Square lookup failed:', e.message); }
+    }
+
+    // Stripe fallback
+    if (!USE_SQUARE && STRIPE_SECRET && client.stripe_subscription_id) {
       try {
         const sub = await stripeGet(`/subscriptions/${client.stripe_subscription_id}?expand[]=default_payment_method`);
         base.nextBillingDate   = sub.current_period_end ? new Date(sub.current_period_end * 1000).toISOString() : null;
-        base.currentPeriodEnd  = base.nextBillingDate;
         base.cancelAtPeriodEnd = sub.cancel_at_period_end || false;
-        const pm = sub.default_payment_method || sub.customer?.invoice_settings?.default_payment_method;
-        if (pm?.card) {
-          base.paymentLast4 = pm.card.last4;
-          base.paymentBrand = pm.card.brand;
-        }
-      } catch (e) {
-        console.warn('billing/status Stripe lookup failed:', e.message);
-      }
+        const pm = sub.default_payment_method;
+        if (pm?.card) { base.paymentLast4 = pm.card.last4; base.paymentBrand = pm.card.brand; }
+      } catch (e) { console.warn('billing/status Stripe lookup failed:', e.message); }
     }
 
     res.json(base);
@@ -3743,132 +3919,195 @@ app.get('/api/billing/status', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-// GET /api/billing/invoices
-// Returns invoice list from Stripe (last 12)
+// GET /api/billing/invoices — Square or Stripe invoice history (last 12)
 app.get('/api/billing/invoices', requireAttorneyAuth, async (req, res) => {
-  if (!STRIPE_SECRET) return res.json({ invoices: [] });
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   try {
     const { rows } = await dbPool.query(
-      `SELECT stripe_customer_id FROM intakeai_clients WHERE client_token=$1`,
+      `SELECT square_customer_id, stripe_customer_id FROM intakeai_clients WHERE client_token=$1`,
       [req.attorney.client_token]
     );
-    const customerId = rows[0]?.stripe_customer_id;
-    if (!customerId) return res.json({ invoices: [] });
+    const client = rows[0];
 
-    const data = await stripeGet(`/invoices?customer=${customerId}&limit=12&status=paid`);
-    const invoices = (data.data || []).map(inv => ({
-      id:          inv.id,
-      number:      inv.number,
-      amount:      inv.amount_paid / 100,
-      currency:    inv.currency,
-      status:      inv.status,
-      date:        new Date(inv.created * 1000).toISOString(),
-      pdfUrl:      inv.invoice_pdf,
-      hostedUrl:   inv.hosted_invoice_url,
-      description: inv.lines?.data?.[0]?.description || 'IntakeAI Subscription',
-    }));
-    res.json({ invoices });
+    if (USE_SQUARE && client?.square_customer_id) {
+      try {
+        const data = await squareGet(`/invoices?location_id=${SQUARE_LOC_ID}&customer_id=${client.square_customer_id}`);
+        const invoices = (data.invoices || [])
+          .filter(inv => inv.status === 'PAID')
+          .slice(0, 12)
+          .map(inv => {
+            const amt = inv.payment_requests?.[0]?.computed_amount_money?.amount || 0;
+            return {
+              id:          inv.id,
+              number:      inv.invoice_number,
+              amount:      amt / 100,
+              currency:    'usd',
+              status:      'paid',
+              date:        inv.created_at,
+              pdfUrl:      null,
+              hostedUrl:   inv.public_url,
+              description: inv.description || 'IntakeAI Subscription',
+            };
+          });
+        return res.json({ invoices });
+      } catch (e) { console.warn('Square invoices error:', e.message); }
+    }
+
+    if (!USE_SQUARE && STRIPE_SECRET && client?.stripe_customer_id) {
+      try {
+        const data = await stripeGet(`/invoices?customer=${client.stripe_customer_id}&limit=12&status=paid`);
+        const invoices = (data.data || []).map(inv => ({
+          id:          inv.id,
+          number:      inv.number,
+          amount:      inv.amount_paid / 100,
+          currency:    inv.currency,
+          status:      'paid',
+          date:        new Date(inv.created * 1000).toISOString(),
+          pdfUrl:      inv.invoice_pdf,
+          hostedUrl:   inv.hosted_invoice_url,
+          description: inv.lines?.data?.[0]?.description || 'IntakeAI Subscription',
+        }));
+        return res.json({ invoices });
+      } catch (e) { console.warn('Stripe invoices error:', e.message); }
+    }
+
+    res.json({ invoices: [] });
   } catch (e) {
     console.error('billing/invoices error:', e.message);
     res.json({ invoices: [] });
   }
 });
 
-// POST /api/billing/upgrade
-// If no Stripe customer → create checkout session for new plan.
-// If Stripe customer exists → update subscription item to new price.
+// POST /api/billing/upgrade — Square or Stripe plan change
+// Existing subscriber: swap plan in-place. New subscriber: redirect to checkout.
 app.post('/api/billing/upgrade', requireAttorneyAuth, async (req, res) => {
   const { plan } = req.body || {};
-  if (!PLAN_PRICES[plan]) return res.status(400).json({ error: 'Unknown plan' });
-  if (!STRIPE_SECRET) return res.status(503).json({ error: 'not_configured' });
+  if (!PLANS[plan]) return res.status(400).json({ error: 'Unknown plan' });
   if (!dbPool) return res.status(503).json({ error: 'No database' });
 
   try {
     const { rows } = await dbPool.query(
-      `SELECT stripe_customer_id, stripe_subscription_id, client_token
+      `SELECT square_customer_id, square_subscription_id,
+              stripe_customer_id, stripe_subscription_id, client_token
        FROM intakeai_clients WHERE client_token=$1`,
       [req.attorney.client_token]
     );
     const client = rows[0];
     if (!client) return res.status(404).json({ error: 'Client not found' });
 
+    // Square path
+    if (USE_SQUARE) {
+      if (client.square_subscription_id) {
+        const newPlanId = PLAN_SQUARE_IDS[plan];
+        if (!newPlanId) return res.status(503).json({ error: `SQUARE_PLAN_${plan.toUpperCase()} not set in Railway env vars` });
+        await squarePost(`/subscriptions/${client.square_subscription_id}/swap-plan`, {
+          new_plan_variation_id: newPlanId,
+        });
+        await dbPool.query(`UPDATE intakeai_clients SET plan=$1 WHERE client_token=$2`, [plan, client.client_token]);
+        return res.json({ success: true, plan });
+      }
+      // No subscription yet — send to checkout
+      const planVariationId = PLAN_SQUARE_IDS[plan];
+      if (!planVariationId) return res.status(503).json({ error: `SQUARE_PLAN_${plan.toUpperCase()} not set in Railway env vars` });
+      const result = await squarePost('/online-checkout/payment-links', {
+        idempotency_key: uid(),
+        checkout_options: {
+          redirect_url: `${APP_URL}/attorney/dashboard?billing=success&plan=${plan}`,
+          ask_for_shipping_address: false,
+        },
+        order: {
+          location_id: SQUARE_LOC_ID,
+          line_items: [{ quantity: '1', catalog_object_id: planVariationId }],
+          metadata: { client_token: client.client_token, plan },
+        },
+      });
+      return res.json({ url: result.payment_link?.url });
+    }
+
+    // Stripe fallback
+    if (!STRIPE_SECRET) return res.status(503).json({ error: 'Payment not configured' });
     if (client.stripe_subscription_id) {
-      // Existing subscriber — swap the price on the subscription item
       const sub = await stripeGet(`/subscriptions/${client.stripe_subscription_id}`);
       const itemId = sub.items?.data?.[0]?.id;
-      if (!itemId) throw new Error('Could not find subscription item');
       const newPrice = PLAN_PRICES[plan];
-      if (!newPrice) throw new Error(`No Stripe price configured for plan: ${plan}`);
+      if (!itemId || !newPrice) throw new Error('Could not find subscription item or price');
       await stripePost(`/subscriptions/${client.stripe_subscription_id}`, {
-        [`items[0][id]`]:    itemId,
-        [`items[0][price]`]: newPrice,
-        proration_behavior:  'create_prorations',
+        [`items[0][id]`]: itemId, [`items[0][price]`]: newPrice,
+        proration_behavior: 'create_prorations',
       });
       await dbPool.query(`UPDATE intakeai_clients SET plan=$1 WHERE client_token=$2`, [plan, client.client_token]);
-      res.json({ success: true, plan });
-    } else {
-      // No subscription yet — create a new checkout session
-      const price = PLAN_PRICES[plan];
-      if (!price) return res.status(400).json({ error: `No price configured for ${plan}` });
-      const params = {
-        mode: 'subscription',
-        success_url: `${APP_URL}/attorney/dashboard?billing=success&plan=${plan}`,
-        cancel_url:  `${APP_URL}/attorney/dashboard?billing=cancelled`,
-        allow_promotion_codes: 'true',
-        'billing_address_collection': 'required',
-        'subscription_data[trial_period_days]': PLANS[plan]?.trial_days > 0 ? String(PLANS[plan].trial_days) : '0',
-        'line_items[0][price]':    price,
-        'line_items[0][quantity]': '1',
-        'automatic_tax[enabled]': 'true',
-        client_reference_id: client.client_token,
-      };
-      if (client.stripe_customer_id) params.customer = client.stripe_customer_id;
-      const session = await stripePost('/checkout/sessions', params);
-      res.json({ url: session.url });
+      return res.json({ success: true, plan });
     }
+    const price = PLAN_PRICES[plan];
+    if (!price) return res.status(503).json({ error: `STRIPE_PRICE_${plan.toUpperCase()} not set` });
+    const params = {
+      mode: 'subscription',
+      success_url: `${APP_URL}/attorney/dashboard?billing=success&plan=${plan}`,
+      cancel_url:  `${APP_URL}/attorney/dashboard?tab=billing`,
+      'line_items[0][price]': price, 'line_items[0][quantity]': '1',
+      client_reference_id: client.client_token,
+    };
+    if (client.stripe_customer_id) params.customer = client.stripe_customer_id;
+    const session = await stripePost('/checkout/sessions', params);
+    res.json({ url: session.url });
   } catch (e) {
     console.error('billing/upgrade error:', e.message);
     res.status(500).json({ error: e.message });
   }
 });
 
-// POST /api/billing/cancel
-// Cancels subscription at the end of the current billing period
+// POST /api/billing/cancel — cancels at end of billing period
 app.post('/api/billing/cancel', requireAttorneyAuth, async (req, res) => {
-  if (!STRIPE_SECRET) return res.status(503).json({ error: 'not_configured' });
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   try {
     const { rows } = await dbPool.query(
-      `SELECT stripe_subscription_id FROM intakeai_clients WHERE client_token=$1`,
+      `SELECT square_subscription_id, stripe_subscription_id FROM intakeai_clients WHERE client_token=$1`,
       [req.attorney.client_token]
     );
-    const subId = rows[0]?.stripe_subscription_id;
-    if (!subId) return res.status(400).json({ error: 'No active subscription found' });
-    await stripePost(`/subscriptions/${subId}`, { cancel_at_period_end: 'true' });
-    res.json({ success: true, message: 'Subscription will cancel at the end of the billing period.' });
+    const client = rows[0];
+
+    if (USE_SQUARE && client?.square_subscription_id) {
+      await squarePost(`/subscriptions/${client.square_subscription_id}/cancel`, {});
+      return res.json({ success: true, message: 'Subscription will cancel at the end of the billing period.' });
+    }
+    if (!USE_SQUARE && STRIPE_SECRET && client?.stripe_subscription_id) {
+      await stripePost(`/subscriptions/${client.stripe_subscription_id}`, { cancel_at_period_end: 'true' });
+      return res.json({ success: true, message: 'Subscription will cancel at the end of the billing period.' });
+    }
+    res.status(400).json({ error: 'No active subscription found' });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
 });
 
 // POST /api/billing/update-payment
-// Returns a Stripe-hosted session URL for updating the payment method only
+// Square: redirects to Square's customer card-update page
+// Stripe: opens Stripe billing portal scoped to payment method only
 app.post('/api/billing/update-payment', requireAttorneyAuth, async (req, res) => {
-  if (!STRIPE_SECRET) return res.status(503).json({ error: 'not_configured' });
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   try {
     const { rows } = await dbPool.query(
-      `SELECT stripe_customer_id FROM intakeai_clients WHERE client_token=$1`,
+      `SELECT square_customer_id, stripe_customer_id FROM intakeai_clients WHERE client_token=$1`,
       [req.attorney.client_token]
     );
-    const customerId = rows[0]?.stripe_customer_id;
-    if (!customerId) return res.status(400).json({ error: 'No billing account — complete checkout first.' });
-    const portal = await stripePost('/billing_portal/sessions', {
-      customer:   customerId,
-      return_url: `${APP_URL}/attorney/dashboard?tab=billing`,
-    });
-    res.json({ url: portal.url });
+    const client = rows[0];
+
+    if (USE_SQUARE && client?.square_customer_id) {
+      // Square doesn't have a hosted card-update page via API; direct to Square's customer card link
+      // For now, redirect to checkout flow to re-enter card (Square handles card-on-file update this way)
+      return res.json({
+        message: 'To update your card, contact support@myintakeai.com or call us and we will update it in 2 minutes.',
+        manual: true,
+      });
+    }
+    if (!USE_SQUARE && STRIPE_SECRET && client?.stripe_customer_id) {
+      const portal = await stripePost('/billing_portal/sessions', {
+        customer:   client.stripe_customer_id,
+        return_url: `${APP_URL}/attorney/dashboard?tab=billing`,
+      });
+      return res.json({ url: portal.url });
+    }
+    res.status(400).json({ error: 'No billing account — complete checkout first.' });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -4080,6 +4319,8 @@ async function initDb() {
       `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS subscription_status TEXT DEFAULT 'trial'`,
       `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS stripe_customer_id TEXT`,
       `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS stripe_subscription_id TEXT`,
+      `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS square_customer_id TEXT`,
+      `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS square_subscription_id TEXT`,
       `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS trial_ends_at TIMESTAMPTZ`,
       `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS plan_activated_at TIMESTAMPTZ`,
     ]) { await dbPool.query(col).catch(() => {}); }

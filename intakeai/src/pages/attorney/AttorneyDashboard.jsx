@@ -251,8 +251,9 @@ export default function AttorneyDashboard() {
     try {
       const res = await fetch('/api/billing/update-payment', { method: 'POST', credentials: 'include' });
       const d = await res.json();
-      if (d.url) window.location.href = d.url;
-      else alert(d.error || 'Unable to update payment method');
+      if (d.url) { window.location.href = d.url; return; }
+      if (d.manual) { alert(d.message); return; }
+      alert(d.error || 'Unable to update payment method');
     } catch { alert('Unable to update payment method'); }
     finally { setBillingLoading(false); }
   };
