@@ -5177,6 +5177,152 @@ app.get('/api/fleet', (req, res) => {
   res.json({ total: list.length, bots: list });
 });
 
+// ── Create a new paid bot install — generates CLIENT_ID + embed code ─────────
+// Called from the fleet dashboard "New Install" form or from the public /buy page.
+app.post('/api/fleet/create', async (req, res) => {
+  const { customerName, customerEmail, botType = 'personal', description = '', tools = [], greeting = '' } = req.body || {};
+  if (!customerName) return res.status(400).json({ error: 'customerName required' });
+
+  // Generate a friendly, memorable CLIENT_ID from the customer name
+  const slug = (customerName || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 18);
+  const suffix = Math.random().toString(36).slice(2, 7);
+  const clientId = `${slug}-${suffix}`;
+
+  const now = new Date().toISOString();
+  const config = {
+    customerName,
+    customerEmail,
+    botType,
+    description,
+    tools,
+    greeting: greeting || '',
+    showBrandPs: true,
+    purchasedAt: now,
+    paid: true,
+  };
+
+  botFleet.set(clientId, {
+    clientId, name: customerName, type: botType, config,
+    firstSeen: now, lastSeen: null, url: null, checkIns: 0,
+    status: 'provisioned',
+  });
+
+  const origin = APP_URL || `${req.protocol}://${req.get('host')}`;
+  const embedCode = `<!-- ${customerName}'s IntakeAI Bot -->\n<script src="${origin}/widget.js"\n  data-client-id="${clientId}"\n  data-type="${botType}">\n</script>`;
+
+  // Email the embed code to the customer if SendGrid is configured
+  if (customerEmail && SENDGRID_KEY) {
+    const body = `Hi ${customerName},\n\nYour personal AI assistant is ready!\n\nPaste the code below anywhere — a website, a blog, or any page that supports HTML:\n\n${embedCode}\n\nOnce it's live, it will check in automatically and your bot will appear ready to go.\n\nNeed to change what your bot does? Just reach out — $35 and it's reprogrammed to anything you want.\n\nWelcome aboard! 🎉`;
+    await sendNotification(customerEmail, `Your AI Bot is Ready — ${customerName}`, body).catch(() => {});
+  }
+
+  // Also notify the owner (Shanon)
+  if (NOTIFY_EMAIL && SENDGRID_KEY) {
+    await sendNotification(NOTIFY_EMAIL, `New Bot Purchase — ${customerName}`, `New $250 install purchased.\n\nCustomer: ${customerName}\nEmail: ${customerEmail}\nType: ${botType}\nDescription: ${description}\nClient ID: ${clientId}\n\nEmbed code sent to customer.`).catch(() => {});
+  }
+
+  res.json({ ok: true, clientId, embedCode });
+});
+
+// ── Public purchase page — /buy ───────────────────────────────────────────────
+app.get('/buy', (req, res) => {
+  const origin = APP_URL || `${req.protocol}://${req.get('host')}`;
+  res.send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Get Your AI Assistant — $250</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f9fafb;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+  .card{background:#fff;border-radius:20px;box-shadow:0 8px 48px rgba(0,0,0,.1);padding:36px 32px;max-width:480px;width:100%}
+  h1{font-size:22px;font-weight:800;color:#111827;margin-bottom:6px}
+  .sub{font-size:14px;color:#6b7280;margin-bottom:28px;line-height:1.6}
+  label{display:block;font-size:12px;font-weight:700;color:#374151;margin-bottom:5px;margin-top:16px}
+  input,select,textarea{width:100%;border:1.5px solid #e5e7eb;border-radius:10px;padding:10px 14px;font-size:14px;color:#111827;outline:none;font-family:inherit;transition:border-color .15s;background:#fafafa}
+  input:focus,select:focus,textarea:focus{border-color:#7c3aed;background:#fff}
+  textarea{resize:vertical;min-height:80px}
+  .price{margin-top:24px;background:#f5f3ff;border-radius:12px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center}
+  .price-label{font-size:13px;color:#6b7280}
+  .price-amt{font-size:22px;font-weight:800;color:#7c3aed}
+  button{margin-top:18px;width:100%;background:#7c3aed;color:#fff;border:none;border-radius:12px;padding:14px;font-size:15px;font-weight:700;cursor:pointer;transition:background .15s}
+  button:hover{background:#6d28d9}
+  button:disabled{background:#c4b5fd;cursor:default}
+  .result{margin-top:20px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:16px}
+  .result h3{color:#15803d;font-size:14px;font-weight:700;margin-bottom:8px}
+  .embed-box{background:#1e1b4b;color:#a5b4fc;border-radius:8px;padding:12px;font-size:11px;font-family:monospace;white-space:pre-wrap;word-break:break-all;margin-top:8px}
+  .copy-btn{margin-top:8px;background:#7c3aed;color:#fff;border:none;border-radius:8px;padding:8px 16px;font-size:12px;font-weight:700;cursor:pointer;width:auto}
+  .note{font-size:11.5px;color:#6b7280;margin-top:12px;line-height:1.6}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Get Your Own AI Assistant 🤖</h1>
+  <p class="sub">One-time setup. Works on any website, tablet, or computer. You own it — no monthly fees, no corporate agenda. Just your bot, working for you.</p>
+
+  <form id="F">
+    <label>Your Name</label>
+    <input name="customerName" placeholder="First and last name" required />
+
+    <label>Email</label>
+    <input name="customerEmail" type="email" placeholder="you@example.com" required />
+
+    <label>What should your bot help with?</label>
+    <textarea name="description" placeholder="e.g. Help my kids with 3rd grade math and reading. Be patient and encouraging."></textarea>
+
+    <label>Bot Type</label>
+    <select name="botType">
+      <option value="personal">Personal Assistant</option>
+      <option value="tutor">Tutor / Teacher</option>
+      <option value="helper">Home Helper</option>
+      <option value="custom">Something Else</option>
+    </select>
+
+    <div class="price">
+      <span class="price-label">One-time install</span>
+      <span class="price-amt">$250</span>
+    </div>
+
+    <button type="submit" id="BTN">Get My Bot →</button>
+  </form>
+
+  <div class="result hidden" id="R">
+    <h3>✅ Your bot is ready!</h3>
+    <p style="font-size:13px;color:#374151;margin-bottom:8px">Paste this code anywhere — a website, a blog, or any page that runs HTML. That's it.</p>
+    <div class="embed-box" id="EC"></div>
+    <button class="copy-btn" onclick="copy()">📋 Copy Code</button>
+    <p class="note">We also sent this to your email. Need your bot to do something different? Reach out — $35 and it's reprogrammed to anything you want. 😊</p>
+  </div>
+</div>
+<script>
+document.getElementById('F').addEventListener('submit', async function(e) {
+  e.preventDefault();
+  const btn = document.getElementById('BTN');
+  btn.disabled = true; btn.textContent = 'Setting up your bot…';
+  const fd = new FormData(this);
+  const body = Object.fromEntries(fd.entries());
+  try {
+    const r = await fetch('${origin}/api/fleet/create', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+    const d = await r.json();
+    document.getElementById('EC').textContent = d.embedCode;
+    document.getElementById('R').classList.remove('hidden');
+    this.classList.add('hidden');
+  } catch {
+    btn.disabled = false; btn.textContent = 'Try Again';
+    alert('Something went wrong. Please try again.');
+  }
+});
+function copy() {
+  navigator.clipboard.writeText(document.getElementById('EC').textContent);
+  event.target.textContent = '✅ Copied!';
+  setTimeout(() => event.target.textContent = '📋 Copy Code', 2000);
+}
+</script>
+</body>
+</html>`);
+});
+
 // ── Visitor IP check — cursor-follow fires only on first visit per IP ─────────
 app.get('/api/visitor-check', (req, res) => {
   const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'unknown';
