@@ -659,11 +659,14 @@ function isRestrictedLine(from) {
   return false;
 }
 
-async function sendPostCallSms(to, name, email, firmName) {
+async function sendPostCallSms(to, name, email, firmName, session) {
   if (!to || isRestrictedLine(to)) {
     console.log(`SMS post-call: skipped — ${!to ? 'no number' : 'restricted line ' + to}`);
     return;
   }
+  // Mark session so the call-status webhook knows not to double-text
+  if (session) session.smsSent = true;
+
   const firmLine = firmName ? ` from ${firmName}` : '';
   const body = email
     ? `Hi ${name || 'there'} — your intake${firmLine} is submitted. An attorney will follow up at ${email} within one business day. Reply STOP to opt out.`
@@ -1165,6 +1168,10 @@ app.post('/api/intake/chat/message', widgetCors, async (req, res) => {
 
 // ── Phone Intake (Twilio Voice) ───────────────────────────────────────────────
 const phoneSessions = new Map();
+
+// Tracks every caller the moment they dial in — keyed by CallSid.
+// Used by the status-callback endpoint to text them back even if they hang up early.
+const callerRegistry = new Map();
 
 // ── Holiday Greetings ─────────────────────────────────────────────────────────
 function nthWeekday(year, month, weekday, n) {
@@ -1782,16 +1789,19 @@ app.post('/api/attorney/status/:token', async (req, res) => {
   }
 });
 
-app.get('/api/twilio-check', async (_req, res) => {
+app.get('/api/twilio-check', async (req, res) => {
   const sid   = process.env.TWILIO_ACCOUNT_SID  || '';
   const token = process.env.TWILIO_AUTH_TOKEN   || '';
   const from  = process.env.TWILIO_FROM_NUMBER  || '';
+  const base  = APP_URL || `${req.protocol}://${req.get('host')}`;
   res.json({
-    TWILIO_ACCOUNT_SID:  sid  ? `${sid.slice(0,4)}...${sid.slice(-4)}  (${sid.length} chars)` : 'NOT SET',
-    TWILIO_AUTH_TOKEN:   token ? `${token.slice(0,4)}...${token.slice(-4)}  (${token.length} chars)` : 'NOT SET',
-    TWILIO_FROM_NUMBER:  from || 'NOT SET',
-    SID_starts_with_AC:  sid.startsWith('AC'),
-    token_is_32_chars:   token.length === 32,
+    TWILIO_ACCOUNT_SID:   sid  ? `${sid.slice(0,4)}...${sid.slice(-4)}  (${sid.length} chars)` : 'NOT SET',
+    TWILIO_AUTH_TOKEN:    token ? `${token.slice(0,4)}...${token.slice(-4)}  (${token.length} chars)` : 'NOT SET',
+    TWILIO_FROM_NUMBER:   from || 'NOT SET',
+    SID_starts_with_AC:   sid.startsWith('AC'),
+    token_is_32_chars:    token.length === 32,
+    status_callback_url:  `${base}/api/phone/call-status`,
+    setup_note:           'Add status_callback_url to your Twilio number to enable auto text-back on every call',
   });
 });
 
@@ -1830,6 +1840,21 @@ app.post('/api/phone/inbound', async (req, res) => {
   const close       = req.query.close   || '17:00';
   const mode        = req.query.mode    || 'afterhours';
   const duringHours = mode !== 'always' && isBusinessHours(tz, open, close);
+
+  // Register this caller immediately — even if they hang up before intake finishes,
+  // the call-status webhook will still be able to text them back.
+  if (from && !isRestrictedLine(from)) {
+    let firmName = '';
+    if (clientToken && dbPool) {
+      await dbPool.query(`SELECT firm_name FROM intakeai_clients WHERE client_token=$1`, [clientToken])
+        .then(r => { firmName = r.rows[0]?.firm_name || ''; })
+        .catch(() => {});
+    }
+    callerRegistry.set(callSid, { phone: from, firmName, clientToken, calledAt: new Date() });
+    // Auto-expire after 4 hours so the Map doesn't grow forever
+    setTimeout(() => callerRegistry.delete(callSid), 4 * 60 * 60 * 1000);
+    console.log(`Phone: registered caller ${from.slice(-4)} (sid=${callSid.slice(-6)})`);
+  }
 
   // ── Language menu — runs once (no ?lang param yet) ─────────────────────────
   if (!req.query.lang) {
@@ -1943,6 +1968,56 @@ app.post('/api/phone/inbound', async (req, res) => {
   console.log(`Phone: AI intake (mode=${mode}) from ${from} [lang=${lang}]`);
   phoneSessions.set(callSid, { phase: 'intake', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, duringHours });
   res.type('text/xml').send(twiml(gatherF({ lang }, `/api/phone/gather?sid=${encodeURIComponent(callSid)}`, greeting0)));
+});
+
+// ── Call Status Callback — Twilio posts here when a call ends for any reason ──
+// Set this as the "Status Callback URL" on your Twilio phone number (POST method).
+// Even if the caller hangs up after 5 seconds, they still get a text back.
+app.post('/api/phone/call-status', async (req, res) => {
+  res.sendStatus(204); // respond immediately so Twilio doesn't retry
+
+  const callSid = req.body?.CallSid || '';
+  const status  = req.body?.CallStatus || ''; // completed, busy, no-answer, failed, canceled
+  const from    = req.body?.From || '';
+
+  // Only text back on meaningful call endings, not mid-call redirects
+  if (!['completed', 'busy', 'no-answer', 'failed', 'canceled'].includes(status)) return;
+
+  // Look up the registered caller
+  const caller = callerRegistry.get(callSid);
+  const phone  = caller?.phone || from;
+  if (!phone || isRestrictedLine(phone)) return;
+
+  // Pull name/email from the phone session if intake got that far
+  const session   = phoneSessions.get(callSid);
+  const name      = session?.name || caller?.name || '';
+  const email     = session?.email || '';
+  const firmName  = session?.firmName || caller?.firmName || '';
+
+  // Skip if sendPostCallSms already fired at intake completion (session cleaned up = already sent)
+  // But if session still exists or never existed (early hangup), we should text
+  const alreadySent = session?.smsSent;
+  if (alreadySent) return;
+
+  // Build the text message based on how much info was collected
+  let body;
+  if (name && email) {
+    const firm = firmName ? ` at ${firmName}` : '';
+    body = `Hi ${name} — your intake${firm} is complete. We'll follow up at ${email} within one business day. Reply STOP to opt out.`;
+  } else if (name) {
+    const firm = firmName ? ` at ${firmName}` : '';
+    body = `Hi ${name} — thanks for calling${firm}. We received your call and will be in touch. Reply with your email and we'll send your case summary. Reply STOP to opt out.`;
+  } else {
+    const firm = firmName ? ` at ${firmName}` : '';
+    body = `Hi — thanks for calling${firm}. We received your call and someone will reach out to you soon. Reply with your name and we'll make sure you're taken care of. Reply STOP to opt out.`;
+  }
+
+  console.log(`Phone status-callback: ${status} for ...${phone.slice(-4)} (${name || 'unnamed'}) — sending text`);
+  await sendSMS(phone, body).catch(e => console.error('Status-callback SMS error:', e.message));
+
+  // Clean up
+  callerRegistry.delete(callSid);
+  phoneSessions.delete(callSid);
 });
 
 // Screens the attorney before bridging — they must press 1 to accept.
@@ -2229,7 +2304,7 @@ app.post('/api/phone/gather', async (req, res) => {
     if (session.emptyCount >= 4) {
       // Never tell a caller to call back — someone may be in jail with one call.
       // Note their number and end gracefully.
-      sendPostCallSms(session.phone, session.name, session.email, session.firmName).catch(console.error);
+      sendPostCallSms(session.phone, session.name, session.email, session.firmName, session).catch(console.error);
       phoneSessions.delete(callSid);
       return res.type('text/xml').send(twiml(
         say(P(session,
@@ -2695,7 +2770,7 @@ app.post('/api/phone/gather', async (req, res) => {
           `Está bien. Su información ha sido enviada a los abogados y alguien se comunicará con usted pronto. Está en buenas manos. Cuídese.`
         );
         phoneSessions.delete(callSid);
-        sendPostCallSms(session.phone, session.name, '', session.firmName).catch(console.error);
+        sendPostCallSms(session.phone, session.name, '', session.firmName, session).catch(console.error);
         return res.type('text/xml').send(twiml(say(skipMsg, session.lang === 'es' ? VOICE_FEMALE_ES : v) + '<Hangup/>'));
       }
       const parsed = parseSpokenEmail(speech);
@@ -2747,7 +2822,7 @@ app.post('/api/phone/gather', async (req, res) => {
         preferred_contact: session.preferredContact || null,
       });
       phoneSessions.delete(callSid);
-      sendPostCallSms(session.phone, session.name, session.email, session.firmName).catch(console.error);
+      sendPostCallSms(session.phone, session.name, session.email, session.firmName, session).catch(console.error);
       const holiday = getHolidayGreeting();
       const holidaySuffix = holiday ? ` ${holiday}!` : '';
       const closing = urgent
@@ -2795,7 +2870,7 @@ app.post('/api/phone/gather', async (req, res) => {
           preferred_contact: session.preferredContact || null,
         });
         phoneSessions.delete(callSid);
-        sendPostCallSms(session.phone, session.name, session.email, session.firmName).catch(console.error);
+        sendPostCallSms(session.phone, session.name, session.email, session.firmName, session).catch(console.error);
         const holiday = getHolidayGreeting();
         const holidaySuffix = holiday ? ` ${holiday}!` : '';
         const closing = urgent
@@ -2821,7 +2896,7 @@ app.post('/api/phone/gather', async (req, res) => {
           preferred_contact: session.preferredContact || null,
         });
         phoneSessions.delete(callSid);
-        sendPostCallSms(session.phone, session.name, session.email, session.firmName).catch(console.error);
+        sendPostCallSms(session.phone, session.name, session.email, session.firmName, session).catch(console.error);
         const holiday = getHolidayGreeting();
         const holidaySuffix = holiday ? ` ${holiday}!` : '';
         const apptTypeLabel = session.apptType === 'phone'
@@ -2859,7 +2934,7 @@ app.post('/api/phone/gather', async (req, res) => {
         ? `Your appointment request has been received. We look forward to speaking with you. Take care.`
         : `Your information has been sent to the attorneys and someone will be in touch soon. You are in good hands. Take care.`);
     phoneSessions.delete(callSid);
-    sendPostCallSms(session.phone, session.name, '', session.firmName).catch(console.error);
+    sendPostCallSms(session.phone, session.name, '', session.firmName, session).catch(console.error);
     return res.type('text/xml').send(twiml(say(skipMsg, v) + '<Hangup/>'));
   }
 
@@ -2872,7 +2947,7 @@ app.post('/api/phone/gather', async (req, res) => {
           ? `Your appointment request has been received. We look forward to speaking with you. Take care.`
           : `Your information has been sent to the attorneys and someone will be in touch soon. You are in good hands. Take care.`);
       phoneSessions.delete(callSid);
-      sendPostCallSms(session.phone, session.name, '', session.firmName).catch(console.error);
+      sendPostCallSms(session.phone, session.name, '', session.firmName, session).catch(console.error);
       return res.type('text/xml').send(twiml(say(skipMsgR, v) + '<Hangup/>'));
     }
     const parsedR = parseSpokenEmail(speech);
@@ -2927,7 +3002,7 @@ app.post('/api/phone/gather', async (req, res) => {
           session.email = '';
           const skipMsg = `That is perfectly okay. ${contactClosingPhrase(session)} Your appointment request has been received. We look forward to speaking with you. Take care.`;
           phoneSessions.delete(callSid);
-          sendPostCallSms(session.phone, session.name, '', session.firmName).catch(console.error);
+          sendPostCallSms(session.phone, session.name, '', session.firmName, session).catch(console.error);
           return res.type('text/xml').send(twiml(say(skipMsg, v) + '<Hangup/>'));
         }
         const parsed = parseSpokenEmail(speech);
@@ -2955,7 +3030,7 @@ app.post('/api/phone/gather', async (req, res) => {
           session.email = '';
           const skipMsg = `That is perfectly okay. ${contactClosingPhrase(session)} Your appointment request has been received. We look forward to speaking with you. Take care.`;
           phoneSessions.delete(callSid);
-          sendPostCallSms(session.phone, session.name, '', session.firmName).catch(console.error);
+          sendPostCallSms(session.phone, session.name, '', session.firmName, session).catch(console.error);
           return res.type('text/xml').send(twiml(say(skipMsg, v) + '<Hangup/>'));
         }
         const parsed = parseSpokenEmail(speech);
@@ -3392,7 +3467,8 @@ app.post('/api/onboarding/save', async (req, res) => {
     }
   }
 
-  const webhookUrl = `${APP}/api/phone/inbound?forward=${encodeURIComponent(forwardNumber || '')}&tz=${encodeURIComponent(timezone || 'America/Chicago')}&open=${businessOpen || '09:00'}&close=${businessClose || '17:00'}&mode=${callMode || 'afterhours'}&token=${token}`;
+  const webhookUrl      = `${APP}/api/phone/inbound?forward=${encodeURIComponent(forwardNumber || '')}&tz=${encodeURIComponent(timezone || 'America/Chicago')}&open=${businessOpen || '09:00'}&close=${businessClose || '17:00'}&mode=${callMode || 'afterhours'}&token=${token}`;
+  const statusCallbackUrl = `${APP}/api/phone/call-status`;
 
   // Send firm admin a setup summary (Twilio webhook URL etc.)
   if (SENDGRID_KEY && primaryAtty.email) {
@@ -3402,14 +3478,20 @@ app.post('/api/onboarding/save', async (req, res) => {
 
 PLAN: ${plan}
 ATTORNEYS: ${attorneys.length} (individual welcome emails sent to each)
-TWILIO PHONE WEBHOOK URL:
+
+TWILIO VOICE WEBHOOK URL (set this first):
 ${webhookUrl}
+
+TWILIO STATUS CALLBACK URL (enables auto text-back to every caller):
+${statusCallbackUrl}
 
 HOW TO ACTIVATE PHONE INTAKE:
 1. Sign up at twilio.com and get a phone number
 2. Go to Phone Numbers > Manage > Active Numbers
-3. Click your number > Voice Configuration > set webhook to the URL above (POST method)
-4. Test by calling your Twilio number
+3. Click your number > Voice Configuration
+4. Set "A CALL COMES IN" webhook → ${webhookUrl} (POST)
+5. Set "CALL STATUS CHANGES" → ${statusCallbackUrl} (POST)
+6. Test by calling your Twilio number — you'll get a text back within seconds
 
 ${isManaged ? 'Our team will reach out within 1 business day.' : 'Reply to this email with any questions.'}
 
