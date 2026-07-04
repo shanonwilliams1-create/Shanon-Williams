@@ -5537,6 +5537,376 @@ app.post('/api/fleet/create', async (req, res) => {
   res.json({ ok: true, clientId, embedCode });
 });
 
+// ── Car Mode — full-screen hands-free AI + GPS interface ─────────────────────
+app.get('/car', (req, res) => {
+  const origin = APP_URL || `${req.protocol}://${req.get('host')}`;
+  res.send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Car Mode — Max</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;height:100dvh;overflow:hidden;overscroll-behavior:none}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  background:#080814;color:#fff;
+  display:flex;flex-direction:column;
+  padding-bottom:env(safe-area-inset-bottom,0px);
+}
+/* ── Top bar ─────────────────────────────── */
+.topbar{
+  display:flex;justify-content:space-between;align-items:center;
+  padding:14px 20px 14px;
+  background:#0e0e24;
+  border-bottom:1px solid #1c1c40;
+  flex-shrink:0;
+}
+.time{font-size:32px;font-weight:800;color:#fff;letter-spacing:-1px;line-height:1}
+.loc{font-size:12px;color:#7c3aed;font-weight:600;margin-top:3px;display:flex;align-items:center;gap:4px}
+.brand{text-align:right}
+.brand-name{font-size:24px;font-weight:900;color:#7c3aed;letter-spacing:1px}
+.brand-sub{font-size:11px;color:#4b5563;margin-top:2px}
+/* ── Map ─────────────────────────────────── */
+#MAP{width:100%;height:220px;display:none;flex-shrink:0}
+#MAP.show{display:block}
+/* ── Chat area ───────────────────────────── */
+.chat{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px;-webkit-overflow-scrolling:touch}
+.msg-max{
+  background:#13132e;border:1px solid #2a2a60;
+  border-radius:18px 18px 18px 4px;
+  padding:16px 20px;font-size:21px;line-height:1.55;color:#dde4ff;
+  max-width:92%;
+}
+.msg-user{
+  background:#1e0a3c;border:1px solid #7c3aed55;
+  border-radius:18px 18px 4px 18px;
+  padding:14px 18px;font-size:18px;line-height:1.4;color:#c4b5fd;
+  align-self:flex-end;max-width:92%;
+}
+.msg-sms{
+  background:#0a2a1a;border:1px solid #16a34a55;
+  border-radius:14px;padding:14px 18px;font-size:17px;color:#86efac;
+  display:flex;flex-direction:column;gap:10px;max-width:92%;
+}
+.sms-text{font-size:18px;color:#fff;line-height:1.5}
+.sms-btn{
+  display:inline-block;background:#16a34a;color:#fff;border:none;
+  border-radius:10px;padding:10px 20px;font-size:15px;font-weight:700;
+  cursor:pointer;text-decoration:none;text-align:center;
+}
+/* ── Live transcript ─────────────────────── */
+.transcript{
+  text-align:center;font-size:18px;color:#7c3aed;font-style:italic;
+  min-height:26px;padding:0 20px;flex-shrink:0;transition:opacity .2s;
+}
+.transcript:empty{opacity:0}
+/* ── Nav bar ─────────────────────────────── */
+.navrow{
+  display:none;align-items:center;gap:10px;
+  padding:10px 16px;background:#0e0e24;border-top:1px solid #1c1c40;
+  flex-shrink:0;
+}
+.navrow.show{display:flex}
+.nav-in{
+  flex:1;background:#1c1c40;border:1.5px solid #2a2a70;border-radius:12px;
+  color:#fff;font-size:18px;padding:12px 16px;outline:none;
+}
+.nav-in::placeholder{color:#4b5563}
+.nav-go{
+  background:#7c3aed;color:#fff;border:none;border-radius:12px;
+  padding:12px 20px;font-size:16px;font-weight:800;cursor:pointer;
+  white-space:nowrap;flex-shrink:0;
+}
+/* ── Controls ────────────────────────────── */
+.controls{
+  background:#0e0e24;border-top:1px solid #1c1c40;
+  padding:14px 16px;display:flex;flex-direction:column;gap:10px;flex-shrink:0;
+}
+.ctrl-row{display:flex;gap:10px;align-items:center}
+/* Big mic */
+.btn-mic{
+  flex:1;height:76px;border:none;border-radius:20px;
+  font-size:20px;font-weight:800;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;gap:12px;
+  background:#7c3aed;color:#fff;transition:all .15s;touch-action:manipulation;
+}
+.btn-mic.listening{background:#dc2626;animation:pulse 1.2s infinite}
+.btn-mic.thinking{background:#4c1d95}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 #dc262655}60%{box-shadow:0 0 0 18px #dc262600}}
+/* Side buttons */
+.btn-side{
+  width:76px;height:76px;border:none;border-radius:20px;
+  font-size:30px;cursor:pointer;
+  background:#13132e;color:#7c3aed;
+  display:flex;align-items:center;justify-content:center;
+  transition:all .15s;touch-action:manipulation;flex-shrink:0;
+}
+.btn-side.on{background:#2a1060;border:2px solid #7c3aed}
+/* Status */
+.status{text-align:center;font-size:13px;color:#4b5563;min-height:18px}
+/* Thinking dots */
+.dots span{display:inline-block;width:8px;height:8px;background:#7c3aed;border-radius:50%;margin:0 2px;animation:dot .8s infinite}
+.dots span:nth-child(2){animation-delay:.15s}
+.dots span:nth-child(3){animation-delay:.3s}
+@keyframes dot{0%,60%,100%{transform:translateY(0);opacity:.4}30%{transform:translateY(-6px);opacity:1}}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div>
+    <div class="time" id="CLK">12:00</div>
+    <div class="loc" id="LOC">📍 Locating…</div>
+  </div>
+  <div class="brand">
+    <div class="brand-name">MAX</div>
+    <div class="brand-sub">Car Mode 🚗</div>
+  </div>
+</div>
+
+<div id="MAP"></div>
+
+<div class="chat" id="CHAT"></div>
+
+<div class="transcript" id="TRS"></div>
+
+<div class="navrow" id="NAVROW">
+  <input class="nav-in" id="NAV_IN" placeholder="Navigate to…" inputmode="text" />
+  <button class="nav-go" onclick="navigate()">Go 🗺️</button>
+</div>
+
+<div class="controls">
+  <div class="ctrl-row">
+    <button class="btn-side" id="BTN_MAP" onclick="toggleMap()" title="Map">🗺️</button>
+    <button class="btn-mic" id="BTN_MIC" onclick="toggleListen()">
+      <span id="MIC_ICO">🎤</span>
+      <span id="MIC_LBL">Talk to Max</span>
+    </button>
+    <button class="btn-side" id="BTN_NAV" onclick="toggleNav()" title="Navigate">📍</button>
+  </div>
+  <div class="status" id="STATUS"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const BASE       = '${origin}';
+const CLIENT_ID  = new URLSearchParams(location.search).get('id') || '';
+const BOT_NAME   = new URLSearchParams(location.search).get('name') || 'Max';
+
+let sessionId  = null;
+let map        = null;
+let mapMarker  = null;
+let listening  = false;
+let recognition = null;
+let synth      = window.speechSynthesis;
+let mapShown   = false;
+let navShown   = false;
+let lastLat    = null, lastLng = null;
+
+// ── Clock ──────────────────────────────────────────────────────
+function tick() {
+  const n = new Date();
+  document.getElementById('CLK').textContent =
+    n.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
+}
+tick(); setInterval(tick, 1000);
+
+// ── GPS + Map ──────────────────────────────────────────────────
+function initMap(lat, lng) {
+  const el = document.getElementById('MAP');
+  if (!map) {
+    map = L.map('MAP',{zoomControl:false,attributionControl:false}).setView([lat,lng],15);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+    const icon = L.divIcon({html:'🚗',className:'',iconSize:[30,30],iconAnchor:[15,15]});
+    mapMarker = L.marker([lat,lng],{icon}).addTo(map);
+  } else {
+    mapMarker.setLatLng([lat,lng]);
+    map.panTo([lat,lng]);
+  }
+}
+
+navigator.geolocation?.watchPosition(pos => {
+  const {latitude:lat,longitude:lng} = pos.coords;
+  lastLat = lat; lastLng = lng;
+  initMap(lat, lng);
+  fetch('https://nominatim.openstreetmap.org/reverse?lat='+lat+'&lon='+lng+'&format=json')
+    .then(r=>r.json()).then(d=>{
+      const a = d.address || {};
+      const s = a.road || a.neighbourhood || a.suburb || a.city || 'On the road';
+      document.getElementById('LOC').textContent = '📍 ' + s;
+    }).catch(()=>{});
+}, ()=>{
+  document.getElementById('LOC').textContent = '📍 Location unavailable';
+}, {enableHighAccuracy:true,maximumAge:8000});
+
+// ── Chat session ───────────────────────────────────────────────
+async function startSession() {
+  try {
+    const r = await fetch(BASE+'/api/intake/chat/start',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({source:'car',client_id:CLIENT_ID}),
+    });
+    const d = await r.json();
+    sessionId = d.session_id;
+    addMsg('max', d.message);
+    speak(d.message);
+  } catch(e) { setStatus('Connection error'); }
+}
+startSession();
+
+async function sendMsg(text) {
+  if (!sessionId || !text.trim()) return;
+  addMsg('user', text);
+  setStatus(''); setBtnThinking();
+  try {
+    const r = await fetch(BASE+'/api/intake/chat/message',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({session_id:sessionId,message:text}),
+    });
+    const d = await r.json();
+    setBtnIdle();
+    addMsg('max', d.message);
+    speak(d.message);
+    // Check if Max composed an SMS — look for "To:" / "Message:" pattern
+    detectSmsCompose(d.message);
+    // Check for nav intent
+    if (/navigate|directions?|take me to|how do i get|route to/i.test(text)) showNav();
+  } catch(e) { setBtnIdle(); setStatus('Error — try again'); }
+}
+
+// ── SMS detect — if Max composed a message, show a Send button ─
+function detectSmsCompose(reply) {
+  const match = reply.match(/(?:message|text|sms)[:\s]+[""]?(.{10,200})[""]?/i);
+  if (!match) return;
+  const body = match[1].replace(/[""“”]/g,'').trim();
+  if (body.length < 5) return;
+  const el = document.createElement('div');
+  el.className = 'msg-sms';
+  el.innerHTML = '<div style="font-size:13px;color:#86efac;font-weight:700;margin-bottom:4px">📨 Ready to send</div>'
+    + '<div class="sms-text">'+escHtml(body)+'</div>'
+    + '<a class="sms-btn" href="sms:?body='+encodeURIComponent(body)+'">Open in Messages →</a>';
+  document.getElementById('CHAT').appendChild(el);
+  document.getElementById('CHAT').scrollTop = 99999;
+}
+
+// ── Chat UI ────────────────────────────────────────────────────
+function escHtml(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+
+function addMsg(role, text) {
+  const chat = document.getElementById('CHAT');
+  const el   = document.createElement('div');
+  el.className = role === 'max' ? 'msg-max' : 'msg-user';
+  // Strip markdown
+  el.textContent = text.replace(/\\*\\*(.*?)\\*\\*/g,'$1').replace(/\\*(.*?)\\*/g,'$1').replace(/^#{1,6}\\s/gm,'').replace(/\\(P\\.S\\.[\\s\\S]*?\\)/g,'').trim();
+  chat.appendChild(el);
+  chat.scrollTop = 99999;
+}
+
+function setStatus(t){document.getElementById('STATUS').textContent=t}
+
+// ── Button states ──────────────────────────────────────────────
+function setBtnIdle(){
+  const b=document.getElementById('BTN_MIC');
+  b.className='btn-mic';
+  document.getElementById('MIC_ICO').textContent='🎤';
+  document.getElementById('MIC_LBL').textContent='Talk to Max';
+}
+function setBtnListening(){
+  const b=document.getElementById('BTN_MIC');
+  b.className='btn-mic listening';
+  document.getElementById('MIC_ICO').textContent='🔴';
+  document.getElementById('MIC_LBL').textContent='Listening…';
+}
+function setBtnThinking(){
+  const b=document.getElementById('BTN_MIC');
+  b.className='btn-mic thinking';
+  document.getElementById('MIC_ICO').textContent='';
+  document.getElementById('MIC_LBL').innerHTML='<span class="dots"><span></span><span></span><span></span></span>';
+}
+
+// ── TTS ────────────────────────────────────────────────────────
+function speak(text) {
+  if (!synth) return;
+  synth.cancel();
+  const clean = text
+    .replace(/\\*\\*(.*?)\\*\\*/g,'$1').replace(/\\*(.*?)\\*/g,'$1')
+    .replace(/[#_~\`]/g,'').replace(/\\(P\\.S\\.[\\s\\S]*?\\)/g,'').trim();
+  if (!clean) return;
+  const utt = new SpeechSynthesisUtterance(clean);
+  utt.rate  = 1.08;
+  utt.pitch = 1.0;
+  synth.speak(utt);
+}
+
+// ── Voice recognition ──────────────────────────────────────────
+function initRec() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { setStatus('Voice not supported — use Chrome or Safari'); return null; }
+  const rec = new SR();
+  rec.continuous    = false;
+  rec.interimResults = true;
+  rec.lang = 'en-US';
+
+  rec.onstart  = () => { listening=true;  setBtnListening(); };
+  rec.onresult = e => {
+    const t = [...e.results].map(r=>r[0].transcript).join('');
+    document.getElementById('TRS').textContent = t;
+    if (e.results[e.results.length-1].isFinal) {
+      document.getElementById('TRS').textContent = '';
+      sendMsg(t);
+    }
+  };
+  rec.onend = () => { listening=false; setBtnIdle(); };
+  rec.onerror = e => { setStatus('Mic: '+e.error); rec.onend(); };
+  return rec;
+}
+recognition = initRec();
+
+function toggleListen() {
+  if (!recognition) return;
+  if (listening) { recognition.stop(); return; }
+  synth.cancel();
+  try { recognition.start(); } catch(e){}
+}
+
+// ── Map toggle ─────────────────────────────────────────────────
+function toggleMap() {
+  mapShown = !mapShown;
+  document.getElementById('MAP').classList.toggle('show',mapShown);
+  document.getElementById('BTN_MAP').classList.toggle('on',mapShown);
+  if (mapShown && map) setTimeout(()=>map.invalidateSize(),120);
+}
+
+// ── Nav bar ────────────────────────────────────────────────────
+function showNav(){ navShown=true; document.getElementById('NAVROW').classList.add('show'); document.getElementById('BTN_NAV').classList.add('on'); }
+function toggleNav(){
+  navShown=!navShown;
+  document.getElementById('NAVROW').classList.toggle('show',navShown);
+  document.getElementById('BTN_NAV').classList.toggle('on',navShown);
+  if(navShown) setTimeout(()=>document.getElementById('NAV_IN').focus(),50);
+}
+
+function navigate(){
+  const dest = document.getElementById('NAV_IN').value.trim();
+  if(!dest) return;
+  const from = lastLat ? lastLat+','+lastLng : '';
+  window.open('https://www.google.com/maps/dir/'+encodeURIComponent(from)+'/'+encodeURIComponent(dest),'_blank');
+  speak('Opening navigation to '+dest);
+}
+
+document.getElementById('NAV_IN').addEventListener('keydown',e=>{ if(e.key==='Enter') navigate(); });
+</script>
+</body>
+</html>`);
+});
+
 // ── Public purchase page — /buy ───────────────────────────────────────────────
 app.get('/buy', (req, res) => {
   const origin = APP_URL || `${req.protocol}://${req.get('host')}`;

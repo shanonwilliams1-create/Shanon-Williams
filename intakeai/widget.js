@@ -294,7 +294,10 @@
           <svg viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4 20-7z"/></svg>
         </button>
       </div>
-      <div class="pw"><a href="https://www.myintakeai.com" target="_blank" rel="noopener">Powered by IntakeAI</a></div>
+      <div class="pw">
+        ${CLIENT_ID ? `<a href="${BASE}/car?id=${CLIENT_ID}" target="_blank" rel="noopener" style="margin-right:10px;color:#7c3aed;font-weight:700;text-decoration:none;font-size:11px">🚗 Car Mode</a>` : ''}
+        <a href="https://www.myintakeai.com" target="_blank" rel="noopener">Powered by IntakeAI</a>
+      </div>
     </div>
 
     <button class="btn" id="B" aria-label="Chat with a legal intake specialist">
