@@ -176,83 +176,112 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
 // ── SALES BOT ─────────────────────────────────────────────────────────────────
 // Collects: name, firm, plan interest, email, phone
 
-const SALES_STEPS = [
-  // step 0 — greeting
-  (s) => `Hey there! Thanks for your interest in IntakeAI. I just need a couple of quick details to get your firm set up. What's your name, and what firm are you with?`,
-
-  // step 1 — plan interest (after name/firm)
-  (s) => `Nice to meet you, ${s.name || 'there'}! We have two options:\n\nSelf-Serve – $250/month. You set it up yourself using our step-by-step guide.\n\nManaged – $200/month + a one-time $500 setup fee. Our team handles everything — installation, configuration, and onboarding.\n\nWhich sounds like a better fit for your firm?`,
-
-  // step 2 — email (after plan)
-  (s) => `${s.plan ? `${s.plan} is a popular choice. ` : ''}What's the best email address to reach you at?`,
-
-  // step 3 — phone (after email)
-  (s) => `Got it. And a phone number? Our team may give you a quick call to get things moving.`,
-
-  // step 4 — done
-  (s) => `You're all set, ${s.name || 'there'}! Someone from our team will be in touch at ${s.email} within one business day. We're looking forward to working with ${s.firm || 'your firm'}!`,
+// ── ONBOARDING FLOW (replaces old sales lead capture) ────────────────────────
+// Each step is called AFTER the previous answer is stored.
+// Step 0 fires on widget open (no user input yet).
+const ONBOARD_STEPS = [
+  ()  => `Welcome! Let's get your firm live on IntakeAI — it only takes about 2 minutes.\n\nWhat's your firm's full name?`,
+  (s) => `Great, ${s.firmName}! What's the lead attorney's name? This is how the bot will introduce your firm to callers.`,
+  (s) => `What email address should lead alerts and your login link go to, ${s.attorneyName}?`,
+  (s) => `Almost done — what phone number should we text when an urgent lead comes in?`,
+  // Step 4 is the done message, generated dynamically after account creation below.
 ];
 
-function parseSalesInput(step, input, session) {
+function parseOnboardInput(step, input, session) {
   const txt = input.trim();
-  if (step === 0) {
-    // Try to split "John Smith, Smith & Associates"
-    const comma = txt.indexOf(',');
-    if (comma > 0) {
-      session.name = txt.slice(0, comma).trim().split(' ')[0];
-      session.firm = txt.slice(comma + 1).trim();
-    } else {
-      const words = txt.split(' ');
-      session.name = words[0];
-      session.firm = words.slice(1).join(' ') || txt;
-    }
-  } else if (step === 1) {
-    const lower = txt.toLowerCase();
-    session.plan = lower.includes('managed') ? 'Managed' : lower.includes('self') ? 'Self-Serve' : txt;
-  } else if (step === 2) {
-    session.email = txt;
-  } else if (step === 3) {
-    session.phone = txt;
-  }
+  if (step === 0) session.firmName     = txt;
+  if (step === 1) session.attorneyName = txt.split(' ')[0] || txt;
+  if (step === 2) session.email        = txt;
+  if (step === 3) session.phone        = txt;
 }
 
 app.post('/api/intake/sales/start', (req, res) => {
-  const id = uid();
-  const plan = req.body?.plan || null;
-  const session = { step: 0, plan, name: '', firm: '', email: '', phone: '' };
+  const id      = uid();
+  const plan    = req.body?.plan || null;
+  const session = { step: 0, plan, firmName: '', attorneyName: '', email: '', phone: '', done: false };
   salesSessions.set(id, session);
-  res.json({ session_id: id, message: SALES_STEPS[0](session), done: false });
+  res.json({ session_id: id, message: ONBOARD_STEPS[0](session), done: false });
 });
 
 app.post('/api/intake/sales/message', async (req, res) => {
   const { session_id, message } = req.body || {};
   const session = salesSessions.get(session_id);
   if (!session) return res.status(404).json({ error: 'Session not found' });
-  if (session.done) return res.json({ message: 'Thanks again! Our team will be in touch.', done: true });
+  if (session.done) return res.json({ message: 'Your firm is already set up! Check your email for the login link.', done: true, embed_code: session.embedCode });
 
-  parseSalesInput(session.step, message || '', session);
+  parseOnboardInput(session.step, message || '', session);
   session.step += 1;
 
-  const done = session.step >= SALES_STEPS.length - 1;
-  const reply = SALES_STEPS[Math.min(session.step, SALES_STEPS.length - 1)](session);
-
-  if (done) {
+  // After collecting phone (step 3 → step becomes 4) — create the account
+  if (session.step >= ONBOARD_STEPS.length) {
     session.done = true;
-    const summary =
-      `New IntakeAI Sales Lead\n` +
-      `Name:  ${session.name}\n` +
-      `Firm:  ${session.firm}\n` +
-      `Plan:  ${session.plan}\n` +
-      `Email: ${session.email}\n` +
-      `Phone: ${session.phone}\n` +
-      `Time:  ${new Date().toLocaleString()}`;
-    console.log('\n── SALES LEAD ──────────────────\n' + summary + '\n────────────────────────────────');
-    if (NOTIFY_EMAIL) {
-      await sendNotification(NOTIFY_EMAIL, `IntakeAI Sales Lead — ${session.firm}`, summary);
+
+    const token      = generateToken(16);
+    const attyToken  = generateToken(16);
+    const resetToken = generateToken();
+    const resetExp   = new Date(Date.now() + 48 * 3600 * 1000).toISOString();
+    session.clientToken = token;
+
+    if (dbPool) {
+      try {
+        await dbPool.query(
+          `INSERT INTO intakeai_clients
+           (client_token, plan, firm_name, attorney_name, attorney_email, attorney_phone)
+           VALUES ($1,$2,$3,$4,$5,$6)`,
+          [token, session.plan || 'starter', session.firmName, session.attorneyName, session.email, session.phone]
+        );
+        await dbPool.query(
+          `INSERT INTO intakeai_attorneys (attorney_token, client_token, name, phone, email, role, rotation_order)
+           VALUES ($1,$2,$3,$4,$5,'associate',0)`,
+          [attyToken, token, session.attorneyName, session.phone, session.email]
+        );
+        await dbPool.query(
+          `INSERT INTO intakeai_attorney_accounts (attorney_token, reset_token, reset_expires)
+           VALUES ($1,$2,$3) ON CONFLICT (attorney_token) DO UPDATE SET reset_token=$2, reset_expires=$3`,
+          [attyToken, resetToken, resetExp]
+        );
+      } catch (e) {
+        console.error('Onboard create error:', e.message);
+      }
     }
+
+    // Send welcome email with login link + embed instructions
+    const loginUrl = `${APP_URL}/attorney/set-password?token=${resetToken}`;
+    const embedCode = `<script src="${APP_URL}/widget.js" data-token="${token}"></script>`;
+    session.embedCode = embedCode;
+
+    if (SENDGRID_KEY && session.email) {
+      const html = `<div style="font-family:-apple-system,sans-serif;max-width:520px;margin:32px auto">
+        <div style="background:linear-gradient(135deg,#7c3aed,#6d28d9);padding:28px 32px;border-radius:16px 16px 0 0">
+          <p style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600;margin:0">⚖️ INTAKEAI</p>
+          <h2 style="color:#fff;margin:8px 0 4px;font-size:20px">You're live, ${session.attorneyName}!</h2>
+          <p style="color:rgba(255,255,255,.8);margin:0;font-size:14px">${session.firmName}</p>
+        </div>
+        <div style="background:#fff;padding:28px 32px;border:1px solid #e5e7eb;border-radius:0 0 16px 16px">
+          <p style="font-size:15px;color:#111827"><strong>Step 1 — Add your widget</strong></p>
+          <p style="color:#374151;font-size:14px">Paste this before the &lt;/body&gt; tag on your website:</p>
+          <div style="background:#1e1b4b;padding:14px 18px;border-radius:10px;margin:12px 0">
+            <code style="color:#a5b4fc;font-size:13px;word-break:break-all">${embedCode}</code>
+          </div>
+          <p style="font-size:15px;color:#111827;margin-top:24px"><strong>Step 2 — Set your password</strong></p>
+          <div style="margin:16px 0;text-align:center">
+            <a href="${loginUrl}" style="display:inline-block;background:#7c3aed;color:white;padding:14px 32px;border-radius:10px;text-decoration:none;font-weight:700;font-size:15px">Set My Password →</a>
+          </div>
+          <p style="font-size:12px;color:#9ca3af">Link expires in 48 hours.</p>
+        </div>
+      </div>`;
+      await sendHtmlEmail(session.email, `IntakeAI — ${session.firmName} is live!`, html,
+        `You're live on IntakeAI! Embed code: ${embedCode}\nSet your password: ${loginUrl}`);
+    }
+
+    console.log(`\n── NEW FIRM ─────────────────────\nFirm:  ${session.firmName}\nAtty:  ${session.attorneyName}\nEmail: ${session.email}\nPlan:  ${session.plan}\nToken: ${token}\n────────────────────────────────`);
+
+    const reply = `🎉 ${session.firmName} is live on IntakeAI!\n\nYour embed code is ready — paste it before the </body> tag on your website. We also sent it to ${session.email} along with your login link.\n\nStart getting leads tonight.`;
+    return res.json({ message: reply, done: true, embed_code: embedCode, client_token: token });
   }
 
-  res.json({ message: reply, done });
+  const reply = ONBOARD_STEPS[session.step](session);
+  res.json({ message: reply, done: false });
 });
 
 // ── INTAKE BOT ────────────────────────────────────────────────────────────────
