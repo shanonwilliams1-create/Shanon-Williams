@@ -1833,7 +1833,8 @@ app.post('/api/phone/lang-select', (req, res) => {
 app.post('/api/phone/inbound', async (req, res) => {
   const callSid  = req.body?.CallSid;
   const from     = req.body?.From || '';
-  if (!callSid) return res.status(400).send('Missing CallSid');
+  // Return valid TwiML for Twilio URL validation pings (no CallSid = not a real call)
+  if (!callSid) return res.type('text/xml').send(twiml(say('This line is active.')));
 
   const clientToken = req.query.token   || '';
   const forwardTo   = req.query.forward || '';
