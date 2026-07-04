@@ -5208,6 +5208,49 @@ async function initDb() {
       )
     `);
     console.log('DB: fleet tables ready');
+
+    // ── Max companion tables ──────────────────────────────────────────────────
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS max_companions (
+        id             SERIAL PRIMARY KEY,
+        owner_key      TEXT UNIQUE NOT NULL,
+        preferred_name TEXT,
+        full_name      TEXT,
+        occupation     TEXT,
+        location       TEXT,
+        household      TEXT,
+        theme_color    TEXT DEFAULT '#7c3aed',
+        primary_use    TEXT,
+        core_memory    TEXT,
+        people         JSONB DEFAULT '[]',
+        extra          JSONB DEFAULT '{}',
+        intake_done    BOOLEAN DEFAULT FALSE,
+        created_at     TIMESTAMPTZ DEFAULT NOW(),
+        updated_at     TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS max_memories (
+        id          SERIAL PRIMARY KEY,
+        owner_key   TEXT NOT NULL,
+        category    TEXT DEFAULT 'general',
+        content     TEXT NOT NULL,
+        source      TEXT DEFAULT 'intake',
+        created_at  TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS max_intake_sessions (
+        id          SERIAL PRIMARY KEY,
+        session_id  TEXT UNIQUE NOT NULL,
+        owner_key   TEXT,
+        step        INTEGER DEFAULT 0,
+        answers     JSONB DEFAULT '{}',
+        done        BOOLEAN DEFAULT FALSE,
+        created_at  TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    console.log('DB: max companion tables ready');
   } catch (e) {
     console.error('DB init error:', e.message);
   }
@@ -7290,6 +7333,421 @@ if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
 }
 
 startSession();
+</script>
+</body>
+</html>`);
+});
+
+// ── Max companion intake — /meet-max ─────────────────────────────────────────
+
+// Generate a unique owner key
+function genOwnerKey() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let k = 'MAX-';
+  for (let i = 0; i < 12; i++) {
+    if (i === 4 || i === 8) k += '-';
+    k += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return k;
+}
+
+// Detect a color from natural language ("I love purple", "blue please", "#ff6600")
+function extractColor(text) {
+  const t = text.toLowerCase();
+  const named = {
+    red: '#ef4444', orange: '#f97316', yellow: '#eab308', green: '#22c55e',
+    teal: '#14b8a6', cyan: '#06b6d4', blue: '#3b82f6', indigo: '#6366f1',
+    purple: '#7c3aed', violet: '#8b5cf6', pink: '#ec4899', rose: '#f43f5e',
+    magenta: '#d946ef', gold: '#d97706', amber: '#f59e0b', emerald: '#10b981',
+    sky: '#0ea5e9', navy: '#1e3a5f', maroon: '#7f1d1d', coral: '#f97316',
+    mint: '#6ee7b7', lavender: '#c4b5fd', crimson: '#dc2626', black: '#1f2937',
+    white: '#f9fafb', silver: '#94a3b8', gray: '#6b7280', grey: '#6b7280',
+  };
+  // Hex match
+  const hex = text.match(/#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})/);
+  if (hex) return hex[0];
+  for (const [name, val] of Object.entries(named)) {
+    if (t.includes(name)) return val;
+  }
+  return null;
+}
+
+// Max intake questions — conversational, not form-like
+const MAX_INTAKE_STEPS = [
+  { key: 'preferred_name', ask: "Hey — I'm Max. What should I call you?" },
+  { key: 'occupation',     ask: (name) => `Nice to meet you, ${name}. What do you do? (work, business, whatever you're into)` },
+  { key: 'location',       ask: "What city are you based in?" },
+  { key: 'theme_color',    ask: "What's your favorite color? I'll make that mine too." },
+  { key: 'household',      ask: "Who's in your world? Just you, or is there a partner, kids, family I should know about?" },
+  { key: 'primary_use',    ask: "What's the one thing you'd want me to help with most?" },
+  { key: 'core_memory',    ask: "Anything important I should always know about you?" },
+];
+
+// POST /api/max/intake/start — create a session, get first question
+app.post('/api/max/intake/start', async (req, res) => {
+  const sessionId = crypto.randomUUID();
+  if (dbPool) {
+    await dbPool.query(
+      `INSERT INTO max_intake_sessions (session_id, step, answers) VALUES ($1, 0, '{}')`,
+      [sessionId]
+    ).catch(e => console.error('intake start:', e.message));
+  }
+  res.json({ session_id: sessionId, step: 0, question: MAX_INTAKE_STEPS[0].ask });
+});
+
+// POST /api/max/intake/message — process an answer, return next question or completion
+app.post('/api/max/intake/message', async (req, res) => {
+  const { session_id, answer } = req.body;
+  if (!session_id || answer === undefined) return res.status(400).json({ error: 'session_id and answer required' });
+
+  // Load session
+  let step = 0, answers = {};
+  if (dbPool) {
+    const { rows } = await dbPool.query(
+      'SELECT step, answers, done FROM max_intake_sessions WHERE session_id=$1', [session_id]
+    ).catch(() => ({ rows: [] }));
+    if (!rows[0]) return res.status(404).json({ error: 'session not found' });
+    if (rows[0].done) return res.status(400).json({ error: 'intake already complete' });
+    step    = rows[0].step;
+    answers = rows[0].answers || {};
+  }
+
+  const currentStep = MAX_INTAKE_STEPS[step];
+  if (!currentStep) return res.status(400).json({ error: 'invalid step' });
+
+  // Store answer
+  answers[currentStep.key] = answer.trim();
+
+  // If this step was the color, extract and normalize it
+  let themeColor = null;
+  if (currentStep.key === 'theme_color') {
+    themeColor = extractColor(answer) || '#7c3aed';
+    answers.theme_color = themeColor;
+  }
+
+  const nextStep = step + 1;
+  const done = nextStep >= MAX_INTAKE_STEPS.length;
+
+  let ownerKey = null;
+
+  if (done) {
+    // Generate owner key and create companion record
+    ownerKey = genOwnerKey();
+    if (dbPool) {
+      await dbPool.query(
+        `INSERT INTO max_companions
+           (owner_key, preferred_name, full_name, occupation, location, theme_color, household, primary_use, core_memory, intake_done)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,TRUE)`,
+        [
+          ownerKey,
+          answers.preferred_name || null,
+          answers.full_name || answers.preferred_name || null,
+          answers.occupation || null,
+          answers.location || null,
+          answers.theme_color || '#7c3aed',
+          answers.household || null,
+          answers.primary_use || null,
+          answers.core_memory || null,
+        ]
+      ).catch(e => console.error('companion create:', e.message));
+
+      // Store each answer as a seeded memory
+      for (const [cat, content] of Object.entries(answers)) {
+        if (content && cat !== 'theme_color') {
+          await dbPool.query(
+            `INSERT INTO max_memories (owner_key, category, content, source) VALUES ($1,$2,$3,'intake')`,
+            [ownerKey, cat, content]
+          ).catch(() => {});
+        }
+      }
+
+      await dbPool.query(
+        `UPDATE max_intake_sessions SET step=$1, answers=$2, done=TRUE, owner_key=$3 WHERE session_id=$4`,
+        [nextStep, JSON.stringify(answers), ownerKey, session_id]
+      ).catch(e => console.error('intake finish:', e.message));
+    }
+
+    return res.json({
+      done: true,
+      owner_key: ownerKey,
+      theme_color: answers.theme_color || '#7c3aed',
+      preferred_name: answers.preferred_name,
+      message: `Got it, ${answers.preferred_name}. I know what I need to know. Here's your key — keep it. It's how you bring me with you anywhere.`,
+    });
+  }
+
+  // Not done — save progress and return next question
+  if (dbPool) {
+    await dbPool.query(
+      `UPDATE max_intake_sessions SET step=$1, answers=$2 WHERE session_id=$3`,
+      [nextStep, JSON.stringify(answers), session_id]
+    ).catch(e => console.error('intake update:', e.message));
+  }
+
+  const nextQ = MAX_INTAKE_STEPS[nextStep];
+  const question = typeof nextQ.ask === 'function' ? nextQ.ask(answers.preferred_name || 'you') : nextQ.ask;
+
+  res.json({
+    done: false,
+    step: nextStep,
+    question,
+    theme_color: themeColor, // non-null only when color was just set — triggers live UI shift
+  });
+});
+
+// GET /api/max/profile/:ownerKey — load a companion profile (fetch across devices)
+app.get('/api/max/profile/:ownerKey', async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'db unavailable' });
+  const { rows } = await dbPool.query(
+    'SELECT * FROM max_companions WHERE owner_key=$1', [req.params.ownerKey]
+  ).catch(() => ({ rows: [] }));
+  if (!rows[0]) return res.status(404).json({ error: 'unknown key' });
+  const mem = await dbPool.query(
+    'SELECT category, content, created_at FROM max_memories WHERE owner_key=$1 ORDER BY created_at DESC LIMIT 100',
+    [req.params.ownerKey]
+  ).catch(() => ({ rows: [] }));
+  res.json({ profile: rows[0], memories: mem.rows });
+});
+
+// ── Meet Max page — /meet-max ─────────────────────────────────────────────────
+app.get('/meet-max', (_req, res) => {
+  res.send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Meet Max</title>
+<style>
+  :root { --color: #7c3aed; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    min-height: 100dvh;
+    background: #0a0a0a;
+    color: #f0f0f0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 0 0 32px;
+  }
+  #avatar {
+    width: 72px; height: 72px;
+    border-radius: 50%;
+    background: var(--color);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 32px;
+    margin: 48px auto 24px;
+    box-shadow: 0 0 40px color-mix(in srgb, var(--color) 60%, transparent);
+    transition: background 0.6s ease, box-shadow 0.6s ease;
+    flex-shrink: 0;
+  }
+  #chat {
+    width: 100%;
+    max-width: 560px;
+    flex: 1;
+    overflow-y: auto;
+    padding: 0 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .bubble {
+    max-width: 82%;
+    padding: 12px 16px;
+    border-radius: 18px;
+    line-height: 1.5;
+    font-size: 15px;
+    animation: fadeUp 0.25s ease;
+  }
+  @keyframes fadeUp {
+    from { opacity:0; transform:translateY(8px); }
+    to   { opacity:1; transform:translateY(0); }
+  }
+  .bot  { background: #1e1e1e; border: 1px solid #2a2a2a; align-self: flex-start; }
+  .user { background: var(--color); align-self: flex-end; transition: background 0.6s ease; }
+  .typing { align-self: flex-start; display:flex; gap:5px; align-items:center; padding: 14px 18px; background:#1e1e1e; border:1px solid #2a2a2a; border-radius:18px; }
+  .dot { width:7px;height:7px;border-radius:50%;background:#555;animation:blink 1.2s infinite; }
+  .dot:nth-child(2){animation-delay:.2s}
+  .dot:nth-child(3){animation-delay:.4s}
+  @keyframes blink { 0%,80%,100%{opacity:.3} 40%{opacity:1} }
+  #input-row {
+    width: 100%;
+    max-width: 560px;
+    display: flex;
+    gap: 10px;
+    padding: 0 20px;
+    margin-top: 16px;
+  }
+  #inp {
+    flex: 1;
+    padding: 13px 18px;
+    border-radius: 28px;
+    border: 1px solid #2a2a2a;
+    background: #141414;
+    color: #f0f0f0;
+    font-size: 15px;
+    outline: none;
+    transition: border-color 0.3s;
+  }
+  #inp:focus { border-color: var(--color); }
+  #send {
+    width: 48px; height: 48px;
+    border-radius: 50%;
+    border: none;
+    background: var(--color);
+    color: #fff;
+    font-size: 20px;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: background 0.6s ease, transform 0.1s;
+    flex-shrink: 0;
+  }
+  #send:active { transform: scale(0.92); }
+  #key-card {
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    margin-top: 24px;
+    padding: 24px 28px;
+    background: #141414;
+    border: 1px solid var(--color);
+    border-radius: 20px;
+    max-width: 360px;
+    width: calc(100% - 40px);
+    text-align: center;
+    box-shadow: 0 0 40px color-mix(in srgb, var(--color) 25%, transparent);
+    animation: fadeUp 0.4s ease;
+  }
+  #key-card h3 { font-size: 13px; letter-spacing: 0.1em; text-transform: uppercase; color: #888; }
+  #key-display {
+    font-size: 22px;
+    font-family: 'Courier New', monospace;
+    font-weight: 700;
+    color: var(--color);
+    letter-spacing: 0.08em;
+    transition: color 0.6s ease;
+  }
+  #copy-btn {
+    padding: 9px 22px;
+    border-radius: 20px;
+    border: 1px solid var(--color);
+    background: transparent;
+    color: var(--color);
+    cursor: pointer;
+    font-size: 14px;
+    transition: background 0.2s, color 0.2s;
+  }
+  #copy-btn:hover { background: var(--color); color: #fff; }
+  #key-note { font-size: 13px; color: #666; line-height: 1.5; }
+</style>
+</head>
+<body>
+<div id="avatar">🤖</div>
+<div id="chat"></div>
+<div id="key-card">
+  <h3>Your Max Key</h3>
+  <div id="key-display"></div>
+  <button id="copy-btn" onclick="copyKey()">Copy Key</button>
+  <p id="key-note">This key is you. Keep it somewhere safe — it's how Max knows you on any device.</p>
+</div>
+<div id="input-row">
+  <input id="inp" placeholder="Type here…" autocomplete="off" />
+  <button id="send">➤</button>
+</div>
+<script>
+const chat    = document.getElementById('chat');
+const inp     = document.getElementById('inp');
+const sendBtn = document.getElementById('send');
+const avatar  = document.getElementById('avatar');
+const keyCard = document.getElementById('key-card');
+const keyDisp = document.getElementById('key-display');
+let sessionId = null;
+let ownerKey  = null;
+let done      = false;
+
+function setColor(hex) {
+  if (!hex) return;
+  document.documentElement.style.setProperty('--color', hex);
+}
+
+function appendBubble(text, who) {
+  const b = document.createElement('div');
+  b.className = 'bubble ' + who;
+  b.textContent = text;
+  chat.appendChild(b);
+  chat.scrollTop = chat.scrollHeight;
+  return b;
+}
+
+function showTyping() {
+  const t = document.createElement('div');
+  t.className = 'typing';
+  t.id = 'typing';
+  t.innerHTML = '<div class="dot"></div><div class="dot"></div><div class="dot"></div>';
+  chat.appendChild(t);
+  chat.scrollTop = chat.scrollHeight;
+}
+
+function hideTyping() {
+  document.getElementById('typing')?.remove();
+}
+
+async function start() {
+  showTyping();
+  const r = await fetch('/api/max/intake/start', { method:'POST', headers:{'Content-Type':'application/json'}, body:'{}' });
+  const d = await r.json();
+  hideTyping();
+  sessionId = d.session_id;
+  appendBubble(d.question, 'bot');
+}
+
+async function send(text) {
+  if (!text || done || !sessionId) return;
+  appendBubble(text, 'user');
+  inp.value = '';
+  sendBtn.disabled = true;
+  showTyping();
+
+  const r = await fetch('/api/max/intake/message', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ session_id: sessionId, answer: text }),
+  });
+  const d = await r.json();
+  hideTyping();
+  sendBtn.disabled = false;
+
+  // Live color shift when Max learns favorite color
+  if (d.theme_color) setColor(d.theme_color);
+
+  if (d.done) {
+    done = true;
+    ownerKey = d.owner_key;
+    if (d.theme_color) setColor(d.theme_color);
+    appendBubble(d.message, 'bot');
+    inp.style.display = 'none';
+    sendBtn.style.display = 'none';
+    keyDisp.textContent = d.owner_key;
+    keyCard.style.display = 'flex';
+  } else {
+    appendBubble(d.question, 'bot');
+    inp.focus();
+  }
+}
+
+function copyKey() {
+  navigator.clipboard?.writeText(ownerKey).catch(() => {});
+  const btn = document.getElementById('copy-btn');
+  btn.textContent = 'Copied ✓';
+  setTimeout(() => { btn.textContent = 'Copy Key'; }, 2000);
+}
+
+sendBtn.onclick = () => send(inp.value.trim());
+inp.addEventListener('keydown', e => { if (e.key === 'Enter') send(inp.value.trim()); });
+
+start();
 </script>
 </body>
 </html>`);
