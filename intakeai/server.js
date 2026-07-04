@@ -1478,15 +1478,35 @@ app.post('/api/phone/gather', async (req, res) => {
   // ── Emergency safety check — triggered any time alarming words are heard ──
   if (session.phase === 'emergency_check') {
     const lower = speech.toLowerCase();
-    const needsHelp = /yes|yeah|please|help|do|need|call|911|ambulance|hurt|dying|injury/.test(lower);
-    if (needsHelp) {
+    const saysNo  = /\bno\b|\bnot\b|\bdon'?t\b|\bnope\b|\bi'?m fine\b|\bwe'?re okay\b/.test(lower);
+    const directEmergency = /\b911\b|ambulance|dying|not breathing|bleeding badly|heart attack|stroke|on fire/.test(lower);
+    // Only route to 911 if they explicitly confirm — not if they just say "no I need a lawyer"
+    const confirmed911 = directEmergency || (!saysNo && /\byes\b|\byeah\b|\byep\b/.test(lower));
+
+    if (confirmed911) {
       phoneSessions.delete(callSid);
       return res.type('text/xml').send(twiml(
         say(`Please hang up right now and call 911. Your safety is the only thing that matters. Please stay safe. We will be here when you are ready.`, v) +
         '<Hangup/>'
       ));
     }
-    // They are safe — continue warmly to routing
+
+    // They don't need 911 — now listen to the rest of what they said for intent
+    const { urgent } = detectUrgency(speech);
+    const wantsAttorney = /\battorney\b|\blawyer\b|\bspeak\b|\btalk\b|\btonight\b|\bright now\b|\burgent\b|\basap\b|\btoday\b|\bneed to\b|\bconnect\b/.test(lower);
+
+    if (wantsAttorney || urgent) {
+      // They want to reach an attorney — treat as urgent and offer connection
+      const FALLBACK_EC = { name: 'an attorney', phone: '+18302012262' };
+      const dialableEC = session.attorneys?.find(a => a.phone) || FALLBACK_EC;
+      const attyNameEC = dialableEC.name || 'an attorney';
+      session.phase = 'urgency-check';
+      return res.type('text/xml').send(twiml(
+        gather(gatherUrl, `Understood, ${session.name || ''}. Would you like me to try reaching ${attyNameEC} right now?`, v)
+      ));
+    }
+
+    // No specific intent expressed — warm routing
     session.phase = 'routing';
     const safeResponse = `I am glad you are safe. Take a breath. You called the right place and I am going to make sure you get the help you need. ${PHONE_ROUTING_PROMPT(session.name)}`;
     return res.type('text/xml').send(twiml(gather(gatherUrl, safeResponse, v)));
