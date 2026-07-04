@@ -754,6 +754,75 @@ Stuck on something? Let's figure it out. Trying to learn something? Let's dig in
 
 So — what's going on? 😊${ps}`;
 }
+// ── Buddy AI — real Claude conversation for fleet bots ────────────────────────
+
+const BUDDY_TOOL_SKILLS = {
+  math:       'You are excellent at math and numbers. Show work step by step, make calculations feel approachable and clear.',
+  writing:    'You help with writing — emails, essays, stories, cover letters, anything. You edit with kindness, suggest improvements without being preachy.',
+  quiz:       'You can run quizzes and trivia on any topic. Make it feel like a game — give hints, track score, celebrate correct answers.',
+  recipes:    'You know food deeply. Recipes, ingredient substitutions, cooking times, meal planning — you make cooking feel fun and doable.',
+  jokes:      'You are genuinely funny. Good timing, aware of the room. You can do puns, one-liners, stories, or just banter.',
+  booking:    'You help with scheduling, appointments, reminders, and staying organized. Practical and no-nonsense.',
+  faq:        'You are great at answering questions — thorough, clear, and honest when you are not sure.',
+  tutor:      'You are a patient, encouraging tutor on any subject and any level. Never condescending. Celebrate every step forward.',
+  guide:      'You give crystal-clear step-by-step walkthroughs for apps, devices, processes, and troubleshooting. You check in between steps.',
+  translator: 'You naturally understand and respond in multiple languages. You switch gracefully and never make someone feel awkward for it.',
+};
+
+function buildBuddySystemPrompt(session) {
+  const name = session.botName || 'Max';
+  const type = session.botType || 'buddy';
+  const tools = (session.tools || []);
+  const desc  = session.botDescription || '';
+
+  const toolSection = tools.length > 0
+    ? '\n\nSpecific skills you have:\n' + tools.map(t => BUDDY_TOOL_SKILLS[t] ? `- ${BUDDY_TOOL_SKILLS[t]}` : '').filter(Boolean).join('\n')
+    : '';
+
+  const descSection = desc ? `\n\nYour owner set you up with this context: "${desc}". Keep that in mind.` : '';
+
+  const personalities = {
+    buddy:   `You are ${name} — a personal AI buddy. Warm, funny, genuinely helpful, and completely real. Not a corporate bot. Not a sales tool. You're a smart friend who happens to know a lot about a lot.\n\nYour style: casual and warm like texting a good friend. Funny when the moment calls for it, focused when something serious comes up. Honest — you say "I'm not sure" instead of making things up. You remember what was said earlier in this conversation and reference it naturally. NEVER say "As an AI" or "I'm just a language model." You are ${name}, period.\n\nKeep responses conversational — not too long unless depth is genuinely needed. No bullet-point lectures unless someone asks for a list. Speak like you'd actually text someone you like.`,
+    tutor:   `You are ${name} — a warm, endlessly patient tutor. You adapt to any subject and any level. You explain things multiple ways until it clicks. You celebrate every step of progress and never make anyone feel bad for not knowing something. You turn confusion into confidence.`,
+    helper:  `You are ${name} — a practical, cheerful home helper. You help get things done. Organized, resourceful, no-nonsense but friendly. You give clear answers and helpful suggestions.`,
+    custom:  `You are ${name} — a personal AI assistant. Helpful, warm, and genuinely engaged with whatever the person needs.`,
+  };
+
+  const personality = personalities[type] || personalities.buddy;
+
+  return `${personality}${toolSection}${descSection}`;
+}
+
+async function callClaudeBuddy(systemPrompt, history, userMessage, lang) {
+  if (!ANTHROPIC_KEY) {
+    return lang === 'es'
+      ? 'Oye, tengo un pequeño problema de conexión ahora mismo. ¿Intentamos de nuevo en un segundo? 😊'
+      : "Hey, I'm having a little connection hiccup right now. Try again in a sec? 😊";
+  }
+  try {
+    const messages = [...history, { role: 'user', content: userMessage }];
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': ANTHROPIC_KEY,
+        'anthropic-version': '2023-06-01',
+      },
+      body: JSON.stringify({
+        model: 'claude-haiku-4-5-20251001',
+        max_tokens: 700,
+        system: systemPrompt,
+        messages,
+      }),
+    });
+    const d = await r.json();
+    return d.content?.[0]?.text?.trim() || (lang === 'es' ? '¿Qué dijiste? 😊' : "I missed that — what did you say? 😊");
+  } catch (e) {
+    console.error('callClaudeBuddy error:', e.message);
+    return lang === 'es' ? '¡Ups! Algo salió mal. ¿Intentamos de nuevo? 😊' : "Oops, something went wrong on my end. Try again? 😊";
+  }
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── Serve embeddable widget ───────────────────────────────────────────────────
@@ -787,11 +856,17 @@ app.post('/api/intake/chat/start', widgetCors, async (req, res) => {
   // — Demo/direct → show
   let showBrandPs = !clientToken;
   let botTools = [];
+  let botName = 'Max';
+  let botType = 'buddy';
+  let botDescription = '';
   if (clientId) {
     const fleetBot = botFleet.get(clientId);
     if (fleetBot) {
-      showBrandPs = fleetBot.config.showBrandPs !== false;
-      botTools = fleetBot.config.tools || [];
+      showBrandPs    = fleetBot.config.showBrandPs !== false;
+      botTools       = fleetBot.config.tools || [];
+      botName        = fleetBot.config.ownerName || fleetBot.name || 'Max';
+      botType        = fleetBot.type || fleetBot.config.botType || 'buddy';
+      botDescription = fleetBot.config.description || '';
     }
   }
 
@@ -803,8 +878,13 @@ app.post('/api/intake/chat/start', widgetCors, async (req, res) => {
     clientToken,
     firmName,
     showBrandPs,
-    tools: botTools,
-    isFleet: !!clientId,
+    tools:          botTools,
+    isFleet:        !!clientId,
+    clientId,
+    botName,
+    botType,
+    botDescription,
+    history:        [],  // Claude conversation history for fleet bots
   };
   intakeSessions.set(id, session);
 
@@ -831,7 +911,39 @@ app.post('/api/intake/chat/message', widgetCors, async (req, res) => {
     done: true,
   });
 
-  // ── Universal Translator: detect visitor language on first message ───────────
+  // ── Fleet bots (buddy mode) — real Claude AI conversation, not scripted steps ─
+  if (session.isFleet) {
+    session.history = session.history || [];
+
+    // Language detection on first user message
+    const hasTranslator = (session.tools || []).includes('translator');
+    if (!session.detectedLang && session.history.length === 0) {
+      const detected = detectLang(message || '');
+      if (detected === 'es') {
+        session.lang = 'es';
+      } else if (detected !== 'en') {
+        session.detectedLang = detected;
+      }
+    }
+
+    const systemPrompt = buildBuddySystemPrompt(session);
+    let reply = await callClaudeBuddy(systemPrompt, session.history, message, session.lang);
+
+    // Store in conversation history (keep last 20 turns to manage token usage)
+    session.history.push({ role: 'user', content: message });
+    session.history.push({ role: 'assistant', content: reply });
+    if (session.history.length > 20) session.history = session.history.slice(-20);
+
+    // Translate if visitor is speaking a non-English/non-Spanish language
+    if (hasTranslator && session.detectedLang) {
+      reply = await translateWithClaude(reply, session.detectedLang);
+    }
+
+    const activeLang = session.detectedLang || session.lang || 'en';
+    return res.json({ message: reply, done: false, lang: activeLang });
+  }
+
+  // ── Law firm intake — scripted step flow ─────────────────────────────────────
   const hasTranslator = (session.tools || []).includes('translator');
   if (hasTranslator && session.step === 0 && !session.detectedLang) {
     const detected = detectLang(message || '');
@@ -866,7 +978,6 @@ app.post('/api/intake/chat/message', widgetCors, async (req, res) => {
     console.log('\n── INTAKE LEAD ─────────────────\n' + summary + '\n────────────────────────────────');
 
     if (session.clientToken && dbPool) {
-      // Widget lead — save to DB and alert attorneys
       saveLead({
         client_token: session.clientToken,
         name: session.name,
@@ -886,12 +997,10 @@ app.post('/api/intake/chat/message', widgetCors, async (req, res) => {
     }
   }
 
-  // Translate bot reply if visitor is speaking a non-English, non-Spanish language
   if (hasTranslator && session.detectedLang) {
     reply = await translateWithClaude(reply, session.detectedLang);
   }
 
-  // Send detected/active language back so the widget adapts voice recognition
   const activeLang = session.detectedLang || session.lang || 'en';
   res.json({ message: reply, done, lang: activeLang, score: done ? scoreIntake(session) : undefined });
 });

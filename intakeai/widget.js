@@ -383,23 +383,44 @@
   let chkTimer = null;
 
   // Messages shift based on how long the visitor has been on the page
+  // Buddy bots get warmer, more personal messages
   function pickCheckInMsg() {
-    const mins = (Date.now() - PAGE_START) / 60000;
-    const early = [
+    const mins   = (Date.now() - PAGE_START) / 60000;
+    const isBuddy = BOT_TYPE === 'buddy';
+
+    const early = isBuddy ? [
+      "Psst — hey! 👋 Just wanted you to know I'm right here.",
+      "Hey! Don't be shy — I literally exist to help you. 😄",
+      "Oh hey, you're here! Need anything at all? I got you.",
+      "Just hanging out… ready whenever you are. 😊",
+    ] : [
       "Hey — need anything? I'm right here. 😊",
       "Just checking in! Anything I can help with?",
       "Hey! 👋 Let me know if you need a hand.",
     ];
-    const mid = [
+
+    const mid = isBuddy ? [
+      "Still browsing? No judgment — take your time. I'm right here if you need me. 😄",
+      "You know I can actually help with like… a LOT of things, right? Try me. 😏",
+      "Hey, just checking — everything good? I've been paying attention. 👀",
+      "Okay I wasn't going to say anything but — you've been here a while. What's up? 😄",
+    ] : [
       "You've been here a little while — everything going okay? 😊",
       "Still thinking? No rush — I'm right here whenever. 👋",
       "Hey, anything I can help you sort out?",
     ];
-    const late = [
+
+    const late = isBuddy ? [
+      "Okay we're basically friends at this point. What's on your mind? 😄",
+      "Still here? Same. I'm honestly not going anywhere. What do you need?",
+      "I've been quietly rooting for you this whole time 😄 — ask me anything.",
+      "Hey — seriously. Whatever it is, just ask. That's literally what I'm here for. 💪",
+    ] : [
       "Still here? Me too. 😄 I'm ready when you are.",
       "I've been quietly paying attention 👀 — need anything?",
       "Take all the time you need — I'm not going anywhere. 😊",
     ];
+
     const pool = mins < 1.5 ? early : mins < 4 ? mid : late;
     return pool[Math.floor(Math.random() * pool.length)];
   }
