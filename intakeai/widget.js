@@ -3,11 +3,22 @@
 
   const script = document.currentScript;
   if (!script) return;
-  const BASE  = new URL(script.src).origin;
-  const TOKEN = (script.dataset.token || '').trim();
+  const BASE      = new URL(script.src).origin;
+  const TOKEN     = (script.dataset.token     || '').trim();
+  const CLIENT_ID = (script.dataset.clientId  || '').trim(); // unique ID you make up per install
+  const BOT_TYPE  = (script.dataset.type      || 'custom').trim();
 
   if (window.__intakeai) return;
   window.__intakeai = true;
+
+  // Phone home so the fleet dashboard can find this bot
+  if (CLIENT_ID) {
+    fetch(`${BASE}/api/fleet/checkin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clientId: CLIENT_ID, url: location.href, type: BOT_TYPE }),
+    }).catch(() => {});
+  }
 
   const SID_KEY  = 'iai_sid_'  + TOKEN;
   const DONE_KEY = 'iai_done_' + TOKEN;

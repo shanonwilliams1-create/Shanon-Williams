@@ -74,6 +74,10 @@ export default function AttorneyDashboard() {
   const [cancelConfirm, setCancelConfirm]   = useState(false);
   const [plans, setPlans]                   = useState([]);
   const [lastRefresh, setLastRefresh]   = useState(Date.now());
+  const [fleetBots, setFleetBots]       = useState([]);
+  const [fleetLoading, setFleetLoading] = useState(false);
+  const [fleetFetched, setFleetFetched] = useState(false);
+  const [fleetPatch, setFleetPatch]     = useState({});   // clientId → config JSON string being edited
   const [vips, setVips]                 = useState([]);
   const [vipLabel, setVipLabel]         = useState('');
   const [vipPhone, setVipPhone]         = useState('');
@@ -105,6 +109,16 @@ export default function AttorneyDashboard() {
       setLoading(false);
     }
   }, [nav]);
+
+  const fetchFleet = useCallback(async () => {
+    setFleetLoading(true);
+    try {
+      const res = await fetch('/api/fleet', { credentials: 'include' });
+      const data = await res.json();
+      setFleetBots(data.bots || []);
+      setFleetFetched(true);
+    } catch { /* ignore */ } finally { setFleetLoading(false); }
+  }, []);
 
   const fetchVoicemails = useCallback(async () => {
     try {
@@ -284,6 +298,7 @@ export default function AttorneyDashboard() {
 
   useEffect(() => {
     if (tab === 'billing' && !billingFetched) fetchBillingStatus();
+    if (tab === 'fleet'   && !fleetFetched)   fetchFleet();
   }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleLawResearch = async (e) => {
@@ -442,6 +457,7 @@ export default function AttorneyDashboard() {
               { id: 'vip',        label: 'VIP' },
               { id: 'connectors', label: 'Connectors' },
               { id: 'lawbot',     label: '⚖️ Law Research' },
+              { id: 'fleet',      label: '🤖 Bot Fleet' },
               { id: 'billing',    label: 'Billing' },
             ].map(t => (
               <button key={t.id} onClick={() => setTab(t.id)}
@@ -1015,6 +1031,120 @@ export default function AttorneyDashboard() {
                     </button>
                   ))}
                 </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ── Bot Fleet ── */}
+        {tab === 'fleet' && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-bold text-gray-900">🤖 Bot Fleet</h2>
+                <p className="text-sm text-gray-500">Every $250 install phones home here. Click a bot to reprogram it remotely.</p>
+              </div>
+              <button onClick={fetchFleet}
+                className="flex items-center gap-1.5 text-xs text-gray-400 hover:text-gray-600 transition-colors">
+                <RefreshCw size={12} /> Refresh
+              </button>
+            </div>
+
+            {fleetLoading && (
+              <div className="text-center py-12 text-gray-400 text-sm">Loading fleet…</div>
+            )}
+
+            {!fleetLoading && fleetBots.length === 0 && (
+              <div className="text-center py-12">
+                <p className="text-4xl mb-3">🤖</p>
+                <p className="text-gray-500 text-sm font-medium">No bots in the fleet yet.</p>
+                <p className="text-gray-400 text-xs mt-1">Each $250 install shows up here automatically on first page load.</p>
+                <div className="mt-4 mx-auto max-w-sm bg-gray-50 rounded-xl p-4 text-left">
+                  <p className="text-xs font-semibold text-gray-600 mb-1">Embed snippet format:</p>
+                  <code className="text-xs text-violet-700 break-all">
+                    {'<script src="https://myintakeai.com/widget.js" data-client-id="your-id-here" data-type="custom"></script>'}
+                  </code>
+                </div>
+              </div>
+            )}
+
+            {!fleetLoading && fleetBots.length > 0 && (
+              <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))' }}>
+                {fleetBots.map(bot => {
+                  const editing = fleetPatch[bot.clientId] !== undefined;
+                  return (
+                    <div key={bot.clientId} className="bg-white rounded-2xl border border-gray-200 p-4 flex flex-col gap-3 shadow-sm hover:border-violet-300 transition-colors">
+                      {/* Header */}
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="font-bold text-gray-900 text-sm">{bot.name}</p>
+                          <code className="text-xs text-violet-600 bg-violet-50 px-1.5 py-0.5 rounded">{bot.clientId}</code>
+                        </div>
+                        <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-500 capitalize">{bot.type}</span>
+                      </div>
+
+                      {/* Stats */}
+                      <div className="grid grid-cols-2 gap-2 text-xs text-gray-500">
+                        <div>
+                          <span className="font-semibold text-gray-700">{bot.checkIns || 0}</span> check-ins
+                        </div>
+                        <div>
+                          Last seen: <span className="font-semibold text-gray-700">
+                            {bot.lastSeen ? new Date(bot.lastSeen).toLocaleDateString() : 'never'}
+                          </span>
+                        </div>
+                        {bot.url && (
+                          <div className="col-span-2 truncate">
+                            <a href={bot.url} target="_blank" rel="noreferrer"
+                              className="text-blue-500 hover:underline">{bot.url}</a>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Config / reprogram */}
+                      {!editing ? (
+                        <button
+                          onClick={() => setFleetPatch(p => ({ ...p, [bot.clientId]: JSON.stringify(bot.config, null, 2) }))}
+                          className="mt-auto text-xs font-semibold text-violet-600 hover:text-violet-800 text-left transition-colors">
+                          ✏️ Reprogram config →
+                        </button>
+                      ) : (
+                        <div className="flex flex-col gap-2">
+                          <textarea
+                            rows={5}
+                            className="text-xs font-mono border border-gray-200 rounded-lg p-2 resize-none focus:outline-none focus:border-violet-400"
+                            value={fleetPatch[bot.clientId]}
+                            onChange={e => setFleetPatch(p => ({ ...p, [bot.clientId]: e.target.value }))}
+                          />
+                          <div className="flex gap-2">
+                            <button
+                              onClick={async () => {
+                                try {
+                                  const config = JSON.parse(fleetPatch[bot.clientId]);
+                                  await fetch(`/api/fleet/config/${bot.clientId}`, {
+                                    method: 'PATCH',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify(config),
+                                    credentials: 'include',
+                                  });
+                                  setFleetPatch(p => { const n = { ...p }; delete n[bot.clientId]; return n; });
+                                  fetchFleet();
+                                } catch { alert('Invalid JSON'); }
+                              }}
+                              className="flex-1 text-xs font-semibold bg-violet-600 text-white rounded-lg py-1.5 hover:bg-violet-700 transition-colors">
+                              Save & Push
+                            </button>
+                            <button
+                              onClick={() => setFleetPatch(p => { const n = { ...p }; delete n[bot.clientId]; return n; })}
+                              className="text-xs text-gray-400 hover:text-gray-600 px-2">
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

@@ -23,7 +23,17 @@ app.use(express.urlencoded({ extended: false })); // Twilio webhooks send form-e
 const salesSessions  = new Map();
 const intakeSessions = new Map();
 
+// ── Bot fleet registry — every $250 install phones home here ─────────────────
+// clientId → { clientId, name, ownerEmail, type, config, firstSeen, lastSeen, url, checkIns }
+const botFleet = new Map();
+
 function uid() { return Math.random().toString(36).slice(2) + Date.now().toString(36); }
+
+function generateClientId(name = '') {
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20);
+  const suffix = Math.random().toString(36).slice(2, 7);
+  return slug ? `${slug}-${suffix}` : `bot-${suffix}`;
+}
 
 // ── Optional SendGrid notification ───────────────────────────────────────────
 async function sendNotification(to, subject, text) {
@@ -4964,6 +4974,45 @@ app.get('/terms', (_req, res) => {
 
   <div class="footer">© ${new Date().getFullYear()} IntakeAI. All rights reserved. &nbsp;·&nbsp; <a href="/policy">Privacy Policy</a></div>
 </div></body></html>`);
+});
+
+// ── Bot check-in — widget calls this on every page load, auto-registers on first seen ──
+app.post('/api/fleet/checkin', (req, res) => {
+  const { clientId, url, type = 'custom' } = req.body;
+  if (!clientId) return res.status(400).json({ error: 'clientId required' });
+  const now = new Date().toISOString();
+  let bot = botFleet.get(clientId);
+  if (!bot) {
+    // First time we've seen this ID — auto-register it
+    bot = { clientId, name: clientId, type, config: {}, firstSeen: now, lastSeen: now, url: url || null, checkIns: 1 };
+    botFleet.set(clientId, bot);
+  } else {
+    bot.lastSeen = now;
+    bot.url = url || bot.url;
+    bot.checkIns = (bot.checkIns || 0) + 1;
+  }
+  res.json({ ok: true, config: bot.config });
+});
+
+// ── Bot remote config fetch ───────────────────────────────────────────────────
+app.get('/api/fleet/config/:clientId', (req, res) => {
+  const bot = botFleet.get(req.params.clientId);
+  if (!bot) return res.status(404).json({ error: 'unknown clientId' });
+  res.json({ config: bot.config });
+});
+
+// ── Update a bot's config remotely (reprogramming) ───────────────────────────
+app.patch('/api/fleet/config/:clientId', (req, res) => {
+  const bot = botFleet.get(req.params.clientId);
+  if (!bot) return res.status(404).json({ error: 'unknown clientId' });
+  bot.config = { ...bot.config, ...req.body };
+  res.json({ ok: true, config: bot.config });
+});
+
+// ── Fleet admin list ──────────────────────────────────────────────────────────
+app.get('/api/fleet', (req, res) => {
+  const list = [...botFleet.values()].sort((a, b) => (b.lastSeen || b.firstSeen).localeCompare(a.lastSeen || a.firstSeen));
+  res.json({ total: list.length, bots: list });
 });
 
 // ── Visitor IP check — cursor-follow fires only on first visit per IP ─────────
