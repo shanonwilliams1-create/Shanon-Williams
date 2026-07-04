@@ -4659,8 +4659,7 @@ app.post('/api/billing/update-payment', requireAttorneyAuth, async (req, res) =>
 // ── Law Research Bot ──────────────────────────────────────────────────────────
 // Private tool for attorneys — AI answers backed by real Texas case law.
 // $125/seat upsell. Steven Wittekiend is the first user (complimentary).
-
-const ANTHROPIC_KEY = process.env.ANTHROPIC_API_KEY || '';
+// ANTHROPIC_KEY is declared at the top of the file (line ~345)
 
 const LAW_SYSTEM_PROMPT = `You are a private legal research assistant for Texas attorneys. You specialize in Texas criminal defense and family law but cover all Texas practice areas.
 
@@ -6308,7 +6307,7 @@ if ('serviceWorker' in navigator) {
 
 // ── Car Mode PWA manifest ─────────────────────────────────────────────────────
 app.get('/car-manifest.json', (req, res) => {
-  const origin = APP_URL || \`\${req.protocol}://\${req.get('host')}\`;
+  const origin = APP_URL || `${req.protocol}://${req.get('host')}`;
   res.json({
     name: 'Max — Car Mode',
     short_name: 'Max Car',
@@ -6333,7 +6332,7 @@ app.get('/car-manifest.json', (req, res) => {
 app.get('/car-sw.js', (req, res) => {
   res.setHeader('Content-Type', 'application/javascript');
   res.setHeader('Cache-Control', 'no-cache');
-  res.send(\`
+  res.send(`
 const CACHE = 'max-car-v1';
 const SHELL = ['/car', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'];
 
@@ -6351,7 +6350,7 @@ self.addEventListener('fetch', e => {
     }).catch(() => caches.match(e.request))
   );
 });
-\`);
+`);
 });
 
 // ── Max app icons — SVG rendered as PNG-like SVG for PWA / Apple touch icon ───
