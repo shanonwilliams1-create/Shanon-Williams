@@ -5547,6 +5547,12 @@ app.get('/car', (req, res) => {
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Max Car">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#080814">
+<link rel="manifest" href="/car-manifest.json">
+<link rel="apple-touch-icon" href="/max-icon-180.png">
+<link rel="apple-touch-startup-image" href="/max-splash.png">
 <title>Car Mode — Max</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
 <style>
@@ -5902,9 +5908,130 @@ function navigate(){
 }
 
 document.getElementById('NAV_IN').addEventListener('keydown',e=>{ if(e.key==='Enter') navigate(); });
+
+// ── PWA install prompt ─────────────────────────────────────────
+let deferredInstall = null;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredInstall = e;
+  showInstallBanner();
+});
+
+function showInstallBanner() {
+  // Check if already installed
+  if (window.matchMedia('(display-mode: standalone)').matches) return;
+  const banner = document.createElement('div');
+  banner.id = 'INSTALL';
+  banner.style.cssText = 'position:fixed;top:0;left:0;right:0;background:#7c3aed;color:#fff;display:flex;align-items:center;justify-content:space-between;padding:12px 16px;font-size:14px;font-weight:600;z-index:9999;gap:12px';
+  banner.innerHTML = '<span>📲 Add Max to your home screen for the best experience</span><div style="display:flex;gap:8px"><button onclick="installApp()" style="background:#fff;color:#7c3aed;border:none;border-radius:8px;padding:8px 14px;font-size:13px;font-weight:800;cursor:pointer">Install</button><button onclick="document.getElementById(\'INSTALL\').remove()" style="background:none;border:none;color:#ddd;font-size:20px;cursor:pointer;padding:0 4px">✕</button></div>';
+  document.body.prepend(banner);
+}
+
+async function installApp() {
+  if (!deferredInstall) return;
+  deferredInstall.prompt();
+  const { outcome } = await deferredInstall.userChoice;
+  deferredInstall = null;
+  const el = document.getElementById('INSTALL');
+  if (el) el.remove();
+}
+
+// Show iOS-specific install tip (no beforeinstallprompt on Safari)
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
+if (isIOS && !isStandalone) {
+  setTimeout(() => {
+    const tip = document.createElement('div');
+    tip.style.cssText = 'position:fixed;bottom:100px;left:16px;right:16px;background:#1c1c40;border:1px solid #7c3aed;border-radius:16px;padding:16px;font-size:14px;color:#ddd;line-height:1.6;z-index:9999;box-shadow:0 8px 32px #0008;text-align:center';
+    tip.innerHTML = '<div style="font-size:17px;font-weight:700;color:#fff;margin-bottom:8px">Install Max on Your iPhone</div>Tap the <strong style="color:#7c3aed">Share</strong> button <span style="font-size:16px">⬆</span> below, then tap <strong style="color:#7c3aed">"Add to Home Screen"</strong> — Max will live on your phone like a real app.<div style="margin-top:12px"><button onclick="this.parentElement.parentElement.remove()" style="background:#7c3aed;color:#fff;border:none;border-radius:10px;padding:8px 20px;font-size:13px;font-weight:700;cursor:pointer">Got it!</button></div>';
+    document.body.appendChild(tip);
+    setTimeout(() => tip.remove(), 18000);
+  }, 4000);
+}
+
+// ── Service worker registration ────────────────────────────────
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/car-sw.js').catch(() => {});
+}
 </script>
 </body>
 </html>`);
+});
+
+// ── Car Mode PWA manifest ─────────────────────────────────────────────────────
+app.get('/car-manifest.json', (req, res) => {
+  const origin = APP_URL || \`\${req.protocol}://\${req.get('host')}\`;
+  res.json({
+    name: 'Max — Car Mode',
+    short_name: 'Max Car',
+    description: 'Your personal AI buddy for the road — voice, GPS, and more',
+    start_url: '/car',
+    display: 'standalone',
+    background_color: '#080814',
+    theme_color: '#7c3aed',
+    orientation: 'portrait',
+    icons: [
+      { src: '/max-icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+      { src: '/max-icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
+    ],
+    categories: ['utilities', 'navigation', 'productivity'],
+    shortcuts: [
+      { name: 'Talk to Max', url: '/car', description: 'Open hands-free car mode' },
+    ],
+  });
+});
+
+// ── Car Mode service worker — offline shell ───────────────────────────────────
+app.get('/car-sw.js', (req, res) => {
+  res.setHeader('Content-Type', 'application/javascript');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.send(\`
+const CACHE = 'max-car-v1';
+const SHELL = ['/car', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'];
+
+self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL).catch(() => {}))));
+self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k=>k!==CACHE).map(k=>caches.delete(k))))));
+
+self.addEventListener('fetch', e => {
+  // Always go to network for API calls; serve cached shell for the page
+  if (e.request.url.includes('/api/')) return;
+  e.respondWith(
+    fetch(e.request).then(r => {
+      const copy = r.clone();
+      caches.open(CACHE).then(c => c.put(e.request, copy));
+      return r;
+    }).catch(() => caches.match(e.request))
+  );
+});
+\`);
+});
+
+// ── Max app icons — SVG rendered as PNG-like SVG for PWA / Apple touch icon ───
+// Real PNG icons should be placed in the public dir; these SVG fallbacks work for PWA dev
+function maxIconSvg(size) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+  <rect width="${size}" height="${size}" rx="${size*0.22}" fill="#7c3aed"/>
+  <text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle"
+    font-family="-apple-system,BlinkMacSystemFont,Arial Black,sans-serif"
+    font-size="${size*0.52}" font-weight="900" fill="#ffffff">M</text>
+</svg>`;
+}
+
+for (const [path, size] of [['/max-icon-180.png',180],['/max-icon-192.png',192],['/max-icon-512.png',512]]) {
+  app.get(path, (req, res) => {
+    res.setHeader('Content-Type', 'image/svg+xml');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.send(maxIconSvg(size));
+  });
+}
+
+app.get('/max-splash.png', (req, res) => {
+  res.setHeader('Content-Type', 'image/svg+xml');
+  res.send(`<svg xmlns="http://www.w3.org/2000/svg" width="1242" height="2688" viewBox="0 0 1242 2688">
+  <rect width="1242" height="2688" fill="#080814"/>
+  <text x="621" y="1290" dominant-baseline="middle" text-anchor="middle" font-family="-apple-system,Arial Black,sans-serif" font-size="220" font-weight="900" fill="#7c3aed">MAX</text>
+  <text x="621" y="1430" dominant-baseline="middle" text-anchor="middle" font-family="-apple-system,Arial,sans-serif" font-size="60" fill="#4b5563">Car Mode</text>
+</svg>`);
 });
 
 // ── Public purchase page — /buy ───────────────────────────────────────────────
