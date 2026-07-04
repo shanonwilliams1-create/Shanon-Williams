@@ -891,7 +891,9 @@ app.post('/api/intake/chat/message', widgetCors, async (req, res) => {
     reply = await translateWithClaude(reply, session.detectedLang);
   }
 
-  res.json({ message: reply, done, score: done ? scoreIntake(session) : undefined });
+  // Send detected/active language back so the widget adapts voice recognition
+  const activeLang = session.detectedLang || session.lang || 'en';
+  res.json({ message: reply, done, lang: activeLang, score: done ? scoreIntake(session) : undefined });
 });
 
 // ── Phone Intake (Twilio Voice) ───────────────────────────────────────────────

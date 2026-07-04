@@ -450,7 +450,7 @@
     recognition = new SR();
     recognition.continuous = false;
     recognition.interimResults = false;
-    recognition.lang = 'en-US';
+    recognition.lang = 'en-US'; // updated dynamically when language is detected
 
     recognition.onresult = (e) => {
       const transcript = (e.results[0][0].transcript || '').trim();
@@ -605,6 +605,16 @@
       });
       const d = await r.json();
       hideTyping();
+      // If server detected a language, adapt voice recognition to match
+      if (d.lang && recognition) {
+        const VOICE_LOCALES = {
+          es:'es-ES', fr:'fr-FR', pt:'pt-BR', de:'de-DE',
+          it:'it-IT', zh:'zh-CN', ja:'ja-JP', ar:'ar-SA',
+          ko:'ko-KR', ru:'ru-RU',
+        };
+        const locale = VOICE_LOCALES[d.lang];
+        if (locale) recognition.lang = locale;
+      }
       if (d.message) addMsg(d.message, 'ai');
       if (d.done) showDone();
     } catch {
