@@ -5331,6 +5331,39 @@ app.get('/api/fleet', async (req, res) => {
   res.json({ total: list.length, bots: list });
 });
 
+// ── Recent check-ins for a single bot — used by the visit log in the dashboard ─
+app.get('/api/fleet/checkins/:clientId', async (req, res) => {
+  const { clientId } = req.params;
+  const limit = Math.min(parseInt(req.query.limit || '20', 10), 100);
+  if (!dbPool) return res.json({ checkins: [] });
+  const { rows } = await dbPool.query(
+    `SELECT url, page_title, ip_address, city, country, lang, created_at
+     FROM intakeai_fleet_checkins
+     WHERE client_id = $1
+     ORDER BY created_at DESC
+     LIMIT $2`,
+    [clientId, limit]
+  ).catch(() => ({ rows: [] }));
+  res.json({ checkins: rows });
+});
+
+// ── Fleet analytics summary — totals across all bots ─────────────────────────
+app.get('/api/fleet/analytics', async (req, res) => {
+  if (!dbPool) return res.json({ error: 'no database' });
+  const [totals, langs, topUrls, recentSales] = await Promise.all([
+    dbPool.query(`SELECT COUNT(*) AS bots, SUM(checkin_count) AS total_visits, COUNT(*) FILTER (WHERE paid) AS paid_bots FROM intakeai_bot_fleet`).catch(() => ({ rows: [{}] })),
+    dbPool.query(`SELECT lang, COUNT(*) AS cnt FROM intakeai_fleet_checkins WHERE lang IS NOT NULL GROUP BY lang ORDER BY cnt DESC LIMIT 10`).catch(() => ({ rows: [] })),
+    dbPool.query(`SELECT url, COUNT(*) AS cnt FROM intakeai_fleet_checkins WHERE url IS NOT NULL GROUP BY url ORDER BY cnt DESC LIMIT 10`).catch(() => ({ rows: [] })),
+    dbPool.query(`SELECT customer_name, customer_email, amount_cents, created_at FROM intakeai_fleet_purchases ORDER BY created_at DESC LIMIT 10`).catch(() => ({ rows: [] })),
+  ]);
+  res.json({
+    totals:      totals.rows[0] || {},
+    topLanguages: langs.rows,
+    topUrls:     topUrls.rows,
+    recentSales: recentSales.rows,
+  });
+});
+
 // ── Create a new paid bot install — generates CLIENT_ID + embed code ─────────
 // Called from the fleet dashboard "New Install" form or from the public /buy page.
 app.post('/api/fleet/create', async (req, res) => {

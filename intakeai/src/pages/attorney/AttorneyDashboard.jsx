@@ -21,13 +21,22 @@ const SOURCE_LABEL = {
 };
 
 function timeAgo(ts) {
+  if (!ts) return '—';
   const diff = Date.now() - new Date(ts).getTime();
   const m = Math.floor(diff / 60000);
   if (m < 1)  return 'just now';
   if (m < 60) return `${m}m ago`;
   const h = Math.floor(m / 60);
   if (h < 24) return `${h}h ago`;
-  return `${Math.floor(h / 24)}d ago`;
+  const d = Math.floor(h / 24);
+  if (d < 7)  return `${d}d ago`;
+  if (d < 30) return `${Math.floor(d / 7)}w ago`;
+  return new Date(ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: d > 365 ? 'numeric' : undefined });
+}
+
+function fmtFull(ts) {
+  if (!ts) return '';
+  return new Date(ts).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
 function formatDuration(secs) {
@@ -81,6 +90,8 @@ export default function AttorneyDashboard() {
   const [fleetAvatarPicker, setFleetAvatarPicker] = useState(null); // clientId with picker open
   const [fleetAvatarUrl, setFleetAvatarUrl]       = useState('');
   const [fleetOwnerName, setFleetOwnerName]       = useState('');
+  const [fleetVisits, setFleetVisits]             = useState({});  // clientId → recent checkins[]
+  const [fleetVisitsOpen, setFleetVisitsOpen]     = useState(null); // clientId with panel open
 
   // Pre-made professional avatars — $0.99 each
   const AVATAR_STORE = [
@@ -1164,14 +1175,81 @@ export default function AttorneyDashboard() {
                       </div>
 
                       <div className="p-4 flex flex-col gap-3 flex-1">
-                        {/* Stats */}
-                        <div className="flex gap-4 text-xs text-gray-500">
-                          <span><span className="font-semibold text-gray-700">{bot.checkIns || 0}</span> check-ins</span>
-                          <span>Last seen: <span className="font-semibold text-gray-700">{bot.lastSeen ? new Date(bot.lastSeen).toLocaleDateString() : 'never'}</span></span>
+                        {/* Stats row */}
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500">
+                          <span title={`${bot.checkIns || 0} total page-load check-ins`}>
+                            <span className="font-semibold text-gray-800">{bot.checkIns || 0}</span> visits
+                          </span>
+                          {bot.lastSeen && (
+                            <span title={fmtFull(bot.lastSeen)}>
+                              Last: <span className="font-semibold text-gray-800">{timeAgo(bot.lastSeen)}</span>
+                            </span>
+                          )}
+                          {bot.firstSeen && (
+                            <span title={fmtFull(bot.firstSeen)}>
+                              Joined: <span className="font-semibold text-gray-800">
+                                {new Date(bot.firstSeen).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                              </span>
+                            </span>
+                          )}
+                          {bot.purchasedAt && (
+                            <span title={fmtFull(bot.purchasedAt)} className="text-violet-500">
+                              Purchased: <span className="font-semibold">{new Date(bot.purchasedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span>
+                            </span>
+                          )}
                         </div>
+
                         {bot.url && (
                           <a href={bot.url} target="_blank" rel="noreferrer" className="text-xs text-blue-500 hover:underline truncate block">{bot.url}</a>
                         )}
+
+                        {/* Recent visits panel */}
+                        <div>
+                          <button
+                            onClick={async () => {
+                              if (fleetVisitsOpen === bot.clientId) { setFleetVisitsOpen(null); return; }
+                              setFleetVisitsOpen(bot.clientId);
+                              if (!fleetVisits[bot.clientId]) {
+                                const r = await fetch(`/api/fleet/checkins/${bot.clientId}?limit=8`).catch(() => null);
+                                if (r?.ok) {
+                                  const d = await r.json().catch(() => ({}));
+                                  setFleetVisits(v => ({ ...v, [bot.clientId]: d.checkins || [] }));
+                                }
+                              }
+                            }}
+                            className="text-xs text-gray-400 hover:text-violet-600 flex items-center gap-1 transition-colors"
+                          >
+                            <Clock size={11} />
+                            {fleetVisitsOpen === bot.clientId ? 'Hide visit log' : 'View visit log'}
+                          </button>
+
+                          {fleetVisitsOpen === bot.clientId && (
+                            <div className="mt-2 rounded-lg border border-gray-100 overflow-hidden">
+                              {(fleetVisits[bot.clientId] || []).length === 0 ? (
+                                <p className="text-xs text-gray-400 px-3 py-2 italic">No visits recorded yet</p>
+                              ) : (
+                                <table className="w-full text-xs">
+                                  <thead>
+                                    <tr className="bg-gray-50 text-gray-400 font-medium">
+                                      <th className="text-left px-3 py-1.5">When</th>
+                                      <th className="text-left px-3 py-1.5">Page</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {(fleetVisits[bot.clientId] || []).map((v, i) => (
+                                      <tr key={i} className="border-t border-gray-50 hover:bg-gray-50">
+                                        <td className="px-3 py-1.5 whitespace-nowrap text-gray-500" title={fmtFull(v.created_at)}>{timeAgo(v.created_at)}</td>
+                                        <td className="px-3 py-1.5 text-blue-500 truncate max-w-[140px]">
+                                          {v.url ? <a href={v.url} target="_blank" rel="noreferrer" className="hover:underline" title={v.url}>{v.page_title || v.url}</a> : <span className="text-gray-400 italic">unknown</span>}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              )}
+                            </div>
+                          )}
+                        </div>
 
                         {/* Avatar picker */}
                         {pickerOpen ? (
