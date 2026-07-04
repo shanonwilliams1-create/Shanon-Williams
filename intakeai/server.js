@@ -2183,9 +2183,22 @@ app.post('/api/phone/status', async (req, res) => {
 });
 
 app.post('/api/phone/gather', async (req, res) => {
-  const callSid = req.query.sid;
-  const speech  = (req.body?.SpeechResult || '').trim();
-  const session = phoneSessions.get(callSid);
+  const callSid  = req.query.sid;
+  const speech   = (req.body?.SpeechResult || '').trim();
+  const session  = phoneSessions.get(callSid);
+  const gatherUrl = `/api/phone/gather?sid=${encodeURIComponent(callSid)}`;
+
+  // Safety net — any unhandled error returns valid TwiML so the caller isn't dropped
+  const safeErr = (e) => {
+    console.error('Phone gather error:', e?.message || e);
+    if (!res.headersSent) {
+      res.type('text/xml').send(twiml(
+        say("I'm sorry, I ran into a technical issue. Please stay on the line.") +
+        gather(gatherUrl, "Let me try again — how can I help you today?", VOICE_FEMALE)
+      ));
+    }
+  };
+  try {
 
   if (!session) {
     // Session was lost (server restart mid-call). NEVER tell a caller to "call back" —
@@ -2205,7 +2218,6 @@ app.post('/api/phone/gather', async (req, res) => {
   }
 
   const v = session.voice || VOICE_FEMALE; // firm's chosen voice
-  const gatherUrl = `/api/phone/gather?sid=${encodeURIComponent(callSid)}`;
 
   // Auto-detect Spanish from first caller utterance even if they skipped the language menu
   if (!session.lang && detectSpanishSpeech(speech)) session.lang = 'es';
@@ -2967,6 +2979,7 @@ app.post('/api/phone/gather', async (req, res) => {
   }
 
   return res.type('text/xml').send(twiml(say("I'm sorry, something went wrong. Please call back.", v) + '<Hangup/>'));
+  } catch (e) { safeErr(e); }
 });
 
 // ── Connector fire engine ─────────────────────────────────────────────────────
