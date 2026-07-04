@@ -58,9 +58,13 @@ export default function AttorneyDashboard() {
   const [expanded, setExpanded]         = useState(null);
   const [lawQuestion, setLawQuestion]       = useState('');
   const [lawAnswer, setLawAnswer]           = useState('');
+  const [lawAngles, setLawAngles]           = useState([]);
+  const [lawActiveAngle, setLawActiveAngle] = useState(0);
   const [lawCases, setLawCases]             = useState([]);
   const [lawLoading, setLawLoading]         = useState(false);
   const [lawHistory, setLawHistory]         = useState([]);
+  const [showCleanup, setShowCleanup]       = useState(() => !localStorage.getItem('cleanup_dismissed'));
+  const [cleanupExpanded, setCleanupExpanded] = useState(false);
   const [billingLoading, setBillingLoading] = useState(false);
   const [billingStatus, setBillingStatus]   = useState(null);
   const [billingInvoices, setBillingInvoices] = useState([]);
@@ -287,6 +291,8 @@ export default function AttorneyDashboard() {
     if (!lawQuestion.trim() || lawLoading) return;
     setLawLoading(true);
     setLawAnswer('');
+    setLawAngles([]);
+    setLawActiveAngle(0);
     setLawCases([]);
     try {
       const res = await fetch('/api/law/research', {
@@ -297,8 +303,9 @@ export default function AttorneyDashboard() {
       const d = await res.json();
       if (d.error) { setLawAnswer(`Error: ${d.error}`); return; }
       setLawAnswer(d.answer);
+      setLawAngles(d.angles || []);
       setLawCases(d.cases || []);
-      setLawHistory(prev => [{ question: lawQuestion, answer: d.answer, cases: d.cases || [], ts: Date.now() }, ...prev.slice(0, 19)]);
+      setLawHistory(prev => [{ question: lawQuestion, answer: d.answer, angles: d.angles || [], cases: d.cases || [], ts: Date.now() }, ...prev.slice(0, 19)]);
     } catch { setLawAnswer('Research failed — check your connection and try again.'); }
     finally { setLawLoading(false); }
   };
@@ -826,8 +833,63 @@ export default function AttorneyDashboard() {
                 <p className="font-bold text-white text-sm">Law Research</p>
                 <span className="text-xs px-2 py-0.5 rounded-full bg-violet-400/10 border border-violet-400/30 text-violet-300 font-medium">Private</span>
               </div>
-              <p className="text-slate-400 text-xs">Texas statutes · Case law from CourtListener · For attorney use only</p>
+              <p className="text-slate-400 text-xs">Texas statutes · Case law from CourtListener · 3 research angles per query · Attorney eyes only</p>
             </div>
+
+            {/* Computer cleanup prompt */}
+            {showCleanup && (
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5">
+                <div className="flex items-start gap-3">
+                  <span className="text-2xl flex-shrink-0">💻</span>
+                  <div className="flex-1">
+                    <p className="font-bold text-amber-900 text-sm mb-1">Welcome! One quick offer before you dive in</p>
+                    <p className="text-amber-800 text-xs mb-3 leading-relaxed">
+                      Would you like help cleaning up and optimizing your computer? A quick tune-up can speed up your browser, free disk space, and keep your client data secure.
+                    </p>
+                    {!cleanupExpanded ? (
+                      <div className="flex flex-wrap gap-2">
+                        <button onClick={() => setCleanupExpanded(true)}
+                          className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold rounded-lg transition-colors">
+                          ✓ Yes — show me the checklist
+                        </button>
+                        <button onClick={() => window.open('mailto:support@myintakeai.com?subject=Computer+Cleanup+Session+Request', '_blank')}
+                          className="px-3 py-1.5 bg-white border border-amber-300 text-amber-700 text-xs font-semibold rounded-lg hover:bg-amber-50 transition-colors">
+                          📅 Schedule a session
+                        </button>
+                        <button onClick={() => { setShowCleanup(false); localStorage.setItem('cleanup_dismissed', '1'); }}
+                          className="px-3 py-1.5 text-amber-600 text-xs hover:text-amber-800 transition-colors">
+                          No thanks
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="space-y-2 mt-1">
+                        {[
+                          { task: 'Clear browser cache & cookies',       tip: 'Frees disk space, speeds up browsing' },
+                          { task: 'Disable unnecessary startup programs', tip: 'Cuts boot time significantly' },
+                          { task: 'Empty Trash / Recycle Bin',           tip: 'Quick space recovery' },
+                          { task: 'Run Windows Update / macOS updates',  tip: 'Security patches + performance fixes' },
+                          { task: 'Uninstall apps you no longer use',    tip: 'Frees storage and background processes' },
+                          { task: 'Verify disk space (keep 15%+ free)',  tip: 'Low disk space slows everything down' },
+                          { task: 'Clear Downloads folder',              tip: 'Often the biggest hidden space hog' },
+                        ].map((item, i) => (
+                          <div key={i} className="flex items-start gap-2.5 p-2.5 bg-white rounded-lg border border-amber-100">
+                            <input type="checkbox" className="mt-0.5 accent-amber-500 flex-shrink-0" id={`ck${i}`} />
+                            <label htmlFor={`ck${i}`} className="flex-1 cursor-pointer">
+                              <p className="text-xs font-semibold text-gray-900">{item.task}</p>
+                              <p className="text-xs text-gray-400">{item.tip}</p>
+                            </label>
+                          </div>
+                        ))}
+                        <button onClick={() => { setShowCleanup(false); localStorage.setItem('cleanup_dismissed', '1'); }}
+                          className="text-xs text-amber-600 hover:text-amber-800 underline mt-1">
+                          Done — hide this
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Question input */}
             <form onSubmit={handleLawResearch} className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
@@ -841,7 +903,7 @@ export default function AttorneyDashboard() {
                 className="w-full text-sm border border-gray-200 rounded-xl px-3 py-2.5 resize-none focus:outline-none focus:ring-2 focus:ring-violet-400 text-gray-800 placeholder-gray-400 mb-3"
               />
               <div className="flex items-center justify-between">
-                <p className="text-xs text-gray-400">Cmd+Enter to search</p>
+                <p className="text-xs text-gray-400">Returns 3 research angles · Cmd+Enter to search</p>
                 <button type="submit" disabled={lawLoading || !lawQuestion.trim()}
                   className="flex items-center gap-2 px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold rounded-xl transition-colors disabled:opacity-50">
                   {lawLoading ? <><Loader size={12} className="animate-spin" /> Researching…</> : <><Search size={12} /> Research</>}
@@ -849,38 +911,91 @@ export default function AttorneyDashboard() {
               </div>
             </form>
 
-            {/* Answer */}
-            {lawAnswer && (
+            {/* 3-angle research results */}
+            {lawAngles.length > 0 && (
+              <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                <div className="flex border-b border-gray-100">
+                  {lawAngles.map((a, i) => (
+                    <button key={i} onClick={() => setLawActiveAngle(i)}
+                      className={`flex-1 px-3 py-3 text-xs font-semibold transition-colors border-b-2 ${
+                        lawActiveAngle === i
+                          ? 'border-violet-600 text-violet-700 bg-violet-50'
+                          : 'border-transparent text-gray-500 hover:text-gray-700 hover:bg-gray-50'
+                      }`}>
+                      <span className="mr-1">{a.icon}</span>
+                      <span className="hidden sm:inline">{a.label}</span>
+                      <span className="sm:hidden">{i === 0 ? 'Framework' : i === 1 ? 'Defense' : 'Opposition'}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="p-5">
+                  <div className="text-sm text-gray-800 leading-relaxed whitespace-pre-wrap">
+                    {lawAngles[lawActiveAngle]?.content || ''}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Fallback: plain answer if no angles parsed */}
+            {lawAnswer && lawAngles.length === 0 && (
               <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
                 <p className="text-xs font-semibold text-gray-500 mb-3 uppercase tracking-wide">Research Result</p>
                 <div className="text-sm text-gray-800 leading-relaxed whitespace-pre-wrap">{lawAnswer}</div>
               </div>
             )}
 
-            {/* Case law results */}
+            {/* Comparative case law grid */}
             {lawCases.length > 0 && (
               <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
-                <p className="text-xs font-semibold text-gray-500 mb-3 uppercase tracking-wide">Related Case Law</p>
-                <div className="space-y-3">
+                <div className="flex items-center justify-between mb-3">
+                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
+                    Case Law Comparison
+                  </p>
+                  <span className="text-xs text-gray-400">{lawCases.length} results · CourtListener</span>
+                </div>
+                <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(270px, 1fr))' }}>
                   {lawCases.map((c, i) => (
-                    <div key={i} className="p-3 bg-gray-50 rounded-xl border border-gray-100">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold text-gray-900 truncate">{c.name}</p>
-                          <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                            {c.citation && <span className="text-xs text-violet-600 font-medium">{c.citation}</span>}
-                            {c.date && <span className="text-xs text-gray-400">{c.date}</span>}
-                            {c.court && <span className="text-xs text-gray-400">{c.court}</span>}
-                          </div>
-                          {c.snippet && <p className="text-xs text-gray-500 mt-1 line-clamp-2">{c.snippet}</p>}
+                    <div key={i} className="rounded-xl border border-gray-200 p-4 flex flex-col gap-2 hover:border-violet-300 hover:shadow-sm transition-all">
+                      <div className="flex items-center justify-between">
+                        <div className="w-6 h-6 rounded-full bg-violet-100 flex items-center justify-center flex-shrink-0 text-xs font-bold text-violet-700">
+                          {i + 1}
                         </div>
                         {c.url && (
                           <a href={c.url} target="_blank" rel="noreferrer"
-                            className="flex-shrink-0 flex items-center gap-1 text-xs text-violet-600 hover:text-violet-800 font-medium">
+                            className="flex items-center gap-1 text-xs text-violet-600 hover:text-violet-800 font-medium">
                             <ExternalLink size={11} /> View
                           </a>
                         )}
                       </div>
+                      <p className="text-sm font-semibold text-gray-900 leading-snug">{c.name}</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {c.citation && (
+                          <span className="text-xs px-2 py-0.5 rounded-full bg-violet-50 text-violet-700 font-medium border border-violet-100">
+                            {c.citation}
+                          </span>
+                        )}
+                        {c.court && (
+                          <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">
+                            {c.court}
+                          </span>
+                        )}
+                        {c.date && (
+                          <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">
+                            {c.date}
+                          </span>
+                        )}
+                        {c.status && (
+                          <span className="text-xs px-2 py-0.5 rounded-full bg-green-50 text-green-700 border border-green-100">
+                            {c.status}
+                          </span>
+                        )}
+                      </div>
+                      {c.judge && (
+                        <p className="text-xs text-gray-400">Judge: {c.judge}</p>
+                      )}
+                      {c.snippet && (
+                        <p className="text-xs text-gray-500 leading-relaxed line-clamp-3">{c.snippet}</p>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -893,7 +1008,7 @@ export default function AttorneyDashboard() {
                 <p className="text-xs font-semibold text-gray-500 mb-3 uppercase tracking-wide">Session History</p>
                 <div className="space-y-2">
                   {lawHistory.map((h, i) => (
-                    <button key={i} onClick={() => { setLawQuestion(h.question); setLawAnswer(h.answer); setLawCases(h.cases); }}
+                    <button key={i} onClick={() => { setLawQuestion(h.question); setLawAnswer(h.answer); setLawAngles(h.angles || []); setLawActiveAngle(0); setLawCases(h.cases); }}
                       className="w-full text-left p-3 rounded-xl hover:bg-gray-50 border border-gray-100 transition-colors">
                       <p className="text-xs font-medium text-gray-700 truncate">{h.question}</p>
                       <p className="text-xs text-gray-400 mt-0.5">{new Date(h.ts).toLocaleTimeString()}</p>

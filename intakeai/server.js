@@ -4129,15 +4129,22 @@ const ANTHROPIC_KEY = process.env.ANTHROPIC_API_KEY || '';
 
 const LAW_SYSTEM_PROMPT = `You are a private legal research assistant for Texas attorneys. You specialize in Texas criminal defense and family law but cover all Texas practice areas.
 
-When answering:
-- Cite specific Texas statutes (Texas Penal Code, Texas Family Code, Texas Code of Criminal Procedure, Texas Civil Practice & Remedies Code, etc.)
-- Reference relevant Texas case law when applicable
-- Be precise and professional — your audience is a licensed attorney, not a layperson
-- Flag when an area of law is unsettled or actively changing
-- Keep answers focused and actionable
-- End with: "Verify all citations independently before use in proceedings."
+Structure EVERY response in exactly three sections separated by the delimiter "===ANGLE===":
 
-You are a research tool, not a client-facing service. The attorney uses your output to inform their own legal judgment.`;
+SECTION 1 — Legal Framework
+Cite the exact Texas statutes (Texas Penal Code, Texas Family Code, Texas Code of Criminal Procedure, Texas Civil Practice & Remedies Code, etc.), constitutional provisions, and controlling standards that govern the issue. List specific code sections, elements, and definitions.
+
+===ANGLE===
+
+SECTION 2 — Defense / Favorable Strategy
+Analyze the strongest arguments, procedural options, available motions, and favorable precedents for the attorney's client. Be specific about what can be argued and how to use the law advantageously.
+
+===ANGLE===
+
+SECTION 3 — Opposition / Prosecution Perspective
+Explain what the opposing side is likely to argue. Identify weaknesses in the client's position and how to anticipate and preempt them. End this section with: "Verify all citations independently before use in proceedings."
+
+Rules for all sections: cite Texas statutes by exact section number, flag unsettled areas of law, be precise and professional — your audience is a licensed Texas attorney. You are a research tool, not a client-facing service.`;
 
 async function askLawBot(question) {
   if (!ANTHROPIC_KEY) throw new Error('ANTHROPIC_API_KEY not configured in Railway');
@@ -4150,14 +4157,22 @@ async function askLawBot(question) {
     },
     body: JSON.stringify({
       model:      'claude-haiku-4-5-20251001',
-      max_tokens: 1500,
+      max_tokens: 2500,
       system:     LAW_SYSTEM_PROMPT,
       messages:   [{ role: 'user', content: question }],
     }),
   });
   const data = await r.json();
   if (!r.ok) throw new Error(data.error?.message || `Anthropic ${r.status}`);
-  return data.content?.[0]?.text || '';
+  const text = data.content?.[0]?.text || '';
+  const parts = text.split(/===ANGLE===/);
+  const clean = s => s.replace(/^SECTION \d+ [—–-][^\n]*\n/, '').trim();
+  const angles = [
+    { label: 'Legal Framework',          icon: '⚖️', content: clean(parts[0] || '') },
+    { label: 'Defense Strategy',         icon: '🛡️', content: clean(parts[1] || '') },
+    { label: 'Opposition Perspective',   icon: '⚔️', content: clean(parts[2] || '') },
+  ];
+  return { text, angles };
 }
 
 async function searchCourtListener(query) {
@@ -4174,13 +4189,15 @@ async function searchCourtListener(query) {
     });
     if (!r.ok) return [];
     const data = await r.json();
-    return (data.results || []).slice(0, 5).map(c => ({
+    return (data.results || []).slice(0, 6).map(c => ({
       name:     c.caseName,
       citation: c.citation?.[0] || null,
       court:    c.court,
       date:     c.dateFiled,
+      status:   c.status || null,
       url:      `https://www.courtlistener.com${c.absolute_url}`,
       snippet:  c.snippet?.replace(/<[^>]+>/g, '') || '',
+      judge:    c.judge || null,
     }));
   } catch { return []; }
 }
@@ -4190,11 +4207,11 @@ app.post('/api/law/research', requireAttorneyAuth, async (req, res) => {
   const { question } = req.body || {};
   if (!question?.trim()) return res.status(400).json({ error: 'Question is required' });
   try {
-    const [answer, cases] = await Promise.all([
+    const [{ text, angles }, cases] = await Promise.all([
       askLawBot(question),
       searchCourtListener(question),
     ]);
-    res.json({ answer, cases, question });
+    res.json({ answer: text, angles, cases, question });
   } catch (e) {
     console.error('law/research error:', e.message);
     res.status(500).json({ error: e.message });
