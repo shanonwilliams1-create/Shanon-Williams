@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import {
   Scale, LogOut, Phone, Mail, Globe, Clock, User,
   AlertCircle, ChevronDown, RefreshCw, Shield, Trash2, Mic, Star, Plus,
-  Plug, Copy, Check, Zap, ToggleLeft, ToggleRight, FlaskConical
+  Plug, Copy, Check, Zap, ToggleLeft, ToggleRight, FlaskConical,
+  CreditCard, TrendingDown, Download, XCircle, ArrowUpCircle, Sparkles
 } from 'lucide-react';
 
 const URGENCY_COLOR = {
@@ -55,6 +56,13 @@ export default function AttorneyDashboard() {
   const [showDevices, setShowDevices]   = useState(false);
   const [expanded, setExpanded]         = useState(null);
   const [billingLoading, setBillingLoading] = useState(false);
+  const [billingStatus, setBillingStatus]   = useState(null);
+  const [billingInvoices, setBillingInvoices] = useState([]);
+  const [billingFetched, setBillingFetched] = useState(false);
+  const [upgrading, setUpgrading]           = useState(null);
+  const [cancelling, setCancelling]         = useState(false);
+  const [cancelConfirm, setCancelConfirm]   = useState(false);
+  const [plans, setPlans]                   = useState([]);
   const [lastRefresh, setLastRefresh]   = useState(Date.now());
   const [vips, setVips]                 = useState([]);
   const [vipLabel, setVipLabel]         = useState('');
@@ -192,6 +200,63 @@ export default function AttorneyDashboard() {
     finally { setBillingLoading(false); }
   };
 
+  const fetchBillingStatus = async () => {
+    try {
+      const [statusRes, invoicesRes, plansRes] = await Promise.all([
+        fetch('/api/billing/status', { credentials: 'include' }),
+        fetch('/api/billing/invoices', { credentials: 'include' }),
+        fetch('/api/plans'),
+      ]);
+      if (statusRes.ok)   setBillingStatus(await statusRes.json());
+      if (invoicesRes.ok) setBillingInvoices((await invoicesRes.json()).invoices || []);
+      if (plansRes.ok)    setPlans(await plansRes.json());
+      setBillingFetched(true);
+    } catch (e) {
+      console.error('fetchBillingStatus:', e.message);
+      setBillingFetched(true);
+    }
+  };
+
+  const handleUpgrade = async (planKey) => {
+    if (upgrading) return;
+    setUpgrading(planKey);
+    try {
+      const res = await fetch('/api/billing/upgrade', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ plan: planKey }),
+      });
+      const d = await res.json();
+      if (d.url) { window.location.href = d.url; return; }
+      if (d.success) { await fetchBillingStatus(); await fetchMe(); }
+      else alert(d.error || 'Upgrade failed');
+    } catch { alert('Upgrade failed'); }
+    finally { setUpgrading(null); }
+  };
+
+  const handleCancel = async () => {
+    if (!cancelConfirm) { setCancelConfirm(true); return; }
+    setCancelling(true);
+    try {
+      const res = await fetch('/api/billing/cancel', { method: 'POST', credentials: 'include' });
+      const d = await res.json();
+      if (d.success) { setCancelConfirm(false); await fetchBillingStatus(); }
+      else alert(d.error || 'Cancellation failed');
+    } catch { alert('Cancellation failed'); }
+    finally { setCancelling(false); }
+  };
+
+  const handleUpdatePayment = async () => {
+    setBillingLoading(true);
+    try {
+      const res = await fetch('/api/billing/update-payment', { method: 'POST', credentials: 'include' });
+      const d = await res.json();
+      if (d.url) window.location.href = d.url;
+      else alert(d.error || 'Unable to update payment method');
+    } catch { alert('Unable to update payment method'); }
+    finally { setBillingLoading(false); }
+  };
+
   useEffect(() => {
     fetchMe();
     fetchLeads();
@@ -205,6 +270,10 @@ export default function AttorneyDashboard() {
     const id = setInterval(() => { fetchLeads(); fetchVoicemails(); }, 30_000);
     return () => clearInterval(id);
   }, [fetchLeads, fetchVoicemails]);
+
+  useEffect(() => {
+    if (tab === 'billing' && !billingFetched) fetchBillingStatus();
+  }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const claim = async (token) => {
     setClaiming(token);
@@ -337,6 +406,7 @@ export default function AttorneyDashboard() {
               { id: 'voicemail',  label: 'Voicemail', badge: unheardCount },
               { id: 'vip',        label: 'VIP' },
               { id: 'connectors', label: 'Connectors' },
+              { id: 'billing',    label: 'Billing' },
             ].map(t => (
               <button key={t.id} onClick={() => setTab(t.id)}
                 className={`relative px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${
@@ -716,8 +786,220 @@ export default function AttorneyDashboard() {
           </div>
         )}
 
+        {/* ── Billing tab ──────────────────────────────────────────── */}
+        {tab === 'billing' && (
+          <div className="space-y-5">
+            {!billingFetched ? (
+              <div className="text-center py-16 text-gray-400 text-sm">Loading billing info…</div>
+            ) : (
+              <>
+                {/* Current plan + payment method */}
+                <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+                  <div className="flex items-start justify-between gap-4 flex-wrap">
+                    <div>
+                      <div className="flex items-center gap-2 mb-2">
+                        <CreditCard size={16} className="text-violet-600" />
+                        <p className="font-semibold text-gray-900 text-sm">Current Plan</p>
+                      </div>
+                      <div className="flex items-center gap-2 flex-wrap mb-1">
+                        <span className="text-lg font-extrabold text-gray-900 capitalize">
+                          {billingStatus?.plan || attorney?.plan || 'Starter'}
+                        </span>
+                        <span className="text-xs px-2.5 py-0.5 rounded-full font-semibold capitalize"
+                          style={{
+                            background: billingStatus?.status === 'active' ? '#dcfce7' : billingStatus?.status === 'past_due' ? '#fef2f2' : '#f3f4f6',
+                            color:      billingStatus?.status === 'active' ? '#16a34a' : billingStatus?.status === 'past_due' ? '#dc2626' : '#6b7280',
+                          }}>
+                          {billingStatus?.status || 'trial'}
+                        </span>
+                        {billingStatus?.cancelAtPeriodEnd && (
+                          <span className="text-xs px-2 py-0.5 rounded-full bg-orange-50 text-orange-600 border border-orange-200 font-medium">
+                            Cancels at period end
+                          </span>
+                        )}
+                      </div>
+                      {billingStatus?.nextBillingDate && !billingStatus?.cancelAtPeriodEnd && (
+                        <p className="text-xs text-gray-400">
+                          Next bill: {new Date(billingStatus.nextBillingDate).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
+                        </p>
+                      )}
+                      {billingStatus?.trialEndsAt && billingStatus?.status === 'trial' && (
+                        <p className="text-xs text-orange-500 font-medium">
+                          Free trial ends {new Date(billingStatus.trialEndsAt).toLocaleDateString()}
+                        </p>
+                      )}
+                    </div>
+                    <div className="text-right">
+                      {billingStatus?.paymentLast4 ? (
+                        <div>
+                          <p className="text-xs text-gray-500 mb-0.5">Payment method</p>
+                          <p className="text-sm font-semibold text-gray-800 capitalize">
+                            {billingStatus.paymentBrand} ···· {billingStatus.paymentLast4}
+                          </p>
+                          <button onClick={handleUpdatePayment} disabled={billingLoading}
+                            className="mt-1 text-xs text-violet-600 hover:text-violet-800 underline disabled:opacity-50">
+                            {billingLoading ? '…' : 'Update card'}
+                          </button>
+                        </div>
+                      ) : (
+                        <p className="text-xs text-gray-400">No payment method on file</p>
+                      )}
+                    </div>
+                  </div>
+                  {billingStatus?.status === 'past_due' && (
+                    <div className="mt-3 p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 flex items-center gap-2">
+                      <AlertCircle size={13} />
+                      Your last payment failed. Update your card to keep your account active.
+                      <button onClick={handleUpdatePayment} className="ml-auto font-semibold underline">Update now</button>
+                    </div>
+                  )}
+                </div>
+
+                {/* AI Pricing Intelligence */}
+                <div className="bg-gradient-to-br from-violet-950 to-indigo-950 rounded-2xl border border-violet-800 shadow-sm p-5">
+                  <div className="flex items-start gap-3">
+                    <div className="w-8 h-8 rounded-full bg-violet-500/20 flex items-center justify-center flex-shrink-0 mt-0.5">
+                      <TrendingDown size={15} className="text-violet-300" />
+                    </div>
+                    <div className="flex-1">
+                      <div className="flex items-center gap-2 mb-1 flex-wrap">
+                        <p className="font-bold text-white text-sm">AI Pricing Intelligence</p>
+                        <span className="text-xs px-2 py-0.5 rounded-full bg-violet-400/10 border border-violet-400/30 text-violet-300 font-medium">
+                          <Sparkles size={10} className="inline mr-1" />Beta
+                        </span>
+                      </div>
+                      <p className="text-slate-300 text-xs mb-3 leading-relaxed">
+                        Every firm using IntakeAI trains our AI on what actually converts — not just leads, but retained clients. As our model learns your firm's patterns against thousands of others, we identify where your marketing spend is working and where it's not. Firms that commit to our Analytics add-on for 4+ months unlock a Performance Pricing Review — our AI shows you exactly what it saved you, and we match that in subscription credits.
+                      </p>
+                      <div className="flex flex-wrap gap-3 text-xs text-slate-400">
+                        <span>📊 Pattern recognition across all IntakeAI firms</span>
+                        <span>💡 Spend waste alerts per channel</span>
+                        <span>💰 Savings → subscription credits</span>
+                        <span>🔒 4-month data commitment to unlock</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Change Plan */}
+                {plans.length > 0 && (
+                  <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+                    <div className="flex items-center gap-2 mb-3">
+                      <ArrowUpCircle size={16} className="text-violet-600" />
+                      <p className="font-semibold text-gray-900 text-sm">Change Plan</p>
+                    </div>
+                    <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(200px,1fr))' }}>
+                      {plans.filter(p => p.key !== 'enterprise').map(p => {
+                        const isCurrent = (billingStatus?.plan || attorney?.plan || 'starter') === p.key;
+                        return (
+                          <div key={p.key} className={`rounded-xl border p-4 transition-all ${isCurrent ? 'border-violet-400 bg-violet-50' : 'border-gray-200 hover:border-violet-300'}`}>
+                            <div className="flex items-center justify-between mb-1">
+                              <p className="font-bold text-gray-900 text-sm">{p.name}</p>
+                              {p.badge && (
+                                <span className="text-xs px-1.5 py-0.5 rounded-full bg-yellow-100 text-yellow-700 font-semibold">{p.badge}</span>
+                              )}
+                            </div>
+                            <p className="text-xl font-extrabold text-gray-900">${p.price}<span className="text-xs font-normal text-gray-400">/mo</span></p>
+                            <p className="text-xs text-gray-400 mb-3">{p.tagline}</p>
+                            {isCurrent ? (
+                              <div className="text-xs font-semibold text-violet-600 py-1.5 text-center">Current plan</div>
+                            ) : (
+                              <button
+                                onClick={() => handleUpgrade(p.key)}
+                                disabled={!!upgrading}
+                                className="w-full py-1.5 text-xs font-semibold rounded-lg bg-violet-600 text-white hover:bg-violet-700 transition-colors disabled:opacity-50">
+                                {upgrading === p.key ? 'Switching…' : `Switch to ${p.name}`}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                      {/* Enterprise wide card */}
+                      {plans.filter(p => p.key === 'enterprise').map(p => (
+                        <div key={p.key} className="col-span-full rounded-xl border border-gray-200 p-4 flex items-center justify-between gap-4 flex-wrap">
+                          <div>
+                            <p className="font-bold text-gray-900 text-sm">{p.name} — Custom</p>
+                            <p className="text-xs text-gray-400">{p.tagline}</p>
+                          </div>
+                          <button
+                            onClick={() => window.open('mailto:sales@myintakeai.com?subject=Enterprise%20Inquiry', '_blank')}
+                            className="px-4 py-2 text-xs font-semibold rounded-lg bg-gray-900 text-white hover:bg-gray-700 transition-colors">
+                            Contact Sales
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Invoice History */}
+                <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+                  <div className="flex items-center gap-2 mb-3">
+                    <Download size={16} className="text-violet-600" />
+                    <p className="font-semibold text-gray-900 text-sm">Invoice History</p>
+                  </div>
+                  {billingInvoices.length === 0 ? (
+                    <p className="text-xs text-gray-400 py-4 text-center">No invoices yet — they appear here after your first payment.</p>
+                  ) : (
+                    <div className="divide-y divide-gray-100">
+                      {billingInvoices.map(inv => (
+                        <div key={inv.id} className="flex items-center justify-between py-3 gap-3">
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-gray-900 truncate">{inv.description}</p>
+                            <p className="text-xs text-gray-400">{new Date(inv.date).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}</p>
+                          </div>
+                          <div className="flex items-center gap-3 flex-shrink-0">
+                            <span className="text-sm font-semibold text-gray-900">${inv.amount.toFixed(2)}</span>
+                            <span className="text-xs px-2 py-0.5 rounded-full bg-green-50 text-green-700 font-medium">Paid</span>
+                            {inv.pdfUrl && (
+                              <a href={inv.pdfUrl} target="_blank" rel="noreferrer"
+                                className="flex items-center gap-1 text-xs text-violet-600 hover:text-violet-800 font-medium">
+                                <Download size={11} /> PDF
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Cancel Subscription */}
+                {billingStatus?.status === 'active' && !billingStatus?.cancelAtPeriodEnd && (
+                  <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+                    <div className="flex items-center gap-2 mb-1">
+                      <XCircle size={16} className="text-red-400" />
+                      <p className="font-semibold text-gray-900 text-sm">Cancel Subscription</p>
+                    </div>
+                    <p className="text-xs text-gray-400 mb-3">
+                      Your account stays active until the end of the current billing period. No refunds for partial months.
+                    </p>
+                    {cancelConfirm ? (
+                      <div className="flex items-center gap-3">
+                        <p className="text-xs text-red-600 font-medium">Are you sure? This cannot be undone.</p>
+                        <button onClick={handleCancel} disabled={cancelling}
+                          className="px-4 py-2 text-xs font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700 disabled:opacity-50">
+                          {cancelling ? 'Cancelling…' : 'Yes, cancel'}
+                        </button>
+                        <button onClick={() => setCancelConfirm(false)} className="text-xs text-gray-400 hover:text-gray-600">
+                          Never mind
+                        </button>
+                      </div>
+                    ) : (
+                      <button onClick={handleCancel}
+                        className="text-xs text-red-500 hover:text-red-700 font-medium underline">
+                        Cancel my subscription
+                      </button>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
         {/* Lead list */}
-        {tab !== 'voicemail' && tab !== 'vip' && tab !== 'connectors' && (loading ? (
+        {tab !== 'voicemail' && tab !== 'vip' && tab !== 'connectors' && tab !== 'billing' && (loading ? (
           <div className="text-center py-16 text-gray-400 text-sm">Loading leads…</div>
         ) : displayLeads.length === 0 ? (
           <div className="text-center py-16">

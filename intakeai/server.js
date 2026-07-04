@@ -3690,6 +3690,190 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async
   }
 });
 
+// ── Custom Billing Management API ────────────────────────────────────────────
+// These routes replace the Stripe-hosted billing portal with IntakeAI-native UI.
+// All Stripe calls are isolated here — swap STRIPE_* functions for Square/etc. later.
+
+// GET /api/billing/status
+// Returns plan, status, next billing date, and payment method from DB + Stripe
+app.get('/api/billing/status', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT plan, subscription_status, trial_ends_at, plan_activated_at,
+              stripe_customer_id, stripe_subscription_id
+       FROM intakeai_clients WHERE client_token=$1`,
+      [req.attorney.client_token]
+    );
+    const client = rows[0];
+    if (!client) return res.status(404).json({ error: 'Client not found' });
+
+    const base = {
+      plan:               client.plan || 'starter',
+      status:             client.subscription_status || 'trial',
+      trialEndsAt:        client.trial_ends_at,
+      planActivatedAt:    client.plan_activated_at,
+      nextBillingDate:    null,
+      paymentLast4:       null,
+      paymentBrand:       null,
+      currentPeriodEnd:   null,
+      cancelAtPeriodEnd:  false,
+      hasStripe:          !!client.stripe_customer_id,
+    };
+
+    if (STRIPE_SECRET && client.stripe_subscription_id) {
+      try {
+        const sub = await stripeGet(`/subscriptions/${client.stripe_subscription_id}?expand[]=default_payment_method`);
+        base.nextBillingDate   = sub.current_period_end ? new Date(sub.current_period_end * 1000).toISOString() : null;
+        base.currentPeriodEnd  = base.nextBillingDate;
+        base.cancelAtPeriodEnd = sub.cancel_at_period_end || false;
+        const pm = sub.default_payment_method || sub.customer?.invoice_settings?.default_payment_method;
+        if (pm?.card) {
+          base.paymentLast4 = pm.card.last4;
+          base.paymentBrand = pm.card.brand;
+        }
+      } catch (e) {
+        console.warn('billing/status Stripe lookup failed:', e.message);
+      }
+    }
+
+    res.json(base);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// GET /api/billing/invoices
+// Returns invoice list from Stripe (last 12)
+app.get('/api/billing/invoices', requireAttorneyAuth, async (req, res) => {
+  if (!STRIPE_SECRET) return res.json({ invoices: [] });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT stripe_customer_id FROM intakeai_clients WHERE client_token=$1`,
+      [req.attorney.client_token]
+    );
+    const customerId = rows[0]?.stripe_customer_id;
+    if (!customerId) return res.json({ invoices: [] });
+
+    const data = await stripeGet(`/invoices?customer=${customerId}&limit=12&status=paid`);
+    const invoices = (data.data || []).map(inv => ({
+      id:          inv.id,
+      number:      inv.number,
+      amount:      inv.amount_paid / 100,
+      currency:    inv.currency,
+      status:      inv.status,
+      date:        new Date(inv.created * 1000).toISOString(),
+      pdfUrl:      inv.invoice_pdf,
+      hostedUrl:   inv.hosted_invoice_url,
+      description: inv.lines?.data?.[0]?.description || 'IntakeAI Subscription',
+    }));
+    res.json({ invoices });
+  } catch (e) {
+    console.error('billing/invoices error:', e.message);
+    res.json({ invoices: [] });
+  }
+});
+
+// POST /api/billing/upgrade
+// If no Stripe customer → create checkout session for new plan.
+// If Stripe customer exists → update subscription item to new price.
+app.post('/api/billing/upgrade', requireAttorneyAuth, async (req, res) => {
+  const { plan } = req.body || {};
+  if (!PLAN_PRICES[plan]) return res.status(400).json({ error: 'Unknown plan' });
+  if (!STRIPE_SECRET) return res.status(503).json({ error: 'not_configured' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT stripe_customer_id, stripe_subscription_id, client_token
+       FROM intakeai_clients WHERE client_token=$1`,
+      [req.attorney.client_token]
+    );
+    const client = rows[0];
+    if (!client) return res.status(404).json({ error: 'Client not found' });
+
+    if (client.stripe_subscription_id) {
+      // Existing subscriber — swap the price on the subscription item
+      const sub = await stripeGet(`/subscriptions/${client.stripe_subscription_id}`);
+      const itemId = sub.items?.data?.[0]?.id;
+      if (!itemId) throw new Error('Could not find subscription item');
+      const newPrice = PLAN_PRICES[plan];
+      if (!newPrice) throw new Error(`No Stripe price configured for plan: ${plan}`);
+      await stripePost(`/subscriptions/${client.stripe_subscription_id}`, {
+        [`items[0][id]`]:    itemId,
+        [`items[0][price]`]: newPrice,
+        proration_behavior:  'create_prorations',
+      });
+      await dbPool.query(`UPDATE intakeai_clients SET plan=$1 WHERE client_token=$2`, [plan, client.client_token]);
+      res.json({ success: true, plan });
+    } else {
+      // No subscription yet — create a new checkout session
+      const price = PLAN_PRICES[plan];
+      if (!price) return res.status(400).json({ error: `No price configured for ${plan}` });
+      const params = {
+        mode: 'subscription',
+        success_url: `${APP_URL}/attorney/dashboard?billing=success&plan=${plan}`,
+        cancel_url:  `${APP_URL}/attorney/dashboard?billing=cancelled`,
+        allow_promotion_codes: 'true',
+        'billing_address_collection': 'required',
+        'subscription_data[trial_period_days]': PLANS[plan]?.trial_days > 0 ? String(PLANS[plan].trial_days) : '0',
+        'line_items[0][price]':    price,
+        'line_items[0][quantity]': '1',
+        'automatic_tax[enabled]': 'true',
+        client_reference_id: client.client_token,
+      };
+      if (client.stripe_customer_id) params.customer = client.stripe_customer_id;
+      const session = await stripePost('/checkout/sessions', params);
+      res.json({ url: session.url });
+    }
+  } catch (e) {
+    console.error('billing/upgrade error:', e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// POST /api/billing/cancel
+// Cancels subscription at the end of the current billing period
+app.post('/api/billing/cancel', requireAttorneyAuth, async (req, res) => {
+  if (!STRIPE_SECRET) return res.status(503).json({ error: 'not_configured' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT stripe_subscription_id FROM intakeai_clients WHERE client_token=$1`,
+      [req.attorney.client_token]
+    );
+    const subId = rows[0]?.stripe_subscription_id;
+    if (!subId) return res.status(400).json({ error: 'No active subscription found' });
+    await stripePost(`/subscriptions/${subId}`, { cancel_at_period_end: 'true' });
+    res.json({ success: true, message: 'Subscription will cancel at the end of the billing period.' });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// POST /api/billing/update-payment
+// Returns a Stripe-hosted session URL for updating the payment method only
+app.post('/api/billing/update-payment', requireAttorneyAuth, async (req, res) => {
+  if (!STRIPE_SECRET) return res.status(503).json({ error: 'not_configured' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT stripe_customer_id FROM intakeai_clients WHERE client_token=$1`,
+      [req.attorney.client_token]
+    );
+    const customerId = rows[0]?.stripe_customer_id;
+    if (!customerId) return res.status(400).json({ error: 'No billing account — complete checkout first.' });
+    const portal = await stripePost('/billing_portal/sessions', {
+      customer:   customerId,
+      return_url: `${APP_URL}/attorney/dashboard?tab=billing`,
+    });
+    res.json({ url: portal.url });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // ── Outbound Email Sender ─────────────────────────────────────────────────────
 const FROM_NAME = process.env.FROM_NAME || 'Shanon Williams';
 
