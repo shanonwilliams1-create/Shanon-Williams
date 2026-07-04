@@ -897,10 +897,6 @@ function getCurrentPhasePrompt(session) {
       const attyName = session.attorneys?.find(a => a.phone)?.name || 'the attorney';
       return `Would you like me to try reaching ${attyName} right now?`;
     }
-    case 'name-confirm':
-      return `Is that name spelled correctly, or would you like to spell it for me?`;
-    case 'name-spell':
-      return `Please spell your first name for me, one letter at a time.`;
     case 'email_retry':
       return `Please say your email address slowly and clearly.`;
     case 'contact-confirm':
@@ -1878,57 +1874,14 @@ app.post('/api/phone/gather', async (req, res) => {
 
     const duringN = session.duringHours ?? isBusinessHours(session.firmTz || 'America/Chicago', session.firmOpen || '09:00', session.firmClose || '17:00');
     session.duringHours = duringN;
-    session.nameDraft = firstName;
+    session.name = firstName;
 
-    // Confirm spelling before proceeding
-    session.phase = 'name-confirm';
-    return res.type('text/xml').send(twiml(
-      gatherF(session, gatherUrl, P(session,
-        `Thank you. I have your name as ${firstName}. Is that spelled correctly, or would you like to spell it for me?`,
-        `Gracias. Tengo su nombre como ${firstName}. ¿Está bien escrito, o le gustaría deletrearlo?`
-      ))
-    ));
-  }
-
-  // ── Name-confirm: yes → proceed; no → ask them to spell it ───────────────
-  if (session.phase === 'name-confirm') {
-    const lowerNC = speech.toLowerCase();
-    const wantsSpell = /\bno\b|\bnope\b|\bspell\b|\bdifferent\b|\bwrong\b|\bnot right\b|\bone n\b|\btwo n\b|\bincorrecto\b|\bdeletree\b|\bdeletear\b/.test(lowerNC);
-
-    if (wantsSpell) {
-      session.phase = 'name-spell';
-      return res.type('text/xml').send(twiml(
-        gatherF(session, gatherUrl, P(session,
-          `Please spell your first name for me, one letter at a time.`,
-          `Por favor deletree su nombre, una letra a la vez.`
-        ))
-      ));
-    }
-
-    // Yes or unclear — accept the draft name and move on
-    session.name = session.nameDraft || session.name;
+    // Accept name and move straight to contact check — no spelling loop
     session.phase = 'contact-confirm';
     return res.type('text/xml').send(twiml(
       gatherF(session, gatherUrl, P(session,
-        `Is the number you're calling from the best way to reach you?`,
-        `¿Es el número desde el que llama la mejor forma de contactarle?`
-      ))
-    ));
-  }
-
-  // ── Name-spell: parse letter-by-letter dictation ─────────────────────────
-  if (session.phase === 'name-spell') {
-    const spelled = parseSpokenLetters(speech);
-    if (spelled.length >= 2) {
-      session.name = spelled.charAt(0).toUpperCase() + spelled.slice(1).toLowerCase();
-    } else {
-      session.name = session.nameDraft || session.name; // fall back if STT garbled
-    }
-    session.phase = 'contact-confirm';
-    return res.type('text/xml').send(twiml(
-      gatherF(session, gatherUrl, P(session,
-        `Got it, thank you ${session.name}. Is the number you're calling from the best way to reach you?`,
-        `Entendido, gracias ${session.name}. ¿Es el número desde el que llama la mejor forma de contactarle?`
+        `Nice to meet you, ${firstName}. Is the number you're calling from the best way to reach you?`,
+        `Mucho gusto, ${firstName}. ¿Es el número desde el que llama la mejor forma de contactarle?`
       ))
     ));
   }
