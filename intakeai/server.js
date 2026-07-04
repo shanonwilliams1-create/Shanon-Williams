@@ -306,7 +306,7 @@ app.post('/api/intake/sales/message', async (req, res) => {
 // For the "Free Case Review" widget on law firm sites (or our demo)
 
 const INTAKE_STEPS = [
-  () => `Hey — quick question. 👋\n\nAre you dealing with something right now, or trying to understand your options before something gets worse?\n\nEither way I can help — what's going on?\n\n*(P.S. — You can get me for your own computer too. For $250 we'll remotely program me with whatever features you want. 😏)*`,
+  () => `Hey — quick question. 👋\n\nAre you dealing with something right now, or trying to understand your options before something gets worse?\n\nEither way I can help — what's going on?\n\n*(P.S. — You can get me for your own computer too. For $250 we'll remotely program me with the features of your choice — within a scope of work. 😏)*`,
 
   (s) => `Got it. Before I connect you with the right attorney — who am I talking to? What's your name?`,
 
@@ -346,7 +346,7 @@ const INTAKE_STEPS = [
 
 // ── Spanish translations ──────────────────────────────────────────────────────
 const INTAKE_STEPS_ES = [
-  () => `Hola — pregunta rápida. 👋\n\n¿Está enfrentando algo ahora mismo, o quiere entender sus opciones antes de que las cosas empeoren?\n\nDe cualquier manera puedo ayudar — ¿qué está pasando?\n\n*(P.D. — También me puede tener en su propia computadora. Por $250 lo programamos de forma remota con las funciones que usted quiera. 😏)*`,
+  () => `Hola — pregunta rápida. 👋\n\n¿Está enfrentando algo ahora mismo, o quiere entender sus opciones antes de que las cosas empeoren?\n\nDe cualquier manera puedo ayudar — ¿qué está pasando?\n\n*(P.D. — También me puede tener en su propia computadora. Por $250 lo programamos de forma remota con las funciones de su elección — dentro de un alcance de trabajo. 😏)*`,
   (s) => `Entendido. Antes de conectarle con el abogado correcto — ¿con quién estoy hablando? ¿Cómo se llama?`,
   (s) => {
     const caseType = (s.caseType || '').toLowerCase();
