@@ -31,6 +31,10 @@ const GLOBAL_CSS = `
   @keyframes pulse-ring { 0% { box-shadow:0 0 0 0 rgba(124,58,237,.4); } 70% { box-shadow:0 0 0 10px rgba(124,58,237,0); } 100% { box-shadow:0 0 0 0 rgba(124,58,237,0); } }
   .iw-bot  { animation: msg-bot  .22s ease-out forwards; }
   .iw-user { animation: msg-user .22s ease-out forwards; }
+  @media (max-width: 480px) {
+    .iw-panel-inner { border-radius: 16px 16px 0 0 !important; }
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
 `;
 
 /* ── Owner avatar — photo or fallback icon ──────────────────────────────────── */
@@ -246,7 +250,7 @@ function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLa
             rows={1}
             style={{
               flex:1, resize:'none', border:`1.5px solid ${C.border}`, borderRadius:12,
-              padding:'9px 12px', fontSize:13.5, color:'#111827',
+              padding:'9px 12px', fontSize: window.innerWidth <= 480 ? 16 : 13.5, color:'#111827',
               background:C.inputBg, outline:'none', maxHeight:90,
               fontFamily:'inherit', lineHeight:1.5, transition:'border-color .12s',
               opacity: (loading || !sessionId) ? .5 : 1,
@@ -357,11 +361,11 @@ export default function IntakeChatWidget({ inline = false, avatarUrl = '', owner
   const isFollowing = following && !!btnPos && !open;
   const buttonStyle = isFollowing
     ? { position:'fixed', left:btnPos.x, top:btnPos.y, zIndex:9999 }
-    : { position:'fixed', bottom:24, right:24, zIndex:9999, animation: !open ? 'bot-float 9s ease-in-out infinite' : 'none' };
+    : { position:'fixed', bottom:'calc(24px + env(safe-area-inset-bottom, 0px))', right:24, zIndex:9999, animation: !open ? 'bot-float 9s ease-in-out infinite' : 'none' };
 
   const bubbleStyle = isFollowing && btnPos
     ? { position:'fixed', left:Math.max(8, btnPos.x - 80), top:Math.max(8, btnPos.y - 108), zIndex:9999, animation:'iw-in .25s ease-out forwards' }
-    : { position:'fixed', bottom:98, right:20, zIndex:9999, animation:'iw-in .25s ease-out forwards' };
+    : { position:'fixed', bottom:'calc(98px + env(safe-area-inset-bottom, 0px))', right:20, zIndex:9999, animation:'iw-in .25s ease-out forwards' };
 
   const panelStyle = (() => {
     if (!open || !openedAt) return null;
@@ -369,7 +373,8 @@ export default function IntakeChatWidget({ inline = false, avatarUrl = '', owner
     const PW = Math.min(370, W - 28);
     const left = Math.max(8, Math.min(openedAt.x + BTN_R / 2 - PW / 2, W - PW - 8));
     const bottom = Math.max(8, window.innerHeight - openedAt.y + 8);
-    return { position:'fixed', left, bottom, width:PW, maxHeight:'78vh', zIndex:9998, animation:'iw-in .22s ease-out forwards' };
+    const maxH = window.innerWidth <= 480 ? '82vh' : '78vh';
+    return { position:'fixed', left, bottom, width:PW, maxHeight:maxH, zIndex:9998, animation:'iw-in .22s ease-out forwards' };
   })();
 
   return (

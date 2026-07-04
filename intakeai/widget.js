@@ -192,10 +192,33 @@
     .pw{text-align:center;padding:5px;font-size:10px;color:#d1d5db;flex-shrink:0}
     .pw a{color:#a78bfa;text-decoration:none}
 
+    /* ── Responsive: tablet ─────────────────────────────── */
+    @media(max-width:768px){
+      .panel{width:calc(100vw - 48px);right:24px}
+      .panel.open{max-height:75vh}
+    }
+
+    /* ── Responsive: phone ──────────────────────────────── */
     @media(max-width:480px){
-      .panel{width:calc(100vw - 16px);right:8px;bottom:80px;max-height:none}
-      .panel.open{max-height:72vh}
-      .btn{bottom:16px;right:16px}
+      .panel{
+        width:calc(100vw - 16px);right:8px;
+        bottom:calc(80px + env(safe-area-inset-bottom, 0px));
+        max-height:none;border-radius:16px 16px 0 0;
+      }
+      .panel.open{max-height:calc(85vh - env(safe-area-inset-bottom, 0px))}
+      .btn{
+        bottom:calc(16px + env(safe-area-inset-bottom, 0px));
+        right:16px;
+      }
+      .irow{padding-bottom:calc(10px + env(safe-area-inset-bottom, 0px))}
+      .hdr{border-radius:0}
+    }
+
+    /* ── Touch: larger tap targets on small screens ─────── */
+    @media(pointer:coarse){
+      .xbtn,.spkbtn{padding:8px}
+      .irow input{padding:10px 16px;font-size:16px}  /* prevent iOS zoom */
+      .sbtn,.mbtn{width:42px;height:42px}
     }
   `;
   root.appendChild(style);
