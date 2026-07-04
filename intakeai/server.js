@@ -11,6 +11,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = process.env.PORT || 3000;
 const NOTIFY_EMAIL = process.env.NOTIFY_EMAIL || process.env.SALES_EMAIL || '';
+const seenIPs = new Set(); // tracks visitor IPs so cursor-follow only runs on first visit
 const SENDGRID_KEY = process.env.SENDGRID_API_KEY || '';
 const FROM_EMAIL   = process.env.FROM_EMAIL || 'no-reply@intakeai.app';
 const APP_URL      = process.env.APP_URL || 'https://www.myintakeai.com';
@@ -4963,6 +4964,14 @@ app.get('/terms', (_req, res) => {
 
   <div class="footer">© ${new Date().getFullYear()} IntakeAI. All rights reserved. &nbsp;·&nbsp; <a href="/policy">Privacy Policy</a></div>
 </div></body></html>`);
+});
+
+// ── Visitor IP check — cursor-follow fires only on first visit per IP ─────────
+app.get('/api/visitor-check', (req, res) => {
+  const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'unknown';
+  const isNew = !seenIPs.has(ip);
+  if (isNew) seenIPs.add(ip);
+  res.json({ isNew });
 });
 
 // ── Static frontend ───────────────────────────────────────────────────────────

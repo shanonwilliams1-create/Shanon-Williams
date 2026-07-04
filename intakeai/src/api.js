@@ -5,9 +5,9 @@ const BASE = import.meta.env.VITE_API_URL || '/api';
 const api = axios.create({ baseURL: BASE, headers: { 'Content-Type': 'application/json' } });
 
 export const intakeAPI = {
-  startSession: (source = 'chat', lang = 'en') => api.post('/intake/chat/start', { source, lang }),
-  sendMessage:  (sessionId, message) =>
-    api.post('/intake/chat/message', { session_id: sessionId, message }),
+  startSession:   (source = 'chat', lang = 'en') => api.post('/intake/chat/start', { source, lang }),
+  sendMessage:    (sessionId, message) => api.post('/intake/chat/message', { session_id: sessionId, message }),
+  visitorCheck:   () => api.get('/visitor-check'),
 };
 
 export const salesAPI = {

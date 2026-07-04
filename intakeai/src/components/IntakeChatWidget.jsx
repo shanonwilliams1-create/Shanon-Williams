@@ -349,7 +349,7 @@ export default function IntakeChatWidget({ inline = false }) {
     () => (navigator.language || '').toLowerCase().startsWith('es') ? 'es' : 'en'
   );
 
-  const followingRef = useRef(true);
+  const followingRef = useRef(false); // stays false until server confirms new IP
   const curRef       = useRef({ x:0, y:0 });
   const tgtRef       = useRef({ x:0, y:0 });
   const rafRef       = useRef(null);
@@ -364,14 +364,6 @@ export default function IntakeChatWidget({ inline = false }) {
     const initX = W - BTN_R - 28, initY = H - BTN_R - 28;
     tgtRef.current = { x:initX, y:initY };
     curRef.current = { x:initX, y:initY };
-    setBtnPos({ x:initX, y:initY });
-
-    const bubbleTimer = setTimeout(() => setShowBubble(true), 1400);
-    const followTimer = setTimeout(() => {
-      followingRef.current = false;
-      setFollowing(false);
-      setBtnPos(null);
-    }, FOLLOW_MS);
 
     const onMouseMove = (e) => {
       if (!followingRef.current || openRef.current) return;
@@ -396,11 +388,26 @@ export default function IntakeChatWidget({ inline = false }) {
     document.addEventListener('mousemove', onMouseMove, { passive:true });
     rafRef.current = requestAnimationFrame(animate);
 
+    // Ask server if this IP is new — only follow if it is
+    intakeAPI.visitorCheck().then(({ data }) => {
+      if (data.isNew) {
+        setBtnPos({ x:initX, y:initY });
+        followingRef.current = true;
+        setFollowing(true);
+        setTimeout(() => {
+          followingRef.current = false;
+          setFollowing(false);
+          setBtnPos(null);
+        }, FOLLOW_MS);
+      }
+    }).catch(() => { /* network error — skip follow, just float */ });
+
+    const bubbleTimer = setTimeout(() => setShowBubble(true), 1400);
+
     return () => {
       document.removeEventListener('mousemove', onMouseMove);
       cancelAnimationFrame(rafRef.current);
       clearTimeout(bubbleTimer);
-      clearTimeout(followTimer);
     };
   }, []);
 
