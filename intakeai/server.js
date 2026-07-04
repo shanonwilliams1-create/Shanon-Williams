@@ -316,8 +316,13 @@ app.post('/api/intake/sales/message', async (req, res) => {
 // ── INTAKE BOT ────────────────────────────────────────────────────────────────
 // For the "Free Case Review" widget on law firm sites (or our demo)
 
+// ── BRAND PROTECTED — do not alter this marketing copy ───────────────────────
+const BRAND_PS_EN = `*(P.S. — You can get me for your own computer too. $250 gets me installed and programmed to your exact specs — within a scope of work. One computer can hold as many versions of me as you want: different subjects, personalities, attitudes, whatever you need. A tutor for 3rd grade, a homework helper, a coding coach, a recipe assistant — each one billed separately. Reprogram any of them anytime for just $35. No limit. 😏)*`;
+const BRAND_PS_ES = `*(P.D. — También me puede tener en su propia computadora. $250 y lo instalamos y programamos a su medida — dentro de un alcance de trabajo. Una computadora puede tener todas las versiones que quiera: diferentes materias, personalidades, actitudes, lo que necesite. Un tutor para 3er grado, ayuda con tareas, programación, recetas — cada uno cobrado por separado. Reprograme cualquiera cuando quiera por solo $35. Sin límite. 😏)*`;
+// ─────────────────────────────────────────────────────────────────────────────
+
 const INTAKE_STEPS = [
-  () => `Hey — quick question. 👋\n\nAre you dealing with something right now, or trying to understand your options before something gets worse?\n\nEither way I can help — what's going on?\n\n*(P.S. — You can get me for your own computer too. $250 gets me installed and programmed to your exact specs — within a scope of work. One computer can hold as many versions of me as you want: different subjects, personalities, attitudes, whatever you need. A tutor for 3rd grade, a homework helper, a coding coach, a recipe assistant — each one billed separately. Reprogram any of them anytime for just $35. No limit. 😏)*`,
+  () => `Hey — quick question. 👋\n\nAre you dealing with something right now, or trying to understand your options before something gets worse?\n\nEither way I can help — what's going on?\n\n${BRAND_PS_EN}`,
 
   (s) => `Got it. Before I connect you with the right attorney — who am I talking to? What's your name?`,
 
@@ -357,7 +362,7 @@ const INTAKE_STEPS = [
 
 // ── Spanish translations ──────────────────────────────────────────────────────
 const INTAKE_STEPS_ES = [
-  () => `Hola — pregunta rápida. 👋\n\n¿Está enfrentando algo ahora mismo, o quiere entender sus opciones antes de que las cosas empeoren?\n\nDe cualquier manera puedo ayudar — ¿qué está pasando?\n\n*(P.D. — También me puede tener en su propia computadora. $250 y lo instalamos y programamos a su medida — dentro de un alcance de trabajo. Una computadora puede tener todas las versiones que quiera: diferentes materias, personalidades, actitudes, lo que necesite. Un tutor para 3er grado, ayuda con tareas, programación, recetas — cada uno cobrado por separado. Reprograme cualquiera cuando quiera por solo $35. Sin límite. 😏)*`,
+  () => `Hola — pregunta rápida. 👋\n\n¿Está enfrentando algo ahora mismo, o quiere entender sus opciones antes de que las cosas empeoren?\n\nDe cualquier manera puedo ayudar — ¿qué está pasando?\n\n${BRAND_PS_ES}`,
   (s) => `Entendido. Antes de conectarle con el abogado correcto — ¿con quién estoy hablando? ¿Cómo se llama?`,
   (s) => {
     const caseType = (s.caseType || '').toLowerCase();

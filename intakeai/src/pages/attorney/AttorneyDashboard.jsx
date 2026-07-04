@@ -1043,6 +1043,7 @@ export default function AttorneyDashboard() {
               <div>
                 <h2 className="text-lg font-bold text-gray-900">🤖 Bot Fleet</h2>
                 <p className="text-sm text-gray-500">Every $250 install phones home here. Click a bot to reprogram it remotely.</p>
+              <p className="text-xs text-amber-600 font-semibold mt-1">⚠️ Brand P.S. is hardcoded and protected — config changes cannot alter it.</p>
               </div>
               <button onClick={fetchFleet}
                 className="flex items-center gap-1.5 text-xs text-gray-400 hover:text-gray-600 transition-colors">
