@@ -694,6 +694,32 @@ function widgetCors(req, res, next) {
 app.options('/api/intake/chat/start',   widgetCors);
 app.options('/api/intake/chat/message', widgetCors);
 
+// ── Fleet bot personal greeting ───────────────────────────────────────────────
+// Used instead of the law firm intake opener when a fleet bot (clientId) starts
+// a session. The tone is personal and helpful — "I'm here for you, not to sell."
+const TOOL_DESCRIPTIONS = {
+  math:       'math problems',
+  writing:    'writing and editing',
+  quiz:       'quizzes and learning games',
+  recipes:    'recipes and cooking tips',
+  jokes:      'jokes and fun stuff',
+  booking:    'scheduling appointments',
+  faq:        'answering your questions',
+  tutor:      'tutoring on any subject',
+  guide:      'walking you through things step by step',
+  translator: 'chatting in multiple languages',
+};
+
+function buildFleetGreeting(session) {
+  const tools = (session.tools || []).map(t => TOOL_DESCRIPTIONS[t]).filter(Boolean);
+  const canDo = tools.length > 0
+    ? `\n\nI can help with ${tools.join(', ')} — among other things.`
+    : '';
+  const ps = session.showBrandPs !== false ? '\n\n' + BRAND_PS_EN : '';
+  return `Hey! 👋 I'm here to help — whatever you need.${canDo}\n\nNot here to sell you anything. Just here for you.\n\nWhat can I help you with today?${ps}`;
+}
+// ─────────────────────────────────────────────────────────────────────────────
+
 // ── Serve embeddable widget ───────────────────────────────────────────────────
 app.get('/widget.js', (req, res) => {
   res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
@@ -742,9 +768,22 @@ app.post('/api/intake/chat/start', widgetCors, async (req, res) => {
     firmName,
     showBrandPs,
     tools: botTools,
+    isFleet: !!clientId,
   };
   intakeSessions.set(id, session);
-  res.json({ session_id: id, message: getIntakeSteps(session)[0](session), done: false, firm_name: firmName, lang });
+
+  // Fleet bots get a personal "I'm here to help you" opening.
+  // Law firm intake bots keep their professional intake opening.
+  let firstMessage;
+  if (clientId) {
+    const fleetBot = botFleet.get(clientId);
+    // Owner can set a fully custom greeting; otherwise use the personal default
+    firstMessage = fleetBot?.config?.greeting || buildFleetGreeting(session);
+  } else {
+    firstMessage = getIntakeSteps(session)[0](session);
+  }
+
+  res.json({ session_id: id, message: firstMessage, done: false, firm_name: firmName, lang });
 });
 
 app.post('/api/intake/chat/message', widgetCors, async (req, res) => {

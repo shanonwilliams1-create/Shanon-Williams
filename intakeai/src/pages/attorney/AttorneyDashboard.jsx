@@ -1239,6 +1239,24 @@ export default function AttorneyDashboard() {
                           </button>
                         )}
 
+                        {/* Custom greeting */}
+                        {!pickerOpen && (
+                          <div className="border-t border-gray-100 pt-3">
+                            <p className="text-xs font-bold text-gray-500 mb-2">👋 Opening Line</p>
+                            <textarea
+                              rows={2}
+                              placeholder={`Hey! 👋 I'm here to help — whatever you need.\n\n(Leave blank to use the default)`}
+                              defaultValue={bot.config?.greeting || ''}
+                              className="w-full text-xs border border-gray-200 rounded-lg p-2 resize-none focus:outline-none focus:border-violet-400 text-gray-700 placeholder:text-gray-300"
+                              onBlur={e => {
+                                const val = e.target.value.trim();
+                                saveBotSetting('greeting', val || null);
+                              }}
+                            />
+                            <p className="text-[10px] text-gray-400 mt-1">How your bot says hello. Leave blank for the default.</p>
+                          </div>
+                        )}
+
                         {/* Brand P.S. toggle */}
                         {!pickerOpen && (
                           <div className="border-t border-gray-100 pt-3">
