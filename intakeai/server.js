@@ -303,7 +303,7 @@ function scoreIntake(session) {
 
 function detectDistress(speech) {
   const lower = (speech || '').toLowerCase();
-  const emergency = /911|ambulance|dying|unconscious|not breathing|bleeding badly|heart attack|stroke|on fire|need help now|someone is hurt/.test(lower);
+  const emergency = /\bemergency\b|it.?s an emergency|this is an emergency|911|ambulance|dying|unconscious|not breathing|bleeding badly|heart attack|stroke|on fire|need help now|someone is hurt|help me please|please help me/.test(lower);
   const crisis    = /accident|crash|wreck|just hit|arrested|jail|took my kids|he hit|she hit|domestic|been attacked|assault|i was just|scared|don't know what to do|please help|i need help/.test(lower);
   const emotional = /crying|sobbing|terrified|desperate|overwhelmed|shaking|lost|confused|i don't know|don't know where|can't stop/.test(lower);
   const fragmented = speech.trim().length < 12;
@@ -1450,6 +1450,17 @@ app.post('/api/phone/gather', async (req, res) => {
     return res.type('text/xml').send(twiml(gather(gatherUrl, prefix + reprompt, v)));
   }
   session.emptyCount = 0; // reset on any real response
+
+  // ── Universal emergency intercept — catches "emergency" in ANY phase ──────
+  if (session.phase !== 'emergency_check') {
+    const universalDistress = detectDistress(speech);
+    if (universalDistress.emergency) {
+      session.phase = 'emergency_check';
+      return res.type('text/xml').send(twiml(
+        gather(gatherUrl, `Before we go any further — do you or anyone with you need emergency services right now?`, v)
+      ));
+    }
+  }
 
   // ── Emergency safety check — triggered any time alarming words are heard ──
   if (session.phase === 'emergency_check') {
