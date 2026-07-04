@@ -139,6 +139,10 @@ async function sendHtmlEmail(to, subject, html, text, attachments = []) {
   }
 }
 
+function escapeHtml(s) {
+  return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+
 function buildLeadAlertEmail({ lead, attorney, APP }) {
   const claimUrl  = `${APP}/claim/${lead.lead_token}/${attorney.attorney_token}`;
   const callUrl   = `tel:${(lead.phone || '').replace(/\D/g, '').replace(/^(\d{10})$/, '+1$1')}`;
@@ -152,7 +156,7 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
 <div style="max-width:600px;margin:32px auto;background:white;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08)">
   <div style="background:linear-gradient(135deg,#7c3aed,#6d28d9);padding:24px 32px">
     <div style="color:white;font-size:13px;font-weight:600;letter-spacing:.5px;opacity:.8">⚖️ INTAKEAI</div>
-    <h1 style="color:white;margin:8px 0 4px;font-size:22px">New ${lead.source === 'phone' ? 'Phone' : lead.source === 'appointment' ? 'Appointment Request' : 'Lead'} — ${lead.name || 'Unknown'}</h1>
+    <h1 style="color:white;margin:8px 0 4px;font-size:22px">New ${lead.source === 'phone' ? 'Phone' : lead.source === 'appointment' ? 'Appointment Request' : 'Lead'} — ${escapeHtml(lead.name || 'Unknown')}</h1>
     <div style="color:rgba(255,255,255,.8);font-size:14px">${new Date(lead.created_at || Date.now()).toLocaleString()}</div>
   </div>
   <div style="padding:32px">
@@ -161,9 +165,9 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
       ${urgentBadge}
     </div>
     <table style="width:100%;border-collapse:collapse;font-size:14px">
-      ${lead.case_type ? `<tr><td style="padding:8px 0;color:#6b7280;width:120px">Case Type</td><td style="padding:8px 0;color:#111827;font-weight:500">${lead.case_type}</td></tr>` : ''}
+      ${lead.case_type ? `<tr><td style="padding:8px 0;color:#6b7280;width:120px">Case Type</td><td style="padding:8px 0;color:#111827;font-weight:500">${escapeHtml(lead.case_type)}</td></tr>` : ''}
       ${lead.appt_slot ? `<tr><td style="padding:8px 0;color:#6b7280">📅 Booked Slot</td><td style="padding:8px 0;color:#7c3aed;font-weight:700">${lead.appt_day || new Date(lead.appt_slot).toLocaleString()}</td></tr>` : lead.appt_day ? `<tr><td style="padding:8px 0;color:#6b7280">Preferred Day</td><td style="padding:8px 0;color:#111827;font-weight:500">${lead.appt_day} ${lead.appt_time || ''}</td></tr>` : ''}
-      ${lead.description ? `<tr><td style="padding:8px 0;color:#6b7280;vertical-align:top">Description</td><td style="padding:8px 0;color:#111827">${lead.description}</td></tr>` : ''}
+      ${lead.description ? `<tr><td style="padding:8px 0;color:#6b7280;vertical-align:top">Description</td><td style="padding:8px 0;color:#111827">${escapeHtml(lead.description)}</td></tr>` : ''}
       ${lead.urgency ? `<tr><td style="padding:8px 0;color:#6b7280;vertical-align:top">Urgency</td><td style="padding:8px 0;color:#111827">${lead.urgency}</td></tr>` : ''}
       ${lead.phone  ? `<tr><td style="padding:8px 0;color:#6b7280">Phone</td><td style="padding:8px 0;color:#111827;font-weight:500">${lead.phone}</td></tr>` : ''}
       ${lead.email  ? `<tr><td style="padding:8px 0;color:#6b7280">Email</td><td style="padding:8px 0;color:#111827">${lead.email}</td></tr>` : ''}
@@ -678,8 +682,8 @@ async function sendPostCallSms(to, name, email, firmName, session) {
 
 function parseIntakeInput(step, input, session) {
   const txt = input.trim();
-  if (step === 0) session.name = txt.split(' ')[0];
-  else if (step === 1) session.caseType = txt;
+  if (step === 0) session.caseType = txt;
+  else if (step === 1) session.name = txt.split(' ')[0];
   else if (step === 2) session.description = txt;
   else if (step === 3) session.urgency = txt;
   else if (step === 4) session.phone = txt;
@@ -1789,19 +1793,17 @@ app.post('/api/attorney/status/:token', async (req, res) => {
   }
 });
 
-app.get('/api/twilio-check', async (req, res) => {
+app.get('/api/twilio-check', requireAttorneyAuth, async (req, res) => {
   const sid   = process.env.TWILIO_ACCOUNT_SID  || '';
   const token = process.env.TWILIO_AUTH_TOKEN   || '';
   const from  = process.env.TWILIO_FROM_NUMBER  || '';
   const base  = APP_URL || `${req.protocol}://${req.get('host')}`;
   res.json({
     TWILIO_ACCOUNT_SID:   sid  ? `${sid.slice(0,4)}...${sid.slice(-4)}  (${sid.length} chars)` : 'NOT SET',
-    TWILIO_AUTH_TOKEN:    token ? `${token.slice(0,4)}...${token.slice(-4)}  (${token.length} chars)` : 'NOT SET',
-    TWILIO_FROM_NUMBER:   from || 'NOT SET',
+    TWILIO_AUTH_TOKEN:    token ? '****...****  (set)' : 'NOT SET',
+    TWILIO_FROM_NUMBER:   from ? `...${from.slice(-4)}` : 'NOT SET',
     SID_starts_with_AC:   sid.startsWith('AC'),
-    token_is_32_chars:    token.length === 32,
     status_callback_url:  `${base}/api/phone/call-status`,
-    setup_note:           'Add status_callback_url to your Twilio number to enable auto text-back on every call',
   });
 });
 
@@ -3238,7 +3240,7 @@ async function saveLead(leadData) {
          leadData.email||null, leadData.case_type||null, leadData.description||null,
          leadData.urgency||null, leadData.appt_day||null, leadData.appt_time||null,
          leadData.appt_matter||null, leadData.appt_slot||null,
-         leadData.score||50, leadData.source||'phone',
+         leadData.score||5, leadData.source||'phone',
          leadData.preferred_attorney||null]
       );
       // Fire all outbound connectors (webhooks, Zapier, Clio, etc.)
@@ -3265,7 +3267,7 @@ async function saveLead(leadData) {
   // Alert attorneys with HTML email buttons — respecting firm hierarchy
   const attorneys = leadData.attorneys || [];
   if (attorneys.length > 0 && dbPool) {
-    const urgent = (lead.score || 50) >= 80;
+    const urgent = (lead.score || 5) >= 8;
     // Filter by role: in-rotation always get alerts; partners only on urgent; managing partners never
     const eligible = attorneys.filter(a => {
       const role = a.role || 'associate';
@@ -3282,7 +3284,7 @@ async function saveLead(leadData) {
     for (const [i, atty] of alertList.entries()) {
       if (!atty.email) continue;
       const { html, text } = buildLeadAlertEmail({ lead, attorney: atty, APP });
-      const urgent = (lead.score || 50) >= 80;
+      const urgent = (lead.score || 5) >= 8;
       const subj = leadData.appt_slot
         ? `📅 Appointment Booked — ${lead.name} (${lead.appt_day || ''})`
         : urgent
@@ -3634,11 +3636,18 @@ app.post('/api/attorney/login', async (req, res) => {
   }
 });
 
+// 2FA attempt tracker — max 5 wrong guesses per tempToken then it's burned
+const twoFaAttempts = new Map();
+
 // POST /api/attorney/verify-2fa — step 2: submit code
 app.post('/api/attorney/verify-2fa', async (req, res) => {
   const { tempToken, code, rememberDevice, deviceLabel } = req.body || {};
   if (!tempToken || !code) return res.status(400).json({ error: 'tempToken and code required' });
   if (!dbPool) return res.status(503).json({ error: 'No database' });
+
+  const attempts = twoFaAttempts.get(tempToken) || 0;
+  if (attempts >= 5) return res.status(429).json({ error: 'Too many attempts — request a new code' });
+
   try {
     const { rows } = await dbPool.query(
       `SELECT * FROM intakeai_2fa_codes WHERE temp_token=$1 AND used=FALSE AND expires_at > NOW()`,
@@ -3646,8 +3655,11 @@ app.post('/api/attorney/verify-2fa', async (req, res) => {
     );
     if (!rows.length) return res.status(401).json({ error: 'Code expired or already used' });
     const rec = rows[0];
-    if (rec.code !== String(code).trim())
-      return res.status(401).json({ error: 'Incorrect code' });
+    if (rec.code !== String(code).trim()) {
+      twoFaAttempts.set(tempToken, attempts + 1);
+      return res.status(401).json({ error: 'Incorrect code', attemptsLeft: 4 - attempts });
+    }
+    twoFaAttempts.delete(tempToken);
 
     await dbPool.query(`UPDATE intakeai_2fa_codes SET used=TRUE WHERE temp_token=$1`, [tempToken]);
 
@@ -3824,7 +3836,7 @@ app.get('/claim/:leadToken/:attorneyToken', async (req, res) => {
         .icon{font-size:48px;margin-bottom:16px}</style></head>
         <body><div class="card"><div class="icon">⚠️</div>
         <h2 style="color:#111827">Already Claimed</h2>
-        <p style="color:#6b7280">The lead for <strong>${e.name || 'this client'}</strong> was already claimed${e.claimed_by_name ? ` by ${e.claimed_by_name}` : ''}.</p>
+        <p style="color:#6b7280">The lead for <strong>${escapeHtml(e.name || 'this client')}</strong> was already claimed${e.claimed_by_name ? ` by ${escapeHtml(e.claimed_by_name)}` : ''}.</p>
         <a href="${APP}/attorney/dashboard" style="display:inline-block;margin-top:20px;background:#7c3aed;color:white;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:600">View Dashboard</a>
         </div></body></html>`);
     }
@@ -3839,8 +3851,8 @@ app.get('/claim/:leadToken/:attorneyToken', async (req, res) => {
       .icon{font-size:56px;margin-bottom:16px}</style></head>
       <body><div class="card"><div class="icon">✅</div>
       <h2 style="color:#16a34a">Lead Claimed!</h2>
-      <p style="color:#374151"><strong>${lead.name}</strong> — ${lead.case_type || 'appointment request'}</p>
-      <p style="color:#6b7280;font-size:14px">You've claimed this lead, ${attyName}. Other team members will no longer see it in their queue.</p>
+      <p style="color:#374151"><strong>${escapeHtml(lead.name)}</strong> — ${escapeHtml(lead.case_type || 'appointment request')}</p>
+      <p style="color:#6b7280;font-size:14px">You've claimed this lead, ${escapeHtml(attyName)}. Other team members will no longer see it in their queue.</p>
       ${lead.phone ? `<a href="tel:${lead.phone}" style="display:inline-block;margin-top:16px;background:#16a34a;color:white;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:600;font-size:15px">📞 Call ${lead.name} Now</a><br>` : ''}
       <a href="${APP}/attorney/dashboard" style="display:inline-block;margin-top:12px;background:#7c3aed;color:white;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:600">View Dashboard</a>
       </div></body></html>`);
@@ -4761,7 +4773,7 @@ app.post('/api/law/research', requireAttorneyAuth, async (req, res) => {
 // ── Outbound Email Sender ─────────────────────────────────────────────────────
 const FROM_NAME = process.env.FROM_NAME || 'Shanon Williams';
 
-app.post('/api/send-email', async (req, res) => {
+app.post('/api/send-email', requireAttorneyAuth, async (req, res) => {
   const { to, subject, body } = req.body || {};
   if (!to || !subject || !body) {
     return res.status(400).json({ error: 'to, subject, and body are required' });
@@ -5463,13 +5475,13 @@ app.get('/api/outreach/stats', async (_req, res) => {
   }
 });
 
-app.post('/api/outreach/discover', (req, res) => {
+app.post('/api/outreach/discover', requireAttorneyAuth, (req, res) => {
   const limit = Math.min(parseInt(req.body?.limit) || 20, 100);
   res.json({ ok: true, message: `Discovery started (limit ${limit})` });
   discoverFirms({ limit }).catch(console.error);
 });
 
-app.post('/api/outreach/send-batch', (req, res) => {
+app.post('/api/outreach/send-batch', requireAttorneyAuth, (req, res) => {
   const limit = Math.min(parseInt(req.body?.limit) || 100, 100);
   res.json({ ok: true, message: `Batch send started (limit ${limit})` });
   sendDailyBatch({ limit }).catch(console.error);
@@ -5646,7 +5658,7 @@ app.get('/api/fleet/config/:clientId', async (req, res) => {
 });
 
 // ── Update a bot's config remotely (reprogramming) ───────────────────────────
-app.patch('/api/fleet/config/:clientId', async (req, res) => {
+app.patch('/api/fleet/config/:clientId', requireAttorneyAuth, async (req, res) => {
   let bot = botFleet.get(req.params.clientId);
   if (!bot && dbPool) {
     const { rows } = await dbPool.query('SELECT * FROM intakeai_bot_fleet WHERE client_id=$1', [req.params.clientId]).catch(() => ({ rows: [] }));
@@ -5664,7 +5676,7 @@ app.patch('/api/fleet/config/:clientId', async (req, res) => {
 });
 
 // ── Fleet admin list — reads from DB when available ──────────────────────────
-app.get('/api/fleet', async (req, res) => {
+app.get('/api/fleet', requireAttorneyAuth, async (req, res) => {
   if (dbPool) {
     const { rows } = await dbPool.query(
       `SELECT client_id, customer_name, customer_email, bot_type, config, status, paid,
@@ -5693,7 +5705,7 @@ app.get('/api/fleet', async (req, res) => {
 });
 
 // ── Recent check-ins for a single bot — used by the visit log in the dashboard ─
-app.get('/api/fleet/checkins/:clientId', async (req, res) => {
+app.get('/api/fleet/checkins/:clientId', requireAttorneyAuth, async (req, res) => {
   const { clientId } = req.params;
   const limit = Math.min(parseInt(req.query.limit || '20', 10), 100);
   if (!dbPool) return res.json({ checkins: [] });
@@ -5721,7 +5733,7 @@ app.get('/api/fleet/roam-link/:clientId', (req, res) => {
 });
 
 // ── Fleet analytics summary — totals across all bots ─────────────────────────
-app.get('/api/fleet/analytics', async (req, res) => {
+app.get('/api/fleet/analytics', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.json({ error: 'no database' });
   const [totals, langs, topUrls, recentSales] = await Promise.all([
     dbPool.query(`SELECT COUNT(*) AS bots, SUM(checkin_count) AS total_visits, COUNT(*) FILTER (WHERE paid) AS paid_bots FROM intakeai_bot_fleet`).catch(() => ({ rows: [{}] })),
@@ -7218,10 +7230,10 @@ async function startSession() {
     const r = await fetch(BASE + '/api/intake/chat/start', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source: 'roam', clientId: CID || undefined })
+      body: JSON.stringify({ source: 'roam', client_id: CID || undefined })
     });
     const d = await r.json();
-    sessionId = d.sessionId;
+    sessionId = d.session_id;
     append(d.message, 'bot');
   } catch (_) {
     append('Hi! I am ' + BNAME + '. Ask me anything!', 'bot');
@@ -7239,7 +7251,7 @@ async function send(text) {
     const r = await fetch(BASE + '/api/intake/chat/message', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId, message: text })
+      body: JSON.stringify({ session_id: sessionId, message: text })
     });
     const d = await r.json();
     hideTyping();
