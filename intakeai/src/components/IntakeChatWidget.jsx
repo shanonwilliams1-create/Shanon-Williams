@@ -100,7 +100,7 @@ function Bubble({ role, text }) {
 }
 
 /* ─── Chat panel ───────────────────────────────────────────────────────────── */
-function ChatPanel({ onClose, inline = false, managed = false }) {
+function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLangChange }) {
   const [messages,  setMessages]  = useState([]);
   const [input,     setInput]     = useState('');
   const [sessionId, setSessionId] = useState(null);
@@ -110,6 +110,8 @@ function ChatPanel({ onClose, inline = false, managed = false }) {
   const bottomRef = useRef(null);
   const inputRef  = useRef(null);
 
+  const es = lang === 'es';
+
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior:'smooth' }); }, [messages, typing]);
   useEffect(() => { if (!done) inputRef.current?.focus(); }, [done]);
 
@@ -117,7 +119,7 @@ function ChatPanel({ onClose, inline = false, managed = false }) {
     let cancelled = false;
     setLoading(true);
     setTyping(true);
-    intakeAPI.startSession()
+    intakeAPI.startSession('chat', lang)
       .then(({ data }) => {
         if (cancelled) return;
         setSessionId(data.session_id);
@@ -131,7 +133,7 @@ function ChatPanel({ onClose, inline = false, managed = false }) {
       .catch(() => {
         if (cancelled) return;
         setTyping(false);
-        setMessages([{ role:'bot', text:'Something went wrong. Please try again later.', id:1 }]);
+        setMessages([{ role:'bot', text: es ? 'Algo salió mal. Por favor intente de nuevo.' : 'Something went wrong. Please try again later.', id:1 }]);
         setLoading(false);
       });
     return () => { cancelled = true; };
@@ -157,7 +159,7 @@ function ChatPanel({ onClose, inline = false, managed = false }) {
       }, 600);
     } catch {
       setTyping(false);
-      addMsg('bot', 'Something went wrong. Please try again.');
+      addMsg('bot', es ? 'Algo salió mal. Por favor intente de nuevo.' : 'Something went wrong. Please try again.');
       setLoading(false);
     }
   };
@@ -199,7 +201,7 @@ function ChatPanel({ onClose, inline = false, managed = false }) {
           </div>
           <div>
             <p style={{ margin:0, fontSize:15, fontWeight:700, color:'white', lineHeight:1.2 }}>
-              Legal Intake
+              {es ? 'Consulta Legal' : 'Legal Intake'}
             </p>
             <div style={{ display:'flex', alignItems:'center', gap:6, marginTop:3 }}>
               <span style={{
@@ -207,23 +209,41 @@ function ChatPanel({ onClose, inline = false, managed = false }) {
                 boxShadow:'0 0 6px #34d399', flexShrink:0,
               }} />
               <span style={{ fontSize:12, color:'rgba(255,255,255,.8)' }}>
-                Online · Free case review
+                {es ? 'En línea · Revisión gratuita' : 'Online · Free case review'}
               </span>
             </div>
           </div>
         </div>
-        {!inline && onClose && (
-          <button onClick={onClose} style={{
-            background:'rgba(255,255,255,.15)', border:'none', borderRadius:10,
-            padding:6, cursor:'pointer', display:'flex', alignItems:'center',
-            color:'white', transition:'background .15s',
-          }}
-            onMouseOver={e => e.currentTarget.style.background='rgba(255,255,255,.25)'}
-            onMouseOut={e  => e.currentTarget.style.background='rgba(255,255,255,.15)'}
-          >
-            <X size={16} />
-          </button>
-        )}
+        <div style={{ display:'flex', alignItems:'center', gap:6 }}>
+          {/* EN | ES toggle */}
+          {onLangChange && (
+            <div style={{ display:'flex', borderRadius:8, overflow:'hidden', border:'1px solid rgba(255,255,255,.3)' }}>
+              {['en','es'].map(l => (
+                <button key={l} onClick={() => onLangChange(l)}
+                  style={{
+                    padding:'3px 8px', border:'none', cursor:'pointer', fontSize:11, fontWeight:700,
+                    background: lang === l ? 'rgba(255,255,255,.9)' : 'transparent',
+                    color: lang === l ? '#7c3aed' : 'rgba(255,255,255,.7)',
+                    transition:'all .15s',
+                  }}>
+                  {l.toUpperCase()}
+                </button>
+              ))}
+            </div>
+          )}
+          {!inline && onClose && (
+            <button onClick={onClose} style={{
+              background:'rgba(255,255,255,.15)', border:'none', borderRadius:10,
+              padding:6, cursor:'pointer', display:'flex', alignItems:'center',
+              color:'white', transition:'background .15s',
+            }}
+              onMouseOver={e => e.currentTarget.style.background='rgba(255,255,255,.25)'}
+              onMouseOut={e  => e.currentTarget.style.background='rgba(255,255,255,.15)'}
+            >
+              <X size={16} />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* ── Messages ── */}
@@ -245,7 +265,7 @@ function ChatPanel({ onClose, inline = false, managed = false }) {
           borderTop:'1px solid #f3f4f6', textAlign:'center',
         }}>
           <p style={{ margin:0, fontSize:14, fontWeight:500, color:'#059669' }}>
-            ✅ Received — an attorney will be in touch shortly.
+            {es ? '✅ Recibido — un abogado se comunicará con usted pronto.' : '✅ Received — an attorney will be in touch shortly.'}
           </p>
         </div>
       ) : (
@@ -260,7 +280,7 @@ function ChatPanel({ onClose, inline = false, managed = false }) {
             onChange={e => setInput(e.target.value)}
             onKeyDown={onKey}
             disabled={loading || !sessionId}
-            placeholder="Type your message…"
+            placeholder={es ? 'Escriba su mensaje…' : 'Type your message…'}
             rows={1}
             style={{
               flex:1, resize:'none', border:'1.5px solid #e5e7eb', borderRadius:14,
@@ -309,6 +329,9 @@ export default function IntakeChatWidget({ inline = false }) {
   const [btnPos,      setBtnPos]      = useState(null);
   const [openedAt,    setOpenedAt]    = useState(null);
   const [showBubble,  setShowBubble]  = useState(false);
+  const [lang,        setLang]        = useState(
+    () => (navigator.language || '').toLowerCase().startsWith('es') ? 'es' : 'en'
+  );
 
   const followingRef = useRef(true);
   const curRef       = useRef({ x:0, y:0 });
@@ -316,7 +339,7 @@ export default function IntakeChatWidget({ inline = false }) {
   const rafRef       = useRef(null);
   const openRef      = useRef(false);
 
-  if (inline) return <ChatPanel inline />;
+  if (inline) return <ChatPanel inline lang={lang} onLangChange={setLang} key={lang} />;
 
   useEffect(() => { openRef.current = open; }, [open]);
 
@@ -418,8 +441,8 @@ export default function IntakeChatWidget({ inline = false }) {
       {/* Chat panel */}
       {open && (
         panelStyle
-          ? <div style={panelStyle}><ChatPanel onClose={handleClose} managed /></div>
-          : <ChatPanel onClose={handleClose} />
+          ? <div style={panelStyle}><ChatPanel key={lang} lang={lang} onLangChange={setLang} onClose={handleClose} managed /></div>
+          : <ChatPanel key={lang} lang={lang} onLangChange={setLang} onClose={handleClose} />
       )}
 
       {/* Proactive bubble */}
@@ -446,7 +469,9 @@ export default function IntakeChatWidget({ inline = false }) {
                 INTAKE ASSISTANT
               </p>
               <p style={{ margin:'4px 0 0', fontSize:13, color:'#374151', lineHeight:1.45 }}>
-                Have a legal question? I can help connect you with an attorney in minutes.
+                {lang === 'es'
+                  ? '¿Tiene una pregunta legal? Puedo conectarle con un abogado en minutos.'
+                  : 'Have a legal question? I can help connect you with an attorney in minutes.'}
               </p>
             </div>
             {/* Tail pointing down-right toward button */}

@@ -196,24 +196,30 @@ function parseOnboardInput(step, input, session) {
 }
 
 app.post('/api/intake/sales/start', (req, res) => {
-  const id      = uid();
-  const plan    = req.body?.plan || null;
-  const session = { step: 0, plan, firmName: '', attorneyName: '', email: '', phone: '', done: false };
+  const id   = uid();
+  const plan = req.body?.plan || null;
+  const lang = (req.body?.lang || 'en') === 'es' ? 'es' : 'en';
+  const session = { step: 0, plan, lang, firmName: '', attorneyName: '', email: '', phone: '', done: false };
   salesSessions.set(id, session);
-  res.json({ session_id: id, message: ONBOARD_STEPS[0](session), done: false });
+  res.json({ session_id: id, message: getOnboardSteps(session)[0](session), done: false, lang });
 });
 
 app.post('/api/intake/sales/message', async (req, res) => {
   const { session_id, message } = req.body || {};
   const session = salesSessions.get(session_id);
   if (!session) return res.status(404).json({ error: 'Session not found' });
-  if (session.done) return res.json({ message: 'Your firm is already set up! Check your email for the login link.', done: true, embed_code: session.embedCode });
+  if (session.done) return res.json({
+    message: session.lang === 'es'
+      ? '¡Su firma ya está configurada! Revise su correo electrónico para obtener el enlace de acceso.'
+      : 'Your firm is already set up! Check your email for the login link.',
+    done: true, embed_code: session.embedCode,
+  });
 
   parseOnboardInput(session.step, message || '', session);
   session.step += 1;
 
   // After collecting phone (step 3 → step becomes 4) — create the account
-  if (session.step >= ONBOARD_STEPS.length) {
+  if (session.step >= getOnboardSteps(session).length) {
     session.done = true;
 
     const token      = generateToken(16);
@@ -276,11 +282,13 @@ app.post('/api/intake/sales/message', async (req, res) => {
 
     console.log(`\n── NEW FIRM ─────────────────────\nFirm:  ${session.firmName}\nAtty:  ${session.attorneyName}\nEmail: ${session.email}\nPlan:  ${session.plan}\nToken: ${token}\n────────────────────────────────`);
 
-    const reply = `🎉 ${session.firmName} is live on IntakeAI!\n\nYour embed code is ready — paste it before the </body> tag on your website. We also sent it to ${session.email} along with your login link.\n\nStart getting leads tonight.`;
+    const reply = session.lang === 'es'
+      ? `🎉 ¡${session.firmName} ya está en vivo en IntakeAI!\n\nSu código de incrustación está listo — péguelo antes de la etiqueta </body> en su sitio web. También se lo enviamos a ${session.email} junto con su enlace de acceso.\n\n¡Empiece a recibir clientes potenciales esta noche!`
+      : `🎉 ${session.firmName} is live on IntakeAI!\n\nYour embed code is ready — paste it before the </body> tag on your website. We also sent it to ${session.email} along with your login link.\n\nStart getting leads tonight.`;
     return res.json({ message: reply, done: true, embed_code: embedCode, client_token: token });
   }
 
-  const reply = ONBOARD_STEPS[session.step](session);
+  const reply = getOnboardSteps(session)[session.step](session);
   res.json({ message: reply, done: false });
 });
 
@@ -325,6 +333,53 @@ const INTAKE_STEPS = [
       : `Thank you, ${s.name}! ✅ Your free case review has been submitted.\n\nOne of our attorneys will review your information and follow up at ${contact} within one business day. We look forward to speaking with you.`;
   },
 ];
+
+// ── Spanish translations ──────────────────────────────────────────────────────
+const INTAKE_STEPS_ES = [
+  () => `¡Hola! 👋 Estoy aquí para conectarle con un abogado para una revisión gratuita de su caso. Solo toma unos 2 minutos.\n\n¿Cómo se llama?`,
+  (s) => `¡Mucho gusto, ${s.name}! Para dirigirle al abogado correcto — ¿qué tipo de asunto legal tiene? Por ejemplo: accidente de auto, cargo criminal, divorcio, compensación laboral, disputa de contrato, u otro. No se preocupe por los términos legales exactos.`,
+  (s) => {
+    const caseType = (s.caseType || '').toLowerCase();
+    const empathy =
+      /accidente|choque|lesión|lesion|herido|hospital/.test(caseType) ? `Lamentamos lo que está pasando — los accidentes son estresantes y el proceso legal puede sentirse abrumador.` :
+      /criminal|arresto|cargo|dui|dwi/.test(caseType)                 ? `Entendemos — enfrentar un asunto penal es serio y merece tener a alguien de su lado de inmediato.` :
+      /divorcio|custodia|familia|hijo/.test(caseType)                  ? `Las situaciones familiares nunca son fáciles. Un abogado puede ayudarle a proteger lo que más le importa.` :
+      /trabajo|empleador|compensación|compensacion|laboral/.test(caseType) ? `Los problemas legales laborales pueden afectar mucho su vida — asegurémonos de que conozca sus derechos.` :
+      `Gracias por compartir eso. Nuestros abogados manejan una amplia variedad de casos y encontraremos el más adecuado para usted.`;
+    return `${empathy}\n\n¿Puede describir brevemente qué pasó y cuándo? Unas pocas oraciones son suficientes.`;
+  },
+  (s) => `Entendido, gracias por explicarlo.\n\n¿Su situación es urgente? Por ejemplo: ¿tiene una fecha en el tribunal próximamente, fue arrestado recientemente, lo notificaron con papeles legales, o hay algo que necesita atención pronto?`,
+  (s) => {
+    const isUrgent = /sí|si|urgente|pronto|tribunal|hoy|mañana|manana|arrestado|notificado|plazo|ahora/i.test(s.urgency || '');
+    return isUrgent
+      ? `Entendido — marcaremos esto como urgente para que un abogado se comunique con usted lo antes posible.\n\n¿Cuál es el mejor número de teléfono para llamarle?`
+      : `Entendido. Un abogado revisará su caso y se comunicará con usted prontamente.\n\n¿Cuál es el mejor número de teléfono para contactarle?`;
+  },
+  (s) => `Perfecto. Por último — ¿a qué correo electrónico debemos enviar el resumen de su caso?`,
+  (s) => {
+    const urgent = /sí|si|urgente|arrestado|tribunal|accidente|hospital|emergencia|hoy|mañana|manana|pronto/i.test(s.urgency || '');
+    const hasPhone = s.phone && s.phone.length > 4;
+    const hasEmail = s.email && s.email.includes('@');
+    const contact  = hasPhone ? s.phone : hasEmail ? s.email : 'el contacto que proporcionó';
+    return urgent
+      ? `Gracias, ${s.name}. ✅ Su caso ha sido marcado como urgente.\n\nUn abogado de nuestro equipo se comunicará con usted a ${contact} lo antes posible — generalmente dentro de la hora.\n\nSi necesita ayuda inmediata, también puede llamarnos directamente.`
+      : `¡Gracias, ${s.name}! ✅ Su revisión gratuita de caso ha sido enviada.\n\nUno de nuestros abogados revisará su información y le contactará a ${contact} dentro de un día hábil. Esperamos hablar con usted pronto.`;
+  },
+];
+
+const ONBOARD_STEPS_ES = [
+  ()  => `¡Bienvenido! Vamos a activar su firma en IntakeAI — solo toma unos 2 minutos.\n\n¿Cuál es el nombre completo de su firma?`,
+  (s) => `¡Excelente, ${s.firmName}! ¿Cuál es el nombre del abogado principal? Así es como el bot presentará su firma a los clientes.`,
+  (s) => `¿A qué correo electrónico deben llegar las alertas de clientes potenciales y el enlace de acceso, ${s.attorneyName}?`,
+  (s) => `¡Ya casi terminamos! ¿A qué número de teléfono debemos enviar un mensaje de texto cuando llegue un cliente potencial urgente?`,
+];
+
+function getIntakeSteps(session) {
+  return session.lang === 'es' ? INTAKE_STEPS_ES : INTAKE_STEPS;
+}
+function getOnboardSteps(session) {
+  return session.lang === 'es' ? ONBOARD_STEPS_ES : ONBOARD_STEPS;
+}
 
 function scoreIntake(session) {
   const urgencyText = (session.urgency     || '').toLowerCase();
@@ -590,27 +645,33 @@ app.post('/api/intake/chat/start', widgetCors, async (req, res) => {
     }
   }
 
+  const lang = (req.body?.lang || 'en') === 'es' ? 'es' : 'en';
   const session = {
     step: 0,
+    lang,
     source: req.body?.source || 'chat',
     clientToken,
     firmName,
   };
   intakeSessions.set(id, session);
-  res.json({ session_id: id, message: INTAKE_STEPS[0](session), done: false, firm_name: firmName });
+  res.json({ session_id: id, message: getIntakeSteps(session)[0](session), done: false, firm_name: firmName, lang });
 });
 
 app.post('/api/intake/chat/message', widgetCors, async (req, res) => {
   const { session_id, message } = req.body || {};
   const session = intakeSessions.get(session_id);
   if (!session) return res.status(404).json({ error: 'Session not found' });
-  if (session.done) return res.json({ message: 'Our team will be in touch soon. Thank you!', done: true });
+  if (session.done) return res.json({
+    message: session.lang === 'es' ? 'Nuestro equipo estará en contacto pronto. ¡Gracias!' : 'Our team will be in touch soon. Thank you!',
+    done: true,
+  });
 
   parseIntakeInput(session.step, message || '', session);
   session.step += 1;
 
-  const done = session.step >= INTAKE_STEPS.length - 1;
-  const reply = INTAKE_STEPS[Math.min(session.step, INTAKE_STEPS.length - 1)](session);
+  const steps = getIntakeSteps(session);
+  const done = session.step >= steps.length - 1;
+  const reply = steps[Math.min(session.step, steps.length - 1)](session);
 
   if (done) {
     session.done = true;
@@ -711,8 +772,9 @@ function twiml(inner) {
   return `<?xml version="1.0" encoding="UTF-8"?><Response>${inner}</Response>`;
 }
 // Salli is frequently rated clearest US female voice over compressed phone audio
-const VOICE_FEMALE = 'Polly.Salli-Neural';
-const VOICE_MALE   = 'Polly.Matthew-Neural';
+const VOICE_FEMALE    = 'Polly.Salli-Neural';
+const VOICE_MALE      = 'Polly.Matthew-Neural';
+const VOICE_FEMALE_ES = 'Polly.Lupe-Neural';   // US Spanish female
 
 function say(text, voice = VOICE_FEMALE) {
   const safe = (text || '')
@@ -743,6 +805,44 @@ function longGather(action, text, voice = VOICE_FEMALE) {
     `</Gather>` +
     `<Redirect method="POST">${action}</Redirect>`
   );
+}
+
+// Language-aware gather — uses es-US STT and Lupe voice for Spanish sessions
+function gatherF(session, action, text) {
+  const es    = session?.lang === 'es';
+  const voice = es ? VOICE_FEMALE_ES : (session?.voice || VOICE_FEMALE);
+  const lang  = es ? 'es-US' : 'en-US';
+  const safe  = (text || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  return (
+    `<Say voice="${voice}">${safe}</Say>` +
+    `<Gather input="speech" action="${action}" method="POST" ` +
+    `speechTimeout="3" timeout="12" language="${lang}" ` +
+    `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
+    `</Gather>` +
+    `<Redirect method="POST">${action}</Redirect>`
+  );
+}
+function longGatherF(session, action, text) {
+  const es    = session?.lang === 'es';
+  const voice = es ? VOICE_FEMALE_ES : (session?.voice || VOICE_FEMALE);
+  const lang  = es ? 'es-US' : 'en-US';
+  const safe  = (text || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  return (
+    `<Say voice="${voice}">${safe}</Say>` +
+    `<Gather input="speech" action="${action}" method="POST" ` +
+    `speechTimeout="5" timeout="20" language="${lang}" ` +
+    `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
+    `</Gather>` +
+    `<Redirect method="POST">${action}</Redirect>`
+  );
+}
+// Inline bilingual helper: P(session, 'English', 'Español')
+function P(session, en, es) { return session?.lang === 'es' ? es : en; }
+
+// Detect Spanish in a caller's speech (even when STT was set to en-US)
+function detectSpanishSpeech(text) {
+  const lower = (text || '').toLowerCase();
+  return /\bespañol\b|\bespanol\b|\bhola\b|\bsí\b|\bme llamo\b|\bnecesito\b|\bayuda\b|\babogado\b|\bllamo\b|\bquiero\b|\bpor favor\b|\bgracias\b|\bcómo\b|\bmi nombre\b|\bmi caso\b|\bhablar\b|\bhabla\b|\bno hablo inglés\b|\bno hablo ingles\b|\ben español\b/.test(lower);
 }
 
 // Returns the right "how we'll contact you" phrase based on what the caller provided
@@ -817,8 +917,8 @@ function getCurrentPhasePrompt(session) {
     case 'emergency_check':
       return 'Are you or anyone with you in immediate danger right now?';
     case 'intake': {
-      const step = PHONE_INTAKE_STEPS[session.step];
-      return step ? step.prompt(session) : "Could you say that again?";
+      const step = getPhoneIntakeSteps(session)[session.step];
+      return step ? step.prompt(session) : P(session, "Could you say that again?", "¿Podría repetir eso?");
     }
     case 'appointment': {
       if (session.availableSlots?.length && session.step === 0) {
@@ -841,6 +941,11 @@ const phoneGreeting = (firmName) =>
   firmName
     ? `Hello, thank you for calling ${firmName}. I'm the intake. How may I help you? And may I have your name please?`
     : `Hello, I'm the intake. How may I help you today? May I have your name please?`;
+
+const phoneGreetingEs = (firmName) =>
+  firmName
+    ? `Hola, gracias por llamar a ${firmName}. Soy el asistente de atención al cliente. ¿En qué le puedo ayudar? ¿Me podría decir su nombre, por favor?`
+    : `Hola, soy el asistente de atención al cliente. ¿En qué le puedo ayudar hoy? ¿Me podría decir su nombre, por favor?`;
 
 const phoneIntroPrompt = phoneGreeting;
 
@@ -887,6 +992,40 @@ const PHONE_INTAKE_STEPS = [
   },
 ];
 
+// Path A — Spanish version
+const PHONE_INTAKE_STEPS_ES = [
+  {
+    field: 'caseType',
+    prompt: () => "Quiero asegurarme de que reciba la ayuda correcta. ¿Puede decirme qué tipo de asunto legal tiene? Por ejemplo — un accidente de auto, un cargo criminal, un divorcio, o un asunto de inmigración.",
+  },
+  {
+    field: 'description',
+    prompt: (session) => {
+      const lower = (session.caseType || '').toLowerCase();
+      if (/accidente|choque|lesión|lesion/.test(lower))
+        return `Lamentamos lo que está pasando. Tómese su tiempo — ¿puede describir brevemente qué ocurrió y cuándo?`;
+      if (/arrest|cargo|dui|dwi|criminal/.test(lower))
+        return `Entendido. ¿Puede contarme un poco sobre la situación — qué pasó y cuándo?`;
+      if (/divorcio|custodia|familia/.test(lower))
+        return `Entiendo que es un momento difícil. ¿Puede describir brevemente la situación y cuándo comenzó?`;
+      return `Entendido. ¿Puede describir brevemente qué pasó y cuándo?`;
+    },
+  },
+  {
+    field: 'urgency',
+    prompt: (session) => {
+      const lower = (session.description || '').toLowerCase();
+      if (/hoy|ahora|esta mañana|esta manana|recién|recien/.test(lower))
+        return `Gracias por compartir eso. Parece que esto es muy reciente. ¿Tiene una fecha en el tribunal próximamente, o hay algún plazo que debamos saber?`;
+      return `Gracias. ¿Es esto urgente? Por ejemplo, ¿tiene una fecha en el tribunal, fue arrestado recientemente, o hay un plazo que debamos conocer?`;
+    },
+  },
+  {
+    field: 'email',
+    prompt: () => "Casi terminamos — una última cosa. ¿Cuál es su correo electrónico? Puede deletrearlo letra por letra si es más fácil.",
+  },
+];
+
 // Path B — schedule an in-person appointment
 const PHONE_APPT_STEPS = [
   { field: 'apptDay',    prompt: () => "Of course. What day works best for you — for example, Monday, Wednesday, or Friday?" },
@@ -894,6 +1033,20 @@ const PHONE_APPT_STEPS = [
   { field: 'apptMatter', prompt: () => "Got it. In just a few words, what will this appointment be about — for example, a car accident, divorce, or a criminal matter?" },
   { field: 'email',      prompt: () => "Last thing — what is your email address? Feel free to spell it out one letter at a time." },
 ];
+
+const PHONE_APPT_STEPS_ES = [
+  { field: 'apptDay',    prompt: () => "Por supuesto. ¿Qué día le viene bien — por ejemplo, lunes, miércoles, o viernes?" },
+  { field: 'apptTime',   prompt: () => "¿Prefiere mañana o tarde?" },
+  { field: 'apptMatter', prompt: () => "Entendido. En pocas palabras, ¿de qué tratará esta cita — por ejemplo, un accidente de auto, divorcio, o asunto penal?" },
+  { field: 'email',      prompt: () => "Por último — ¿cuál es su correo electrónico? Puede deletrearlo letra por letra si lo prefiere." },
+];
+
+function getPhoneIntakeSteps(session) {
+  return session?.lang === 'es' ? PHONE_INTAKE_STEPS_ES : PHONE_INTAKE_STEPS;
+}
+function getPhoneApptSteps(session) {
+  return session?.lang === 'es' ? PHONE_APPT_STEPS_ES : PHONE_APPT_STEPS;
+}
 
 function isBusinessHours(tz = 'America/Chicago', open = '09:00', close = '17:00') {
   const now     = new Date(new Date().toLocaleString('en-US', { timeZone: tz }));
@@ -1211,6 +1364,16 @@ app.get('/api/attorney/status/:token', async (req, res) => {
 });
 
 // ── Phone Intake ──────────────────────────────────────────────────────────────
+// ── Language selection — DTMF or spoken keyword (press 2 or say "Español") ──
+app.post('/api/phone/lang-select', (req, res) => {
+  const digit  = (req.body?.Digits      || '').trim();
+  const speech = (req.body?.SpeechResult || '').trim();
+  const lang   = (digit === '2' || detectSpanishSpeech(speech)) ? 'es' : 'en';
+  const { token = '', forward = '', tz = 'America/Chicago', open: o = '09:00', close: c = '17:00', mode = 'afterhours' } = req.query;
+  const qs = new URLSearchParams({ token, forward, tz, open: o, close: c, mode, lang }).toString();
+  return res.type('text/xml').send(twiml(`<Redirect method="POST">/api/phone/inbound?${qs}</Redirect>`));
+});
+
 app.post('/api/phone/inbound', async (req, res) => {
   const callSid  = req.body?.CallSid;
   const from     = req.body?.From || '';
@@ -1223,6 +1386,23 @@ app.post('/api/phone/inbound', async (req, res) => {
   const close       = req.query.close   || '17:00';
   const mode        = req.query.mode    || 'afterhours';
   const duringHours = mode !== 'always' && isBusinessHours(tz, open, close);
+
+  // ── Language menu — runs once (no ?lang param yet) ─────────────────────────
+  if (!req.query.lang) {
+    const qs = new URLSearchParams({ token: clientToken, forward: forwardTo, tz, open, close, mode }).toString();
+    const langUrl = `/api/phone/lang-select?${qs}`;
+    const inboundEs = `/api/phone/inbound?${qs}&lang=en`; // timeout default
+    return res.type('text/xml').send(twiml(
+      say('For English, stay on the line.') +
+      say('Para Español, oprima el dos o diga Español.', VOICE_FEMALE_ES) +
+      `<Gather input="dtmf speech" numDigits="1" timeout="5" speechTimeout="3" ` +
+      `language="es-US" action="${langUrl}" method="POST">` +
+      `</Gather>` +
+      `<Redirect method="POST">${inboundEs}</Redirect>`
+    ));
+  }
+
+  const lang = (req.query.lang || 'en') === 'es' ? 'es' : 'en';
 
   // VIP caller check — always connect directly regardless of attorney status
   if (clientToken && dbPool && from) {
@@ -1276,27 +1456,29 @@ app.post('/api/phone/inbound', async (req, res) => {
           await dbPool.query(
             `UPDATE intakeai_attorneys SET rotation_order = rotation_order + 100 WHERE id=$1`, [atty.id]
           );
+          const holdMsg = lang === 'es' ? 'Por favor espere mientras le conectamos.' : 'Please hold while we connect you.';
           phoneSessions.set(callSid, {
-            phase: 'dialing', attemptIdx: 0, attorneys: available,
+            phase: 'dialing', attemptIdx: 0, attorneys: available, lang,
             phone: from, clientToken, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice,
           });
           console.log(`Phone: routing ${from} → ${atty.name} (${atty.phone}) [${available.length} available]`);
           return res.type('text/xml').send(twiml(
-            say('Please hold while we connect you.', firmVoice) +
+            say(holdMsg, lang === 'es' ? VOICE_FEMALE_ES : firmVoice) +
             `<Dial timeout="10" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">${atty.phone}</Dial>`
           ));
         }
 
+        const greeting = lang === 'es' ? phoneGreetingEs(firmName) : phoneGreeting(firmName);
+        const gSid = `/api/phone/gather?sid=${encodeURIComponent(callSid)}`;
+
         if (duringHours && allUnavailable) {
-          phoneSessions.set(callSid, { phase: 'name', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', clientToken, firmName, attorneys, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice, duringHours });
-          return res.type('text/xml').send(twiml(
-            gather(`/api/phone/gather?sid=${encodeURIComponent(callSid)}`, phoneGreeting(firmName), firmVoice)
-          ));
+          phoneSessions.set(callSid, { phase: 'name', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, clientToken, firmName, attorneys, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice, duringHours });
+          return res.type('text/xml').send(twiml(gatherF({ lang, voice: firmVoice }, gSid, greeting)));
         }
 
         // After hours or always-on mode
-        phoneSessions.set(callSid, { phase: 'name', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', clientToken, firmName, attorneys, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice, duringHours });
-        return res.type('text/xml').send(twiml(gather(`/api/phone/gather?sid=${encodeURIComponent(callSid)}`, phoneGreeting(firmName), firmVoice)));
+        phoneSessions.set(callSid, { phase: 'name', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, clientToken, firmName, attorneys, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice, duringHours });
+        return res.type('text/xml').send(twiml(gatherF({ lang, voice: firmVoice }, gSid, greeting)));
       }
     } catch (e) {
       console.error('Multi-attorney routing error:', e.message);
@@ -1306,15 +1488,17 @@ app.post('/api/phone/inbound', async (req, res) => {
   // Single-attorney / legacy routing
   if (duringHours && forwardTo) {
     console.log(`Phone: business hours, forwarding ${from} → ${forwardTo}`);
+    const holdMsg = lang === 'es' ? 'Por favor espere mientras le conectamos.' : 'Please hold while we connect your call.';
     return res.type('text/xml').send(twiml(
-      say('Please hold while we connect your call.') +
+      say(holdMsg, lang === 'es' ? VOICE_FEMALE_ES : VOICE_FEMALE) +
       `<Dial timeout="10" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">${forwardTo}</Dial>`
     ));
   }
 
-  console.log(`Phone: AI intake (mode=${mode}) from ${from}`);
-  phoneSessions.set(callSid, { phase: 'name', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', duringHours });
-  res.type('text/xml').send(twiml(gather(`/api/phone/gather?sid=${encodeURIComponent(callSid)}`, phoneGreeting(''))));
+  const greeting0 = lang === 'es' ? phoneGreetingEs('') : phoneGreeting('');
+  console.log(`Phone: AI intake (mode=${mode}) from ${from} [lang=${lang}]`);
+  phoneSessions.set(callSid, { phase: 'name', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, duringHours });
+  res.type('text/xml').send(twiml(gatherF({ lang }, `/api/phone/gather?sid=${encodeURIComponent(callSid)}`, greeting0)));
 });
 
 // Screens the attorney before bridging — they must press 1 to accept.
@@ -1563,6 +1747,9 @@ app.post('/api/phone/gather', async (req, res) => {
   const v = session.voice || VOICE_FEMALE; // firm's chosen voice
   const gatherUrl = `/api/phone/gather?sid=${encodeURIComponent(callSid)}`;
 
+  // Auto-detect Spanish from first caller utterance even if they skipped the language menu
+  if (!session.lang && detectSpanishSpeech(speech)) session.lang = 'es';
+
   // ── Empty / silence guard — re-ask if nothing was heard ──────────────────
   // Covers: caller said nothing, line noise, Twilio couldn't parse, actionOnEmptyResult
   if (!speech || speech.length < 2) {
@@ -1573,18 +1760,27 @@ app.post('/api/phone/gather', async (req, res) => {
       sendPostCallSms(session.phone, session.name, session.email, session.firmName).catch(console.error);
       phoneSessions.delete(callSid);
       return res.type('text/xml').send(twiml(
-        say(`I'm having trouble hearing you on this connection. I've noted your phone number and someone from our team will reach out to you shortly. You do not need to call back. Take care.`, v) +
+        say(P(session,
+          `I'm having trouble hearing you on this connection. I've noted your phone number and someone from our team will reach out to you shortly. You do not need to call back. Take care.`,
+          `Estoy teniendo problemas para escucharle. Hemos anotado su número y alguien de nuestro equipo se comunicará con usted pronto. No necesita llamar de nuevo. Cuídese.`
+        ), session.lang === 'es' ? VOICE_FEMALE_ES : v) +
         '<Hangup/>'
       ));
     }
     const reprompt = getCurrentPhasePrompt(session);
-    const prefixes = [
-      "I didn't catch that — let me ask again. ",
-      "I'm still having trouble hearing you. Let's try once more. ",
-      "One more time — please speak as clearly as you can. ",
-    ];
+    const prefixes = session.lang === 'es'
+      ? [
+          'No le escuché — permítame preguntar de nuevo. ',
+          'Sigo teniendo dificultades para escucharle. Intentemos una vez más. ',
+          'Una vez más — por favor hable con la mayor claridad posible. ',
+        ]
+      : [
+          "I didn't catch that — let me ask again. ",
+          "I'm still having trouble hearing you. Let's try once more. ",
+          "One more time — please speak as clearly as you can. ",
+        ];
     const prefix = prefixes[Math.min(session.emptyCount - 1, prefixes.length - 1)];
-    return res.type('text/xml').send(twiml(gather(gatherUrl, prefix + reprompt, v)));
+    return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, prefix + reprompt)));
   }
   session.emptyCount = 0; // reset on any real response
 
@@ -1594,7 +1790,10 @@ app.post('/api/phone/gather', async (req, res) => {
     if (universalDistress.emergency) {
       session.phase = 'emergency_check';
       return res.type('text/xml').send(twiml(
-        gather(gatherUrl, `Before we go any further — do you or anyone with you need emergency services right now?`, v)
+        gatherF(session, gatherUrl, P(session,
+          `Before we go any further — do you or anyone with you need emergency services right now?`,
+          `Antes de continuar — ¿usted o alguien con usted necesita servicios de emergencia ahora mismo?`
+        ))
       ));
     }
   }
@@ -1610,7 +1809,10 @@ app.post('/api/phone/gather', async (req, res) => {
     if (confirmed911) {
       phoneSessions.delete(callSid);
       return res.type('text/xml').send(twiml(
-        say(`Please hang up right now and call 911. Your safety is the only thing that matters. Please stay safe. We will be here when you are ready.`, v) +
+        say(P(session,
+          `Please hang up right now and call 911. Your safety is the only thing that matters. Please stay safe. We will be here when you are ready.`,
+          `Por favor cuelgue ahora mismo y llame al 911. Su seguridad es lo único que importa. Manténgase a salvo. Estaremos aquí cuando esté listo.`
+        ), session.lang === 'es' ? VOICE_FEMALE_ES : v) +
         '<Hangup/>'
       ));
     }
@@ -1653,9 +1855,11 @@ app.post('/api/phone/gather', async (req, res) => {
   // ── Name: collect caller's name then confirm spelling ────────────────────
   if (session.phase === 'name') {
     const firstName = normalizeNameSpelling(speech.trim().split(/\s+/)[0] || '');
+    // Auto-detect Spanish from name response (they might have said "Hola, me llamo Juan")
+    if (!session.lang && detectSpanishSpeech(speech)) session.lang = 'es';
     if (firstName.length < 2) {
       return res.type('text/xml').send(twiml(
-        gather(gatherUrl, "I'm sorry — could you say your first name for me?", v)
+        gatherF(session, gatherUrl, P(session, "I'm sorry — could you say your first name for me?", 'Disculpe — ¿podría decirme su nombre, por favor?'))
       ));
     }
 
@@ -1665,7 +1869,10 @@ app.post('/api/phone/gather', async (req, res) => {
       session.name = firstName;
       session.phase = 'emergency_check';
       return res.type('text/xml').send(twiml(
-        gather(gatherUrl, `Before anything else — do you or anyone with you need emergency services right now?`, v)
+        gatherF(session, gatherUrl, P(session,
+          `Before anything else — do you or anyone with you need emergency services right now?`,
+          `Antes de todo — ¿usted o alguien con usted necesita servicios de emergencia ahora mismo?`
+        ))
       ));
     }
 
@@ -1676,19 +1883,25 @@ app.post('/api/phone/gather', async (req, res) => {
     // Confirm spelling before proceeding
     session.phase = 'name-confirm';
     return res.type('text/xml').send(twiml(
-      gather(gatherUrl, `Thank you. I have your name as ${firstName}. Is that spelled correctly, or would you like to spell it for me?`, v)
+      gatherF(session, gatherUrl, P(session,
+        `Thank you. I have your name as ${firstName}. Is that spelled correctly, or would you like to spell it for me?`,
+        `Gracias. Tengo su nombre como ${firstName}. ¿Está bien escrito, o le gustaría deletrearlo?`
+      ))
     ));
   }
 
   // ── Name-confirm: yes → proceed; no → ask them to spell it ───────────────
   if (session.phase === 'name-confirm') {
     const lowerNC = speech.toLowerCase();
-    const wantsSpell = /\bno\b|\bnope\b|\bspell\b|\bdifferent\b|\bwrong\b|\bnot right\b|\bone n\b|\btwo n\b/.test(lowerNC);
+    const wantsSpell = /\bno\b|\bnope\b|\bspell\b|\bdifferent\b|\bwrong\b|\bnot right\b|\bone n\b|\btwo n\b|\bincorrecto\b|\bdeletree\b|\bdeletear\b/.test(lowerNC);
 
     if (wantsSpell) {
       session.phase = 'name-spell';
       return res.type('text/xml').send(twiml(
-        gather(gatherUrl, `Please spell your first name for me, one letter at a time.`, v)
+        gatherF(session, gatherUrl, P(session,
+          `Please spell your first name for me, one letter at a time.`,
+          `Por favor deletree su nombre, una letra a la vez.`
+        ))
       ));
     }
 
@@ -1696,7 +1909,10 @@ app.post('/api/phone/gather', async (req, res) => {
     session.name = session.nameDraft || session.name;
     session.phase = 'contact-confirm';
     return res.type('text/xml').send(twiml(
-      gather(gatherUrl, `Is the number you're calling from the best way to reach you?`, v)
+      gatherF(session, gatherUrl, P(session,
+        `Is the number you're calling from the best way to reach you?`,
+        `¿Es el número desde el que llama la mejor forma de contactarle?`
+      ))
     ));
   }
 
@@ -1710,7 +1926,10 @@ app.post('/api/phone/gather', async (req, res) => {
     }
     session.phase = 'contact-confirm';
     return res.type('text/xml').send(twiml(
-      gather(gatherUrl, `Got it, thank you ${session.name}. Is the number you're calling from the best way to reach you?`, v)
+      gatherF(session, gatherUrl, P(session,
+        `Got it, thank you ${session.name}. Is the number you're calling from the best way to reach you?`,
+        `Entendido, gracias ${session.name}. ¿Es el número desde el que llama la mejor forma de contactarle?`
+      ))
     ));
   }
 
@@ -1723,7 +1942,10 @@ app.post('/api/phone/gather', async (req, res) => {
       session.phoneIsTheirs = false;
       session.phase = 'contact-collect';
       return res.type('text/xml').send(twiml(
-        gather(gatherUrl, `No problem. What's the best way to reach you — a different phone number, email address, or a mailing address?`, v)
+        gatherF(session, gatherUrl, P(session,
+          `No problem. What's the best way to reach you — a different phone number, email address, or a mailing address?`,
+          `Sin problema. ¿Cuál es la mejor forma de contactarle — un número de teléfono diferente, correo electrónico, o dirección postal?`
+        ))
       ));
     }
 
@@ -2003,7 +2225,7 @@ app.post('/api/phone/gather', async (req, res) => {
       if (distress.crisis || distress.emotional) {
         session.distressed = true;
       }
-      return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_INTAKE_STEPS[0].prompt(session), v)));
+      return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, getPhoneIntakeSteps(session)[0].prompt(session))));
     }
   }
 
@@ -2059,26 +2281,30 @@ app.post('/api/phone/gather', async (req, res) => {
 
   // ── Intake: message + details for attorney follow-up ─────────────────────
   if (session.phase === 'intake') {
-    const steps = PHONE_INTAKE_STEPS;
+    const steps = getPhoneIntakeSteps(session);
     const currentField = steps[session.step]?.field;
 
     // Check for emergency at any point during intake
     const distress = detectDistress(speech);
     if (distress.emergency) {
       session.phase = 'emergency_check';
-      return res.type('text/xml').send(twiml(
-        gather(gatherUrl, `I want to stop for a moment — do you or anyone with you need emergency services right now?`, v)
-      ));
+      return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, P(session,
+        `I want to stop for a moment — do you or anyone with you need emergency services right now?`,
+        `Quiero detenerme un momento — ¿usted o alguien con usted necesita servicios de emergencia ahora mismo?`
+      ))));
     }
 
     // Email step: parse and confirm before finalising
     if (currentField === 'email') {
       if (noEmailDetected(speech)) {
         session.email = '';
-        const skipMsg = `That is perfectly okay. ${contactClosingPhrase(session)} Your information has been sent to the attorneys and someone will be in touch soon. You are in good hands. Take care.`;
+        const skipMsg = P(session,
+          `That is perfectly okay. ${contactClosingPhrase(session)} Your information has been sent to the attorneys and someone will be in touch soon. You are in good hands. Take care.`,
+          `Está bien. Su información ha sido enviada a los abogados y alguien se comunicará con usted pronto. Está en buenas manos. Cuídese.`
+        );
         phoneSessions.delete(callSid);
         sendPostCallSms(session.phone, session.name, '', session.firmName).catch(console.error);
-        return res.type('text/xml').send(twiml(say(skipMsg, v) + '<Hangup/>'));
+        return res.type('text/xml').send(twiml(say(skipMsg, session.lang === 'es' ? VOICE_FEMALE_ES : v) + '<Hangup/>'));
       }
       const parsed = parseSpokenEmail(speech);
       session.email            = parsed;
@@ -2087,20 +2313,20 @@ app.post('/api/phone/gather', async (req, res) => {
       session.phase            = 'email_confirm';
       session.emailPhaseReturn = 'intake';
       const spelled = spellEmail(parsed);
-      return res.type('text/xml').send(twiml(
-        gather(gatherUrl,
-          `I have your email as: ${spelled}. Is that right? Say yes to confirm, or no to try again.`, v)
-      ));
+      return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, P(session,
+        `I have your email as: ${spelled}. Is that right? Say yes to confirm, or no to try again.`,
+        `Tengo su correo como: ${spelled}. ¿Es correcto? Diga sí para confirmar, o no para intentar de nuevo.`
+      ))));
     }
 
     // Garbled / too-short answer for substantive fields — re-ask before saving
     const MIN_LEN = { caseType: 3, description: 5, urgency: 2, name: 2 };
     const minLen = MIN_LEN[currentField] || 2;
     if (speech.length < minLen) {
-      const reprompt = steps[session.step]?.prompt(session) || "Could you say that again?";
-      return res.type('text/xml').send(twiml(
-        gather(gatherUrl, "I didn't quite catch that. " + reprompt, v)
-      ));
+      const reprompt = steps[session.step]?.prompt(session) || P(session, "Could you say that again?", "¿Podría repetir eso?");
+      return res.type('text/xml').send(twiml(gatherF(session, gatherUrl,
+        P(session, "I didn't quite catch that. ", "No escuché bien. ") + reprompt
+      )));
     }
 
     session[currentField] = speech;
@@ -2133,12 +2359,18 @@ app.post('/api/phone/gather', async (req, res) => {
       const holiday = getHolidayGreeting();
       const holidaySuffix = holiday ? ` ${holiday}!` : '';
       const closing = urgent
-        ? `Thank you, ${session.name}. I have flagged your case as urgent. An attorney will reach out to you as soon as possible — please keep your phone nearby. You did the right thing by calling.${holidaySuffix} Take care.`
-        : `Thank you, ${session.name}. Everything has been sent to the attorneys and someone will follow up with you within one business day. You are in good hands.${holidaySuffix} Take care.`;
-      return res.type('text/xml').send(twiml(say(closing, v) + '<Hangup/>'));
+        ? P(session,
+            `Thank you, ${session.name}. I have flagged your case as urgent. An attorney will reach out to you as soon as possible — please keep your phone nearby. You did the right thing by calling.${holidaySuffix} Take care.`,
+            `Gracias, ${session.name}. He marcado su caso como urgente. Un abogado se comunicará con usted lo antes posible — por favor mantenga su teléfono cerca. Hizo lo correcto al llamar.${holidaySuffix} Cuídese.`
+          )
+        : P(session,
+            `Thank you, ${session.name}. Everything has been sent to the attorneys and someone will follow up with you within one business day. You are in good hands.${holidaySuffix} Take care.`,
+            `Gracias, ${session.name}. Todo ha sido enviado a los abogados y alguien se comunicará con usted dentro de un día hábil. Está en buenas manos.${holidaySuffix} Cuídese.`
+          );
+      return res.type('text/xml').send(twiml(say(closing, session.lang === 'es' ? VOICE_FEMALE_ES : v) + '<Hangup/>'));
     }
 
-    return res.type('text/xml').send(twiml(gather(gatherUrl, steps[session.step].prompt(session), v)));
+    return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, steps[session.step].prompt(session))));
   }
 
   // ── Email confirm: read back parsed email and ask yes/no ──────────────────
@@ -2175,9 +2407,15 @@ app.post('/api/phone/gather', async (req, res) => {
         const holiday = getHolidayGreeting();
         const holidaySuffix = holiday ? ` ${holiday}!` : '';
         const closing = urgent
-          ? `Thank you, ${session.name}. I have flagged your case as urgent. An attorney will reach out to you as soon as possible — please keep your phone nearby. You did the right thing by calling.${holidaySuffix} Take care.`
-          : `Thank you, ${session.name}. Everything has been sent to the attorneys and someone will follow up with you within one business day. You are in good hands.${holidaySuffix} Take care.`;
-        return res.type('text/xml').send(twiml(say(closing, v) + '<Hangup/>'));
+          ? P(session,
+              `Thank you, ${session.name}. I have flagged your case as urgent. An attorney will reach out to you as soon as possible — please keep your phone nearby. You did the right thing by calling.${holidaySuffix} Take care.`,
+              `Gracias, ${session.name}. He marcado su caso como urgente. Un abogado se comunicará con usted lo antes posible — por favor mantenga su teléfono cerca. Hizo lo correcto al llamar.${holidaySuffix} Cuídese.`
+            )
+          : P(session,
+              `Thank you, ${session.name}. Everything has been sent to the attorneys and someone will follow up with you within one business day. You are in good hands.${holidaySuffix} Take care.`,
+              `Gracias, ${session.name}. Todo ha sido enviado a los abogados y alguien se comunicará con usted dentro de un día hábil. Está en buenas manos.${holidaySuffix} Cuídese.`
+            );
+        return res.type('text/xml').send(twiml(say(closing, session.lang === 'es' ? VOICE_FEMALE_ES : v) + '<Hangup/>'));
       }
       // ── Appointment completion ────────────────────────────────────────────
       if (session.emailPhaseReturn === 'appointment') {
@@ -2194,15 +2432,23 @@ app.post('/api/phone/gather', async (req, res) => {
         sendPostCallSms(session.phone, session.name, session.email, session.firmName).catch(console.error);
         const holiday = getHolidayGreeting();
         const holidaySuffix = holiday ? ` ${holiday}!` : '';
-        const apptTypeLabel = session.apptType === 'phone' ? 'phone consultation' : 'appointment';
+        const apptTypeLabel = session.apptType === 'phone'
+          ? P(session, 'phone consultation', 'consulta telefónica')
+          : P(session, 'appointment', 'cita');
         const slotConfirm = session.apptSlot
-          ? `Your ${apptTypeLabel} is confirmed for ${session.apptDay}. A calendar invitation will be sent to ${session.email}.`
-          : `Your ${apptTypeLabel} request for ${session.apptDay || 'the time you requested'} has been submitted. Someone will confirm with you at ${session.email} shortly.`;
+          ? P(session,
+              `Your ${apptTypeLabel} is confirmed for ${session.apptDay}. A calendar invitation will be sent to ${session.email}.`,
+              `Su ${apptTypeLabel} está confirmada para ${session.apptDay}. Se enviará una invitación de calendario a ${session.email}.`
+            )
+          : P(session,
+              `Your ${apptTypeLabel} request for ${session.apptDay || 'the time you requested'} has been submitted. Someone will confirm with you at ${session.email} shortly.`,
+              `Su solicitud de ${apptTypeLabel} para ${session.apptDay || 'el horario solicitado'} ha sido enviada. Alguien le confirmará a ${session.email} en breve.`
+            );
         const closingLine = session.apptType === 'phone'
-          ? `We will call you at your number on file at that time.`
-          : `We look forward to meeting you.`;
+          ? P(session, `We will call you at your number on file at that time.`, `Le llamaremos al número que tenemos registrado en ese momento.`)
+          : P(session, `We look forward to meeting you.`, `Esperamos conocerle pronto.`);
         return res.type('text/xml').send(twiml(
-          say(`Thank you, ${session.name}. ${slotConfirm} ${closingLine}${holidaySuffix} Take care.`, v) + '<Hangup/>'
+          say(`${P(session, 'Thank you', 'Gracias')}, ${session.name}. ${slotConfirm} ${closingLine}${holidaySuffix} ${P(session, 'Take care.', 'Cuídese.')}`, session.lang === 'es' ? VOICE_FEMALE_ES : v) + '<Hangup/>'
         ));
       }
     }
@@ -2243,9 +2489,10 @@ app.post('/api/phone/gather', async (req, res) => {
     session.emailAttempts = 2;
     session.phase         = 'email_confirm';
     const spelledR = spellEmail(parsedR);
-    return res.type('text/xml').send(twiml(
-      gather(gatherUrl, `I have your email as: ${spelledR}. Is that correct? Say yes or no.`, v)
-    ));
+    return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, P(session,
+      `I have your email as: ${spelledR}. Is that correct? Say yes or no.`,
+      `Tengo su correo como: ${spelledR}. ¿Es correcto? Diga sí o no.`
+    ))));
   }
 
   // ── Appointment: schedule in-person visit ─────────────────────────────────

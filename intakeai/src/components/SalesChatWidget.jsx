@@ -89,8 +89,12 @@ export default function SalesChatWidget({ open, onClose, plan }) {
   const [typing, setTyping]       = useState(false);
   const [done, setDone]           = useState(false);
   const [embedCode, setEmbedCode] = useState(null);
+  const [lang, setLang]           = useState(
+    () => (navigator.language || '').toLowerCase().startsWith('es') ? 'es' : 'en'
+  );
   const bottomRef                 = useRef(null);
   const inputRef                  = useRef(null);
+  const es = lang === 'es';
 
   const addMsg = (role, text) =>
     setMessages((p) => [...p, { role, text, id: Date.now() + Math.random() }]);
@@ -101,14 +105,14 @@ export default function SalesChatWidget({ open, onClose, plan }) {
   useEffect(() => {
     if (!open || sessionId) return;
     setTyping(true);
-    salesAPI.startSession(plan)
+    salesAPI.startSession(plan, lang)
       .then(({ data }) => {
         setSessionId(data.session_id);
         setTimeout(() => { setTyping(false); addMsg('bot', data.message); }, 600);
       })
       .catch(() => {
         setTyping(false);
-        addMsg('bot', 'Something went wrong. Please try again later.');
+        addMsg('bot', es ? 'Algo salió mal. Por favor intente de nuevo.' : 'Something went wrong. Please try again later.');
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -133,7 +137,7 @@ export default function SalesChatWidget({ open, onClose, plan }) {
       }, 500);
     } catch {
       setTyping(false);
-      addMsg('bot', 'Something went wrong. Please try again.');
+      addMsg('bot', es ? 'Algo salió mal. Por favor intente de nuevo.' : 'Something went wrong. Please try again.');
       setLoading(false);
     }
   };
@@ -165,19 +169,39 @@ export default function SalesChatWidget({ open, onClose, plan }) {
             <Scale size={17} color="#fff" />
           </div>
           <div>
-            <p className="text-sm font-bold text-white leading-none">IntakeAI Setup</p>
+            <p className="text-sm font-bold text-white leading-none">
+              {es ? 'Configuración IntakeAI' : 'IntakeAI Setup'}
+            </p>
             <div className="flex items-center gap-1.5 mt-0.5">
               <span className="w-1.5 h-1.5 rounded-full bg-green-400" style={{ animation: 'pulse 2s infinite' }} />
-              <p className="text-xs" style={{ color: 'rgba(255,255,255,0.75)' }}>Get live in 2 minutes</p>
+              <p className="text-xs" style={{ color: 'rgba(255,255,255,0.75)' }}>
+                {es ? 'En vivo en 2 minutos' : 'Get live in 2 minutes'}
+              </p>
             </div>
           </div>
         </div>
-        <button onClick={handleClose} className="p-1 rounded-lg transition-colors"
-                style={{ color: 'rgba(255,255,255,0.6)' }}
-                onMouseEnter={(e) => e.currentTarget.style.color = '#fff'}
-                onMouseLeave={(e) => e.currentTarget.style.color = 'rgba(255,255,255,0.6)'}>
-          <X size={18} />
-        </button>
+        <div className="flex items-center gap-2">
+          {/* EN | ES toggle */}
+          <div style={{ display:'flex', borderRadius:7, overflow:'hidden', border:'1px solid rgba(255,255,255,.3)' }}>
+            {['en','es'].map(l => (
+              <button key={l} onClick={() => { setLang(l); setMessages([]); setSessionId(null); setDone(false); setEmbedCode(null); }}
+                style={{
+                  padding:'3px 8px', border:'none', cursor:'pointer', fontSize:11, fontWeight:700,
+                  background: lang === l ? 'rgba(255,255,255,.9)' : 'transparent',
+                  color: lang === l ? '#7c3aed' : 'rgba(255,255,255,.7)',
+                  transition:'all .15s',
+                }}>
+                {l.toUpperCase()}
+              </button>
+            ))}
+          </div>
+          <button onClick={handleClose} className="p-1 rounded-lg transition-colors"
+                  style={{ color: 'rgba(255,255,255,0.6)' }}
+                  onMouseEnter={(e) => e.currentTarget.style.color = '#fff'}
+                  onMouseLeave={(e) => e.currentTarget.style.color = 'rgba(255,255,255,0.6)'}>
+            <X size={18} />
+          </button>
+        </div>
       </div>
 
       {/* Messages */}
@@ -207,7 +231,8 @@ export default function SalesChatWidget({ open, onClose, plan }) {
         <div className="px-4 py-3 border-t border-gray-100 text-center"
              style={{ background: '#fff' }}>
           <p className="text-xs text-gray-500">
-            Questions? Email <span className="text-indigo-600">hello@myintakeai.com</span>
+            {es ? '¿Preguntas? Escriba a ' : 'Questions? Email '}
+            <span className="text-indigo-600">hello@myintakeai.com</span>
           </p>
         </div>
       ) : (
@@ -218,7 +243,7 @@ export default function SalesChatWidget({ open, onClose, plan }) {
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={onKey}
             disabled={loading || !sessionId}
-            placeholder="Type your reply…"
+            placeholder={es ? 'Escriba su respuesta…' : 'Type your reply…'}
             rows={1}
             className="flex-1 resize-none text-gray-900 text-sm placeholder-gray-400
                        rounded-xl px-3 py-2.5 focus:outline-none disabled:opacity-50"
