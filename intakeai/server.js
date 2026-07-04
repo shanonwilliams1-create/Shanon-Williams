@@ -306,19 +306,19 @@ app.post('/api/intake/sales/message', async (req, res) => {
 // For the "Free Case Review" widget on law firm sites (or our demo)
 
 const INTAKE_STEPS = [
-  () => `Hi there! 👋 I'm here to help connect you with an attorney for a free case review. It only takes about 2 minutes.\n\nFirst — what's your name?`,
+  () => `Hey — quick question. 👋\n\nAre you dealing with something right now, or trying to understand your options before something gets worse?\n\nEither way I can help — what's going on?`,
 
-  (s) => `Nice to meet you, ${s.name}! I want to make sure we get you to the right attorney.\n\nWhat kind of legal matter are you dealing with? For example — a car accident, criminal charge, divorce, workers' comp, contract dispute, or something else entirely. Don't worry about the exact legal terms.`,
+  (s) => `Got it. Before I connect you with the right attorney — who am I talking to? What's your name?`,
 
   (s) => {
     const caseType = (s.caseType || '').toLowerCase();
     const empathy =
-      /accident|crash|injur|hurt|hospital/.test(caseType) ? `I'm sorry to hear you're going through this — accidents are stressful and the legal side can feel overwhelming.` :
-      /criminal|arrest|charge|dui|dwi/.test(caseType)     ? `I understand — facing a criminal matter is serious and you deserve someone in your corner right away.` :
-      /divorce|custody|family|child/.test(caseType)       ? `Family situations like this are never easy. An attorney can help protect what matters most to you.` :
-      /workers|work|job|employer/.test(caseType)          ? `Work-related legal issues can really impact your life — let's make sure you know your rights.` :
-      `Thank you for sharing that. Our attorneys handle a wide range of matters and we'll find the right fit for you.`;
-    return `${empathy}\n\nCan you briefly describe what happened and when? Just a few sentences is fine.`;
+      /accident|crash|injur|hurt|hospital/.test(caseType) ? `${s.name}, I'm sorry — accidents are overwhelming and the legal side shouldn't be.` :
+      /criminal|arrest|charge|dui|dwi/.test(caseType)     ? `${s.name}, facing a criminal matter is serious. The right attorney makes all the difference.` :
+      /divorce|custody|family|child/.test(caseType)       ? `${s.name}, family situations like this are never easy. Let's make sure you have the right person in your corner.` :
+      /workers|work|job|employer/.test(caseType)          ? `${s.name}, work injuries and employer disputes can cost you more than people realize. Let's get you covered.` :
+      `${s.name}, our attorneys handle a wide range of situations — we'll find the right fit.`;
+    return `${empathy}\n\nTell me a little more about what happened and when. Just a few sentences is fine — no legal terms needed.`;
   },
 
   (s) => `Got it, thank you for explaining that.\n\nIs your situation time-sensitive? For example — do you have a court date coming up, were you recently arrested or served with papers, or are you dealing with something that needs attention soon?`,
@@ -346,8 +346,8 @@ const INTAKE_STEPS = [
 
 // ── Spanish translations ──────────────────────────────────────────────────────
 const INTAKE_STEPS_ES = [
-  () => `¡Hola! 👋 Estoy aquí para conectarle con un abogado para una revisión gratuita de su caso. Solo toma unos 2 minutos.\n\n¿Cómo se llama?`,
-  (s) => `¡Mucho gusto, ${s.name}! Para dirigirle al abogado correcto — ¿qué tipo de asunto legal tiene? Por ejemplo: accidente de auto, cargo criminal, divorcio, compensación laboral, disputa de contrato, u otro. No se preocupe por los términos legales exactos.`,
+  () => `Hola — pregunta rápida. 👋\n\n¿Está enfrentando algo ahora mismo, o quiere entender sus opciones antes de que las cosas empeoren?\n\nDe cualquier manera puedo ayudar — ¿qué está pasando?`,
+  (s) => `Entendido. Antes de conectarle con el abogado correcto — ¿con quién estoy hablando? ¿Cómo se llama?`,
   (s) => {
     const caseType = (s.caseType || '').toLowerCase();
     const empathy =
