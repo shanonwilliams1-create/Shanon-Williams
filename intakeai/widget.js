@@ -220,6 +220,35 @@
       .irow input{padding:10px 16px;font-size:16px}  /* prevent iOS zoom */
       .sbtn,.mbtn{width:42px;height:42px}
     }
+
+    /* ── Background check-in bubble ────────────────────── */
+    .chk{
+      position:fixed;bottom:calc(92px + env(safe-area-inset-bottom,0px));right:24px;
+      background:#fff;border:1px solid #e5e7eb;border-radius:14px;
+      padding:10px 14px;max-width:230px;min-width:160px;
+      font-size:13px;line-height:1.5;color:#374151;
+      box-shadow:0 4px 24px rgba(0,0,0,.13);
+      display:flex;align-items:center;gap:8px;
+      opacity:0;transform:translateY(10px) scale(.95);
+      transition:opacity .28s ease,transform .28s ease;
+      pointer-events:none;cursor:pointer;
+      z-index:2147483646;
+    }
+    .chk.show{opacity:1;transform:translateY(0) scale(1);pointer-events:all}
+    .chk-face{width:28px;height:28px;border-radius:50%;object-fit:cover;flex-shrink:0;border:2px solid #ede9fe}
+    .chk-face-icon{width:28px;height:28px;border-radius:50%;background:#ede9fe;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+    .chk-face-icon svg{width:14px;height:14px;fill:#7c3aed}
+    .chk-dots{display:flex;gap:3px;align-items:center;padding:2px 0}
+    .chk-dots span{width:5px;height:5px;border-radius:50%;background:#9ca3af;animation:bop .85s infinite}
+    .chk-dots span:nth-child(2){animation-delay:.15s}
+    .chk-dots span:nth-child(3){animation-delay:.3s}
+    .chk-arrow{
+      position:absolute;bottom:-7px;right:26px;
+      width:12px;height:12px;background:#fff;
+      border-right:1px solid #e5e7eb;border-bottom:1px solid #e5e7eb;
+      transform:rotate(45deg);
+    }
+    @media(max-width:480px){.chk{right:16px;bottom:calc(88px + env(safe-area-inset-bottom,0px))}}
   `;
   root.appendChild(style);
 
@@ -272,6 +301,14 @@
       <div class="badge" id="BD"></div>
       <svg viewBox="0 0 24 24"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/></svg>
     </button>
+
+    <div class="chk" id="CHK" role="button" tabindex="0" aria-label="Bot check-in message">
+      <div id="CHK_FACE" class="chk-face-icon">
+        <svg viewBox="0 0 24 24"><path d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg>
+      </div>
+      <span id="CHK_TXT"></span>
+      <div class="chk-arrow"></div>
+    </div>
   `;
   root.appendChild(wrap);
 
@@ -319,12 +356,89 @@
   }
 
   // Apply data-attribute avatar immediately, then override with live fleet config
+  let liveAvatarUrl = AVATAR_URL;
   if (AVATAR_URL || OWNER_NAME) applyAvatar(AVATAR_URL, OWNER_NAME);
   if (CLIENT_ID) {
     fetch(`${BASE}/api/fleet/config/${CLIENT_ID}`)
       .then(r => r.ok ? r.json() : null)
-      .then(cfg => { if (cfg && (cfg.avatarUrl || cfg.ownerName)) applyAvatar(cfg.avatarUrl || '', cfg.ownerName || ''); })
+      .then(cfg => {
+        if (cfg && (cfg.avatarUrl || cfg.ownerName)) {
+          liveAvatarUrl = cfg.avatarUrl || '';
+          applyAvatar(liveAvatarUrl, cfg.ownerName || '');
+          // Update check-in bubble face too
+          const chkFace = root.getElementById('CHK_FACE');
+          if (chkFace && liveAvatarUrl) {
+            chkFace.outerHTML = `<img id="CHK_FACE" class="chk-face" src="${liveAvatarUrl}" alt="Owner" />`;
+          }
+        }
+      })
       .catch(() => {});
+  }
+
+  // ── Background check-in — pays attention silently, checks in at random moments
+  const PAGE_START = Date.now();
+  const chkEl  = root.getElementById('CHK');
+  const chkTxt = root.getElementById('CHK_TXT');
+  let chkCount = 0;
+  let chkTimer = null;
+
+  // Messages shift based on how long the visitor has been on the page
+  function pickCheckInMsg() {
+    const mins = (Date.now() - PAGE_START) / 60000;
+    const early = [
+      "Hey — need anything? I'm right here. 😊",
+      "Just checking in! Anything I can help with?",
+      "Hey! 👋 Let me know if you need a hand.",
+    ];
+    const mid = [
+      "You've been here a little while — everything going okay? 😊",
+      "Still thinking? No rush — I'm right here whenever. 👋",
+      "Hey, anything I can help you sort out?",
+    ];
+    const late = [
+      "Still here? Me too. 😄 I'm ready when you are.",
+      "I've been quietly paying attention 👀 — need anything?",
+      "Take all the time you need — I'm not going anywhere. 😊",
+    ];
+    const pool = mins < 1.5 ? early : mins < 4 ? mid : late;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  function showCheckIn() {
+    if (isOpen || isDone || chkCount >= 3 || !CLIENT_ID) return;
+    chkCount++;
+    badge.classList.add('on');
+
+    // Show typing dots first — feels like the bot is composing
+    chkTxt.innerHTML = '<span class="chk-dots"><span></span><span></span><span></span></span>';
+    chkEl.classList.add('show');
+
+    const typingMs = 900 + Math.random() * 700; // 0.9–1.6s typing feel
+    setTimeout(() => {
+      chkTxt.textContent = pickCheckInMsg();
+      // Auto-dismiss after 10 seconds
+      setTimeout(() => { chkEl.classList.remove('show'); }, 10000);
+    }, typingMs);
+
+    // Schedule next check-in — random 80–160 seconds apart
+    if (chkCount < 3) {
+      chkTimer = setTimeout(showCheckIn, (80 + Math.random() * 80) * 1000);
+    }
+  }
+
+  // Click check-in bubble → open chat
+  if (chkEl) {
+    chkEl.addEventListener('click', () => {
+      chkEl.classList.remove('show');
+      clearTimeout(chkTimer);
+      host.style.pointerEvents = 'all';
+      open();
+    });
+  }
+
+  // First check-in fires after a random 40–75 seconds (fleet bots only)
+  if (CLIENT_ID && !isDone) {
+    chkTimer = setTimeout(showCheckIn, (40 + Math.random() * 35) * 1000);
   }
 
   // ── Voice: Speech Recognition ──────────────────────────────────────────────
@@ -507,6 +621,9 @@
     isOpen = true;
     badge.classList.remove('on');
     panel.classList.add('open');
+    // Stop background check-ins once the user opens the chat
+    clearTimeout(chkTimer);
+    if (chkEl) chkEl.classList.remove('show');
     setTimeout(() => inp.focus(), 300);
 
     if (isDone) {
