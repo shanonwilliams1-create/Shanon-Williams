@@ -2,6 +2,7 @@ import express from 'express';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { scrypt, randomBytes, timingSafeEqual, createHmac } from 'crypto';
+import https from 'https';
 import { promisify } from 'util';
 import pg from 'pg';
 const { Pool } = pg;
@@ -1808,43 +1809,49 @@ app.get('/api/twilio-check', requireAttorneyAuth, async (req, res) => {
 });
 
 // ── Self-configure Twilio webhook — hit this once to bypass the broken UI ─────
-app.get('/api/setup-webhook', async (req, res) => {
-  const sid   = TWILIO_SID;
-  const token = TWILIO_TOKEN;
-  const from  = TWILIO_FROM;
-  if (!sid || !token || !from) return res.status(500).json({ error: 'Twilio env vars not set' });
+function twilioRequest(method, path, body) {
+  return new Promise((resolve, reject) => {
+    const auth = Buffer.from(`${TWILIO_SID}:${TWILIO_TOKEN}`).toString('base64');
+    const postData = body ? new URLSearchParams(body).toString() : '';
+    const options = {
+      hostname: 'api.twilio.com',
+      path,
+      method,
+      headers: {
+        Authorization: `Basic ${auth}`,
+        ...(postData ? { 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(postData) } : {}),
+      },
+    };
+    const req2 = https.request(options, r => {
+      let data = '';
+      r.on('data', c => data += c);
+      r.on('end', () => { try { resolve(JSON.parse(data)); } catch { resolve(data); } });
+    });
+    req2.on('error', reject);
+    if (postData) req2.write(postData);
+    req2.end();
+  });
+}
 
-  const base    = `${req.protocol}://${req.get('host')}`;
+app.get('/api/setup-webhook', async (req, res) => {
+  if (!TWILIO_SID || !TWILIO_TOKEN || !TWILIO_FROM) return res.status(500).json({ error: 'Twilio env vars not set' });
+
+  const base     = `${req.protocol}://${req.get('host')}`;
   const voiceUrl = `${base}/api/phone/inbound`;
   const statusUrl = `${base}/api/phone/call-status`;
 
   try {
-    // Find the phone number SID by number
-    const listRes = await fetch(
-      `https://api.twilio.com/2010-04-01/Accounts/${sid}/IncomingPhoneNumbers.json?PhoneNumber=${encodeURIComponent(from)}`,
-      { headers: { Authorization: `Basic ${Buffer.from(`${sid}:${token}`).toString('base64')}` } }
-    );
-    const listData = await listRes.json();
+    const listData = await twilioRequest('GET', `/2010-04-01/Accounts/${TWILIO_SID}/IncomingPhoneNumbers.json?PhoneNumber=${encodeURIComponent(TWILIO_FROM)}`, null);
     const pn = listData?.incoming_phone_numbers?.[0];
-    if (!pn) return res.status(404).json({ error: 'Phone number not found in Twilio account', from });
+    if (!pn) return res.status(404).json({ error: 'Phone number not found', from: TWILIO_FROM });
 
-    // Update the webhook URLs
-    const body = new URLSearchParams({
-      VoiceUrl:    voiceUrl,
-      VoiceMethod: 'POST',
-      StatusCallback: statusUrl,
-      StatusCallbackMethod: 'POST',
+    const updated = await twilioRequest('POST', `/2010-04-01/Accounts/${TWILIO_SID}/IncomingPhoneNumbers/${pn.sid}.json`, {
+      VoiceUrl: voiceUrl, VoiceMethod: 'POST',
+      StatusCallback: statusUrl, StatusCallbackMethod: 'POST',
     });
-    const updateRes = await fetch(
-      `https://api.twilio.com/2010-04-01/Accounts/${sid}/IncomingPhoneNumbers/${pn.sid}.json`,
-      { method: 'POST', headers: { Authorization: `Basic ${Buffer.from(`${sid}:${token}`).toString('base64')}`, 'Content-Type': 'application/x-www-form-urlencoded' }, body }
-    );
-    const updated = await updateRes.json();
-    if (updated.sid) {
-      res.json({ ok: true, voiceUrl, statusUrl, number: pn.phone_number, sid: pn.sid });
-    } else {
-      res.status(500).json({ error: 'Twilio update failed', detail: updated });
-    }
+
+    if (updated.sid) res.json({ ok: true, voiceUrl, statusUrl, number: pn.phone_number });
+    else res.status(500).json({ error: 'Twilio update failed', detail: updated });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
