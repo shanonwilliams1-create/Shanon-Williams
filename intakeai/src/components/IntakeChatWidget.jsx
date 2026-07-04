@@ -5,6 +5,15 @@ import { intakeAPI } from '../api.js';
 const ES_WORDS = /\b(hola|buenos|buenas|necesito|ayuda|abogado|abogada|mi nombre|me llamo|tengo|quiero|por favor|gracias|cómo|como|cuándo|cuando|dónde|donde|qué|que|español|espanol|habla|hablar|accidente|lesión|lesion|divorcio|custodia|demanda|compensación|compensacion|trabajo|empleador|criminal|arresto|visa|inmigraci[oó]n|soy|nosotros|usted|ustedes|también|tambien|todavía|todavia|estoy|está|esta|son|tiene|tienes|puede|puedo|decir|hacer|ahora|aquí|aqui|así|asi|sí|si|no)\b/i;
 function detectSpanishText(t) { return ES_WORDS.test(t || ''); }
 
+/* ── Colors — LOCKED, do not change ────────────────────────────────────────── */
+const C = {
+  brand:   '#7c3aed',
+  bubble:  '#f3f4f6',
+  border:  '#e5e7eb',
+  msgBg:   '#fff',
+  inputBg: '#fafafa',
+};
+
 const GLOBAL_CSS = `
   @keyframes bot-float {
     0%,100% { transform:translate(0,0); }
@@ -19,15 +28,37 @@ const GLOBAL_CSS = `
   @keyframes msg-bot  { from { opacity:0; transform:translateX(-8px); } to { opacity:1; transform:none; } }
   @keyframes msg-user { from { opacity:0; transform:translateX(8px);  } to { opacity:1; transform:none; } }
   @keyframes dot-bounce { 0%,80%,100% { transform:translateY(0); } 40% { transform:translateY(-6px); } }
-  .iw-bot  { animation: msg-bot  .2s ease-out forwards; }
-  .iw-user { animation: msg-user .2s ease-out forwards; }
+  @keyframes pulse-ring { 0% { box-shadow:0 0 0 0 rgba(124,58,237,.4); } 70% { box-shadow:0 0 0 10px rgba(124,58,237,0); } 100% { box-shadow:0 0 0 0 rgba(124,58,237,0); } }
+  .iw-bot  { animation: msg-bot  .22s ease-out forwards; }
+  .iw-user { animation: msg-user .22s ease-out forwards; }
 `;
+
+/* ── Owner avatar — photo or fallback icon ──────────────────────────────────── */
+function Avatar({ src, name = '', size = 38 }) {
+  const initials = name.trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+  if (src) {
+    return (
+      <img src={src} alt={name || 'Attorney'}
+        style={{ width:size, height:size, borderRadius:'50%', objectFit:'cover', flexShrink:0, border:'2px solid rgba(255,255,255,.35)' }} />
+    );
+  }
+  return (
+    <div style={{
+      width:size, height:size, borderRadius:'50%', flexShrink:0,
+      background:'rgba(255,255,255,.2)', border:'2px solid rgba(255,255,255,.3)',
+      display:'flex', alignItems:'center', justifyContent:'center',
+      fontSize: initials ? Math.round(size * .36) : 0, fontWeight:700, color:'#fff',
+    }}>
+      {initials || <Scale size={Math.round(size * .42)} color="#fff" />}
+    </div>
+  );
+}
 
 /* ── Typing indicator ───────────────────────────────────────────────────────── */
 function TypingDots() {
   return (
-    <div style={{ display:'flex', gap:5, padding:'10px 14px', background:'#f3f4f6', borderRadius:'16px 16px 16px 4px', width:'fit-content' }}>
-      {[0,150,300].map(d => (
+    <div style={{ display:'flex', gap:5, padding:'10px 15px', background:C.bubble, borderRadius:'16px 16px 16px 4px', width:'fit-content' }}>
+      {[0,160,320].map(d => (
         <span key={d} style={{ width:6, height:6, borderRadius:'50%', background:'#9ca3af', display:'block', animation:`dot-bounce 1.2s ease-in-out ${d}ms infinite` }} />
       ))}
     </div>
@@ -41,10 +72,10 @@ function Bubble({ role, text }) {
     <div className={isBot ? 'iw-bot' : 'iw-user'}
          style={{ display:'flex', justifyContent: isBot ? 'flex-start' : 'flex-end' }}>
       <div style={{
-        maxWidth:'78%', padding:'10px 14px', fontSize:13.5, lineHeight:1.55,
+        maxWidth:'78%', padding:'10px 14px', fontSize:13.5, lineHeight:1.6,
         whiteSpace:'pre-line', wordBreak:'break-word',
         borderRadius: isBot ? '16px 16px 16px 4px' : '16px 16px 4px 16px',
-        background: isBot ? '#f3f4f6' : '#7c3aed',
+        background: isBot ? C.bubble : C.brand,
         color: isBot ? '#1f2937' : '#fff',
       }}>
         {text}
@@ -54,7 +85,7 @@ function Bubble({ role, text }) {
 }
 
 /* ── Chat panel ─────────────────────────────────────────────────────────────── */
-function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLangChange }) {
+function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLangChange, avatarUrl = '', ownerName = '' }) {
   const [messages,  setMessages]  = useState([]);
   const [input,     setInput]     = useState('');
   const [sessionId, setSessionId] = useState(null);
@@ -122,39 +153,40 @@ function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLa
 
   const onKey = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
 
+  const displayName = ownerName || (es ? 'Asistente Legal' : 'Legal Assistant');
+
   return (
     <div style={{
       display:'flex', flexDirection:'column', overflow:'hidden',
-      borderRadius:20,
-      maxHeight: inline ? 480 : '78vh',
-      background:'#fff',
+      borderRadius:20, maxHeight: inline ? 480 : '78vh',
+      background:C.msgBg,
       boxShadow:'0 8px 40px rgba(0,0,0,.14)',
-      border:'1px solid #e5e7eb',
+      border:`1px solid ${C.border}`,
       ...(managed || inline ? { width:'100%' } : {}),
     }}>
 
-      {/* Header */}
+      {/* Header — color locked to brand */}
       <div style={{
-        background:'#7c3aed',
+        background: C.brand,
         padding:'14px 16px',
         display:'flex', alignItems:'center', justifyContent:'space-between',
         flexShrink:0,
       }}>
         <div style={{ display:'flex', alignItems:'center', gap:10 }}>
-          <div style={{
-            width:36, height:36, borderRadius:'50%',
-            background:'rgba(255,255,255,.15)',
-            display:'flex', alignItems:'center', justifyContent:'center',
-          }}>
-            <Scale size={16} color="#fff" />
+          <div style={{ position:'relative' }}>
+            <Avatar src={avatarUrl} name={ownerName} size={40} />
+            <span style={{
+              position:'absolute', bottom:0, right:0,
+              width:10, height:10, borderRadius:'50%',
+              background:'#34d399', border:`2px solid ${C.brand}`,
+            }} />
           </div>
           <div>
-            <p style={{ margin:0, fontSize:14, fontWeight:700, color:'#fff', lineHeight:1 }}>
-              {es ? 'Consulta Legal' : 'Legal Intake'}
+            <p style={{ margin:0, fontSize:14, fontWeight:700, color:'#fff', lineHeight:1.1 }}>
+              {displayName}
             </p>
-            <p style={{ margin:'3px 0 0', fontSize:11, color:'rgba(255,255,255,.7)', display:'flex', alignItems:'center', gap:5 }}>
-              <span style={{ width:6, height:6, borderRadius:'50%', background:'#34d399', display:'inline-block' }} />
-              {es ? 'En línea · Gratis' : 'Online · Free'}
+            <p style={{ margin:'3px 0 0', fontSize:11, color:'rgba(255,255,255,.75)' }}>
+              👋 {es ? 'En línea · Consulta gratis' : 'Online · Free case review'}
             </p>
           </div>
         </div>
@@ -166,7 +198,7 @@ function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLa
                 <button key={l} onClick={() => onLangChange(l)} style={{
                   padding:'2px 7px', border:'none', cursor:'pointer', fontSize:10, fontWeight:700,
                   background: lang === l ? 'rgba(255,255,255,.9)' : 'transparent',
-                  color: lang === l ? '#7c3aed' : 'rgba(255,255,255,.65)',
+                  color: lang === l ? C.brand : 'rgba(255,255,255,.65)',
                   transition:'all .12s',
                 }}>{l.toUpperCase()}</button>
               ))}
@@ -176,8 +208,11 @@ function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLa
             <button onClick={onClose} style={{
               background:'rgba(255,255,255,.12)', border:'none', borderRadius:8,
               width:28, height:28, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center',
-              color:'#fff',
-            }}>
+              color:'#fff', transition:'background .12s',
+            }}
+              onMouseOver={e => e.currentTarget.style.background='rgba(255,255,255,.22)'}
+              onMouseOut={e  => e.currentTarget.style.background='rgba(255,255,255,.12)'}
+            >
               <X size={14} />
             </button>
           )}
@@ -188,7 +223,7 @@ function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLa
       <div style={{
         flex:1, overflowY:'auto', padding:'16px 14px',
         display:'flex', flexDirection:'column', gap:10,
-        background:'#fff', minHeight:160,
+        background:C.msgBg, minHeight:160,
       }}>
         {messages.map(m => <Bubble key={m.id} role={m.role} text={m.text} />)}
         {typing && <TypingDots />}
@@ -197,43 +232,34 @@ function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLa
 
       {/* Input */}
       {done ? (
-        <div style={{ padding:'14px 16px', borderTop:'1px solid #f3f4f6', textAlign:'center' }}>
+        <div style={{ padding:'14px 16px', borderTop:`1px solid ${C.border}`, textAlign:'center', background:C.msgBg }}>
           <p style={{ margin:0, fontSize:13, fontWeight:600, color:'#059669' }}>
             {es ? '✅ Recibido — un abogado le contactará pronto.' : '✅ Received — an attorney will be in touch shortly.'}
           </p>
         </div>
       ) : (
-        <div style={{
-          padding:'10px 12px', borderTop:'1px solid #f3f4f6',
-          display:'flex', alignItems:'flex-end', gap:8, background:'#fff',
-        }}>
+        <div style={{ padding:'10px 12px', borderTop:`1px solid ${C.border}`, display:'flex', alignItems:'flex-end', gap:8, background:C.msgBg }}>
           <textarea
-            ref={inputRef}
-            value={input}
-            onChange={onInputChange}
-            onKeyDown={onKey}
+            ref={inputRef} value={input} onChange={onInputChange} onKeyDown={onKey}
             disabled={loading || !sessionId}
             placeholder={es ? 'Escriba su mensaje…' : 'Type your message…'}
             rows={1}
             style={{
-              flex:1, resize:'none', border:'1.5px solid #e5e7eb', borderRadius:12,
+              flex:1, resize:'none', border:`1.5px solid ${C.border}`, borderRadius:12,
               padding:'9px 12px', fontSize:13.5, color:'#111827',
-              background:'#fafafa', outline:'none', maxHeight:90,
-              fontFamily:'inherit', lineHeight:1.5,
-              transition:'border-color .12s',
+              background:C.inputBg, outline:'none', maxHeight:90,
+              fontFamily:'inherit', lineHeight:1.5, transition:'border-color .12s',
               opacity: (loading || !sessionId) ? .5 : 1,
             }}
-            onFocus={e  => e.target.style.borderColor = '#7c3aed'}
-            onBlur={e   => e.target.style.borderColor = '#e5e7eb'}
+            onFocus={e  => e.target.style.borderColor = C.brand}
+            onBlur={e   => e.target.style.borderColor = C.border}
           />
           <button onClick={send}
             disabled={!input.trim() || loading || !sessionId}
             style={{
               width:36, height:36, borderRadius:10, border:'none', cursor:'pointer',
-              background:'#7c3aed',
-              display:'flex', alignItems:'center', justifyContent:'center',
-              flexShrink:0,
-              opacity: (!input.trim() || loading || !sessionId) ? .35 : 1,
+              background: C.brand, display:'flex', alignItems:'center', justifyContent:'center',
+              flexShrink:0, opacity: (!input.trim() || loading || !sessionId) ? .35 : 1,
               transition:'opacity .12s, transform .1s',
             }}
             onMouseDown={e => e.currentTarget.style.transform='scale(.92)'}
@@ -251,10 +277,10 @@ function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLa
 
 /* ── Constants ──────────────────────────────────────────────────────────────── */
 const FOLLOW_MS = 8000;
-const BTN_R     = 54;
+const BTN_R     = 56;
 
 /* ── Main export ────────────────────────────────────────────────────────────── */
-export default function IntakeChatWidget({ inline = false }) {
+export default function IntakeChatWidget({ inline = false, avatarUrl = '', ownerName = '' }) {
   const [open,       setOpen]      = useState(false);
   const [started,    setStarted]   = useState(false);
   const [following,  setFollowing] = useState(false);
@@ -271,7 +297,7 @@ export default function IntakeChatWidget({ inline = false }) {
   const rafRef       = useRef(null);
   const openRef      = useRef(false);
 
-  if (inline) return <ChatPanel inline lang={lang} onLangChange={setLang} key={lang} />;
+  if (inline) return <ChatPanel inline lang={lang} onLangChange={setLang} key={lang} avatarUrl={avatarUrl} ownerName={ownerName} />;
 
   useEffect(() => { openRef.current = open; }, [open]);
 
@@ -334,8 +360,8 @@ export default function IntakeChatWidget({ inline = false }) {
     : { position:'fixed', bottom:24, right:24, zIndex:9999, animation: !open ? 'bot-float 9s ease-in-out infinite' : 'none' };
 
   const bubbleStyle = isFollowing && btnPos
-    ? { position:'fixed', left:Math.max(8, btnPos.x - 70), top:Math.max(8, btnPos.y - 100), zIndex:9999, animation:'iw-in .25s ease-out forwards' }
-    : { position:'fixed', bottom:96, right:20, zIndex:9999, animation:'iw-in .25s ease-out forwards' };
+    ? { position:'fixed', left:Math.max(8, btnPos.x - 80), top:Math.max(8, btnPos.y - 108), zIndex:9999, animation:'iw-in .25s ease-out forwards' }
+    : { position:'fixed', bottom:98, right:20, zIndex:9999, animation:'iw-in .25s ease-out forwards' };
 
   const panelStyle = (() => {
     if (!open || !openedAt) return null;
@@ -352,67 +378,67 @@ export default function IntakeChatWidget({ inline = false }) {
 
       {open && (
         panelStyle
-          ? <div style={panelStyle}><ChatPanel key={lang} lang={lang} onLangChange={setLang} onClose={handleClose} managed /></div>
-          : <ChatPanel key={lang} lang={lang} onLangChange={setLang} onClose={handleClose} />
+          ? <div style={panelStyle}><ChatPanel key={lang} lang={lang} onLangChange={setLang} onClose={handleClose} managed avatarUrl={avatarUrl} ownerName={ownerName} /></div>
+          : <ChatPanel key={lang} lang={lang} onLangChange={setLang} onClose={handleClose} avatarUrl={avatarUrl} ownerName={ownerName} />
       )}
 
       {/* Speech bubble */}
       {showBubble && !open && (
         <div style={bubbleStyle}>
           <div style={{
-            background:'#fff', borderRadius:14, padding:'12px 14px',
-            boxShadow:'0 4px 20px rgba(0,0,0,.12)',
-            border:'1px solid #e5e7eb',
-            maxWidth:230, position:'relative',
+            display:'flex', alignItems:'center', gap:9,
+            background:'#fff', borderRadius:16, padding:'10px 13px',
+            boxShadow:'0 4px 20px rgba(0,0,0,.12)', border:`1px solid ${C.border}`,
+            maxWidth:240, position:'relative',
           }}>
+            {avatarUrl && (
+              <img src={avatarUrl} alt="" style={{ width:30, height:30, borderRadius:'50%', objectFit:'cover', flexShrink:0 }} />
+            )}
             <p style={{ margin:0, fontSize:12.5, color:'#374151', lineHeight:1.5 }}>
               {lang === 'es'
-                ? '¿Tiene una pregunta legal? Puedo ayudarle ahora.'
-                : 'Have a legal question? I can help right now.'}
+                ? '👋 ¿Tiene una pregunta legal? Puedo ayudarle ahora.'
+                : '👋 Have a legal question? I can help right now.'}
             </p>
             <span style={{
-              position:'absolute', bottom:-7, right:18,
+              position:'absolute', bottom:-7, right:20,
               width:13, height:13, background:'#fff',
-              borderRight:'1px solid #e5e7eb', borderBottom:'1px solid #e5e7eb',
+              borderRight:`1px solid ${C.border}`, borderBottom:`1px solid ${C.border}`,
               transform:'rotate(45deg)',
             }} />
           </div>
         </div>
       )}
 
-      {/* Trigger button */}
+      {/* Trigger button — face if avatarUrl set, icon otherwise */}
       <button
         onClick={open ? handleClose : handleOpen}
         aria-label={open ? 'Close chat' : 'Start free case review'}
         style={{
           ...buttonStyle,
           width:BTN_R, height:BTN_R, borderRadius:'50%',
-          border:'none', cursor:'pointer',
-          background:'#7c3aed',
+          border: avatarUrl && !open ? `3px solid ${C.brand}` : 'none',
+          cursor:'pointer', overflow:'hidden', padding:0,
+          background: C.brand,
           display:'flex', alignItems:'center', justifyContent:'center',
           boxShadow:'0 4px 18px rgba(124,58,237,.4)',
           transition:'transform .15s, box-shadow .15s',
-          position: isFollowing ? 'fixed' : buttonStyle.position,
         }}
-        onMouseOver={e => { e.currentTarget.style.transform='scale(1.07)'; e.currentTarget.style.boxShadow='0 6px 24px rgba(124,58,237,.5)'; }}
+        onMouseOver={e => { e.currentTarget.style.transform='scale(1.07)'; e.currentTarget.style.boxShadow='0 6px 24px rgba(124,58,237,.52)'; }}
         onMouseOut={e  => { e.currentTarget.style.transform='scale(1)';    e.currentTarget.style.boxShadow='0 4px 18px rgba(124,58,237,.4)'; }}
       >
         {!started && !open && (
-          <span style={{
-            position:'absolute', inset:-5, borderRadius:'50%',
-            border:'1.5px solid rgba(124,58,237,.4)',
-            animation:'iw-in 0s, bot-float 0s',
-            boxShadow:'0 0 0 0 rgba(124,58,237,.35)',
-            animationName:'pulse-ring2',
-          }} />
+          <span style={{ position:'absolute', inset:-4, borderRadius:'50%', animation:'pulse-ring 2s ease-out infinite', pointerEvents:'none' }} />
         )}
-        {open ? <X size={20} color="#fff" /> : <MessageCircle size={22} color="#fff" />}
+
+        {open
+          ? <X size={21} color="#fff" />
+          : avatarUrl
+            ? <img src={avatarUrl} alt="" style={{ width:'100%', height:'100%', objectFit:'cover' }} />
+            : <MessageCircle size={22} color="#fff" />
+        }
+
         {!started && !open && (
-          <span style={{
-            position:'absolute', top:2, right:2,
-            width:12, height:12, borderRadius:'50%',
-            background:'#ef4444', border:'2px solid #fff',
-          }} />
+          <span style={{ position:'absolute', top:2, right:2, width:12, height:12, borderRadius:'50%', background:'#ef4444', border:'2px solid #fff', zIndex:1 }} />
         )}
       </button>
     </>
