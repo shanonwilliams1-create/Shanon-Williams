@@ -57,7 +57,7 @@ const PRACTICE_AREAS = [
 const FAQS = [
   {
     q: 'Can IntakeAI fully replace our receptionist?',
-    a: 'Yes. IntakeAI can run 24 hours a day, 7 days a week — answering every call and chat, qualifying clients, and alerting attorneys instantly. Many firms use it as a complete receptionist replacement. A full-time receptionist costs $35,000–$50,000 per year plus benefits. IntakeAI starts at $250/month with no sick days, no vacation, and no missed calls.',
+    a: 'Yes. IntakeAI can run 24 hours a day, 7 days a week — answering every call and chat, qualifying clients, and alerting attorneys instantly. Many firms use it as a complete receptionist replacement. A full-time receptionist costs $35,000–$50,000 per year plus benefits. IntakeAI starts at $149/month with no sick days, no vacation, and no missed calls.',
   },
   {
     q: 'What types of law firms use IntakeAI?',
@@ -81,11 +81,11 @@ const FAQS = [
   },
   {
     q: 'How much does IntakeAI cost?',
-    a: 'Self-Serve is $250/month + tax — no setup fee, cancel anytime. Managed is $200/month + tax plus a one-time $500 setup retainer + tax (first month: $500 setup only, then $200/month). Firm is $750/month + tax plus a one-time $1,500 setup fee + tax (first month: $1,500 setup only, then $750/month) — includes multiple attorney profiles, round-robin lead distribution, and a dedicated account manager. All plans include unlimited intakes and your first month free.',
+    a: 'Starter is $149/month — web chat intake, up to 50 leads/month, cancel anytime. Pro is $299/month — adds AI phone intake, unlimited leads, SMS alerts, and custom branding. Elite is $499/month — includes everything plus white-labeling, multiple attorney profiles, round-robin lead distribution, and a dedicated account manager. All plans include your first month free.',
   },
   {
     q: 'Can multiple attorneys share one IntakeAI account?',
-    a: 'Yes — the Firm plan is built for practices with 5 or more attorneys. Leads are distributed in round-robin order so every attorney gets their fair share. You control the rotation and can add or remove attorneys anytime from your admin dashboard. The Firm plan supports 5 to 10 attorney profiles.',
+    a: 'Yes — the Elite plan is built for practices with multiple attorneys. Leads are distributed in round-robin order so every attorney gets their fair share. You control the rotation and can add or remove attorneys anytime from your admin dashboard.',
   },
 ];
 
@@ -438,11 +438,11 @@ export default function LandingPage() {
             <div className="bg-violet-600 rounded-2xl p-8 border border-violet-400 relative">
               <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full
                               bg-yellow-400 text-yellow-900 text-xs font-bold whitespace-nowrap">
-                Save $40,000+ per year
+                Save $43,000+ per year
               </div>
               <p className="text-lg font-bold text-yellow-300 mb-4">IntakeAI</p>
               {[
-                ['Annual cost', '$3,000 – $9,000'],
+                ['Annual cost', '$1,788 – $5,988'],
                 ['Benefits & payroll tax', 'None'],
                 ['Hours covered', '24 hours/day, 7 days/week'],
                 ['After-hours calls', 'Answered instantly by AI'],
@@ -466,120 +466,120 @@ export default function LandingPage() {
         </div>
         <div className="grid md:grid-cols-3 gap-6 max-w-5xl mx-auto">
 
-          {/* Self-Serve */}
+          {/* Starter */}
           <div className="rounded-2xl p-8 border border-gray-200 bg-white shadow-sm flex flex-col">
-            <p className="font-bold text-xl text-gray-900 mb-1">Self-Serve</p>
-            <p className="text-sm text-gray-500 mb-6">Set it up yourself — no retainer required.</p>
+            <p className="font-bold text-xl text-gray-900 mb-1">Starter</p>
+            <p className="text-sm text-gray-500 mb-6">Web chat intake on your site — up and running today.</p>
             <div className="flex items-end gap-1 mb-2">
-              <span className="text-4xl font-extrabold text-gray-900">$250</span>
-              <span className="text-sm text-gray-500 mb-2">/month + tax</span>
+              <span className="text-4xl font-extrabold text-gray-900">$149</span>
+              <span className="text-sm text-gray-500 mb-2">/month</span>
             </div>
             <p className="text-xs text-gray-400 mb-8">First month free · No setup fee · Cancel anytime</p>
             <ul className="space-y-3 mb-8 flex-1">
               {[
-                'Chat widget + phone intake',
+                'AI web chat widget',
+                'Up to 50 leads / month',
                 'Automatic lead scoring',
                 'Email attorney alerts',
                 'Full intake dashboard',
-                'Unlimited intakes',
-                'Self-guided setup docs',
+                'Self-guided setup (15 min)',
               ].map((f) => (
                 <li key={f} className="flex items-center gap-2 text-sm text-gray-600">
                   <span className="text-violet-600 font-bold">✓</span> {f}
                 </li>
               ))}
             </ul>
-            <button onClick={() => startCheckout('selfserve')}
-                    disabled={checkoutLoading === 'selfserve'}
+            <button onClick={() => startCheckout('starter')}
+                    disabled={checkoutLoading === 'starter'}
                     className="w-full py-3.5 rounded-xl font-semibold text-sm
                                bg-violet-600 text-white hover:bg-violet-700
                                disabled:opacity-70 transition-colors flex items-center justify-center gap-2">
-              {checkoutLoading === 'selfserve'
+              {checkoutLoading === 'starter'
                 ? <><span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" /> Redirecting…</>
                 : 'Start Free — First Month On Us'}
             </button>
           </div>
 
-          {/* Managed */}
+          {/* Pro */}
           <div className="rounded-2xl p-8 border border-violet-700 bg-violet-700 shadow-xl flex flex-col relative">
             <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full
                             bg-yellow-400 text-yellow-900 text-xs font-bold whitespace-nowrap">
               Most Popular
             </div>
-            <p className="font-bold text-xl text-white mb-1">Managed</p>
-            <p className="text-sm text-violet-200 mb-6">We handle setup, onboarding, and installation for you.</p>
+            <p className="font-bold text-xl text-white mb-1">Pro</p>
+            <p className="text-sm text-violet-200 mb-6">Chat + AI phone intake — never miss a call again.</p>
             <div className="flex items-end gap-1 mb-2">
-              <span className="text-4xl font-extrabold text-white">$200</span>
-              <span className="text-sm text-violet-200 mb-2">/month + tax</span>
+              <span className="text-4xl font-extrabold text-white">$299</span>
+              <span className="text-sm text-violet-200 mb-2">/month</span>
             </div>
-            <p className="text-xs text-violet-300 mb-1">+ $500 one-time setup retainer + tax</p>
-            <p className="text-xs text-violet-400 mb-8">First month: $500 setup only · Then $200/month</p>
+            <p className="text-xs text-violet-300 mb-8">First month free · No setup fee · Cancel anytime</p>
             <ul className="space-y-3 mb-8 flex-1">
               {[
-                'Everything in Self-Serve',
-                'We install the widget on your site',
+                'Everything in Starter',
+                'AI phone intake (24/7)',
+                'Unlimited leads',
                 'SMS + email attorney alerts',
+                'Urgency detection & routing',
                 'Custom firm branding',
-                'Dedicated onboarding call',
-                'Priority support',
               ].map((f) => (
                 <li key={f} className="flex items-center gap-2 text-sm text-violet-100">
-                  <span className="text-violet-300 font-bold">✓</span> {f}
+                  <span className="text-yellow-400 font-bold">✓</span> {f}
                 </li>
               ))}
             </ul>
-            <button onClick={() => startCheckout('managed')}
-                    disabled={checkoutLoading === 'managed'}
+            <button onClick={() => startCheckout('pro')}
+                    disabled={checkoutLoading === 'pro'}
                     className="w-full py-3.5 rounded-xl font-semibold text-sm
                                bg-white text-violet-700 hover:bg-violet-50
                                disabled:opacity-70 transition-colors flex items-center justify-center gap-2">
-              {checkoutLoading === 'managed'
+              {checkoutLoading === 'pro'
                 ? <><span className="w-4 h-4 border-2 border-violet-300 border-t-violet-700 rounded-full animate-spin" /> Redirecting…</>
-                : 'Get Started — Managed Setup'}
+                : 'Get Started — Pro Plan'}
             </button>
           </div>
 
-          {/* Firm */}
+          {/* Elite */}
           <div className="rounded-2xl p-8 border border-gray-200 bg-white shadow-sm flex flex-col relative">
             <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full
                             bg-indigo-600 text-white text-xs font-bold whitespace-nowrap">
-              Multi-Attorney
+              White-Label
             </div>
-            <p className="font-bold text-xl text-gray-900 mb-1">Firm</p>
-            <p className="text-sm text-gray-500 mb-2">For firms with <strong>5 or more attorneys</strong> sharing leads.</p>
-            <p className="text-xs text-indigo-600 font-medium mb-4">Enterprise — 5+ attorneys required</p>
+            <p className="font-bold text-xl text-gray-900 mb-1">Elite</p>
+            <p className="text-sm text-gray-500 mb-6">For multi-attorney firms that want it all — fully managed.</p>
             <div className="flex items-end gap-1 mb-2">
-              <span className="text-4xl font-extrabold text-gray-900">$750</span>
-              <span className="text-sm text-gray-500 mb-2">/month + tax</span>
+              <span className="text-4xl font-extrabold text-gray-900">$499</span>
+              <span className="text-sm text-gray-500 mb-2">/month</span>
             </div>
-            <p className="text-xs text-gray-400 mb-1">+ $1,500 one-time setup fee + tax</p>
-            <p className="text-xs text-gray-400 mb-8">First month: $1,500 setup only · Then $750/month</p>
+            <p className="text-xs text-gray-400 mb-8">First month free · Dedicated onboarding included</p>
             <ul className="space-y-3 mb-8 flex-1">
               {[
-                'Everything in Managed',
-                '5–10 attorney profiles',
+                'Everything in Pro',
+                'White-label branding',
+                'Multiple attorney profiles',
                 'Round-robin lead distribution',
                 'Admin dashboard & controls',
                 'Dedicated account manager',
-                'Priority phone support',
               ].map((f) => (
                 <li key={f} className="flex items-center gap-2 text-sm text-gray-600">
                   <span className="text-indigo-600 font-bold">✓</span> {f}
                 </li>
               ))}
             </ul>
-            <button onClick={() => startCheckout('firm')}
-                    disabled={checkoutLoading === 'firm'}
+            <button onClick={() => startCheckout('elite')}
+                    disabled={checkoutLoading === 'elite'}
                     className="w-full py-3.5 rounded-xl font-semibold text-sm
                                bg-indigo-600 text-white hover:bg-indigo-700
                                disabled:opacity-70 transition-colors flex items-center justify-center gap-2">
-              {checkoutLoading === 'firm'
+              {checkoutLoading === 'elite'
                 ? <><span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" /> Redirecting…</>
-                : 'Get Started — Firm Plan'}
+                : 'Get Started — Elite Plan'}
             </button>
           </div>
 
         </div>
+        <p className="text-center text-sm text-gray-400 mt-10">
+          All plans include your first month free. No credit card required to start.
+        </p>
       </section>
 
       {/* ── FAQ ── */}
