@@ -1,4 +1,7 @@
+import os
+
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.middleware.auth_middleware import get_current_user
 from app.models.user import User
@@ -83,4 +86,29 @@ async def upgrade_plan(
         "message": f"Upgraded to {tier} plan",
         "subscription_tier": tier,
         "trial_leads_used": 0,
+    }
+
+
+@router.post("/admin-upgrade")
+async def admin_upgrade(
+    email: str,
+    admin_key: str,
+    tier: str = "elite",
+    db: AsyncSession = Depends(get_db),
+):
+    """Admin-only: upgrade a user by email. Requires ADMIN_SECRET_KEY."""
+    expected_key = os.environ.get("ADMIN_SECRET_KEY", "")
+    if not expected_key or admin_key != expected_key:
+        raise HTTPException(status_code=403, detail="Invalid admin key")
+    result = await db.execute(select(User).where(User.email == email))
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    user.subscription_tier = tier
+    user.trial_leads_used = 0
+    await db.flush()
+
+    return {
+        "message": f"User {email} upgraded to {tier}",
+        "subscription_tier": tier,
     }
