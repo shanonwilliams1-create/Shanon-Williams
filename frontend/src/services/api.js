@@ -92,6 +92,7 @@ export const usersAPI = {
   updateMe: (data) => api.patch('/users/me', data),
   updateZipCodes: (zipCodes) => api.put('/users/zip-codes', zipCodes),
   updateTrades: (trades) => api.put('/users/trades', trades),
+  updateConnectedAccounts: (accounts) => api.put('/users/connected-accounts', accounts),
   upgrade: (tier) => api.post('/users/upgrade', { tier }),
 };
 

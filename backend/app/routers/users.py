@@ -25,6 +25,7 @@ async def get_me(current_user: User = Depends(get_current_user)):
         "location": current_user.location or "",
         "subscription_tier": current_user.subscription_tier,
         "trial_leads_used": current_user.trial_leads_used,
+        "settings": current_user.settings or {},
         "is_active": current_user.is_active,
         "created_at": current_user.created_at
     }
@@ -87,6 +88,24 @@ async def upgrade_plan(
         "subscription_tier": tier,
         "trial_leads_used": 0,
     }
+
+
+@router.put("/connected-accounts")
+async def update_connected_accounts(
+    accounts: dict,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Update connected social media/community platform accounts for scraping."""
+    valid_platforms = {"facebook", "instagram", "tiktok", "snapchat", "nextdoor"}
+    for key in accounts:
+        if key not in valid_platforms:
+            raise HTTPException(status_code=400, detail=f"Invalid platform: {key}")
+    if current_user.settings is None:
+        current_user.settings = {}
+    current_user.settings["connected_accounts"] = accounts
+    await db.flush()
+    return {"connected_accounts": accounts}
 
 
 @router.post("/admin-upgrade")
