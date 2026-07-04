@@ -259,23 +259,41 @@ app.post('/api/intake/sales/message', async (req, res) => {
 // For the "Free Case Review" widget on law firm sites (or our demo)
 
 const INTAKE_STEPS = [
-  (s) => `Hi! Thanks for reaching out. I'll grab a few quick details so the right attorney can review your case. What's your name?`,
+  () => `Hi there! 👋 I'm here to help connect you with an attorney for a free case review. It only takes about 2 minutes.\n\nFirst — what's your name?`,
 
-  (s) => `Hi ${s.name}! What kind of legal issue are you dealing with? For example — car accident, criminal charge, divorce, workers' comp, immigration. Whatever fits your situation.`,
-
-  (s) => `Got it. Can you give me a brief description of what happened and when?`,
-
-  (s) => `Thanks for sharing that. Is this time-sensitive? For instance — do you have a court date coming up, were you recently arrested, or do you need help right away?`,
-
-  (s) => `Understood. What's the best phone number to reach you at?`,
-
-  (s) => `Almost done — what email should we send your case summary to?`,
+  (s) => `Nice to meet you, ${s.name}! I want to make sure we get you to the right attorney.\n\nWhat kind of legal matter are you dealing with? For example — a car accident, criminal charge, divorce, workers' comp, contract dispute, or something else entirely. Don't worry about the exact legal terms.`,
 
   (s) => {
-    const urgent = /yes|urgent|arrested|court|accident|hospital|emergency/i.test(s.urgency || '');
+    const caseType = (s.caseType || '').toLowerCase();
+    const empathy =
+      /accident|crash|injur|hurt|hospital/.test(caseType) ? `I'm sorry to hear you're going through this — accidents are stressful and the legal side can feel overwhelming.` :
+      /criminal|arrest|charge|dui|dwi/.test(caseType)     ? `I understand — facing a criminal matter is serious and you deserve someone in your corner right away.` :
+      /divorce|custody|family|child/.test(caseType)       ? `Family situations like this are never easy. An attorney can help protect what matters most to you.` :
+      /workers|work|job|employer/.test(caseType)          ? `Work-related legal issues can really impact your life — let's make sure you know your rights.` :
+      `Thank you for sharing that. Our attorneys handle a wide range of matters and we'll find the right fit for you.`;
+    return `${empathy}\n\nCan you briefly describe what happened and when? Just a few sentences is fine.`;
+  },
+
+  (s) => `Got it, thank you for explaining that.\n\nIs your situation time-sensitive? For example — do you have a court date coming up, were you recently arrested or served with papers, or are you dealing with something that needs attention soon?`,
+
+  (s) => {
+    const urgency = (s.urgency || '').toLowerCase();
+    const isUrgent = /yes|urgent|soon|court|today|tomorrow|arrested|served|deadline|right away/i.test(urgency);
+    return isUrgent
+      ? `Understood — we'll flag this as time-sensitive so an attorney can reach out as quickly as possible.\n\nWhat's the best phone number to call you at?`
+      : `Understood. An attorney will review your case and be in touch promptly.\n\nWhat's the best phone number to reach you at?`;
+  },
+
+  (s) => `Perfect. Last thing — what email address should we send your case summary to?`,
+
+  (s) => {
+    const urgent = /yes|urgent|arrested|court|accident|hospital|emergency|today|tomorrow|soon/i.test(s.urgency || '');
+    const hasPhone = s.phone && s.phone.length > 4;
+    const hasEmail = s.email && s.email.includes('@');
+    const contact  = hasPhone ? s.phone : hasEmail ? s.email : 'the contact you provided';
     return urgent
-      ? `Thank you, ${s.name}. Your case has been flagged as urgent. Our team will reach out to you at ${s.phone || s.email} as soon as possible. You'll also get a confirmation at ${s.email}.`
-      : `Thank you, ${s.name}! Your intake has been submitted. One of our attorneys will review your case and follow up at ${s.email} within one business day.`;
+      ? `Thank you, ${s.name}. ✅ Your case has been marked urgent.\n\nAn attorney from our team will reach out to you at ${contact} as soon as possible — often within the hour.\n\nIf you need immediate help, you can also call us directly.`
+      : `Thank you, ${s.name}! ✅ Your free case review has been submitted.\n\nOne of our attorneys will review your information and follow up at ${contact} within one business day. We look forward to speaking with you.`;
   },
 ];
 
