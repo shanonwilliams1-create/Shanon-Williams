@@ -3,10 +3,12 @@
 
   const script = document.currentScript;
   if (!script) return;
-  const BASE      = new URL(script.src).origin;
-  const TOKEN     = (script.dataset.token     || '').trim();
-  const CLIENT_ID = (script.dataset.clientId  || '').trim(); // unique ID you make up per install
-  const BOT_TYPE  = (script.dataset.type      || 'custom').trim();
+  const BASE       = new URL(script.src).origin;
+  const TOKEN      = (script.dataset.token     || '').trim();
+  const CLIENT_ID  = (script.dataset.clientId  || '').trim(); // unique ID you make up per install
+  const BOT_TYPE   = (script.dataset.type      || 'custom').trim();
+  const AVATAR_URL = (script.dataset.avatar    || '').trim(); // owner photo — overridden by fleet config
+  const OWNER_NAME = (script.dataset.ownerName || '').trim();
 
   if (window.__intakeai) return;
   window.__intakeai = true;
@@ -78,8 +80,14 @@
       width:36px;height:36px;border-radius:50%;
       background:rgba(255,255,255,.2);
       display:flex;align-items:center;justify-content:center;flex-shrink:0;
+      overflow:hidden;
     }
     .avatar svg{width:19px;height:19px;fill:white}
+    .avatar img{width:100%;height:100%;object-fit:cover}
+
+    .btn.has-avatar{border:2.5px solid #a78bfa;overflow:hidden;padding:0}
+    .btn.has-avatar>svg{display:none}
+    .btn.has-avatar>img{width:100%;height:100%;object-fit:cover}
     .hdr-text p:first-child{color:white;font-size:13.5px;font-weight:700;line-height:1.2}
     .hdr-text p:last-child{color:rgba(255,255,255,.7);font-size:11px;margin-top:2px}
     .hdr-right{display:flex;align-items:center;gap:4px}
@@ -198,7 +206,7 @@
     <div class="panel" id="P">
       <div class="hdr">
         <div class="hdr-left">
-          <div class="avatar">
+          <div class="avatar" id="AV">
             <svg viewBox="0 0 24 24"><path d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg>
           </div>
           <div class="hdr-text">
@@ -263,6 +271,38 @@
   let busy     = false;
   let ttsOn    = true;
   let listening = false;
+
+  // ── Owner avatar ───────────────────────────────────────────────────────────
+  function applyAvatar(url, name) {
+    if (url) {
+      const avEl = root.getElementById('AV');
+      if (avEl) {
+        avEl.innerHTML = '';
+        const img = document.createElement('img');
+        img.src = url; img.alt = name || 'Owner';
+        avEl.appendChild(img);
+      }
+      if (!btn.querySelector('img')) {
+        const bimg = document.createElement('img');
+        bimg.src = url; bimg.alt = name || 'Owner';
+        btn.classList.add('has-avatar');
+        btn.appendChild(bimg);
+      }
+    }
+    if (name) {
+      const titleEl = root.getElementById('WGT_TITLE');
+      if (titleEl) titleEl.textContent = name;
+    }
+  }
+
+  // Apply data-attribute avatar immediately, then override with live fleet config
+  if (AVATAR_URL || OWNER_NAME) applyAvatar(AVATAR_URL, OWNER_NAME);
+  if (CLIENT_ID) {
+    fetch(`${BASE}/api/fleet/config/${CLIENT_ID}`)
+      .then(r => r.ok ? r.json() : null)
+      .then(cfg => { if (cfg && (cfg.avatarUrl || cfg.ownerName)) applyAvatar(cfg.avatarUrl || '', cfg.ownerName || ''); })
+      .catch(() => {});
+  }
 
   // ── Voice: Speech Recognition ──────────────────────────────────────────────
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -393,7 +433,7 @@
       const r = await fetch(BASE + '/api/intake/chat/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source: 'widget', client_token: TOKEN }),
+        body: JSON.stringify({ source: 'widget', client_token: TOKEN, client_id: CLIENT_ID }),
       });
       const d = await r.json();
       sid = d.session_id;

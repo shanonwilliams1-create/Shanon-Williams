@@ -322,7 +322,7 @@ const BRAND_PS_ES = `*(P.D. — También me puede tener en su propia computadora
 // ─────────────────────────────────────────────────────────────────────────────
 
 const INTAKE_STEPS = [
-  () => `Hey — quick question. 👋\n\nAre you dealing with something right now, or trying to understand your options before something gets worse?\n\nEither way I can help — what's going on?\n\n${BRAND_PS_EN}`,
+  (s) => `Hey — quick question. 👋\n\nAre you dealing with something right now, or trying to understand your options before something gets worse?\n\nEither way I can help — what's going on?${s && s.showBrandPs !== false ? '\n\n' + BRAND_PS_EN : ''}`,
 
   (s) => `Got it. Before I connect you with the right attorney — who am I talking to? What's your name?`,
 
@@ -362,7 +362,7 @@ const INTAKE_STEPS = [
 
 // ── Spanish translations ──────────────────────────────────────────────────────
 const INTAKE_STEPS_ES = [
-  () => `Hola — pregunta rápida. 👋\n\n¿Está enfrentando algo ahora mismo, o quiere entender sus opciones antes de que las cosas empeoren?\n\nDe cualquier manera puedo ayudar — ¿qué está pasando?\n\n${BRAND_PS_ES}`,
+  (s) => `Hola — pregunta rápida. 👋\n\n¿Está enfrentando algo ahora mismo, o quiere entender sus opciones antes de que las cosas empeoren?\n\nDe cualquier manera puedo ayudar — ¿qué está pasando?${s && s.showBrandPs !== false ? '\n\n' + BRAND_PS_ES : ''}`,
   (s) => `Entendido. Antes de conectarle con el abogado correcto — ¿con quién estoy hablando? ¿Cómo se llama?`,
   (s) => {
     const caseType = (s.caseType || '').toLowerCase();
@@ -658,6 +658,7 @@ app.get('/widget.js', (req, res) => {
 app.post('/api/intake/chat/start', widgetCors, async (req, res) => {
   const id = uid();
   const clientToken = (req.body?.client_token || '').trim() || null;
+  const clientId    = (req.body?.client_id    || '').trim() || null;
 
   let firmName = '';
   if (clientToken && dbPool) {
@@ -671,6 +672,20 @@ app.post('/api/intake/chat/start', widgetCors, async (req, res) => {
     }
   }
 
+  // Determine whether to show the Brand P.S. marketing message:
+  // — Law firm installs (have clientToken) → never show
+  // — Fleet bots (have clientId) → use their config (default on)
+  // — Demo/direct → show
+  let showBrandPs = !clientToken;
+  let botTools = [];
+  if (clientId) {
+    const fleetBot = botFleet.get(clientId);
+    if (fleetBot) {
+      showBrandPs = fleetBot.config.showBrandPs !== false;
+      botTools = fleetBot.config.tools || [];
+    }
+  }
+
   const lang = (req.body?.lang || 'en') === 'es' ? 'es' : 'en';
   const session = {
     step: 0,
@@ -678,6 +693,8 @@ app.post('/api/intake/chat/start', widgetCors, async (req, res) => {
     source: req.body?.source || 'chat',
     clientToken,
     firmName,
+    showBrandPs,
+    tools: botTools,
   };
   intakeSessions.set(id, session);
   res.json({ session_id: id, message: getIntakeSteps(session)[0](session), done: false, firm_name: firmName, lang });

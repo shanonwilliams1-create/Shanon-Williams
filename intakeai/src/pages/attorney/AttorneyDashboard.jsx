@@ -97,6 +97,19 @@ export default function AttorneyDashboard() {
     { id:'a11', url:'https://i.pravatar.cc/150?img=33', label:'Professional #11' },
     { id:'a12', url:'https://i.pravatar.cc/150?img=35', label:'Professional #12' },
   ];
+
+  // Available bot tools — simple capabilities any bot can have
+  const FLEET_TOOLS = [
+    { id: 'math',     emoji: '🧮', label: 'Math Helper' },
+    { id: 'writing',  emoji: '✍️', label: 'Writing Coach' },
+    { id: 'quiz',     emoji: '🎓', label: 'Quiz Mode' },
+    { id: 'recipes',  emoji: '🍳', label: 'Recipes' },
+    { id: 'jokes',    emoji: '😂', label: 'Fun & Jokes' },
+    { id: 'booking',  emoji: '📅', label: 'Appointments' },
+    { id: 'faq',      emoji: '❓', label: 'FAQ Mode' },
+    { id: 'tutor',    emoji: '📚', label: 'Tutor' },
+  ];
+
   const [vips, setVips]                 = useState([]);
   const [vipLabel, setVipLabel]         = useState('');
   const [vipPhone, setVipPhone]         = useState('');
@@ -1116,6 +1129,19 @@ export default function AttorneyDashboard() {
                     fetchFleet();
                   };
 
+                  const saveBotSetting = async (key, value) => {
+                    await fetch(`/api/fleet/config/${bot.clientId}`, {
+                      method: 'PATCH',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ [key]: value }),
+                      credentials: 'include',
+                    });
+                    fetchFleet();
+                  };
+
+                  const enabledTools = bot.config?.tools || [];
+                  const showPs = bot.config?.showBrandPs !== false;
+
                   return (
                     <div key={bot.clientId} className="bg-white rounded-2xl border border-gray-200 shadow-sm flex flex-col overflow-hidden hover:border-violet-300 transition-colors">
 
@@ -1209,6 +1235,51 @@ export default function AttorneyDashboard() {
                             className="text-xs font-semibold text-violet-600 hover:text-violet-800 text-left transition-colors">
                             {currentAvatar ? '🖼️ Change avatar →' : '🖼️ Add owner face — $0.99 →'}
                           </button>
+                        )}
+
+                        {/* Brand P.S. toggle */}
+                        {!pickerOpen && (
+                          <div className="border-t border-gray-100 pt-3">
+                            <p className="text-xs font-bold text-gray-500 mb-2">💬 Sales Pitch</p>
+                            <button
+                              onClick={() => saveBotSetting('showBrandPs', !showPs)}
+                              className={`flex items-center gap-2 text-xs font-semibold px-3 py-1.5 rounded-full border transition-colors ${showPs ? 'bg-violet-50 border-violet-300 text-violet-700' : 'bg-gray-50 border-gray-200 text-gray-400'}`}>
+                              <span className={`w-7 h-4 rounded-full flex items-center transition-colors ${showPs ? 'bg-violet-500' : 'bg-gray-300'}`}>
+                                <span className={`w-3 h-3 rounded-full bg-white shadow ml-0.5 transition-transform ${showPs ? 'translate-x-3' : ''}`} style={{display:'block',transition:'transform .15s'}}/>
+                              </span>
+                              {showPs ? 'On — $250 pitch shown' : 'Off — hidden on this bot'}
+                            </button>
+                            <p className="text-[10px] text-gray-400 mt-1">
+                              {showPs ? 'Great for personal computers' : 'Good for law firms & pro sites'}
+                            </p>
+                          </div>
+                        )}
+
+                        {/* Tools grid */}
+                        {!pickerOpen && (
+                          <div className="border-t border-gray-100 pt-3">
+                            <p className="text-xs font-bold text-gray-500 mb-2">🛠️ Bot Tools</p>
+                            <div className="grid grid-cols-4 gap-1.5">
+                              {FLEET_TOOLS.map(tool => {
+                                const on = enabledTools.includes(tool.id);
+                                return (
+                                  <button key={tool.id}
+                                    onClick={() => {
+                                      const next = on
+                                        ? enabledTools.filter(t => t !== tool.id)
+                                        : [...enabledTools, tool.id];
+                                      saveBotSetting('tools', next);
+                                    }}
+                                    title={tool.label}
+                                    className={`flex flex-col items-center gap-0.5 py-1.5 rounded-lg border text-center transition-colors ${on ? 'bg-violet-50 border-violet-300' : 'bg-gray-50 border-gray-100 opacity-50'}`}>
+                                    <span className="text-base leading-none">{tool.emoji}</span>
+                                    <span className="text-[9px] font-semibold leading-tight text-gray-600">{tool.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <p className="text-[10px] text-gray-400 mt-1">Tap to turn on/off</p>
+                          </div>
                         )}
 
                         {/* Config / reprogram */}
