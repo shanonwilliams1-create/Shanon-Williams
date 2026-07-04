@@ -5740,6 +5740,89 @@ app.get('/api/fleet/analytics', async (req, res) => {
 
 // ── Create a new paid bot install — generates CLIENT_ID + embed code ─────────
 // Called from the fleet dashboard "New Install" form or from the public /buy page.
+// ── Fleet purchase — real payment via Square (Afterpay OR card) ───────────────
+// Called from the /buy page after Square tokenizes the payment method.
+// Square pays Shanon upfront; with Afterpay the customer pays in 4 installments.
+app.post('/api/fleet/purchase', async (req, res) => {
+  const { token, customerName, customerEmail, description = '', botType = 'personal' } = req.body || {};
+  if (!token)         return res.status(400).json({ error: 'Payment token required' });
+  if (!customerName)  return res.status(400).json({ error: 'Name required' });
+  if (!customerEmail) return res.status(400).json({ error: 'Email required' });
+
+  let paymentId = null;
+  let paymentMethod = 'card';
+
+  if (SQUARE_TOKEN && SQUARE_LOC_ID) {
+    try {
+      const idempotencyKey = `fleet-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+      const result = await squarePost('/payments', {
+        idempotency_key:    idempotencyKey,
+        amount_money:       { amount: 25000, currency: 'USD' }, // $250.00
+        source_id:          token,
+        location_id:        SQUARE_LOC_ID,
+        buyer_email_address: customerEmail,
+        note:               `Max AI Bot — ${customerName} (${botType})`,
+        reference_id:       `fleet-${Date.now()}`,
+      });
+      paymentId    = result.payment?.id;
+      paymentMethod = result.payment?.source_type || 'card';
+      console.log(`Fleet purchase: Square payment ${paymentId} (${paymentMethod}) for ${customerName}`);
+    } catch (e) {
+      console.error('Fleet purchase Square error:', e.message);
+      return res.status(402).json({ error: e.message || 'Payment failed' });
+    }
+  } else {
+    // Square not configured — provision anyway (manual invoicing / testing)
+    console.warn('Fleet purchase: SQUARE_TOKEN or SQUARE_LOCATION_ID not set — provisioning without payment charge');
+  }
+
+  // Payment OK — provision the bot
+  const slug     = customerName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 18);
+  const suffix   = Math.random().toString(36).slice(2, 7);
+  const clientId = `${slug}-${suffix}`;
+  const now      = new Date().toISOString();
+
+  const config = {
+    customerName, customerEmail, botType, description,
+    tools: ['translator', 'math', 'writing', 'tutor', 'guide'],
+    botName: 'Max', showBrandPs: true, purchasedAt: now, paid: true,
+  };
+  botFleet.set(clientId, { clientId, name: customerName, type: botType, config, firstSeen: now, lastSeen: null, url: null, checkIns: 0 });
+
+  if (dbPool) {
+    dbPool.query(
+      `INSERT INTO intakeai_bot_fleet (client_id, customer_name, customer_email, bot_type, config, status, paid, purchased_at)
+       VALUES ($1,$2,$3,$4,$5,'provisioned',TRUE,$6) ON CONFLICT (client_id) DO NOTHING`,
+      [clientId, customerName, customerEmail, botType, JSON.stringify(config), now]
+    ).catch(e => console.error('fleet purchase insert:', e.message));
+
+    dbPool.query(
+      `INSERT INTO intakeai_fleet_purchases (client_id, customer_name, customer_email, amount_cents, status, square_payment_id)
+       VALUES ($1,$2,$3,25000,'completed',$4)`,
+      [clientId, customerName, customerEmail, paymentId || null]
+    ).catch(e => console.error('purchase record insert:', e.message));
+  }
+
+  const origin = APP_URL || `${req.protocol}://${req.get('host')}`;
+  const embedCode = `<!-- ${customerName}'s Max AI Bot -->\n<script src="${origin}/widget.js"\n  data-client-id="${clientId}"\n  data-type="${botType}">\n</script>`;
+  const isAfterpay = paymentMethod?.toLowerCase().includes('afterpay') || paymentMethod?.toLowerCase().includes('clearpay');
+  const payLabel   = isAfterpay ? 'Afterpay (4 installments of $62.50)' : '$250 card payment';
+
+  // Email embed code to customer
+  if (customerEmail && SENDGRID_KEY) {
+    const body = `Hi ${customerName}!\n\nYour Max AI assistant is ready and paid (${payLabel}). Paste this code into any website:\n\n${embedCode}\n\nNeed it reprogrammed? Reply anytime — $35 and done.\n\nWelcome to the fleet!\nShanon`;
+    sendNotification(customerEmail, 'Your Max AI Bot is Ready! 🤖', body).catch(() => {});
+  }
+  // Notify Shanon
+  if (NOTIFY_EMAIL && SENDGRID_KEY) {
+    sendNotification(NOTIFY_EMAIL, `New Bot Purchase — ${customerName} (${payLabel})`,
+      `New $250 purchase!\n\nCustomer: ${customerName}\nEmail: ${customerEmail}\nType: ${botType}\nDescription: ${description}\nPayment: ${payLabel}\nSquare ID: ${paymentId || 'n/a'}\nClient ID: ${clientId}`
+    ).catch(() => {});
+  }
+
+  res.json({ ok: true, clientId, embedCode });
+});
+
 app.post('/api/fleet/create', async (req, res) => {
   const { customerName, customerEmail, botType = 'personal', description = '', tools = [], greeting = '' } = req.body || {};
   if (!customerName) return res.status(400).json({ error: 'customerName required' });
@@ -6539,98 +6622,322 @@ app.get('/alexa-skill-model.json', (req, res) => {
 
 // ── Public purchase page — /buy ───────────────────────────────────────────────
 app.get('/buy', (req, res) => {
-  const origin = APP_URL || `${req.protocol}://${req.get('host')}`;
+  const origin   = APP_URL || `${req.protocol}://${req.get('host')}`;
+  const sqAppId  = SQUARE_APP_ID  || '';
+  const sqLocId  = SQUARE_LOC_ID  || '';
+  const sqEnv    = (process.env.SQUARE_ENVIRONMENT || 'production') === 'sandbox' ? 'sandbox' : 'production';
+  const hasSquare = !!(sqAppId && sqLocId);
+
   res.send(`<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Get Your AI Assistant — $250</title>
+<title>Get Max — Your Own AI Assistant</title>
+${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` : ''}
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
-  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f9fafb;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
-  .card{background:#fff;border-radius:20px;box-shadow:0 8px 48px rgba(0,0,0,.1);padding:36px 32px;max-width:480px;width:100%}
-  h1{font-size:22px;font-weight:800;color:#111827;margin-bottom:6px}
-  .sub{font-size:14px;color:#6b7280;margin-bottom:28px;line-height:1.6}
-  label{display:block;font-size:12px;font-weight:700;color:#374151;margin-bottom:5px;margin-top:16px}
+  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f3f4f6;min-height:100vh;padding:28px 16px}
+  .wrap{max-width:500px;margin:0 auto}
+  .hero{text-align:center;margin-bottom:24px}
+  .hero h1{font-size:26px;font-weight:800;color:#111827;margin-bottom:6px}
+  .hero p{font-size:14px;color:#6b7280;line-height:1.6;max-width:360px;margin:0 auto}
+  .card{background:#fff;border-radius:20px;box-shadow:0 4px 24px rgba(0,0,0,.08);padding:28px 24px;margin-bottom:16px}
+  .card h2{font-size:15px;font-weight:700;color:#111827;margin-bottom:16px}
+  label{display:block;font-size:12px;font-weight:700;color:#374151;margin-bottom:4px;margin-top:14px}
+  label:first-of-type{margin-top:0}
   input,select,textarea{width:100%;border:1.5px solid #e5e7eb;border-radius:10px;padding:10px 14px;font-size:14px;color:#111827;outline:none;font-family:inherit;transition:border-color .15s;background:#fafafa}
   input:focus,select:focus,textarea:focus{border-color:#7c3aed;background:#fff}
-  textarea{resize:vertical;min-height:80px}
-  .price{margin-top:24px;background:#f5f3ff;border-radius:12px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center}
-  .price-label{font-size:13px;color:#6b7280}
-  .price-amt{font-size:22px;font-weight:800;color:#7c3aed}
-  button{margin-top:18px;width:100%;background:#7c3aed;color:#fff;border:none;border-radius:12px;padding:14px;font-size:15px;font-weight:700;cursor:pointer;transition:background .15s}
-  button:hover{background:#6d28d9}
-  button:disabled{background:#c4b5fd;cursor:default}
-  .result{margin-top:20px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:16px}
-  .result h3{color:#15803d;font-size:14px;font-weight:700;margin-bottom:8px}
-  .embed-box{background:#1e1b4b;color:#a5b4fc;border-radius:8px;padding:12px;font-size:11px;font-family:monospace;white-space:pre-wrap;word-break:break-all;margin-top:8px}
-  .copy-btn{margin-top:8px;background:#7c3aed;color:#fff;border:none;border-radius:8px;padding:8px 16px;font-size:12px;font-weight:700;cursor:pointer;width:auto}
-  .note{font-size:11.5px;color:#6b7280;margin-top:12px;line-height:1.6}
-  .hidden{display:none}
+  textarea{resize:vertical;min-height:72px}
+  /* Afterpay badge */
+  .afterpay-badge{background:#b2fce4;border-radius:12px;padding:14px 16px;margin-top:20px;display:flex;align-items:center;gap:12px}
+  .afterpay-badge .ap-logo{font-size:20px;flex-shrink:0}
+  .afterpay-badge .ap-text{flex:1}
+  .afterpay-badge .ap-title{font-size:13px;font-weight:800;color:#0d2b1d}
+  .afterpay-badge .ap-sub{font-size:11.5px;color:#1a5236;margin-top:2px}
+  .installments{display:flex;gap:8px;margin-top:10px}
+  .inst{flex:1;background:#f5f3ff;border-radius:10px;padding:10px 8px;text-align:center}
+  .inst .amt{font-size:15px;font-weight:800;color:#7c3aed}
+  .inst .lbl{font-size:10px;color:#6b7280;margin-top:2px}
+  /* Payment section */
+  .pay-tabs{display:flex;gap:8px;margin-bottom:16px}
+  .pay-tab{flex:1;padding:10px;border:2px solid #e5e7eb;border-radius:12px;background:#fff;cursor:pointer;font-size:13px;font-weight:600;color:#6b7280;transition:all .15s;text-align:center}
+  .pay-tab.active{border-color:#7c3aed;color:#7c3aed;background:#f5f3ff}
+  #afterpay-section,#card-section{display:none}
+  #afterpay-section.show,#card-section.show{display:block}
+  /* Square card iframe container */
+  #card-container{min-height:90px;border:1.5px solid #e5e7eb;border-radius:10px;padding:12px;background:#fafafa}
+  /* Afterpay button — Square renders into this div */
+  #afterpay-button{min-height:48px;margin-top:4px}
+  .pay-btn{margin-top:16px;width:100%;background:#7c3aed;color:#fff;border:none;border-radius:12px;padding:14px;font-size:15px;font-weight:700;cursor:pointer;transition:background .15s}
+  .pay-btn:hover{background:#6d28d9}
+  .pay-btn:disabled{background:#c4b5fd;cursor:default}
+  .err{margin-top:10px;color:#dc2626;font-size:13px;display:none}
+  /* Success */
+  .success{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:16px;padding:20px;text-align:center;display:none}
+  .success h3{color:#15803d;font-size:17px;font-weight:800;margin-bottom:8px}
+  .embed-box{background:#1e1b4b;color:#a5b4fc;border-radius:10px;padding:14px;font-size:11px;font-family:monospace;white-space:pre-wrap;word-break:break-all;text-align:left;margin:12px 0}
+  .copy-btn{background:#7c3aed;color:#fff;border:none;border-radius:8px;padding:9px 20px;font-size:13px;font-weight:700;cursor:pointer}
+  .note{font-size:12px;color:#6b7280;margin-top:12px;line-height:1.6}
+  .divider{text-align:center;font-size:11px;color:#9ca3af;margin:12px 0;position:relative}
+  .divider::before,.divider::after{content:'';position:absolute;top:50%;width:42%;height:1px;background:#e5e7eb}
+  .divider::before{left:0}.divider::after{right:0}
 </style>
 </head>
 <body>
-<div class="card">
-  <h1>Get Your Own AI Assistant 🤖</h1>
-  <p class="sub">One-time setup. Works on any website, tablet, or computer. You own it — no monthly fees, no corporate agenda. Just your bot, working for you.</p>
+<div class="wrap">
+  <div class="hero">
+    <div style="font-size:48px;margin-bottom:10px">🤖</div>
+    <h1>Get Your Own Max</h1>
+    <p>One-time setup. Works on any website, phone, or tablet. You own it — no monthly fees. Just Max, working for you.</p>
+  </div>
 
-  <form id="F">
+  <div class="card" id="form-card">
+    <h2>Tell us about yourself</h2>
+
     <label>Your Name</label>
-    <input name="customerName" placeholder="First and last name" required />
+    <input id="cName" placeholder="First and last name" required />
 
     <label>Email</label>
-    <input name="customerEmail" type="email" placeholder="you@example.com" required />
+    <input id="cEmail" type="email" placeholder="you@example.com" required />
 
-    <label>What should your bot help with?</label>
-    <textarea name="description" placeholder="e.g. Help my kids with 3rd grade math and reading. Be patient and encouraging."></textarea>
+    <label>What should Max help with?</label>
+    <textarea id="cDesc" placeholder="e.g. Help my 3rd grader with math homework. Be patient and fun."></textarea>
 
     <label>Bot Type</label>
-    <select name="botType">
+    <select id="cType">
       <option value="personal">Personal Assistant</option>
       <option value="tutor">Tutor / Teacher</option>
       <option value="helper">Home Helper</option>
       <option value="custom">Something Else</option>
     </select>
 
-    <div class="price">
-      <span class="price-label">One-time install</span>
-      <span class="price-amt">$250</span>
+    ${hasSquare ? `
+    <!-- Afterpay installment preview -->
+    <div class="afterpay-badge">
+      <div class="ap-logo">🛍️</div>
+      <div class="ap-text">
+        <div class="ap-title">Pay with Afterpay — own Max today, pay over 6 weeks</div>
+        <div class="ap-sub">You get Max immediately. We get paid upfront. You pay in 4 interest-free installments.</div>
+      </div>
+    </div>
+    <div class="installments">
+      <div class="inst"><div class="amt">$62.50</div><div class="lbl">Today</div></div>
+      <div class="inst"><div class="amt">$62.50</div><div class="lbl">2 weeks</div></div>
+      <div class="inst"><div class="amt">$62.50</div><div class="lbl">4 weeks</div></div>
+      <div class="inst"><div class="amt">$62.50</div><div class="lbl">6 weeks</div></div>
     </div>
 
-    <button type="submit" id="BTN">Get My Bot →</button>
-  </form>
+    <div style="margin-top:20px">
+      <div class="pay-tabs">
+        <button type="button" class="pay-tab active" id="tab-afterpay" onclick="switchTab('afterpay')">🛍️ Afterpay — 4×$62.50</button>
+        <button type="button" class="pay-tab" id="tab-card" onclick="switchTab('card')">💳 Pay $250 now</button>
+      </div>
 
-  <div class="result hidden" id="R">
-    <h3>✅ Your bot is ready!</h3>
-    <p style="font-size:13px;color:#374151;margin-bottom:8px">Paste this code anywhere — a website, a blog, or any page that runs HTML. That's it.</p>
-    <div class="embed-box" id="EC"></div>
-    <button class="copy-btn" onclick="copy()">📋 Copy Code</button>
-    <p class="note">We also sent this to your email. Need your bot to do something different? Reach out — $35 and it's reprogrammed to anything you want. 😊</p>
+      <div id="afterpay-section" class="show">
+        <p style="font-size:12px;color:#6b7280;margin-bottom:10px">Click the button below — Afterpay handles the installments. You get Max right away.</p>
+        <div id="afterpay-button"></div>
+      </div>
+
+      <div id="card-section">
+        <div id="card-container"></div>
+        <button class="pay-btn" id="card-pay-btn" onclick="payByCard()">Pay $250.00</button>
+      </div>
+    </div>
+    ` : `
+    <!-- No Square configured — form-only mode (manual invoicing) -->
+    <div style="margin-top:20px;background:#fef9c3;border-radius:10px;padding:12px 14px;font-size:13px;color:#92400e">
+      💡 <strong>Payment:</strong> Submit your info and we'll send you a payment link within a few minutes.
+    </div>
+    <div style="background:#f5f3ff;border-radius:12px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;margin-top:12px">
+      <span style="font-size:13px;color:#6b7280">One-time install</span>
+      <span style="font-size:22px;font-weight:800;color:#7c3aed">$250</span>
+    </div>
+    <button class="pay-btn" id="manual-btn" onclick="submitManual()">Request My Bot →</button>
+    `}
+
+    <div class="err" id="err-msg"></div>
+  </div>
+
+  <div class="success" id="success-card">
+    <div style="font-size:40px;margin-bottom:8px">🎉</div>
+    <h3>Max is ready!</h3>
+    <p style="font-size:13px;color:#374151;margin-bottom:4px">Paste this anywhere — any website, blog, or HTML page.</p>
+    <div class="embed-box" id="embed-code"></div>
+    <button class="copy-btn" onclick="copyEmbed()">📋 Copy Code</button>
+    <p class="note">We also emailed this to you. Want Max to do something different? Reply anytime — $35 and it's reprogrammed. 😊</p>
   </div>
 </div>
+
 <script>
-document.getElementById('F').addEventListener('submit', async function(e) {
-  e.preventDefault();
-  const btn = document.getElementById('BTN');
-  btn.disabled = true; btn.textContent = 'Setting up your bot…';
-  const fd = new FormData(this);
-  const body = Object.fromEntries(fd.entries());
+const ORIGIN = '${origin}';
+const SQ_APP_ID = '${sqAppId}';
+const SQ_LOC_ID = '${sqLocId}';
+const HAS_SQUARE = ${hasSquare ? 'true' : 'false'};
+
+let payments, cardMethod, afterpayMethod;
+
+function showErr(msg) {
+  const el = document.getElementById('err-msg');
+  el.textContent = msg;
+  el.style.display = 'block';
+  setTimeout(() => el.style.display = 'none', 6000);
+}
+
+function getFormData() {
+  return {
+    customerName:  document.getElementById('cName').value.trim(),
+    customerEmail: document.getElementById('cEmail').value.trim(),
+    description:   document.getElementById('cDesc').value.trim(),
+    botType:       document.getElementById('cType').value,
+  };
+}
+
+function validateForm() {
+  const d = getFormData();
+  if (!d.customerName) { showErr('Please enter your name.'); return null; }
+  if (!d.customerEmail || !d.customerEmail.includes('@')) { showErr('Please enter a valid email.'); return null; }
+  return d;
+}
+
+async function finalize(token, formData) {
   try {
-    const r = await fetch('${origin}/api/fleet/create', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+    const r = await fetch(ORIGIN + '/api/fleet/purchase', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, ...formData }),
+    });
     const d = await r.json();
-    document.getElementById('EC').textContent = d.embedCode;
-    document.getElementById('R').classList.remove('hidden');
-    this.classList.add('hidden');
-  } catch {
-    btn.disabled = false; btn.textContent = 'Try Again';
-    alert('Something went wrong. Please try again.');
+    if (!r.ok || !d.embedCode) throw new Error(d.error || 'Something went wrong');
+    document.getElementById('embed-code').textContent = d.embedCode;
+    document.getElementById('form-card').style.display = 'none';
+    document.getElementById('success-card').style.display = 'block';
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  } catch (e) {
+    showErr(e.message);
   }
-});
-function copy() {
-  navigator.clipboard.writeText(document.getElementById('EC').textContent);
+}
+
+function switchTab(tab) {
+  document.getElementById('tab-afterpay').classList.toggle('active', tab === 'afterpay');
+  document.getElementById('tab-card').classList.toggle('active', tab === 'card');
+  document.getElementById('afterpay-section').classList.toggle('show', tab === 'afterpay');
+  document.getElementById('card-section').classList.toggle('show', tab === 'card');
+}
+
+async function payByCard() {
+  const formData = validateForm();
+  if (!formData) return;
+  const btn = document.getElementById('card-pay-btn');
+  btn.disabled = true; btn.textContent = 'Processing…';
+  try {
+    const result = await cardMethod.tokenize();
+    if (result.status !== 'OK') throw new Error(result.errors?.[0]?.message || 'Card declined');
+    await finalize(result.token, formData);
+  } catch (e) {
+    showErr(e.message);
+  }
+  btn.disabled = false; btn.textContent = 'Pay $250.00';
+}
+
+async function submitManual() {
+  const formData = validateForm();
+  if (!formData) return;
+  const btn = document.getElementById('manual-btn');
+  btn.disabled = true; btn.textContent = 'Sending…';
+  try {
+    // No Square — use fleet/create with unpaid flag (Shanon invoices manually)
+    const r = await fetch(ORIGIN + '/api/fleet/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(formData),
+    });
+    const d = await r.json();
+    if (!r.ok || !d.embedCode) throw new Error(d.error || 'Something went wrong');
+    document.getElementById('embed-code').textContent = d.embedCode;
+    document.getElementById('form-card').style.display = 'none';
+    document.getElementById('success-card').style.display = 'block';
+  } catch (e) {
+    showErr(e.message);
+    btn.disabled = false; btn.textContent = 'Request My Bot →';
+  }
+}
+
+function copyEmbed() {
+  navigator.clipboard.writeText(document.getElementById('embed-code').textContent);
   event.target.textContent = '✅ Copied!';
   setTimeout(() => event.target.textContent = '📋 Copy Code', 2000);
 }
+
+async function initSquare() {
+  if (!HAS_SQUARE || !window.Square) return;
+  try {
+    payments = window.Square.payments(SQ_APP_ID, SQ_LOC_ID);
+
+    // ── Card payment ──────────────────────────────────────────────────────
+    cardMethod = await payments.card({ style: { '.input-container': { borderRadius: '10px' } } });
+    await cardMethod.attach('#card-container');
+
+    // ── Afterpay/Clearpay ─────────────────────────────────────────────────
+    const paymentRequest = payments.paymentRequest({
+      countryCode:          'US',
+      currencyCode:         'USD',
+      requestBillingContact: true,
+      total: { amount: '250.00', label: 'Max AI Assistant — one-time setup' },
+      lineItems: [
+        { amount: '250.00', label: 'Max AI Bot install + programming', pending: false }
+      ],
+    });
+
+    // Afterpay needs a shippingaddresschanged handler even for digital goods
+    paymentRequest.addEventListener('afterpay_shippingaddresschanged', async (event) => {
+      await event.updateWith({
+        shippingOptions: [{
+          id: 'digital', label: 'Digital Delivery — Instant', amount: '0.00',
+          taxLineItems: [{ amount: '0.00', label: 'Tax' }],
+          total: { amount: '250.00', label: 'Total' },
+        }],
+      });
+    });
+
+    paymentRequest.addEventListener('afterpay_shippingoptionchanged', async (event) => {
+      await event.updateWith({
+        total: { amount: '250.00', label: 'Total' },
+        shippingOptions: [{
+          id: 'digital', label: 'Digital Delivery — Instant', amount: '0.00',
+          taxLineItems: [{ amount: '0.00', label: 'Tax' }],
+          total: { amount: '250.00', label: 'Total' },
+        }],
+      });
+    });
+
+    afterpayMethod = await payments.afterpayClearpay(paymentRequest);
+    await afterpayMethod.attach('#afterpay-button');
+
+    // Afterpay fires its own tokenize when the buyer completes the popup
+    afterpayMethod.addEventListener('ontokenization', async (event) => {
+      const { tokenResult } = event.detail;
+      if (tokenResult.status !== 'OK') {
+        showErr(tokenResult.errors?.[0]?.message || 'Afterpay payment not completed');
+        return;
+      }
+      const formData = validateForm();
+      if (!formData) return;
+      await finalize(tokenResult.token, formData);
+    });
+
+  } catch (e) {
+    console.error('Square init error:', e);
+    // Fall back to showing the manual request button
+    document.querySelector('.pay-tabs')?.remove();
+    document.getElementById('afterpay-section')?.remove();
+    document.getElementById('card-section')?.remove();
+    const fallback = document.createElement('div');
+    fallback.innerHTML = '<button class="pay-btn" onclick="submitManual()">Request My Bot →</button>';
+    document.getElementById('form-card').appendChild(fallback);
+  }
+}
+
+initSquare();
 </script>
 </body>
 </html>`);
