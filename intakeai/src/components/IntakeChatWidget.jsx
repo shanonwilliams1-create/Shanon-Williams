@@ -2,103 +2,50 @@ import { useState, useEffect, useRef } from 'react';
 import { MessageCircle, X, Send, Loader2, Scale } from 'lucide-react';
 import { intakeAPI } from '../api.js';
 
-/* ─── Spanish keyword detection for typed text ─────────────────────────────── */
-const ES_WORDS = /\b(hola|buenos|buenas|necesito|ayuda|abogado|abogada|mi nombre|me llamo|tengo|quiero|por favor|gracias|cómo|como|cuándo|cuando|dónde|donde|qué|que|español|espanol|habla|hablar|accidente|lesión|lesion|divorcio|custodia|demanda|compensación|compensacion|trabajo|empleador|criminal|arresto|visa|inmigraci[oó]n|accidente|soy|nosotros|usted|ustedes|también|tambien|todavía|todavia|estoy|está|esta|son|tiene|tienes|puede|puedo|quiero|decir|hacer|ahora|aquí|aqui|así|asi|sí|si|no)\b/i;
+const ES_WORDS = /\b(hola|buenos|buenas|necesito|ayuda|abogado|abogada|mi nombre|me llamo|tengo|quiero|por favor|gracias|cómo|como|cuándo|cuando|dónde|donde|qué|que|español|espanol|habla|hablar|accidente|lesión|lesion|divorcio|custodia|demanda|compensación|compensacion|trabajo|empleador|criminal|arresto|visa|inmigraci[oó]n|soy|nosotros|usted|ustedes|también|tambien|todavía|todavia|estoy|está|esta|son|tiene|tienes|puede|puedo|decir|hacer|ahora|aquí|aqui|así|asi|sí|si|no)\b/i;
+function detectSpanishText(t) { return ES_WORDS.test(t || ''); }
 
-function detectSpanishText(text) {
-  return ES_WORDS.test(text || '');
-}
-
-/* ─── CSS keyframes injected once ─────────────────────────────────────────── */
 const GLOBAL_CSS = `
   @keyframes bot-float {
-    0%,100% { transform: translate(0,0); }
-    20%      { transform: translate(-14px,-10px); }
-    40%      { transform: translate(10px,-22px); }
-    60%      { transform: translate(-10px,8px); }
-    80%      { transform: translate(16px,-8px); }
+    0%,100% { transform:translate(0,0); }
+    25%      { transform:translate(-10px,-14px); }
+    50%      { transform:translate(8px,-20px); }
+    75%      { transform:translate(-8px,6px); }
   }
-  @keyframes pulse-ring {
-    0%   { transform: scale(1);   opacity: .6; }
-    100% { transform: scale(1.75); opacity: 0; }
+  @keyframes iw-in {
+    from { opacity:0; transform:translateY(8px) scale(.97); }
+    to   { opacity:1; transform:translateY(0) scale(1); }
   }
-  @keyframes bubble-slide {
-    from { opacity:0; transform: translateY(10px) scale(.94); }
-    to   { opacity:1; transform: translateY(0)    scale(1);   }
-  }
-  @keyframes msg-in-bot {
-    from { opacity:0; transform: translateX(-12px); }
-    to   { opacity:1; transform: translateX(0); }
-  }
-  @keyframes msg-in-user {
-    from { opacity:0; transform: translateX(12px); }
-    to   { opacity:1; transform: translateX(0); }
-  }
-  .iw-msg-bot  { animation: msg-in-bot  .25s ease-out forwards; }
-  .iw-msg-user { animation: msg-in-user .25s ease-out forwards; }
+  @keyframes msg-bot  { from { opacity:0; transform:translateX(-8px); } to { opacity:1; transform:none; } }
+  @keyframes msg-user { from { opacity:0; transform:translateX(8px);  } to { opacity:1; transform:none; } }
+  @keyframes dot-bounce { 0%,80%,100% { transform:translateY(0); } 40% { transform:translateY(-6px); } }
+  .iw-bot  { animation: msg-bot  .2s ease-out forwards; }
+  .iw-user { animation: msg-user .2s ease-out forwards; }
 `;
 
-/* ─── Typing dots ──────────────────────────────────────────────────────────── */
+/* ── Typing indicator ───────────────────────────────────────────────────────── */
 function TypingDots() {
   return (
-    <div style={{ display:'flex', alignItems:'flex-end', gap:16 }}>
-      {/* Avatar */}
-      <div style={{
-        width:32, height:32, borderRadius:'50%', flexShrink:0,
-        background:'linear-gradient(135deg,#7c3aed,#5b21b6)',
-        display:'flex', alignItems:'center', justifyContent:'center',
-      }}>
-        <Scale size={13} color="white" />
-      </div>
-      <div style={{
-        display:'flex', gap:5, alignItems:'center',
-        background:'white', borderRadius:'18px 18px 18px 4px',
-        padding:'10px 16px',
-        boxShadow:'0 1px 4px rgba(0,0,0,.08)',
-        border:'1px solid #f3f4f6',
-      }}>
-        {[0,150,300].map(d => (
-          <span key={d} style={{
-            width:7, height:7, borderRadius:'50%', background:'#9ca3af',
-            display:'block', animation:'bounce 1s ease-in-out infinite',
-            animationDelay:`${d}ms`,
-          }} />
-        ))}
-      </div>
+    <div style={{ display:'flex', gap:5, padding:'10px 14px', background:'#f3f4f6', borderRadius:'16px 16px 16px 4px', width:'fit-content' }}>
+      {[0,150,300].map(d => (
+        <span key={d} style={{ width:6, height:6, borderRadius:'50%', background:'#9ca3af', display:'block', animation:`dot-bounce 1.2s ease-in-out ${d}ms infinite` }} />
+      ))}
     </div>
   );
 }
 
-/* ─── Single message bubble ────────────────────────────────────────────────── */
+/* ── Message bubble ─────────────────────────────────────────────────────────── */
 function Bubble({ role, text }) {
   const isBot = role === 'bot';
   return (
-    <div className={isBot ? 'iw-msg-bot' : 'iw-msg-user'}
-         style={{ display:'flex', alignItems:'flex-end', gap:10, justifyContent: isBot ? 'flex-start' : 'flex-end' }}>
-      {isBot && (
-        <div style={{
-          width:32, height:32, borderRadius:'50%', flexShrink:0,
-          background:'linear-gradient(135deg,#7c3aed,#5b21b6)',
-          display:'flex', alignItems:'center', justifyContent:'center',
-        }}>
-          <Scale size={13} color="white" />
-        </div>
-      )}
+    <div className={isBot ? 'iw-bot' : 'iw-user'}
+         style={{ display:'flex', justifyContent: isBot ? 'flex-start' : 'flex-end' }}>
       <div style={{
-        maxWidth:'74%', padding:'10px 14px', fontSize:14, lineHeight:1.5,
+        maxWidth:'78%', padding:'10px 14px', fontSize:13.5, lineHeight:1.55,
         whiteSpace:'pre-line', wordBreak:'break-word',
-        ...(isBot ? {
-          background:'white',
-          color:'#1f2937',
-          borderRadius:'18px 18px 18px 4px',
-          boxShadow:'0 1px 4px rgba(0,0,0,.08)',
-          border:'1px solid #f3f4f6',
-        } : {
-          background:'linear-gradient(135deg,#7c3aed,#6d28d9)',
-          color:'white',
-          borderRadius:'18px 18px 4px 18px',
-          boxShadow:'0 2px 8px rgba(109,40,217,.3)',
-        }),
+        borderRadius: isBot ? '16px 16px 16px 4px' : '16px 16px 4px 16px',
+        background: isBot ? '#f3f4f6' : '#7c3aed',
+        color: isBot ? '#1f2937' : '#fff',
       }}>
         {text}
       </div>
@@ -106,7 +53,7 @@ function Bubble({ role, text }) {
   );
 }
 
-/* ─── Chat panel ───────────────────────────────────────────────────────────── */
+/* ── Chat panel ─────────────────────────────────────────────────────────────── */
 function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLangChange }) {
   const [messages,  setMessages]  = useState([]);
   const [input,     setInput]     = useState('');
@@ -116,7 +63,6 @@ function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLa
   const [done,      setDone]      = useState(false);
   const bottomRef = useRef(null);
   const inputRef  = useRef(null);
-
   const es = lang === 'es';
 
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior:'smooth' }); }, [messages, typing]);
@@ -124,7 +70,6 @@ function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLa
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
     setTyping(true);
     intakeAPI.startSession('chat', lang)
       .then(({ data }) => {
@@ -134,14 +79,12 @@ function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLa
           if (cancelled) return;
           setTyping(false);
           setMessages([{ role:'bot', text:data.message, id:1 }]);
-          setLoading(false);
-        }, 700);
+        }, 600);
       })
       .catch(() => {
         if (cancelled) return;
         setTyping(false);
-        setMessages([{ role:'bot', text: es ? 'Algo salió mal. Por favor intente de nuevo.' : 'Something went wrong. Please try again later.', id:1 }]);
-        setLoading(false);
+        setMessages([{ role:'bot', text: es ? 'Algo salió mal. Intente de nuevo.' : 'Something went wrong. Please try again.', id:1 }]);
       });
     return () => { cancelled = true; };
   }, []);
@@ -152,10 +95,7 @@ function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLa
   const onInputChange = (e) => {
     const val = e.target.value;
     setInput(val);
-    // Auto-detect Spanish from typed text before first user message
-    if (lang === 'en' && onLangChange && messages.length <= 1 && detectSpanishText(val)) {
-      onLangChange('es');
-    }
+    if (lang === 'en' && onLangChange && messages.length <= 1 && detectSpanishText(val)) onLangChange('es');
   };
 
   const send = async () => {
@@ -172,123 +112,100 @@ function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLa
         addMsg('bot', data.message);
         setLoading(false);
         if (data.done) setDone(true);
-      }, 600);
+      }, 500);
     } catch {
       setTyping(false);
-      addMsg('bot', es ? 'Algo salió mal. Por favor intente de nuevo.' : 'Something went wrong. Please try again.');
+      addMsg('bot', es ? 'Algo salió mal. Intente de nuevo.' : 'Something went wrong. Please try again.');
       setLoading(false);
     }
   };
 
-  const onKey = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
-  };
-
-  const outerStyle = {
-    display:'flex', flexDirection:'column', overflow:'hidden',
-    borderRadius: inline ? 20 : 24,
-    maxHeight: inline ? 480 : '78vh',
-    background:'white',
-    boxShadow: inline
-      ? '0 4px 24px rgba(109,40,217,.15)'
-      : '0 16px 48px rgba(0,0,0,.18), 0 4px 12px rgba(109,40,217,.12)',
-    border:'1px solid rgba(109,40,217,.12)',
-    ...(managed || inline ? { width:'100%' } : {}),
-  };
+  const onKey = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
 
   return (
-    <div style={outerStyle}>
-      {/* ── Header ── */}
+    <div style={{
+      display:'flex', flexDirection:'column', overflow:'hidden',
+      borderRadius:20,
+      maxHeight: inline ? 480 : '78vh',
+      background:'#fff',
+      boxShadow:'0 8px 40px rgba(0,0,0,.14)',
+      border:'1px solid #e5e7eb',
+      ...(managed || inline ? { width:'100%' } : {}),
+    }}>
+
+      {/* Header */}
       <div style={{
-        background:'linear-gradient(135deg,#7c3aed 0%,#5b21b6 100%)',
-        padding:'16px 18px',
+        background:'#7c3aed',
+        padding:'14px 16px',
         display:'flex', alignItems:'center', justifyContent:'space-between',
         flexShrink:0,
       }}>
-        <div style={{ display:'flex', alignItems:'center', gap:12 }}>
-          {/* Bot avatar */}
+        <div style={{ display:'flex', alignItems:'center', gap:10 }}>
           <div style={{
-            width:42, height:42, borderRadius:'50%',
-            background:'rgba(255,255,255,.2)',
+            width:36, height:36, borderRadius:'50%',
+            background:'rgba(255,255,255,.15)',
             display:'flex', alignItems:'center', justifyContent:'center',
-            border:'2px solid rgba(255,255,255,.3)',
           }}>
-            <Scale size={18} color="white" />
+            <Scale size={16} color="#fff" />
           </div>
           <div>
-            <p style={{ margin:0, fontSize:15, fontWeight:700, color:'white', lineHeight:1.2 }}>
+            <p style={{ margin:0, fontSize:14, fontWeight:700, color:'#fff', lineHeight:1 }}>
               {es ? 'Consulta Legal' : 'Legal Intake'}
             </p>
-            <div style={{ display:'flex', alignItems:'center', gap:6, marginTop:3 }}>
-              <span style={{
-                width:8, height:8, borderRadius:'50%', background:'#34d399',
-                boxShadow:'0 0 6px #34d399', flexShrink:0,
-              }} />
-              <span style={{ fontSize:12, color:'rgba(255,255,255,.8)' }}>
-                {es ? 'En línea · Revisión gratuita' : 'Online · Free case review'}
-              </span>
-            </div>
+            <p style={{ margin:'3px 0 0', fontSize:11, color:'rgba(255,255,255,.7)', display:'flex', alignItems:'center', gap:5 }}>
+              <span style={{ width:6, height:6, borderRadius:'50%', background:'#34d399', display:'inline-block' }} />
+              {es ? 'En línea · Gratis' : 'Online · Free'}
+            </p>
           </div>
         </div>
+
         <div style={{ display:'flex', alignItems:'center', gap:6 }}>
-          {/* EN | ES toggle */}
           {onLangChange && (
-            <div style={{ display:'flex', borderRadius:8, overflow:'hidden', border:'1px solid rgba(255,255,255,.3)' }}>
+            <div style={{ display:'flex', borderRadius:6, overflow:'hidden', border:'1px solid rgba(255,255,255,.25)' }}>
               {['en','es'].map(l => (
-                <button key={l} onClick={() => onLangChange(l)}
-                  style={{
-                    padding:'3px 8px', border:'none', cursor:'pointer', fontSize:11, fontWeight:700,
-                    background: lang === l ? 'rgba(255,255,255,.9)' : 'transparent',
-                    color: lang === l ? '#7c3aed' : 'rgba(255,255,255,.7)',
-                    transition:'all .15s',
-                  }}>
-                  {l.toUpperCase()}
-                </button>
+                <button key={l} onClick={() => onLangChange(l)} style={{
+                  padding:'2px 7px', border:'none', cursor:'pointer', fontSize:10, fontWeight:700,
+                  background: lang === l ? 'rgba(255,255,255,.9)' : 'transparent',
+                  color: lang === l ? '#7c3aed' : 'rgba(255,255,255,.65)',
+                  transition:'all .12s',
+                }}>{l.toUpperCase()}</button>
               ))}
             </div>
           )}
           {!inline && onClose && (
             <button onClick={onClose} style={{
-              background:'rgba(255,255,255,.15)', border:'none', borderRadius:10,
-              padding:6, cursor:'pointer', display:'flex', alignItems:'center',
-              color:'white', transition:'background .15s',
-            }}
-              onMouseOver={e => e.currentTarget.style.background='rgba(255,255,255,.25)'}
-              onMouseOut={e  => e.currentTarget.style.background='rgba(255,255,255,.15)'}
-            >
-              <X size={16} />
+              background:'rgba(255,255,255,.12)', border:'none', borderRadius:8,
+              width:28, height:28, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center',
+              color:'#fff',
+            }}>
+              <X size={14} />
             </button>
           )}
         </div>
       </div>
 
-      {/* ── Messages ── */}
+      {/* Messages */}
       <div style={{
-        flex:1, overflowY:'auto', padding:'20px 16px',
-        display:'flex', flexDirection:'column', gap:14,
-        background:'#f9fafb',
-        minHeight:160,
+        flex:1, overflowY:'auto', padding:'16px 14px',
+        display:'flex', flexDirection:'column', gap:10,
+        background:'#fff', minHeight:160,
       }}>
         {messages.map(m => <Bubble key={m.id} role={m.role} text={m.text} />)}
         {typing && <TypingDots />}
         <div ref={bottomRef} />
       </div>
 
-      {/* ── Input ── */}
+      {/* Input */}
       {done ? (
-        <div style={{
-          padding:'16px 20px', background:'white',
-          borderTop:'1px solid #f3f4f6', textAlign:'center',
-        }}>
-          <p style={{ margin:0, fontSize:14, fontWeight:500, color:'#059669' }}>
-            {es ? '✅ Recibido — un abogado se comunicará con usted pronto.' : '✅ Received — an attorney will be in touch shortly.'}
+        <div style={{ padding:'14px 16px', borderTop:'1px solid #f3f4f6', textAlign:'center' }}>
+          <p style={{ margin:0, fontSize:13, fontWeight:600, color:'#059669' }}>
+            {es ? '✅ Recibido — un abogado le contactará pronto.' : '✅ Received — an attorney will be in touch shortly.'}
           </p>
         </div>
       ) : (
         <div style={{
-          padding:'12px 14px', background:'white',
-          borderTop:'1px solid #f3f4f6',
-          display:'flex', alignItems:'flex-end', gap:10,
+          padding:'10px 12px', borderTop:'1px solid #f3f4f6',
+          display:'flex', alignItems:'flex-end', gap:8, background:'#fff',
         }}>
           <textarea
             ref={inputRef}
@@ -299,33 +216,32 @@ function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLa
             placeholder={es ? 'Escriba su mensaje…' : 'Type your message…'}
             rows={1}
             style={{
-              flex:1, resize:'none', border:'1.5px solid #e5e7eb', borderRadius:14,
-              padding:'10px 14px', fontSize:14, color:'#111827',
-              background:'#f9fafb', outline:'none', maxHeight:100,
+              flex:1, resize:'none', border:'1.5px solid #e5e7eb', borderRadius:12,
+              padding:'9px 12px', fontSize:13.5, color:'#111827',
+              background:'#fafafa', outline:'none', maxHeight:90,
               fontFamily:'inherit', lineHeight:1.5,
-              transition:'border-color .15s',
+              transition:'border-color .12s',
               opacity: (loading || !sessionId) ? .5 : 1,
             }}
-            onFocus={e  => e.target.style.borderColor='#7c3aed'}
-            onBlur={e   => e.target.style.borderColor='#e5e7eb'}
+            onFocus={e  => e.target.style.borderColor = '#7c3aed'}
+            onBlur={e   => e.target.style.borderColor = '#e5e7eb'}
           />
-          <button
-            onClick={send}
+          <button onClick={send}
             disabled={!input.trim() || loading || !sessionId}
             style={{
-              width:40, height:40, borderRadius:12, border:'none', cursor:'pointer',
-              background:'linear-gradient(135deg,#7c3aed,#6d28d9)',
+              width:36, height:36, borderRadius:10, border:'none', cursor:'pointer',
+              background:'#7c3aed',
               display:'flex', alignItems:'center', justifyContent:'center',
-              flexShrink:0, opacity: (!input.trim() || loading || !sessionId) ? .4 : 1,
-              transition:'opacity .15s, transform .1s',
-              boxShadow:'0 2px 8px rgba(109,40,217,.35)',
+              flexShrink:0,
+              opacity: (!input.trim() || loading || !sessionId) ? .35 : 1,
+              transition:'opacity .12s, transform .1s',
             }}
-            onMouseDown={e => e.currentTarget.style.transform='scale(.93)'}
+            onMouseDown={e => e.currentTarget.style.transform='scale(.92)'}
             onMouseUp={e   => e.currentTarget.style.transform='scale(1)'}
           >
             {loading
-              ? <Loader2 size={16} color="white" style={{ animation:'spin 1s linear infinite' }} />
-              : <Send size={15} color="white" />}
+              ? <Loader2 size={15} color="#fff" style={{ animation:'spin 1s linear infinite' }} />
+              : <Send size={14} color="#fff" />}
           </button>
         </div>
       )}
@@ -333,23 +249,23 @@ function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLa
   );
 }
 
-/* ─── Constants for cursor tracking ───────────────────────────────────────── */
-const FOLLOW_MS = 8000;  // follow cursor for 8s — noticeable but not intrusive
-const BTN_R     = 60;    // button diameter px
+/* ── Constants ──────────────────────────────────────────────────────────────── */
+const FOLLOW_MS = 8000;
+const BTN_R     = 54;
 
-/* ─── Main export ──────────────────────────────────────────────────────────── */
+/* ── Main export ────────────────────────────────────────────────────────────── */
 export default function IntakeChatWidget({ inline = false }) {
-  const [open,       setOpen]       = useState(false);
-  const [started,    setStarted]    = useState(false);
-  const [following,  setFollowing]  = useState(true);
-  const [btnPos,     setBtnPos]     = useState(null);
-  const [openedAt,   setOpenedAt]   = useState(null);
-  const [showBubble, setShowBubble] = useState(false);
-  const [lang,        setLang]        = useState(
+  const [open,       setOpen]      = useState(false);
+  const [started,    setStarted]   = useState(false);
+  const [following,  setFollowing] = useState(false);
+  const [btnPos,     setBtnPos]    = useState(null);
+  const [openedAt,   setOpenedAt]  = useState(null);
+  const [showBubble, setShowBubble]= useState(false);
+  const [lang,       setLang]      = useState(
     () => (navigator.language || '').toLowerCase().startsWith('es') ? 'es' : 'en'
   );
 
-  const followingRef = useRef(false); // stays false until server confirms new IP
+  const followingRef = useRef(false);
   const curRef       = useRef({ x:0, y:0 });
   const tgtRef       = useRef({ x:0, y:0 });
   const rafRef       = useRef(null);
@@ -361,16 +277,16 @@ export default function IntakeChatWidget({ inline = false }) {
 
   useEffect(() => {
     const W = window.innerWidth, H = window.innerHeight;
-    const initX = W - BTN_R - 28, initY = H - BTN_R - 28;
+    const initX = W - BTN_R - 24, initY = H - BTN_R - 24;
     tgtRef.current = { x:initX, y:initY };
     curRef.current = { x:initX, y:initY };
 
-    const onMouseMove = (e) => {
+    const onMove = (e) => {
       if (!followingRef.current || openRef.current) return;
       const cW = window.innerWidth, cH = window.innerHeight;
       tgtRef.current = {
-        x: Math.min(Math.max(e.clientX + 20, 8), cW - BTN_R - 8),
-        y: Math.min(Math.max(e.clientY + 20, 8), cH - BTN_R - 8),
+        x: Math.min(Math.max(e.clientX + 18, 8), cW - BTN_R - 8),
+        y: Math.min(Math.max(e.clientY + 18, 8), cH - BTN_R - 8),
       };
     };
 
@@ -385,10 +301,9 @@ export default function IntakeChatWidget({ inline = false }) {
       rafRef.current = requestAnimationFrame(animate);
     };
 
-    document.addEventListener('mousemove', onMouseMove, { passive:true });
+    document.addEventListener('mousemove', onMove, { passive:true });
     rafRef.current = requestAnimationFrame(animate);
 
-    // Ask server if this IP is new — only follow if it is
     intakeAPI.visitorCheck().then(({ data }) => {
       if (data.isNew) {
         setBtnPos({ x:initX, y:initY });
@@ -400,155 +315,103 @@ export default function IntakeChatWidget({ inline = false }) {
           setBtnPos(null);
         }, FOLLOW_MS);
       }
-    }).catch(() => { /* network error — skip follow, just float */ });
+    }).catch(() => {});
 
-    const bubbleTimer = setTimeout(() => setShowBubble(true), 1400);
-
+    const bubbleTimer = setTimeout(() => setShowBubble(true), 1600);
     return () => {
-      document.removeEventListener('mousemove', onMouseMove);
+      document.removeEventListener('mousemove', onMove);
       cancelAnimationFrame(rafRef.current);
       clearTimeout(bubbleTimer);
     };
   }, []);
 
-  const handleOpen = () => {
-    setOpenedAt(btnPos ? { ...btnPos } : null);
-    setOpen(true);
-    setStarted(true);
-    setShowBubble(false);
-  };
+  const handleOpen  = () => { setOpenedAt(btnPos ? { ...btnPos } : null); setOpen(true); setStarted(true); setShowBubble(false); };
   const handleClose = () => setOpen(false);
 
-  /* Button tracks cursor for 8s, then floats at corner */
   const isFollowing = following && !!btnPos && !open;
   const buttonStyle = isFollowing
     ? { position:'fixed', left:btnPos.x, top:btnPos.y, zIndex:9999 }
-    : {
-        position:'fixed', bottom:24, right:28, zIndex:9999,
-        animation: !open ? 'bot-float 9s ease-in-out infinite' : 'none',
-      };
+    : { position:'fixed', bottom:24, right:24, zIndex:9999, animation: !open ? 'bot-float 9s ease-in-out infinite' : 'none' };
 
-  /* Speech bubble position (above & left of button) */
-  const bubbleStyle = (() => {
-    if (isFollowing && btnPos) {
-      return {
-        position:'fixed',
-        left: Math.max(8, btnPos.x - 80),
-        top:  Math.max(8, btnPos.y - 110),
-        zIndex:9999,
-        animation:'bubble-slide .3s ease-out forwards',
-      };
-    }
-    return {
-      position:'fixed', bottom:100, right:24, zIndex:9999,
-      animation:'bubble-slide .3s ease-out forwards',
-    };
-  })();
+  const bubbleStyle = isFollowing && btnPos
+    ? { position:'fixed', left:Math.max(8, btnPos.x - 70), top:Math.max(8, btnPos.y - 100), zIndex:9999, animation:'iw-in .25s ease-out forwards' }
+    : { position:'fixed', bottom:96, right:20, zIndex:9999, animation:'iw-in .25s ease-out forwards' };
 
-  /* Panel position — anchored above button where it was clicked */
   const panelStyle = (() => {
     if (!open || !openedAt) return null;
     const W = window.innerWidth;
-    const PW = Math.min(380, W - 32);
+    const PW = Math.min(370, W - 28);
     const left = Math.max(8, Math.min(openedAt.x + BTN_R / 2 - PW / 2, W - PW - 8));
     const bottom = Math.max(8, window.innerHeight - openedAt.y + 8);
-    return { position:'fixed', left, bottom, width:PW, maxHeight:'78vh', zIndex:9998 };
+    return { position:'fixed', left, bottom, width:PW, maxHeight:'78vh', zIndex:9998, animation:'iw-in .22s ease-out forwards' };
   })();
 
   return (
     <>
       <style>{GLOBAL_CSS}</style>
 
-      {/* Chat panel */}
       {open && (
         panelStyle
           ? <div style={panelStyle}><ChatPanel key={lang} lang={lang} onLangChange={setLang} onClose={handleClose} managed /></div>
           : <ChatPanel key={lang} lang={lang} onLangChange={setLang} onClose={handleClose} />
       )}
 
-      {/* Proactive bubble */}
+      {/* Speech bubble */}
       {showBubble && !open && (
         <div style={bubbleStyle}>
           <div style={{
-            display:'flex', alignItems:'flex-start', gap:12,
-            background:'white', borderRadius:20,
-            padding:'14px 16px',
-            boxShadow:'0 8px 32px rgba(109,40,217,.18), 0 2px 8px rgba(0,0,0,.08)',
-            border:'1px solid rgba(109,40,217,.15)',
-            maxWidth:260, position:'relative',
+            background:'#fff', borderRadius:14, padding:'12px 14px',
+            boxShadow:'0 4px 20px rgba(0,0,0,.12)',
+            border:'1px solid #e5e7eb',
+            maxWidth:230, position:'relative',
           }}>
-            {/* Avatar */}
-            <div style={{
-              width:38, height:38, borderRadius:'50%', flexShrink:0,
-              background:'linear-gradient(135deg,#7c3aed,#5b21b6)',
-              display:'flex', alignItems:'center', justifyContent:'center',
-            }}>
-              <Scale size={15} color="white" />
-            </div>
-            <div>
-              <p style={{ margin:0, fontSize:12, fontWeight:700, color:'#6d28d9', letterSpacing:.3 }}>
-                INTAKE ASSISTANT
-              </p>
-              <p style={{ margin:'4px 0 0', fontSize:13, color:'#374151', lineHeight:1.45 }}>
-                {lang === 'es'
-                  ? '¿Tiene una pregunta legal? Puedo conectarle con un abogado en minutos.'
-                  : 'Have a legal question? I can help connect you with an attorney in minutes.'}
-              </p>
-            </div>
-            {/* Tail pointing down-right toward button */}
+            <p style={{ margin:0, fontSize:12.5, color:'#374151', lineHeight:1.5 }}>
+              {lang === 'es'
+                ? '¿Tiene una pregunta legal? Puedo ayudarle ahora.'
+                : 'Have a legal question? I can help right now.'}
+            </p>
             <span style={{
-              position:'absolute', bottom:-8, right:22,
-              width:16, height:16, background:'white',
-              borderRight:'1px solid rgba(109,40,217,.15)',
-              borderBottom:'1px solid rgba(109,40,217,.15)',
-              transform:'rotate(45deg)', display:'block',
+              position:'absolute', bottom:-7, right:18,
+              width:13, height:13, background:'#fff',
+              borderRight:'1px solid #e5e7eb', borderBottom:'1px solid #e5e7eb',
+              transform:'rotate(45deg)',
             }} />
           </div>
         </div>
       )}
 
-      {/* Trigger button — circular */}
+      {/* Trigger button */}
       <button
         onClick={open ? handleClose : handleOpen}
         aria-label={open ? 'Close chat' : 'Start free case review'}
         style={{
           ...buttonStyle,
-          width:BTN_R, height:BTN_R,
-          borderRadius:'50%',
+          width:BTN_R, height:BTN_R, borderRadius:'50%',
           border:'none', cursor:'pointer',
-          background:'linear-gradient(135deg,#7c3aed 0%,#5b21b6 100%)',
+          background:'#7c3aed',
           display:'flex', alignItems:'center', justifyContent:'center',
-          boxShadow:'0 4px 20px rgba(109,40,217,.45)',
+          boxShadow:'0 4px 18px rgba(124,58,237,.4)',
           transition:'transform .15s, box-shadow .15s',
+          position: isFollowing ? 'fixed' : buttonStyle.position,
         }}
-        onMouseOver={e => {
-          e.currentTarget.style.transform = (isFollowing ? '' : '') + 'scale(1.08)';
-          e.currentTarget.style.boxShadow = '0 6px 28px rgba(109,40,217,.55)';
-        }}
-        onMouseOut={e => {
-          e.currentTarget.style.transform = 'scale(1)';
-          e.currentTarget.style.boxShadow = '0 4px 20px rgba(109,40,217,.45)';
-        }}
+        onMouseOver={e => { e.currentTarget.style.transform='scale(1.07)'; e.currentTarget.style.boxShadow='0 6px 24px rgba(124,58,237,.5)'; }}
+        onMouseOut={e  => { e.currentTarget.style.transform='scale(1)';    e.currentTarget.style.boxShadow='0 4px 18px rgba(124,58,237,.4)'; }}
       >
-        {/* Pulse ring — only when not yet started */}
         {!started && !open && (
           <span style={{
-            position:'absolute', inset:-6, borderRadius:'50%',
-            border:'2px solid rgba(124,58,237,.6)',
-            animation:'pulse-ring 2s ease-out infinite',
-            pointerEvents:'none',
+            position:'absolute', inset:-5, borderRadius:'50%',
+            border:'1.5px solid rgba(124,58,237,.4)',
+            animation:'iw-in 0s, bot-float 0s',
+            boxShadow:'0 0 0 0 rgba(124,58,237,.35)',
+            animationName:'pulse-ring2',
           }} />
         )}
-        {open
-          ? <X size={22} color="white" />
-          : <MessageCircle size={24} color="white" />
-        }
-        {/* Notification dot */}
+        {open ? <X size={20} color="#fff" /> : <MessageCircle size={22} color="#fff" />}
         {!started && !open && (
           <span style={{
-            position:'absolute', top:1, right:1,
-            width:14, height:14, borderRadius:'50%',
-            background:'#ef4444', border:'2.5px solid white',
+            position:'absolute', top:2, right:2,
+            width:12, height:12, borderRadius:'50%',
+            background:'#ef4444', border:'2px solid #fff',
           }} />
         )}
       </button>
