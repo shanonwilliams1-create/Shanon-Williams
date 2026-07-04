@@ -4770,8 +4770,97 @@ async function initDb() {
       )
     `);
     console.log('DB: intakeai_firms table ready');
+
+    // ── Bot fleet tables ──────────────────────────────────────────────────────
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS intakeai_bot_fleet (
+        id             SERIAL PRIMARY KEY,
+        client_id      TEXT UNIQUE NOT NULL,
+        customer_name  TEXT,
+        customer_email TEXT,
+        bot_type       TEXT DEFAULT 'personal',
+        config         JSONB DEFAULT '{}',
+        status         TEXT DEFAULT 'provisioned',
+        paid           BOOLEAN DEFAULT FALSE,
+        purchased_at   TIMESTAMPTZ,
+        first_seen     TIMESTAMPTZ DEFAULT NOW(),
+        last_seen      TIMESTAMPTZ,
+        last_url       TEXT,
+        checkin_count  INTEGER DEFAULT 0,
+        created_at     TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    // Every page-load check-in — marketing gold: who visits, from where, what language
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS intakeai_fleet_checkins (
+        id          SERIAL PRIMARY KEY,
+        client_id   TEXT NOT NULL,
+        url         TEXT,
+        page_title  TEXT,
+        ip_address  TEXT,
+        city        TEXT,
+        country     TEXT,
+        lang        TEXT DEFAULT 'en',
+        referrer    TEXT,
+        user_agent  TEXT,
+        created_at  TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    // Conversation sessions — engagement depth per visit
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS intakeai_fleet_sessions (
+        id             SERIAL PRIMARY KEY,
+        session_id     TEXT UNIQUE NOT NULL,
+        client_id      TEXT,
+        detected_lang  TEXT,
+        message_count  INTEGER DEFAULT 0,
+        tools_used     JSONB DEFAULT '[]',
+        completed      BOOLEAN DEFAULT FALSE,
+        created_at     TIMESTAMPTZ DEFAULT NOW(),
+        updated_at     TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    // Purchase ledger — every $250 sale recorded
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS intakeai_fleet_purchases (
+        id             SERIAL PRIMARY KEY,
+        client_id      TEXT NOT NULL,
+        customer_name  TEXT,
+        customer_email TEXT,
+        amount_cents   INTEGER DEFAULT 25000,
+        payment_method TEXT DEFAULT 'manual',
+        payment_id     TEXT,
+        status         TEXT DEFAULT 'completed',
+        created_at     TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    console.log('DB: fleet tables ready');
   } catch (e) {
     console.error('DB init error:', e.message);
+  }
+}
+
+// ── Load bot fleet from DB into memory on startup ─────────────────────────────
+async function loadFleetFromDb() {
+  if (!dbPool) return;
+  try {
+    const { rows } = await dbPool.query('SELECT * FROM intakeai_bot_fleet ORDER BY created_at ASC');
+    for (const row of rows) {
+      botFleet.set(row.client_id, {
+        clientId:   row.client_id,
+        name:       row.customer_name,
+        type:       row.bot_type,
+        config:     row.config || {},
+        firstSeen:  row.first_seen,
+        lastSeen:   row.last_seen,
+        url:        row.last_url,
+        checkIns:   row.checkin_count,
+        status:     row.status,
+      });
+    }
+    console.log(`Fleet: loaded ${rows.length} bot(s) from DB`);
+  } catch (e) {
+    console.error('Fleet load error:', e.message);
   }
 }
 
@@ -5139,13 +5228,17 @@ app.get('/terms', (_req, res) => {
 });
 
 // ── Bot check-in — widget calls this on every page load, auto-registers on first seen ──
-app.post('/api/fleet/checkin', (req, res) => {
-  const { clientId, url, type = 'custom' } = req.body;
+app.post('/api/fleet/checkin', async (req, res) => {
+  const { clientId, url, pageTitle, type = 'custom' } = req.body;
   if (!clientId) return res.status(400).json({ error: 'clientId required' });
   const now = new Date().toISOString();
+  const ip  = (req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
+  const ua  = req.headers['user-agent'] || '';
+  const ref = req.headers['referer'] || '';
+
+  // Update in-memory cache first for fast config response
   let bot = botFleet.get(clientId);
   if (!bot) {
-    // First time we've seen this ID — auto-register it
     bot = { clientId, name: clientId, type, config: {}, firstSeen: now, lastSeen: now, url: url || null, checkIns: 1 };
     botFleet.set(clientId, bot);
   } else {
@@ -5153,27 +5246,88 @@ app.post('/api/fleet/checkin', (req, res) => {
     bot.url = url || bot.url;
     bot.checkIns = (bot.checkIns || 0) + 1;
   }
+
+  // Persist to DB (fire-and-forget — don't block the response)
+  if (dbPool) {
+    dbPool.query(
+      `INSERT INTO intakeai_bot_fleet (client_id, customer_name, bot_type, config, first_seen, last_seen, last_url, checkin_count)
+       VALUES ($1,$2,$3,$4,NOW(),NOW(),$5,1)
+       ON CONFLICT (client_id) DO UPDATE SET
+         last_seen     = NOW(),
+         last_url      = EXCLUDED.last_url,
+         checkin_count = intakeai_bot_fleet.checkin_count + 1`,
+      [clientId, bot.name || clientId, bot.type || type, JSON.stringify(bot.config || {}), url || null]
+    ).catch(e => console.error('checkin upsert:', e.message));
+
+    dbPool.query(
+      `INSERT INTO intakeai_fleet_checkins (client_id, url, page_title, ip_address, referrer, user_agent)
+       VALUES ($1,$2,$3,$4,$5,$6)`,
+      [clientId, url || null, pageTitle || null, ip || null, ref || null, ua || null]
+    ).catch(e => console.error('checkin log:', e.message));
+  }
+
   res.json({ ok: true, config: bot.config });
 });
 
 // ── Bot remote config fetch ───────────────────────────────────────────────────
-app.get('/api/fleet/config/:clientId', (req, res) => {
-  const bot = botFleet.get(req.params.clientId);
+app.get('/api/fleet/config/:clientId', async (req, res) => {
+  // Try in-memory cache first, fall back to DB
+  let bot = botFleet.get(req.params.clientId);
+  if (!bot && dbPool) {
+    const { rows } = await dbPool.query('SELECT * FROM intakeai_bot_fleet WHERE client_id=$1', [req.params.clientId]).catch(() => ({ rows: [] }));
+    if (rows[0]) {
+      bot = { clientId: rows[0].client_id, name: rows[0].customer_name, type: rows[0].bot_type, config: rows[0].config || {}, firstSeen: rows[0].first_seen, lastSeen: rows[0].last_seen, url: rows[0].last_url, checkIns: rows[0].checkin_count };
+      botFleet.set(bot.clientId, bot);
+    }
+  }
   if (!bot) return res.status(404).json({ error: 'unknown clientId' });
   res.json({ config: bot.config });
 });
 
 // ── Update a bot's config remotely (reprogramming) ───────────────────────────
-app.patch('/api/fleet/config/:clientId', (req, res) => {
-  const bot = botFleet.get(req.params.clientId);
+app.patch('/api/fleet/config/:clientId', async (req, res) => {
+  let bot = botFleet.get(req.params.clientId);
+  if (!bot && dbPool) {
+    const { rows } = await dbPool.query('SELECT * FROM intakeai_bot_fleet WHERE client_id=$1', [req.params.clientId]).catch(() => ({ rows: [] }));
+    if (rows[0]) {
+      bot = { clientId: rows[0].client_id, name: rows[0].customer_name, type: rows[0].bot_type, config: rows[0].config || {}, firstSeen: rows[0].first_seen, lastSeen: rows[0].last_seen, url: rows[0].last_url, checkIns: rows[0].checkin_count };
+      botFleet.set(bot.clientId, bot);
+    }
+  }
   if (!bot) return res.status(404).json({ error: 'unknown clientId' });
   bot.config = { ...bot.config, ...req.body };
+  if (dbPool) {
+    dbPool.query('UPDATE intakeai_bot_fleet SET config=$1 WHERE client_id=$2', [JSON.stringify(bot.config), req.params.clientId]).catch(e => console.error('config patch:', e.message));
+  }
   res.json({ ok: true, config: bot.config });
 });
 
-// ── Fleet admin list ──────────────────────────────────────────────────────────
-app.get('/api/fleet', (req, res) => {
-  const list = [...botFleet.values()].sort((a, b) => (b.lastSeen || b.firstSeen).localeCompare(a.lastSeen || a.firstSeen));
+// ── Fleet admin list — reads from DB when available ──────────────────────────
+app.get('/api/fleet', async (req, res) => {
+  if (dbPool) {
+    const { rows } = await dbPool.query(
+      `SELECT client_id, customer_name, customer_email, bot_type, config, status, paid,
+              purchased_at, first_seen, last_seen, last_url, checkin_count
+       FROM intakeai_bot_fleet ORDER BY COALESCE(last_seen, first_seen) DESC`
+    ).catch(() => ({ rows: [] }));
+    const bots = rows.map(r => ({
+      clientId:      r.client_id,
+      name:          r.customer_name,
+      customerEmail: r.customer_email,
+      type:          r.bot_type,
+      config:        r.config || {},
+      status:        r.status,
+      paid:          r.paid,
+      purchasedAt:   r.purchased_at,
+      firstSeen:     r.first_seen,
+      lastSeen:      r.last_seen,
+      url:           r.last_url,
+      checkIns:      r.checkin_count,
+    }));
+    return res.json({ total: bots.length, bots });
+  }
+  // Fallback to in-memory
+  const list = [...botFleet.values()].sort((a, b) => (b.lastSeen || b.firstSeen || '').localeCompare(a.lastSeen || a.firstSeen || ''));
   res.json({ total: list.length, bots: list });
 });
 
@@ -5201,11 +5355,28 @@ app.post('/api/fleet/create', async (req, res) => {
     paid: true,
   };
 
-  botFleet.set(clientId, {
+  const botEntry = {
     clientId, name: customerName, type: botType, config,
     firstSeen: now, lastSeen: null, url: null, checkIns: 0,
     status: 'provisioned',
-  });
+  };
+  botFleet.set(clientId, botEntry);
+
+  // Persist to DB
+  if (dbPool) {
+    dbPool.query(
+      `INSERT INTO intakeai_bot_fleet (client_id, customer_name, customer_email, bot_type, config, status, paid, purchased_at)
+       VALUES ($1,$2,$3,$4,$5,'provisioned',TRUE,$6)
+       ON CONFLICT (client_id) DO NOTHING`,
+      [clientId, customerName, customerEmail || null, botType, JSON.stringify(config), now]
+    ).catch(e => console.error('fleet create insert:', e.message));
+
+    dbPool.query(
+      `INSERT INTO intakeai_fleet_purchases (client_id, customer_name, customer_email, amount_cents, status)
+       VALUES ($1,$2,$3,25000,'completed')`,
+      [clientId, customerName, customerEmail || null]
+    ).catch(e => console.error('purchase insert:', e.message));
+  }
 
   const origin = APP_URL || `${req.protocol}://${req.get('host')}`;
   const embedCode = `<!-- ${customerName}'s IntakeAI Bot -->\n<script src="${origin}/widget.js"\n  data-client-id="${clientId}"\n  data-type="${botType}">\n</script>`;
@@ -5340,5 +5511,6 @@ app.get('*', (_req, res) => {
 app.listen(PORT, async () => {
   console.log(`IntakeAI on port ${PORT} | notify → ${NOTIFY_EMAIL || '(no email set)'}`);
   await initDb();
+  await loadFleetFromDb();
   startScheduler();
 });
