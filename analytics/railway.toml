@@ -1,0 +1,11 @@
+[build]
+builder = "nixpacks"
+buildCommand = "npm install && npm run build"
+
+[deploy]
+startCommand = "node server.js"
+healthcheckPath = "/api/analytics/overview"
+restartPolicyType = "on_failure"
+
+[environments.production.variables]
+NODE_ENV = "production"

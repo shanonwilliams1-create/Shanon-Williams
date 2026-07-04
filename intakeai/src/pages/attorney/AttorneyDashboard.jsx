@@ -564,6 +564,37 @@ export default function AttorneyDashboard() {
               )}
             </div>
 
+            {/* Marketing Analytics Add-on */}
+            <div className="bg-gradient-to-br from-slate-900 to-indigo-950 rounded-2xl border border-indigo-900 shadow-sm p-5">
+              <div className="flex items-start justify-between gap-4 flex-wrap">
+                <div className="flex-1">
+                  <div className="flex items-center gap-2 mb-2">
+                    <span className="text-lg">📊</span>
+                    <p className="font-bold text-white text-sm">Marketing Analytics</p>
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-yellow-400/10 border border-yellow-400/30 text-yellow-400 font-semibold">Add-on</span>
+                  </div>
+                  <p className="text-slate-300 text-xs mb-3 max-w-md">
+                    See exactly which ad channels are producing retained clients, your cost-per-lead by source, conversion funnel, and full ROI — 4 months of data required for the complete report.
+                  </p>
+                  <div className="flex flex-wrap gap-4 text-xs">
+                    <span className="text-slate-400">📍 Lead source attribution</span>
+                    <span className="text-slate-400">💰 Cost per lead / ROI</span>
+                    <span className="text-slate-400">📈 Conversion funnel</span>
+                    <span className="text-slate-400">📅 Monthly reports</span>
+                  </div>
+                </div>
+                <div className="text-right flex-shrink-0">
+                  <p className="text-2xl font-extrabold text-white">$2,500<span className="text-slate-400 font-normal text-sm">/mo</span></p>
+                  <p className="text-xs text-slate-500 mb-3">4-month commitment</p>
+                  <button
+                    onClick={() => window.open(`${window.location.origin.replace('intakeai', 'analytics')}/dashboard?token=${attorney?.clientToken || ''}`, '_blank')}
+                    className="px-4 py-2 bg-yellow-400 text-slate-900 rounded-xl text-xs font-bold hover:bg-yellow-300 transition-colors">
+                    Activate Analytics →
+                  </button>
+                </div>
+              </div>
+            </div>
+
             {/* Inbound URL — receive leads FROM Lawyers.com, Avvo, FindLaw, etc. */}
             <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
               <div className="flex items-center gap-2 mb-1">
