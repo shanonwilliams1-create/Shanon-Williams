@@ -74,10 +74,29 @@ export default function AttorneyDashboard() {
   const [cancelConfirm, setCancelConfirm]   = useState(false);
   const [plans, setPlans]                   = useState([]);
   const [lastRefresh, setLastRefresh]   = useState(Date.now());
-  const [fleetBots, setFleetBots]       = useState([]);
-  const [fleetLoading, setFleetLoading] = useState(false);
-  const [fleetFetched, setFleetFetched] = useState(false);
-  const [fleetPatch, setFleetPatch]     = useState({});   // clientId → config JSON string being edited
+  const [fleetBots, setFleetBots]         = useState([]);
+  const [fleetLoading, setFleetLoading]   = useState(false);
+  const [fleetFetched, setFleetFetched]   = useState(false);
+  const [fleetPatch, setFleetPatch]       = useState({});  // clientId → config JSON string
+  const [fleetAvatarPicker, setFleetAvatarPicker] = useState(null); // clientId with picker open
+  const [fleetAvatarUrl, setFleetAvatarUrl]       = useState('');
+  const [fleetOwnerName, setFleetOwnerName]       = useState('');
+
+  // Pre-made professional avatars — $0.99 each
+  const AVATAR_STORE = [
+    { id:'a1',  url:'https://i.pravatar.cc/150?img=1',  label:'Professional #1' },
+    { id:'a2',  url:'https://i.pravatar.cc/150?img=3',  label:'Professional #2' },
+    { id:'a3',  url:'https://i.pravatar.cc/150?img=5',  label:'Professional #3' },
+    { id:'a4',  url:'https://i.pravatar.cc/150?img=7',  label:'Professional #4' },
+    { id:'a5',  url:'https://i.pravatar.cc/150?img=12', label:'Professional #5' },
+    { id:'a6',  url:'https://i.pravatar.cc/150?img=16', label:'Professional #6' },
+    { id:'a7',  url:'https://i.pravatar.cc/150?img=20', label:'Professional #7' },
+    { id:'a8',  url:'https://i.pravatar.cc/150?img=21', label:'Professional #8' },
+    { id:'a9',  url:'https://i.pravatar.cc/150?img=25', label:'Professional #9' },
+    { id:'a10', url:'https://i.pravatar.cc/150?img=27', label:'Professional #10' },
+    { id:'a11', url:'https://i.pravatar.cc/150?img=33', label:'Professional #11' },
+    { id:'a12', url:'https://i.pravatar.cc/150?img=35', label:'Professional #12' },
+  ];
   const [vips, setVips]                 = useState([]);
   const [vipLabel, setVipLabel]         = useState('');
   const [vipPhone, setVipPhone]         = useState('');
@@ -1079,79 +1098,163 @@ export default function AttorneyDashboard() {
             )}
 
             {!fleetLoading && fleetBots.length > 0 && (
-              <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))' }}>
+              <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(310px, 1fr))' }}>
                 {fleetBots.map(bot => {
-                  const editing = fleetPatch[bot.clientId] !== undefined;
+                  const editing     = fleetPatch[bot.clientId] !== undefined;
+                  const pickerOpen  = fleetAvatarPicker === bot.clientId;
+                  const currentAvatar = bot.config?.avatarUrl || '';
+                  const currentName   = bot.config?.ownerName || bot.name;
+
+                  const saveAvatar = async (url, name) => {
+                    await fetch(`/api/fleet/config/${bot.clientId}`, {
+                      method: 'PATCH',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ avatarUrl: url, ownerName: name }),
+                      credentials: 'include',
+                    });
+                    setFleetAvatarPicker(null);
+                    fetchFleet();
+                  };
+
                   return (
-                    <div key={bot.clientId} className="bg-white rounded-2xl border border-gray-200 p-4 flex flex-col gap-3 shadow-sm hover:border-violet-300 transition-colors">
-                      {/* Header */}
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="font-bold text-gray-900 text-sm">{bot.name}</p>
+                    <div key={bot.clientId} className="bg-white rounded-2xl border border-gray-200 shadow-sm flex flex-col overflow-hidden hover:border-violet-300 transition-colors">
+
+                      {/* Bot header with avatar */}
+                      <div className="flex items-center gap-3 p-4 border-b border-gray-100">
+                        <div className="relative flex-shrink-0">
+                          {currentAvatar
+                            ? <img src={currentAvatar} alt="" className="w-12 h-12 rounded-full object-cover border-2 border-violet-200" />
+                            : <div className="w-12 h-12 rounded-full bg-violet-100 flex items-center justify-center text-lg">🤖</div>
+                          }
+                          <span className="absolute bottom-0 right-0 w-3 h-3 bg-green-400 rounded-full border-2 border-white" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="font-bold text-gray-900 text-sm truncate">{currentName}</p>
                           <code className="text-xs text-violet-600 bg-violet-50 px-1.5 py-0.5 rounded">{bot.clientId}</code>
                         </div>
-                        <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-500 capitalize">{bot.type}</span>
+                        <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-500 capitalize flex-shrink-0">{bot.type}</span>
                       </div>
 
-                      {/* Stats */}
-                      <div className="grid grid-cols-2 gap-2 text-xs text-gray-500">
-                        <div>
-                          <span className="font-semibold text-gray-700">{bot.checkIns || 0}</span> check-ins
-                        </div>
-                        <div>
-                          Last seen: <span className="font-semibold text-gray-700">
-                            {bot.lastSeen ? new Date(bot.lastSeen).toLocaleDateString() : 'never'}
-                          </span>
+                      <div className="p-4 flex flex-col gap-3 flex-1">
+                        {/* Stats */}
+                        <div className="flex gap-4 text-xs text-gray-500">
+                          <span><span className="font-semibold text-gray-700">{bot.checkIns || 0}</span> check-ins</span>
+                          <span>Last seen: <span className="font-semibold text-gray-700">{bot.lastSeen ? new Date(bot.lastSeen).toLocaleDateString() : 'never'}</span></span>
                         </div>
                         {bot.url && (
-                          <div className="col-span-2 truncate">
-                            <a href={bot.url} target="_blank" rel="noreferrer"
-                              className="text-blue-500 hover:underline">{bot.url}</a>
+                          <a href={bot.url} target="_blank" rel="noreferrer" className="text-xs text-blue-500 hover:underline truncate block">{bot.url}</a>
+                        )}
+
+                        {/* Avatar picker */}
+                        {pickerOpen ? (
+                          <div className="flex flex-col gap-3">
+                            <div className="flex items-center justify-between">
+                              <p className="text-xs font-bold text-gray-700">🖼️ Choose an Avatar — $0.99</p>
+                              <button onClick={() => setFleetAvatarPicker(null)} className="text-xs text-gray-400 hover:text-gray-600">✕ Close</button>
+                            </div>
+
+                            {/* Pre-made gallery */}
+                            <div className="grid grid-cols-6 gap-1.5">
+                              {AVATAR_STORE.map(a => (
+                                <button key={a.id} onClick={() => { setFleetAvatarUrl(a.url); }}
+                                  title={a.label}
+                                  className="relative group"
+                                  style={{ outline: fleetAvatarUrl === a.url ? '2px solid #7c3aed' : 'none', borderRadius: 8 }}>
+                                  <img src={a.url} alt={a.label} className="w-full aspect-square rounded-lg object-cover" />
+                                  {fleetAvatarUrl === a.url && (
+                                    <span className="absolute inset-0 rounded-lg bg-violet-600/20 flex items-center justify-center text-violet-700 font-bold text-lg">✓</span>
+                                  )}
+                                </button>
+                              ))}
+                            </div>
+
+                            <p className="text-xs text-gray-400 text-center">— or use your own photo —</p>
+
+                            {/* Custom URL */}
+                            <input
+                              type="url"
+                              placeholder="Paste photo URL…"
+                              value={fleetAvatarUrl.startsWith('https://i.pravatar') ? '' : fleetAvatarUrl}
+                              onChange={e => setFleetAvatarUrl(e.target.value)}
+                              className="text-xs border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:border-violet-400"
+                            />
+
+                            {/* Owner name */}
+                            <input
+                              type="text"
+                              placeholder="Owner name (shown in header)…"
+                              value={fleetOwnerName}
+                              onChange={e => setFleetOwnerName(e.target.value)}
+                              className="text-xs border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:border-violet-400"
+                            />
+
+                            {/* Preview */}
+                            {fleetAvatarUrl && (
+                              <div className="flex items-center gap-2 bg-violet-50 rounded-lg p-2">
+                                <img src={fleetAvatarUrl} alt="" className="w-8 h-8 rounded-full object-cover" />
+                                <span className="text-xs text-violet-700 font-medium">{fleetOwnerName || 'Preview'}</span>
+                              </div>
+                            )}
+
+                            <button
+                              onClick={() => saveAvatar(fleetAvatarUrl, fleetOwnerName || currentName)}
+                              disabled={!fleetAvatarUrl}
+                              className="text-xs font-bold bg-violet-600 text-white rounded-lg py-2 hover:bg-violet-700 transition-colors disabled:opacity-30">
+                              ✅ Set Avatar & Push to Bot
+                            </button>
                           </div>
+                        ) : (
+                          <button
+                            onClick={() => { setFleetAvatarPicker(bot.clientId); setFleetAvatarUrl(currentAvatar); setFleetOwnerName(currentName); }}
+                            className="text-xs font-semibold text-violet-600 hover:text-violet-800 text-left transition-colors">
+                            {currentAvatar ? '🖼️ Change avatar →' : '🖼️ Add owner face — $0.99 →'}
+                          </button>
+                        )}
+
+                        {/* Config / reprogram */}
+                        {!pickerOpen && (
+                          !editing ? (
+                            <button
+                              onClick={() => setFleetPatch(p => ({ ...p, [bot.clientId]: JSON.stringify(bot.config, null, 2) }))}
+                              className="text-xs font-semibold text-gray-400 hover:text-violet-700 text-left transition-colors">
+                              ✏️ Reprogram config ($35) →
+                            </button>
+                          ) : (
+                            <div className="flex flex-col gap-2">
+                              <textarea
+                                rows={4}
+                                className="text-xs font-mono border border-gray-200 rounded-lg p-2 resize-none focus:outline-none focus:border-violet-400"
+                                value={fleetPatch[bot.clientId]}
+                                onChange={e => setFleetPatch(p => ({ ...p, [bot.clientId]: e.target.value }))}
+                              />
+                              <div className="flex gap-2">
+                                <button
+                                  onClick={async () => {
+                                    try {
+                                      const config = JSON.parse(fleetPatch[bot.clientId]);
+                                      await fetch(`/api/fleet/config/${bot.clientId}`, {
+                                        method: 'PATCH',
+                                        headers: { 'Content-Type': 'application/json' },
+                                        body: JSON.stringify(config),
+                                        credentials: 'include',
+                                      });
+                                      setFleetPatch(p => { const n = { ...p }; delete n[bot.clientId]; return n; });
+                                      fetchFleet();
+                                    } catch { alert('Invalid JSON'); }
+                                  }}
+                                  className="flex-1 text-xs font-semibold bg-violet-600 text-white rounded-lg py-1.5 hover:bg-violet-700 transition-colors">
+                                  Save & Push
+                                </button>
+                                <button
+                                  onClick={() => setFleetPatch(p => { const n = { ...p }; delete n[bot.clientId]; return n; })}
+                                  className="text-xs text-gray-400 hover:text-gray-600 px-2">
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          )
                         )}
                       </div>
-
-                      {/* Config / reprogram */}
-                      {!editing ? (
-                        <button
-                          onClick={() => setFleetPatch(p => ({ ...p, [bot.clientId]: JSON.stringify(bot.config, null, 2) }))}
-                          className="mt-auto text-xs font-semibold text-violet-600 hover:text-violet-800 text-left transition-colors">
-                          ✏️ Reprogram config →
-                        </button>
-                      ) : (
-                        <div className="flex flex-col gap-2">
-                          <textarea
-                            rows={5}
-                            className="text-xs font-mono border border-gray-200 rounded-lg p-2 resize-none focus:outline-none focus:border-violet-400"
-                            value={fleetPatch[bot.clientId]}
-                            onChange={e => setFleetPatch(p => ({ ...p, [bot.clientId]: e.target.value }))}
-                          />
-                          <div className="flex gap-2">
-                            <button
-                              onClick={async () => {
-                                try {
-                                  const config = JSON.parse(fleetPatch[bot.clientId]);
-                                  await fetch(`/api/fleet/config/${bot.clientId}`, {
-                                    method: 'PATCH',
-                                    headers: { 'Content-Type': 'application/json' },
-                                    body: JSON.stringify(config),
-                                    credentials: 'include',
-                                  });
-                                  setFleetPatch(p => { const n = { ...p }; delete n[bot.clientId]; return n; });
-                                  fetchFleet();
-                                } catch { alert('Invalid JSON'); }
-                              }}
-                              className="flex-1 text-xs font-semibold bg-violet-600 text-white rounded-lg py-1.5 hover:bg-violet-700 transition-colors">
-                              Save & Push
-                            </button>
-                            <button
-                              onClick={() => setFleetPatch(p => { const n = { ...p }; delete n[bot.clientId]; return n; })}
-                              className="text-xs text-gray-400 hover:text-gray-600 px-2">
-                              Cancel
-                            </button>
-                          </div>
-                        </div>
-                      )}
                     </div>
                   );
                 })}
