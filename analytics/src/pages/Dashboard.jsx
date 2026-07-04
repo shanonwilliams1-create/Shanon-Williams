@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   BarChart2, TrendingUp, Users, DollarSign, Target,
   AlertCircle, CheckCircle, Clock, ChevronDown, Plus, X,
-  Download, RefreshCw, Scale
+  Download, RefreshCw, Scale, Search, ChevronRight
 } from 'lucide-react';
 
 const TOKEN = new URLSearchParams(window.location.search).get('token') ||
@@ -94,22 +94,210 @@ function FunnelBar({ label, count, total, color }) {
   );
 }
 
-/* ── Add spend modal ─────────────────────────────────────────────────────────── */
-const CHANNELS = ['google_ads', 'lawyers_com', 'martindale', 'avvo', 'findlaw', 'facebook_ads', 'tv', 'billboard', 'radio', 'referral', 'other'];
+/* ── Comprehensive spend categories ─────────────────────────────────────────── */
+const SPEND_CATEGORIES = [
+  {
+    label: '🔍 Search Advertising',
+    channels: [
+      { key: 'google_ads_search',       label: 'Google Ads — Search',            hint: 'Keywords like "personal injury attorney near me"' },
+      { key: 'google_ads_lsa',          label: 'Google Local Services Ads',       hint: 'Pay-per-lead ads that appear above search results' },
+      { key: 'google_ads_display',      label: 'Google Ads — Display',            hint: 'Banner ads on websites across the Google network' },
+      { key: 'google_ads_youtube',      label: 'Google Ads — YouTube',            hint: 'Video ads on YouTube' },
+      { key: 'bing_ads',                label: 'Microsoft/Bing Ads',              hint: 'Search ads on Bing and Yahoo' },
+      { key: 'google_business_profile', label: 'Google Business Profile',         hint: 'Paid features, photos, promoted listings' },
+    ],
+  },
+  {
+    label: '📱 Social Media Advertising',
+    channels: [
+      { key: 'facebook_ads',    label: 'Facebook Ads',       hint: 'Feed, Stories, and Messenger ads' },
+      { key: 'instagram_ads',   label: 'Instagram Ads',      hint: 'Feed and Stories ads via Meta' },
+      { key: 'tiktok_ads',      label: 'TikTok Ads',         hint: 'Short video ads — growing fast for legal' },
+      { key: 'linkedin_ads',    label: 'LinkedIn Ads',        hint: 'Good for business law and employment cases' },
+      { key: 'snapchat_ads',    label: 'Snapchat Ads',        hint: 'Reaches 18–34 demographic' },
+      { key: 'twitter_x_ads',   label: 'Twitter / X Ads',    hint: 'Promoted tweets and trend ads' },
+      { key: 'nextdoor_ads',    label: 'Nextdoor Ads',        hint: 'Hyper-local neighborhood advertising' },
+      { key: 'reddit_ads',      label: 'Reddit Ads',          hint: 'Community-targeted ads' },
+      { key: 'pinterest_ads',   label: 'Pinterest Ads',       hint: 'Niche — good for estate planning, family law' },
+      { key: 'youtube_organic', label: 'YouTube Channel',     hint: 'Video production costs for organic YouTube' },
+    ],
+  },
+  {
+    label: '⚖️ Legal Directories & Lead Gen',
+    channels: [
+      { key: 'lawyers_com',     label: 'Lawyers.com',         hint: 'Martindale-Hubbell lead generation platform' },
+      { key: 'martindale_nolo', label: 'Martindale-Nolo',     hint: 'Nolo.com and martindale.com combined network' },
+      { key: 'avvo',            label: 'Avvo',                 hint: 'Attorney profiles and sponsored listings' },
+      { key: 'findlaw',         label: 'FindLaw',              hint: 'Thomson Reuters attorney directory' },
+      { key: 'justia',          label: 'Justia',               hint: 'Free and premium attorney profiles' },
+      { key: 'legalmatch',      label: 'LegalMatch',           hint: 'Pay-per-client matching service' },
+      { key: 'lawinfo',         label: 'LawInfo',              hint: 'Attorney directory and lead gen' },
+      { key: 'thumbtack',       label: 'Thumbtack',            hint: 'Pay-per-lead service marketplace' },
+      { key: 'bark',            label: 'Bark.com',             hint: 'Lead generation service marketplace' },
+      { key: 'yelp_ads',        label: 'Yelp for Business',   hint: 'Paid Yelp listing and ads' },
+      { key: 'bbb_listing',     label: 'BBB Listing',          hint: 'Better Business Bureau accreditation and listing' },
+      { key: 'super_lawyers',   label: 'Super Lawyers',        hint: 'Directory listing and badge licensing' },
+      { key: 'best_lawyers',    label: 'Best Lawyers',         hint: 'Peer-reviewed directory listing' },
+      { key: 'attorney_pages',  label: 'AttorneyPages.com',   hint: 'Attorney directory listing' },
+    ],
+  },
+  {
+    label: '📺 Traditional Media',
+    channels: [
+      { key: 'tv_local',       label: 'TV — Local Broadcast',  hint: 'Local news and network TV spots' },
+      { key: 'tv_cable',       label: 'TV — Cable',             hint: 'Cable channel advertising' },
+      { key: 'tv_streaming',   label: 'TV — Streaming/OTT',    hint: 'Hulu, Peacock, Paramount+ ads' },
+      { key: 'radio_am_fm',    label: 'Radio — AM/FM',          hint: 'Broadcast radio spots' },
+      { key: 'radio_streaming', label: 'Radio — Streaming',    hint: 'Spotify, Pandora, iHeartRadio ads' },
+      { key: 'podcast_ads',    label: 'Podcast Advertising',    hint: 'Sponsorship or host-read ads on podcasts' },
+      { key: 'billboard',      label: 'Billboard / Outdoor',    hint: 'Static or digital billboards' },
+      { key: 'transit_ads',    label: 'Transit Ads',            hint: 'Bus, subway, airport advertising' },
+      { key: 'newspaper',      label: 'Newspaper Ads',          hint: 'Print newspaper display or classified ads' },
+      { key: 'magazine',       label: 'Magazine Ads',           hint: 'Local or trade magazine advertising' },
+      { key: 'yellow_pages',   label: 'Yellow Pages / Print Directory', hint: 'Print directory listings' },
+    ],
+  },
+  {
+    label: '📬 Direct Mail & Print',
+    channels: [
+      { key: 'direct_mail',       label: 'Direct Mail Campaign',    hint: 'Postcards or letters mailed to prospects' },
+      { key: 'postcard_mailer',   label: 'Postcard Mailers',        hint: 'Targeted postcard campaigns by zip code' },
+      { key: 'brochures',         label: 'Brochures / Flyers',      hint: 'Printed materials for distribution' },
+      { key: 'business_cards',    label: 'Business Cards',          hint: 'Even $50 on cards is tracked spend' },
+      { key: 'branded_merch',     label: 'Branded Merchandise',     hint: 'Pens, notepads, tote bags, etc.' },
+      { key: 'signage',           label: 'Office / Vehicle Signage', hint: 'Building signs, vehicle wraps, window decals' },
+      { key: 'banners',           label: 'Banners & Displays',       hint: 'Event banners, pop-up displays' },
+    ],
+  },
+  {
+    label: '🌐 Website & SEO',
+    channels: [
+      { key: 'seo_agency',        label: 'SEO Agency / Consultant', hint: 'Monthly retainer for search optimization' },
+      { key: 'seo_tools',         label: 'SEO Tools',               hint: 'Ahrefs, SEMrush, Moz subscriptions' },
+      { key: 'content_writing',   label: 'Content Writing',         hint: 'Blog posts, practice area pages, articles' },
+      { key: 'press_releases',    label: 'Press Releases',          hint: 'PR Newswire, Business Wire distribution' },
+      { key: 'link_building',     label: 'Link Building',           hint: 'Paid mentions, guest posts, citations' },
+      { key: 'local_citations',   label: 'Local Citations',         hint: 'Directory submissions, NAP consistency services' },
+      { key: 'website_design',    label: 'Website Design / Redesign', hint: 'One-time or ongoing website work' },
+      { key: 'landing_pages',     label: 'Landing Page Creation',   hint: 'Campaign-specific landing pages' },
+      { key: 'web_hosting',       label: 'Web Hosting & Domain',    hint: 'Annual hosting and domain registration costs' },
+      { key: 'video_production',  label: 'Video Production',        hint: 'Attorney bio videos, explainer videos' },
+    ],
+  },
+  {
+    label: '📧 Email & SMS Marketing',
+    channels: [
+      { key: 'email_marketing',   label: 'Email Marketing Platform', hint: 'Mailchimp, Constant Contact, etc.' },
+      { key: 'email_campaigns',   label: 'Email Campaign Costs',    hint: 'Design, copywriting for email blasts' },
+      { key: 'sms_marketing',     label: 'SMS / Text Marketing',     hint: 'Broadcast text message campaigns' },
+      { key: 'newsletter',        label: 'Newsletter Production',    hint: 'Monthly newsletter design and send' },
+    ],
+  },
+  {
+    label: '🤝 Referrals & Networking',
+    channels: [
+      { key: 'referral_fees',       label: 'Referral Fees Paid',       hint: 'Fees paid to referring attorneys or sources' },
+      { key: 'bar_association',     label: 'Bar Association Membership', hint: 'State, local, or specialty bar dues' },
+      { key: 'legal_networking',    label: 'Legal Networking Events',   hint: 'Attorney mixer events, bar events' },
+      { key: 'chamber_commerce',    label: 'Chamber of Commerce',       hint: 'Membership dues and event fees' },
+      { key: 'bni_networking',      label: 'BNI / Networking Groups',   hint: 'Business networking group memberships' },
+      { key: 'client_gifts',        label: 'Client Gifts',              hint: 'Holiday gifts, thank-you gifts to clients' },
+      { key: 'client_events',       label: 'Client Appreciation Events', hint: 'Events hosted for current or past clients' },
+      { key: 'referral_gifts',      label: 'Referral Source Gifts',     hint: 'Gifts to doctors, therapists, agents who refer' },
+    ],
+  },
+  {
+    label: '🎤 Events & Sponsorships',
+    channels: [
+      { key: 'event_sponsorship',   label: 'Event Sponsorship',         hint: 'Sponsoring local events, races, galas' },
+      { key: 'sports_sponsorship',  label: 'Sports Team Sponsorship',   hint: 'Youth leagues, local sports teams' },
+      { key: 'charity_sponsorship', label: 'Charity Sponsorship',       hint: 'Charity galas, fundraisers, golf tournaments' },
+      { key: 'trade_show',          label: 'Trade Show / Conference',   hint: 'Booth fees, travel, materials' },
+      { key: 'seminar_webinar',     label: 'Seminar / Webinar Hosting', hint: 'Hosting educational events for prospects' },
+      { key: 'speaking_fees',       label: 'Speaking Engagements',      hint: 'Costs to speak at community events' },
+      { key: 'cle_networking',      label: 'CLE Events (Networking)',   hint: 'CLE attended primarily for attorney networking' },
+    ],
+  },
+  {
+    label: '📣 PR & Reputation',
+    channels: [
+      { key: 'pr_agency',           label: 'PR Agency / Consultant',    hint: 'Monthly PR retainer' },
+      { key: 'reputation_mgmt',     label: 'Reputation Management',     hint: 'Birdeye, Podium, ReviewTrackers' },
+      { key: 'review_generation',   label: 'Review Generation Tools',   hint: 'Software to request and manage reviews' },
+      { key: 'award_submissions',   label: 'Award Submissions',          hint: 'Super Lawyers, Best Lawyers, local awards' },
+      { key: 'influencer',          label: 'Influencer / Creator Deals', hint: 'Paid partnerships with local influencers' },
+    ],
+  },
+  {
+    label: '🛠️ Marketing Tools & Software',
+    channels: [
+      { key: 'crm_software',        label: 'CRM Software',              hint: 'Clio, Salesforce, HubSpot, etc.' },
+      { key: 'marketing_automation',label: 'Marketing Automation',      hint: 'Automated email/text follow-up tools' },
+      { key: 'call_tracking',       label: 'Call Tracking Software',    hint: 'CallRail, WhatConverts — tracks phone leads' },
+      { key: 'chat_software',       label: 'Chat Software',             hint: 'Live chat tools (other than IntakeAI)' },
+      { key: 'analytics_tools',     label: 'Analytics Tools',           hint: 'Analytics platforms beyond IntakeAI' },
+      { key: 'design_tools',        label: 'Design Tools',              hint: 'Canva, Adobe, freelance graphic design' },
+      { key: 'social_mgmt_tools',   label: 'Social Media Management',   hint: 'Hootsuite, Buffer, Sprout Social' },
+      { key: 'virtual_receptionist',label: 'Virtual Receptionist',      hint: 'Smith.ai, Ruby Receptionists (other than IntakeAI)' },
+    ],
+  },
+  {
+    label: '👥 Staff & Agency',
+    channels: [
+      { key: 'marketing_agency',    label: 'Marketing Agency Retainer', hint: 'Full-service agency monthly fee' },
+      { key: 'in_house_marketing',  label: 'In-House Marketing Staff',  hint: 'Salary/wages for marketing employees' },
+      { key: 'freelance_design',    label: 'Freelance Design / Copy',   hint: 'Fiverr, Upwork, freelance contractors' },
+      { key: 'photography',         label: 'Photography',               hint: 'Professional headshots, office photos' },
+    ],
+  },
+  {
+    label: '📦 Other',
+    channels: [
+      { key: 'community_involvement', label: 'Community Involvement',   hint: 'Donations, local outreach that builds brand' },
+      { key: 'vehicle_wrap',          label: 'Vehicle Wrap',            hint: 'Firm-branded vehicle advertising' },
+      { key: 'app_advertising',       label: 'App Advertising',         hint: 'Ads inside mobile apps' },
+      { key: 'other',                 label: 'Other / Miscellaneous',   hint: 'Any spend not listed above' },
+    ],
+  },
+];
+
+const ALL_CHANNELS = SPEND_CATEGORIES.flatMap(c => c.channels);
 
 function AddSpendModal({ onClose, onSave }) {
-  const [channel, setChannel] = useState('google_ads');
-  const [amount,  setAmount]  = useState('');
-  const [start,   setStart]   = useState(new Date().toISOString().slice(0, 7) + '-01');
-  const [end,     setEnd]     = useState(new Date().toISOString().slice(0, 10));
-  const [saving,  setSaving]  = useState(false);
+  const [category,  setCategory]  = useState('');
+  const [channel,   setChannel]   = useState('');
+  const [customKey, setCustomKey] = useState('');
+  const [amount,    setAmount]    = useState('');
+  const [notes,     setNotes]     = useState('');
+  const [start,     setStart]     = useState(new Date().toISOString().slice(0, 7) + '-01');
+  const [end,       setEnd]       = useState(new Date().toISOString().slice(0, 10));
+  const [saving,    setSaving]    = useState(false);
+  const [search,    setSearch]    = useState('');
+
+  const filteredCats = search.trim()
+    ? [{ label: '🔎 Search results', channels: ALL_CHANNELS.filter(c =>
+        c.label.toLowerCase().includes(search.toLowerCase()) ||
+        c.hint.toLowerCase().includes(search.toLowerCase())
+      )}]
+    : category
+      ? SPEND_CATEGORIES.filter(c => c.label === category)
+      : SPEND_CATEGORIES;
+
+  const selectedChannel = ALL_CHANNELS.find(c => c.key === channel);
 
   const save = async () => {
-    if (!amount) return;
+    const finalKey = channel === 'other' && customKey.trim() ? customKey.trim().toLowerCase().replace(/\s+/g, '_') : channel;
+    if (!finalKey || !amount) return;
     setSaving(true);
     await api('/api/analytics/spend', {
       method: 'POST',
-      body: JSON.stringify({ channel, amount: parseFloat(amount), period_start: start, period_end: end }),
+      body: JSON.stringify({
+        channel: finalKey,
+        amount: parseFloat(amount),
+        notes: notes.trim() || null,
+        period_start: start,
+        period_end: end,
+      }),
     });
     setSaving(false);
     onSave();
@@ -117,45 +305,147 @@ function AddSpendModal({ onClose, onSave }) {
   };
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6">
-        <div className="flex items-center justify-between mb-5">
-          <h3 className="font-bold text-gray-900">Log Ad Spend</h3>
-          <button onClick={onClose}><X size={18} className="text-gray-400" /></button>
-        </div>
-        <div className="space-y-4">
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl flex flex-col" style={{ maxHeight: '90vh' }}>
+
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 pt-5 pb-4 border-b border-gray-100 flex-shrink-0">
           <div>
-            <label className="block text-xs font-semibold text-gray-600 mb-1.5">Channel</label>
-            <select value={channel} onChange={e => setChannel(e.target.value)}
-                    className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm text-gray-900 focus:outline-none focus:border-violet-400">
-              {CHANNELS.map(c => <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>)}
-            </select>
+            <h3 className="font-bold text-gray-900">Log Marketing Spend</h3>
+            <p className="text-xs text-gray-400 mt-0.5">Every dollar tracked builds your ROI picture</p>
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-gray-600 mb-1.5">Amount ($)</label>
-            <input type="number" value={amount} onChange={e => setAmount(e.target.value)}
-                   placeholder="4200" min="0"
-                   className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm text-gray-900 focus:outline-none focus:border-violet-400" />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1.5">Period Start</label>
-              <input type="date" value={start} onChange={e => setStart(e.target.value)}
-                     className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm text-gray-900 focus:outline-none focus:border-violet-400" />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1.5">Period End</label>
-              <input type="date" value={end} onChange={e => setEnd(e.target.value)}
-                     className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm text-gray-900 focus:outline-none focus:border-violet-400" />
-            </div>
-          </div>
-        </div>
-        <div className="flex gap-3 mt-6">
-          <button onClick={onClose} className="flex-1 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold text-gray-600 hover:bg-gray-50">Cancel</button>
-          <button onClick={save} disabled={saving || !amount}
-                  className="flex-1 py-2.5 rounded-xl text-sm font-semibold text-white bg-violet-600 hover:bg-violet-700 disabled:opacity-50">
-            {saving ? 'Saving…' : 'Save'}
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100">
+            <X size={18} className="text-gray-400" />
           </button>
+        </div>
+
+        <div className="flex flex-col md:flex-row flex-1 overflow-hidden">
+
+          {/* Left — channel picker */}
+          <div className="md:w-1/2 flex flex-col border-b md:border-b-0 md:border-r border-gray-100 overflow-hidden">
+            {/* Search */}
+            <div className="px-4 pt-3 pb-2 flex-shrink-0">
+              <div className="relative">
+                <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                <input value={search} onChange={e => { setSearch(e.target.value); setCategory(''); }}
+                       placeholder="Search channels…"
+                       className="w-full pl-8 pr-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-xs text-gray-900 focus:outline-none focus:border-violet-400" />
+              </div>
+            </div>
+
+            {/* Category / channel list */}
+            <div className="overflow-y-auto flex-1 px-2 pb-3">
+              {!search && !category && (
+                <div className="space-y-0.5">
+                  {SPEND_CATEGORIES.map(cat => (
+                    <button key={cat.label} onClick={() => setCategory(cat.label)}
+                            className="w-full text-left px-3 py-2 rounded-lg hover:bg-violet-50 text-xs font-semibold text-gray-700 flex items-center justify-between group">
+                      <span>{cat.label}</span>
+                      <ChevronRight size={12} className="text-gray-300 group-hover:text-violet-500" />
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {(search || category) && (
+                <>
+                  {!search && (
+                    <button onClick={() => setCategory('')}
+                            className="flex items-center gap-1.5 text-xs text-violet-600 font-semibold px-3 py-2 hover:underline">
+                      ← Back to categories
+                    </button>
+                  )}
+                  {filteredCats.map(cat => (
+                    <div key={cat.label}>
+                      {!search && <p className="px-3 py-1.5 text-xs font-bold text-gray-500">{cat.label}</p>}
+                      {cat.channels.map(ch => (
+                        <button key={ch.key} onClick={() => setChannel(ch.key)}
+                                className={`w-full text-left px-3 py-2 rounded-lg text-xs mb-0.5 transition-colors
+                                  ${channel === ch.key
+                                    ? 'bg-violet-600 text-white'
+                                    : 'hover:bg-violet-50 text-gray-700'}`}>
+                          <p className="font-semibold leading-tight">{ch.label}</p>
+                          <p className={`text-[10px] mt-0.5 leading-tight ${channel === ch.key ? 'text-violet-200' : 'text-gray-400'}`}>
+                            {ch.hint}
+                          </p>
+                        </button>
+                      ))}
+                    </div>
+                  ))}
+                  {filteredCats.every(c => !c.channels.length) && (
+                    <p className="text-xs text-gray-400 px-3 py-4">No channels found. Try "other" to log custom spend.</p>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Right — amount form */}
+          <div className="md:w-1/2 p-5 flex flex-col gap-4 overflow-y-auto">
+            {channel ? (
+              <>
+                <div className="bg-violet-50 rounded-xl p-3">
+                  <p className="text-xs font-bold text-violet-900">{selectedChannel?.label || channel}</p>
+                  {selectedChannel?.hint && <p className="text-xs text-violet-500 mt-0.5">{selectedChannel.hint}</p>}
+                </div>
+
+                {channel === 'other' && (
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-600 mb-1.5">Channel name</label>
+                    <input value={customKey} onChange={e => setCustomKey(e.target.value)}
+                           placeholder="e.g. Local TV spot, Church bulletin ad…"
+                           className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm text-gray-900 focus:outline-none focus:border-violet-400" />
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 mb-1.5">Amount spent ($)</label>
+                  <input type="number" value={amount} onChange={e => setAmount(e.target.value)}
+                         placeholder="0.00" min="0" step="0.01"
+                         className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm text-gray-900 focus:outline-none focus:border-violet-400" />
+                  <p className="text-xs text-gray-400 mt-1">Enter any amount — even $5 matters as data</p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-600 mb-1.5">Period start</label>
+                    <input type="date" value={start} onChange={e => setStart(e.target.value)}
+                           className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm text-gray-900 focus:outline-none focus:border-violet-400" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-600 mb-1.5">Period end</label>
+                    <input type="date" value={end} onChange={e => setEnd(e.target.value)}
+                           className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm text-gray-900 focus:outline-none focus:border-violet-400" />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 mb-1.5">Notes <span className="font-normal text-gray-400">(optional)</span></label>
+                  <textarea value={notes} onChange={e => setNotes(e.target.value)}
+                            placeholder="Campaign name, vendor, targeting details…"
+                            rows={2}
+                            className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm text-gray-900 focus:outline-none focus:border-violet-400 resize-none" />
+                </div>
+
+                <div className="flex gap-3 mt-auto pt-2">
+                  <button onClick={onClose}
+                          className="flex-1 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold text-gray-600 hover:bg-gray-50">
+                    Cancel
+                  </button>
+                  <button onClick={save} disabled={saving || !amount}
+                          className="flex-1 py-2.5 rounded-xl text-sm font-semibold text-white bg-violet-600 hover:bg-violet-700 disabled:opacity-50">
+                    {saving ? 'Saving…' : 'Save Spend'}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="flex-1 flex flex-col items-center justify-center text-center py-8">
+                <DollarSign size={32} className="text-gray-200 mb-3" />
+                <p className="text-sm font-semibold text-gray-500">Select a channel</p>
+                <p className="text-xs text-gray-400 mt-1 max-w-xs">Choose from the left — every ad dollar, every sponsorship, every tool subscription</p>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

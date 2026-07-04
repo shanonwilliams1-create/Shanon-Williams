@@ -58,11 +58,13 @@ async function initDb() {
       client_token TEXT NOT NULL,
       channel      TEXT NOT NULL,
       amount       NUMERIC NOT NULL,
+      notes        TEXT,
       period_start DATE NOT NULL,
       period_end   DATE NOT NULL,
       created_at   TIMESTAMPTZ DEFAULT NOW()
     )
   `);
+  await db.query(`ALTER TABLE analytics_ad_spend ADD COLUMN IF NOT EXISTS notes TEXT`);
 
   await db.query(`
     CREATE TABLE IF NOT EXISTS analytics_subscriptions (
@@ -285,10 +287,11 @@ app.post('/api/analytics/spend', requireAuth, async (req, res) => {
   if (!channel || !amount) return res.status(400).json({ error: 'Missing fields' });
   if (!db) return res.json({ ok: true });
 
+  const { notes } = req.body || {};
   await db.query(
-    `INSERT INTO analytics_ad_spend (client_token, channel, amount, period_start, period_end)
-     VALUES ($1,$2,$3,$4,$5)`,
-    [req.clientToken, channel, amount,
+    `INSERT INTO analytics_ad_spend (client_token, channel, amount, notes, period_start, period_end)
+     VALUES ($1,$2,$3,$4,$5,$6)`,
+    [req.clientToken, channel, amount, notes || null,
      period_start || new Date().toISOString().slice(0, 10),
      period_end   || new Date().toISOString().slice(0, 10)]
   );
