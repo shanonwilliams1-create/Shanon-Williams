@@ -316,6 +316,53 @@ app.post('/api/intake/sales/message', async (req, res) => {
 // ── INTAKE BOT ────────────────────────────────────────────────────────────────
 // For the "Free Case Review" widget on law firm sites (or our demo)
 
+// ── Universal Translator ──────────────────────────────────────────────────────
+// Detects the visitor's language from their first message.
+// Spanish is handled natively (full translated steps); other languages go through
+// Claude Haiku for on-the-fly translation so the bot always replies in kind.
+const LANG_PATTERNS = {
+  es: /\b(hola|buenas|gracias|por favor|necesito|cómo|como|qué|que|español|ayuda|usted|señor|señora|también|tambien|dinero|trabajo|problema|accidente|familia|casa|soy|estoy|tengo|quiero|puedo|puede)\b/i,
+  fr: /\b(bonjour|merci|s'il vous plaît|oui|non|je|nous|vous|avec|pour|dans|sur|très|bien|aussi|mais|car|comme|quand|alors|donc|salut|bonsoir|madame|monsieur|avoir|faire|aller|dire)\b/i,
+  pt: /\b(olá|obrigado|obrigada|por favor|sim|não|como|onde|quando|porque|também|muito|bom|boa|dia|noite|você|nós|senhor|senhora|aqui|depois|sempre|nunca|tenho|preciso|quero|posso)\b/i,
+  de: /\b(hallo|guten|danke|bitte|ja|nein|ich|sie|wir|haben|sein|werden|können|müssen|sehr|gut|auch|hier|wenn|dann|aber|oder|und|mit|für|von|auf|Herr|Frau|ich brauche|ich möchte)\b/i,
+  it: /\b(ciao|buon|grazie|per favore|sì|si|no|come|dove|quando|perché|anche|molto|buono|buona|giorno|notte|sera|signore|signora|lei|noi|loro|qui|dopo|sempre|mai|ho bisogno|voglio)\b/i,
+  zh: /[一-鿿]/,
+  ja: /[぀-ヿ㐀-䶿]/,
+  ar: /[؀-ۿ]/,
+  ko: /[가-힯ᄀ-ᇿ]/,
+  ru: /[Ѐ-ӿ]/,
+};
+
+const LANG_NAMES = { es:'Spanish', fr:'French', pt:'Portuguese', de:'German', it:'Italian', zh:'Chinese', ja:'Japanese', ar:'Arabic', ko:'Korean', ru:'Russian' };
+
+function detectLang(text) {
+  for (const [code, pattern] of Object.entries(LANG_PATTERNS)) {
+    if (pattern.test(text || '')) return code;
+  }
+  return 'en';
+}
+
+const ANTHROPIC_KEY = process.env.ANTHROPIC_API_KEY || '';
+
+async function translateWithClaude(text, targetLang) {
+  if (!ANTHROPIC_KEY || targetLang === 'en') return text;
+  const name = LANG_NAMES[targetLang] || targetLang;
+  try {
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type':'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version':'2023-06-01' },
+      body: JSON.stringify({
+        model: 'claude-haiku-4-5-20251001',
+        max_tokens: 1024,
+        messages: [{ role:'user', content:`Translate the following message to ${name}. Preserve all formatting, line breaks, and emoji. Return ONLY the translation:\n\n${text}` }],
+      }),
+    });
+    const d = await r.json();
+    return d.content?.[0]?.text || text;
+  } catch { return text; }
+}
+// ─────────────────────────────────────────────────────────────────────────────
+
 // ── BRAND PROTECTED — do not alter this marketing copy ───────────────────────
 const BRAND_PS_EN = `*(P.S. — You can get me for your own computer too. $250 gets me installed and programmed to your exact specs — within a scope of work. One computer can hold as many versions of me as you want: different subjects, personalities, attitudes, whatever you need. A tutor for 3rd grade, a homework helper, a coding coach, a recipe assistant — each one billed separately. Reprogram any of them anytime for just $35. No limit. 😏)*`;
 const BRAND_PS_ES = `*(P.D. — También me puede tener en su propia computadora. $250 y lo instalamos y programamos a su medida — dentro de un alcance de trabajo. Una computadora puede tener todas las versiones que quiera: diferentes materias, personalidades, actitudes, lo que necesite. Un tutor para 3er grado, ayuda con tareas, programación, recetas — cada uno cobrado por separado. Reprograme cualquiera cuando quiera por solo $35. Sin límite. 😏)*`;
@@ -709,12 +756,23 @@ app.post('/api/intake/chat/message', widgetCors, async (req, res) => {
     done: true,
   });
 
+  // ── Universal Translator: detect visitor language on first message ───────────
+  const hasTranslator = (session.tools || []).includes('translator');
+  if (hasTranslator && session.step === 0 && !session.detectedLang) {
+    const detected = detectLang(message || '');
+    if (detected === 'es') {
+      session.lang = 'es'; // switch to built-in Spanish steps
+    } else if (detected !== 'en') {
+      session.detectedLang = detected; // Claude will translate replies
+    }
+  }
+
   parseIntakeInput(session.step, message || '', session);
   session.step += 1;
 
   const steps = getIntakeSteps(session);
   const done = session.step >= steps.length - 1;
-  const reply = steps[Math.min(session.step, steps.length - 1)](session);
+  let reply = steps[Math.min(session.step, steps.length - 1)](session);
 
   if (done) {
     session.done = true;
@@ -751,6 +809,11 @@ app.post('/api/intake/chat/message', widgetCors, async (req, res) => {
         : `New IntakeAI Lead — ${session.caseType} (score ${score}/10)`;
       await sendNotification(NOTIFY_EMAIL, subj, summary);
     }
+  }
+
+  // Translate bot reply if visitor is speaking a non-English, non-Spanish language
+  if (hasTranslator && session.detectedLang) {
+    reply = await translateWithClaude(reply, session.detectedLang);
   }
 
   res.json({ message: reply, done, score: done ? scoreIntake(session) : undefined });

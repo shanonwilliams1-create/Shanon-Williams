@@ -100,14 +100,16 @@ export default function AttorneyDashboard() {
 
   // Available bot tools — simple capabilities any bot can have
   const FLEET_TOOLS = [
-    { id: 'math',     emoji: '🧮', label: 'Math Helper' },
-    { id: 'writing',  emoji: '✍️', label: 'Writing Coach' },
-    { id: 'quiz',     emoji: '🎓', label: 'Quiz Mode' },
-    { id: 'recipes',  emoji: '🍳', label: 'Recipes' },
-    { id: 'jokes',    emoji: '😂', label: 'Fun & Jokes' },
-    { id: 'booking',  emoji: '📅', label: 'Appointments' },
-    { id: 'faq',      emoji: '❓', label: 'FAQ Mode' },
-    { id: 'tutor',    emoji: '📚', label: 'Tutor' },
+    { id: 'translator', emoji: '🌐', label: 'Translator' },
+    { id: 'math',       emoji: '🧮', label: 'Math Helper' },
+    { id: 'writing',    emoji: '✍️', label: 'Writing' },
+    { id: 'quiz',       emoji: '🎓', label: 'Quiz Mode' },
+    { id: 'recipes',    emoji: '🍳', label: 'Recipes' },
+    { id: 'jokes',      emoji: '😂', label: 'Fun & Jokes' },
+    { id: 'booking',    emoji: '📅', label: 'Appointments' },
+    { id: 'faq',        emoji: '❓', label: 'FAQ Mode' },
+    { id: 'tutor',      emoji: '📚', label: 'Tutor' },
+    { id: 'guide',      emoji: '🗺️', label: 'Step Guide' },
   ];
 
   const [vips, setVips]                 = useState([]);
@@ -1259,7 +1261,7 @@ export default function AttorneyDashboard() {
                         {!pickerOpen && (
                           <div className="border-t border-gray-100 pt-3">
                             <p className="text-xs font-bold text-gray-500 mb-2">🛠️ Bot Tools</p>
-                            <div className="grid grid-cols-4 gap-1.5">
+                            <div className="grid grid-cols-5 gap-1.5">
                               {FLEET_TOOLS.map(tool => {
                                 const on = enabledTools.includes(tool.id);
                                 return (
