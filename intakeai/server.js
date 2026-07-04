@@ -1,7 +1,7 @@
 import express from 'express';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { scrypt, randomBytes, timingSafeEqual } from 'crypto';
+import { scrypt, randomBytes, timingSafeEqual, createHmac } from 'crypto';
 import { promisify } from 'util';
 import pg from 'pg';
 const { Pool } = pg;
@@ -2519,6 +2519,170 @@ app.post('/api/phone/gather', async (req, res) => {
   return res.type('text/xml').send(twiml(say("I'm sorry, something went wrong. Please call back.", v) + '<Hangup/>'));
 });
 
+// ── Connector fire engine ─────────────────────────────────────────────────────
+async function fireConnectors(clientToken, lead) {
+  if (!dbPool || !clientToken) return;
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_connectors WHERE client_token=$1 AND direction='outbound' AND enabled=TRUE`,
+      [clientToken]
+    );
+    const APP = process.env.APP_URL || 'https://www.myintakeai.com';
+    const payload = {
+      event:     'lead.created',
+      timestamp: new Date().toISOString(),
+      lead: {
+        id:               lead.lead_token,
+        name:             lead.name             || null,
+        phone:            lead.phone            || null,
+        email:            lead.email            || null,
+        city:             lead.city             || null,
+        state:            lead.state            || null,
+        zip:              lead.zip              || null,
+        case_type:        lead.case_type        || null,
+        description:      lead.description      || null,
+        urgency:          lead.urgency          || null,
+        score:            lead.score            || 50,
+        source:           lead.source           || null,
+        preferred_contact: lead.preferred_contact || null,
+        appt_day:         lead.appt_day         || null,
+        appt_time:        lead.appt_time        || null,
+        appt_matter:      lead.appt_matter      || null,
+        created_at:       lead.created_at       || new Date().toISOString(),
+        claim_url:        `${APP}/claim/${lead.lead_token}`,
+      },
+    };
+    const body = JSON.stringify(payload);
+    for (const connector of rows) {
+      if (!connector.url) continue;
+      try {
+        const headers = { 'Content-Type': 'application/json', 'X-IntakeAI-Event': 'lead.created' };
+        if (connector.secret) {
+          headers['X-IntakeAI-Signature'] = `sha256=${createHmac('sha256', connector.secret).update(body).digest('hex')}`;
+        }
+        if (connector.api_key) headers['Authorization'] = `Bearer ${connector.api_key}`;
+        const resp = await fetch(connector.url, { method: 'POST', headers, body, signal: AbortSignal.timeout(8000) });
+        await dbPool.query(`UPDATE intakeai_connectors SET last_status=$1, last_fired_at=NOW() WHERE id=$2`, [resp.status, connector.id]);
+        console.log(`Connector [${connector.label || connector.platform}]: ${connector.url} → ${resp.status}`);
+      } catch (err) {
+        await dbPool.query(`UPDATE intakeai_connectors SET last_status=0, last_fired_at=NOW() WHERE id=$1`, [connector.id]).catch(() => {});
+        console.error(`Connector failed [${connector.label}]: ${err.message}`);
+      }
+    }
+  } catch (e) {
+    console.error('fireConnectors error:', e.message);
+  }
+}
+
+// ── Inbound connector — receive leads from Lawyers.com, Martindale-Nolo, Avvo, FindLaw ──
+// Each platform sends a slightly different format; this endpoint normalizes all of them.
+app.post('/api/connectors/inbound/:clientToken', async (req, res) => {
+  res.sendStatus(200); // reply immediately so the platform doesn't retry
+  const { clientToken } = req.params;
+  if (!clientToken || !dbPool) return;
+
+  // Detect and normalize platform format
+  const b = req.body || {};
+
+  // Martindale-Nolo / Lawyers.com format
+  const name        = b.name       || b.first_name && `${b.first_name} ${b.last_name||''}`.trim() || b.contact_name || '';
+  const phone       = b.phone      || b.phone_number || b.PhoneNumber || b.telephone || '';
+  const email       = b.email      || b.email_address || b.EmailAddress || '';
+  const city        = b.city       || b.City || '';
+  const state       = b.state      || b.State || '';
+  const zip         = b.zip        || b.zip_code || b.ZipCode || b.postal_code || '';
+  const caseType    = b.area_of_concern || b.practice_area || b.PracticeArea || b.legal_matter || b.case_type || b.category || '';
+  const description = b.description || b.legal_description || b.message || b.notes || b.comments || '';
+  const source      = b.source     || req.headers['x-source'] || 'external';
+
+  if (!phone && !email) {
+    console.log(`Inbound connector: no phone or email — skipping`);
+    return;
+  }
+
+  try {
+    const { rows } = await dbPool.query(`SELECT firm_name FROM intakeai_clients WHERE client_token=$1`, [clientToken]);
+    const attorneys = await dbPool.query(`SELECT * FROM intakeai_attorneys WHERE client_token=$1`, [clientToken]);
+    await saveLead({
+      client_token: clientToken,
+      name, phone, email, city, state, zip,
+      case_type:   caseType,
+      description,
+      score:       65,
+      source,
+      attorneys:   attorneys.rows || [],
+    });
+    console.log(`Inbound connector: lead saved for ${clientToken} from ${source} — ${name || phone}`);
+  } catch (e) {
+    console.error('Inbound connector error:', e.message);
+  }
+});
+
+// ── Connector management API ──────────────────────────────────────────────────
+app.get('/api/connectors', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT id, label, direction, platform, url, enabled, last_status, last_fired_at, created_at
+       FROM intakeai_connectors WHERE client_token=$1 ORDER BY created_at DESC`,
+      [req.attorney.client_token]
+    );
+    // Also return this firm's inbound URL
+    const inboundUrl = `${process.env.APP_URL || 'https://www.myintakeai.com'}/api/connectors/inbound/${req.attorney.client_token}`;
+    res.json({ connectors: rows, inbound_url: inboundUrl });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/connectors', requireAttorneyAuth, async (req, res) => {
+  const { label, platform = 'webhook', url, secret, api_key } = req.body;
+  if (!url) return res.status(400).json({ error: 'url required' });
+  try {
+    const { rows } = await dbPool.query(
+      `INSERT INTO intakeai_connectors (client_token, label, direction, platform, url, secret, api_key)
+       VALUES ($1,$2,'outbound',$3,$4,$5,$6) RETURNING id`,
+      [req.attorney.client_token, label || platform, platform, url, secret || null, api_key || null]
+    );
+    res.json({ id: rows[0].id });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.patch('/api/connectors/:id', requireAttorneyAuth, async (req, res) => {
+  const { enabled } = req.body;
+  try {
+    await dbPool.query(
+      `UPDATE intakeai_connectors SET enabled=$1 WHERE id=$2 AND client_token=$3`,
+      [enabled, req.params.id, req.attorney.client_token]
+    );
+    res.sendStatus(204);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.delete('/api/connectors/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query(`DELETE FROM intakeai_connectors WHERE id=$1 AND client_token=$2`, [req.params.id, req.attorney.client_token]);
+    res.sendStatus(204);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/connectors/:id/test', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { rows } = await dbPool.query(`SELECT * FROM intakeai_connectors WHERE id=$1 AND client_token=$2`, [req.params.id, req.attorney.client_token]);
+    if (!rows[0]) return res.status(404).json({ error: 'Not found' });
+    const c = rows[0];
+    const APP = process.env.APP_URL || 'https://www.myintakeai.com';
+    const testPayload = JSON.stringify({
+      event: 'lead.test',
+      timestamp: new Date().toISOString(),
+      lead: { id: 'test_000', name: 'Test Lead', phone: '+15005550006', email: 'test@example.com', case_type: 'Personal Injury', description: 'This is a test lead from IntakeAI', score: 75, source: 'test', claim_url: `${APP}/claim/test` },
+    });
+    const headers = { 'Content-Type': 'application/json', 'X-IntakeAI-Event': 'lead.test' };
+    if (c.secret)  headers['X-IntakeAI-Signature'] = `sha256=${createHmac('sha256', c.secret).update(testPayload).digest('hex')}`;
+    if (c.api_key) headers['Authorization'] = `Bearer ${c.api_key}`;
+    const resp = await fetch(c.url, { method: 'POST', headers, body: testPayload, signal: AbortSignal.timeout(8000) });
+    await dbPool.query(`UPDATE intakeai_connectors SET last_status=$1, last_fired_at=NOW() WHERE id=$2`, [resp.status, c.id]);
+    res.json({ status: resp.status, ok: resp.ok });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Save Lead & Alert Attorneys ───────────────────────────────────────────────
 async function saveLead(leadData) {
   const APP = process.env.APP_URL || 'https://www.myintakeai.com';
@@ -2539,6 +2703,8 @@ async function saveLead(leadData) {
          leadData.score||50, leadData.source||'phone',
          leadData.preferred_attorney||null]
       );
+      // Fire all outbound connectors (webhooks, Zapier, Clio, etc.)
+      fireConnectors(leadData.client_token, lead).catch(() => {});
     } catch (e) {
       console.error('saveLead DB error:', e.message);
     }
@@ -3649,6 +3815,22 @@ async function initDb() {
         heard_by         TEXT,
         heard_at         TIMESTAMPTZ,
         created_at       TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS intakeai_connectors (
+        id             SERIAL PRIMARY KEY,
+        client_token   TEXT NOT NULL,
+        label          TEXT NOT NULL DEFAULT '',
+        direction      TEXT NOT NULL DEFAULT 'outbound',
+        platform       TEXT NOT NULL DEFAULT 'webhook',
+        url            TEXT,
+        secret         TEXT,
+        api_key        TEXT,
+        enabled        BOOLEAN DEFAULT TRUE,
+        last_status    INTEGER,
+        last_fired_at  TIMESTAMPTZ,
+        created_at     TIMESTAMPTZ DEFAULT NOW()
       )
     `);
     console.log('DB: all IntakeAI tables ready');

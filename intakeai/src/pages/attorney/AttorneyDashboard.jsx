@@ -2,7 +2,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Scale, LogOut, Phone, Mail, Globe, Clock, User,
-  AlertCircle, ChevronDown, RefreshCw, Shield, Trash2, Mic, Star, Plus
+  AlertCircle, ChevronDown, RefreshCw, Shield, Trash2, Mic, Star, Plus,
+  Plug, Copy, Check, Zap, ToggleLeft, ToggleRight, FlaskConical
 } from 'lucide-react';
 
 const URGENCY_COLOR = {
@@ -44,6 +45,12 @@ export default function AttorneyDashboard() {
   const [claiming, setClaiming]         = useState(null);
   const [error, setError]               = useState('');
   const [tab, setTab]                   = useState('new');
+  const [connectors, setConnectors]     = useState([]);
+  const [inboundUrl, setInboundUrl]     = useState('');
+  const [newConn, setNewConn]           = useState({ label:'', platform:'webhook', url:'', secret:'' });
+  const [connSaving, setConnSaving]     = useState(false);
+  const [connCopied, setConnCopied]     = useState(false);
+  const [testResult, setTestResult]     = useState({});
   const [devices, setDevices]           = useState([]);
   const [showDevices, setShowDevices]   = useState(false);
   const [expanded, setExpanded]         = useState(null);
@@ -128,12 +135,58 @@ export default function AttorneyDashboard() {
     if (res.ok) setVips((await res.json()).vips || []);
   };
 
+  const fetchConnectors = useCallback(async () => {
+    try {
+      const res = await fetch('/api/connectors', { credentials: 'include' });
+      if (!res.ok) return;
+      const data = await res.json();
+      setConnectors(data.connectors || []);
+      setInboundUrl(data.inbound_url || '');
+    } catch {}
+  }, []);
+
+  const addConnector = async () => {
+    if (!newConn.url) return;
+    setConnSaving(true);
+    try {
+      await fetch('/api/connectors', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(newConn) });
+      setNewConn({ label:'', platform:'webhook', url:'', secret:'' });
+      fetchConnectors();
+    } finally { setConnSaving(false); }
+  };
+
+  const toggleConnector = async (id, enabled) => {
+    await fetch(`/api/connectors/${id}`, { method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: !enabled }) });
+    fetchConnectors();
+  };
+
+  const deleteConnector = async (id) => {
+    await fetch(`/api/connectors/${id}`, { method: 'DELETE', credentials: 'include' });
+    fetchConnectors();
+  };
+
+  const testConnector = async (id) => {
+    setTestResult(p => ({ ...p, [id]: 'testing' }));
+    try {
+      const res = await fetch(`/api/connectors/${id}/test`, { method: 'POST', credentials: 'include' });
+      const d = await res.json();
+      setTestResult(p => ({ ...p, [id]: d.ok ? 'ok' : `fail:${d.status}` }));
+    } catch { setTestResult(p => ({ ...p, [id]: 'error' })); }
+  };
+
+  const copyInbound = () => {
+    navigator.clipboard.writeText(inboundUrl);
+    setConnCopied(true);
+    setTimeout(() => setConnCopied(false), 2000);
+  };
+
   useEffect(() => {
     fetchMe();
     fetchLeads();
     fetchVoicemails();
     fetchVips();
-  }, [fetchMe, fetchLeads, fetchVoicemails, fetchVips]);
+    fetchConnectors();
+  }, [fetchMe, fetchLeads, fetchVoicemails, fetchVips, fetchConnectors]);
 
   // Auto-refresh every 30 seconds
   useEffect(() => {
@@ -267,10 +320,11 @@ export default function AttorneyDashboard() {
         <div className="flex items-center justify-between mb-4">
           <div className="flex gap-1 bg-gray-100 p-1 rounded-xl">
             {[
-              { id: 'new',       label: `New (${leads.length})` },
-              { id: 'mine',      label: `My Leads (${myLeads.length})` },
-              { id: 'voicemail', label: 'Voicemail', badge: unheardCount },
-              { id: 'vip',       label: 'VIP' },
+              { id: 'new',        label: `New (${leads.length})` },
+              { id: 'mine',       label: `My Leads (${myLeads.length})` },
+              { id: 'voicemail',  label: 'Voicemail', badge: unheardCount },
+              { id: 'vip',        label: 'VIP' },
+              { id: 'connectors', label: 'Connectors' },
             ].map(t => (
               <button key={t.id} onClick={() => setTab(t.id)}
                 className={`relative px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${
@@ -461,8 +515,133 @@ export default function AttorneyDashboard() {
           </div>
         )}
 
+        {/* ── Connectors tab ─────────────────────────────────────────── */}
+        {tab === 'connectors' && (
+          <div className="space-y-6">
+
+            {/* Inbound URL — receive leads FROM Lawyers.com, Avvo, FindLaw, etc. */}
+            <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+              <div className="flex items-center gap-2 mb-1">
+                <Zap size={16} className="text-violet-600" />
+                <p className="font-semibold text-gray-900 text-sm">Inbound — Receive leads from any platform</p>
+              </div>
+              <p className="text-xs text-gray-500 mb-3">
+                Give this URL to Lawyers.com, Martindale-Nolo, Avvo, FindLaw, or any lead network. Every lead they send lands in your dashboard automatically.
+              </p>
+              <div className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5">
+                <code className="flex-1 text-xs text-violet-700 truncate">{inboundUrl || 'Loading…'}</code>
+                <button onClick={copyInbound} className="flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg bg-violet-100 text-violet-700 hover:bg-violet-200 transition-colors flex-shrink-0">
+                  {connCopied ? <><Check size={12} /> Copied</> : <><Copy size={12} /> Copy</>}
+                </button>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {['Lawyers.com','Martindale-Nolo','Avvo','FindLaw','Justia','Nolo','Super Lawyers','Thumbtack','Bark'].map(p => (
+                  <span key={p} className="text-xs px-2 py-1 bg-indigo-50 text-indigo-600 rounded-full border border-indigo-100">{p}</span>
+                ))}
+              </div>
+            </div>
+
+            {/* Outbound connectors — push leads TO other apps */}
+            <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+              <div className="flex items-center gap-2 mb-1">
+                <Plug size={16} className="text-violet-600" />
+                <p className="font-semibold text-gray-900 text-sm">Outbound — Push leads to your CRM or any app</p>
+              </div>
+              <p className="text-xs text-gray-500 mb-4">
+                Every new lead fires a webhook with full lead data. Connect to Clio, MyCase, HubSpot, Salesforce, or paste a Zapier/Make webhook to reach 5,000+ apps.
+              </p>
+
+              {/* Existing connectors */}
+              {connectors.length > 0 && (
+                <div className="space-y-2 mb-4">
+                  {connectors.map(c => (
+                    <div key={c.id} className="flex items-center justify-between gap-3 p-3 bg-gray-50 rounded-xl border border-gray-200">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-gray-900 truncate">{c.label || c.platform}</p>
+                        <p className="text-xs text-gray-400 truncate">{c.url}</p>
+                        {c.last_fired_at && (
+                          <p className="text-xs mt-0.5" style={{ color: c.last_status >= 200 && c.last_status < 300 ? '#16a34a' : '#dc2626' }}>
+                            Last: {c.last_status} · {timeAgo(c.last_fired_at)}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 flex-shrink-0">
+                        <button onClick={() => testConnector(c.id)}
+                          className="flex items-center gap-1 text-xs px-2 py-1 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors">
+                          <FlaskConical size={11} />
+                          {testResult[c.id] === 'testing' ? '…' : testResult[c.id] === 'ok' ? '✓' : testResult[c.id] ? '✗' : 'Test'}
+                        </button>
+                        <button onClick={() => toggleConnector(c.id, c.enabled)}
+                          className="text-gray-400 hover:text-violet-600 transition-colors">
+                          {c.enabled ? <ToggleRight size={20} className="text-violet-600" /> : <ToggleLeft size={20} />}
+                        </button>
+                        <button onClick={() => deleteConnector(c.id)} className="text-gray-300 hover:text-red-500 transition-colors">
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Add new connector */}
+              <div className="space-y-2">
+                <div className="flex gap-2">
+                  <select value={newConn.platform} onChange={e => setNewConn(p => ({ ...p, platform: e.target.value }))}
+                    className="text-sm border border-gray-200 rounded-xl px-3 py-2 bg-gray-50 text-gray-700 focus:outline-none focus:border-violet-400">
+                    <option value="webhook">Webhook / Zapier</option>
+                    <option value="clio">Clio</option>
+                    <option value="mycase">MyCase</option>
+                    <option value="hubspot">HubSpot</option>
+                    <option value="salesforce">Salesforce</option>
+                    <option value="slack">Slack</option>
+                    <option value="make">Make (Integromat)</option>
+                  </select>
+                  <input value={newConn.label} onChange={e => setNewConn(p => ({ ...p, label: e.target.value }))}
+                    placeholder="Label (optional)"
+                    className="flex-1 text-sm border border-gray-200 rounded-xl px-3 py-2 bg-gray-50 focus:outline-none focus:border-violet-400" />
+                </div>
+                <input value={newConn.url} onChange={e => setNewConn(p => ({ ...p, url: e.target.value }))}
+                  placeholder="Webhook URL (https://…)"
+                  className="w-full text-sm border border-gray-200 rounded-xl px-3 py-2 bg-gray-50 focus:outline-none focus:border-violet-400" />
+                <input value={newConn.secret} onChange={e => setNewConn(p => ({ ...p, secret: e.target.value }))}
+                  placeholder="Signing secret (optional — for HMAC verification)"
+                  className="w-full text-sm border border-gray-200 rounded-xl px-3 py-2 bg-gray-50 focus:outline-none focus:border-violet-400" />
+                <button onClick={addConnector} disabled={!newConn.url || connSaving}
+                  className="flex items-center gap-2 px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold rounded-xl transition-colors disabled:opacity-40">
+                  <Plus size={14} />
+                  {connSaving ? 'Saving…' : 'Add Connector'}
+                </button>
+              </div>
+
+              {/* Payload reference */}
+              <details className="mt-4">
+                <summary className="text-xs text-gray-400 cursor-pointer hover:text-gray-600">View payload schema</summary>
+                <pre className="mt-2 text-xs bg-gray-900 text-green-300 rounded-xl p-3 overflow-x-auto">{`{
+  "event": "lead.created",
+  "timestamp": "2026-07-04T12:00:00Z",
+  "lead": {
+    "id": "abc123",
+    "name": "Jane Doe",
+    "phone": "+15125551234",
+    "email": "jane@example.com",
+    "city": "Austin",
+    "state": "TX",
+    "case_type": "Personal Injury",
+    "description": "Car accident on I-35...",
+    "urgency": "high",
+    "score": 85,
+    "source": "phone",
+    "claim_url": "https://myintakeai.com/claim/abc123"
+  }
+}`}</pre>
+              </details>
+            </div>
+          </div>
+        )}
+
         {/* Lead list */}
-        {tab !== 'voicemail' && tab !== 'vip' && (loading ? (
+        {tab !== 'voicemail' && tab !== 'vip' && tab !== 'connectors' && (loading ? (
           <div className="text-center py-16 text-gray-400 text-sm">Loading leads…</div>
         ) : displayLeads.length === 0 ? (
           <div className="text-center py-16">
