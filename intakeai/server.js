@@ -3152,14 +3152,15 @@ app.post('/api/attorney/logout', async (req, res) => {
 
 // GET /api/attorney/me
 app.get('/api/attorney/me', requireAttorneyAuth, async (req, res) => {
-  let firmName = '';
+  let firm = { firm_name: '', plan: 'starter', subscription_status: 'trial', trial_ends_at: null };
   if (dbPool && req.attorney.client_token) {
     const { rows } = await dbPool.query(
-      `SELECT firm_name FROM intakeai_clients WHERE client_token=$1`, [req.attorney.client_token]
+      `SELECT firm_name, plan, subscription_status, trial_ends_at, plan_activated_at
+       FROM intakeai_clients WHERE client_token=$1`, [req.attorney.client_token]
     ).catch(() => ({ rows: [] }));
-    firmName = rows[0]?.firm_name || '';
+    if (rows[0]) firm = rows[0];
   }
-  res.json({ ...req.attorney, firmName });
+  res.json({ ...req.attorney, firmName: firm.firm_name, plan: firm.plan, subscriptionStatus: firm.subscription_status, trialEndsAt: firm.trial_ends_at });
 });
 
 // POST /api/attorney/set-password — use reset token from welcome email
@@ -3423,71 +3424,148 @@ app.delete('/api/attorney/vip-contacts/:index', requireAttorneyAuth, async (req,
   }
 });
 
-// ── Stripe Checkout ───────────────────────────────────────────────────────────
-const STRIPE_SECRET          = process.env.STRIPE_SECRET_KEY || '';
-const STRIPE_PRICE_SELFSERVE = process.env.STRIPE_PRICE_SELFSERVE || '';
-const STRIPE_PRICE_MANAGED   = process.env.STRIPE_PRICE_MANAGED || '';
-const STRIPE_PRICE_SETUP     = process.env.STRIPE_PRICE_MANAGED_SETUP || '';
-const STRIPE_PRICE_FIRM      = process.env.STRIPE_PRICE_FIRM || '';
-const STRIPE_PRICE_FIRM_SETUP = process.env.STRIPE_PRICE_FIRM_SETUP || '';
+// ── Stripe Checkout + Billing ─────────────────────────────────────────────────
+const STRIPE_SECRET         = process.env.STRIPE_SECRET_KEY     || '';
+const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || '';
+const STRIPE_PRICE_STARTER  = process.env.STRIPE_PRICE_STARTER  || process.env.STRIPE_PRICE_SELFSERVE || '';
+const STRIPE_PRICE_PRO      = process.env.STRIPE_PRICE_PRO      || process.env.STRIPE_PRICE_MANAGED   || '';
+const STRIPE_PRICE_ELITE    = process.env.STRIPE_PRICE_ELITE    || process.env.STRIPE_PRICE_FIRM      || '';
+
+const PLAN_PRICES = { starter: STRIPE_PRICE_STARTER, pro: STRIPE_PRICE_PRO, elite: STRIPE_PRICE_ELITE };
+
+async function stripePost(path, params) {
+  const r = await fetch(`https://api.stripe.com/v1${path}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${STRIPE_SECRET}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(params).toString(),
+  });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error?.message || `Stripe ${r.status}`);
+  return data;
+}
+
+async function stripeGet(path) {
+  const r = await fetch(`https://api.stripe.com/v1${path}`, {
+    headers: { Authorization: `Bearer ${STRIPE_SECRET}` },
+  });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error?.message || `Stripe ${r.status}`);
+  return data;
+}
 
 app.post('/api/stripe/checkout', async (req, res) => {
-  const { plan } = req.body || {};
-  if (!STRIPE_SECRET) {
-    return res.status(503).json({ error: 'not_configured' });
-  }
-
+  const { plan, client_token } = req.body || {};
+  if (!STRIPE_SECRET) return res.status(503).json({ error: 'not_configured' });
+  const price = PLAN_PRICES[plan];
+  if (!price) return res.status(400).json({ error: `Unknown plan: ${plan}` });
   try {
     const params = {
       mode: 'subscription',
-      success_url: `${APP_URL}/onboarding?plan=${plan}`,
-      cancel_url: `${APP_URL}/#pricing`,
+      success_url: `${APP_URL}/onboarding?plan=${plan}&checkout=success`,
+      cancel_url:  `${APP_URL}/#pricing`,
       allow_promotion_codes: 'true',
       'billing_address_collection': 'required',
       'subscription_data[trial_period_days]': '30',
+      'line_items[0][price]':    price,
+      'line_items[0][quantity]': '1',
+      // Automatic tax collection (needs tax rates configured in Stripe dashboard)
+      'automatic_tax[enabled]': 'true',
     };
-
-    if (plan === 'selfserve') {
-      if (!STRIPE_PRICE_SELFSERVE) return res.status(503).json({ error: 'price_not_configured' });
-      params['line_items[0][price]']    = STRIPE_PRICE_SELFSERVE;
-      params['line_items[0][quantity]'] = '1';
-    } else if (plan === 'managed') {
-      if (!STRIPE_PRICE_MANAGED) return res.status(503).json({ error: 'price_not_configured' });
-      params['line_items[0][price]']    = STRIPE_PRICE_MANAGED;
-      params['line_items[0][quantity]'] = '1';
-      if (STRIPE_PRICE_SETUP) {
-        // Setup fee is billed immediately; the monthly subscription starts after the 30-day trial
-        params['subscription_data[add_invoice_items][0][price]']    = STRIPE_PRICE_SETUP;
-        params['subscription_data[add_invoice_items][0][quantity]'] = '1';
-      }
-    } else if (plan === 'firm') {
-      if (!STRIPE_PRICE_FIRM) return res.status(503).json({ error: 'price_not_configured' });
-      params['line_items[0][price]']    = STRIPE_PRICE_FIRM;
-      params['line_items[0][quantity]'] = '1';
-      if (STRIPE_PRICE_FIRM_SETUP) {
-        params['subscription_data[add_invoice_items][0][price]']    = STRIPE_PRICE_FIRM_SETUP;
-        params['subscription_data[add_invoice_items][0][quantity]'] = '1';
-      }
-    } else {
-      return res.status(400).json({ error: 'Plan must be "selfserve", "managed", or "firm"' });
-    }
-
-    const r = await fetch('https://api.stripe.com/v1/checkout/sessions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${STRIPE_SECRET}`,
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: new URLSearchParams(params).toString(),
-    });
-
-    const data = await r.json();
-    if (!r.ok) throw new Error(data.error?.message || 'Stripe error');
-    console.log(`Stripe session created: ${plan} → ${data.url}`);
-    res.json({ url: data.url });
+    if (client_token) params['client_reference_id'] = client_token;
+    const session = await stripePost('/checkout/sessions', params);
+    console.log(`Stripe checkout: ${plan} → ${session.url}`);
+    res.json({ url: session.url });
   } catch (e) {
     console.error('Stripe checkout error:', e.message);
     res.status(500).json({ error: e.message });
+  }
+});
+
+// Billing portal — lets firms upgrade, downgrade, or cancel
+app.post('/api/stripe/portal', requireAttorneyAuth, async (req, res) => {
+  if (!STRIPE_SECRET) return res.status(503).json({ error: 'not_configured' });
+  try {
+    const { rows } = await dbPool.query(`SELECT stripe_customer_id FROM intakeai_clients WHERE client_token=$1`, [req.attorney.client_token]);
+    const customerId = rows[0]?.stripe_customer_id;
+    if (!customerId) return res.status(400).json({ error: 'No billing account found. Complete checkout first.' });
+    const portal = await stripePost('/billing_portal/sessions', {
+      customer:   customerId,
+      return_url: `${APP_URL}/attorney/dashboard`,
+    });
+    res.json({ url: portal.url });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Stripe webhook — activates account on payment, deactivates on cancellation
+app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
+  res.sendStatus(200); // always 200 first so Stripe doesn't retry
+
+  let event;
+  if (STRIPE_WEBHOOK_SECRET) {
+    const sig = req.headers['stripe-signature'];
+    try {
+      // Manual HMAC verification (no stripe-node SDK needed)
+      const payload   = req.body.toString('utf8');
+      const parts     = sig.split(',').reduce((a, p) => { const [k,v] = p.split('='); a[k]=v; return a; }, {});
+      const ts        = parts.t;
+      const expected  = createHmac('sha256', STRIPE_WEBHOOK_SECRET).update(`${ts}.${payload}`).digest('hex');
+      if (expected !== parts.v1) { console.warn('Stripe webhook: bad signature'); return; }
+      event = JSON.parse(payload);
+    } catch (e) { console.warn('Stripe webhook parse error:', e.message); return; }
+  } else {
+    try { event = JSON.parse(req.body); } catch { return; }
+  }
+
+  const obj = event.data?.object;
+  console.log(`Stripe webhook: ${event.type}`);
+
+  if (event.type === 'checkout.session.completed') {
+    const clientToken  = obj.client_reference_id;
+    const customerId   = obj.customer;
+    const subId        = obj.subscription;
+    const planKey      = obj.metadata?.plan || 'starter';
+    if (clientToken && dbPool) {
+      await dbPool.query(
+        `UPDATE intakeai_clients SET stripe_customer_id=$1, stripe_subscription_id=$2,
+         subscription_status='active', plan=$3, plan_activated_at=NOW(),
+         trial_ends_at=NOW() + INTERVAL '30 days' WHERE client_token=$4`,
+        [customerId, subId, planKey, clientToken]
+      ).catch(e => console.error('Stripe webhook DB error:', e.message));
+      console.log(`Stripe: activated ${clientToken} → ${planKey}`);
+    }
+  }
+
+  if (event.type === 'customer.subscription.deleted') {
+    const customerId = obj.customer;
+    if (customerId && dbPool) {
+      await dbPool.query(
+        `UPDATE intakeai_clients SET subscription_status='cancelled' WHERE stripe_customer_id=$1`,
+        [customerId]
+      ).catch(() => {});
+      console.log(`Stripe: cancelled subscription for customer ${customerId}`);
+    }
+  }
+
+  if (event.type === 'invoice.payment_failed') {
+    const customerId = obj.customer;
+    if (customerId && dbPool) {
+      await dbPool.query(
+        `UPDATE intakeai_clients SET subscription_status='past_due' WHERE stripe_customer_id=$1`,
+        [customerId]
+      ).catch(() => {});
+    }
+  }
+
+  if (event.type === 'invoice.paid') {
+    const customerId = obj.customer;
+    if (customerId && dbPool) {
+      await dbPool.query(
+        `UPDATE intakeai_clients SET subscription_status='active' WHERE stripe_customer_id=$1`,
+        [customerId]
+      ).catch(() => {});
+    }
   }
 });
 
@@ -3684,9 +3762,22 @@ async function initDb() {
         attorney_name   TEXT,
         attorney_email  TEXT,
         attorney_phone  TEXT,
-        created_at      TIMESTAMPTZ DEFAULT NOW()
+        created_at              TIMESTAMPTZ DEFAULT NOW(),
+        subscription_status     TEXT DEFAULT 'trial',
+        stripe_customer_id      TEXT,
+        stripe_subscription_id  TEXT,
+        trial_ends_at           TIMESTAMPTZ,
+        plan_activated_at       TIMESTAMPTZ
       )
     `);
+    // Safe column additions for existing deployments
+    for (const col of [
+      `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS subscription_status TEXT DEFAULT 'trial'`,
+      `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS stripe_customer_id TEXT`,
+      `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS stripe_subscription_id TEXT`,
+      `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS trial_ends_at TIMESTAMPTZ`,
+      `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS plan_activated_at TIMESTAMPTZ`,
+    ]) { await dbPool.query(col).catch(() => {}); }
     await dbPool.query(`
       CREATE TABLE IF NOT EXISTS intakeai_attorneys (
         id              SERIAL PRIMARY KEY,

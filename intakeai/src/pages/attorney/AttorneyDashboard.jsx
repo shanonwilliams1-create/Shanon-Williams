@@ -54,6 +54,7 @@ export default function AttorneyDashboard() {
   const [devices, setDevices]           = useState([]);
   const [showDevices, setShowDevices]   = useState(false);
   const [expanded, setExpanded]         = useState(null);
+  const [billingLoading, setBillingLoading] = useState(false);
   const [lastRefresh, setLastRefresh]   = useState(Date.now());
   const [vips, setVips]                 = useState([]);
   const [vipLabel, setVipLabel]         = useState('');
@@ -178,6 +179,17 @@ export default function AttorneyDashboard() {
     navigator.clipboard.writeText(inboundUrl);
     setConnCopied(true);
     setTimeout(() => setConnCopied(false), 2000);
+  };
+
+  const openBillingPortal = async () => {
+    setBillingLoading(true);
+    try {
+      const res = await fetch('/api/stripe/portal', { method: 'POST', credentials: 'include' });
+      const d = await res.json();
+      if (d.url) window.location.href = d.url;
+      else alert(d.error || 'Billing portal unavailable');
+    } catch { alert('Could not open billing portal'); }
+    finally { setBillingLoading(false); }
   };
 
   useEffect(() => {
@@ -518,6 +530,39 @@ export default function AttorneyDashboard() {
         {/* ── Connectors tab ─────────────────────────────────────────── */}
         {tab === 'connectors' && (
           <div className="space-y-6">
+
+            {/* Billing / Subscription */}
+            <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="font-semibold text-gray-900 text-sm mb-1">Subscription</p>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs px-2.5 py-1 rounded-full font-semibold capitalize"
+                      style={{
+                        background: attorney?.subscriptionStatus === 'active' ? '#dcfce7' : attorney?.subscriptionStatus === 'past_due' ? '#fef2f2' : '#f3f4f6',
+                        color:      attorney?.subscriptionStatus === 'active' ? '#16a34a' : attorney?.subscriptionStatus === 'past_due' ? '#dc2626' : '#6b7280',
+                      }}>
+                      {attorney?.subscriptionStatus || 'trial'}
+                    </span>
+                    <span className="text-xs font-bold text-gray-900 capitalize">{attorney?.plan || 'Starter'} Plan</span>
+                    {attorney?.trialEndsAt && attorney?.subscriptionStatus === 'trial' && (
+                      <span className="text-xs text-gray-400">
+                        Trial ends {new Date(attorney.trialEndsAt).toLocaleDateString()}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <button onClick={openBillingPortal} disabled={billingLoading}
+                  className="flex items-center gap-1.5 px-3 py-2 bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold rounded-xl transition-colors disabled:opacity-50">
+                  {billingLoading ? '…' : '💳 Manage Billing'}
+                </button>
+              </div>
+              {attorney?.subscriptionStatus === 'past_due' && (
+                <div className="mt-3 p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700">
+                  ⚠️ Your last payment failed. Update your payment method to keep your account active.
+                </div>
+              )}
+            </div>
 
             {/* Inbound URL — receive leads FROM Lawyers.com, Avvo, FindLaw, etc. */}
             <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
