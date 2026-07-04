@@ -2,7 +2,7 @@
  * SettingsPanel — Profile, trades, zip codes, subscription
  */
 import React, { useState, useEffect } from 'react';
-import { Save, User, CreditCard, MapPin, Plus, X, Wrench } from 'lucide-react';
+import { Save, User, CreditCard, MapPin, Plus, X, Wrench, Globe, Camera, Music, MessageCircle, Home } from 'lucide-react';
 import { usersAPI } from '../../services/api';
 
 const TIER_ZIP_LIMITS = { starter: 1, pro: 5, elite: 999 };
@@ -10,6 +10,14 @@ const ALL_TRADES = [
   'electrician', 'plumber', 'carpenter', 'roofer',
   'landscaper', 'painter', 'general', 'hvac',
   'demolition', 'cabinets', 'countertops', 'other',
+];
+
+const PLATFORMS = [
+  { key: 'facebook',   label: 'Facebook / Marketplace', icon: Globe },
+  { key: 'instagram',  label: 'Instagram',              icon: Camera },
+  { key: 'tiktok',     label: 'TikTok',                 icon: Music },
+  { key: 'snapchat',   label: 'Snapchat',               icon: MessageCircle },
+  { key: 'nextdoor',   label: 'Nextdoor / Neighbors',   icon: Home },
 ];
 
 export default function SettingsPanel() {
@@ -21,12 +29,21 @@ export default function SettingsPanel() {
   const [savingTrades, setSavingTrades] = useState(false);
   const [saved, setSaved] = useState('');
   const [zipError, setZipError] = useState('');
+  const [connectedAccounts, setConnectedAccounts] = useState({});
+  const [savingAccounts, setSavingAccounts] = useState(false);
+  const [accountCreds, setAccountCreds] = useState({});
 
   useEffect(() => {
     usersAPI.getMe().then(({ data }) => {
       setUser(data);
       setZipCodes(data.service_zip_codes || []);
       setTrades(data.target_trades || []);
+      const accts = data.settings?.connected_accounts || {};
+      setConnectedAccounts(accts);
+      // seed accountCreds from saved accounts
+      const creds = {};
+      Object.entries(accts).forEach(([k, v]) => { creds[k] = { email: v.email || '', password: '' }; });
+      setAccountCreds(creds);
     }).catch(console.error);
   }, []);
 
@@ -62,6 +79,34 @@ export default function SettingsPanel() {
     try { await usersAPI.updateTrades(trades); setSaved('trades'); setTimeout(() => setSaved(''), 2000); }
     catch (err) { alert(err.response?.data?.detail || 'Failed'); }
     finally { setSavingTrades(false); }
+  };
+
+  // ── Connected Accounts ────────────────────────────────────────────
+  const updateCreds = (platform, field, value) => {
+    setAccountCreds((prev) => ({
+      ...prev,
+      [platform]: { ...(prev[platform] || { email: '', password: '' }), [field]: value },
+    }));
+  };
+  const saveConnectedAccounts = async () => {
+    setSavingAccounts(true);
+    try {
+      const payload = {};
+      PLATFORMS.forEach(({ key }) => {
+        const creds = accountCreds[key];
+        if (creds && (creds.email || creds.password)) {
+          payload[key] = { email: creds.email, password: creds.password };
+        }
+      });
+      await usersAPI.updateConnectedAccounts(payload);
+      setConnectedAccounts(payload);
+      setSaved('accounts');
+      setTimeout(() => setSaved(''), 2000);
+    } catch (err) {
+      alert(err.response?.data?.detail || 'Failed to save connected accounts');
+    } finally {
+      setSavingAccounts(false);
+    }
   };
 
   return (
@@ -164,6 +209,57 @@ export default function SettingsPanel() {
           <button onClick={saveZipCodes} disabled={savingZip}
                   className="mt-4 px-6 py-2.5 text-sm font-medium text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-2">
             <Save size={16} /> {savingZip ? 'Saving...' : saved === 'zip' ? 'Saved!' : 'Save Zip Codes'}
+          </button>
+        </div>
+
+        {/* Connected Accounts */}
+        <div className="p-4 sm:p-6">
+          <div className="flex items-center gap-3 mb-4">
+            <Globe size={20} className="text-indigo-500" />
+            <h2 className="text-lg font-semibold text-gray-900">Connected Accounts</h2>
+            {saved === 'accounts' && (
+              <span className="ml-auto text-xs text-emerald-600 font-medium">Saved!</span>
+            )}
+          </div>
+          <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 mb-4">
+            <p className="text-xs text-amber-800">
+              <strong>⚠️ Disclaimer:</strong> These accounts are used <em>solely</em> for scraping publicly available 
+              job posts, permit data, and community boards to find leads for your business. We never post, comment,
+              message, or interact on your behalf. Credentials are encrypted at rest.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {PLATFORMS.map(({ key, label, icon: Icon }) => {
+              const creds = accountCreds[key] || { email: '', password: '' };
+              const isConnected = !!(connectedAccounts[key]?.email);
+              return (
+                <div key={key} className={`border rounded-xl p-4 ${isConnected ? 'border-green-300 bg-green-50/40' : 'border-gray-200 bg-white'}`}>
+                  <div className="flex items-center gap-2 mb-3">
+                    <Icon size={18} className={isConnected ? 'text-green-600' : 'text-gray-400'} />
+                    <span className="text-sm font-medium text-gray-800">{label}</span>
+                    {isConnected && <span className="ml-auto text-[10px] text-green-600 font-medium bg-green-100 px-2 py-0.5 rounded-full">Connected</span>}
+                  </div>
+                  <input
+                    type="email"
+                    placeholder="Email"
+                    value={creds.email || ''}
+                    onChange={(e) => updateCreds(key, 'email', e.target.value)}
+                    className="w-full px-3 py-2 text-xs border rounded-lg mb-2"
+                  />
+                  <input
+                    type="password"
+                    placeholder="Password"
+                    value={creds.password || ''}
+                    onChange={(e) => updateCreds(key, 'password', e.target.value)}
+                    className="w-full px-3 py-2 text-xs border rounded-lg"
+                  />
+                </div>
+              );
+            })}
+          </div>
+          <button onClick={saveConnectedAccounts} disabled={savingAccounts}
+                  className="mt-4 px-6 py-2.5 text-sm font-medium text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-2">
+            <Save size={16} /> {savingAccounts ? 'Saving...' : 'Save Connected Accounts'}
           </button>
         </div>
 
