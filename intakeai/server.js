@@ -322,6 +322,77 @@ const PHONETIC_MAP = {
   zee:'z',zed:'z',
 };
 
+// Phonetic name equivalence — maps STT's most-common spelling to canonical form.
+// The caller can always override via the name-spell phase; this handles the most
+// common STT substitutions so the lead record is more likely to be correct.
+const NAME_EQUIVALENTS = {
+  // The STT output (lowercased) → keep as-is (canonical is what caller said)
+  // These entries exist so we DON'T normalize — the caller must spell to correct.
+  // What this map actually does: normalize STT's common over-corrections back
+  // to the phonetically-equivalent but less-common variant when context suggests it.
+  // (Populated here as reference; normalizeNameSpelling handles the logic below.)
+};
+
+// Phonetically similar name groups — any name in a group sounds like the others.
+// If STT picks one but the correct spelling is another, the name-spell flow handles it.
+// This map is used only to flag "this name has known variants" in logs.
+const PHONETIC_NAME_GROUPS = [
+  ['Sean', 'Shawn', 'Shaun'],
+  ['Shanon', 'Shannon', 'Shannan'],
+  ['Caitlin', 'Katelyn', 'Kaitlyn', 'Kaitlin', 'Caitlyn'],
+  ['Aidan', 'Aiden', 'Ayden', 'Aden'],
+  ['Jayden', 'Jaden', 'Jaiden', 'Jaydon'],
+  ['Riley', 'Rylee', 'Rylie', 'Reily'],
+  ['Mackenzie', 'Makenzie', 'Mckenzie'],
+  ['Brittany', 'Brittney', 'Britany', 'Britney'],
+  ['Tiffany', 'Tiffaney', 'Tiphany'],
+  ['Lindsey', 'Lindsay', 'Lyndsay', 'Lyndsey'],
+  ['Kelsey', 'Kelsie', 'Kelci'],
+  ['Haley', 'Hayley', 'Hailey', 'Hailee'],
+  ['Ashley', 'Ashlee', 'Ashleigh'],
+  ['Geoffrey', 'Jeffrey', 'Jeffery'],
+  ['Kyle', 'Kile'],
+  ['Alexis', 'Alexus', 'Alexes'],
+  ['Sara', 'Sarah'],
+  ['Jon', 'John'],
+  ['Chris', 'Kris'],
+  ['Corey', 'Cory', 'Kory'],
+  ['Tracy', 'Tracey', 'Tracie'],
+  ['Stacy', 'Stacey', 'Stacie'],
+  ['Nichole', 'Nicole'],
+  ['Renee', 'Renée', 'Rene'],
+  ['Andre', 'Andrae'],
+  ['Desiree', 'Deseray', 'Desirée'],
+];
+
+// Flags whether a name has known phonetic variants (for logging)
+function nameHasVariants(name) {
+  const lower = name.toLowerCase();
+  return PHONETIC_NAME_GROUPS.some(g => g.map(n => n.toLowerCase()).includes(lower));
+}
+
+// Capitalize first letter of name from STT
+function normalizeNameSpelling(raw) {
+  if (!raw || raw.length < 2) return raw;
+  const clean = raw.replace(/[^a-zA-Z'-]/g, '');
+  const result = clean.charAt(0).toUpperCase() + clean.slice(1).toLowerCase();
+  if (nameHasVariants(result)) {
+    console.log(`Phone: name '${result}' has known phonetic variants — spelling confirm will run`);
+  }
+  return result;
+}
+
+// Converts spoken letter-by-letter dictation to a string (for name spelling)
+function parseSpokenLetters(speech) {
+  const s = (speech || '').toLowerCase().trim();
+  const tokens = s.split(/[\s,.\-]+/).filter(Boolean);
+  return tokens.map(t => {
+    if (t.length === 1 && /[a-z]/.test(t)) return t;
+    if (PHONETIC_MAP[t]) return PHONETIC_MAP[t];
+    return '';
+  }).join('');
+}
+
 function parseSpokenEmail(speech) {
   let s = (speech || '').toLowerCase().trim();
   // Already a valid email? Return it directly.
@@ -679,6 +750,12 @@ function getCurrentPhasePrompt(session) {
       const attyName = session.attorneys?.find(a => a.phone)?.name || 'the attorney';
       return `Would you like me to try reaching ${attyName} right now?`;
     }
+    case 'name-confirm':
+      return `Is that name spelled correctly, or would you like to spell it for me?`;
+    case 'name-spell':
+      return `Please spell your first name for me, one letter at a time.`;
+    case 'email_retry':
+      return `Please say your email address slowly and clearly.`;
     case 'contact-confirm':
       return `Is the number you're calling from the best way to reach you?`;
     case 'contact-collect':
@@ -1526,19 +1603,19 @@ app.post('/api/phone/gather', async (req, res) => {
     ));
   }
 
-  // ── Name: collect caller's name then ask contact confirmation ────────────
+  // ── Name: collect caller's name then confirm spelling ────────────────────
   if (session.phase === 'name') {
-    const firstName = speech.trim().split(/\s+/)[0] || '';
+    const firstName = normalizeNameSpelling(speech.trim().split(/\s+/)[0] || '');
     if (firstName.length < 2) {
       return res.type('text/xml').send(twiml(
         gather(gatherUrl, "I'm sorry — could you say your first name for me?", v)
       ));
     }
-    session.name = firstName;
 
     // Emergency check on name response
     const distressN = detectDistress(speech);
     if (distressN.emergency) {
+      session.name = firstName;
       session.phase = 'emergency_check';
       return res.type('text/xml').send(twiml(
         gather(gatherUrl, `Before anything else — do you or anyone with you need emergency services right now?`, v)
@@ -1547,11 +1624,46 @@ app.post('/api/phone/gather', async (req, res) => {
 
     const duringN = session.duringHours ?? isBusinessHours(session.firmTz || 'America/Chicago', session.firmOpen || '09:00', session.firmClose || '17:00');
     session.duringHours = duringN;
+    session.nameDraft = firstName;
 
-    // Ask if the number they're calling from is the best way to reach them
+    // Confirm spelling before proceeding
+    session.phase = 'name-confirm';
+    return res.type('text/xml').send(twiml(
+      gather(gatherUrl, `Thank you. I have your name as ${firstName}. Is that spelled correctly, or would you like to spell it for me?`, v)
+    ));
+  }
+
+  // ── Name-confirm: yes → proceed; no → ask them to spell it ───────────────
+  if (session.phase === 'name-confirm') {
+    const lowerNC = speech.toLowerCase();
+    const wantsSpell = /\bno\b|\bnope\b|\bspell\b|\bdifferent\b|\bwrong\b|\bnot right\b|\bone n\b|\btwo n\b/.test(lowerNC);
+
+    if (wantsSpell) {
+      session.phase = 'name-spell';
+      return res.type('text/xml').send(twiml(
+        gather(gatherUrl, `Please spell your first name for me, one letter at a time.`, v)
+      ));
+    }
+
+    // Yes or unclear — accept the draft name and move on
+    session.name = session.nameDraft || session.name;
     session.phase = 'contact-confirm';
     return res.type('text/xml').send(twiml(
-      gather(gatherUrl, `Thank you, ${firstName}. Is the number you're calling from the best way to reach you?`, v)
+      gather(gatherUrl, `Is the number you're calling from the best way to reach you?`, v)
+    ));
+  }
+
+  // ── Name-spell: parse letter-by-letter dictation ─────────────────────────
+  if (session.phase === 'name-spell') {
+    const spelled = parseSpokenLetters(speech);
+    if (spelled.length >= 2) {
+      session.name = spelled.charAt(0).toUpperCase() + spelled.slice(1).toLowerCase();
+    } else {
+      session.name = session.nameDraft || session.name; // fall back if STT garbled
+    }
+    session.phase = 'contact-confirm';
+    return res.type('text/xml').send(twiml(
+      gather(gatherUrl, `Got it, thank you ${session.name}. Is the number you're calling from the best way to reach you?`, v)
     ));
   }
 
@@ -2048,8 +2160,14 @@ app.post('/api/phone/gather', async (req, res) => {
       }
     }
 
-    // Not confirmed — skip email gracefully after one attempt.
-    // Letter-by-letter spelling is too unreliable over phone STT — don't retry it.
+    // Not confirmed — give one more attempt, then skip gracefully
+    if ((session.emailAttempts || 1) < 2) {
+      session.emailAttempts = 2;
+      session.phase = 'email_retry';
+      return res.type('text/xml').send(twiml(
+        gather(gatherUrl, `No problem — let's try one more time. Please say your email address slowly and clearly.`, v)
+      ));
+    }
     session.email = '';
     const skipMsg = `That is perfectly okay. We have everything we need. ${contactClosingPhrase(session)} ` +
       (session.emailPhaseReturn === 'appointment'
@@ -2058,6 +2176,29 @@ app.post('/api/phone/gather', async (req, res) => {
     phoneSessions.delete(callSid);
     sendPostCallSms(session.phone, session.name, '', session.firmName).catch(console.error);
     return res.type('text/xml').send(twiml(say(skipMsg, v) + '<Hangup/>'));
+  }
+
+  // ── Email retry: one more attempt after first confirmation failed ─────────
+  if (session.phase === 'email_retry') {
+    if (noEmailDetected(speech)) {
+      session.email = '';
+      const skipMsgR = `That is perfectly okay. ${contactClosingPhrase(session)} ` +
+        (session.emailPhaseReturn === 'appointment'
+          ? `Your appointment request has been received. We look forward to speaking with you. Take care.`
+          : `Your information has been sent to the attorneys and someone will be in touch soon. You are in good hands. Take care.`);
+      phoneSessions.delete(callSid);
+      sendPostCallSms(session.phone, session.name, '', session.firmName).catch(console.error);
+      return res.type('text/xml').send(twiml(say(skipMsgR, v) + '<Hangup/>'));
+    }
+    const parsedR = parseSpokenEmail(speech);
+    session.email         = parsedR;
+    session.emailRaw      = speech;
+    session.emailAttempts = 2;
+    session.phase         = 'email_confirm';
+    const spelledR = spellEmail(parsedR);
+    return res.type('text/xml').send(twiml(
+      gather(gatherUrl, `I have your email as: ${spelledR}. Is that correct? Say yes or no.`, v)
+    ));
   }
 
   // ── Appointment: schedule in-person visit ─────────────────────────────────
