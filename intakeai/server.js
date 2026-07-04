@@ -3437,11 +3437,122 @@ app.delete('/api/attorney/vip-contacts/:index', requireAttorneyAuth, async (req,
 // ── Stripe Checkout + Billing ─────────────────────────────────────────────────
 const STRIPE_SECRET         = process.env.STRIPE_SECRET_KEY     || '';
 const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || '';
-const STRIPE_PRICE_STARTER  = process.env.STRIPE_PRICE_STARTER  || process.env.STRIPE_PRICE_SELFSERVE || '';
-const STRIPE_PRICE_PRO      = process.env.STRIPE_PRICE_PRO      || process.env.STRIPE_PRICE_MANAGED   || '';
-const STRIPE_PRICE_ELITE    = process.env.STRIPE_PRICE_ELITE    || process.env.STRIPE_PRICE_FIRM      || '';
 
-const PLAN_PRICES = { starter: STRIPE_PRICE_STARTER, pro: STRIPE_PRICE_PRO, elite: STRIPE_PRICE_ELITE };
+// ── Central plan config — add / edit tiers here only ─────────────────────────
+// To add a new tier: add an entry below, set stripe_price to the env var name,
+// add the env var in Railway, and the pricing page updates automatically.
+const PLANS = {
+  starter: {
+    key:         'starter',
+    name:        'Starter',
+    tagline:     'Web chat intake on your site — up and running today.',
+    price:       149,
+    seat_price:  null,
+    retainer:    null,
+    interval:    'month',
+    trial_days:  30,
+    stripe_price: process.env.STRIPE_PRICE_STARTER || process.env.STRIPE_PRICE_SELFSERVE || '',
+    badge:       null,
+    highlight:   false,
+    cta:         'Start Free — First Month On Us',
+    contact_sales: false,
+    features: [
+      'AI web chat widget — your firm name',
+      'Up to 50 leads / month',
+      'Automatic lead scoring',
+      'Email attorney alerts',
+      'Full intake dashboard',
+      'Self-guided setup (15 min)',
+    ],
+  },
+  pro: {
+    key:         'pro',
+    name:        'Pro',
+    tagline:     'Chat + AI phone intake — never miss a call again.',
+    price:       299,
+    seat_price:  null,
+    retainer:    null,
+    interval:    'month',
+    trial_days:  30,
+    stripe_price: process.env.STRIPE_PRICE_PRO || process.env.STRIPE_PRICE_MANAGED || '',
+    badge:       'Most Popular',
+    badge_style: 'yellow',
+    highlight:   true,
+    cta:         'Get Started — Pro',
+    contact_sales: false,
+    features: [
+      'Everything in Starter',
+      'AI phone intake (24/7)',
+      'Unlimited leads',
+      'SMS + email attorney alerts',
+      'Urgency detection & routing',
+      'Bilingual (English & Spanish)',
+    ],
+  },
+  elite: {
+    key:         'elite',
+    name:        'Elite',
+    tagline:     'For firms with multiple attorneys sharing one intake line.',
+    price:       499,
+    seat_price:  null,
+    retainer:    null,
+    interval:    'month',
+    trial_days:  30,
+    stripe_price: process.env.STRIPE_PRICE_ELITE || process.env.STRIPE_PRICE_FIRM || '',
+    badge:       'Multi-Attorney',
+    badge_style: 'indigo',
+    highlight:   false,
+    cta:         'Get Started — Elite',
+    contact_sales: false,
+    features: [
+      'Everything in Pro',
+      'Multiple attorney profiles',
+      'Round-robin lead distribution',
+      'Admin controls & reporting',
+      'Dedicated account manager',
+      'Priority phone support',
+    ],
+  },
+  enterprise: {
+    key:         'enterprise',
+    name:        'Enterprise',
+    tagline:     'Built for firms with 10+ attorneys.',
+    price:       4000,
+    seat_price:  125,
+    retainer:    15000,
+    interval:    'month',
+    trial_days:  0,
+    stripe_price: process.env.STRIPE_PRICE_ENTERPRISE || '',
+    badge:       'Large Firms',
+    badge_style: 'dark',
+    highlight:   false,
+    cta:         'Contact Sales',
+    contact_sales: true,
+    features: [
+      'Everything in Elite',
+      'Per-seat AI attorney bots ($125/seat)',
+      'Law library AI assistant',
+      'Custom firm onboarding',
+      'Dedicated account manager',
+      'SLA & uptime guarantee',
+    ],
+  },
+  // ── Add new tiers below this line ───────────────────────────────────────────
+  // Example:
+  // law_library: {
+  //   key: 'law_library', name: 'Law Library', price: 125, seat_price: 125, ...
+  // }
+};
+
+// Public endpoint — pricing page reads from this
+app.get('/api/plans', (_req, res) => {
+  const safe = Object.values(PLANS).map(p => ({ ...p, stripe_price: undefined }));
+  res.json(safe);
+});
+
+const PLAN_PRICES = Object.fromEntries(
+  Object.values(PLANS).map(p => [p.key, p.stripe_price])
+);
 
 async function stripePost(path, params) {
   const r = await fetch(`https://api.stripe.com/v1${path}`, {

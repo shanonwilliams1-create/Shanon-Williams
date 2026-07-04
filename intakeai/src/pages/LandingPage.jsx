@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Scale, Zap, Bell, Star, ChevronRight, Phone,
   MessageCircle, ClipboardCheck, ShieldCheck, Clock, BarChart2,
@@ -123,6 +123,11 @@ export default function LandingPage() {
   const [checkoutBanner, setCheckoutBanner]   = useState(
     () => new URLSearchParams(window.location.search).get('checkout') === 'success'
   );
+  const [plans, setPlans] = useState([]);
+
+  useEffect(() => {
+    fetch('/api/plans').then(r => r.json()).then(setPlans).catch(() => {});
+  }, []);
 
   const openSales = (plan) => { setSalesPlan(plan); setSalesOpen(true); };
 
@@ -138,7 +143,6 @@ export default function LandingPage() {
       if (data.url) {
         window.location.href = data.url;
       } else {
-        // Stripe not configured yet — fall back to sales chat
         openSales(plan);
       }
     } catch {
@@ -464,175 +468,113 @@ export default function LandingPage() {
           <h2 className="text-3xl md:text-4xl font-bold mb-3">Simple, Transparent Pricing</h2>
           <p className="text-gray-500">From solo attorneys to large firms — a plan for every practice.</p>
         </div>
-        <div className="grid md:grid-cols-3 gap-6 max-w-5xl mx-auto">
 
-          {/* Starter */}
-          <div className="rounded-2xl p-8 border border-gray-200 bg-white shadow-sm flex flex-col">
-            <p className="font-bold text-xl text-gray-900 mb-1">Starter</p>
-            <p className="text-sm text-gray-500 mb-6">Web chat intake on your site — up and running today.</p>
-            <div className="flex items-end gap-1 mb-2">
-              <span className="text-4xl font-extrabold text-gray-900">$149</span>
-              <span className="text-sm text-gray-500 mb-2">/month</span>
+        {/* Standard tiers (non-enterprise) */}
+        {(() => {
+          const standard = plans.filter(p => p.badge_style !== 'dark');
+          const cols = standard.length <= 3 ? standard.length : 3;
+          return (
+            <div className={`grid gap-6 max-w-5xl mx-auto`}
+                 style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+              {standard.map(plan => {
+                const hl = plan.highlight;
+                return (
+                  <div key={plan.key}
+                       className={`rounded-2xl p-8 flex flex-col relative shadow-sm
+                         ${hl ? 'border-violet-700 bg-violet-700 shadow-xl' : 'border border-gray-200 bg-white'}`}>
+                    {plan.badge && (
+                      <div className={`absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full text-xs font-bold whitespace-nowrap
+                        ${plan.badge_style === 'yellow'
+                          ? 'bg-yellow-400 text-yellow-900'
+                          : 'bg-indigo-600 text-white'}`}>
+                        {plan.badge}
+                      </div>
+                    )}
+                    <p className={`font-bold text-xl mb-1 ${hl ? 'text-white' : 'text-gray-900'}`}>{plan.name}</p>
+                    <p className={`text-sm mb-6 ${hl ? 'text-violet-200' : 'text-gray-500'}`}>{plan.tagline}</p>
+                    <div className="flex items-end gap-1 mb-2">
+                      <span className={`text-4xl font-extrabold ${hl ? 'text-white' : 'text-gray-900'}`}>
+                        ${plan.price?.toLocaleString()}
+                      </span>
+                      <span className={`text-sm mb-2 ${hl ? 'text-violet-200' : 'text-gray-500'}`}>/{plan.interval}</span>
+                    </div>
+                    <p className={`text-xs mb-8 ${hl ? 'text-violet-300' : 'text-gray-400'}`}>
+                      {plan.trial_days > 0 ? 'First month free · ' : ''}No setup fee · Cancel anytime
+                    </p>
+                    <ul className="space-y-3 mb-8 flex-1">
+                      {plan.features?.map(f => (
+                        <li key={f} className={`flex items-center gap-2 text-sm ${hl ? 'text-violet-100' : 'text-gray-600'}`}>
+                          <span className={`font-bold ${hl ? 'text-yellow-400' : 'text-violet-600'}`}>✓</span> {f}
+                        </li>
+                      ))}
+                    </ul>
+                    <button
+                      onClick={() => plan.contact_sales ? openSales(plan.key) : startCheckout(plan.key)}
+                      disabled={checkoutLoading === plan.key}
+                      className={`w-full py-3.5 rounded-xl font-semibold text-sm disabled:opacity-70
+                        transition-colors flex items-center justify-center gap-2
+                        ${hl
+                          ? 'bg-white text-violet-700 hover:bg-violet-50'
+                          : 'bg-violet-600 text-white hover:bg-violet-700'}`}>
+                      {checkoutLoading === plan.key
+                        ? <><span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" /> Redirecting…</>
+                        : plan.cta}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
-            <p className="text-xs text-gray-400 mb-8">First month free · No setup fee · Cancel anytime</p>
-            <ul className="space-y-3 mb-8 flex-1">
-              {[
-                'AI web chat widget — your firm name',
-                'Up to 50 leads / month',
-                'Automatic lead scoring',
-                'Email attorney alerts',
-                'Full intake dashboard',
-                'Self-guided setup (15 min)',
-              ].map((f) => (
-                <li key={f} className="flex items-center gap-2 text-sm text-gray-600">
-                  <span className="text-violet-600 font-bold">✓</span> {f}
-                </li>
-              ))}
-            </ul>
-            <button onClick={() => startCheckout('starter')}
-                    disabled={checkoutLoading === 'starter'}
-                    className="w-full py-3.5 rounded-xl font-semibold text-sm
-                               bg-violet-600 text-white hover:bg-violet-700
-                               disabled:opacity-70 transition-colors flex items-center justify-center gap-2">
-              {checkoutLoading === 'starter'
-                ? <><span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" /> Redirecting…</>
-                : 'Start Free — First Month On Us'}
-            </button>
-          </div>
+          );
+        })()}
 
-          {/* Pro */}
-          <div className="rounded-2xl p-8 border border-violet-700 bg-violet-700 shadow-xl flex flex-col relative">
-            <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full
-                            bg-yellow-400 text-yellow-900 text-xs font-bold whitespace-nowrap">
-              Most Popular
-            </div>
-            <p className="font-bold text-xl text-white mb-1">Pro</p>
-            <p className="text-sm text-violet-200 mb-6">Chat + AI phone intake — never miss a call again.</p>
-            <div className="flex items-end gap-1 mb-2">
-              <span className="text-4xl font-extrabold text-white">$299</span>
-              <span className="text-sm text-violet-200 mb-2">/month</span>
-            </div>
-            <p className="text-xs text-violet-300 mb-8">First month free · No setup fee · Cancel anytime</p>
-            <ul className="space-y-3 mb-8 flex-1">
-              {[
-                'Everything in Starter',
-                'AI phone intake (24/7)',
-                'Unlimited leads',
-                'SMS + email attorney alerts',
-                'Urgency detection & routing',
-                'Chat + phone use your firm name',
-              ].map((f) => (
-                <li key={f} className="flex items-center gap-2 text-sm text-violet-100">
-                  <span className="text-yellow-400 font-bold">✓</span> {f}
-                </li>
-              ))}
-            </ul>
-            <button onClick={() => startCheckout('pro')}
-                    disabled={checkoutLoading === 'pro'}
-                    className="w-full py-3.5 rounded-xl font-semibold text-sm
-                               bg-white text-violet-700 hover:bg-violet-50
-                               disabled:opacity-70 transition-colors flex items-center justify-center gap-2">
-              {checkoutLoading === 'pro'
-                ? <><span className="w-4 h-4 border-2 border-violet-300 border-t-violet-700 rounded-full animate-spin" /> Redirecting…</>
-                : 'Get Started — Pro Plan'}
-            </button>
-          </div>
-
-          {/* Elite */}
-          <div className="rounded-2xl p-8 border border-gray-200 bg-white shadow-sm flex flex-col relative">
-            <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full
-                            bg-indigo-600 text-white text-xs font-bold whitespace-nowrap">
-              Multi-Attorney
-            </div>
-            <p className="font-bold text-xl text-gray-900 mb-1">Elite</p>
-            <p className="text-sm text-gray-500 mb-6">For firms with multiple attorneys sharing one intake line.</p>
-            <div className="flex items-end gap-1 mb-2">
-              <span className="text-4xl font-extrabold text-gray-900">$499</span>
-              <span className="text-sm text-gray-500 mb-2">/month</span>
-            </div>
-            <p className="text-xs text-gray-400 mb-8">First month free · Dedicated onboarding included</p>
-            <ul className="space-y-3 mb-8 flex-1">
-              {[
-                'Everything in Pro',
-                'Multiple attorney profiles',
-                'Round-robin lead distribution',
-                'Admin controls & reporting',
-                'Dedicated account manager',
-                'Priority phone support',
-              ].map((f) => (
-                <li key={f} className="flex items-center gap-2 text-sm text-gray-600">
-                  <span className="text-indigo-600 font-bold">✓</span> {f}
-                </li>
-              ))}
-            </ul>
-            <button onClick={() => startCheckout('elite')}
-                    disabled={checkoutLoading === 'elite'}
-                    className="w-full py-3.5 rounded-xl font-semibold text-sm
-                               bg-indigo-600 text-white hover:bg-indigo-700
-                               disabled:opacity-70 transition-colors flex items-center justify-center gap-2">
-              {checkoutLoading === 'elite'
-                ? <><span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" /> Redirecting…</>
-                : 'Get Started — Elite Plan'}
-            </button>
-          </div>
-
-        </div>
-
-        {/* Enterprise */}
-        <div className="mt-8 max-w-5xl mx-auto rounded-2xl border border-gray-200 bg-gradient-to-r from-slate-900 to-indigo-950 shadow-xl overflow-hidden">
-          <div className="flex flex-col md:flex-row items-center gap-8 p-8 md:p-10">
-            <div className="flex-1">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-yellow-400/10 border border-yellow-400/30 mb-4">
-                <span className="text-yellow-400 text-xs font-bold tracking-wider uppercase">Enterprise — Large Firms</span>
-              </div>
-              <p className="text-2xl font-bold text-white mb-2">Built for firms with 10+ attorneys</p>
-              <p className="text-slate-300 text-sm mb-6 max-w-lg">
-                One AI bot per attorney seat, a dedicated law-library assistant, custom onboarding, and a direct account manager.
-                Priced on firm size — we scope it together.
-              </p>
-              <div className="flex flex-wrap gap-6 text-sm">
-                <div>
-                  <p className="text-slate-400 text-xs mb-1">Monthly base</p>
-                  <p className="text-white font-bold text-xl">$4,000<span className="text-slate-400 font-normal text-sm">/mo</span></p>
+        {/* Enterprise / dark tiers — wide card layout */}
+        {plans.filter(p => p.badge_style === 'dark').map(plan => (
+          <div key={plan.key} className="mt-8 max-w-5xl mx-auto rounded-2xl border border-gray-200 bg-gradient-to-r from-slate-900 to-indigo-950 shadow-xl overflow-hidden">
+            <div className="flex flex-col md:flex-row items-center gap-8 p-8 md:p-10">
+              <div className="flex-1">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-yellow-400/10 border border-yellow-400/30 mb-4">
+                  <span className="text-yellow-400 text-xs font-bold tracking-wider uppercase">{plan.badge} — {plan.name}</span>
                 </div>
-                <div>
-                  <p className="text-slate-400 text-xs mb-1">Per attorney seat</p>
-                  <p className="text-white font-bold text-xl">$125<span className="text-slate-400 font-normal text-sm">/seat/mo</span></p>
-                </div>
-                <div>
-                  <p className="text-slate-400 text-xs mb-1">Setup retainer</p>
-                  <p className="text-white font-bold text-xl">$15,000<span className="text-slate-400 font-normal text-sm"> one-time</span></p>
+                <p className="text-2xl font-bold text-white mb-2">{plan.tagline}</p>
+                <div className="flex flex-wrap gap-6 text-sm mt-4">
+                  <div>
+                    <p className="text-slate-400 text-xs mb-1">Monthly base</p>
+                    <p className="text-white font-bold text-xl">${plan.price?.toLocaleString()}<span className="text-slate-400 font-normal text-sm">/mo</span></p>
+                  </div>
+                  {plan.seat_price && (
+                    <div>
+                      <p className="text-slate-400 text-xs mb-1">Per attorney seat</p>
+                      <p className="text-white font-bold text-xl">${plan.seat_price}<span className="text-slate-400 font-normal text-sm">/seat/mo</span></p>
+                    </div>
+                  )}
+                  {plan.retainer && (
+                    <div>
+                      <p className="text-slate-400 text-xs mb-1">Setup retainer</p>
+                      <p className="text-white font-bold text-xl">${plan.retainer?.toLocaleString()}<span className="text-slate-400 font-normal text-sm"> one-time</span></p>
+                    </div>
+                  )}
                 </div>
               </div>
-            </div>
-            <div className="flex flex-col gap-3 min-w-[200px]">
-              <ul className="space-y-2 mb-4">
-                {[
-                  'Everything in Elite',
-                  'Per-seat AI attorney bots',
-                  'Law library assistant',
-                  'Custom firm onboarding',
-                  'Dedicated account manager',
-                  'SLA & uptime guarantee',
-                ].map(f => (
-                  <li key={f} className="flex items-center gap-2 text-sm text-slate-200">
-                    <span className="text-yellow-400 font-bold">✓</span> {f}
-                  </li>
-                ))}
-              </ul>
-              <button onClick={() => openSales('enterprise')}
-                      className="w-full py-3.5 rounded-xl font-semibold text-sm
-                                 bg-yellow-400 text-slate-900 hover:bg-yellow-300
-                                 transition-colors text-center">
-                Contact Sales
-              </button>
-              <p className="text-xs text-slate-500 text-center">We'll scope your firm personally</p>
+              <div className="flex flex-col gap-3 min-w-[200px]">
+                <ul className="space-y-2 mb-4">
+                  {plan.features?.map(f => (
+                    <li key={f} className="flex items-center gap-2 text-sm text-slate-200">
+                      <span className="text-yellow-400 font-bold">✓</span> {f}
+                    </li>
+                  ))}
+                </ul>
+                <button onClick={() => openSales(plan.key)}
+                        className="w-full py-3.5 rounded-xl font-semibold text-sm bg-yellow-400 text-slate-900 hover:bg-yellow-300 transition-colors">
+                  {plan.cta}
+                </button>
+                <p className="text-xs text-slate-500 text-center">We'll scope your firm personally</p>
+              </div>
             </div>
           </div>
-        </div>
+        ))}
 
         <p className="text-center text-sm text-gray-400 mt-10">
-          Starter, Pro &amp; Elite include your first month free. Enterprise pricing is scoped per firm.
+          Self-serve plans include your first month free. Enterprise pricing is scoped per firm.
         </p>
       </section>
 
