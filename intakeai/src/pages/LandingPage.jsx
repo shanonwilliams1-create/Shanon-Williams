@@ -81,7 +81,7 @@ const FAQS = [
   },
   {
     q: 'How much does IntakeAI cost?',
-    a: 'Starter is $149/month — AI web chat intake using your firm\'s name, up to 50 leads/month. Pro is $299/month — adds AI phone intake (24/7), unlimited leads, and SMS alerts. Elite is $499/month — adds multiple attorney profiles, round-robin lead distribution, and a dedicated account manager. Enterprise plans for firms with 10+ attorneys start at $4,000/month plus $125 per attorney seat, with a one-time $15,000 setup retainer. All self-serve plans include your first month free.',
+    a: 'Starter is $149/month — AI web chat intake, no retainer, first month free. Pro is $299/month with a $500 one-time retainer — adds AI phone intake (24/7), unlimited leads, and SMS alerts. Elite is $499/month with a $1,500 one-time retainer — adds multiple attorney profiles and round-robin routing. Enterprise starts at $4,000/month with a $15,000 retainer plus $125 per attorney seat.',
   },
   {
     q: 'Can multiple attorneys share one IntakeAI account?',
@@ -498,9 +498,15 @@ export default function LandingPage() {
                       </span>
                       <span className={`text-sm mb-2 ${hl ? 'text-violet-200' : 'text-gray-500'}`}>/{plan.interval}</span>
                     </div>
-                    <p className={`text-xs mb-8 ${hl ? 'text-violet-300' : 'text-gray-400'}`}>
-                      {plan.trial_days > 0 ? 'First month free · ' : ''}No setup fee · Cancel anytime
-                    </p>
+                    {plan.retainer ? (
+                      <p className={`text-xs mb-8 ${hl ? 'text-violet-300' : 'text-gray-400'}`}>
+                        ${plan.retainer.toLocaleString()} one-time retainer · {plan.trial_days > 0 ? 'First month free · ' : ''}Cancel anytime
+                      </p>
+                    ) : (
+                      <p className={`text-xs mb-8 ${hl ? 'text-violet-300' : 'text-gray-400'}`}>
+                        {plan.trial_days > 0 ? 'First month free · ' : ''}No retainer · Cancel anytime
+                      </p>
+                    )}
                     <ul className="space-y-3 mb-8 flex-1">
                       {plan.features?.map(f => (
                         <li key={f} className={`flex items-center gap-2 text-sm ${hl ? 'text-violet-100' : 'text-gray-600'}`}>

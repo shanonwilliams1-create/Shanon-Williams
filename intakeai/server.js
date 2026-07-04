@@ -3490,10 +3490,11 @@ const PLANS = {
     tagline:       'Chat + AI phone intake — never miss a call again.',
     price:         299,
     seat_price:    null,
-    retainer:      null,
+    retainer:      500,
     interval:      'month',
     trial_days:    30,
     square_plan_id: process.env.SQUARE_PLAN_PRO || '',
+    square_retainer_id: process.env.SQUARE_RETAINER_PRO || '',
     stripe_price:  process.env.STRIPE_PRICE_PRO || process.env.STRIPE_PRICE_MANAGED || '',
     badge:         'Most Popular',
     badge_style:   'yellow',
@@ -3515,10 +3516,11 @@ const PLANS = {
     tagline:       'For firms with multiple attorneys sharing one intake line.',
     price:         499,
     seat_price:    null,
-    retainer:      null,
+    retainer:      1500,
     interval:      'month',
     trial_days:    30,
     square_plan_id: process.env.SQUARE_PLAN_ELITE || '',
+    square_retainer_id: process.env.SQUARE_RETAINER_ELITE || '',
     stripe_price:  process.env.STRIPE_PRICE_ELITE || process.env.STRIPE_PRICE_FIRM || '',
     badge:         'Multi-Attorney',
     badge_style:   'indigo',
@@ -3543,9 +3545,10 @@ const PLANS = {
     retainer:      15000,
     interval:      'month',
     trial_days:    0,
-    square_plan_id: process.env.SQUARE_PLAN_ENTERPRISE || '',
-    stripe_price:  process.env.STRIPE_PRICE_ENTERPRISE || '',
-    badge:         'Large Firms',
+    square_plan_id:     process.env.SQUARE_PLAN_ENTERPRISE || '',
+    square_retainer_id: process.env.SQUARE_RETAINER_ENTERPRISE || '',
+    stripe_price:       process.env.STRIPE_PRICE_ENTERPRISE || '',
+    badge:              'Large Firms',
     badge_style:   'dark',
     highlight:     false,
     cta:           'Contact Sales',
@@ -3564,7 +3567,12 @@ const PLANS = {
 
 // Public endpoint — pricing page reads from this (never exposes payment IDs)
 app.get('/api/plans', (_req, res) => {
-  const safe = Object.values(PLANS).map(p => ({ ...p, square_plan_id: undefined, stripe_price: undefined }));
+  const safe = Object.values(PLANS).map(p => ({
+    ...p,
+    square_plan_id:     undefined,
+    square_retainer_id: undefined,
+    stripe_price:       undefined,
+  }));
   res.json(safe);
 });
 
