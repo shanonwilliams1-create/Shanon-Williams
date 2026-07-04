@@ -4,7 +4,8 @@ import {
   Scale, LogOut, Phone, Mail, Globe, Clock, User,
   AlertCircle, ChevronDown, RefreshCw, Shield, Trash2, Mic, Star, Plus,
   Plug, Copy, Check, Zap, ToggleLeft, ToggleRight, FlaskConical,
-  CreditCard, TrendingDown, Download, XCircle, ArrowUpCircle, Sparkles
+  CreditCard, TrendingDown, Download, XCircle, ArrowUpCircle, Sparkles,
+  BookOpen, Search, ExternalLink, Loader
 } from 'lucide-react';
 
 const URGENCY_COLOR = {
@@ -55,6 +56,11 @@ export default function AttorneyDashboard() {
   const [devices, setDevices]           = useState([]);
   const [showDevices, setShowDevices]   = useState(false);
   const [expanded, setExpanded]         = useState(null);
+  const [lawQuestion, setLawQuestion]       = useState('');
+  const [lawAnswer, setLawAnswer]           = useState('');
+  const [lawCases, setLawCases]             = useState([]);
+  const [lawLoading, setLawLoading]         = useState(false);
+  const [lawHistory, setLawHistory]         = useState([]);
   const [billingLoading, setBillingLoading] = useState(false);
   const [billingStatus, setBillingStatus]   = useState(null);
   const [billingInvoices, setBillingInvoices] = useState([]);
@@ -276,6 +282,27 @@ export default function AttorneyDashboard() {
     if (tab === 'billing' && !billingFetched) fetchBillingStatus();
   }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const handleLawResearch = async (e) => {
+    e?.preventDefault();
+    if (!lawQuestion.trim() || lawLoading) return;
+    setLawLoading(true);
+    setLawAnswer('');
+    setLawCases([]);
+    try {
+      const res = await fetch('/api/law/research', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: lawQuestion }),
+      });
+      const d = await res.json();
+      if (d.error) { setLawAnswer(`Error: ${d.error}`); return; }
+      setLawAnswer(d.answer);
+      setLawCases(d.cases || []);
+      setLawHistory(prev => [{ question: lawQuestion, answer: d.answer, cases: d.cases || [], ts: Date.now() }, ...prev.slice(0, 19)]);
+    } catch { setLawAnswer('Research failed — check your connection and try again.'); }
+    finally { setLawLoading(false); }
+  };
+
   const claim = async (token) => {
     setClaiming(token);
     setError('');
@@ -407,6 +434,7 @@ export default function AttorneyDashboard() {
               { id: 'voicemail',  label: 'Voicemail', badge: unheardCount },
               { id: 'vip',        label: 'VIP' },
               { id: 'connectors', label: 'Connectors' },
+              { id: 'lawbot',     label: '⚖️ Law Research' },
               { id: 'billing',    label: 'Billing' },
             ].map(t => (
               <button key={t.id} onClick={() => setTab(t.id)}
@@ -788,6 +816,95 @@ export default function AttorneyDashboard() {
         )}
 
         {/* ── Billing tab ──────────────────────────────────────────── */}
+        {/* ── Law Research tab ─────────────────────────────────────── */}
+        {tab === 'lawbot' && (
+          <div className="space-y-4">
+            {/* Header */}
+            <div className="bg-gradient-to-br from-slate-900 to-violet-950 rounded-2xl border border-violet-900 p-5">
+              <div className="flex items-center gap-2 mb-1">
+                <BookOpen size={16} className="text-violet-300" />
+                <p className="font-bold text-white text-sm">Law Research</p>
+                <span className="text-xs px-2 py-0.5 rounded-full bg-violet-400/10 border border-violet-400/30 text-violet-300 font-medium">Private</span>
+              </div>
+              <p className="text-slate-400 text-xs">Texas statutes · Case law from CourtListener · For attorney use only</p>
+            </div>
+
+            {/* Question input */}
+            <form onSubmit={handleLawResearch} className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+              <label className="block text-xs font-semibold text-gray-700 mb-2">Ask a legal research question</label>
+              <textarea
+                value={lawQuestion}
+                onChange={e => setLawQuestion(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) handleLawResearch(); }}
+                placeholder="e.g. What is the statute of limitations for aggravated assault in Texas? What are the grounds for bond reduction under Texas Code of Criminal Procedure?"
+                rows={3}
+                className="w-full text-sm border border-gray-200 rounded-xl px-3 py-2.5 resize-none focus:outline-none focus:ring-2 focus:ring-violet-400 text-gray-800 placeholder-gray-400 mb-3"
+              />
+              <div className="flex items-center justify-between">
+                <p className="text-xs text-gray-400">Cmd+Enter to search</p>
+                <button type="submit" disabled={lawLoading || !lawQuestion.trim()}
+                  className="flex items-center gap-2 px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold rounded-xl transition-colors disabled:opacity-50">
+                  {lawLoading ? <><Loader size={12} className="animate-spin" /> Researching…</> : <><Search size={12} /> Research</>}
+                </button>
+              </div>
+            </form>
+
+            {/* Answer */}
+            {lawAnswer && (
+              <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+                <p className="text-xs font-semibold text-gray-500 mb-3 uppercase tracking-wide">Research Result</p>
+                <div className="text-sm text-gray-800 leading-relaxed whitespace-pre-wrap">{lawAnswer}</div>
+              </div>
+            )}
+
+            {/* Case law results */}
+            {lawCases.length > 0 && (
+              <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+                <p className="text-xs font-semibold text-gray-500 mb-3 uppercase tracking-wide">Related Case Law</p>
+                <div className="space-y-3">
+                  {lawCases.map((c, i) => (
+                    <div key={i} className="p-3 bg-gray-50 rounded-xl border border-gray-100">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-gray-900 truncate">{c.name}</p>
+                          <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                            {c.citation && <span className="text-xs text-violet-600 font-medium">{c.citation}</span>}
+                            {c.date && <span className="text-xs text-gray-400">{c.date}</span>}
+                            {c.court && <span className="text-xs text-gray-400">{c.court}</span>}
+                          </div>
+                          {c.snippet && <p className="text-xs text-gray-500 mt-1 line-clamp-2">{c.snippet}</p>}
+                        </div>
+                        {c.url && (
+                          <a href={c.url} target="_blank" rel="noreferrer"
+                            className="flex-shrink-0 flex items-center gap-1 text-xs text-violet-600 hover:text-violet-800 font-medium">
+                            <ExternalLink size={11} /> View
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Research history */}
+            {lawHistory.length > 0 && (
+              <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+                <p className="text-xs font-semibold text-gray-500 mb-3 uppercase tracking-wide">Session History</p>
+                <div className="space-y-2">
+                  {lawHistory.map((h, i) => (
+                    <button key={i} onClick={() => { setLawQuestion(h.question); setLawAnswer(h.answer); setLawCases(h.cases); }}
+                      className="w-full text-left p-3 rounded-xl hover:bg-gray-50 border border-gray-100 transition-colors">
+                      <p className="text-xs font-medium text-gray-700 truncate">{h.question}</p>
+                      <p className="text-xs text-gray-400 mt-0.5">{new Date(h.ts).toLocaleTimeString()}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {tab === 'billing' && (
           <div className="space-y-5">
             {!billingFetched ? (
@@ -1000,7 +1117,7 @@ export default function AttorneyDashboard() {
         )}
 
         {/* Lead list */}
-        {tab !== 'voicemail' && tab !== 'vip' && tab !== 'connectors' && tab !== 'billing' && (loading ? (
+        {tab !== 'voicemail' && tab !== 'vip' && tab !== 'connectors' && tab !== 'lawbot' && tab !== 'billing' && (loading ? (
           <div className="text-center py-16 text-gray-400 text-sm">Loading leads…</div>
         ) : displayLeads.length === 0 ? (
           <div className="text-center py-16">

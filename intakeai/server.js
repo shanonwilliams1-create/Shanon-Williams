@@ -4121,6 +4121,86 @@ app.post('/api/billing/update-payment', requireAttorneyAuth, async (req, res) =>
   }
 });
 
+// ── Law Research Bot ──────────────────────────────────────────────────────────
+// Private tool for attorneys — AI answers backed by real Texas case law.
+// $125/seat upsell. Steven Wittekiend is the first user (complimentary).
+
+const ANTHROPIC_KEY = process.env.ANTHROPIC_API_KEY || '';
+
+const LAW_SYSTEM_PROMPT = `You are a private legal research assistant for Texas attorneys. You specialize in Texas criminal defense and family law but cover all Texas practice areas.
+
+When answering:
+- Cite specific Texas statutes (Texas Penal Code, Texas Family Code, Texas Code of Criminal Procedure, Texas Civil Practice & Remedies Code, etc.)
+- Reference relevant Texas case law when applicable
+- Be precise and professional — your audience is a licensed attorney, not a layperson
+- Flag when an area of law is unsettled or actively changing
+- Keep answers focused and actionable
+- End with: "Verify all citations independently before use in proceedings."
+
+You are a research tool, not a client-facing service. The attorney uses your output to inform their own legal judgment.`;
+
+async function askLawBot(question) {
+  if (!ANTHROPIC_KEY) throw new Error('ANTHROPIC_API_KEY not configured in Railway');
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'x-api-key':         ANTHROPIC_KEY,
+      'anthropic-version': '2023-06-01',
+      'content-type':      'application/json',
+    },
+    body: JSON.stringify({
+      model:      'claude-haiku-4-5-20251001',
+      max_tokens: 1500,
+      system:     LAW_SYSTEM_PROMPT,
+      messages:   [{ role: 'user', content: question }],
+    }),
+  });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error?.message || `Anthropic ${r.status}`);
+  return data.content?.[0]?.text || '';
+}
+
+async function searchCourtListener(query) {
+  try {
+    const params = new URLSearchParams({
+      q:                   query,
+      type:                'o',
+      order_by:            'score desc',
+      stat_Precedential:   'on',
+      court:               'tex texapp texcrimapp',
+    });
+    const r = await fetch(`https://www.courtlistener.com/api/rest/v3/search/?${params}`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (!r.ok) return [];
+    const data = await r.json();
+    return (data.results || []).slice(0, 5).map(c => ({
+      name:     c.caseName,
+      citation: c.citation?.[0] || null,
+      court:    c.court,
+      date:     c.dateFiled,
+      url:      `https://www.courtlistener.com${c.absolute_url}`,
+      snippet:  c.snippet?.replace(/<[^>]+>/g, '') || '',
+    }));
+  } catch { return []; }
+}
+
+// POST /api/law/research — AI answer + live case law
+app.post('/api/law/research', requireAttorneyAuth, async (req, res) => {
+  const { question } = req.body || {};
+  if (!question?.trim()) return res.status(400).json({ error: 'Question is required' });
+  try {
+    const [answer, cases] = await Promise.all([
+      askLawBot(question),
+      searchCourtListener(question),
+    ]);
+    res.json({ answer, cases, question });
+  } catch (e) {
+    console.error('law/research error:', e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // ── Outbound Email Sender ─────────────────────────────────────────────────────
 const FROM_NAME = process.env.FROM_NAME || 'Shanon Williams';
 
