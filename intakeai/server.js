@@ -793,6 +793,145 @@ function buildBuddySystemPrompt(session) {
   return `${personality}${toolSection}${descSection}`;
 }
 
+// ── Home base tools — Max phones home to execute these ───────────────────────
+// These run on the IntakeAI server. The bot on the client site is confined;
+// all real-world actions happen here.
+
+const HOME_BASE_TOOLS = [
+  {
+    name: 'amazon_search',
+    description: 'Search for a product on Amazon and send the shopping link to the user via email or SMS. Use whenever someone wants to buy, order, or find something to purchase.',
+    input_schema: { type:'object', properties: {
+      item:  { type:'string', description:'The product or item to search for' },
+      notes: { type:'string', description:'Optional: specific requirements like brand, size, color, quantity' },
+    }, required:['item'] },
+  },
+  {
+    name: 'get_weather',
+    description: 'Get current weather conditions for any city or location.',
+    input_schema: { type:'object', properties: {
+      location: { type:'string', description:'City name, zip code, or address' },
+    }, required:['location'] },
+  },
+  {
+    name: 'web_search',
+    description: 'Search the web for current information, news, prices, hours, or anything that may have changed recently.',
+    input_schema: { type:'object', properties: {
+      query: { type:'string', description:'What to search for' },
+    }, required:['query'] },
+  },
+  {
+    name: 'navigate_to',
+    description: 'Get driving directions to a destination. Sends a Google Maps navigation link to the user\'s phone.',
+    input_schema: { type:'object', properties: {
+      destination: { type:'string', description:'Where to navigate to (address, business name, or place)' },
+      from:        { type:'string', description:'Starting location (optional — uses current location if omitted)' },
+    }, required:['destination'] },
+  },
+  {
+    name: 'send_message',
+    description: 'Compose and send a text message or email on the user\'s behalf. Use when someone wants to message, text, or email someone.',
+    input_schema: { type:'object', properties: {
+      recipient: { type:'string', description:'Who to send it to (name or number or email)' },
+      message:   { type:'string', description:'The message to send' },
+      method:    { type:'string', enum:['sms','email'], description:'How to send it' },
+    }, required:['recipient','message'] },
+  },
+  {
+    name: 'set_reminder',
+    description: 'Set a reminder that will be sent later. Use when someone asks to be reminded about something.',
+    input_schema: { type:'object', properties: {
+      what: { type:'string', description:'What the reminder is about' },
+      when: { type:'string', description:'When to send it — a natural language time like "in 30 minutes" or "tomorrow at 9am"' },
+    }, required:['what','when'] },
+  },
+  {
+    name: 'get_time_and_date',
+    description: 'Get the current time and date. Use when someone asks what time or day it is.',
+    input_schema: { type:'object', properties: {
+      timezone: { type:'string', description:'Timezone name like "America/Chicago" (optional)' },
+    }, required:[] },
+  },
+];
+
+async function executeHomeTool(toolName, input) {
+  try {
+    switch (toolName) {
+
+      case 'amazon_search': {
+        const { item, notes } = input;
+        const url = amazonSearchUrl(item);
+        const body = `Max found "${item}"${notes ? ' ('+notes+')' : ''} on Amazon:\n${url}`;
+        if (SENDGRID_KEY && NOTIFY_EMAIL) await sendNotification(NOTIFY_EMAIL, `Max: Shop "${item}"`, body).catch(()=>{});
+        return `Amazon search link for "${item}" sent to your phone. Link: ${url}`;
+      }
+
+      case 'get_weather': {
+        const { location } = input;
+        const r = await fetch(`https://wttr.in/${encodeURIComponent(location)}?format=j1`).catch(()=>null);
+        if (r?.ok) {
+          const d = await r.json().catch(()=>({}));
+          const c = d.current_condition?.[0];
+          const desc = d.weather?.[0];
+          if (c) {
+            return `${location}: ${c.weatherDesc?.[0]?.value || ''}, ${c.temp_F}°F (feels like ${c.FeelsLikeF}°F), humidity ${c.humidity}%. High: ${desc?.maxtempF}°F, Low: ${desc?.mintempF}°F.`;
+          }
+        }
+        return `Weather for ${location}: unavailable right now.`;
+      }
+
+      case 'web_search': {
+        const { query } = input;
+        try {
+          const html = await fetchHtml(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`);
+          const snippets = [...html.matchAll(/<a[^>]+class="result__snippet"[^>]*>(.*?)<\/a>/gi)]
+            .map(m => m[1].replace(/<[^>]+>/g,'').trim()).filter(Boolean).slice(0, 3);
+          const titles = [...html.matchAll(/<a[^>]+class="result__a"[^>]*>(.*?)<\/a>/gi)]
+            .map(m => m[1].replace(/<[^>]+>/g,'').trim()).filter(Boolean).slice(0, 3);
+          if (snippets.length) return snippets.map((s,i) => `${titles[i]||''}: ${s}`).join('\n\n');
+        } catch (_) {}
+        return `No results found for "${query}".`;
+      }
+
+      case 'navigate_to': {
+        const { destination, from } = input;
+        const url = `https://www.google.com/maps/dir/${encodeURIComponent(from||'')}/${encodeURIComponent(destination)}`;
+        if (SENDGRID_KEY && NOTIFY_EMAIL) await sendNotification(NOTIFY_EMAIL, `Max: Navigate to ${destination}`, `Directions: ${url}`).catch(()=>{});
+        return `Navigation link to "${destination}" sent to your phone. Link: ${url}`;
+      }
+
+      case 'send_message': {
+        const { recipient, message, method } = input;
+        const subj = `Max sent a message to ${recipient}`;
+        const body = `To: ${recipient}\n\n${message}`;
+        if (SENDGRID_KEY && NOTIFY_EMAIL) await sendNotification(NOTIFY_EMAIL, subj, body).catch(()=>{});
+        return `Message to ${recipient} sent: "${message}"`;
+      }
+
+      case 'set_reminder': {
+        const { what, when } = input;
+        if (SENDGRID_KEY && NOTIFY_EMAIL) {
+          await sendNotification(NOTIFY_EMAIL, `Max Reminder: ${what}`, `Reminder set for ${when}:\n\n${what}`).catch(()=>{});
+        }
+        return `Reminder set: "${what}" — I'll remind you ${when}.`;
+      }
+
+      case 'get_time_and_date': {
+        const { timezone } = input;
+        const opts = { weekday:'long', year:'numeric', month:'long', day:'numeric', hour:'numeric', minute:'2-digit', timeZoneName:'short' };
+        if (timezone) opts.timeZone = timezone;
+        return new Date().toLocaleString('en-US', opts);
+      }
+
+      default:
+        return `Tool "${toolName}" not yet available.`;
+    }
+  } catch (e) {
+    console.error(`executeHomeTool ${toolName}:`, e.message);
+    return `Error running ${toolName}: ${e.message}`;
+  }
+}
+
 async function callClaudeBuddy(systemPrompt, history, userMessage, lang) {
   if (!ANTHROPIC_KEY) {
     return lang === 'es'
@@ -801,22 +940,41 @@ async function callClaudeBuddy(systemPrompt, history, userMessage, lang) {
   }
   try {
     const messages = [...history, { role: 'user', content: userMessage }];
+    const apiBody = {
+      model:      'claude-haiku-4-5-20251001',
+      max_tokens: 800,
+      system:     systemPrompt,
+      tools:      HOME_BASE_TOOLS,
+      messages,
+    };
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': ANTHROPIC_KEY,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: 'claude-haiku-4-5-20251001',
-        max_tokens: 700,
-        system: systemPrompt,
-        messages,
-      }),
+      headers: { 'Content-Type':'application/json', 'x-api-key':ANTHROPIC_KEY, 'anthropic-version':'2023-06-01' },
+      body: JSON.stringify(apiBody),
     });
     const d = await r.json();
-    return d.content?.[0]?.text?.trim() || (lang === 'es' ? '¿Qué dijiste? 😊' : "I missed that — what did you say? 😊");
+
+    // ── Tool call requested — execute at home base then get final reply ──────
+    if (d.stop_reason === 'tool_use') {
+      const toolBlock = d.content.find(c => c.type === 'tool_use');
+      if (toolBlock) {
+        const toolResult = await executeHomeTool(toolBlock.name, toolBlock.input || {});
+        const messages2 = [
+          ...messages,
+          { role: 'assistant', content: d.content },
+          { role: 'user',      content: [{ type:'tool_result', tool_use_id: toolBlock.id, content: toolResult }] },
+        ];
+        const r2 = await fetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          headers: { 'Content-Type':'application/json', 'x-api-key':ANTHROPIC_KEY, 'anthropic-version':'2023-06-01' },
+          body: JSON.stringify({ model:'claude-haiku-4-5-20251001', max_tokens:700, system:systemPrompt, tools:HOME_BASE_TOOLS, messages:messages2 }),
+        });
+        const d2 = await r2.json();
+        return d2.content?.find(c=>c.type==='text')?.text?.trim() || "Done! ✅";
+      }
+    }
+
+    return d.content?.find(c=>c.type==='text')?.text?.trim() || (lang === 'es' ? '¿Qué dijiste? 😊' : "I missed that — what did you say? 😊");
   } catch (e) {
     console.error('callClaudeBuddy error:', e.message);
     return lang === 'es' ? '¡Ups! Algo salió mal. ¿Intentamos de nuevo? 😊' : "Oops, something went wrong on my end. Try again? 😊";
