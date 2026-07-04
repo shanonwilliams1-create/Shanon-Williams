@@ -1059,11 +1059,20 @@ export default function AttorneyDashboard() {
                 <p className="text-4xl mb-3">🤖</p>
                 <p className="text-gray-500 text-sm font-medium">No bots in the fleet yet.</p>
                 <p className="text-gray-400 text-xs mt-1">Each $250 install shows up here automatically on first page load.</p>
-                <div className="mt-4 mx-auto max-w-sm bg-gray-50 rounded-xl p-4 text-left">
-                  <p className="text-xs font-semibold text-gray-600 mb-1">Embed snippet format:</p>
-                  <code className="text-xs text-violet-700 break-all">
-                    {'<script src="https://myintakeai.com/widget.js" data-client-id="your-id-here" data-type="custom"></script>'}
-                  </code>
+                <div className="mt-4 mx-auto max-w-lg bg-gray-50 rounded-xl p-4 text-left">
+                  <p className="text-xs font-semibold text-gray-600 mb-2">Each computer holds up to 3 slots — each billed separately:</p>
+                  {[
+                    { slot: 1, id: 'johnson-tutor-3rd',    type: 'tutor',   label: '3rd Grade Tutor' },
+                    { slot: 2, id: 'johnson-homework-5th', type: 'tutor',   label: '5th Grade Homework' },
+                    { slot: 3, id: 'johnson-coding-teen',  type: 'custom',  label: 'Teen Coding Coach' },
+                  ].map(s => (
+                    <div key={s.slot} className="mb-2">
+                      <span className="text-xs font-bold text-gray-500 mr-2">Slot {s.slot} — {s.label}</span>
+                      <code className="text-xs text-violet-700 break-all block bg-white border border-gray-200 rounded px-2 py-1 mt-0.5">
+                        {`<script src="https://myintakeai.com/widget.js" data-client-id="${s.id}" data-type="${s.type}"></script>`}
+                      </code>
+                    </div>
+                  ))}
                 </div>
               </div>
             )}
