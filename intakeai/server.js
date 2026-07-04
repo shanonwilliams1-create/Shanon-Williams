@@ -627,6 +627,17 @@ function longGather(action, text, voice = VOICE_FEMALE) {
   );
 }
 
+// Returns the right "how we'll contact you" phrase based on what the caller provided
+function contactClosingPhrase(session) {
+  if (session.preferredContact) {
+    return `We will be in touch using the contact information you provided.`;
+  }
+  if (session.phoneIsTheirs === false) {
+    return `An attorney from our office will follow up with you as soon as possible.`;
+  }
+  return `We will reach out to you at the number you called from.`;
+}
+
 // Detects when a caller says they have no email address
 function noEmailDetected(speech) {
   const s = (speech || '').toLowerCase();
@@ -672,6 +683,8 @@ function getCurrentPhasePrompt(session) {
       return `Is the number you're calling from the best way to reach you?`;
     case 'contact-collect':
       return `What's the best way to reach you — a different phone number, email address, or a mailing address?`;
+    case 'address-collect':
+      return `Could I get a mailing address or P.O. Box where we can send correspondence?`;
     case 'listen':
     case 'post-listen':
       return 'Would you prefer a phone call back or an in-person visit?';
@@ -1528,6 +1541,7 @@ app.post('/api/phone/gather', async (req, res) => {
     const isNo = /\bno\b|\bnope\b|\bdifferent\b|\banother\b|\bother\b|\bchange\b|\bnot really\b|\bnot that\b|\bsomeone else\b/.test(lowerCC);
 
     if (isNo) {
+      session.phoneIsTheirs = false;
       session.phase = 'contact-collect';
       return res.type('text/xml').send(twiml(
         gather(gatherUrl, `No problem. What's the best way to reach you — a different phone number, email address, or a mailing address?`, v)
@@ -1535,13 +1549,33 @@ app.post('/api/phone/gather', async (req, res) => {
     }
 
     // Yes (or unclear — assume yes), proceed to routing
+    session.phoneIsTheirs = true;
     return routingQuestion(session, gatherUrl, v);
   }
 
-  // ── Contact-collect: save alternate contact then route ────────────────────
+  // ── Contact-collect: if they give real contact info store it; otherwise ask for mailing address ──
   if (session.phase === 'contact-collect') {
+    const hasPhone   = /\d{7,}|\d{3}[-.\s]\d{3}[-.\s]\d{4}/.test(speech);
+    const hasEmail   = /@/.test(speech);
+    const hasAddress = /\b(street|avenue|blvd|boulevard|road|drive|lane|court|way|p\.?\s*o\.?\s*box|po box|\d+\s+\w)/i.test(speech);
+
+    if (hasPhone || hasEmail || hasAddress) {
+      session.preferredContact = speech;
+      console.log(`Phone: preferred contact for ${session.name}: ${speech}`);
+      return routingQuestion(session, gatherUrl, v);
+    }
+
+    // Nothing actionable — they said they don't have email/phone, ask for mailing address
+    session.phase = 'address-collect';
+    return res.type('text/xml').send(twiml(
+      gather(gatherUrl, `Could I get a mailing address or P.O. Box where we can send correspondence to you?`, v)
+    ));
+  }
+
+  // ── Address-collect: store mailing address then route ────────────────────
+  if (session.phase === 'address-collect') {
     session.preferredContact = speech;
-    console.log(`Phone: preferred contact for ${session.name}: ${speech}`);
+    console.log(`Phone: mailing address for ${session.name}: ${speech}`);
     return routingQuestion(session, gatherUrl, v);
   }
 
@@ -1862,7 +1896,7 @@ app.post('/api/phone/gather', async (req, res) => {
     if (currentField === 'email') {
       if (noEmailDetected(speech)) {
         session.email = '';
-        const skipMsg = `That is perfectly okay. We will reach out to you at the number you called from. Your information has been sent to the attorneys and someone will be in touch soon. You are in good hands. Take care.`;
+        const skipMsg = `That is perfectly okay. ${contactClosingPhrase(session)} Your information has been sent to the attorneys and someone will be in touch soon. You are in good hands. Take care.`;
         phoneSessions.delete(callSid);
         sendPostCallSms(session.phone, session.name, '', session.firmName).catch(console.error);
         return res.type('text/xml').send(twiml(say(skipMsg, v) + '<Hangup/>'));
@@ -1997,7 +2031,7 @@ app.post('/api/phone/gather', async (req, res) => {
     // Not confirmed — skip email gracefully after one attempt.
     // Letter-by-letter spelling is too unreliable over phone STT — don't retry it.
     session.email = '';
-    const skipMsg = `That is perfectly okay. We have everything we need. We will reach out to you at the number you called from. ` +
+    const skipMsg = `That is perfectly okay. We have everything we need. ${contactClosingPhrase(session)} ` +
       (session.emailPhaseReturn === 'appointment'
         ? `Your appointment request has been received. We look forward to speaking with you. Take care.`
         : `Your information has been sent to the attorneys and someone will be in touch soon. You are in good hands. Take care.`);
@@ -2044,7 +2078,7 @@ app.post('/api/phone/gather', async (req, res) => {
         // Email step — parse, confirm, then complete from email_confirm
         if (noEmailDetected(speech)) {
           session.email = '';
-          const skipMsg = `That is perfectly okay. We will reach out to you at the number you called from. Your appointment request has been received. We look forward to speaking with you. Take care.`;
+          const skipMsg = `That is perfectly okay. ${contactClosingPhrase(session)} Your appointment request has been received. We look forward to speaking with you. Take care.`;
           phoneSessions.delete(callSid);
           sendPostCallSms(session.phone, session.name, '', session.firmName).catch(console.error);
           return res.type('text/xml').send(twiml(say(skipMsg, v) + '<Hangup/>'));
@@ -2072,7 +2106,7 @@ app.post('/api/phone/gather', async (req, res) => {
       if (steps[session.step]?.field === 'email') {
         if (noEmailDetected(speech)) {
           session.email = '';
-          const skipMsg = `That is perfectly okay. We will reach out to you at the number you called from. Your appointment request has been received. We look forward to speaking with you. Take care.`;
+          const skipMsg = `That is perfectly okay. ${contactClosingPhrase(session)} Your appointment request has been received. We look forward to speaking with you. Take care.`;
           phoneSessions.delete(callSid);
           sendPostCallSms(session.phone, session.name, '', session.firmName).catch(console.error);
           return res.type('text/xml').send(twiml(say(skipMsg, v) + '<Hangup/>'));
