@@ -201,7 +201,12 @@ app.post('/api/intake/sales/start', (req, res) => {
   const lang = (req.body?.lang || 'en') === 'es' ? 'es' : 'en';
   const session = { step: 0, plan, lang, firmName: '', attorneyName: '', email: '', phone: '', done: false };
   salesSessions.set(id, session);
-  res.json({ session_id: id, message: getOnboardSteps(session)[0](session), done: false, lang });
+  const openMsg = plan === 'enterprise'
+    ? (lang === 'es'
+        ? `¡Bienvenido al plan Enterprise de IntakeAI!\n\nEste plan incluye bots por asiento de abogado, una biblioteca legal con IA, incorporación personalizada y un gerente de cuenta dedicado.\n\nComencemos con lo básico. ¿Cuál es el nombre completo de su firma?`
+        : `Welcome to IntakeAI Enterprise!\n\nThis plan includes per-seat attorney bots, an AI law library assistant, custom onboarding, and a dedicated account manager.\n\nLet's start with the basics. What's your firm's full name?`)
+    : getOnboardSteps(session)[0](session);
+  res.json({ session_id: id, message: openMsg, done: false, lang });
 });
 
 app.post('/api/intake/sales/message', async (req, res) => {
@@ -282,10 +287,15 @@ app.post('/api/intake/sales/message', async (req, res) => {
 
     console.log(`\n── NEW FIRM ─────────────────────\nFirm:  ${session.firmName}\nAtty:  ${session.attorneyName}\nEmail: ${session.email}\nPlan:  ${session.plan}\nToken: ${token}\n────────────────────────────────`);
 
-    const reply = session.lang === 'es'
-      ? `🎉 ¡${session.firmName} ya está en vivo en IntakeAI!\n\nSu código de incrustación está listo — péguelo antes de la etiqueta </body> en su sitio web. También se lo enviamos a ${session.email} junto con su enlace de acceso.\n\n¡Empiece a recibir clientes potenciales esta noche!`
-      : `🎉 ${session.firmName} is live on IntakeAI!\n\nYour embed code is ready — paste it before the </body> tag on your website. We also sent it to ${session.email} along with your login link.\n\nStart getting leads tonight.`;
-    return res.json({ message: reply, done: true, embed_code: embedCode, client_token: token });
+    const isEnterprise = session.plan === 'enterprise';
+    const reply = isEnterprise
+      ? (session.lang === 'es'
+          ? `✅ ¡Recibido, ${session.attorneyName}!\n\nNuestro equipo se pondrá en contacto con ${session.firmName} en un plazo de un día hábil para programar su sesión de incorporación dedicada y definir su configuración de asientos.\n\nTambién recibirá un correo electrónico de confirmación en ${session.email}.`
+          : `✅ Got it, ${session.attorneyName}!\n\nOur team will reach out to ${session.firmName} within one business day to schedule your dedicated onboarding session and scope your seat configuration.\n\nYou'll also receive a confirmation email at ${session.email}.`)
+      : (session.lang === 'es'
+          ? `🎉 ¡${session.firmName} ya está en vivo en IntakeAI!\n\nSu código de incrustación está listo — péguelo antes de la etiqueta </body> en su sitio web. También se lo enviamos a ${session.email} junto con su enlace de acceso.\n\n¡Empiece a recibir clientes potenciales esta noche!`
+          : `🎉 ${session.firmName} is live on IntakeAI!\n\nYour embed code is ready — paste it before the </body> tag on your website. We also sent it to ${session.email} along with your login link.\n\nStart getting leads tonight.`);
+    return res.json({ message: reply, done: true, embed_code: isEnterprise ? null : embedCode, client_token: token });
   }
 
   const reply = getOnboardSteps(session)[session.step](session);

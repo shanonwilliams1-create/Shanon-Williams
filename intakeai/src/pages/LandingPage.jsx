@@ -81,7 +81,7 @@ const FAQS = [
   },
   {
     q: 'How much does IntakeAI cost?',
-    a: 'Starter is $149/month — AI web chat intake using your firm\'s name, up to 50 leads/month. Pro is $299/month — adds AI phone intake (24/7), unlimited leads, and SMS alerts. Elite is $499/month — adds multiple attorney profiles, round-robin lead distribution, and a dedicated account manager. All plans use your firm\'s name and include your first month free.',
+    a: 'Starter is $149/month — AI web chat intake using your firm\'s name, up to 50 leads/month. Pro is $299/month — adds AI phone intake (24/7), unlimited leads, and SMS alerts. Elite is $499/month — adds multiple attorney profiles, round-robin lead distribution, and a dedicated account manager. Enterprise plans for firms with 10+ attorneys start at $4,000/month plus $125 per attorney seat, with a one-time $15,000 setup retainer. All self-serve plans include your first month free.',
   },
   {
     q: 'Can multiple attorneys share one IntakeAI account?',
@@ -462,7 +462,7 @@ export default function LandingPage() {
       <section id="pricing" className="max-w-6xl mx-auto px-4 py-24">
         <div className="text-center mb-14">
           <h2 className="text-3xl md:text-4xl font-bold mb-3">Simple, Transparent Pricing</h2>
-          <p className="text-gray-500">No per-lead fees. No surprises. Cancel anytime.</p>
+          <p className="text-gray-500">From solo attorneys to large firms — a plan for every practice.</p>
         </div>
         <div className="grid md:grid-cols-3 gap-6 max-w-5xl mx-auto">
 
@@ -577,8 +577,62 @@ export default function LandingPage() {
           </div>
 
         </div>
+
+        {/* Enterprise */}
+        <div className="mt-8 max-w-5xl mx-auto rounded-2xl border border-gray-200 bg-gradient-to-r from-slate-900 to-indigo-950 shadow-xl overflow-hidden">
+          <div className="flex flex-col md:flex-row items-center gap-8 p-8 md:p-10">
+            <div className="flex-1">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-yellow-400/10 border border-yellow-400/30 mb-4">
+                <span className="text-yellow-400 text-xs font-bold tracking-wider uppercase">Enterprise — Large Firms</span>
+              </div>
+              <p className="text-2xl font-bold text-white mb-2">Built for firms with 10+ attorneys</p>
+              <p className="text-slate-300 text-sm mb-6 max-w-lg">
+                One AI bot per attorney seat, a dedicated law-library assistant, custom onboarding, and a direct account manager.
+                Priced on firm size — we scope it together.
+              </p>
+              <div className="flex flex-wrap gap-6 text-sm">
+                <div>
+                  <p className="text-slate-400 text-xs mb-1">Monthly base</p>
+                  <p className="text-white font-bold text-xl">$4,000<span className="text-slate-400 font-normal text-sm">/mo</span></p>
+                </div>
+                <div>
+                  <p className="text-slate-400 text-xs mb-1">Per attorney seat</p>
+                  <p className="text-white font-bold text-xl">$125<span className="text-slate-400 font-normal text-sm">/seat/mo</span></p>
+                </div>
+                <div>
+                  <p className="text-slate-400 text-xs mb-1">Setup retainer</p>
+                  <p className="text-white font-bold text-xl">$15,000<span className="text-slate-400 font-normal text-sm"> one-time</span></p>
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-col gap-3 min-w-[200px]">
+              <ul className="space-y-2 mb-4">
+                {[
+                  'Everything in Elite',
+                  'Per-seat AI attorney bots',
+                  'Law library assistant',
+                  'Custom firm onboarding',
+                  'Dedicated account manager',
+                  'SLA & uptime guarantee',
+                ].map(f => (
+                  <li key={f} className="flex items-center gap-2 text-sm text-slate-200">
+                    <span className="text-yellow-400 font-bold">✓</span> {f}
+                  </li>
+                ))}
+              </ul>
+              <button onClick={() => openSales('enterprise')}
+                      className="w-full py-3.5 rounded-xl font-semibold text-sm
+                                 bg-yellow-400 text-slate-900 hover:bg-yellow-300
+                                 transition-colors text-center">
+                Contact Sales
+              </button>
+              <p className="text-xs text-slate-500 text-center">We'll scope your firm personally</p>
+            </div>
+          </div>
+        </div>
+
         <p className="text-center text-sm text-gray-400 mt-10">
-          All plans include your first month free. No credit card required to start.
+          Starter, Pro &amp; Elite include your first month free. Enterprise pricing is scoped per firm.
         </p>
       </section>
 
