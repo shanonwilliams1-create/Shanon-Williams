@@ -264,6 +264,35 @@ export default function LandingPage() {
         </div>
       </section>
 
+      {/* ── Why Instant Engagement Matters ── */}
+      <section className="py-20 bg-white border-y border-gray-100">
+        <div className="max-w-5xl mx-auto px-4">
+          <div className="text-center mb-12">
+            <p className="text-xs font-semibold tracking-widest text-violet-500 uppercase mb-3">The data is clear</p>
+            <h2 className="text-3xl md:text-4xl font-bold text-gray-900">Why Instant Engagement Matters</h2>
+          </div>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {[
+              { stat: '<10%', label: 'of potential clients reach a lawyer when they call', source: 'American Bar Association' },
+              { stat: '21×', label: 'more likely to convert when contacted within 5 minutes vs. 30 minutes', source: '' },
+              { stat: '391%', label: 'boost in conversions at a 1-minute response time vs. 160% at 2 minutes', source: '' },
+              { stat: '42%', label: 'of leads come in after hours — when your phone line goes quiet', source: '' },
+              { stat: '35%', label: 'of inquiries — phone and web combined — never get a response at all', source: '' },
+              { stat: '47%', label: 'more leads converted by firms using intake software vs. manual tracking', source: '' },
+            ].map(({ stat, label, source }) => (
+              <div key={stat} className="bg-violet-50 border border-violet-100 rounded-2xl p-6 flex flex-col gap-2">
+                <p className="text-4xl font-extrabold text-violet-700 leading-none">{stat}</p>
+                <p className="text-sm text-gray-700 leading-snug flex-1">{label}</p>
+                {source && <p className="text-xs text-gray-400 mt-1">— {source}</p>}
+              </div>
+            ))}
+          </div>
+          <p className="text-center text-sm text-gray-400 mt-8">
+            Nearly half of legal inquiries come in as web contact, not calls — a phone-only firm is structurally missing half its intake.
+          </p>
+        </div>
+      </section>
+
       {/* ── How It Works ── */}
       <section id="how-it-works" className="max-w-6xl mx-auto px-4 py-24">
         <div className="text-center mb-14">
