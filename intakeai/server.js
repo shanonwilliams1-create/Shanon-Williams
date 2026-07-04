@@ -5614,6 +5614,18 @@ app.get('/api/fleet/checkins/:clientId', async (req, res) => {
   res.json({ checkins: rows });
 });
 
+// ── Roaming QR Code — generates a URL/QR link to visit Max on any device ─────
+// GET /api/fleet/roam-link/:clientId → { roamUrl, qrUrl }
+// The roamUrl loads /roam?id=CLIENT_ID on any browser — no install, no app.
+// The qrUrl is a Google Charts QR code the owner can print/share.
+app.get('/api/fleet/roam-link/:clientId', (req, res) => {
+  const { clientId } = req.params;
+  const origin = APP_URL || `${req.protocol}://${req.get('host')}`;
+  const roamUrl = `${origin}/roam?id=${clientId}`;
+  const qrUrl   = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(roamUrl)}`;
+  res.json({ roamUrl, qrUrl });
+});
+
 // ── Fleet analytics summary — totals across all bots ─────────────────────────
 app.get('/api/fleet/analytics', async (req, res) => {
   if (!dbPool) return res.json({ error: 'no database' });
@@ -6535,6 +6547,339 @@ app.get('/api/visitor-check', (req, res) => {
   const isNew = !seenIPs.has(ip);
   if (isNew) seenIPs.add(ip);
   res.json({ isNew });
+});
+
+// ── Siri — "Hey Siri, ask Max..." ─────────────────────────────────────────────
+// iOS Shortcut: Dictate Text → POST /api/siri → Speak Text response
+app.post('/api/siri', async (req, res) => {
+  const { message, client_id } = req.body;
+  if (!message) return res.json({ message: "I didn't catch that — try again." });
+
+  let session = { tools: [], botName: 'Max', botType: 'buddy', botDescription: '', history: [], lang: 'en' };
+
+  if (client_id && botFleet.has(client_id)) {
+    const bot = botFleet.get(client_id);
+    session.tools = bot.config?.tools || [];
+    session.botName = bot.config?.botName || 'Max';
+    session.botType = bot.config?.botType || 'buddy';
+    session.botDescription = bot.config?.botDescription || '';
+    // Siri sessions are stateless (each call is fresh) — no persistent history needed
+  }
+
+  try {
+    const systemPrompt = buildBuddySystemPrompt(session);
+    const reply = await callClaudeBuddy(systemPrompt, [], message, 'en');
+    // Strip markdown for Siri — she reads it aloud
+    const spoken = reply
+      .replace(/\*\*(.*?)\*\*/g, '$1')
+      .replace(/\*(.*?)\*/g, '$1')
+      .replace(/#{1,6}\s/g, '')
+      .replace(/\n{2,}/g, '. ')
+      .replace(/\n/g, ' ')
+      .replace(/[😊😄👋✅😏🚗]/gu, '')
+      .trim();
+    res.json({ message: spoken });
+  } catch (e) {
+    console.error('Siri endpoint error:', e.message);
+    res.json({ message: "Something went wrong on my end. Try again." });
+  }
+});
+
+// ── Siri Setup Instructions Page ──────────────────────────────────────────────
+app.get('/siri', (req, res) => {
+  const origin = APP_URL || `${req.protocol}://${req.get('host')}`;
+  res.send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hey Siri, Ask Max — Setup Guide</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f3f4f6;min-height:100vh;padding:32px 20px}
+  .wrap{max-width:520px;margin:0 auto}
+  h1{font-size:26px;font-weight:800;color:#111827;margin-bottom:6px}
+  .sub{font-size:15px;color:#6b7280;margin-bottom:32px;line-height:1.6}
+  .step{background:#fff;border-radius:16px;padding:20px 22px;margin-bottom:14px;box-shadow:0 2px 12px rgba(0,0,0,.06)}
+  .step-num{display:inline-block;background:#7c3aed;color:#fff;border-radius:50%;width:28px;height:28px;line-height:28px;text-align:center;font-size:13px;font-weight:800;margin-right:10px;flex-shrink:0}
+  .step-head{display:flex;align-items:center;font-size:15px;font-weight:700;color:#111827;margin-bottom:8px}
+  .step-body{font-size:13.5px;color:#4b5563;line-height:1.7;padding-left:38px}
+  .step-body code{background:#f3f4f6;border-radius:6px;padding:2px 7px;font-size:12px;font-family:ui-monospace,monospace;color:#7c3aed}
+  .try{background:#f5f3ff;border-radius:14px;padding:18px 20px;margin-top:28px}
+  .try h3{font-size:14px;font-weight:700;color:#7c3aed;margin-bottom:10px}
+  .try ul{list-style:none;padding:0}
+  .try li{font-size:13.5px;color:#374151;padding:5px 0;border-bottom:1px solid #ede9fe}
+  .try li:last-child{border:none}
+  .try li::before{content:"🗣️ ";margin-right:4px}
+  .badge{display:inline-block;background:#ede9fe;color:#7c3aed;border-radius:8px;padding:3px 9px;font-size:11px;font-weight:700;margin-left:6px}
+  .btn{display:block;margin-top:24px;background:#7c3aed;color:#fff;border-radius:12px;padding:14px;text-align:center;font-size:15px;font-weight:700;text-decoration:none}
+  img.phone{display:block;width:48px;margin:0 auto 18px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div style="text-align:center;margin-bottom:24px">
+    <div style="font-size:56px;margin-bottom:8px">🎙️</div>
+    <h1>Hey Siri, Ask Max</h1>
+    <p class="sub">5-minute setup. After this, say <em>"Hey Siri, ask Max…"</em> and Max answers — from any iPhone, AirPods, Apple Watch, or HomePod.</p>
+  </div>
+
+  <div class="step">
+    <div class="step-head"><span class="step-num">1</span> Open the Shortcuts app on your iPhone</div>
+    <div class="step-body">Tap <strong>+</strong> (top right) to create a new shortcut.<br>Tap <strong>Add Action</strong>.</div>
+  </div>
+
+  <div class="step">
+    <div class="step-head"><span class="step-num">2</span> Add: Dictate Text</div>
+    <div class="step-body">Search for <code>Dictate Text</code> and add it.<br>This is what catches what you say to Siri.</div>
+  </div>
+
+  <div class="step">
+    <div class="step-head"><span class="step-num">3</span> Add: Get Contents of URL</div>
+    <div class="step-body">
+      Search for <code>Get Contents of URL</code> and add it.<br><br>
+      Set it up:<br>
+      • URL: <code>${origin}/api/siri</code><br>
+      • Method: <code>POST</code><br>
+      • Request Body: <code>JSON</code><br>
+      • Add field: <code>message</code> → value: <em>Dictated Text</em> (tap and pick the variable)<br>
+      • Add field (optional): <code>client_id</code> → value: <em>your bot's client ID</em>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="step-head"><span class="step-num">4</span> Add: Get Dictionary Value</div>
+    <div class="step-body">
+      Search for <code>Get Dictionary Value</code>.<br>
+      Set Key to <code>message</code>, Input to <em>Contents of URL</em>.<br>
+      This pulls Max's reply text out of the server response.
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="step-head"><span class="step-num">5</span> Add: Speak Text</div>
+    <div class="step-body">
+      Search for <code>Speak Text</code> and add it.<br>
+      Set the input to <em>Dictionary Value</em> from step 4.<br>
+      Max's reply will be spoken aloud.
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="step-head"><span class="step-num">6</span> Name it "Ask Max" and save</div>
+    <div class="step-body">
+      Tap the shortcut name at the top → type <strong>Ask Max</strong>.<br>
+      Tap <strong>Done</strong>. That's it — Siri now knows the shortcut.<br><br>
+      <strong>Now say:</strong> <em>"Hey Siri, Ask Max what the weather is today"</em>
+    </div>
+  </div>
+
+  <div class="try">
+    <h3>Things to try once it's set up:</h3>
+    <ul>
+      <li>"Hey Siri, Ask Max what the weather is"</li>
+      <li>"Hey Siri, Ask Max to find me paper towels on Amazon"</li>
+      <li>"Hey Siri, Ask Max to explain black holes like I'm 10"</li>
+      <li>"Hey Siri, Ask Max to help me write an apology text"</li>
+      <li>"Hey Siri, Ask Max what time it is in Tokyo"</li>
+      <li>"Hey Siri, Ask Max for a quick pasta recipe"</li>
+    </ul>
+  </div>
+
+  <p style="font-size:12px;color:#9ca3af;margin-top:20px;text-align:center">
+    Works on iPhone · AirPods · Apple Watch · HomePod · Mac · CarPlay<br>
+    Max lives on the server — your device is just the microphone and speaker.
+  </p>
+</div>
+</body>
+</html>`);
+});
+
+// ── Roaming — Max visits any device as a guest portal ─────────────────────────
+// Any device loads /roam?id=CLIENT_ID — gets a full Max interface but no data is stored locally.
+// Max phones home to Railway for its brain. The device is just a temporary portal.
+app.get('/roam', (req, res) => {
+  const clientId = req.query.id || '';
+  const origin = APP_URL || `${req.protocol}://${req.get('host')}`;
+  const bot = clientId ? botFleet.get(clientId) : null;
+  const botName = bot?.config?.botName || 'Max';
+  const avatar  = bot?.config?.avatar || '';
+  const color   = '#7c3aed';
+
+  res.send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>${botName} — Roaming Guest</title>
+<meta name="description" content="${botName} is visiting this device. Ask anything.">
+<style>
+  :root{--brand:${color};--bg:#f3f4f6}
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bg)}
+  #app{display:flex;flex-direction:column;height:100%;max-width:480px;margin:0 auto;background:#fff;box-shadow:0 0 40px rgba(0,0,0,.08)}
+  /* header */
+  #hdr{background:var(--brand);color:#fff;padding:14px 16px 12px;display:flex;align-items:center;gap:12px;flex-shrink:0}
+  #hdr .av{width:40px;height:40px;border-radius:50%;background:#fff2;border:2px solid rgba(255,255,255,.4);object-fit:cover;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:22px}
+  #hdr .info{flex:1;min-width:0}
+  #hdr .name{font-size:16px;font-weight:700}
+  #hdr .status{font-size:11px;opacity:.75;display:flex;align-items:center;gap:5px}
+  #hdr .dot{width:6px;height:6px;border-radius:50%;background:#4ade80;animation:pulse 2s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+  #hdr .roam-badge{background:rgba(255,255,255,.2);border-radius:8px;padding:3px 9px;font-size:10px;font-weight:700;letter-spacing:.5px}
+  /* messages */
+  #msgs{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
+  .msg{max-width:80%;padding:10px 14px;border-radius:16px;font-size:14px;line-height:1.55;animation:fadeIn .2s ease}
+  @keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .bot{background:#f3f4f6;color:#111827;border-bottom-left-radius:4px;align-self:flex-start}
+  .usr{background:var(--brand);color:#fff;border-bottom-right-radius:4px;align-self:flex-end}
+  .typing{display:flex;gap:4px;padding:12px 16px;background:#f3f4f6;border-radius:16px;border-bottom-left-radius:4px;align-self:flex-start;width:56px}
+  .typing span{width:7px;height:7px;border-radius:50%;background:#9ca3af;animation:bounce .9s infinite}
+  .typing span:nth-child(2){animation-delay:.15s}
+  .typing span:nth-child(3){animation-delay:.3s}
+  @keyframes bounce{0%,80%,100%{transform:translateY(0)}40%{transform:translateY(-8px)}}
+  /* input */
+  #foot{padding:10px 12px;border-top:1px solid #e5e7eb;display:flex;gap:8px;flex-shrink:0;padding-bottom:max(10px,env(safe-area-inset-bottom))}
+  #inp{flex:1;border:1.5px solid #e5e7eb;border-radius:22px;padding:10px 16px;font-size:14px;color:#111827;outline:none;background:#fafafa;font-family:inherit}
+  #inp:focus{border-color:var(--brand);background:#fff}
+  #mic{width:40px;height:40px;border-radius:50%;background:#f3f4f6;border:none;cursor:pointer;font-size:18px;flex-shrink:0;transition:background .15s}
+  #mic.on{background:var(--brand);color:#fff}
+  #send{width:40px;height:40px;border-radius:50%;background:var(--brand);border:none;cursor:pointer;color:#fff;font-size:18px;flex-shrink:0;transition:background .15s}
+  #send:disabled{background:#c4b5fd;cursor:default}
+  /* roam info banner */
+  .roam-info{background:#fef9c3;border:1px solid #fde68a;border-radius:10px;padding:10px 14px;font-size:11.5px;color:#92400e;display:flex;align-items:center;gap:8px;flex-shrink:0;margin:0 12px 8px}
+  .roam-info a{color:#7c3aed;font-weight:700;text-decoration:none}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="hdr">
+    <div class="av">${avatar ? `<img src="${avatar}" style="width:100%;height:100%;border-radius:50%;object-fit:cover" alt="${botName}">` : '🤖'}</div>
+    <div class="info">
+      <div class="name">${botName}</div>
+      <div class="status"><span class="dot"></span>Online · Home base: Railway</div>
+    </div>
+    <span class="roam-badge">📡 ROAMING</span>
+  </div>
+
+  <div class="roam-info">
+    📡 ${botName} is visiting this device. No data stored here — all answers come from home base.
+    <a href="${origin}/car${clientId ? `?id=${clientId}` : ''}">🚗 Car Mode</a>
+  </div>
+
+  <div id="msgs"></div>
+
+  <div id="foot">
+    <input id="inp" placeholder="Ask ${botName} anything…" autocomplete="off" />
+    <button id="mic" title="Voice input">🎙️</button>
+    <button id="send" title="Send">➤</button>
+  </div>
+</div>
+
+<script>
+const BASE   = '${origin}';
+const CID    = '${clientId}';
+const BNAME  = '${botName}';
+let sessionId = null;
+let isTyping  = false;
+let recognizing = false;
+let SRec = null;
+
+const msgs = document.getElementById('msgs');
+const inp  = document.getElementById('inp');
+const sendBtn = document.getElementById('send');
+const micBtn  = document.getElementById('mic');
+
+function append(text, who) {
+  const d = document.createElement('div');
+  d.className = 'msg ' + who;
+  d.textContent = text;
+  msgs.appendChild(d);
+  msgs.scrollTop = msgs.scrollHeight;
+  return d;
+}
+
+function showTyping() {
+  const d = document.createElement('div');
+  d.className = 'typing';
+  d.id = 'typing';
+  d.innerHTML = '<span></span><span></span><span></span>';
+  msgs.appendChild(d);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+function hideTyping() {
+  const t = document.getElementById('typing');
+  if (t) t.remove();
+}
+
+async function startSession() {
+  try {
+    const r = await fetch(BASE + '/api/intake/chat/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source: 'roam', clientId: CID || undefined })
+    });
+    const d = await r.json();
+    sessionId = d.sessionId;
+    append(d.message, 'bot');
+  } catch (_) {
+    append('Hi! I am ' + BNAME + '. Ask me anything!', 'bot');
+  }
+}
+
+async function send(text) {
+  if (!text.trim() || isTyping) return;
+  isTyping = true;
+  sendBtn.disabled = true;
+  inp.value = '';
+  append(text, 'usr');
+  showTyping();
+  try {
+    const r = await fetch(BASE + '/api/intake/chat/message', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId, message: text })
+    });
+    const d = await r.json();
+    hideTyping();
+    append(d.message, 'bot');
+  } catch (_) {
+    hideTyping();
+    append('Connection dropped — try again.', 'bot');
+  }
+  isTyping = false;
+  sendBtn.disabled = false;
+  inp.focus();
+}
+
+sendBtn.onclick = () => send(inp.value.trim());
+inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(inp.value.trim()); }});
+
+// Voice
+if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  SRec = new SR();
+  SRec.continuous = false;
+  SRec.interimResults = false;
+  SRec.onresult = e => {
+    const t = e.results[0][0].transcript;
+    send(t);
+  };
+  SRec.onend = () => { recognizing = false; micBtn.classList.remove('on'); };
+  micBtn.onclick = () => {
+    if (recognizing) { SRec.stop(); return; }
+    SRec.start();
+    recognizing = true;
+    micBtn.classList.add('on');
+  };
+} else {
+  micBtn.style.display = 'none';
+}
+
+startSession();
+</script>
+</body>
+</html>`);
 });
 
 // ── Static frontend ───────────────────────────────────────────────────────────

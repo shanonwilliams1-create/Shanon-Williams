@@ -92,6 +92,8 @@ export default function AttorneyDashboard() {
   const [fleetOwnerName, setFleetOwnerName]       = useState('');
   const [fleetVisits, setFleetVisits]             = useState({});  // clientId → recent checkins[]
   const [fleetVisitsOpen, setFleetVisitsOpen]     = useState(null); // clientId with panel open
+  const [fleetRoamQR, setFleetRoamQR]             = useState({});  // clientId → { roamUrl, qrUrl }
+  const [fleetRoamOpen, setFleetRoamOpen]         = useState(null); // clientId with QR panel open
 
   // Pre-made professional avatars — $0.99 each
   const AVATAR_STORE = [
@@ -1246,6 +1248,53 @@ export default function AttorneyDashboard() {
                                     ))}
                                   </tbody>
                                 </table>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Roam button + QR panel */}
+                        <div>
+                          <button
+                            onClick={async () => {
+                              if (fleetRoamOpen === bot.clientId) { setFleetRoamOpen(null); return; }
+                              setFleetRoamOpen(bot.clientId);
+                              if (!fleetRoamQR[bot.clientId]) {
+                                const r = await fetch(`/api/fleet/roam-link/${bot.clientId}`).catch(() => null);
+                                if (r?.ok) {
+                                  const d = await r.json().catch(() => ({}));
+                                  setFleetRoamQR(prev => ({ ...prev, [bot.clientId]: d }));
+                                }
+                              }
+                            }}
+                            className="text-xs text-gray-400 hover:text-violet-600 flex items-center gap-1 transition-colors"
+                          >
+                            <span>📡</span>
+                            {fleetRoamOpen === bot.clientId ? 'Hide roam link' : 'Send Max roaming'}
+                          </button>
+
+                          {fleetRoamOpen === bot.clientId && (
+                            <div className="mt-2 rounded-lg border border-violet-100 bg-violet-50 p-3">
+                              {fleetRoamQR[bot.clientId] ? (
+                                <>
+                                  <p className="text-xs font-semibold text-violet-700 mb-2">📡 Roaming link — Max visits any device</p>
+                                  <p className="text-xs text-gray-500 mb-2">Anyone with this link gets a full Max interface. No install. No app. Max phones home to Railway for answers. Share it, print the QR, or send via text.</p>
+                                  <div className="flex gap-3 items-start">
+                                    <img src={fleetRoamQR[bot.clientId].qrUrl} alt="QR code" className="w-24 h-24 rounded-lg border border-violet-200" />
+                                    <div className="flex-1 min-w-0">
+                                      <p className="text-xs font-mono text-violet-700 break-all bg-white rounded-lg px-2 py-1.5 border border-violet-200 mb-2">{fleetRoamQR[bot.clientId].roamUrl}</p>
+                                      <button
+                                        onClick={() => navigator.clipboard.writeText(fleetRoamQR[bot.clientId].roamUrl)}
+                                        className="text-xs bg-violet-600 text-white rounded-lg px-3 py-1.5 font-semibold hover:bg-violet-700 transition-colors mr-2"
+                                      >Copy Link</button>
+                                      <a href={fleetRoamQR[bot.clientId].roamUrl} target="_blank" rel="noreferrer"
+                                        className="text-xs text-violet-600 hover:underline font-semibold">Open →</a>
+                                    </div>
+                                  </div>
+                                  <p className="text-xs text-gray-400 mt-2">Works on phones, tablets, computers, smart TVs — any browser, anywhere.</p>
+                                </>
+                              ) : (
+                                <p className="text-xs text-gray-400 italic">Loading roam link…</p>
                               )}
                             </div>
                           )}
