@@ -334,17 +334,17 @@ function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLa
 }
 
 /* ─── Constants for cursor tracking ───────────────────────────────────────── */
-const FOLLOW_MS = 15000;
-const BTN_R     = 60;   // button diameter px
+const FOLLOW_MS = 8000;  // follow cursor for 8s — noticeable but not intrusive
+const BTN_R     = 60;    // button diameter px
 
 /* ─── Main export ──────────────────────────────────────────────────────────── */
 export default function IntakeChatWidget({ inline = false }) {
-  const [open,        setOpen]        = useState(false);
-  const [started,     setStarted]     = useState(false);
-  const [phase,       setPhase]       = useState('follow');  // 'follow' | 'float'
-  const [btnPos,      setBtnPos]      = useState(null);
-  const [openedAt,    setOpenedAt]    = useState(null);
-  const [showBubble,  setShowBubble]  = useState(false);
+  const [open,       setOpen]       = useState(false);
+  const [started,    setStarted]    = useState(false);
+  const [following,  setFollowing]  = useState(true);
+  const [btnPos,     setBtnPos]     = useState(null);
+  const [openedAt,   setOpenedAt]   = useState(null);
+  const [showBubble, setShowBubble] = useState(false);
   const [lang,        setLang]        = useState(
     () => (navigator.language || '').toLowerCase().startsWith('es') ? 'es' : 'en'
   );
@@ -369,7 +369,7 @@ export default function IntakeChatWidget({ inline = false }) {
     const bubbleTimer = setTimeout(() => setShowBubble(true), 1400);
     const followTimer = setTimeout(() => {
       followingRef.current = false;
-      setPhase('float');
+      setFollowing(false);
       setBtnPos(null);
     }, FOLLOW_MS);
 
@@ -412,15 +412,13 @@ export default function IntakeChatWidget({ inline = false }) {
   };
   const handleClose = () => setOpen(false);
 
-  const isFollowing = phase === 'follow' && !!btnPos && !open;
-
-  /* Button position */
+  /* Button tracks cursor for 8s, then floats at corner */
+  const isFollowing = following && !!btnPos && !open;
   const buttonStyle = isFollowing
     ? { position:'fixed', left:btnPos.x, top:btnPos.y, zIndex:9999 }
     : {
         position:'fixed', bottom:24, right:28, zIndex:9999,
-        animation: phase === 'float' && !open
-          ? 'bot-float 9s ease-in-out infinite' : 'none',
+        animation: !open ? 'bot-float 9s ease-in-out infinite' : 'none',
       };
 
   /* Speech bubble position (above & left of button) */

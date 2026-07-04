@@ -10,8 +10,8 @@ import SalesChatWidget from '../components/SalesChatWidget.jsx';
 const FEATURES = [
   {
     icon: MessageCircle,
-    title: '24 / 7 Intake — Chat & Phone',
-    desc: 'A smart chat widget on your website and an AI phone line answer potential clients at any hour — nights, weekends, holidays. Never miss a case again.',
+    title: '24 / 7 Intake — AI Web Bot & Phone',
+    desc: 'An AI bot lives on your website and has real conversations with potential clients — asking the right questions, qualifying cases, and capturing contact info. A separate AI phone line handles calls the same way. Both run 24/7 with no human needed.',
   },
   {
     icon: BarChart2,

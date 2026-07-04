@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { X, Send, Loader2, Scale, Copy, Check } from 'lucide-react';
 import { salesAPI } from '../api.js';
 
@@ -96,9 +96,43 @@ export default function SalesChatWidget({ open, onClose, plan }) {
   const [lang, setLang]           = useState(
     () => (navigator.language || '').toLowerCase().startsWith('es') ? 'es' : 'en'
   );
+  const [pos, setPos]             = useState(null); // {x, y} when dragged
+  const dragRef                   = useRef(null);   // {startX, startY, origX, origY}
   const bottomRef                 = useRef(null);
   const inputRef                  = useRef(null);
   const es = lang === 'es';
+
+  const onDragStart = useCallback((e) => {
+    const touch = e.touches?.[0] || e;
+    const rect = e.currentTarget.closest('[data-chat-panel]')?.getBoundingClientRect();
+    if (!rect) return;
+    dragRef.current = {
+      startX: touch.clientX, startY: touch.clientY,
+      origX: rect.left, origY: rect.top,
+    };
+    const onMove = (ev) => {
+      const t = ev.touches?.[0] || ev;
+      if (!dragRef.current) return;
+      const dx = t.clientX - dragRef.current.startX;
+      const dy = t.clientY - dragRef.current.startY;
+      const W = window.innerWidth, H = window.innerHeight;
+      setPos({
+        x: Math.min(Math.max(dragRef.current.origX + dx, 0), W - 320),
+        y: Math.min(Math.max(dragRef.current.origY + dy, 0), H - 200),
+      });
+    };
+    const onUp = () => {
+      dragRef.current = null;
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('touchmove', onMove);
+      window.removeEventListener('touchend', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    window.addEventListener('touchmove', onMove, { passive: false });
+    window.addEventListener('touchend', onUp);
+  }, []);
 
   const addMsg = (role, text) =>
     setMessages((p) => [...p, { role, text, id: Date.now() + Math.random() }]);
@@ -171,14 +205,21 @@ export default function SalesChatWidget({ open, onClose, plan }) {
 
   if (!open) return null;
 
-  return (
-    <div className="fixed bottom-24 right-4 sm:right-6 z-50 w-[calc(100vw-2rem)] sm:w-96
-                    flex flex-col rounded-2xl shadow-2xl overflow-hidden border border-gray-200 bg-white"
-         style={{ maxHeight: '80vh' }}>
+  const panelStyle = pos
+    ? { position: 'fixed', left: pos.x, top: pos.y, bottom: 'auto', right: 'auto' }
+    : {};
 
-      {/* Header */}
+  return (
+    <div data-chat-panel
+         className="fixed bottom-24 right-4 sm:right-6 z-50 w-[calc(100vw-2rem)] sm:w-96
+                    flex flex-col rounded-2xl shadow-2xl overflow-hidden border border-gray-200 bg-white"
+         style={{ maxHeight: '80vh', ...panelStyle }}>
+
+      {/* Header — drag handle */}
       <div className="flex items-center justify-between px-4 py-3.5"
-           style={{ background: 'linear-gradient(135deg,#4f46e5 0%,#7c3aed 100%)' }}>
+           style={{ background: 'linear-gradient(135deg,#4f46e5 0%,#7c3aed 100%)', cursor: 'grab' }}
+           onMouseDown={onDragStart}
+           onTouchStart={onDragStart}>
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-full flex items-center justify-center"
                style={{ background: 'rgba(255,255,255,0.2)' }}>
