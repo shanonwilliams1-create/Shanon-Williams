@@ -695,28 +695,64 @@ app.options('/api/intake/chat/start',   widgetCors);
 app.options('/api/intake/chat/message', widgetCors);
 
 // ── Fleet bot personal greeting ───────────────────────────────────────────────
-// Used instead of the law firm intake opener when a fleet bot (clientId) starts
-// a session. The tone is personal and helpful — "I'm here for you, not to sell."
+// Warm, genuine, impression-making. Feels like a real friend, not a corporate bot.
 const TOOL_DESCRIPTIONS = {
-  math:       'math problems',
-  writing:    'writing and editing',
-  quiz:       'quizzes and learning games',
-  recipes:    'recipes and cooking tips',
-  jokes:      'jokes and fun stuff',
-  booking:    'scheduling appointments',
-  faq:        'answering your questions',
-  tutor:      'tutoring on any subject',
-  guide:      'walking you through things step by step',
-  translator: 'chatting in multiple languages',
+  math:       'math & numbers',
+  writing:    'writing & editing',
+  quiz:       'quizzes & learning games',
+  recipes:    'recipes & cooking',
+  jokes:      'jokes & good vibes',
+  booking:    'scheduling & appointments',
+  faq:        'answering questions',
+  tutor:      'tutoring any subject',
+  guide:      'step-by-step walkthroughs',
+  translator: 'multiple languages',
+};
+
+const TOOL_DESCRIPTIONS_ES = {
+  math:       'matemáticas y números',
+  writing:    'escritura y edición',
+  quiz:       'juegos y cuestionarios de aprendizaje',
+  recipes:    'recetas y cocina',
+  jokes:      'chistes y buen humor',
+  booking:    'horarios y citas',
+  faq:        'responder preguntas',
+  tutor:      'tutorías en cualquier materia',
+  guide:      'guías paso a paso',
+  translator: 'varios idiomas',
 };
 
 function buildFleetGreeting(session) {
-  const tools = (session.tools || []).map(t => TOOL_DESCRIPTIONS[t]).filter(Boolean);
-  const canDo = tools.length > 0
-    ? `\n\nI can help with ${tools.join(', ')} — among other things.`
-    : '';
+  const es = session.lang === 'es';
+  const desc = es ? TOOL_DESCRIPTIONS_ES : TOOL_DESCRIPTIONS;
+  const tools = (session.tools || []).map(t => desc[t]).filter(Boolean);
+
+  if (es) {
+    const toolLine = tools.length > 0
+      ? `\n\nSoy bueno en muchas cosas — ${tools.join(', ')}. Pero en serio, solo pregúntame. Puede que me sorprendas. 😄`
+      : `\n\nSoy bueno en muchas cosas — solo pregúntame. Puede que me sorprendas. 😄`;
+    const ps = session.showBrandPs !== false ? '\n\n' + BRAND_PS_ES : '';
+    return `¡Hola! 👋 Qué bueno que estás aquí.
+
+Aquí va el trato — estoy aquí para TI. Sin argumentos de venta, sin agenda oculta, sin que nadie me diga qué decir. Soy tu asistente y trabajo para ti, punto.
+
+¿Atascado en algo? Lo resolvemos juntos. ¿Tratando de aprender algo? Nos metemos de lleno. ¿Necesitas que te guíe paso a paso? Aquí estoy.${toolLine}
+
+Entonces — ¿qué está pasando? 😊${ps}`;
+  }
+
+  const toolLine = tools.length > 0
+    ? `\n\nI'm good at a lot of things — ${tools.join(', ')}. But honestly? Just ask. You might surprise me. 😄`
+    : `\n\nI'm good at a lot of things — just ask. You might surprise me. 😄`;
   const ps = session.showBrandPs !== false ? '\n\n' + BRAND_PS_EN : '';
-  return `Hey! 👋 I'm here to help — whatever you need.${canDo}\n\nNot here to sell you anything. Just here for you.\n\nWhat can I help you with today?${ps}`;
+
+  return `Hey there! 👋 Really glad you stopped by.
+
+Here's the deal — I'm here for YOU. No sales pitch, no hidden agenda, nobody telling me what to say. I'm your assistant and I work for you, full stop.
+
+Stuck on something? Let's figure it out. Trying to learn something? Let's dig in. Need someone to walk you through it? I'm not going anywhere.${toolLine}
+
+So — what's going on? 😊${ps}`;
 }
 // ─────────────────────────────────────────────────────────────────────────────
 
