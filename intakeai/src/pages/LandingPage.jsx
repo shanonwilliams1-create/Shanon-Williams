@@ -81,7 +81,7 @@ const FAQS = [
   },
   {
     q: 'How much does IntakeAI cost?',
-    a: 'Starter is $149/month — web chat intake, up to 50 leads/month, cancel anytime. Pro is $299/month — adds AI phone intake, unlimited leads, SMS alerts, and custom branding. Elite is $499/month — includes everything plus white-labeling, multiple attorney profiles, round-robin lead distribution, and a dedicated account manager. All plans include your first month free.',
+    a: 'Starter is $149/month — AI web chat intake using your firm\'s name, up to 50 leads/month. Pro is $299/month — adds AI phone intake (24/7), unlimited leads, and SMS alerts. Elite is $499/month — adds multiple attorney profiles, round-robin lead distribution, and a dedicated account manager. All plans use your firm\'s name and include your first month free.',
   },
   {
     q: 'Can multiple attorneys share one IntakeAI account?',
@@ -477,7 +477,7 @@ export default function LandingPage() {
             <p className="text-xs text-gray-400 mb-8">First month free · No setup fee · Cancel anytime</p>
             <ul className="space-y-3 mb-8 flex-1">
               {[
-                'AI web chat widget',
+                'AI web chat widget — your firm name',
                 'Up to 50 leads / month',
                 'Automatic lead scoring',
                 'Email attorney alerts',
@@ -520,7 +520,7 @@ export default function LandingPage() {
                 'Unlimited leads',
                 'SMS + email attorney alerts',
                 'Urgency detection & routing',
-                'Custom firm branding',
+                'Chat + phone use your firm name',
               ].map((f) => (
                 <li key={f} className="flex items-center gap-2 text-sm text-violet-100">
                   <span className="text-yellow-400 font-bold">✓</span> {f}
@@ -542,10 +542,10 @@ export default function LandingPage() {
           <div className="rounded-2xl p-8 border border-gray-200 bg-white shadow-sm flex flex-col relative">
             <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full
                             bg-indigo-600 text-white text-xs font-bold whitespace-nowrap">
-              White-Label
+              Multi-Attorney
             </div>
             <p className="font-bold text-xl text-gray-900 mb-1">Elite</p>
-            <p className="text-sm text-gray-500 mb-6">For multi-attorney firms that want it all — fully managed.</p>
+            <p className="text-sm text-gray-500 mb-6">For firms with multiple attorneys sharing one intake line.</p>
             <div className="flex items-end gap-1 mb-2">
               <span className="text-4xl font-extrabold text-gray-900">$499</span>
               <span className="text-sm text-gray-500 mb-2">/month</span>
@@ -554,11 +554,11 @@ export default function LandingPage() {
             <ul className="space-y-3 mb-8 flex-1">
               {[
                 'Everything in Pro',
-                'White-label branding',
                 'Multiple attorney profiles',
                 'Round-robin lead distribution',
-                'Admin dashboard & controls',
+                'Admin controls & reporting',
                 'Dedicated account manager',
+                'Priority phone support',
               ].map((f) => (
                 <li key={f} className="flex items-center gap-2 text-sm text-gray-600">
                   <span className="text-indigo-600 font-bold">✓</span> {f}
