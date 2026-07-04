@@ -2,6 +2,10 @@ import { useState, useEffect, useRef } from 'react';
 import { X, Send, Loader2, Scale, Copy, Check } from 'lucide-react';
 import { salesAPI } from '../api.js';
 
+/* ── Spanish keyword detection ───────────────────────────────────────────── */
+const ES_WORDS = /\b(hola|buenos|buenas|necesito|ayuda|abogado|abogada|mi nombre|me llamo|tengo|quiero|por favor|gracias|cómo|como|cuándo|cuando|dónde|donde|qué|que|español|espanol|habla|hablar|soy|nosotros|usted|ustedes|también|tambien|estoy|está|esta|son|tiene|tienes|puede|puedo|ahora|aquí|aqui|así|asi|sí|si|no)\b/i;
+function detectSpanishText(text) { return ES_WORDS.test(text || ''); }
+
 /* ── Bubble helpers ──────────────────────────────────────────────────────── */
 function BotBubble({ text }) {
   return (
@@ -142,6 +146,18 @@ export default function SalesChatWidget({ open, onClose, plan }) {
     }
   };
 
+  const onInputChange = (e) => {
+    const val = e.target.value;
+    setInput(val);
+    if (lang === 'en' && messages.length <= 1 && detectSpanishText(val)) {
+      setLang('es');
+      setMessages([]);
+      setSessionId(null);
+      setDone(false);
+      setEmbedCode(null);
+    }
+  };
+
   const onKey = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
 
   const handleClose = () => {
@@ -240,7 +256,7 @@ export default function SalesChatWidget({ open, onClose, plan }) {
           <textarea
             ref={inputRef}
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={onInputChange}
             onKeyDown={onKey}
             disabled={loading || !sessionId}
             placeholder={es ? 'Escriba su respuesta…' : 'Type your reply…'}

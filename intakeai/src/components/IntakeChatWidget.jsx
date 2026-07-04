@@ -2,6 +2,13 @@ import { useState, useEffect, useRef } from 'react';
 import { MessageCircle, X, Send, Loader2, Scale } from 'lucide-react';
 import { intakeAPI } from '../api.js';
 
+/* ─── Spanish keyword detection for typed text ─────────────────────────────── */
+const ES_WORDS = /\b(hola|buenos|buenas|necesito|ayuda|abogado|abogada|mi nombre|me llamo|tengo|quiero|por favor|gracias|cómo|como|cuándo|cuando|dónde|donde|qué|que|español|espanol|habla|hablar|accidente|lesión|lesion|divorcio|custodia|demanda|compensación|compensacion|trabajo|empleador|criminal|arresto|visa|inmigraci[oó]n|accidente|soy|nosotros|usted|ustedes|también|tambien|todavía|todavia|estoy|está|esta|son|tiene|tienes|puede|puedo|quiero|decir|hacer|ahora|aquí|aqui|así|asi|sí|si|no)\b/i;
+
+function detectSpanishText(text) {
+  return ES_WORDS.test(text || '');
+}
+
 /* ─── CSS keyframes injected once ─────────────────────────────────────────── */
 const GLOBAL_CSS = `
   @keyframes bot-float {
@@ -142,6 +149,15 @@ function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLa
   const addMsg = (role, text) =>
     setMessages(p => [...p, { role, text, id: Date.now() + Math.random() }]);
 
+  const onInputChange = (e) => {
+    const val = e.target.value;
+    setInput(val);
+    // Auto-detect Spanish from typed text before first user message
+    if (lang === 'en' && onLangChange && messages.length <= 1 && detectSpanishText(val)) {
+      onLangChange('es');
+    }
+  };
+
   const send = async () => {
     const text = input.trim();
     if (!text || !sessionId || loading || done) return;
@@ -277,7 +293,7 @@ function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLa
           <textarea
             ref={inputRef}
             value={input}
-            onChange={e => setInput(e.target.value)}
+            onChange={onInputChange}
             onKeyDown={onKey}
             disabled={loading || !sessionId}
             placeholder={es ? 'Escriba su mensaje…' : 'Type your message…'}
