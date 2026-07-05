@@ -896,7 +896,7 @@ export default function AttorneyDashboard() {
                 <p className="font-bold text-white text-sm">Law Research</p>
                 <span className="text-xs px-2 py-0.5 rounded-full bg-violet-400/10 border border-violet-400/30 text-violet-300 font-medium">Private</span>
               </div>
-              <p className="text-slate-400 text-xs">Texas statutes · Case law from CourtListener · 4 research angles per query · Attorney eyes only</p>
+              <p className="text-slate-400 text-xs">Plaintiff · Defense · Common ground · Fresh perspectives · Texas statutes + CourtListener · Attorney eyes only</p>
             </div>
 
             {/* Computer cleanup prompt */}
@@ -961,12 +961,12 @@ export default function AttorneyDashboard() {
                 value={lawQuestion}
                 onChange={e => setLawQuestion(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) handleLawResearch(); }}
-                placeholder="e.g. What is the statute of limitations for aggravated assault in Texas? What are the grounds for bond reduction under Texas Code of Criminal Procedure?"
+                placeholder="Paste your case facts or ask a question — Max analyzes from all sides and surfaces angles you may not have considered yet."
                 rows={3}
                 className="w-full text-sm border border-gray-200 rounded-xl px-3 py-2.5 resize-none focus:outline-none focus:ring-2 focus:ring-violet-400 text-gray-800 placeholder-gray-400 mb-3"
               />
               <div className="flex items-center justify-between">
-                <p className="text-xs text-gray-400">4 angles: framework · defense · opposition · rebuttal · Cmd+Enter</p>
+                <p className="text-xs text-gray-400">4 views: plaintiff · defense · common ground · fresh perspectives · Cmd+Enter</p>
                 <button type="submit" disabled={lawLoading || !lawQuestion.trim()}
                   className="flex items-center gap-2 px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold rounded-xl transition-colors disabled:opacity-50">
                   {lawLoading ? <><Loader size={12} className="animate-spin" /> Researching…</> : <><Search size={12} /> Research</>}
@@ -987,7 +987,7 @@ export default function AttorneyDashboard() {
                       }`}>
                       <span className="mr-1">{a.icon}</span>
                       <span className="hidden sm:inline">{a.label}</span>
-                      <span className="sm:hidden">{i === 0 ? 'Framework' : i === 1 ? 'Defense' : i === 2 ? 'Opposition' : 'Rebuttal'}</span>
+                      <span className="sm:hidden">{i === 0 ? 'Plaintiff' : i === 1 ? 'Defense' : i === 2 ? 'Common' : 'Fresh'}</span>
                     </button>
                   ))}
                 </div>
