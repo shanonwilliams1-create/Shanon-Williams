@@ -3668,6 +3668,10 @@ async function saveLead(leadData) {
     const fallbackAtty = { attorney_token: 'owner', name: 'Owner', email: NOTIFY_EMAIL };
     const { html, text } = buildLeadAlertEmail({ lead, attorney: fallbackAtty, APP });
     await sendHtmlEmail(NOTIFY_EMAIL, `New IntakeAI Lead — ${lead.name}`, html, text);
+    const ownerSms = lead.urgency === 'urgent' || lead.urgency === 'time_sensitive'
+      ? `🚨 URGENT IntakeAI lead — ${lead.name} (${lead.case_type || 'unknown'}). Phone: ${lead.phone || 'none'}.`
+      : `📋 New IntakeAI lead — ${lead.name} (${lead.case_type || 'unknown'}). Phone: ${lead.phone || 'none'}.`;
+    await sendSMS(OWNER_PHONE, ownerSms);
   }
 
   return leadToken;
@@ -3860,6 +3864,7 @@ The IntakeAI Team`;
     const flagged = largeFirm && plan !== 'firm' ? ' ⚠️ FIRM UPGRADE OPPORTUNITY' : '';
     const summary = `New IntakeAI Client${flagged}\nPlan: ${plan}\nFirm: ${firmName}\nAttorneys: ${attorneys.length}\nPrimary: ${primaryAtty.email}`;
     await sendNotification(NOTIFY_EMAIL, `New IntakeAI Client — ${firmName || 'Unknown'}${flagged}`, summary);
+    await sendSMS(OWNER_PHONE, `🎉 New IntakeAI client signed up!\nFirm: ${firmName}\nPlan: ${plan}\nContact: ${primaryAtty.email}${flagged ? '\n' + flagged : ''}`);
   }
 
   console.log(`Onboarding complete: ${firmName} (${plan}) — ${attorneys.length} attorney(s)`);
