@@ -4464,6 +4464,40 @@ app.post('/api/onboarding/save', async (req, res) => {
     }
   }
 
+  // Save Square customer + card on file if a card token was provided
+  const { cardToken } = req.body || {};
+  if (SQUARE_TOKEN && cardToken && primaryAtty.email) {
+    try {
+      const cuRes = await squarePost('/customers', {
+        idempotency_key: `onboard-${token}`,
+        given_name:  (primaryAtty.name || firmName).split(' ')[0] || (primaryAtty.name || firmName),
+        family_name: (primaryAtty.name || firmName).split(' ').slice(1).join(' ') || '',
+        email_address: primaryAtty.email,
+        phone_number:  primaryAtty.phone || '',
+        reference_id:  token,
+      });
+      const customerId = cuRes.customer?.id;
+      if (customerId) {
+        const cardRes = await squarePost('/cards', {
+          idempotency_key: `card-${token}`,
+          source_id: cardToken,
+          card: { customer_id: customerId },
+        });
+        const cardId = cardRes.card?.id;
+        if (dbPool && customerId) {
+          dbPool.query(
+            `UPDATE intakeai_clients SET square_customer_id=$1 WHERE client_token=$2`,
+            [customerId, token]
+          ).catch(e => console.error('[square] Save customer ID error:', e.message));
+        }
+        console.log(`[square] Customer ${customerId}, card ${cardId || '?'} saved for ${primaryAtty.email}`);
+      }
+    } catch (e) {
+      console.error('[square] Payment setup error:', e.message);
+      // Don't fail onboarding — card can be collected later
+    }
+  }
+
   const webhookUrl      = `${APP}/api/phone/inbound?forward=${encodeURIComponent(forwardNumber || '')}&tz=${encodeURIComponent(timezone || 'America/Chicago')}&open=${businessOpen || '09:00'}&close=${businessClose || '17:00'}&mode=${callMode || 'afterhours'}&token=${token}`;
   const statusCallbackUrl = `${APP}/api/phone/call-status`;
 
@@ -5445,6 +5479,16 @@ async function stripeGet(path) {
   if (!r.ok) throw new Error(data.error?.message || `Stripe ${r.status}`);
   return data;
 }
+
+// ── Square public config — used by onboarding payment form ───────────────────
+app.get('/api/square/config', (_req, res) => {
+  res.json({
+    appId:       SQUARE_APP_ID || '',
+    locationId:  SQUARE_LOC_ID || '',
+    environment: process.env.SQUARE_ENVIRONMENT || 'production',
+    enabled:     !!(SQUARE_APP_ID && SQUARE_LOC_ID),
+  });
+});
 
 // ── Provider-agnostic checkout — Square if configured, Stripe as fallback ────
 // POST /api/checkout — used by landing page "Get Started" buttons

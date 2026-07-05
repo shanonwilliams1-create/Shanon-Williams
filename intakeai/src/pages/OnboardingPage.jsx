@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Scale, ChevronRight, ChevronLeft, Copy, Check, ChevronDown, ChevronUp, Calendar, Plus, Trash2 } from 'lucide-react';
+import { Scale, ChevronRight, ChevronLeft, Copy, Check, ChevronDown, ChevronUp, Calendar, Plus, Trash2, Lock } from 'lucide-react';
 
 const PRACTICES = [
   'Personal Injury', 'Criminal Defense', 'DUI / DWI', 'Family Law',
@@ -713,6 +713,106 @@ function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl }) {
   );
 }
 
+// ── Step 4: Payment ───────────────────────────────────────────────────────────
+const PLAN_DISPLAY = {
+  starter: { name: 'Starter', price: '$149/mo', trial: 'First month free — no charge today' },
+  pro:     { name: 'Pro',     price: '$299/mo', trial: 'First month free — no charge today' },
+  elite:   { name: 'Elite',   price: '$499/mo', trial: 'First month free — no charge today' },
+};
+
+function StepPayment({ plan, sqConfig, cardRef, cardError, setCardError }) {
+  const [sdkReady, setSdkReady] = useState(false);
+  const containerRef = useRef(null);
+  const planInfo = PLAN_DISPLAY[plan] || { name: plan, price: '', trial: '' };
+  const { appId, locationId, environment, enabled } = sqConfig || {};
+
+  // Load Square Web Payments SDK script
+  useEffect(() => {
+    if (!enabled) return;
+    if (window.Square) { setSdkReady(true); return; }
+    const src = environment === 'sandbox'
+      ? 'https://sandbox.web.squarecdn.com/v1/square.js'
+      : 'https://web.squarecdn.com/v1/square.js';
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = () => setSdkReady(true);
+    s.onerror = () => setCardError('Failed to load payment form. Please refresh the page.');
+    document.head.appendChild(s);
+    return () => { if (!window.Square) s.remove(); };
+  }, [enabled, environment]);
+
+  // Mount the card form once SDK + config are ready
+  useEffect(() => {
+    if (!sdkReady || !appId || !locationId || !containerRef.current) return;
+    let card = null;
+    (async () => {
+      try {
+        const payments = window.Square.payments(appId, locationId);
+        card = await payments.card({ style: {
+          '.input-container': { borderColor: '#e5e7eb', borderRadius: '8px' },
+          '.input-container.is-focus': { borderColor: '#7c3aed' },
+          '.message-text.is-error': { color: '#dc2626' },
+        }});
+        await card.attach(containerRef.current);
+        cardRef.current = card;
+      } catch (e) {
+        setCardError('Payment form failed to initialize. Please refresh.');
+        console.error('[square]', e.message);
+      }
+    })();
+    return () => { if (card) { card.destroy(); cardRef.current = null; } };
+  }, [sdkReady, appId, locationId]);
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h2 className="text-xl font-bold text-gray-900">Payment</h2>
+        <p className="text-sm text-gray-500 mt-1">
+          Your card is saved securely. {planInfo.trial ? 'You won\'t be charged until your trial ends.' : 'Billing starts today.'}
+        </p>
+      </div>
+
+      {/* Plan summary */}
+      <div className="bg-violet-50 border border-violet-200 rounded-xl p-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="font-semibold text-violet-900">IntakeAI {planInfo.name}</p>
+            {planInfo.trial && (
+              <p className="text-sm text-green-700 font-medium mt-0.5">{planInfo.trial}</p>
+            )}
+          </div>
+          <span className="text-lg font-bold text-violet-700">{planInfo.price}</span>
+        </div>
+      </div>
+
+      {!enabled ? (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-1">
+          <p className="text-sm font-semibold text-amber-800">Payment setup in progress</p>
+          <p className="text-sm text-amber-700">
+            Our billing system is being configured. We'll reach out within 1 business day to collect payment details and activate your account.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <label className="block text-sm font-semibold text-gray-700">Card details</label>
+          <div
+            ref={containerRef}
+            className="border border-gray-200 rounded-xl p-4 min-h-[56px] bg-white"
+          />
+          {cardError && (
+            <p className="text-xs text-red-600">{cardError}</p>
+          )}
+        </div>
+      )}
+
+      <div className="flex items-center gap-2 text-xs text-gray-400">
+        <Lock size={12} />
+        Payments secured by Square. We never store your card number.
+      </div>
+    </div>
+  );
+}
+
 // ── Main onboarding page ──────────────────────────────────────────────────────
 export default function OnboardingPage() {
   const [params] = useSearchParams();
@@ -720,17 +820,21 @@ export default function OnboardingPage() {
   const starter = isStarter(plan);
 
   // Step definitions differ by plan
-  // Starter: [firmInfo, account]  (2 steps)
-  // Others:  [firmInfo, attorneys, phone]  (3 steps)
+  // Enterprise: 3 steps (no payment — custom billing handled manually)
+  // All others: 4 steps — last step is Payment
+  const showPayment = plan !== 'enterprise';
   const steps = starter
-    ? [{ n: 1, label: 'Firm Info' }, { n: 2, label: 'Your Account' }, { n: 3, label: 'Phone Setup' }]
-    : [{ n: 1, label: 'Firm Info'  }, { n: 2, label: 'Attorneys' }, { n: 3, label: 'Phone' }];
+    ? [{ n: 1, label: 'Firm Info' }, { n: 2, label: 'Your Account' }, { n: 3, label: 'Phone Setup' }, ...(showPayment ? [{ n: 4, label: 'Payment' }] : [])]
+    : [{ n: 1, label: 'Firm Info' }, { n: 2, label: 'Attorneys'   }, { n: 3, label: 'Phone'      }, ...(showPayment ? [{ n: 4, label: 'Payment' }] : [])];
   const lastStep = steps[steps.length - 1].n;
 
   const [step, setStep]       = useState(1);
   const [loading, setLoading] = useState(false);
   const [token, setToken]     = useState(null);
   const [statusPageUrl, setStatusPageUrl] = useState('');
+  const [sqConfig, setSqConfig]   = useState(null);
+  const [cardError, setCardError] = useState('');
+  const cardRef = useRef(null);
 
   const [data, setData] = useState({
     firmName:       '',
@@ -776,6 +880,16 @@ export default function OnboardingPage() {
     attorneys: d.attorneys.filter((_, idx) => idx !== i),
   }));
 
+  // Fetch Square config when the payment step becomes active
+  useEffect(() => {
+    if (step === lastStep && showPayment && !sqConfig) {
+      fetch('/api/square/config')
+        .then(r => r.json())
+        .then(d => setSqConfig(d))
+        .catch(() => setSqConfig({ enabled: false }));
+    }
+  }, [step, lastStep, showPayment, sqConfig]);
+
   const webhookUrl = token
     ? starter
       ? `${window.location.origin}/api/phone/inbound?tz=${encodeURIComponent(data.timezone)}&open=${data.businessOpen}&close=${data.businessClose}&mode=afterhours&token=${token}`
@@ -788,11 +902,26 @@ export default function OnboardingPage() {
 
   const handleSubmit = async () => {
     setLoading(true);
+    setCardError('');
     try {
+      // Tokenize the Square card form if it's mounted
+      let cardToken = null;
+      if (cardRef.current && sqConfig?.enabled) {
+        const result = await cardRef.current.tokenize();
+        if (result.status === 'OK') {
+          cardToken = result.token;
+        } else {
+          const msg = result.errors?.[0]?.message || 'Please check your card details and try again.';
+          setCardError(msg);
+          setLoading(false);
+          return;
+        }
+      }
+
       const res = await fetch('/api/onboarding/save', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ plan, ...data }),
+        body: JSON.stringify({ plan, ...data, cardToken }),
       });
       const json = await res.json();
       if (!res.ok) {
@@ -810,6 +939,7 @@ export default function OnboardingPage() {
   };
 
   const canContinue = step === 1 ? data.firmName.trim().length > 0 : true;
+  // Payment step: always submittable — card form validates itself; no-Square case also allowed
   const canSubmit   = data.attorneys[0]?.email?.trim().length > 0;
 
   // Done screens
@@ -884,6 +1014,16 @@ export default function OnboardingPage() {
 
           {step === 3 && !starter && (
             <StepPhone data={data} update={update} />
+          )}
+
+          {step === 4 && showPayment && (
+            <StepPayment
+              plan={plan}
+              sqConfig={sqConfig}
+              cardRef={cardRef}
+              cardError={cardError}
+              setCardError={setCardError}
+            />
           )}
 
           {/* Navigation */}
