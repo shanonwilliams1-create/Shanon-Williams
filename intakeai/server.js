@@ -514,41 +514,113 @@ const NAME_EQUIVALENTS = {
 };
 
 // Phonetically similar name groups — any name in a group sounds like the others.
-// If STT picks one but the correct spelling is another, the name-spell flow handles it.
-// This map is used only to flag "this name has known variants" in logs.
+// Used in email readback to surface specific variant questions when STT picks one
+// spelling but the caller likely meant another (e.g. "shannon" vs "shanon").
 const PHONETIC_NAME_GROUPS = [
+  // S names
   ['Sean', 'Shawn', 'Shaun'],
   ['Shanon', 'Shannon', 'Shannan'],
-  ['Caitlin', 'Katelyn', 'Kaitlyn', 'Kaitlin', 'Caitlyn'],
-  ['Aidan', 'Aiden', 'Ayden', 'Aden'],
-  ['Jayden', 'Jaden', 'Jaiden', 'Jaydon'],
-  ['Riley', 'Rylee', 'Rylie', 'Reily'],
-  ['Mackenzie', 'Makenzie', 'Mckenzie'],
-  ['Brittany', 'Brittney', 'Britany', 'Britney'],
-  ['Tiffany', 'Tiffaney', 'Tiphany'],
-  ['Lindsey', 'Lindsay', 'Lyndsay', 'Lyndsey'],
-  ['Kelsey', 'Kelsie', 'Kelci'],
-  ['Haley', 'Hayley', 'Hailey', 'Hailee'],
-  ['Ashley', 'Ashlee', 'Ashleigh'],
-  ['Geoffrey', 'Jeffrey', 'Jeffery'],
-  ['Kyle', 'Kile'],
-  ['Alexis', 'Alexus', 'Alexes'],
   ['Sara', 'Sarah'],
-  ['Jon', 'John'],
+  ['Stacy', 'Stacey', 'Stacie'],
+  ['Steven', 'Stephen', 'Stephan', 'Stefan'],
+  ['Sandra', 'Sondra'],
+  // C / K names
+  ['Caitlin', 'Katelyn', 'Kaitlyn', 'Kaitlin', 'Caitlyn'],
+  ['Kayla', 'Cayla', 'Kaela'],
+  ['Kelsey', 'Kelsie', 'Kelci'],
+  ['Kristen', 'Kristin', 'Christen', 'Christin', 'Kristyn'],
   ['Chris', 'Kris'],
   ['Corey', 'Cory', 'Kory'],
-  ['Tracy', 'Tracey', 'Tracie'],
-  ['Stacy', 'Stacey', 'Stacie'],
-  ['Nichole', 'Nicole'],
-  ['Renee', 'Renée', 'Rene'],
+  ['Katherine', 'Catherine', 'Kathryn', 'Kathryne', 'Katharine'],
+  ['Kenneth', 'Kennith'],
+  // A names
+  ['Aidan', 'Aiden', 'Ayden', 'Aden'],
+  ['Aaron', 'Aron', 'Arron'],
+  ['Alexis', 'Alexus', 'Alexes'],
+  ['Allison', 'Alison', 'Allyson', 'Alyson'],
+  ['Andrea', 'Andria'],
+  ['Amber', 'Ambur'],
+  ['Amy', 'Aimee', 'Amie'],
+  ['Ashley', 'Ashlee', 'Ashleigh'],
   ['Andre', 'Andrae'],
+  // B names
+  ['Brittany', 'Brittney', 'Britany', 'Britney'],
+  ['Bryan', 'Brian'],
+  ['Barbara', 'Barbra'],
+  // D names
+  ['Danielle', 'Danyelle', 'Daniell'],
+  ['Deborah', 'Debra', 'Debborah', 'Debora'],
   ['Desiree', 'Deseray', 'Desirée'],
+  ['Donna', 'Danna'],
+  // E names
+  ['Erin', 'Aaron', 'Arron'],
+  // G names
+  ['Geoffrey', 'Jeffrey', 'Jeffery'],
+  ['Gregory', 'Gregorie'],
+  // H names
+  ['Haley', 'Hayley', 'Hailey', 'Hailee'],
+  ['Holly', 'Hollie', 'Holley'],
+  // J names
+  ['Jayden', 'Jaden', 'Jaiden', 'Jaydon'],
+  ['Jamie', 'Jaime', 'Jayme'],
+  ['Jenna', 'Jena'],
+  ['Jon', 'John'],
+  ['Janet', 'Janette', 'Jannette'],
+  // L names
+  ['Lindsey', 'Lindsay', 'Lyndsay', 'Lyndsey'],
+  ['Linda', 'Lynda'],
+  ['Lisa', 'Lissa'],
+  ['Lawrence', 'Laurence'],
+  // M names
+  ['Mackenzie', 'Makenzie', 'Mckenzie'],
+  ['Matthew', 'Mathew'],
+  ['Meagan', 'Megan', 'Meghan', 'Meaghan'],
+  ['Michael', 'Micheal', 'Mikael'],
+  // N names
+  ['Nichole', 'Nicole'],
+  // P names
+  ['Phillip', 'Philip'],
+  ['Patricia', 'Patrica', 'Patrisha'],
+  // R names
+  ['Renee', 'Renée', 'Rene'],
+  ['Riley', 'Rylee', 'Rylie', 'Reily'],
+  ['Ryan', 'Ryon'],
+  // T names
+  ['Tiffany', 'Tiffaney', 'Tiphany'],
+  ['Theresa', 'Teresa'],
+  ['Tracy', 'Tracey', 'Tracie'],
+  ['Tyler', 'Tylar'],
+  // Other
+  ['Kyle', 'Kile'],
+  ['Douglas', 'Douglass'],
+  ['Anthony', 'Antony'],
 ];
 
 // Flags whether a name has known phonetic variants (for logging)
 function nameHasVariants(name) {
   const lower = name.toLowerCase();
   return PHONETIC_NAME_GROUPS.some(g => g.map(n => n.toLowerCase()).includes(lower));
+}
+
+// Scans the local part of an email for tokens that match a PHONETIC_NAME_GROUPS entry.
+// Returns an array of { found, alternatives, spelled } for each ambiguous token found.
+// E.g. for "shannon.williams1@icloud.com" → [{ found:'shannon', alternatives:['Shanon','Shannan'], spelled:'S-H-A-N-N-O-N' }]
+function findEmailNameVariants(email) {
+  const local = (email || '').split('@')[0] || '';
+  // Split on separators and strip digits to get name-like tokens
+  const tokens = local.split(/[.\-_]+/).map(t => t.replace(/[0-9]/g, '')).filter(t => t.length >= 3);
+  const hits = [];
+  for (const token of tokens) {
+    const lower = token.toLowerCase();
+    const group = PHONETIC_NAME_GROUPS.find(g => g.some(n => n.toLowerCase() === lower));
+    if (!group) continue;
+    const alternatives = group.filter(n => n.toLowerCase() !== lower);
+    if (alternatives.length === 0) continue;
+    // Spell out the found name for voice readback: "S-H-A-N-N-O-N"
+    const spelled = token.toUpperCase().split('').join('-');
+    hits.push({ found: token, alternatives, spelled });
+  }
+  return hits;
 }
 
 // Capitalize first letter of name from STT
@@ -2742,6 +2814,35 @@ app.post('/api/phone/gather', async (req, res) => {
 
   // ── Intro: collect caller's name ──────────────────────────────────────────
   if (session.phase === 'intro') {
+    // ── Name-variant confirm: caller confirmed/corrected spelling ────────────
+    if (session.phase === 'intro' && session.nameVariantPending) {
+      const lower = speech.toLowerCase();
+      const confirmed = /\byes\b|\byeah\b|\byep\b|\bcorrect\b|\bright\b/.test(lower);
+      const denied    = /\bno\b|\bnope\b|\bwrong\b|\bincorrect\b|\bdifferent\b/.test(lower);
+      if (confirmed) {
+        // Keep current name, move to routing
+        delete session.nameVariantPending;
+      } else if (denied && session.nameVariantOptions?.length) {
+        // Switch to the first alternative spelling
+        session.name = session.nameVariantOptions[0];
+        delete session.nameVariantPending;
+        delete session.nameVariantOptions;
+      } else {
+        // Unclear — keep current name and move on
+        delete session.nameVariantPending;
+        delete session.nameVariantOptions;
+      }
+      const distressNV = detectDistress(speech);
+      if (distressNV.emergency) {
+        session.phase = 'emergency_check';
+        return res.type('text/xml').send(twiml(
+          gather(gatherUrl, `Before anything else — are you or anyone with you in immediate danger right now?`, v)
+        ));
+      }
+      session.phase = 'routing';
+      return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_ROUTING_PROMPT(session.name), v)));
+    }
+
     const firstName = speech.split(' ')[0] || '';
     if (firstName.length < 2) {
       return res.type('text/xml').send(twiml(
@@ -2759,9 +2860,22 @@ app.post('/api/phone/gather', async (req, res) => {
       ));
     }
 
+    // If name matches a known phonetic variant group, ask which spelling is correct
+    const nameGroup = PHONETIC_NAME_GROUPS.find(g =>
+      g.some(n => n.toLowerCase() === firstName.toLowerCase())
+    );
+    if (nameGroup && nameGroup.length > 1) {
+      const alternatives = nameGroup.filter(n => n.toLowerCase() !== firstName.toLowerCase());
+      session.nameVariantPending = true;
+      session.nameVariantOptions = alternatives;
+      const altList = alternatives.slice(0, 2).map(a => a.toUpperCase().split('').join('-')).join(' or ');
+      return res.type('text/xml').send(twiml(gather(gatherUrl,
+        `Got it — is that ${firstName.toUpperCase().split('').join('-')}? Or could it be spelled ${altList}? Just say yes if I have it right, or no to use the other spelling.`, v
+      )));
+    }
+
     session.phase = 'routing';
     if (distress.distressed) {
-      // Slow down and acknowledge before routing
       const warmOpening = `${session.name}, I am here and I am going to help you. Take a moment. There is no rush. ${PHONE_ROUTING_PROMPT(session.name)}`;
       return res.type('text/xml').send(twiml(gather(gatherUrl, warmOpening, v)));
     }
@@ -2934,8 +3048,13 @@ app.post('/api/phone/gather', async (req, res) => {
       session.phase            = 'email_confirm';
       session.emailPhaseReturn = 'intake';
       const spelled = spellEmail(parsed);
+      const nameHits = findEmailNameVariants(parsed);
+      const variantNote = nameHits.length > 0
+        ? ` Also — I have the name part as ${nameHits[0].spelled}. ` +
+          `Could it be spelled ${nameHits[0].alternatives.map(a => a.toUpperCase().split('').join('-')).slice(0,2).join(' or ')} instead?`
+        : '';
       return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, P(session,
-        `I have your email as: ${spelled}. Is that right? Say yes to confirm, or no to try again.`,
+        `I have your email as: ${spelled}.${variantNote} Say yes to confirm, or no to try again.`,
         `Tengo su correo como: ${spelled}. ¿Es correcto? Diga sí para confirmar, o no para intentar de nuevo.`
       ))));
     }
@@ -3206,9 +3325,14 @@ app.post('/api/phone/gather', async (req, res) => {
         session.phase            = 'email_confirm';
         session.emailPhaseReturn = 'appointment';
         const spelled = spellEmail(parsed);
+        const apptNameHits = findEmailNameVariants(parsed);
+        const apptVariantNote = apptNameHits.length > 0
+          ? ` Also — I have the name part as ${apptNameHits[0].spelled}. ` +
+            `Could it be spelled ${apptNameHits[0].alternatives.map(a => a.toUpperCase().split('').join('-')).slice(0,2).join(' or ')} instead?`
+          : '';
         return res.type('text/xml').send(twiml(
           gather(gatherUrl,
-            `Got it. Let me read that back — ${spelled}. Is that correct? Say yes or no.`, v)
+            `Got it. Let me read that back — ${spelled}.${apptVariantNote} Is that correct? Say yes or no.`, v)
         ));
       }
     } else {
@@ -3234,9 +3358,14 @@ app.post('/api/phone/gather', async (req, res) => {
         session.phase            = 'email_confirm';
         session.emailPhaseReturn = 'appointment';
         const spelled = spellEmail(parsed);
+        const freeNameHits = findEmailNameVariants(parsed);
+        const freeVariantNote = freeNameHits.length > 0
+          ? ` Also — I have the name part as ${freeNameHits[0].spelled}. ` +
+            `Could it be spelled ${freeNameHits[0].alternatives.map(a => a.toUpperCase().split('').join('-')).slice(0,2).join(' or ')} instead?`
+          : '';
         return res.type('text/xml').send(twiml(
           gather(gatherUrl,
-            `Got it. Let me read that back — ${spelled}. Is that correct? Say yes or no.`, v)
+            `Got it. Let me read that back — ${spelled}.${freeVariantNote} Is that correct? Say yes or no.`, v)
         ));
       }
       session[steps[session.step].field] = speech;
