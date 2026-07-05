@@ -2275,12 +2275,19 @@ app.post('/api/phone/dial-fallback', async (req, res) => {
   const from       = req.body?.From || '';
   const gatherUrl  = `/api/phone/gather?sid=${encodeURIComponent(callSid)}`;
 
-  if (dialStatus === 'completed') {
-    phoneSessions.delete(callSid);
-    return res.type('text/xml').send(twiml('<Hangup/>'));
-  }
-
   const session = phoneSessions.get(callSid);
+
+  // 'completed' can mean: attorney answered + caller talked (genuine completion),
+  // OR voicemail picked up and disconnected (false completion).
+  // Only hang up if no active session remains in holding-for-appt — otherwise offer scheduling.
+  if (dialStatus === 'completed') {
+    if (!session || session.phase !== 'holding-for-appt') {
+      phoneSessions.delete(callSid);
+      return res.type('text/xml').send(twiml('<Hangup/>'));
+    }
+    // Fall through — voicemail/premature disconnect; offer scheduling below
+    console.log(`Phone: dial 'completed' with live session for ${session.name} — treating as no-answer`);
+  }
 
   // Attorney tried but unavailable — offer scheduling
   if (session?.phase === 'holding-for-appt') {
@@ -2288,11 +2295,35 @@ app.post('/api/phone/dial-fallback', async (req, res) => {
     const attyName = session.attorneys?.find(a => a.phone)?.name || 'the attorney';
     console.log(`Phone: ${attyName} busy (${dialStatus}) for ${session.name} — offering scheduling`);
 
-    // If they came from the name/hours-route flow, collect brief description next
-    if (session.apptType === 'intake') {
+    // If they came from routing and we have no description yet, collect it
+    if (session.apptType === 'intake' && !session.description) {
       session.phase = 'description';
       return res.type('text/xml').send(twiml(gather(gatherUrl,
         `${attyName} is unavailable right now. Briefly, what is this regarding?`, v)));
+    }
+
+    // Description already captured — skip straight to scheduling
+    if (session.apptType === 'intake' && session.description) {
+      const v2 = session.voice || VOICE_FEMALE;
+      session.apptType = 'phone';
+      session.phase    = 'appointment';
+      session.step     = 0;
+      const primaryCal2 = session.attorneys?.find(a => a.calendar_url)?.calendar_url || null;
+      const slots2 = await findAvailableSlots({
+        calendarUrl: primaryCal2,
+        tz:        session.firmTz    || 'America/Chicago',
+        workOpen:  session.firmOpen  || '09:00',
+        workClose: session.firmClose || '17:00',
+      });
+      session.availableSlots = slots2;
+      const sorryMsg = `I was not able to reach ${attyName} for you right now. Let me get you scheduled for a callback instead.`;
+      if (slots2.length > 0) {
+        const opts2 = slots2.map((s, i) => `Option ${i + 1}: ${s.label}`).join('. ');
+        return res.type('text/xml').send(twiml(gather(gatherUrl,
+          `${sorryMsg} Here are the next available times: ${opts2}. Which works best?`, v2)));
+      }
+      return res.type('text/xml').send(twiml(gather(gatherUrl,
+        `${sorryMsg} ${PHONE_APPT_STEPS[0].prompt()}`, v2)));
     }
 
     const busyMsg = `${attyName} is unavailable right now.`;
