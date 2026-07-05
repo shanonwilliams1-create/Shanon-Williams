@@ -59,6 +59,37 @@ const SQUARE_ACCESS_TOKEN  = process.env.SQUARE_ACCESS_TOKEN  || '';
 const SQUARE_APP_ID        = process.env.SQUARE_APP_ID        || '';
 const SQUARE_API_BASE      = 'https://connect.squareup.com/v2';
 
+// Fetched once at startup — cached for the lifetime of the process
+let squareLocationId = process.env.SQUARE_LOCATION_ID || '';
+async function ensureSquareLocation() {
+  if (squareLocationId || !SQUARE_ACCESS_TOKEN) return;
+  try {
+    const r = await fetch(`${SQUARE_API_BASE}/locations`, {
+      headers: { Authorization: `Bearer ${SQUARE_ACCESS_TOKEN}`, 'Square-Version': '2024-01-18' },
+    });
+    const d = await r.json();
+    squareLocationId = d?.locations?.[0]?.id || '';
+    if (squareLocationId) console.log(`[square] Location ID: ${squareLocationId}`);
+  } catch (e) {
+    console.error('[square] Could not fetch location:', e.message);
+  }
+}
+// Creates a card on file for an existing Square customer using a payment source token.
+async function squareSaveCard({ customerId, sourceId }) {
+  const r = await fetch(`${SQUARE_API_BASE}/cards`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${SQUARE_ACCESS_TOKEN}`, 'Content-Type': 'application/json', 'Square-Version': '2024-01-18' },
+    body: JSON.stringify({
+      idempotency_key: `${customerId}-${Date.now()}`,
+      source_id: sourceId,
+      card: { customer_id: customerId },
+    }),
+  });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data?.errors?.[0]?.detail || 'Square card save failed');
+  return { cardId: data.card.id };
+}
+
 // Creates a Square customer record and returns { customerId } or throws.
 async function squareCreateCustomer({ name, email, phone }) {
   const r = await fetch(`${SQUARE_API_BASE}/customers`, {
