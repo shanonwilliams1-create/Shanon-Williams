@@ -578,82 +578,113 @@ const NAME_EQUIVALENTS = {
 // spelling but the caller likely meant another (e.g. "shannon" vs "shanon").
 const PHONETIC_NAME_GROUPS = [
   // S names
-  ['Sean', 'Shawn', 'Shaun'],
-  ['Shanon', 'Shannon', 'Shannan'],
-  ['Sara', 'Sarah'],
-  ['Stacy', 'Stacey', 'Stacie'],
-  ['Steven', 'Stephen', 'Stephan', 'Stefan'],
-  ['Sandra', 'Sondra'],
+  ['Sean', 'Shawn', 'Shaun', 'Shon', 'Shawn', 'Shawon'],
+  ['Shanon', 'Shannon', 'Shannan', 'Shannen', 'Shanyn'],
+  ['Sara', 'Sarah', 'Sera', 'Serra'],
+  ['Stacy', 'Stacey', 'Stacie', 'Staci'],
+  ['Steven', 'Stephen', 'Stephan', 'Stefan', 'Stevan'],
+  ['Sandra', 'Sondra', 'Saundra'],
+  ['Cynthia', 'Synthia'],
+  ['Sylvia', 'Silvia'],
   // C / K names
-  ['Caitlin', 'Katelyn', 'Kaitlyn', 'Kaitlin', 'Caitlyn'],
-  ['Kayla', 'Cayla', 'Kaela'],
-  ['Kelsey', 'Kelsie', 'Kelci'],
-  ['Kristen', 'Kristin', 'Christen', 'Christin', 'Kristyn'],
-  ['Chris', 'Kris'],
-  ['Corey', 'Cory', 'Kory'],
-  ['Katherine', 'Catherine', 'Kathryn', 'Kathryne', 'Katharine'],
-  ['Kenneth', 'Kennith'],
+  ['Caitlin', 'Katelyn', 'Kaitlyn', 'Kaitlin', 'Caitlyn', 'Catelyn', 'Katelynn'],
+  ['Kayla', 'Cayla', 'Kaela', 'Kaylah'],
+  ['Kelsey', 'Kelsie', 'Kelci', 'Kelcey'],
+  ['Kristen', 'Kristin', 'Christen', 'Christin', 'Kristyn', 'Cristin'],
+  ['Chris', 'Kris', 'Cris'],
+  ['Corey', 'Cory', 'Kory', 'Korey'],
+  ['Katherine', 'Catherine', 'Kathryn', 'Kathryne', 'Katharine', 'Kathrine', 'Kathryne'],
+  ['Kenneth', 'Kennith', 'Kenith'],
+  ['Kellie', 'Kelly', 'Kelli'],
+  ['Kassandra', 'Cassandra', 'Kasandra'],
+  ['Courtney', 'Kortney', 'Kourtney'],
   // A names
-  ['Aidan', 'Aiden', 'Ayden', 'Aden'],
-  ['Aaron', 'Aron', 'Arron'],
+  ['Aidan', 'Aiden', 'Ayden', 'Aden', 'Aidyn', 'Aydin'],
+  ['Aaron', 'Aron', 'Arron', 'Erin'],
   ['Alexis', 'Alexus', 'Alexes'],
-  ['Allison', 'Alison', 'Allyson', 'Alyson'],
-  ['Andrea', 'Andria'],
-  ['Amber', 'Ambur'],
-  ['Amy', 'Aimee', 'Amie'],
-  ['Ashley', 'Ashlee', 'Ashleigh'],
-  ['Andre', 'Andrae'],
+  ['Allison', 'Alison', 'Allyson', 'Alyson', 'Alysson'],
+  ['Andrea', 'Andria', 'Ondrea'],
+  ['Amber', 'Ambur', 'Ambar'],
+  ['Amy', 'Aimee', 'Amie', 'Aime'],
+  ['Ashley', 'Ashlee', 'Ashleigh', 'Ashlie', 'Ashly'],
+  ['Andre', 'Andrae', 'Andrey'],
+  ['Alicia', 'Alysha', 'Alisha', 'Alycia'],
+  ['Alexia', 'Alexya'],
   // B names
-  ['Brittany', 'Brittney', 'Britany', 'Britney'],
-  ['Bryan', 'Brian'],
-  ['Barbara', 'Barbra'],
+  ['Brittany', 'Brittney', 'Britany', 'Britney', 'Brittani', 'Brittanie'],
+  ['Bryan', 'Brian', 'Bryon', 'Brien'],
+  ['Barbara', 'Barbra', 'Barb'],
+  ['Brianna', 'Breanna', 'Briana', 'Breana'],
   // D names
-  ['Danielle', 'Danyelle', 'Daniell'],
-  ['Deborah', 'Debra', 'Debborah', 'Debora'],
-  ['Desiree', 'Deseray', 'Desirée'],
-  ['Donna', 'Danna'],
+  ['Danielle', 'Danyelle', 'Daniell', 'Danele'],
+  ['Deborah', 'Debra', 'Debborah', 'Debora', 'Deborah'],
+  ['Desiree', 'Deseray', 'Desirée', 'Deseree'],
+  ['Donna', 'Danna', 'Dona'],
+  ['Destiny', 'Destinee', 'Destany'],
   // E names
-  ['Erin', 'Aaron', 'Arron'],
+  ['Erica', 'Erika', 'Errica'],
+  ['Elena', 'Elaina', 'Elana'],
   // G names
-  ['Geoffrey', 'Jeffrey', 'Jeffery'],
-  ['Gregory', 'Gregorie'],
+  ['Geoffrey', 'Jeffrey', 'Jeffery', 'Geofrey'],
+  ['Gregory', 'Gregorie', 'Gregori'],
   // H names
-  ['Haley', 'Hayley', 'Hailey', 'Hailee'],
+  ['Haley', 'Hayley', 'Hailey', 'Hailee', 'Haylee', 'Haleigh'],
   ['Holly', 'Hollie', 'Holley'],
   // J names
-  ['Jayden', 'Jaden', 'Jaiden', 'Jaydon'],
-  ['Jamie', 'Jaime', 'Jayme'],
-  ['Jenna', 'Jena'],
-  ['Jon', 'John'],
-  ['Janet', 'Janette', 'Jannette'],
+  ['Jayden', 'Jaden', 'Jaiden', 'Jaydon', 'Jadyn'],
+  ['Jamie', 'Jaime', 'Jayme', 'Jaimie'],
+  ['Jenna', 'Jena', 'Jennah'],
+  ['Jon', 'John', 'Jhon'],
+  ['Janet', 'Janette', 'Jannette', 'Janett'],
+  ['Jasmine', 'Jazmine', 'Jasmin', 'Jazmin'],
+  ['Jessica', 'Jessika', 'Jesica'],
+  ['Jordan', 'Jordyn', 'Jordon'],
   // L names
-  ['Lindsey', 'Lindsay', 'Lyndsay', 'Lyndsey'],
-  ['Linda', 'Lynda'],
-  ['Lisa', 'Lissa'],
-  ['Lawrence', 'Laurence'],
+  ['Lindsey', 'Lindsay', 'Lyndsay', 'Lyndsey', 'Lynsey'],
+  ['Linda', 'Lynda', 'Lenda'],
+  ['Lisa', 'Lissa', 'Liza'],
+  ['Lawrence', 'Laurence', 'Lawrense'],
+  ['Lydia', 'Lidia'],
   // M names
-  ['Mackenzie', 'Makenzie', 'Mckenzie'],
-  ['Matthew', 'Mathew'],
-  ['Meagan', 'Megan', 'Meghan', 'Meaghan'],
-  ['Michael', 'Micheal', 'Mikael'],
+  ['Mackenzie', 'Makenzie', 'Mckenzie', 'Mackensie'],
+  ['Matthew', 'Mathew', 'Mathieu'],
+  ['Meagan', 'Megan', 'Meghan', 'Meaghan', 'Meghen'],
+  ['Michael', 'Micheal', 'Mikael', 'Mikeal'],
+  ['Michelle', 'Michele', 'Michell'],
+  ['Miranda', 'Meranda', 'Mirenda'],
+  ['Monica', 'Monique', 'Monika'],
   // N names
-  ['Nichole', 'Nicole'],
+  ['Nichole', 'Nicole', 'Nichol', 'Nikol'],
+  ['Natalie', 'Nathalie', 'Natalee'],
   // P names
-  ['Phillip', 'Philip'],
-  ['Patricia', 'Patrica', 'Patrisha'],
+  ['Phillip', 'Philip', 'Filip', 'Fillip'],
+  ['Patricia', 'Patrica', 'Patrisha', 'Patricka'],
+  ['Paige', 'Page'],
   // R names
-  ['Renee', 'Renée', 'Rene'],
-  ['Riley', 'Rylee', 'Rylie', 'Reily'],
-  ['Ryan', 'Ryon'],
+  ['Renee', 'Renée', 'Rene', 'Renae'],
+  ['Riley', 'Rylee', 'Rylie', 'Reily', 'Ryleigh'],
+  ['Ryan', 'Ryon', 'Ryen'],
+  ['Rachael', 'Rachel', 'Rachelle'],
+  ['Rebecca', 'Rebekah', 'Rebeka'],
   // T names
-  ['Tiffany', 'Tiffaney', 'Tiphany'],
-  ['Theresa', 'Teresa'],
-  ['Tracy', 'Tracey', 'Tracie'],
-  ['Tyler', 'Tylar'],
+  ['Tiffany', 'Tiffaney', 'Tiphany', 'Tifany'],
+  ['Theresa', 'Teresa', 'Theressa'],
+  ['Tracy', 'Tracey', 'Tracie', 'Traci'],
+  ['Tyler', 'Tylar', 'Tiler'],
+  ['Taylor', 'Tayler', 'Tailor'],
+  ['Tamara', 'Tamera', 'Tamra'],
+  // V names
+  ['Vanessa', 'Vanesa', 'Venessa'],
+  ['Victoria', 'Viktoria'],
+  // W names
+  ['Williams', 'Wiliams', 'Willams'],
   // Other
-  ['Kyle', 'Kile'],
-  ['Douglas', 'Douglass'],
-  ['Anthony', 'Antony'],
+  ['Kyle', 'Kile', 'Kyel'],
+  ['Douglas', 'Douglass', 'Duglas'],
+  ['Anthony', 'Antony', 'Anthoney'],
+  ['Destiny', 'Destinee'],
+  ['Xavier', 'Javier', 'Zavier'],
+  ['Zachary', 'Zachery', 'Zackery', 'Zackary'],
 ];
 
 // Flags whether a name has known phonetic variants (for logging)
@@ -710,17 +741,23 @@ function parseSpokenEmail(speech) {
   // Already a valid email? Return it directly.
   const direct = s.match(/[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}/);
   if (direct) return direct[0];
+  // Strip "the letter X" / "capital X" / "letter X" prefixes before anything else
+  s = s.replace(/\b(?:the\s+)?(?:capital|uppercase|lower\s*case|letter)\s+([a-z])\b/g, '$1');
+  s = s.replace(/\b(?:the\s+)?number\s+(\d)\b/g, '$1');
   // Replace spoken words with symbols / digits
   s = s
     .replace(/\bat\s+sign\b/g, '@').replace(/\bat\b/g, '@')
     .replace(/\bdot\b/g, '.').replace(/\bperiod\b/g, '.')
-    .replace(/\bdash\b/g, '-').replace(/\bhyphen\b/g, '-')
-    .replace(/\bunderscore\b/g, '_').replace(/\bblank\b/g, '')
-    .replace(/\bspace\b/g, '').replace(/\bno\s+space\b/g, '')
+    .replace(/\bdash\b/g, '-').replace(/\bhyphen\b/g, '-').replace(/\bminus\b/g, '-')
+    .replace(/\bunderscore\b/g, '_').replace(/\bunder\s+score\b/g, '_')
+    .replace(/\bblank\b/g, '').replace(/\bspace\b/g, '').replace(/\bno\s+space\b/g, '')
     .replace(/\bone\b/g, '1').replace(/\btwo\b/g, '2').replace(/\bthree\b/g, '3')
     .replace(/\bfour\b/g, '4').replace(/\bfive\b/g, '5').replace(/\bsix\b/g, '6')
     .replace(/\bseven\b/g, '7').replace(/\beight\b/g, '8').replace(/\bnine\b/g, '9')
-    .replace(/\bzero\b/g, '0');
+    .replace(/\bzero\b/g, '0').replace(/\boh\b/g, '0')
+    .replace(/\byou\b/g, 'u').replace(/\byew\b/g, 'u')
+    .replace(/\bdouble-u\b/g, 'w').replace(/\bdoubleyou\b/g, 'w').replace(/\bdouble u\b/g, 'w')
+    .replace(/\bare\b/g, 'r').replace(/\bare\b/g, 'r');
   // Map phonetic words to single letters, collapse spaced-out letters
   const tokens = s.split(/\s+/);
   const mapped = tokens.map(t => {
@@ -737,39 +774,114 @@ function parseSpokenEmail(speech) {
 
 // Strict letter-by-letter parser — used after repeated failures to avoid phonetic
 // correction silently mangling unusual name spellings (e.g. "Shanon" → "Shannon").
-// Accepts single letters, digits, explicit keywords (at, dot, dash), common domain
-// names, and TLDs verbatim. Does NOT apply NATO phonetic alphabet expansion.
+// Handles single letters, digits, explicit keywords (at, dot, dash), common domain
+// names, TLDs, NATO alphabet, and Twilio STT phonetic artifacts.
 function parseLetterStrict(speech) {
   let s = (speech || '').toLowerCase().trim();
+
+  // Strip "the letter X", "capital X", "uppercase X", "letter X" prefixes
+  s = s.replace(/\b(?:the\s+)?(?:capital|uppercase|lower\s*case|letter)\s+([a-z])\b/g, '$1');
+
+  // Strip "the number N" → keep digit
+  s = s.replace(/\b(?:the\s+)?number\s+(\d)\b/g, '$1');
+
+  // Normalize separator words
   s = s
     .replace(/\bat\s+sign\b/g, '@').replace(/\bat\b/g, '@')
     .replace(/\bdot\b/g, '.').replace(/\bperiod\b/g, '.')
-    .replace(/\bdash\b/g, '-').replace(/\bhyphen\b/g, '-')
-    .replace(/\bunderscore\b/g, '_').replace(/\bblank\b/g, '')
-    .replace(/\bspace\b/g, '').replace(/\bno\s+space\b/g, '');
-  const numMap = { one:'1',two:'2',three:'3',four:'4',five:'5',six:'6',seven:'7',eight:'8',nine:'9',zero:'0' };
-  // Spoken letter-sound mappings (Twilio STT often transcribes "A" as "ay", "S" as "es", etc.)
-  const letterSounds = {
-    ay:'a', ae:'a', bee:'b', see:'c', sea:'c', dee:'d', ef:'f', eff:'f',
-    gee:'g', ge:'g', aitch:'h', haitch:'h', eye:'i', aye:'i', jay:'j',
-    kay:'k', el:'l', em:'m', en:'n', oh:'o', owe:'o', pee:'p', cue:'q',
-    ar:'r', ess:'s', es:'s', tee:'t', vee:'v', ex:'x', why:'y', wye:'y',
-    zee:'z', zed:'z',
+    .replace(/\bdash\b/g, '-').replace(/\bhyphen\b/g, '-').replace(/\bminus\b/g, '-')
+    .replace(/\bunderscore\b/g, '_').replace(/\bunder\s+score\b/g, '_')
+    .replace(/\bblank\b/g, '').replace(/\bspace\b/g, '').replace(/\bno\s+space\b/g, '');
+
+  // NATO phonetic alphabet
+  const nato = {
+    alpha:'a',bravo:'b',charlie:'c',delta:'d',echo:'e',foxtrot:'f',golf:'g',
+    hotel:'h',india:'i',juliet:'j',kilo:'k',lima:'l',mike:'m',november:'n',
+    oscar:'o',papa:'p',quebec:'q',romeo:'r',sierra:'s',tango:'t',uniform:'u',
+    victor:'v',whiskey:'w','x-ray':'x',xray:'x',yankee:'y',zulu:'z',
   };
+
+  // Number words
+  const numMap = {
+    one:'1',two:'2',three:'3',four:'4',five:'5',
+    six:'6',seven:'7',eight:'8',nine:'9',zero:'0',oh:'0',
+  };
+
+  // Twilio STT phonetic artifacts — what STT actually produces when caller says a letter
+  const letterSounds = {
+    // A
+    ay:'a', ae:'a', 'a.':'a',
+    // B
+    bee:'b', be:'b',
+    // C
+    see:'c', sea:'c', si:'c',
+    // D
+    dee:'d', de:'d', di:'d',
+    // E
+    ee:'e', 'e.':'e',
+    // F
+    ef:'f', eff:'f',
+    // G
+    gee:'g', ge:'g', je:'g',
+    // H
+    aitch:'h', haitch:'h', ache:'h',
+    // I
+    eye:'i', aye:'i', ai:'i',
+    // J
+    jay:'j', jae:'j',
+    // K
+    kay:'k', ka:'k',
+    // L
+    el:'l',
+    // M
+    em:'m',
+    // N
+    en:'n', ann:'n',
+    // O
+    owe:'o',
+    // P
+    pee:'p', pe:'p',
+    // Q
+    cue:'q', cu:'q', queue:'q',
+    // R
+    ar:'r', are:'r',
+    // S
+    ess:'s', es:'s',
+    // T
+    tee:'t', te:'t',
+    // U
+    you:'u', yew:'u', yu:'u',
+    // V
+    vee:'v', ve:'v',
+    // W
+    'double-u':'w', doubleyou:'w', doubleu:'w', 'double u':'w',
+    // X
+    ex:'x',
+    // Y
+    why:'y', wye:'y', wi:'y',
+    // Z
+    zee:'z', zed:'z', ze:'z',
+  };
+
   // Common email domain names and TLDs — pass through verbatim
   const domainWords = new Set([
     'gmail','yahoo','hotmail','icloud','outlook','aol','msn','live','proton','protonmail',
     'me','mac','googlemail','comcast','verizon','att','sbcglobal','bellsouth','cox',
-    'earthlink','mail','email','google','apple','microsoft',
+    'earthlink','mail','email','google','apple','microsoft','ymail','rocketmail',
   ]);
-  const tldWords = new Set(['com','net','org','edu','gov','io','co','us','info','biz','law','legal']);
+  const tldWords = new Set(['com','net','org','edu','gov','io','co','us','info','biz','law','legal','email']);
+
   const tokens = s.split(/\s+/);
   return tokens.map(t => {
+    if (!t) return '';
     if (/^[@._\-]$/.test(t)) return t;
     if (t.length === 1 && /[a-z0-9]/.test(t)) return t;
-    if (numMap[t]) return numMap[t];
+    if (numMap[t] !== undefined) return numMap[t];
+    if (nato[t]) return nato[t];
     if (letterSounds[t]) return letterSounds[t];
     if (domainWords.has(t) || tldWords.has(t)) return t;
+    // Multi-char token that didn't match — might be a run-on like "gmail.com"
+    if (/^[a-z0-9._%+\-@]+$/.test(t)) return t;
     return '';
   }).join('');
 }
@@ -2934,21 +3046,45 @@ app.post('/api/phone/gather', async (req, res) => {
     // ── Name-variant confirm: caller confirmed/corrected spelling ────────────
     if (session.phase === 'intro' && session.nameVariantPending) {
       const lower = speech.toLowerCase();
-      const confirmed = /\byes\b|\byeah\b|\byep\b|\bcorrect\b|\bright\b/.test(lower);
-      const denied    = /\bno\b|\bnope\b|\bwrong\b|\bincorrect\b|\bdifferent\b/.test(lower);
+      const confirmed = /\byes\b|\byeah\b|\byep\b|\bcorrect\b|\bright\b|\bthat.?s right\b/.test(lower);
+      const denied    = /\bno\b|\bnope\b|\bwrong\b|\bincorrect\b|\bdifferent\b|\bnot quite\b|\bactually\b/.test(lower);
+
       if (confirmed) {
-        // Keep current name, move to routing
+        // Keep current name, proceed
         delete session.nameVariantPending;
-      } else if (denied && session.nameVariantOptions?.length) {
-        // Switch to the first alternative spelling
-        session.name = session.nameVariantOptions[0];
+        delete session.nameVariantOptions;
+      } else if (denied) {
+        if (session.nameVariantOptions?.length) {
+          // Switch to the first known alternative
+          session.name = session.nameVariantOptions[0];
+          delete session.nameVariantPending;
+          delete session.nameVariantOptions;
+        } else {
+          // No known alternatives — ask caller to say / spell their name
+          session.nameVariantPending = 'spelling';
+          return res.type('text/xml').send(twiml(gather(gatherUrl,
+            `No problem — what is the correct spelling? Please say each letter slowly.`, v
+          )));
+        }
+      } else if (session.nameVariantPending === 'spelling') {
+        // Caller spelled it out — treat the response as the corrected name
+        // Capitalize first letter, lowercase the rest
+        const corrected = speech.trim().replace(/\s+/g, '');
+        if (corrected.length >= 2) {
+          session.name = corrected.charAt(0).toUpperCase() + corrected.slice(1).toLowerCase();
+        }
         delete session.nameVariantPending;
         delete session.nameVariantOptions;
       } else {
-        // Unclear — keep current name and move on
+        // Caller said something other than yes/no — treat it as their corrected name
+        const altName = speech.trim().split(/\s+/)[0];
+        if (altName && altName.length >= 2 && !/\b(yes|no|nope|yeah|correct)\b/.test(lower)) {
+          session.name = altName.charAt(0).toUpperCase() + altName.slice(1).toLowerCase();
+        }
         delete session.nameVariantPending;
         delete session.nameVariantOptions;
       }
+
       const distressNV = detectDistress(speech);
       if (distressNV.emergency) {
         session.phase = 'emergency_check';
@@ -2957,6 +3093,11 @@ app.post('/api/phone/gather', async (req, res) => {
         ));
       }
       session.phase = 'routing';
+      if (distressNV.distressed) {
+        return res.type('text/xml').send(twiml(gather(gatherUrl,
+          `${session.name}, I am here and I am going to help you. Take a moment. ${PHONE_ROUTING_PROMPT(session.name)}`, v
+        )));
+      }
       return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_ROUTING_PROMPT(session.name), v)));
     }
 
@@ -2977,26 +3118,26 @@ app.post('/api/phone/gather', async (req, res) => {
       ));
     }
 
-    // If name matches a known phonetic variant group, ask which spelling is correct
+    // Always confirm the name back — catches STT errors and unusual spellings for everyone.
+    // If name is in a phonetic group, offer the known alternatives.
+    // For all other names, simply ask yes/no so the caller can correct if needed.
     const nameGroup = PHONETIC_NAME_GROUPS.find(g =>
       g.some(n => n.toLowerCase() === firstName.toLowerCase())
     );
+    session.nameVariantPending = true;
     if (nameGroup && nameGroup.length > 1) {
       const alternatives = nameGroup.filter(n => n.toLowerCase() !== firstName.toLowerCase());
-      session.nameVariantPending = true;
       session.nameVariantOptions = alternatives;
       const altList = alternatives.slice(0, 2).map(a => a.toUpperCase().split('').join('-')).join(' or ');
       return res.type('text/xml').send(twiml(gather(gatherUrl,
-        `Got it — is that ${firstName.toUpperCase().split('').join('-')}? Or could it be spelled ${altList}? Just say yes if I have it right, or no to use the other spelling.`, v
+        `Got it — is that ${firstName.toUpperCase().split('').join('-')}? Or could it be spelled ${altList}? Say yes if I have it right, or say the correct spelling.`, v
       )));
     }
-
-    session.phase = 'routing';
-    if (distress.distressed) {
-      const warmOpening = `${session.name}, I am here and I am going to help you. Take a moment. There is no rush. ${PHONE_ROUTING_PROMPT(session.name)}`;
-      return res.type('text/xml').send(twiml(gather(gatherUrl, warmOpening, v)));
-    }
-    return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_ROUTING_PROMPT(session.name), v)));
+    // Not in a known phonetic group — still confirm to catch any STT error
+    session.nameVariantOptions = [];
+    return res.type('text/xml').send(twiml(gather(gatherUrl,
+      `Nice to meet you — is that ${firstName.toUpperCase().split('').join('-')}? Say yes to continue, or say your name again if I got it wrong.`, v
+    )));
   }
 
   // ── Appointment type selection: caller says "phone" or "in-person" ──────────
