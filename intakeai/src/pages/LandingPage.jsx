@@ -69,7 +69,7 @@ const FAQS = [
   },
   {
     q: 'Does IntakeAI capture leads after hours?',
-    a: 'Yes — that\'s the core value. The intake chat runs 24/7 on your website: nights, weekends, holidays. Clients who need an attorney don\'t wait for business hours, and now you don\'t have to either.',
+    a: 'Yes — that\'s the core value. The intake chat and AI phone line run 24/7: nights, weekends, holidays. Clients who need an attorney don\'t wait for business hours, and now you don\'t have to either. For truly urgent matters — a DUI arrest at midnight, a domestic situation — Max flags the lead as high-urgency and fires a red-alert SMS directly to the attorney\'s cell so they can decide whether to call back immediately. You set your own threshold; most things queue for morning, but nothing that can\'t wait gets dropped.',
   },
   {
     q: 'What happens when an urgent lead comes in?',
