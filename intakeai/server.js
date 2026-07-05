@@ -4464,7 +4464,7 @@ app.post('/api/onboarding/save', async (req, res) => {
     }
   }
 
-  // Save Square customer + card on file if a card token was provided
+  // Save Square customer + card on file, then start subscription (30-day trial)
   const { cardToken } = req.body || {};
   if (SQUARE_TOKEN && cardToken && primaryAtty.email) {
     try {
@@ -4484,28 +4484,84 @@ app.post('/api/onboarding/save', async (req, res) => {
           card: { customer_id: customerId },
         });
         const cardId = cardRes.card?.id;
-        if (dbPool && customerId) {
+
+        if (dbPool) {
           dbPool.query(
             `UPDATE intakeai_clients SET square_customer_id=$1 WHERE client_token=$2`,
             [customerId, token]
           ).catch(e => console.error('[square] Save customer ID error:', e.message));
         }
         console.log(`[square] Customer ${customerId}, card ${cardId || '?'} saved for ${primaryAtty.email}`);
+
+        // Auto-start subscription with 30-day trial if plan variation ID is configured
+        const planVarId = PLAN_SQUARE_IDS[plan];
+        if (planVarId && cardId && SQUARE_LOC_ID) {
+          try {
+            const trialEndDate = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+            const subRes = await squarePost('/subscriptions', {
+              idempotency_key: `sub-${token}`,
+              location_id:       SQUARE_LOC_ID,
+              plan_variation_id: planVarId,
+              customer_id:       customerId,
+              card_id:           cardId,
+              start_date:        trialEndDate,
+            });
+            const subscriptionId = subRes.subscription?.id;
+            if (subscriptionId && dbPool) {
+              dbPool.query(
+                `UPDATE intakeai_clients SET square_subscription_id=$1 WHERE client_token=$2`,
+                [subscriptionId, token]
+              ).catch(e => console.error('[square] Save subscription ID error:', e.message));
+            }
+            console.log(`[square] Subscription ${subscriptionId} (trial until ${trialEndDate}) started for ${primaryAtty.email}`);
+          } catch (e) {
+            console.error('[square] Subscription start error:', e.message);
+          }
+        } else if (!planVarId) {
+          console.warn(`[square] No plan variation ID for "${plan}" — card saved, subscription deferred. Add SQUARE_PLAN_${(plan || '').toUpperCase()} to Railway.`);
+        }
       }
     } catch (e) {
       console.error('[square] Payment setup error:', e.message);
-      // Don't fail onboarding — card can be collected later
     }
   }
 
   const webhookUrl      = `${APP}/api/phone/inbound?forward=${encodeURIComponent(forwardNumber || '')}&tz=${encodeURIComponent(timezone || 'America/Chicago')}&open=${businessOpen || '09:00'}&close=${businessClose || '17:00'}&mode=${callMode || 'afterhours'}&token=${token}`;
   const statusCallbackUrl = `${APP}/api/phone/call-status`;
 
-  // Send firm admin a setup summary (Twilio webhook URL etc.)
+  // Send confirmation email — enterprise gets a custom inquiry response; others get setup details
   if (SENDGRID_KEY && primaryAtty.email) {
-    const isManaged = plan === 'managed' || plan === 'firm';
-    const largeFirm = parseInt(attorneyCount) >= 5;
-    const body = `IntakeAI setup complete for ${firmName}!
+    if (plan === 'enterprise') {
+      const enterpriseHtml = `<div style="font-family:-apple-system,sans-serif;max-width:520px;margin:32px auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08)">
+  <div style="background:linear-gradient(135deg,#7c3aed,#6d28d9);padding:28px 32px">
+    <div style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600">⚖️ INTAKEAI ENTERPRISE</div>
+    <h2 style="color:#fff;margin:8px 0 4px;font-size:20px">We received your request, ${primaryAtty.name || 'there'}!</h2>
+    <p style="color:rgba(255,255,255,.8);margin:0;font-size:14px">${firmName}</p>
+  </div>
+  <div style="padding:28px 32px">
+    <p style="font-size:15px;color:#111827;font-weight:600">Thank you for your interest in IntakeAI Enterprise.</p>
+    <p style="color:#374151;font-size:14px;line-height:1.7;margin-top:8px">
+      Your intake has been received. A member of our team will reach out to you at <strong>${primaryAtty.email}</strong> within <strong>1 business day</strong> to discuss your firm's specific needs and get you configured.
+    </p>
+    <div style="margin:20px 0;background:#f9fafb;border-radius:10px;padding:16px">
+      <p style="font-size:13px;font-weight:700;color:#374151;margin-bottom:8px">What happens next:</p>
+      <p style="font-size:13px;color:#6b7280;margin:4px 0">✓ Personalized onboarding call scheduled within 1 business day</p>
+      <p style="font-size:13px;color:#6b7280;margin:4px 0">✓ Custom intake flow built for your practice areas and routing rules</p>
+      <p style="font-size:13px;color:#6b7280;margin:4px 0">✓ Per-seat AI bots configured for each attorney</p>
+      <p style="font-size:13px;color:#6b7280;margin:4px 0">✓ Full end-to-end testing before go-live</p>
+    </div>
+    <p style="font-size:13px;color:#6b7280">In the meantime, reply to this email with any questions — we're here.</p>
+    <p style="font-size:13px;color:#374151;margin-top:16px;font-weight:600">The IntakeAI Team</p>
+  </div>
+</div>`;
+      await sendHtmlEmail(
+        primaryAtty.email,
+        `We received your IntakeAI Enterprise request — ${firmName}`,
+        enterpriseHtml,
+        `Thank you for your interest in IntakeAI Enterprise, ${primaryAtty.name || 'there'}. A member of our team will reach out to ${primaryAtty.email} within 1 business day.`,
+      );
+    } else {
+      const body = `IntakeAI setup complete for ${firmName}!
 
 PLAN: ${plan}
 ATTORNEYS: ${attorneys.length} (individual welcome emails sent to each)
@@ -4524,18 +4580,20 @@ HOW TO ACTIVATE PHONE INTAKE:
 5. Set "CALL STATUS CHANGES" → ${statusCallbackUrl} (POST)
 6. Test by calling your Twilio number — you'll get a text back within seconds
 
-${isManaged ? 'Our team will reach out within 1 business day.' : 'Reply to this email with any questions.'}
+Reply to this email with any questions.
 
 The IntakeAI Team`;
-    await sendNotification(primaryAtty.email, `IntakeAI Setup Complete — ${firmName}`, body);
+      await sendNotification(primaryAtty.email, `IntakeAI Setup Complete — ${firmName}`, body);
+    }
   }
 
   if (NOTIFY_EMAIL) {
+    const isEnterprise = plan === 'enterprise';
     const largeFirm = parseInt(attorneyCount) >= 5;
-    const flagged = largeFirm && plan !== 'firm' ? ' ⚠️ FIRM UPGRADE OPPORTUNITY' : '';
-    const summary = `New IntakeAI Client${flagged}\nPlan: ${plan}\nFirm: ${firmName}\nAttorneys: ${attorneys.length}\nPrimary: ${primaryAtty.email}`;
-    await sendNotification(NOTIFY_EMAIL, `New IntakeAI Client — ${firmName || 'Unknown'}${flagged}`, summary);
-    await sendSMS(OWNER_PHONE, `🎉 New IntakeAI client signed up!\nFirm: ${firmName}\nPlan: ${plan}\nContact: ${primaryAtty.email}${flagged ? '\n' + flagged : ''}`);
+    const flag = isEnterprise ? ' 🏢 ENTERPRISE INQUIRY' : (largeFirm && plan !== 'firm' ? ' ⚠️ FIRM UPGRADE OPPORTUNITY' : '');
+    const summary = `New IntakeAI Client${flag}\nPlan: ${plan}\nFirm: ${firmName}\nAttorneys: ${attorneys.length}\nPrimary: ${primaryAtty.email}\nPhone: ${primaryAtty.phone || '—'}\nPractice Areas: ${Array.isArray(practiceAreas) ? practiceAreas.join(', ') : practiceAreas || '—'}`;
+    await sendNotification(NOTIFY_EMAIL, `New IntakeAI Client — ${firmName || 'Unknown'}${flag}`, summary);
+    await sendSMS(OWNER_PHONE, `🎉 New IntakeAI${isEnterprise ? ' ENTERPRISE' : ''} client!\nFirm: ${firmName}\nPlan: ${plan}\nContact: ${primaryAtty.email}${flag ? '\n' + flag : ''}`);
   }
 
   console.log(`Onboarding complete: ${firmName} (${plan}) — ${attorneys.length} attorney(s)`);
@@ -5479,6 +5537,62 @@ async function stripeGet(path) {
   if (!r.ok) throw new Error(data.error?.message || `Stripe ${r.status}`);
   return data;
 }
+
+// ── One-time Square subscription plan setup ───────────────────────────────────
+// GET /api/admin/square-plans?key=ADMIN_KEY
+// Creates Starter / Pro / Elite subscription plans in Square Catalog.
+// Call once after setting up Square credentials; paste the returned IDs into
+// Railway as SQUARE_PLAN_STARTER, SQUARE_PLAN_PRO, SQUARE_PLAN_ELITE.
+function buildSubPlan(tempId, name, cents) {
+  return {
+    type: 'SUBSCRIPTION_PLAN',
+    id: tempId,
+    subscription_plan_data: {
+      name,
+      phases: [{ cadence: 'MONTHLY', recurring_price_money: { amount: cents, currency: 'USD' }, ordinal: 0 }],
+    },
+  };
+}
+
+app.get('/api/admin/square-plans', async (req, res) => {
+  const adminKey = process.env.ADMIN_KEY || `setup-${(SQUARE_APP_ID || 'sq').slice(-8)}`;
+  if (!req.query.key || req.query.key !== adminKey) {
+    return res.status(403).json({ error: `Forbidden — pass ?key=ADMIN_KEY (your key ends with: ...${adminKey.slice(-6)})` });
+  }
+  if (!SQUARE_TOKEN) return res.status(503).json({ error: 'SQUARE_ACCESS_TOKEN not configured in Railway' });
+
+  try {
+    const data = await squarePost('/catalog/batch-upsert', {
+      idempotency_key: `create-intakeai-plans-${Date.now()}`,
+      batches: [{
+        objects: [
+          buildSubPlan('#starter', 'IntakeAI Starter', 14900),
+          buildSubPlan('#pro',     'IntakeAI Pro',     29900),
+          buildSubPlan('#elite',   'IntakeAI Elite',   49900),
+        ],
+      }],
+    });
+
+    const envVars = {};
+    for (const obj of (data.objects || [])) {
+      if (obj.type !== 'SUBSCRIPTION_PLAN') continue;
+      const name = obj.subscription_plan_data?.name || '';
+      // The plan's own ID is the plan_variation_id used in POST /v2/subscriptions
+      if (name.includes('Starter')) envVars.SQUARE_PLAN_STARTER = obj.id;
+      else if (name.includes('Pro'))   envVars.SQUARE_PLAN_PRO   = obj.id;
+      else if (name.includes('Elite')) envVars.SQUARE_PLAN_ELITE = obj.id;
+    }
+
+    res.json({
+      ok: true,
+      message: 'Plans created — add these to Railway → Variables:',
+      envVars,
+      raw: data.objects,
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
 
 // ── Square public config — used by onboarding payment form ───────────────────
 app.get('/api/square/config', (_req, res) => {

@@ -120,7 +120,7 @@ function StepFirmInfo({ data, update, togglePractice, plan }) {
           <div>
             <p className="text-sm font-semibold text-amber-800">You qualify for the Enterprise plan</p>
             <p className="text-sm text-amber-700 mt-0.5">
-              With {count}+ attorneys, Enterprise ($4,000/mo) gives you per-seat AI bots, smart routing, returning client recognition, and a dedicated account manager. Our team will reach out.
+              With {count}+ attorneys, Enterprise gives you per-seat AI bots, smart routing, returning client recognition, and a dedicated account manager. Pricing is custom — our team will reach out.
             </p>
           </div>
         </div>
@@ -689,9 +689,10 @@ function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl }) {
             <h3 className="font-semibold text-gray-900 mb-3">Next steps</h3>
             {isEnterprise ? (
               <div className="space-y-2 text-sm text-gray-600">
-                <p>✓ Your dedicated account manager will contact {data.attorneys[0]?.email} within 1 business day.</p>
-                <p>✓ We'll schedule a custom onboarding session for your full team.</p>
-                <p>✓ We'll configure per-seat bots for each attorney and test everything end-to-end.</p>
+                <p>✓ Confirmation email sent to <strong>{data.attorneys[0]?.email}</strong>.</p>
+                <p>✓ A member of our team will reach out within <strong>1 business day</strong> to schedule your custom onboarding call.</p>
+                <p>✓ We'll build your intake flow, configure per-seat bots for each attorney, and test end-to-end before go-live.</p>
+                <p className="text-xs text-gray-400 mt-2">Questions? Email <a href="mailto:sales@myintakeai.com" className="text-violet-600">sales@myintakeai.com</a> — we're here.</p>
               </div>
             ) : (
               <div className="space-y-2 text-sm text-gray-600">

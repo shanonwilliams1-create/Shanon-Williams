@@ -81,7 +81,7 @@ const FAQS = [
   },
   {
     q: 'How much does IntakeAI cost?',
-    a: 'Starter is $149/month — includes Rachel AI phone intake (English & Spanish), appointment booking, an intake form for your website, and up to 50 leads/month. Your firm manages the system; IntakeAI support is available by phone and programming changes are billed at our hourly rate. Pro is $299/month — adds full IntakeAI management, unlimited leads, and bilingual intake. Elite is $499/month — adds smart routing for up to 5 attorneys. Enterprise starts at $4,000/month for 20+ attorney firms. All plans include a free first month.',
+    a: 'Starter is $149/month — includes Rachel AI phone intake (English & Spanish), appointment booking, an intake form for your website, and up to 50 leads/month. Your firm manages the system; IntakeAI support is available by phone and programming changes are billed at our hourly rate. Pro is $299/month — adds full IntakeAI management, unlimited leads, and bilingual intake. Elite is $499/month — adds smart routing for up to 5 attorneys. Enterprise pricing is custom — contact us for a quote. All self-serve plans include a free first month.',
   },
   {
     q: 'Can multiple attorneys share one IntakeAI account?',
