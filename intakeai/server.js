@@ -53,6 +53,30 @@ const ELEVENLABS_API_KEY  = process.env.ELEVENLABS_API_KEY  || '';
 const ELEVENLABS_VOICE_ID = process.env.ELEVENLABS_VOICE_ID || 'hA4zGnmTwX2NQiTRMt7d'; // Riley
 const ttsCache = new Map(); // phrase → Buffer, avoids re-generating identical prompts
 
+const DEEPGRAM_API_KEY = process.env.DEEPGRAM_API_KEY || '';
+
+// Transcribes a Twilio recording URL using Deepgram nova-2-phonecall model.
+// Returns the transcript string, or null if unavailable.
+async function deepgramTranscribe(recordingUrl) {
+  if (!DEEPGRAM_API_KEY || !recordingUrl) return null;
+  try {
+    const r = await fetch('https://api.deepgram.com/v1/listen?model=nova-2-phonecall&smart_format=true&punctuate=true', {
+      method: 'POST',
+      headers: {
+        Authorization: `Token ${DEEPGRAM_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ url: recordingUrl }),
+    });
+    if (!r.ok) throw new Error(`Deepgram ${r.status}`);
+    const data = await r.json();
+    return data?.results?.channels?.[0]?.alternatives?.[0]?.transcript || null;
+  } catch (e) {
+    console.error('[deepgram]', e.message);
+    return null;
+  }
+}
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: false })); // Twilio webhooks send form-encoded POST
 
