@@ -4883,7 +4883,7 @@ const PLANS = {
       max_leads_per_month:       50,
       managed:                   false,
       phone_intake:              true,
-      bilingual:                 false,
+      bilingual:                 true,
       vip_routing:               false,
       smart_routing:             false,
       returning_client_routing:  false,
@@ -4895,7 +4895,7 @@ const PLANS = {
     model: {
       firm_size:      'Solo practitioner — 1 attorney',
       managed_by:     'Self-serve',
-      description:    '1 attorney seat. Rachel answers missed and after-hours calls — collects name, case details, and contact info, then alerts you. No appointment booking or AI management. Leads captured via intake form and phone, emailed to you.',
+      description:    '1 attorney seat. Rachel answers missed and after-hours calls in English and Spanish — collects name, case details, and contact info, then alerts you. No appointment booking or AI management. Leads captured via intake form and phone, emailed to you.',
       demo_attorneys: 1,
     },
   },

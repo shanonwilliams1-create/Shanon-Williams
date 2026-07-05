@@ -395,8 +395,8 @@ function StepStarterPhone({ data, update }) {
       <div className="bg-violet-50 border border-violet-100 rounded-xl p-4 space-y-1.5">
         <p className="text-sm font-semibold text-violet-800">How Rachel works on Starter</p>
         <p className="text-sm text-violet-700">• <strong>You're available during hours</strong> — call rings your phone directly</p>
-        <p className="text-sm text-violet-700">• <strong>You're busy or after hours</strong> — Rachel answers, does intake, and alerts you</p>
-        <p className="text-sm text-violet-700">• No appointment booking on Starter — Rachel captures the lead and hands it off to you</p>
+        <p className="text-sm text-violet-700">• <strong>You're busy or after hours</strong> — Rachel answers in English or Spanish, does intake, and alerts you</p>
+        <p className="text-sm text-violet-700">• Rachel captures the lead and hands it off to you — no appointment booking on Starter</p>
       </div>
 
       <Field label="Your timezone" hint="Used to know when business hours start and end.">
@@ -592,7 +592,7 @@ function DoneScreenStarter({ data, token, formUrl, webhookUrl }) {
             <h3 className="font-semibold text-gray-900 mb-3">Your Starter plan includes</h3>
             <div className="space-y-2 text-sm text-gray-600">
               <p>✓ Up to <strong>50 leads / month</strong> through your intake form</p>
-              <p>✓ Rachel answers missed &amp; after-hours calls — captures name, case details, contact info</p>
+              <p>✓ Rachel answers missed &amp; after-hours calls in <strong>English and Spanish</strong> — captures name, case details, contact info</p>
               <p>✓ Email + SMS alert the moment a lead comes in</p>
               <p>✓ Full lead management dashboard</p>
               <p>✓ First month free — then $149/mo</p>
