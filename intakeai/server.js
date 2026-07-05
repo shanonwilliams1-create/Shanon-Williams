@@ -4360,7 +4360,7 @@ const PLANS = {
   starter: {
     key:           'starter',
     name:          'Starter',
-    tagline:       'Web chat intake on your site — up and running today.',
+    tagline:       'Self-serve AI intake on your site — up and running today.',
     price:         149,
     seat_price:    null,
     retainer:      null,
@@ -4370,12 +4370,12 @@ const PLANS = {
     square_plan_id: process.env.SQUARE_PLAN_STARTER || '',
     // Stripe (legacy): price ID from Stripe Dashboard
     stripe_price:  process.env.STRIPE_PRICE_STARTER || process.env.STRIPE_PRICE_SELFSERVE || '',
-    badge:         null,
+    badge:         'Self Serve',
     highlight:     false,
     cta:           'Start Free — First Month On Us',
     contact_sales: false,
     features: [
-      'AI web chat widget — your firm name',
+      'AI intake widget — your firm name',
       'Up to 50 leads / month',
       'Automatic lead scoring',
       'Email attorney alerts',
