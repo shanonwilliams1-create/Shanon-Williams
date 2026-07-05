@@ -9674,9 +9674,10 @@ app.get('*', (_req, res) => {
   res.sendFile(join(__dirname, 'dist', 'index.html'));
 });
 
-app.listen(PORT, async () => {
+app.listen(PORT, () => {
   console.log(`IntakeAI on port ${PORT} | notify → ${NOTIFY_EMAIL || '(no email set)'}`);
-  await initDb();
-  await loadFleetFromDb();
-  startScheduler();
+  initDb()
+    .then(() => loadFleetFromDb())
+    .then(() => startScheduler())
+    .catch(err => console.error('[startup] DB init error:', err.message));
 });
