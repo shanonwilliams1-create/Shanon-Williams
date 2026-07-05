@@ -372,6 +372,28 @@ export default function AttorneyDashboard() {
     finally { setLawLoading(false); }
   };
 
+  const handleFileUpload = async (file) => {
+    if (!file || lawLoading) return;
+    setLawLoading(true);
+    setLawAnswer('');
+    setLawAngles([]);
+    setLawActiveAngle(0);
+    setLawCases([]);
+    const fd = new FormData();
+    fd.append('file', file);
+    if (lawQuestion.trim()) fd.append('question', lawQuestion);
+    try {
+      const res = await fetch('/api/law/upload', { method: 'POST', credentials: 'include', body: fd });
+      const d = await res.json();
+      if (d.error) { setLawAnswer(`Error: ${d.error}`); return; }
+      setLawAnswer(d.answer);
+      setLawAngles(d.angles || []);
+      setLawCases(d.cases || []);
+      setLawHistory(prev => [{ question: d.filename || file.name, answer: d.answer, angles: d.angles || [], cases: d.cases || [], ts: Date.now() }, ...prev.slice(0, 19)]);
+    } catch { setLawAnswer('Upload failed — check your connection and try again.'); }
+    finally { setLawLoading(false); }
+  };
+
   const claim = async (token) => {
     setClaiming(token);
     setError('');
@@ -953,6 +975,21 @@ export default function AttorneyDashboard() {
                 </div>
               </div>
             )}
+
+            {/* File drop zone */}
+            <div
+              onDragOver={e => { e.preventDefault(); e.currentTarget.style.borderColor = '#7c3aed'; e.currentTarget.style.background = '#f5f3ff'; }}
+              onDragLeave={e => { e.currentTarget.style.borderColor = '#e5e7eb'; e.currentTarget.style.background = '#fafafa'; }}
+              onDrop={e => { e.preventDefault(); e.currentTarget.style.borderColor = '#e5e7eb'; e.currentTarget.style.background = '#fafafa'; const f = e.dataTransfer.files[0]; if (f) handleFileUpload(f); }}
+              onClick={() => document.getElementById('law-file-input').click()}
+              style={{ border: '2px dashed #e5e7eb', borderRadius: 16, background: '#fafafa', padding: '20px', textAlign: 'center', cursor: 'pointer', transition: 'all .15s' }}>
+              <input id="law-file-input" type="file" accept=".pdf,.doc,.docx,.txt,image/*" style={{ display: 'none' }}
+                onChange={e => { const f = e.target.files?.[0]; if (f) handleFileUpload(f); e.target.value = ''; }} />
+              <p style={{ fontSize: 13, color: '#6b7280', margin: 0 }}>
+                {lawLoading ? '⏳ Analyzing…' : '📎 Drop a file or click to upload — PDF, Word, image, or text'}
+              </p>
+              <p style={{ fontSize: 11, color: '#9ca3af', margin: '4px 0 0' }}>Max reads it and runs the four-angle analysis automatically</p>
+            </div>
 
             {/* Question input */}
             <form onSubmit={handleLawResearch} className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">

@@ -5,8 +5,21 @@ import { scrypt, randomBytes, timingSafeEqual, createHmac } from 'crypto';
 import https from 'https';
 import { promisify } from 'util';
 import pg from 'pg';
+import multer from 'multer';
+import pdfParse from 'pdf-parse';
+import mammoth from 'mammoth';
 const { Pool } = pg;
 const scryptAsync = promisify(scrypt);
+
+// multer: memory storage, 20 MB limit, allow common doc/image types
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 20 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const ok = /pdf|msword|officedocument|text\/plain|image\/(jpeg|png|webp|gif)/.test(file.mimetype);
+    cb(ok ? null : new Error('Unsupported file type'), ok);
+  },
+});
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -5173,6 +5186,65 @@ app.post('/api/law/research', requireAttorneyAuth, async (req, res) => {
     res.json({ answer: text, angles, cases, question });
   } catch (e) {
     console.error('law/research error:', e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// POST /api/law/upload — extract text from any file, then run four-angle analysis
+app.post('/api/law/upload', requireAttorneyAuth, upload.single('file'), async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'No file received' });
+  const { mimetype, buffer, originalname } = req.file;
+  const question = (req.body?.question || '').trim();
+
+  try {
+    let extractedText = '';
+
+    if (mimetype === 'application/pdf') {
+      const parsed = await pdfParse(buffer);
+      extractedText = parsed.text;
+    } else if (mimetype.includes('wordprocessingml') || mimetype.includes('msword')) {
+      const result = await mammoth.extractRawText({ buffer });
+      extractedText = result.value;
+    } else if (mimetype === 'text/plain') {
+      extractedText = buffer.toString('utf8');
+    } else if (mimetype.startsWith('image/')) {
+      // Send image to Claude vision
+      if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'ANTHROPIC_API_KEY not configured' });
+      const b64 = buffer.toString('base64');
+      const visionRes = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: 'claude-haiku-4-5-20251001',
+          max_tokens: 2000,
+          messages: [{
+            role: 'user',
+            content: [
+              { type: 'image', source: { type: 'base64', media_type: mimetype, data: b64 } },
+              { type: 'text', text: 'Extract and transcribe all text from this document image. Return only the extracted text, no commentary.' },
+            ],
+          }],
+        }),
+      });
+      const vd = await visionRes.json();
+      if (!visionRes.ok) throw new Error(vd.error?.message || `Vision ${visionRes.status}`);
+      extractedText = vd.content?.[0]?.text || '';
+    }
+
+    if (!extractedText.trim()) return res.status(422).json({ error: 'Could not extract text from this file. Try a clearer image or a text-based PDF.' });
+
+    const prompt = question
+      ? `File: ${originalname}\n\n${extractedText}\n\n---\nAdditional question: ${question}`
+      : `Analyze the following document from all legal angles:\n\nFile: ${originalname}\n\n${extractedText}`;
+
+    const [{ text, angles }, cases] = await Promise.all([
+      askLawBot(prompt),
+      searchCourtListener(question || extractedText.slice(0, 200)),
+    ]);
+
+    res.json({ answer: text, angles, cases, filename: originalname, charCount: extractedText.length });
+  } catch (e) {
+    console.error('law/upload error:', e.message);
     res.status(500).json({ error: e.message });
   }
 });
