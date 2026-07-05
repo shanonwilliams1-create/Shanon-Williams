@@ -589,11 +589,18 @@ export default function LandingPage() {
                     </li>
                   ))}
                 </ul>
+                {plan.features_footer && (
+                  <p className="text-xs text-slate-400 mb-3 leading-snug">{plan.features_footer}</p>
+                )}
                 <button onClick={() => openSales(plan.key)}
                         className="w-full py-3.5 rounded-xl font-semibold text-sm bg-yellow-400 text-slate-900 hover:bg-yellow-300 transition-colors">
                   {plan.cta}
                 </button>
-                <p className="text-xs text-slate-500 text-center">We'll scope your firm personally</p>
+                {plan.sales_email && (
+                  <p className="text-xs text-slate-400 text-center mt-2">
+                    Contact us at: <a href={`mailto:${plan.sales_email}`} className="text-yellow-400 hover:text-yellow-300">{plan.sales_email}</a>
+                  </p>
+                )}
               </div>
             </div>
             {plan.storage_notice && (
