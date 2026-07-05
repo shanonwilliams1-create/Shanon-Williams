@@ -4151,15 +4151,21 @@ app.post('/api/onboarding/save', async (req, res) => {
          primaryAtty.name, primaryAtty.email, primaryAtty.phone]
       );
 
-      // Enforce plan attorney seat limit
+      // Enforce plan seat limit
       const planLimitsCfg = PLANS[plan]?.limits || PLANS.starter.limits;
-      const maxAttorneys = planLimitsCfg.max_attorneys;
+      const maxAttorneys   = planLimitsCfg.max_attorneys;
       const validAttorneys = attorneys.filter(a => a.email || a.name);
       if (maxAttorneys !== null && validAttorneys.length > maxAttorneys) {
+        const upgradeMap = { 1: 'elite', 5: 'enterprise' };
+        const upgradeTo  = upgradeMap[maxAttorneys] || 'enterprise';
         return res.status(400).json({
-          error: `Your ${PLANS[plan]?.name || plan} plan supports up to ${maxAttorneys} attorney seat${maxAttorneys === 1 ? '' : 's'}. You submitted ${validAttorneys.length}. Upgrade to add more.`,
-          upgrade_to: maxAttorneys < 10 ? (maxAttorneys < 3 ? 'pro' : 'elite') : 'enterprise',
+          error:      `Your ${PLANS[plan]?.name || plan} plan supports up to ${maxAttorneys} attorney seat${maxAttorneys === 1 ? '' : 's'}. You submitted ${validAttorneys.length}. Upgrade to ${PLANS[upgradeTo]?.name} to add more.`,
+          upgrade_to: upgradeTo,
         });
+      }
+      // Starter is self-serve — no AI intake management
+      if (plan === 'starter') {
+        console.log(`Onboard: Starter plan — dashboard-only, no AI intake management for ${firmName}`);
       }
 
       // Create attorney records for each person
@@ -4676,7 +4682,94 @@ app.get('/api/attorney/voicemails/:id/audio', requireAttorneyAuth, async (req, r
 // ── VIP Contacts ─────────────────────────────────────────────────────────────
 // VIP numbers always ring through directly, bypassing attorney status and intake flow.
 
-app.get('/api/attorney/vip-contacts', requireAttorneyAuth, async (req, res) => {
+// ── Firm attorney management (post-onboarding) ────────────────────────────────
+
+// GET /api/firm/attorneys — list all attorneys in the firm
+app.get('/api/firm/attorneys', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT attorney_token, name, email, phone, role, status, specializations,
+              bio, case_count, rotation_order, calendar_url
+       FROM intakeai_attorneys WHERE client_token=$1 ORDER BY rotation_order ASC, id ASC`,
+      [req.attorney.client_token]
+    );
+    const limits = await getClientPlanLimits(req.attorney.client_token);
+    res.json({
+      attorneys: rows,
+      seat_count: rows.length,
+      max_seats:  limits.max_attorneys,
+      plan_managed: limits.managed,
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// POST /api/firm/attorneys — add an attorney to the firm (seat-limit enforced)
+app.post('/api/firm/attorneys', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const { name, email, phone, role = 'associate', specializations = [], bio = '', calendarUrl } = req.body || {};
+  if (!name) return res.status(400).json({ error: 'Attorney name is required' });
+
+  const clientToken = req.attorney.client_token;
+  try {
+    // Seat limit check
+    const seat = await checkSeatLimit(clientToken, 1);
+    if (!seat.allowed) {
+      const limits = await getClientPlanLimits(clientToken);
+      const currentPlan = Object.entries(PLANS).find(([, p]) => p.limits.max_attorneys === limits.max_attorneys)?.[0] || 'current';
+      return res.status(403).json({
+        error: `Seat limit reached. Your plan allows ${seat.max} attorney seat${seat.max === 1 ? '' : 's'} and you currently have ${seat.current}. Upgrade your plan to add more attorneys.`,
+        current: seat.current,
+        max:     seat.max,
+        upgrade: true,
+      });
+    }
+
+    const attyToken = generateToken(16);
+    await dbPool.query(
+      `INSERT INTO intakeai_attorneys
+         (attorney_token, client_token, name, email, phone, role, specializations, bio, calendar_url, rotation_order, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,
+         (SELECT COALESCE(MAX(rotation_order),0)+10 FROM intakeai_attorneys WHERE client_token=$2),
+         'available')`,
+      [attyToken, clientToken, name, email || '', phone || '', role,
+       JSON.stringify(specializations), bio, calendarUrl || null]
+    );
+
+    // Create dashboard login account
+    const resetToken   = generateToken();
+    const resetExpires = new Date(Date.now() + 48 * 3600 * 1000).toISOString();
+    await dbPool.query(
+      `INSERT INTO intakeai_attorney_accounts (attorney_token, reset_token, reset_expires)
+       VALUES ($1,$2,$3) ON CONFLICT (attorney_token) DO UPDATE SET reset_token=$2, reset_expires=$3`,
+      [attyToken, resetToken, resetExpires]
+    );
+
+    res.status(201).json({ success: true, attorney_token: attyToken, name });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// DELETE /api/firm/attorneys/:token — remove an attorney from the firm
+app.delete('/api/firm/attorneys/:token', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rowCount } = await dbPool.query(
+      `DELETE FROM intakeai_attorneys WHERE attorney_token=$1 AND client_token=$2`,
+      [req.params.token, req.attorney.client_token]
+    );
+    if (!rowCount) return res.status(404).json({ error: 'Attorney not found in your firm' });
+    await dbPool.query(`DELETE FROM intakeai_attorney_accounts WHERE attorney_token=$1`, [req.params.token]);
+    res.json({ success: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.get('/api/attorney/vip-contacts', requireAttorneyAuth, requirePlan('vip_routing'), async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   try {
     const { rows } = await dbPool.query(
@@ -4689,7 +4782,7 @@ app.get('/api/attorney/vip-contacts', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-app.post('/api/attorney/vip-contacts', requireAttorneyAuth, async (req, res) => {
+app.post('/api/attorney/vip-contacts', requireAttorneyAuth, requirePlan('vip_routing'), async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   const { label, phone } = req.body || {};
   if (!phone) return res.status(400).json({ error: 'Phone number is required' });
@@ -4711,7 +4804,7 @@ app.post('/api/attorney/vip-contacts', requireAttorneyAuth, async (req, res) => 
   }
 });
 
-app.delete('/api/attorney/vip-contacts/:index', requireAttorneyAuth, async (req, res) => {
+app.delete('/api/attorney/vip-contacts/:index', requireAttorneyAuth, requirePlan('vip_routing'), async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   const idx = parseInt(req.params.index);
   try {
@@ -4756,20 +4849,19 @@ const USE_SQUARE = !!SQUARE_TOKEN;
 // To add a new tier: add an entry here, set the env vars in Railway,
 // and the pricing page + billing routes update automatically.
 //
-// limits: hard capability gates enforced server-side. null = unlimited / unrestricted.
+// limits: hard capability gates enforced server-side. null = unlimited.
+// managed: true means IntakeAI actively runs intake. false = self-serve dashboard only.
 const PLANS = {
   starter: {
     key:           'starter',
     name:          'Starter',
-    tagline:       'Self-serve AI intake on your site — up and running today.',
+    tagline:       'Your firm on the dashboard. You run the intake.',
     price:         149,
     seat_price:    null,
     retainer:      null,
     interval:      'month',
     trial_days:    30,
-    // Square: catalog subscription plan variation ID (Square Dashboard → Items → Subscriptions)
     square_plan_id: process.env.SQUARE_PLAN_STARTER || '',
-    // Stripe (legacy): price ID from Stripe Dashboard
     stripe_price:  process.env.STRIPE_PRICE_STARTER || process.env.STRIPE_PRICE_SELFSERVE || '',
     badge:         'Self Serve',
     badge_style:   'gray',
@@ -4777,16 +4869,17 @@ const PLANS = {
     cta:           'Start Free — First Month On Us',
     contact_sales: false,
     features: [
-      'AI chat widget — your firm name',
+      '1 attorney seat',
+      'Lead capture dashboard',
+      'Email lead alerts',
+      'Intake form on your site',
       'Up to 50 leads / month',
-      'Automatic lead scoring',
-      'Email attorney alerts',
-      'Full intake dashboard',
       'Self-guided setup (15 min)',
     ],
     limits: {
       max_attorneys:             1,
       max_leads_per_month:       50,
+      managed:                   false,
       phone_intake:              false,
       bilingual:                 false,
       vip_routing:               false,
@@ -4797,15 +4890,16 @@ const PLANS = {
       law_library:               false,
     },
     model: {
-      firm_size: 'Solo practitioner',
-      description: 'One attorney, one intake channel (chat). Max is configured during onboarding and captures new client info 24/7. Leads land in your dashboard by email alert.',
+      firm_size:      'Solo practitioner — 1 attorney',
+      managed_by:     'Self-serve',
+      description:    '1 attorney seat. You manage your own intake through the dashboard. Leads captured via your form, emailed to you. No AI phone or chat management.',
       demo_attorneys: 1,
     },
   },
   pro: {
     key:           'pro',
     name:          'Pro',
-    tagline:       'Chat + AI phone intake — never miss a call again.',
+    tagline:       'IntakeAI manages your intake — you just show up for clients.',
     price:         299,
     seat_price:    null,
     retainer:      null,
@@ -4820,16 +4914,17 @@ const PLANS = {
     cta:           'Get Started — Pro',
     contact_sales: false,
     features: [
-      'Everything in Starter',
-      'AI phone intake (24/7)',
+      '1 attorney — fully managed by IntakeAI',
+      'AI chat intake (Max) on your site',
+      'AI phone intake (Rachel) 24/7',
       'Unlimited leads',
       'SMS + email attorney alerts',
-      'Urgency detection & routing',
       'Bilingual (English & Spanish)',
     ],
     limits: {
-      max_attorneys:             3,
+      max_attorneys:             1,
       max_leads_per_month:       null,
+      managed:                   true,
       phone_intake:              true,
       bilingual:                 true,
       vip_routing:               true,
@@ -4840,15 +4935,16 @@ const PLANS = {
       law_library:               false,
     },
     model: {
-      firm_size: 'Small firm (up to 3 attorneys)',
-      description: 'Chat and phone intake running simultaneously. Rachel answers calls 24/7 in English or Spanish. Alerts go to all attorneys via SMS and email. VIP caller direct-connect.',
-      demo_attorneys: 3,
+      firm_size:      'Solo practitioner — 1 attorney, fully managed',
+      managed_by:     'IntakeAI',
+      description:    '1 attorney seat. IntakeAI manages all intake: Max handles chat 24/7, Rachel handles phone 24/7. Urgency detection, bilingual support, VIP caller direct-connect. You receive qualified leads.',
+      demo_attorneys: 1,
     },
   },
   elite: {
     key:           'elite',
     name:          'Elite',
-    tagline:       'For firms with multiple attorneys sharing one intake line.',
+    tagline:       'Up to 5 attorneys. IntakeAI routes every call to the right one.',
     price:         499,
     seat_price:    null,
     retainer:      null,
@@ -4863,16 +4959,17 @@ const PLANS = {
     cta:           'Get Started — Elite',
     contact_sales: false,
     features: [
-      'Everything in Pro',
-      'Up to 10 attorney profiles',
-      'Smart routing by specialization',
+      'Up to 5 attorneys — managed by IntakeAI',
+      'Smart routing by practice area',
       'Returning client recognition',
-      'Case log & workload balancing',
+      'Workload balancing across attorneys',
+      'Case log per attorney',
       'Admin controls & reporting',
     ],
     limits: {
-      max_attorneys:             10,
+      max_attorneys:             5,
       max_leads_per_month:       null,
+      managed:                   true,
       phone_intake:              true,
       bilingual:                 true,
       vip_routing:               true,
@@ -4883,15 +4980,16 @@ const PLANS = {
       law_library:               false,
     },
     model: {
-      firm_size: 'Mid-size firm (up to 10 attorneys)',
-      description: 'Smart routing matches new callers to the best-fit attorney by practice area and lowest case load. Returning clients are automatically routed back to their attorney. Full case history per attorney.',
-      demo_attorneys: 10,
+      firm_size:      'Small firm — up to 5 attorneys, fully managed',
+      managed_by:     'IntakeAI',
+      description:    'Up to 5 attorney seats. IntakeAI manages all intake and routes new callers to the best-fit attorney by practice area and case load. Returning clients go back to their attorney. Full case history.',
+      demo_attorneys: 5,
     },
   },
   enterprise: {
     key:           'enterprise',
     name:          'Enterprise',
-    tagline:       'Built for firms with 20+ attorneys.',
+    tagline:       '20+ attorneys. IntakeAI runs the entire intake operation.',
     price:         4000,
     seat_price:    125,
     retainer:      15000,
@@ -4901,21 +4999,22 @@ const PLANS = {
     square_retainer_id: process.env.SQUARE_RETAINER_ENTERPRISE || '',
     stripe_price:       process.env.STRIPE_PRICE_ENTERPRISE || '',
     badge:              'Large Firms',
-    badge_style:   'dark',
-    highlight:     false,
-    cta:           'Contact Sales',
-    contact_sales: true,
+    badge_style:        'dark',
+    highlight:          false,
+    cta:                'Contact Sales',
+    contact_sales:      true,
     features: [
-      'Everything in Elite',
-      'Unlimited attorneys',
+      '20+ attorneys — fully managed by IntakeAI',
       'Per-seat AI attorney bots ($125/seat)',
       'Law library AI assistant',
+      'Smart routing + returning client recognition',
       'Custom firm onboarding',
       'Dedicated account manager',
     ],
     limits: {
       max_attorneys:             null,
       max_leads_per_month:       null,
+      managed:                   true,
       phone_intake:              true,
       bilingual:                 true,
       vip_routing:               true,
@@ -4926,15 +5025,18 @@ const PLANS = {
       law_library:               true,
     },
     model: {
-      firm_size: 'Large firm (20+ attorneys)',
-      description: 'Each attorney gets their own Max bot. Full smart routing with specialization matching, returning client recognition, workload balancing, and law library AI. Dedicated onboarding and account manager.',
+      firm_size:      'Large firm — 20+ attorneys, fully managed',
+      managed_by:     'IntakeAI',
+      description:    'Unlimited attorney seats (minimum 20). Each attorney gets their own Max bot. IntakeAI runs all intake: smart routing, returning client recognition, workload balancing, and law library AI.',
       demo_attorneys: 25,
     },
   },
   // ── Add new tiers below this line ───────────────────────────────────────────
 };
 
-// Returns the capability limits for a client by reading their plan from DB.
+// ── Plan enforcement helpers ──────────────────────────────────────────────────
+
+// Returns the capability limits for a client by reading their plan from the DB.
 // Falls back to starter limits if the plan is unknown or DB is unreachable.
 async function getClientPlanLimits(clientToken) {
   const defaultLimits = PLANS.starter.limits;
@@ -4949,6 +5051,41 @@ async function getClientPlanLimits(clientToken) {
   } catch {
     return defaultLimits;
   }
+}
+
+// Express middleware factory — gates a route to clients whose plan enables `feature`.
+// Reads the attorney's client_token from req.attorney (set by requireAttorneyAuth).
+function requirePlan(feature) {
+  return async (req, res, next) => {
+    try {
+      const clientToken = req.attorney?.client_token;
+      const limits = await getClientPlanLimits(clientToken);
+      if (!limits[feature]) {
+        const planName = Object.values(PLANS).find(p => p.limits[feature])?.name || 'a higher tier';
+        return res.status(403).json({
+          error:    `Your current plan does not include ${feature.replace(/_/g, ' ')}. Upgrade to ${planName} or higher.`,
+          feature,
+          upgrade:  true,
+        });
+      }
+      next();
+    } catch {
+      next(); // never block on a plan-check error
+    }
+  };
+}
+
+// Checks if adding `count` more attorneys would exceed the plan seat limit.
+// Returns { allowed: bool, current, max, plan }
+async function checkSeatLimit(clientToken, additionalSeats = 1) {
+  const limits = await getClientPlanLimits(clientToken);
+  if (limits.max_attorneys === null) return { allowed: true, current: 0, max: null, plan: 'enterprise' };
+  const { rows } = await dbPool.query(
+    `SELECT COUNT(*) AS c FROM intakeai_attorneys WHERE client_token=$1`, [clientToken]
+  );
+  const current = parseInt(rows[0]?.c || '0', 10);
+  const allowed = current + additionalSeats <= limits.max_attorneys;
+  return { allowed, current, max: limits.max_attorneys };
 }
 
 // Public endpoint — pricing page reads from this (never exposes payment IDs)
@@ -5596,7 +5733,7 @@ async function searchCourtListener(query) {
 }
 
 // POST /api/law/research — AI answer + live case law
-app.post('/api/law/research', requireAttorneyAuth, async (req, res) => {
+app.post('/api/law/research', requireAttorneyAuth, requirePlan('law_library'), async (req, res) => {
   const { question } = req.body || {};
   if (!question?.trim()) return res.status(400).json({ error: 'Question is required' });
   try {
@@ -5612,7 +5749,7 @@ app.post('/api/law/research', requireAttorneyAuth, async (req, res) => {
 });
 
 // POST /api/law/upload — extract text from any file, then run four-angle analysis
-app.post('/api/law/upload', requireAttorneyAuth, upload.single('file'), async (req, res) => {
+app.post('/api/law/upload', requireAttorneyAuth, requirePlan('law_library'), upload.single('file'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'No file received' });
   const { mimetype, buffer, originalname } = req.file;
   const question = (req.body?.question || '').trim();
@@ -6618,7 +6755,7 @@ app.get('/api/fleet/config/:clientId', async (req, res) => {
 });
 
 // ── Update a bot's config remotely (reprogramming) ───────────────────────────
-app.patch('/api/fleet/config/:clientId', requireAttorneyAuth, async (req, res) => {
+app.patch('/api/fleet/config/:clientId', requireAttorneyAuth, requirePlan('per_seat_bots'), async (req, res) => {
   let bot = botFleet.get(req.params.clientId);
   if (!bot && dbPool) {
     const { rows } = await dbPool.query('SELECT * FROM intakeai_bot_fleet WHERE client_id=$1', [req.params.clientId]).catch(() => ({ rows: [] }));
@@ -6636,7 +6773,7 @@ app.patch('/api/fleet/config/:clientId', requireAttorneyAuth, async (req, res) =
 });
 
 // ── Fleet admin list — reads from DB when available ──────────────────────────
-app.get('/api/fleet', requireAttorneyAuth, async (req, res) => {
+app.get('/api/fleet', requireAttorneyAuth, requirePlan('per_seat_bots'), async (req, res) => {
   if (dbPool) {
     const { rows } = await dbPool.query(
       `SELECT client_id, customer_name, customer_email, bot_type, config, status, paid,
@@ -8871,40 +9008,70 @@ app.get('/api/plans/models', (_req, res) => {
 });
 
 // ── Demo firm seeding per tier ────────────────────────────────────────────────
+// Each demo firm exactly matches the tier definition:
+//   Starter  — 1 attorney, self-managed, dashboard only
+//   Pro      — 1 attorney, managed by IntakeAI (chat + phone)
+//   Elite    — 5 attorneys, managed by IntakeAI (smart routing + returning client)
+//   Enterprise — 25 attorneys, managed by IntakeAI (per-seat bots + law library)
+
 const TIER_DEMO_TOKENS = {
   starter:    'demo_starter_solo_2026',
-  pro:        'demo_pro_smallfirm_2026',
-  elite:      'demo_elite_midfirm_2026',
+  pro:        'demo_pro_managed_2026',
+  elite:      'demo_elite_5atty_2026',
 };
 
 const TIER_DEMO_FIRMS = {
   starter: {
     firm_name: 'Santos Law Office',
+    note: 'Self-serve dashboard. Attorney manages own intake. No AI phone or chat management.',
     attorneys: [
-      { name: 'Maria Santos', role: 'associate', specializations: ['personal_injury', 'family_law'], case_count: 18, bio: 'Solo practitioner handling personal injury and family law matters across Bexar County.' },
+      {
+        name: 'Maria Santos', role: 'associate',
+        specializations: ['personal_injury', 'family_law'], case_count: 18,
+        bio: 'Solo practitioner handling personal injury and family law matters across Bexar County. Self-managed intake.',
+      },
     ],
   },
   pro: {
-    firm_name: 'Caldwell & Rivera',
+    firm_name: 'Caldwell Law',
+    note: '1 attorney, fully managed by IntakeAI. Max handles chat, Rachel handles phone 24/7. No other attorneys can be added on this plan.',
     attorneys: [
-      { name: 'Derrick Caldwell',  role: 'partner',    specializations: ['criminal_defense'], case_count: 55, bio: 'Managing partner and lead criminal defense attorney. 18 years trial experience.' },
-      { name: 'Lucia Rivera',      role: 'associate',  specializations: ['immigration'],       case_count: 34, bio: 'Immigration and family law attorney. Bilingual English/Spanish.' },
-      { name: 'Aaron Shepard',     role: 'associate',  specializations: ['employment'],        case_count: 22, bio: 'Employment discrimination and wage claims. Former HR director.' },
+      {
+        name: 'Derrick Caldwell', role: 'partner',
+        specializations: ['criminal_defense', 'employment'], case_count: 55,
+        bio: 'Solo criminal defense attorney with 18 years of trial experience. IntakeAI manages all intake — chat and phone.',
+      },
     ],
   },
   elite: {
-    firm_name: 'Blackwood, Chen & Partners',
+    firm_name: 'Meridian Legal Group',
+    note: 'Up to 5 attorneys. IntakeAI routes calls by practice area and case load. Returning clients go back to their attorney.',
     attorneys: [
-      { name: 'Raymond Blackwood', role: 'partner',         specializations: ['business_law'],    case_count: 91, bio: 'Managing partner. Corporate transactions and commercial litigation.' },
-      { name: 'Stephanie Chen',    role: 'partner',         specializations: ['real_estate'],      case_count: 67, bio: 'Real estate transactions, title disputes, and commercial leasing.' },
-      { name: 'Darnell Hughes',    role: 'senior_associate',specializations: ['personal_injury'],  case_count: 48, bio: 'PI trial attorney. Auto accidents, premises liability, and workplace injuries.' },
-      { name: 'Fatima Al-Hassan',  role: 'associate',       specializations: ['immigration'],      case_count: 39, bio: 'Removal defense, asylum, and employment-based immigration.' },
-      { name: 'Peter Kowalczyk',   role: 'associate',       specializations: ['criminal_defense'], case_count: 31, bio: 'Criminal defense focusing on DWI, drug offenses, and expunctions.' },
-      { name: 'Diane Osei',        role: 'associate',       specializations: ['family_law'],       case_count: 45, bio: 'Family law specialist: divorce, custody, and protective orders.' },
-      { name: 'Lucas Ferreira',    role: 'associate',       specializations: ['employment'],       case_count: 27, bio: 'Employment law: harassment, discrimination, and wage/hour claims.' },
-      { name: 'Nadia Petrova',     role: 'associate',       specializations: ['estate_planning'],  case_count: 33, bio: 'Wills, trusts, probate administration, and guardianship.' },
-      { name: 'Jerome Butler',     role: 'associate',       specializations: ['personal_injury'],  case_count: 21, bio: 'Medical malpractice and products liability litigation.' },
-      { name: 'Cassandra Monroe',  role: 'of_counsel',      specializations: ['business_law'],     case_count: 58, bio: 'Of counsel specializing in IP licensing and technology transactions.' },
+      {
+        name: 'Raymond Blackwood', role: 'partner',
+        specializations: ['business_law'], case_count: 91,
+        bio: 'Managing partner. Corporate transactions and commercial litigation.',
+      },
+      {
+        name: 'Diane Osei', role: 'associate',
+        specializations: ['family_law'], case_count: 45,
+        bio: 'Family law specialist: divorce, custody, and protective orders.',
+      },
+      {
+        name: 'Darnell Hughes', role: 'senior_associate',
+        specializations: ['personal_injury'], case_count: 48,
+        bio: 'PI trial attorney. Auto accidents, premises liability, and workplace injuries.',
+      },
+      {
+        name: 'Fatima Al-Hassan', role: 'associate',
+        specializations: ['immigration'], case_count: 39,
+        bio: 'Removal defense, asylum, and employment-based immigration. Bilingual.',
+      },
+      {
+        name: 'Peter Kowalczyk', role: 'associate',
+        specializations: ['criminal_defense'], case_count: 31,
+        bio: 'Criminal defense: DWI, drug offenses, and felony trials.',
+      },
     ],
   },
 };
