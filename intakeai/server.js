@@ -366,7 +366,7 @@ app.post('/api/intake/sales/message', async (req, res) => {
     const reply = isEnterprise
       ? (session.lang === 'es'
           ? `✅ ¡Recibido, ${session.attorneyName}!\n\nNuestro equipo se pondrá en contacto con ${session.firmName} en un plazo de un día hábil para programar una consulta breve. En esa llamada analizaremos las necesidades de su firma y le proporcionaremos los precios personalizados.\n\nTambién recibirá un correo electrónico de confirmación en ${session.email}.`
-          : `✅ Got it, ${session.attorneyName}!\n\nOur team will reach out to ${session.firmName} within one business day to schedule a short consultation call. We'll walk through your firm's needs and provide custom pricing on that call.\n\nYou'll also receive a confirmation email at ${session.email}.`)
+          : `✅ Got it, ${session.attorneyName}!\n\nOur team will reach out to ${session.firmName} within one business day to schedule a short consultation call. We'll walk through your firm's needs and provide custom pricing on that call — or you can reach us directly at sales@myintakeai.com.\n\nYou'll also receive a confirmation email at ${session.email}.`)
       : (session.lang === 'es'
           ? `🎉 ¡${session.firmName} ya está en vivo en IntakeAI!\n\nSu código de incrustación está listo — péguelo antes de la etiqueta </body> en su sitio web. También se lo enviamos a ${session.email} junto con su enlace de acceso.\n\n¡Empiece a recibir clientes potenciales esta noche!`
           : `🎉 ${session.firmName} is live on IntakeAI!\n\nYour embed code is ready — paste it before the </body> tag on your website. We also sent it to ${session.email} along with your login link.\n\nStart getting leads tonight.`);
