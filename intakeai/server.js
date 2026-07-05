@@ -257,7 +257,12 @@ const ONBOARD_STEPS = [
   (s) => `Perfect, ${s.attorneyName}. What email should I send your login link and lead alerts to?`,
 
   // Step 5: Phone — last step before account creation
-  (s) => `Last one — what number should I text when an urgent lead comes in?`,
+  (s) => {
+    const priceMap = { starter: '$149', pro: '$299', elite: '$499' };
+    const price = priceMap[s.plan];
+    const priceNote = price ? ` The ${s.plan ? s.plan.charAt(0).toUpperCase() + s.plan.slice(1) : ''} plan is ${price}/month — first month is on us.` : '';
+    return `Last one — what number should I text when an urgent lead comes in?${priceNote}`;
+  },
 ];
 
 // Enterprise-specific flow — shorter, no practice area pitch, ends with preferred call time
@@ -578,7 +583,13 @@ const ONBOARD_STEPS_ES = [
 
   (s) => `Entendido, ${s.attorneyName}. ¿A qué correo electrónico enviamos su enlace de acceso y las alertas de clientes potenciales?`,
 
-  (s) => `Última pregunta — ¿a qué número le enviamos un mensaje de texto cuando llegue un cliente urgente?`,
+  (s) => {
+    const priceMap = { starter: '$149', pro: '$299', elite: '$499' };
+    const price = priceMap[s.plan];
+    const planName = s.plan ? s.plan.charAt(0).toUpperCase() + s.plan.slice(1) : '';
+    const priceNote = price ? ` El plan ${planName} cuesta ${price} al mes — el primer mes es gratis.` : '';
+    return `Última pregunta — ¿a qué número le enviamos un mensaje de texto cuando llegue un cliente urgente?${priceNote}`;
+  },
 ];
 
 function getIntakeSteps(session) {
@@ -5214,6 +5225,9 @@ async function checkSeatLimit(clientToken, additionalSeats = 1) {
 app.get('/api/plans', (_req, res) => {
   const safe = Object.values(PLANS).map(p => ({
     ...p,
+    price:              null,
+    seat_price:         null,
+    retainer:           null,
     square_plan_id:     undefined,
     square_retainer_id: undefined,
     stripe_price:       undefined,
