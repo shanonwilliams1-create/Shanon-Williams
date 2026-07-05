@@ -1308,7 +1308,7 @@ app.post('/api/intake/chat/start', widgetCors, async (req, res) => {
     if (fleetBot) {
       showBrandPs    = fleetBot.config.showBrandPs !== false;
       botTools       = fleetBot.config.tools || [];
-      botName        = fleetBot.config.ownerName || fleetBot.name || 'Max';
+      botName        = fleetBot.config.ownerName || 'Max';
       botType        = fleetBot.type || fleetBot.config.botType || 'buddy';
       botDescription = fleetBot.config.description || '';
     }
@@ -2844,9 +2844,8 @@ app.post('/api/phone/gather', async (req, res) => {
   function routingQuestion(sess, gUrl, voice) {
     sess.phase = 'hours-route';
     if (sess.duringHours) {
-      const staffList = sess.attorneys?.map(a => a.name).filter(Boolean).join(', ') || 'an attorney';
       return res.type('text/xml').send(twiml(
-        gather(gUrl, `How may I direct your call? I can connect you with ${staffList}, or a paralegal. Who would you like to reach?`, voice)
+        gather(gUrl, `How may I direct your call? I can connect you with an attorney or a paralegal. Who would you like to reach?`, voice)
       ));
     }
     return res.type('text/xml').send(twiml(
@@ -2948,7 +2947,7 @@ app.post('/api/phone/gather', async (req, res) => {
     session.apptType = 'intake';
     const screenUrlHR = `${APP_URL}/api/phone/screen-call?name=${encodeURIComponent(session.name || 'a client')}`;
     return res.type('text/xml').send(twiml(
-      say(`One moment, ${session.name}. Let me connect you with ${targetAtty.name || 'someone'} right now.`, v) +
+      say(`One moment, ${session.name}. Let me connect you with the attorney right now.`, v) +
       `<Dial timeout="15" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">` +
       `<Number url="${screenUrlHR}" method="POST">${targetAtty.phone}</Number>` +
       `</Dial>`
@@ -3225,7 +3224,7 @@ app.post('/api/phone/gather', async (req, res) => {
       const screenUrl  = `${APP_URL}/api/phone/screen-call?name=${encodeURIComponent(session.name || 'a client')}`;
       console.log(`Phone: ${session.name} wants to speak with attorney — trying live connect with ${dialableAtty.name} (${dialableAtty.phone})`);
       return res.type('text/xml').send(twiml(
-        say(`Of course, ${session.name}. Please hold for just a moment while I check if ${dialableAtty.name || 'an attorney'} is available right now.`, v) +
+        say(`Of course, ${session.name}. Please hold for just a moment while I check if the attorney is available right now.`, v) +
         `<Dial timeout="15" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">` +
         `<Number url="${screenUrl}" method="POST">${dialableAtty.phone}</Number>` +
         `</Dial>`
@@ -3251,7 +3250,7 @@ app.post('/api/phone/gather', async (req, res) => {
         const screenUrl = `${APP_URL}/api/phone/screen-call?name=${encodeURIComponent(session.name || 'a client')}`;
         console.log(`Phone: ${session.name} wants ${session.apptType} — trying live connect with ${dialableAtty.name} (${dialableAtty.phone})`);
         return res.type('text/xml').send(twiml(
-          say(`Of course, ${session.name}. Please hold for just a moment while I check if ${dialableAtty.name || 'an attorney'} is available to speak with you right now.`, v) +
+          say(`Of course, ${session.name}. Please hold for just a moment while I check if the attorney is available to speak with you right now.`, v) +
           `<Dial timeout="15" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">` +
           `<Number url="${screenUrl}" method="POST">${dialableAtty.phone}</Number>` +
           `</Dial>`
