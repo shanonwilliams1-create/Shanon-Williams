@@ -260,14 +260,39 @@ const ONBOARD_STEPS = [
   (s) => `Last one — what number should I text when an urgent lead comes in?`,
 ];
 
+// Enterprise-specific flow — shorter, no practice area pitch, ends with preferred call time
+const ENTERPRISE_STEPS = [
+  (s) => `Good to meet you, ${s.visitorName}. What's the full name of your firm?`,
+  (s) => `Got it — ${s.firmName}. Who's the best person on your team to speak with on the consultation call?`,
+  (s) => `Perfect. What's the best email address to send the meeting confirmation to?`,
+  (s) => `And a direct phone number in case our team needs to reach you?`,
+  (s) => `Last thing — what day and time works best for a 30-minute consultation? A general preference is fine (e.g. "Tuesday afternoon" or "anytime this week").`,
+];
+
+const ENTERPRISE_STEPS_ES = [
+  (s) => `Mucho gusto, ${s.visitorName}. ¿Cuál es el nombre completo de su firma?`,
+  (s) => `Entendido — ${s.firmName}. ¿Quién es la mejor persona de su equipo para hablar en la consulta?`,
+  (s) => `Perfecto. ¿Cuál es el correo electrónico para enviar la confirmación de la reunión?`,
+  (s) => `¿Y un número de teléfono directo por si nuestro equipo necesita contactarle?`,
+  (s) => `Última pregunta — ¿qué día y hora le vendría mejor para una consulta de 30 minutos? Una preferencia general está bien (por ejemplo, "martes por la tarde" o "cualquier momento esta semana").`,
+];
+
 function parseOnboardInput(step, input, session) {
   const txt = input.trim();
-  if (step === 0) session.visitorName   = txt.split(' ')[0] || txt;
-  if (step === 1) session.practiceArea  = txt;
-  if (step === 2) session.firmName      = txt;
-  if (step === 3) session.attorneyName  = txt.split(' ')[0] || txt;
-  if (step === 4) session.email         = txt;
-  if (step === 5) session.phone         = txt;
+  if (session.plan === 'enterprise') {
+    if (step === 0) session.firmName      = txt;
+    if (step === 1) session.attorneyName  = txt.split(' ')[0] || txt;
+    if (step === 2) session.email         = txt;
+    if (step === 3) session.phone         = txt;
+    if (step === 4) session.preferredTime = txt;
+  } else {
+    if (step === 0) session.visitorName   = txt.split(' ')[0] || txt;
+    if (step === 1) session.practiceArea  = txt;
+    if (step === 2) session.firmName      = txt;
+    if (step === 3) session.attorneyName  = txt.split(' ')[0] || txt;
+    if (step === 4) session.email         = txt;
+    if (step === 5) session.phone         = txt;
+  }
 }
 
 app.post('/api/intake/sales/start', (req, res) => {
@@ -363,10 +388,37 @@ app.post('/api/intake/sales/message', async (req, res) => {
     console.log(`\n── NEW FIRM ─────────────────────\nFirm:  ${session.firmName}\nAtty:  ${session.attorneyName}\nEmail: ${session.email}\nPlan:  ${session.plan}\nToken: ${token}\n────────────────────────────────`);
 
     const isEnterprise = session.plan === 'enterprise';
+
+    // Notify sales team about enterprise inquiry
+    if (isEnterprise && SENDGRID_KEY && NOTIFY_EMAIL) {
+      const salesHtml = `<div style="font-family:-apple-system,sans-serif;max-width:520px;margin:32px auto">
+        <div style="background:linear-gradient(135deg,#1e293b,#312e81);padding:24px 28px;border-radius:14px 14px 0 0">
+          <p style="color:rgba(255,255,255,.7);font-size:11px;font-weight:700;margin:0;text-transform:uppercase;letter-spacing:.08em">⚖️ IntakeAI — Enterprise Inquiry</p>
+          <h2 style="color:#fbbf24;margin:8px 0 0;font-size:20px">${escapeHtml(session.firmName)}</h2>
+        </div>
+        <div style="background:#fff;padding:24px 28px;border:1px solid #e5e7eb;border-radius:0 0 14px 14px">
+          <table style="width:100%;border-collapse:collapse;font-size:14px">
+            <tr><td style="padding:7px 0;color:#6b7280;width:140px">Contact</td><td style="padding:7px 0;font-weight:600">${escapeHtml(session.attorneyName)}</td></tr>
+            <tr><td style="padding:7px 0;color:#6b7280">Email</td><td style="padding:7px 0"><a href="mailto:${session.email}">${session.email}</a></td></tr>
+            <tr><td style="padding:7px 0;color:#6b7280">Phone</td><td style="padding:7px 0"><a href="tel:${session.phone}">${session.phone}</a></td></tr>
+            ${session.preferredTime ? `<tr><td style="padding:7px 0;color:#d97706;font-weight:700">Preferred Time</td><td style="padding:7px 0;color:#92400e;font-weight:700">${escapeHtml(session.preferredTime)}</td></tr>` : ''}
+          </table>
+          <div style="margin-top:20px">
+            <a href="mailto:${session.email}" style="display:inline-block;background:#7c3aed;color:white;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px">Reply to ${escapeHtml(session.attorneyName)} →</a>
+          </div>
+        </div>
+      </div>`;
+      await sendHtmlEmail(NOTIFY_EMAIL,
+        `Enterprise Inquiry — ${session.firmName}${session.preferredTime ? ' (' + session.preferredTime + ')' : ''}`,
+        salesHtml,
+        `Enterprise inquiry from ${session.firmName}\nContact: ${session.attorneyName}\nEmail: ${session.email}\nPhone: ${session.phone}${session.preferredTime ? '\nPreferred Time: ' + session.preferredTime : ''}`
+      ).catch(e => console.error('[enterprise notify]', e.message));
+    }
+
     const reply = isEnterprise
       ? (session.lang === 'es'
-          ? `✅ ¡Recibido, ${session.attorneyName}!\n\nNuestro equipo se pondrá en contacto con ${session.firmName} en un plazo de un día hábil para programar una consulta breve. En esa llamada analizaremos las necesidades de su firma y le proporcionaremos los precios personalizados.\n\nTambién recibirá un correo electrónico de confirmación en ${session.email}.`
-          : `✅ Got it, ${session.attorneyName}!\n\nOur team will reach out to ${session.firmName} within one business day to schedule a short consultation call. We'll walk through your firm's needs and provide custom pricing on that call — or you can reach us directly at sales@myintakeai.com.\n\nYou'll also receive a confirmation email at ${session.email}.`)
+          ? `✅ ¡Recibido, ${session.attorneyName}!\n\n${session.preferredTime ? `Hemos anotado su preferencia: ${session.preferredTime}.` : ''} Nuestro equipo se pondrá en contacto con usted en un plazo de un día hábil para confirmar la consulta. En esa llamada analizaremos las necesidades de su firma y le proporcionaremos los precios personalizados.\n\nTambién puede escribirnos directamente a sales@myintakeai.com. Recibirá un correo de confirmación en ${session.email}.`
+          : `✅ Got it, ${session.attorneyName}!\n\n${session.preferredTime ? `We've noted your preferred time: ${session.preferredTime}.` : ''} Our team will reach out within one business day to confirm the consultation — pricing and configuration will be covered on that call.\n\nYou can also email us anytime at sales@myintakeai.com. A confirmation is on its way to ${session.email}.`)
       : (session.lang === 'es'
           ? `🎉 ¡${session.firmName} ya está en vivo en IntakeAI!\n\nSu código de incrustación está listo — péguelo antes de la etiqueta </body> en su sitio web. También se lo enviamos a ${session.email} junto con su enlace de acceso.\n\n¡Empiece a recibir clientes potenciales esta noche!`
           : `🎉 ${session.firmName} is live on IntakeAI!\n\nYour embed code is ready — paste it before the </body> tag on your website. We also sent it to ${session.email} along with your login link.\n\nStart getting leads tonight.`);
@@ -533,6 +585,7 @@ function getIntakeSteps(session) {
   return session.lang === 'es' ? INTAKE_STEPS_ES : INTAKE_STEPS;
 }
 function getOnboardSteps(session) {
+  if (session.plan === 'enterprise') return session.lang === 'es' ? ENTERPRISE_STEPS_ES : ENTERPRISE_STEPS;
   return session.lang === 'es' ? ONBOARD_STEPS_ES : ONBOARD_STEPS;
 }
 
