@@ -1929,9 +1929,8 @@ app.post('/api/phone/lang-select', (req, res) => {
 
 app.post('/api/phone/inbound', async (req, res) => {
   try {
-  const callSid  = req.body?.CallSid;
-  const from     = req.body?.From || '';
-  // Return valid TwiML for Twilio URL validation pings (no CallSid = not a real call)
+  const callSid  = req.body?.CallSid || '';
+  const from     = req.body?.From    || '';
   if (!callSid) return res.type('text/xml').send(twiml(say('This line is active.')));
 
   const clientToken = req.query.token   || '';
@@ -1941,38 +1940,45 @@ app.post('/api/phone/inbound', async (req, res) => {
   const close       = req.query.close   || '17:00';
   const mode        = req.query.mode    || 'afterhours';
   const duringHours = mode !== 'always' && isBusinessHours(tz, open, close);
+  const lang        = (req.query.lang || 'en') === 'es' ? 'es' : 'en';
 
-  // Register this caller immediately — even if they hang up before intake finishes,
-  // the call-status webhook will still be able to text them back.
+  // Register caller for post-call SMS (fire and forget)
   if (from && !isRestrictedLine(from)) {
-    let firmName = '';
-    if (clientToken && dbPool) {
-      await dbPool.query(`SELECT firm_name FROM intakeai_clients WHERE client_token=$1`, [clientToken])
-        .then(r => { firmName = r.rows[0]?.firm_name || ''; })
-        .catch(() => {});
-    }
-    callerRegistry.set(callSid, { phone: from, firmName, clientToken, calledAt: new Date() });
-    // Auto-expire after 4 hours so the Map doesn't grow forever
+    callerRegistry.set(callSid, { phone: from, firmName: '', clientToken, calledAt: new Date() });
     setTimeout(() => callerRegistry.delete(callSid), 4 * 60 * 60 * 1000);
-    console.log(`Phone: registered caller ${from.slice(-4)} (sid=${callSid.slice(-6)})`);
+    console.log(`Phone: registered caller ...${from.slice(-4)} sid=...${callSid.slice(-6)}`);
+    // Async DB lookup for firmName — don't await, we already responded
+    if (clientToken && dbPool) {
+      dbPool.query(`SELECT firm_name FROM intakeai_clients WHERE client_token=$1`, [clientToken])
+        .then(r => {
+          const entry = callerRegistry.get(callSid);
+          if (entry) entry.firmName = r.rows[0]?.firm_name || '';
+        }).catch(() => {});
+    }
   }
 
-  // ── Language menu — runs once (no ?lang param yet) ─────────────────────────
+  // ── No token: skip language menu, go straight to AI intake ─────────────────
+  if (!clientToken) {
+    const gSid = `/api/phone/gather?sid=${encodeURIComponent(callSid)}`;
+    const greeting = lang === 'es' ? phoneGreetingEs('') : phoneGreeting('');
+    phoneSessions.set(callSid, { phase: 'intake', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, duringHours });
+    console.log(`Phone: direct intake from ...${from.slice(-4)} [lang=${lang}]`);
+    return res.type('text/xml').send(twiml(gatherF({ lang }, gSid, greeting)));
+  }
+
+  // ── Client token present: language menu then full routing ──────────────────
   if (!req.query.lang) {
     const qs = new URLSearchParams({ token: clientToken, forward: forwardTo, tz, open, close, mode }).toString();
-    const langUrl = `/api/phone/lang-select?${qs}`;
-    const inboundEs = `/api/phone/inbound?${qs}&lang=en`; // timeout default
+    const langUrl  = `/api/phone/lang-select?${qs}`;
+    const redirect = `/api/phone/inbound?${qs}&lang=en`;
     return res.type('text/xml').send(twiml(
       say('For English, stay on the line.') +
       say('Para Español, oprima el dos o diga Español.', VOICE_FEMALE_ES) +
       `<Gather input="dtmf speech" numDigits="1" timeout="5" speechTimeout="3" ` +
-      `language="es-US" action="${langUrl}" method="POST">` +
-      `</Gather>` +
-      `<Redirect method="POST">${inboundEs}</Redirect>`
+      `language="es-US" action="${langUrl}" method="POST"></Gather>` +
+      `<Redirect method="POST">${redirect}</Redirect>`
     ));
   }
-
-  const lang = (req.query.lang || 'en') === 'es' ? 'es' : 'en';
 
   // VIP caller check — always connect directly regardless of attorney status
   if (clientToken && dbPool && from) {
