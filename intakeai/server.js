@@ -1907,6 +1907,7 @@ app.post('/api/phone/lang-select', (req, res) => {
 });
 
 app.post('/api/phone/inbound', async (req, res) => {
+  try {
   const callSid  = req.body?.CallSid;
   const from     = req.body?.From || '';
   // Return valid TwiML for Twilio URL validation pings (no CallSid = not a real call)
@@ -2047,6 +2048,10 @@ app.post('/api/phone/inbound', async (req, res) => {
   console.log(`Phone: AI intake (mode=${mode}) from ${from} [lang=${lang}]`);
   phoneSessions.set(callSid, { phase: 'intake', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, duringHours });
   res.type('text/xml').send(twiml(gatherF({ lang }, `/api/phone/gather?sid=${encodeURIComponent(callSid)}`, greeting0)));
+  } catch (err) {
+    console.error('Phone inbound crash:', err);
+    res.type('text/xml').send(twiml(say('Thank you for calling. Please leave a message after the tone.') + '<Record maxLength="120" timeout="5"/>'));
+  }
 });
 
 // ── Call Status Callback — Twilio posts here when a call ends for any reason ──
