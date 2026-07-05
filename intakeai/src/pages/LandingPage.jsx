@@ -625,10 +625,11 @@ export default function LandingPage() {
             © {new Date().getFullYear()} IntakeAI. All rights reserved. &nbsp;|&nbsp;
             Built for law firms that don't miss leads.
           </p>
-          <div className="flex gap-5 text-xs">
-            <a href="#" className="hover:text-white transition-colors">Privacy</a>
-            <a href="#" className="hover:text-white transition-colors">Terms</a>
-            <a href="#" className="hover:text-white transition-colors">Contact</a>
+          <div className="flex gap-5 text-xs items-center flex-wrap justify-center">
+            <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
+            <a href="mailto:hello@myintakeai.com" className="hover:text-white transition-colors">hello@myintakeai.com</a>
+            <a href="/privacy" className="hover:text-white transition-colors">Privacy</a>
+            <a href="/terms" className="hover:text-white transition-colors">Terms</a>
           </div>
         </div>
       </footer>

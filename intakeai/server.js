@@ -11,7 +11,9 @@ const scryptAsync = promisify(scrypt);
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = process.env.PORT || 3000;
-const NOTIFY_EMAIL = process.env.NOTIFY_EMAIL || process.env.SALES_EMAIL || 'shanon.williams1@icloud.com';
+const NOTIFY_EMAIL = process.env.NOTIFY_EMAIL || process.env.SALES_EMAIL || 'hello@myintakeai.com';
+const OWNER_PHONE  = process.env.OWNER_PHONE  || '+15126768893';
+const OWNER_NAME   = process.env.OWNER_NAME   || 'Shanon';
 const seenIPs = new Set(); // tracks visitor IPs so cursor-follow only runs on first visit
 const SENDGRID_KEY = process.env.SENDGRID_API_KEY || '';
 const FROM_EMAIL   = process.env.FROM_EMAIL || 'no-reply@intakeai.app';
@@ -2076,7 +2078,7 @@ app.post('/api/phone/inbound', async (req, res) => {
     const greeting = lang === 'es'
       ? 'Hola, gracias por llamar. ¿Me puede dar su nombre, por favor?'
       : 'Hello, thank you for calling. May I start with your name?';
-    phoneSessions.set(callSid, { phase: 'intro', step: 0, phone: from, name: '', caseType: '', description: '', urgency: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, duringHours });
+    phoneSessions.set(callSid, { phase: 'intro', step: 0, phone: from, name: '', caseType: '', description: '', urgency: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, duringHours, firmName: 'IntakeAI', attorneys: [{ attorney_token: 'owner', name: OWNER_NAME, phone: OWNER_PHONE, email: NOTIFY_EMAIL, role: 'associate', rotation_order: 0 }], firmTz: 'America/Chicago', firmOpen: '09:00', firmClose: '17:00', voice: VOICE_FEMALE });
     console.log(`Phone: intro flow from ...${from.slice(-4)} [lang=${lang}]`);
     return res.type('text/xml').send(twiml(gatherF({ lang }, gSid, greeting)));
   }
