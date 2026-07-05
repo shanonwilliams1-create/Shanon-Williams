@@ -26,9 +26,11 @@ const upload = multer({
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = process.env.PORT || 3000;
-const NOTIFY_EMAIL = process.env.NOTIFY_EMAIL || process.env.SALES_EMAIL || 'hello@myintakeai.com';
-const OWNER_PHONE  = process.env.OWNER_PHONE  || '+15126768893';
-const OWNER_NAME   = process.env.OWNER_NAME   || 'Shanon';
+const NOTIFY_EMAIL   = process.env.NOTIFY_EMAIL || process.env.SALES_EMAIL || 'hello@myintakeai.com';
+const SUPPORT_EMAIL  = process.env.SUPPORT_EMAIL  || 'support@myintakeai.com';
+const SUPPORT_PHONE  = process.env.SUPPORT_PHONE  || '+15126768893';
+const OWNER_PHONE    = process.env.OWNER_PHONE    || '+15126768893';
+const OWNER_NAME     = process.env.OWNER_NAME     || 'Shanon';
 const seenIPs = new Set(); // tracks visitor IPs so cursor-follow only runs on first visit
 const SENDGRID_KEY = process.env.SENDGRID_API_KEY || '';
 const FROM_EMAIL   = process.env.FROM_EMAIL || 'no-reply@intakeai.app';
@@ -5031,6 +5033,39 @@ const PLANS = {
       demo_attorneys: 25,
     },
   },
+  custom: {
+    key:           'custom',
+    name:          'Custom',
+    tagline:       "Your firm doesn't fit a standard plan? We'll build one that does.",
+    price:         null,
+    seat_price:    null,
+    retainer:      null,
+    interval:      null,
+    trial_days:    0,
+    square_plan_id:     '',
+    square_retainer_id: '',
+    stripe_price:       '',
+    badge:         'Custom Pricing',
+    badge_style:   'purple',
+    highlight:     false,
+    cta:           'Contact Us',
+    contact_sales: true,
+    features: [
+      'Any number of attorneys',
+      'Tailored feature set',
+      'Custom onboarding & training',
+      'Flexible pricing',
+      'Dedicated account manager',
+      'SLA & priority support',
+    ],
+    limits: null,
+    model: {
+      firm_size:   'Any size firm',
+      managed_by:  'IntakeAI (custom)',
+      description: "If none of our standard plans fit your firm's size or needs, contact us and we'll customize a plan and pricing that works for you.",
+      demo_attorneys: null,
+    },
+  },
   // ── Add new tiers below this line ───────────────────────────────────────────
 };
 
@@ -8968,6 +9003,60 @@ app.post('/api/email-capture', async (req, res) => {
     body
   ).catch(console.error);
   res.json({ success: true });
+});
+
+// ── Support contact info ──────────────────────────────────────────────────────
+// Set SUPPORT_EMAIL and SUPPORT_PHONE in Railway environment variables.
+// These are served publicly to the pricing page and contact form.
+app.get('/api/support', (_req, res) => {
+  res.json({
+    email:   SUPPORT_EMAIL,
+    phone:   SUPPORT_PHONE,
+    hours:   'Monday – Friday, 9 AM – 6 PM CT',
+    chat:    APP_URL,
+    message: 'For custom plans, billing questions, or technical support — reach us at any of the above.',
+  });
+});
+
+// POST /api/contact/custom-plan — captures a custom plan inquiry from the pricing page
+app.post('/api/contact/custom-plan', async (req, res) => {
+  const { name = '', email = '', phone = '', firm_name = '', attorney_count = '', message = '' } = req.body || {};
+  if (!name || !email) return res.status(400).json({ error: 'Name and email are required' });
+
+  const subject  = `IntakeAI Custom Plan Inquiry — ${firm_name || name}`;
+  const bodyText = [
+    `Name:          ${name}`,
+    `Email:         ${email}`,
+    `Phone:         ${phone || '(not provided)'}`,
+    `Firm:          ${firm_name || '(not provided)'}`,
+    `Attorney count: ${attorney_count || '(not provided)'}`,
+    `Message:\n${message || '(none)'}`,
+  ].join('\n');
+  const bodyHtml = `
+    <div style="font-family:-apple-system,sans-serif;max-width:520px">
+      <h2 style="color:#7c3aed">Custom Plan Inquiry</h2>
+      <table style="width:100%;border-collapse:collapse">
+        <tr><td style="padding:6px 0;color:#6b7280;width:140px">Name</td><td style="padding:6px 0;font-weight:600">${name}</td></tr>
+        <tr><td style="padding:6px 0;color:#6b7280">Email</td><td style="padding:6px 0">${email}</td></tr>
+        <tr><td style="padding:6px 0;color:#6b7280">Phone</td><td style="padding:6px 0">${phone || '—'}</td></tr>
+        <tr><td style="padding:6px 0;color:#6b7280">Firm</td><td style="padding:6px 0">${firm_name || '—'}</td></tr>
+        <tr><td style="padding:6px 0;color:#6b7280">Attorneys</td><td style="padding:6px 0">${attorney_count || '—'}</td></tr>
+      </table>
+      ${message ? `<p style="margin-top:16px;color:#374151"><strong>Message:</strong><br>${message.replace(/\n/g, '<br>')}</p>` : ''}
+    </div>`;
+
+  try {
+    await Promise.all([
+      sendHtmlEmail(NOTIFY_EMAIL, subject, bodyHtml, bodyText),
+      sendHtmlEmail(SUPPORT_EMAIL, subject, bodyHtml, bodyText),
+      OWNER_PHONE ? sendSMS(OWNER_PHONE, `📋 Custom plan inquiry\nFrom: ${name}\nFirm: ${firm_name || '—'}\nAttorneys: ${attorney_count || '?'}\nEmail: ${email}`) : Promise.resolve(),
+    ]);
+    res.json({ success: true, message: `Thanks ${name}! We'll be in touch at ${email} within one business day.` });
+  } catch (e) {
+    console.error('custom-plan inquiry error:', e.message);
+    // Don't fail the user if email delivery fails — log it and confirm anyway
+    res.json({ success: true, message: `Thanks ${name}! We've received your inquiry and will be in touch shortly.` });
+  }
 });
 
 // ── Tier model API ────────────────────────────────────────────────────────────
