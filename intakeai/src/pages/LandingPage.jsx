@@ -179,11 +179,11 @@ export default function LandingPage() {
           </nav>
           <div className="flex items-center gap-3">
             <div id="google_translate_element" className="hidden sm:block" />
-            <a href="#demo"
+            <button onClick={() => window.dispatchEvent(new Event('intakeai:open'))}
                className="hidden sm:flex items-center gap-1.5 px-4 py-2 text-sm font-medium
-                          text-violet-700 border border-violet-200 rounded-lg hover:bg-violet-50 transition-colors">
+                          text-violet-700 border border-violet-200 rounded-lg hover:bg-violet-50 transition-colors cursor-pointer">
               See Demo
-            </a>
+            </button>
             <a href="#pricing"
                className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold
                           text-white bg-violet-600 hover:bg-violet-700 rounded-lg transition-colors">
@@ -213,12 +213,12 @@ export default function LandingPage() {
             attorney — before that client even puts their phone down.
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-            <a href="#demo"
+            <button onClick={() => window.dispatchEvent(new Event('intakeai:open'))}
                className="flex items-center gap-2 px-8 py-4 text-base font-semibold
                           text-white bg-violet-500 hover:bg-violet-400 rounded-xl transition-colors
-                          shadow-lg shadow-violet-900/50 w-full sm:w-auto justify-center">
+                          shadow-lg shadow-violet-900/50 w-full sm:w-auto justify-center cursor-pointer">
               Try the Live Demo <ChevronRight size={18} />
-            </a>
+            </button>
             <a href="#how-it-works"
                className="flex items-center gap-2 px-8 py-4 text-base font-medium
                           text-white border border-white/20 hover:bg-white/10 rounded-xl transition-colors
@@ -604,11 +604,11 @@ export default function LandingPage() {
           <p className="text-violet-200 mb-8 text-lg">
             Add IntakeAI to your website in one afternoon. Your first intake could come in before you go to sleep.
           </p>
-          <a href="#demo"
+          <button onClick={() => window.dispatchEvent(new Event('intakeai:open'))}
              className="inline-flex items-center gap-2 px-8 py-4 text-base font-semibold
-                        text-violet-700 bg-white hover:bg-violet-50 rounded-xl transition-colors shadow-lg">
+                        text-violet-700 bg-white hover:bg-violet-50 rounded-xl transition-colors shadow-lg cursor-pointer">
             Try the Live Demo <ChevronRight size={18} />
-          </a>
+          </button>
         </div>
       </section>
 

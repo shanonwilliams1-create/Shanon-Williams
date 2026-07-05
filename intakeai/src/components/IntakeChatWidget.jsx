@@ -305,6 +305,13 @@ export default function IntakeChatWidget({ inline = false, avatarUrl = '', owner
 
   useEffect(() => { openRef.current = open; }, [open]);
 
+  // Allow external callers (e.g. demo buttons) to open the widget via event
+  useEffect(() => {
+    const handler = () => { setOpen(true); setStarted(true); setShowBubble(false); };
+    window.addEventListener('intakeai:open', handler);
+    return () => window.removeEventListener('intakeai:open', handler);
+  }, []);
+
   useEffect(() => {
     const W = window.innerWidth, H = window.innerHeight;
     const initX = W - BTN_R - 24, initY = H - BTN_R - 24;
