@@ -9059,6 +9059,193 @@ app.post('/api/contact/custom-plan', async (req, res) => {
   }
 });
 
+// ── Starter intake form (self-serve lead capture page) ────────────────────────
+// Served to Starter clients as their embeddable intake form.
+// GET  /intake-form?token=...  → renders branded HTML form
+// POST /api/intake-form/:token → accepts submission, creates lead, emails attorney
+app.get('/intake-form', async (req, res) => {
+  const { token } = req.query;
+  if (!token) return res.status(400).send('Missing token');
+
+  let firmName = 'Our Law Firm';
+  let primaryColor = '#7c3aed';
+  if (dbPool) {
+    try {
+      const { rows } = await dbPool.query(
+        `SELECT firm_name FROM intakeai_clients WHERE client_token=$1 LIMIT 1`, [token]
+      );
+      if (rows[0]?.firm_name) firmName = rows[0].firm_name;
+    } catch (_e) { /* use defaults */ }
+  }
+
+  res.type('text/html').send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Contact ${firmName}</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f9fafb;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:16px}
+  .card{background:#fff;border-radius:16px;box-shadow:0 4px 24px rgba(0,0,0,.08);padding:32px;max-width:480px;width:100%}
+  .logo{width:40px;height:40px;background:${primaryColor};border-radius:10px;display:flex;align-items:center;justify-content:center;margin-bottom:16px}
+  .logo svg{stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  h1{font-size:1.25rem;font-weight:700;color:#111827;margin-bottom:4px}
+  p.sub{font-size:.875rem;color:#6b7280;margin-bottom:24px}
+  label{display:block;font-size:.8rem;font-weight:600;color:#374151;margin-bottom:4px;margin-top:14px}
+  input,textarea,select{width:100%;padding:10px 14px;border:1.5px solid #e5e7eb;border-radius:8px;font-size:.875rem;color:#111827;outline:none;transition:border-color .15s}
+  input:focus,textarea:focus,select:focus{border-color:${primaryColor};box-shadow:0 0 0 3px ${primaryColor}22}
+  textarea{resize:vertical;min-height:80px}
+  button{width:100%;margin-top:20px;padding:12px;background:${primaryColor};color:#fff;font-size:.9rem;font-weight:700;border:none;border-radius:10px;cursor:pointer;transition:opacity .15s}
+  button:hover{opacity:.9}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .err{color:#dc2626;font-size:.8rem;margin-top:8px;display:none}
+  .success{text-align:center;padding:32px 0}
+  .success h2{color:#15803d;font-size:1.1rem;font-weight:700;margin:12px 0 6px}
+  .success p{color:#6b7280;font-size:.875rem}
+  .check{width:56px;height:56px;background:#dcfce7;border-radius:50%;display:flex;align-items:center;justify-content:center;margin:0 auto}
+  .pow{font-size:.7rem;color:#9ca3af;text-align:center;margin-top:20px}
+  .pow a{color:#7c3aed;text-decoration:none;font-weight:600}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="logo">
+    <svg width="20" height="20" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+  </div>
+  <h1>Contact ${firmName}</h1>
+  <p class="sub">Tell us about your legal matter and we'll get back to you within one business day.</p>
+
+  <div id="form-wrap">
+    <form id="f">
+      <label>Full Name *</label>
+      <input name="name" required placeholder="Jane Smith" autocomplete="name">
+
+      <label>Phone Number *</label>
+      <input name="phone" type="tel" required placeholder="+1 (555) 000-0000" autocomplete="tel">
+
+      <label>Email Address</label>
+      <input name="email" type="email" placeholder="jane@example.com" autocomplete="email">
+
+      <label>Briefly describe your legal matter *</label>
+      <textarea name="description" required placeholder="e.g. I was in a car accident last week and need to know my options…"></textarea>
+
+      <label>How would you prefer to be contacted?</label>
+      <select name="preferred_contact">
+        <option value="phone">Phone call</option>
+        <option value="email">Email</option>
+        <option value="either">Either is fine</option>
+      </select>
+
+      <div class="err" id="err"></div>
+      <button type="submit" id="btn">Send My Request →</button>
+    </form>
+  </div>
+
+  <div class="success" id="ok" style="display:none">
+    <div class="check">✓</div>
+    <h2>Request received!</h2>
+    <p>Thank you. An attorney from <strong>${firmName}</strong> will review your information and be in touch within one business day.</p>
+  </div>
+
+  <div class="pow">Powered by <a href="https://www.myintakeai.com" target="_blank">IntakeAI</a></div>
+</div>
+<script>
+document.getElementById('f').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = document.getElementById('btn');
+  const err = document.getElementById('err');
+  btn.textContent = 'Sending…'; btn.disabled = true; err.style.display = 'none';
+  const fd = new FormData(e.target);
+  const body = Object.fromEntries(fd.entries());
+  try {
+    const r = await fetch('/api/intake-form/${token}', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) { const d = await r.json(); throw new Error(d.error || 'Server error'); }
+    document.getElementById('form-wrap').style.display = 'none';
+    document.getElementById('ok').style.display = 'block';
+  } catch(ex) {
+    err.textContent = ex.message || 'Something went wrong. Please try again.';
+    err.style.display = 'block';
+    btn.textContent = 'Send My Request →'; btn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>`);
+});
+
+app.post('/api/intake-form/:token', async (req, res) => {
+  const clientToken = req.params.token;
+  const { name = '', phone = '', email = '', description = '', preferred_contact = 'either' } = req.body || {};
+  if (!name || !phone) return res.status(400).json({ error: 'Name and phone are required' });
+
+  // Enforce Starter lead limit (50/month)
+  if (dbPool) {
+    try {
+      const limits = await getClientPlanLimits(clientToken);
+      if (limits.max_leads_per_month !== null) {
+        const startOfMonth = new Date(); startOfMonth.setDate(1); startOfMonth.setHours(0,0,0,0);
+        const { rows } = await dbPool.query(
+          `SELECT COUNT(*) AS c FROM intakeai_leads WHERE client_token=$1 AND created_at >= $2`,
+          [clientToken, startOfMonth.toISOString()]
+        );
+        if (parseInt(rows[0]?.c || '0', 10) >= limits.max_leads_per_month) {
+          return res.status(429).json({
+            error: 'This firm has reached its monthly lead limit. Please contact them directly.',
+          });
+        }
+      }
+    } catch (_e) { /* non-fatal, continue */ }
+  }
+
+  // Build and store the lead
+  const leadId = Math.random().toString(36).slice(2, 10).toUpperCase();
+  const leadData = { id: leadId, client_token: clientToken, name, phone, email, description, preferred_contact, source: 'form', score: 50, created_at: new Date().toISOString() };
+
+  if (dbPool) {
+    try {
+      await dbPool.query(
+        `INSERT INTO intakeai_leads (client_token, name, caller_phone, email, appt_matter, source, score, preferred_contact, created_at)
+         VALUES ($1,$2,$3,$4,$5,'form',50,$6,NOW())`,
+        [clientToken, name, phone, email, description, preferred_contact]
+      );
+    } catch (_e) { /* log and continue so the user gets a response */ }
+  }
+
+  // Notify attorney
+  if (dbPool) {
+    try {
+      const { rows } = await dbPool.query(
+        `SELECT attorney_email, attorney_name, firm_name FROM intakeai_clients WHERE client_token=$1 LIMIT 1`,
+        [clientToken]
+      );
+      const firm = rows[0];
+      if (firm?.attorney_email) {
+        const subject = `New Lead — ${name} | ${firm.firm_name || 'Your Firm'}`;
+        const html = `<div style="font-family:-apple-system,sans-serif;max-width:520px">
+          <h2 style="color:#7c3aed">New Lead</h2>
+          <table style="width:100%;border-collapse:collapse">
+            <tr><td style="padding:6px 0;color:#6b7280;width:140px">Name</td><td style="padding:6px 0;font-weight:600">${name}</td></tr>
+            <tr><td style="padding:6px 0;color:#6b7280">Phone</td><td style="padding:6px 0">${phone}</td></tr>
+            <tr><td style="padding:6px 0;color:#6b7280">Email</td><td style="padding:6px 0">${email || '—'}</td></tr>
+            <tr><td style="padding:6px 0;color:#6b7280">Preferred contact</td><td style="padding:6px 0">${preferred_contact}</td></tr>
+          </table>
+          <p style="margin-top:16px;color:#374151"><strong>Legal matter:</strong><br>${description}</p>
+        </div>`;
+        const text = `New Lead: ${name}\nPhone: ${phone}\nEmail: ${email || '—'}\nPreferred: ${preferred_contact}\n\n${description}`;
+        await sendHtmlEmail(firm.attorney_email, subject, html, text);
+        if (firm.attorney_phone) await sendSMS(firm.attorney_phone, `📋 New lead: ${name}\n${phone}\n${description.slice(0, 80)}`).catch(() => {});
+      }
+    } catch (_e) { /* non-fatal */ }
+  }
+
+  res.json({ success: true });
+});
+
 // ── Tier model API ────────────────────────────────────────────────────────────
 // Returns the full capability model for a given tier (no payment IDs exposed)
 app.get('/api/plans/:tier/model', (req, res) => {
