@@ -1994,7 +1994,7 @@ async function checkReturningClient(phone, clientToken) {
   try {
     const { rows } = await dbPool.query(
       `SELECT claimed_by FROM intakeai_leads
-       WHERE client_token=$1 AND caller_phone=$2 AND claimed_by IS NOT NULL
+       WHERE client_token=$1 AND phone=$2 AND claimed_by IS NOT NULL
        ORDER BY created_at DESC LIMIT 1`,
       [clientToken, phone]
     );
@@ -5023,6 +5023,11 @@ const PLANS = {
       'Custom firm onboarding',
       'Dedicated account manager',
     ],
+    storage_notice: [
+      'Enterprise firms generate significant data volume. Database storage costs are the firm\'s responsibility and are billed at cost based on actual usage — IntakeAI does not mark up storage.',
+      'Your dedicated account manager will review storage projections during onboarding and advise on capacity planning.',
+      'Storage is provisioned per firm and scaled on demand. You will never share storage with another client.',
+    ],
     limits: {
       max_attorneys:             null,
       max_leads_per_month:       null,
@@ -6186,6 +6191,8 @@ async function initDb() {
       )
     `);
     await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS appt_slot TIMESTAMPTZ`);
+    await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS preferred_contact TEXT`);
+    await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS caller_phone TEXT`);
     await dbPool.query(`
       CREATE TABLE IF NOT EXISTS intakeai_lead_alerts (
         id              SERIAL PRIMARY KEY,
@@ -9220,7 +9227,7 @@ app.post('/api/intake-form/:token', async (req, res) => {
   if (dbPool) {
     try {
       await dbPool.query(
-        `INSERT INTO intakeai_leads (client_token, name, caller_phone, email, appt_matter, source, score, preferred_contact, created_at)
+        `INSERT INTO intakeai_leads (client_token, name, phone, email, appt_matter, source, score, preferred_contact, created_at)
          VALUES ($1,$2,$3,$4,$5,'form',50,$6,NOW())`,
         [clientToken, name, phone, email, description, preferred_contact]
       );

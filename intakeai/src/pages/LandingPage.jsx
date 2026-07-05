@@ -596,6 +596,19 @@ export default function LandingPage() {
                 <p className="text-xs text-slate-500 text-center">We'll scope your firm personally</p>
               </div>
             </div>
+            {plan.storage_notice && (
+              <div className="border-t border-white/10 px-8 md:px-10 py-5 bg-white/5">
+                <p className="text-xs font-bold text-yellow-400/80 uppercase tracking-wide mb-2">Storage &amp; Data — Enterprise Terms</p>
+                <ul className="space-y-1.5">
+                  {plan.storage_notice.map((line, i) => (
+                    <li key={i} className="text-xs text-slate-400 leading-snug flex gap-2">
+                      <span className="mt-0.5 flex-shrink-0 text-yellow-400/60">•</span>
+                      <span>{line}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
         ))}
 
