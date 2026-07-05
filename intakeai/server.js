@@ -2009,31 +2009,36 @@ function findSmartAttorney(session) {
   const FALLBACK = { name: 'an attorney', phone: '+18302653957' };
   if (!attorneys.length) return FALLBACK;
 
-  // 1. Returning client — route to their previous attorney
-  if (session.preferredAttyToken) {
+  const limits = session.planLimits || PLANS.starter.limits;
+
+  // 1. Returning client — route to their previous attorney (Elite+ only)
+  if (limits.returning_client_routing && session.preferredAttyToken) {
     const preferred = attorneys.find(a => a.attorney_token === session.preferredAttyToken && a.phone);
     if (preferred) return preferred;
   }
 
-  // 2. New client — match by practice area specialization
-  const caseArea = classifyPracticeArea(session.description || '');
-  if (caseArea !== 'general') {
-    const specialists = attorneys.filter(a => {
-      if (!a.phone) return false;
-      try { return JSON.parse(a.specializations || '[]').includes(caseArea); }
-      catch { return false; }
-    });
-    if (specialists.length > 0) {
-      // Among specialists, pick the one with the lowest case load
-      specialists.sort((a, b) => (a.case_count || 0) - (b.case_count || 0));
-      return specialists[0];
+  // 2. Smart routing — match by practice area specialization (Elite+ only)
+  if (limits.smart_routing) {
+    const caseArea = classifyPracticeArea(session.description || '');
+    if (caseArea !== 'general') {
+      const specialists = attorneys.filter(a => {
+        if (!a.phone) return false;
+        try { return JSON.parse(a.specializations || '[]').includes(caseArea); }
+        catch { return false; }
+      });
+      if (specialists.length > 0) {
+        // Among specialists, pick the one with the lowest case load
+        specialists.sort((a, b) => (a.case_count || 0) - (b.case_count || 0));
+        return specialists[0];
+      }
     }
   }
 
-  // 3. Fallback — lowest case count among any attorney with a phone
+  // 3. Fallback — first attorney with a phone (all plans)
   const withPhone = attorneys.filter(a => a.phone);
   if (!withPhone.length) return FALLBACK;
-  withPhone.sort((a, b) => (a.case_count || 0) - (b.case_count || 0));
+  // If smart_routing: sort by case_count; otherwise just take first in rotation order
+  if (limits.smart_routing) withPhone.sort((a, b) => (a.case_count || 0) - (b.case_count || 0));
   return withPhone[0];
 }
 
@@ -2378,12 +2383,17 @@ app.post('/api/phone/inbound', async (req, res) => {
       const firmName  = clientRows[0]?.firm_name || '';
 
       if (attorneys.length > 0) {
-        // Detect returning client — route them back to their previous attorney
+        // Load plan limits — governs smart routing and returning client detection
+        const planLimits = await getClientPlanLimits(clientToken);
+
+        // Detect returning client — route them back to their previous attorney (Elite+ only)
         let preferredAttyToken = null;
-        try {
-          preferredAttyToken = await checkReturningClient(from, clientToken);
-          if (preferredAttyToken) console.log(`Phone: returning client ${from} → preferred attorney ${preferredAttyToken}`);
-        } catch (_e) { /* non-fatal */ }
+        if (planLimits.returning_client_routing) {
+          try {
+            preferredAttyToken = await checkReturningClient(from, clientToken);
+            if (preferredAttyToken) console.log(`Phone: returning client ${from} → preferred attorney ${preferredAttyToken}`);
+          } catch (_e) { /* non-fatal */ }
+        }
 
         // Check each attorney's live calendar and override manual status if there's an active event
         for (const atty of attorneys) {
@@ -2406,7 +2416,7 @@ app.post('/api/phone/inbound', async (req, res) => {
           );
           const holdMsg = lang === 'es' ? 'Por favor espere mientras le conectamos.' : 'Please hold while we connect you.';
           phoneSessions.set(callSid, {
-            phase: 'dialing', attemptIdx: 0, attorneys: available, lang, preferredAttyToken,
+            phase: 'dialing', attemptIdx: 0, attorneys: available, lang, preferredAttyToken, planLimits,
             phone: from, clientToken, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice,
           });
           console.log(`Phone: routing ${from} → ${atty.name} (${atty.phone}) [${available.length} available]`);
@@ -2420,12 +2430,12 @@ app.post('/api/phone/inbound', async (req, res) => {
         const gSid = `/api/phone/gather?sid=${encodeURIComponent(callSid)}`;
 
         if (duringHours && allUnavailable) {
-          phoneSessions.set(callSid, { phase: 'intake', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, clientToken, firmName, attorneys, preferredAttyToken, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice, duringHours });
+          phoneSessions.set(callSid, { phase: 'intake', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, clientToken, firmName, attorneys, preferredAttyToken, planLimits, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice, duringHours });
           return res.type('text/xml').send(twiml(gatherF({ lang, voice: firmVoice }, gSid, greeting)));
         }
 
         // After hours or always-on mode
-        phoneSessions.set(callSid, { phase: 'intake', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, clientToken, firmName, attorneys, preferredAttyToken, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice, duringHours });
+        phoneSessions.set(callSid, { phase: 'intake', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, clientToken, firmName, attorneys, preferredAttyToken, planLimits, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice, duringHours });
         return res.type('text/xml').send(twiml(gatherF({ lang, voice: firmVoice }, gSid, greeting)));
       }
     } catch (e) {
@@ -4141,6 +4151,17 @@ app.post('/api/onboarding/save', async (req, res) => {
          primaryAtty.name, primaryAtty.email, primaryAtty.phone]
       );
 
+      // Enforce plan attorney seat limit
+      const planLimitsCfg = PLANS[plan]?.limits || PLANS.starter.limits;
+      const maxAttorneys = planLimitsCfg.max_attorneys;
+      const validAttorneys = attorneys.filter(a => a.email || a.name);
+      if (maxAttorneys !== null && validAttorneys.length > maxAttorneys) {
+        return res.status(400).json({
+          error: `Your ${PLANS[plan]?.name || plan} plan supports up to ${maxAttorneys} attorney seat${maxAttorneys === 1 ? '' : 's'}. You submitted ${validAttorneys.length}. Upgrade to add more.`,
+          upgrade_to: maxAttorneys < 10 ? (maxAttorneys < 3 ? 'pro' : 'elite') : 'enterprise',
+        });
+      }
+
       // Create attorney records for each person
       for (const [i, atty] of attorneys.entries()) {
         if (!atty.email && !atty.name) continue;
@@ -4734,6 +4755,8 @@ const USE_SQUARE = !!SQUARE_TOKEN;
 // ── Central plan config — add / edit tiers here only ─────────────────────────
 // To add a new tier: add an entry here, set the env vars in Railway,
 // and the pricing page + billing routes update automatically.
+//
+// limits: hard capability gates enforced server-side. null = unlimited / unrestricted.
 const PLANS = {
   starter: {
     key:           'starter',
@@ -4754,13 +4777,30 @@ const PLANS = {
     cta:           'Start Free — First Month On Us',
     contact_sales: false,
     features: [
-      'AI intake widget — your firm name',
+      'AI chat widget — your firm name',
       'Up to 50 leads / month',
       'Automatic lead scoring',
       'Email attorney alerts',
       'Full intake dashboard',
       'Self-guided setup (15 min)',
     ],
+    limits: {
+      max_attorneys:             1,
+      max_leads_per_month:       50,
+      phone_intake:              false,
+      bilingual:                 false,
+      vip_routing:               false,
+      smart_routing:             false,
+      returning_client_routing:  false,
+      case_logging:              false,
+      per_seat_bots:             false,
+      law_library:               false,
+    },
+    model: {
+      firm_size: 'Solo practitioner',
+      description: 'One attorney, one intake channel (chat). Max is configured during onboarding and captures new client info 24/7. Leads land in your dashboard by email alert.',
+      demo_attorneys: 1,
+    },
   },
   pro: {
     key:           'pro',
@@ -4787,6 +4827,23 @@ const PLANS = {
       'Urgency detection & routing',
       'Bilingual (English & Spanish)',
     ],
+    limits: {
+      max_attorneys:             3,
+      max_leads_per_month:       null,
+      phone_intake:              true,
+      bilingual:                 true,
+      vip_routing:               true,
+      smart_routing:             false,
+      returning_client_routing:  false,
+      case_logging:              false,
+      per_seat_bots:             false,
+      law_library:               false,
+    },
+    model: {
+      firm_size: 'Small firm (up to 3 attorneys)',
+      description: 'Chat and phone intake running simultaneously. Rachel answers calls 24/7 in English or Spanish. Alerts go to all attorneys via SMS and email. VIP caller direct-connect.',
+      demo_attorneys: 3,
+    },
   },
   elite: {
     key:           'elite',
@@ -4807,12 +4864,29 @@ const PLANS = {
     contact_sales: false,
     features: [
       'Everything in Pro',
-      'Multiple attorney profiles',
-      'Round-robin lead distribution',
+      'Up to 10 attorney profiles',
+      'Smart routing by specialization',
+      'Returning client recognition',
+      'Case log & workload balancing',
       'Admin controls & reporting',
-      'Dedicated account manager',
-      'Priority phone support',
     ],
+    limits: {
+      max_attorneys:             10,
+      max_leads_per_month:       null,
+      phone_intake:              true,
+      bilingual:                 true,
+      vip_routing:               true,
+      smart_routing:             true,
+      returning_client_routing:  true,
+      case_logging:              true,
+      per_seat_bots:             false,
+      law_library:               false,
+    },
+    model: {
+      firm_size: 'Mid-size firm (up to 10 attorneys)',
+      description: 'Smart routing matches new callers to the best-fit attorney by practice area and lowest case load. Returning clients are automatically routed back to their attorney. Full case history per attorney.',
+      demo_attorneys: 10,
+    },
   },
   enterprise: {
     key:           'enterprise',
@@ -4833,15 +4907,49 @@ const PLANS = {
     contact_sales: true,
     features: [
       'Everything in Elite',
+      'Unlimited attorneys',
       'Per-seat AI attorney bots ($125/seat)',
       'Law library AI assistant',
       'Custom firm onboarding',
       'Dedicated account manager',
-      'SLA & uptime guarantee',
     ],
+    limits: {
+      max_attorneys:             null,
+      max_leads_per_month:       null,
+      phone_intake:              true,
+      bilingual:                 true,
+      vip_routing:               true,
+      smart_routing:             true,
+      returning_client_routing:  true,
+      case_logging:              true,
+      per_seat_bots:             true,
+      law_library:               true,
+    },
+    model: {
+      firm_size: 'Large firm (20+ attorneys)',
+      description: 'Each attorney gets their own Max bot. Full smart routing with specialization matching, returning client recognition, workload balancing, and law library AI. Dedicated onboarding and account manager.',
+      demo_attorneys: 25,
+    },
   },
   // ── Add new tiers below this line ───────────────────────────────────────────
 };
+
+// Returns the capability limits for a client by reading their plan from DB.
+// Falls back to starter limits if the plan is unknown or DB is unreachable.
+async function getClientPlanLimits(clientToken) {
+  const defaultLimits = PLANS.starter.limits;
+  if (!dbPool || !clientToken) return defaultLimits;
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT plan FROM intakeai_clients WHERE client_token=$1 LIMIT 1`,
+      [clientToken]
+    );
+    const plan = rows[0]?.plan || 'starter';
+    return PLANS[plan]?.limits || defaultLimits;
+  } catch {
+    return defaultLimits;
+  }
+}
 
 // Public endpoint — pricing page reads from this (never exposes payment IDs)
 app.get('/api/plans', (_req, res) => {
@@ -8723,6 +8831,128 @@ app.post('/api/email-capture', async (req, res) => {
     body
   ).catch(console.error);
   res.json({ success: true });
+});
+
+// ── Tier model API ────────────────────────────────────────────────────────────
+// Returns the full capability model for a given tier (no payment IDs exposed)
+app.get('/api/plans/:tier/model', (req, res) => {
+  const plan = PLANS[req.params.tier];
+  if (!plan) return res.status(404).json({ error: 'Unknown tier' });
+  res.json({
+    key:            plan.key,
+    name:           plan.name,
+    tagline:        plan.tagline,
+    price:          plan.price,
+    seat_price:     plan.seat_price,
+    retainer:       plan.retainer,
+    trial_days:     plan.trial_days,
+    badge:          plan.badge,
+    features:       plan.features,
+    limits:         plan.limits,
+    model:          plan.model,
+  });
+});
+
+// Returns all tier models in one call (pricing page, onboarding selector)
+app.get('/api/plans/models', (_req, res) => {
+  res.json(Object.values(PLANS).map(p => ({
+    key:        p.key,
+    name:       p.name,
+    tagline:    p.tagline,
+    price:      p.price,
+    seat_price: p.seat_price,
+    retainer:   p.retainer,
+    trial_days: p.trial_days,
+    badge:      p.badge,
+    features:   p.features,
+    limits:     p.limits,
+    model:      p.model,
+  })));
+});
+
+// ── Demo firm seeding per tier ────────────────────────────────────────────────
+const TIER_DEMO_TOKENS = {
+  starter:    'demo_starter_solo_2026',
+  pro:        'demo_pro_smallfirm_2026',
+  elite:      'demo_elite_midfirm_2026',
+};
+
+const TIER_DEMO_FIRMS = {
+  starter: {
+    firm_name: 'Santos Law Office',
+    attorneys: [
+      { name: 'Maria Santos', role: 'associate', specializations: ['personal_injury', 'family_law'], case_count: 18, bio: 'Solo practitioner handling personal injury and family law matters across Bexar County.' },
+    ],
+  },
+  pro: {
+    firm_name: 'Caldwell & Rivera',
+    attorneys: [
+      { name: 'Derrick Caldwell',  role: 'partner',    specializations: ['criminal_defense'], case_count: 55, bio: 'Managing partner and lead criminal defense attorney. 18 years trial experience.' },
+      { name: 'Lucia Rivera',      role: 'associate',  specializations: ['immigration'],       case_count: 34, bio: 'Immigration and family law attorney. Bilingual English/Spanish.' },
+      { name: 'Aaron Shepard',     role: 'associate',  specializations: ['employment'],        case_count: 22, bio: 'Employment discrimination and wage claims. Former HR director.' },
+    ],
+  },
+  elite: {
+    firm_name: 'Blackwood, Chen & Partners',
+    attorneys: [
+      { name: 'Raymond Blackwood', role: 'partner',         specializations: ['business_law'],    case_count: 91, bio: 'Managing partner. Corporate transactions and commercial litigation.' },
+      { name: 'Stephanie Chen',    role: 'partner',         specializations: ['real_estate'],      case_count: 67, bio: 'Real estate transactions, title disputes, and commercial leasing.' },
+      { name: 'Darnell Hughes',    role: 'senior_associate',specializations: ['personal_injury'],  case_count: 48, bio: 'PI trial attorney. Auto accidents, premises liability, and workplace injuries.' },
+      { name: 'Fatima Al-Hassan',  role: 'associate',       specializations: ['immigration'],      case_count: 39, bio: 'Removal defense, asylum, and employment-based immigration.' },
+      { name: 'Peter Kowalczyk',   role: 'associate',       specializations: ['criminal_defense'], case_count: 31, bio: 'Criminal defense focusing on DWI, drug offenses, and expunctions.' },
+      { name: 'Diane Osei',        role: 'associate',       specializations: ['family_law'],       case_count: 45, bio: 'Family law specialist: divorce, custody, and protective orders.' },
+      { name: 'Lucas Ferreira',    role: 'associate',       specializations: ['employment'],       case_count: 27, bio: 'Employment law: harassment, discrimination, and wage/hour claims.' },
+      { name: 'Nadia Petrova',     role: 'associate',       specializations: ['estate_planning'],  case_count: 33, bio: 'Wills, trusts, probate administration, and guardianship.' },
+      { name: 'Jerome Butler',     role: 'associate',       specializations: ['personal_injury'],  case_count: 21, bio: 'Medical malpractice and products liability litigation.' },
+      { name: 'Cassandra Monroe',  role: 'of_counsel',      specializations: ['business_law'],     case_count: 58, bio: 'Of counsel specializing in IP licensing and technology transactions.' },
+    ],
+  },
+};
+
+app.post('/api/demo/seed/:tier', async (req, res) => {
+  const tier = req.params.tier;
+  if (!TIER_DEMO_FIRMS[tier]) return res.status(400).json({ error: `No demo firm for tier: ${tier}. Use starter, pro, or elite. Enterprise uses /api/demo/seed-firm` });
+  if (!dbPool) return res.status(503).json({ error: 'Database unavailable' });
+
+  const token    = TIER_DEMO_TOKENS[tier];
+  const firmData = TIER_DEMO_FIRMS[tier];
+
+  try {
+    await dbPool.query(`
+      INSERT INTO intakeai_clients (client_token, customer_name, firm_name, plan, email, created_at)
+      VALUES ($1, $2, $3, $4, $5, NOW())
+      ON CONFLICT (client_token) DO UPDATE SET firm_name=EXCLUDED.firm_name, plan=EXCLUDED.plan
+    `, [token, `${tier} Demo`, firmData.firm_name, tier, `demo-${tier}@intakeai.demo`]);
+
+    let inserted = 0;
+    for (const [i, atty] of firmData.attorneys.entries()) {
+      const attyToken = `demo_${tier}_atty_${i + 1}_2026`;
+      await dbPool.query(`
+        INSERT INTO intakeai_attorneys
+          (client_token, attorney_token, name, role, specializations, bio, case_count, status, rotation_order, created_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,'available',$8,NOW())
+        ON CONFLICT (attorney_token) DO UPDATE SET
+          name=EXCLUDED.name, role=EXCLUDED.role,
+          specializations=EXCLUDED.specializations, bio=EXCLUDED.bio,
+          case_count=EXCLUDED.case_count
+      `, [token, attyToken, atty.name, atty.role, JSON.stringify(atty.specializations), atty.bio, atty.case_count, i * 10]);
+      inserted++;
+    }
+
+    const planCfg = PLANS[tier];
+    res.json({
+      success: true,
+      tier,
+      firm: firmData.firm_name,
+      token,
+      attorneys_seeded: inserted,
+      limits:  planCfg.limits,
+      model:   planCfg.model,
+    });
+  } catch (e) {
+    console.error(`Demo seed ${tier} error:`, e.message);
+    res.status(500).json({ error: e.message });
+  }
 });
 
 // ── Demo firm: Harrison, Mitchell & Associates ────────────────────────────────
