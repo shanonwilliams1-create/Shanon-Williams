@@ -5070,7 +5070,6 @@ app.delete('/api/attorney/vip-contacts/:index', requireAttorneyAuth, requirePlan
 
 // Square credentials (from Square Developer Dashboard)
 const SQUARE_TOKEN   = process.env.SQUARE_ACCESS_TOKEN    || '';
-const SQUARE_APP_ID  = process.env.SQUARE_APP_ID          || '';
 const SQUARE_LOC_ID  = process.env.SQUARE_LOCATION_ID     || '';
 const SQUARE_SIG_KEY = process.env.SQUARE_WEBHOOK_SIG_KEY || '';
 const SQUARE_BASE    = (process.env.SQUARE_ENVIRONMENT || 'production') === 'sandbox'
