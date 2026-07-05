@@ -1833,6 +1833,8 @@ function twilioRequest(method, path, body) {
   });
 }
 
+app.get('/api/ping', (req, res) => res.json({ ok: true, v: 6, ts: new Date().toISOString() }));
+
 // Simple test endpoint — answers calls with a plain voice message to verify Twilio connectivity
 app.post('/api/phone/test', (req, res) => {
   res.type('text/xml').send(
