@@ -1391,7 +1391,7 @@ function twiml(inner) {
   return `<?xml version="1.0" encoding="UTF-8"?><Response>${inner}</Response>`;
 }
 // alice is Twilio's built-in voice, specifically optimized for phone/compressed audio
-const VOICE_FEMALE    = 'alice';
+const VOICE_FEMALE    = 'Polly.Joanna-Neural'; // Rachel — English phone voice
 const VOICE_MALE      = 'Polly.Matthew-Neural';
 const VOICE_FEMALE_ES = 'Polly.Lupe-Neural';   // US Spanish female
 
@@ -1568,13 +1568,13 @@ function getCurrentPhasePrompt(session) {
 
 const phoneGreeting = (firmName) =>
   firmName
-    ? `Hello, thank you for calling ${firmName}. I'm Max, your AI intake assistant. Briefly, what can I help you with today?`
-    : `Hello, thank you for calling. I'm Max, your AI intake assistant. Briefly, what can I help you with today?`;
+    ? `Hello, thank you for calling ${firmName}. I'm Rachel, your AI intake assistant. Briefly, what can I help you with today?`
+    : `Hello, thank you for calling. I'm Rachel, your AI intake assistant. Briefly, what can I help you with today?`;
 
 const phoneGreetingEs = (firmName) =>
   firmName
-    ? `Hola, gracias por llamar a ${firmName}. Soy Max, su asistente virtual. En pocas palabras, ¿en qué le puedo ayudar hoy?`
-    : `Hola, gracias por llamar. Soy Max, su asistente virtual. En pocas palabras, ¿en qué le puedo ayudar hoy?`;
+    ? `Hola, gracias por llamar a ${firmName}. Soy Rachel, su asistente virtual. En pocas palabras, ¿en qué le puedo ayudar hoy?`
+    : `Hola, gracias por llamar. Soy Rachel, su asistente virtual. En pocas palabras, ¿en qué le puedo ayudar hoy?`;
 
 const phoneIntroPrompt = phoneGreeting;
 
@@ -2134,8 +2134,8 @@ app.post('/api/phone/inbound', async (req, res) => {
   if (!clientToken) {
     const gSid = `/api/phone/gather?sid=${encodeURIComponent(callSid)}`;
     const greeting = lang === 'es'
-      ? 'Hola, gracias por llamar. Soy Max. ¿Me puede dar su nombre, por favor?'
-      : "Hello, thank you for calling. I'm Max. May I start with your name?";
+      ? 'Hola, gracias por llamar. Soy Rachel. ¿Me puede dar su nombre, por favor?'
+      : "Hello, thank you for calling. I'm Rachel. May I start with your name?";
     phoneSessions.set(callSid, { phase: 'intro', step: 0, phone: from, name: '', caseType: '', description: '', urgency: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, duringHours, firmName: 'IntakeAI', attorneys: [{ attorney_token: 'owner', name: OWNER_NAME, phone: OWNER_PHONE, email: NOTIFY_EMAIL, role: 'associate', rotation_order: 0 }], firmTz: 'America/Chicago', firmOpen: '09:00', firmClose: '17:00', voice: VOICE_FEMALE });
     console.log(`Phone: intro flow from ...${from.slice(-4)} [lang=${lang}]`);
     return res.type('text/xml').send(twiml(gatherF({ lang }, gSid, greeting)));
