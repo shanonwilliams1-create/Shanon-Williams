@@ -9668,6 +9668,9 @@ app.get('/api/demo/firm', async (req, res) => {
   }
 });
 
+// ── Health check (Railway) ────────────────────────────────────────────────────
+app.get('/health', (_req, res) => res.json({ status: 'ok' }));
+
 // ── Static frontend ───────────────────────────────────────────────────────────
 app.use(express.static(join(__dirname, 'dist')));
 app.get('*', (_req, res) => {
