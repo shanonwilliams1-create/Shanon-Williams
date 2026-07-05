@@ -1833,7 +1833,18 @@ function twilioRequest(method, path, body) {
   });
 }
 
-app.get('/api/ping', (req, res) => res.json({ ok: true, v: 6, ts: new Date().toISOString() }));
+app.get('/api/ping', (req, res) => res.json({ ok: true, v: 7, ts: new Date().toISOString() }));
+
+// Fetch last 5 Twilio error alerts to diagnose voice failures
+app.get('/api/twilio-errors', async (req, res) => {
+  if (!TWILIO_SID || !TWILIO_TOKEN) return res.status(500).json({ error: 'No Twilio creds' });
+  try {
+    const data = await twilioRequest('GET', `/2010-04-01/Accounts/${TWILIO_SID}/Notifications.json?PageSize=5`, null);
+    res.json(data);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
 
 // Simple test endpoint — answers calls with a plain voice message to verify Twilio connectivity
 app.post('/api/phone/test', (req, res) => {
