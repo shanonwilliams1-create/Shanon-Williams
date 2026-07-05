@@ -1233,8 +1233,8 @@ function getHolidayGreeting() {
 function twiml(inner) {
   return `<?xml version="1.0" encoding="UTF-8"?><Response>${inner}</Response>`;
 }
-// Salli is frequently rated clearest US female voice over compressed phone audio
-const VOICE_FEMALE    = 'Polly.Salli-Neural';
+// alice is Twilio's built-in voice, specifically optimized for phone/compressed audio
+const VOICE_FEMALE    = 'alice';
 const VOICE_MALE      = 'Polly.Matthew-Neural';
 const VOICE_FEMALE_ES = 'Polly.Lupe-Neural';   // US Spanish female
 
@@ -1957,12 +1957,14 @@ app.post('/api/phone/inbound', async (req, res) => {
     }
   }
 
-  // ── No token: skip language menu, go straight to AI intake ─────────────────
+  // ── No token: ask for name, then offer full routing (appointments included) ──
   if (!clientToken) {
     const gSid = `/api/phone/gather?sid=${encodeURIComponent(callSid)}`;
-    const greeting = lang === 'es' ? phoneGreetingEs('') : phoneGreeting('');
-    phoneSessions.set(callSid, { phase: 'intake', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, duringHours });
-    console.log(`Phone: direct intake from ...${from.slice(-4)} [lang=${lang}]`);
+    const greeting = lang === 'es'
+      ? 'Hola, gracias por llamar. ¿Me puede dar su nombre, por favor?'
+      : 'Hello, thank you for calling. May I start with your name?';
+    phoneSessions.set(callSid, { phase: 'intro', step: 0, phone: from, name: '', caseType: '', description: '', urgency: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, duringHours });
+    console.log(`Phone: intro flow from ...${from.slice(-4)} [lang=${lang}]`);
     return res.type('text/xml').send(twiml(gatherF({ lang }, gSid, greeting)));
   }
 
@@ -3031,16 +3033,29 @@ app.post('/api/phone/gather', async (req, res) => {
       }
     }
 
-    // Not confirmed — give one more attempt, then skip gracefully
+    // Not confirmed — give up to two more attempts before skipping gracefully
     if ((session.emailAttempts || 1) < 2) {
       session.emailAttempts = 2;
       session.phase = 'email_retry';
       return res.type('text/xml').send(twiml(
-        gather(gatherUrl, `No problem — let's try one more time. Please say your email address slowly and clearly.`, v)
+        gatherF(session, gatherUrl, P(session,
+          `No problem — let's try one more time. Please say your email address slowly and clearly.`,
+          `Sin problema — intentemos de nuevo. Por favor diga su correo electrónico lentamente.`
+        ))
+      ));
+    }
+    if ((session.emailAttempts || 1) < 3) {
+      session.emailAttempts = 3;
+      session.phase = 'email_respell';
+      return res.type('text/xml').send(twiml(
+        gatherF(session, gatherUrl, P(session,
+          `Let me try a different way. Please spell your email one letter at a time — for example: J — O — H — N, at, G — M — A — I — L, dot, C — O — M.`,
+          `Intentemos diferente. Por favor deletree su correo una letra a la vez — por ejemplo: J — O — H — N, arroba, G — M — A — I — L, punto, C — O — M.`
+        ))
       ));
     }
     session.email = '';
-    const skipMsg = `That is perfectly okay. We have everything we need. ${contactClosingPhrase(session)} ` +
+    const skipMsg = `That is perfectly okay. We have your information. ${contactClosingPhrase(session)} ` +
       (session.emailPhaseReturn === 'appointment'
         ? `Your appointment request has been received. We look forward to speaking with you. Take care.`
         : `Your information has been sent to the attorneys and someone will be in touch soon. You are in good hands. Take care.`);
@@ -3070,6 +3085,30 @@ app.post('/api/phone/gather', async (req, res) => {
     return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, P(session,
       `I have your email as: ${spelledR}. Is that correct? Say yes or no.`,
       `Tengo su correo como: ${spelledR}. ¿Es correcto? Diga sí o no.`
+    ))));
+  }
+
+  // ── Email respell: letter-by-letter third attempt ─────────────────────────
+  if (session.phase === 'email_respell') {
+    if (noEmailDetected(speech)) {
+      session.email = '';
+      const skipMsgRS = `That is perfectly okay. ${contactClosingPhrase(session)} ` +
+        (session.emailPhaseReturn === 'appointment'
+          ? `Your appointment request has been received. We look forward to speaking with you. Take care.`
+          : `Your information has been sent and someone will be in touch soon. You are in good hands. Take care.`);
+      phoneSessions.delete(callSid);
+      sendPostCallSms(session.phone, session.name, '', session.firmName, session).catch(console.error);
+      return res.type('text/xml').send(twiml(say(skipMsgRS, v) + '<Hangup/>'));
+    }
+    const parsedRS = parseSpokenEmail(speech);
+    session.email         = parsedRS;
+    session.emailRaw      = speech;
+    session.emailAttempts = 3;
+    session.phase         = 'email_confirm';
+    const spelledRS = spellEmail(parsedRS);
+    return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, P(session,
+      `I have your email as: ${spelledRS}. Is that correct? Say yes or no.`,
+      `Tengo su correo como: ${spelledRS}. ¿Es correcto? Diga sí o no.`
     ))));
   }
 
