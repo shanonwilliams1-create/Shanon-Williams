@@ -5604,6 +5604,60 @@ app.get('/api/square/config', (_req, res) => {
   });
 });
 
+// ── Auto-provision Square subscription plans on startup ───────────────────────
+// Runs once after initDb(). Checks DB for cached plan IDs, then env vars,
+// then creates any missing plans in Square Catalog and saves their IDs to DB.
+// No manual setup required — just set SQUARE_ACCESS_TOKEN in Railway.
+async function ensureSquarePlans() {
+  if (!SQUARE_TOKEN || !dbPool) return;
+
+  // Load any previously cached IDs from DB into PLAN_SQUARE_IDS
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT key, value FROM intakeai_settings WHERE key LIKE 'square_plan_%'`
+    );
+    for (const { key, value } of rows) {
+      const plan = key.replace('square_plan_', ''); // e.g. 'starter'
+      if (!PLAN_SQUARE_IDS[plan]) PLAN_SQUARE_IDS[plan] = value;
+    }
+  } catch (e) {
+    console.error('[square] Could not load plan IDs from DB:', e.message);
+    return;
+  }
+
+  // Which plans still need a Square catalog entry?
+  const priceMap = { starter: 14900, pro: 29900, elite: 49900 };
+  const missing = Object.keys(priceMap).filter(k => !PLAN_SQUARE_IDS[k]);
+  if (missing.length === 0) {
+    console.log('[square] Subscription plan IDs ready:', Object.entries(PLAN_SQUARE_IDS).filter(([k]) => priceMap[k]).map(([k,v]) => `${k}=${v}`).join(', '));
+    return;
+  }
+
+  console.log(`[square] Creating ${missing.length} missing subscription plan(s): ${missing.join(', ')}`);
+  try {
+    const data = await squarePost('/catalog/batch-upsert', {
+      idempotency_key: `create-intakeai-plans-${Date.now()}`,
+      batches: [{ objects: missing.map(k => buildSubPlan(`#${k}`, `IntakeAI ${k.charAt(0).toUpperCase() + k.slice(1)}`, priceMap[k])) }],
+    });
+
+    for (const obj of (data.objects || [])) {
+      if (obj.type !== 'SUBSCRIPTION_PLAN') continue;
+      const name = obj.subscription_plan_data?.name || '';
+      const planKey = name.includes('Starter') ? 'starter' : name.includes('Pro') ? 'pro' : name.includes('Elite') ? 'elite' : null;
+      if (!planKey) continue;
+      PLAN_SQUARE_IDS[planKey] = obj.id;
+      await dbPool.query(
+        `INSERT INTO intakeai_settings (key, value, updated_at) VALUES ($1,$2,NOW())
+         ON CONFLICT (key) DO UPDATE SET value=$2, updated_at=NOW()`,
+        [`square_plan_${planKey}`, obj.id]
+      ).catch(e => console.error('[square] Save plan ID error:', e.message));
+      console.log(`[square] Plan created & cached: ${name} → ${obj.id}`);
+    }
+  } catch (e) {
+    console.error('[square] Plan auto-create error:', e.message);
+  }
+}
+
 // ── Provider-agnostic checkout — Square if configured, Stripe as fallback ────
 // POST /api/checkout — used by landing page "Get Started" buttons
 app.post('/api/checkout', async (req, res) => {
@@ -6762,6 +6816,13 @@ async function initDb() {
       )
     `);
     console.log('DB: max companion tables ready');
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS intakeai_settings (
+        key        TEXT PRIMARY KEY,
+        value      TEXT NOT NULL,
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
   } catch (e) {
     console.error('DB init error:', e.message);
   }
@@ -10081,6 +10142,7 @@ app.listen(PORT, () => {
   console.log(`IntakeAI on port ${PORT} | notify → ${NOTIFY_EMAIL || '(no email set)'}`);
   initDb()
     .then(() => loadFleetFromDb())
+    .then(() => ensureSquarePlans())
     .then(() => startScheduler())
     .catch(err => console.error('[startup] DB init error:', err.message));
 });
