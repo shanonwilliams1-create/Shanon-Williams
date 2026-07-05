@@ -395,8 +395,8 @@ function StepStarterPhone({ data, update }) {
       <div className="bg-violet-50 border border-violet-100 rounded-xl p-4 space-y-1.5">
         <p className="text-sm font-semibold text-violet-800">How Rachel works on Starter</p>
         <p className="text-sm text-violet-700">• <strong>You're available during hours</strong> — call rings your phone directly</p>
-        <p className="text-sm text-violet-700">• <strong>You're busy or after hours</strong> — Rachel answers in English or Spanish, does intake, and alerts you</p>
-        <p className="text-sm text-violet-700">• Rachel captures the lead and hands it off to you — no appointment booking on Starter</p>
+        <p className="text-sm text-violet-700">• <strong>You're busy or after hours</strong> — Rachel answers in English or Spanish, does full intake, and books appointments</p>
+        <p className="text-sm text-violet-700">• Every lead is emailed and texted to you the moment the call ends</p>
       </div>
 
       <Field label="Your timezone" hint="Used to know when business hours start and end.">
