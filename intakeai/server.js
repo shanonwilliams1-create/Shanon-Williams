@@ -3430,7 +3430,13 @@ app.post('/api/phone/gather', async (req, res) => {
       return res.type('text/xml').send(twiml(say(closing, session.lang === 'es' ? VOICE_FEMALE_ES : v) + '<Hangup/>'));
     }
 
-    return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, steps[session.step].prompt(session))));
+    const nextStep = steps[session.step];
+    const nextPrompt = nextStep.prompt(session);
+    return res.type('text/xml').send(twiml(
+      nextStep.field === 'email'
+        ? gatherSpell(session, gatherUrl, nextPrompt)
+        : gatherF(session, gatherUrl, nextPrompt)
+    ));
   }
 
   // ── Email confirm: read back parsed email and ask yes/no ──────────────────
@@ -3518,7 +3524,7 @@ app.post('/api/phone/gather', async (req, res) => {
       session.emailAttempts = 2;
       session.phase = 'email_retry';
       return res.type('text/xml').send(twiml(
-        gatherF(session, gatherUrl, P(session,
+        gatherSpell(session, gatherUrl, P(session,
           `No problem — let's try one more time. Please say your email address slowly and clearly.`,
           `Sin problema — intentemos de nuevo. Por favor diga su correo electrónico lentamente.`
         ))
@@ -3614,8 +3620,8 @@ app.post('/api/phone/gather', async (req, res) => {
         // Skip "what's this about" if we already captured it from the listen phase
         if (session.apptMatter) {
           session.step = 2;
-          return res.type('text/xml').send(twiml(gather(gatherUrl,
-            `Perfect! I have you down for ${chosen.label}. What email address should we send your confirmation to?`, v)));
+          return res.type('text/xml').send(twiml(gatherSpell(session, gatherUrl,
+            `Perfect! I have you down for ${chosen.label}. What email address should we send your confirmation to?`)));
         }
         session.step = 1;
         return res.type('text/xml').send(twiml(gather(gatherUrl,
@@ -3626,10 +3632,8 @@ app.post('/api/phone/gather', async (req, res) => {
       if (session.step === 1) {
         session.apptMatter = speech;
         session.step = 2;
-        return res.type('text/xml').send(twiml(gather(gatherUrl,
-          "Almost done. What email address should we send your calendar invitation to?",
-          v
-        )));
+        return res.type('text/xml').send(twiml(gatherSpell(session, gatherUrl,
+          "Almost done. What email address should we send your calendar invitation to?")));
       }
       if (session.step === 2) {
         // Email step — parse, confirm, then complete from email_confirm
@@ -3693,7 +3697,12 @@ app.post('/api/phone/gather', async (req, res) => {
       session[steps[session.step].field] = speech;
       session.step += 1;
       if (session.step < steps.length) {
-        return res.type('text/xml').send(twiml(gather(gatherUrl, steps[session.step].prompt(), v)));
+        const apptNextStep = steps[session.step];
+        return res.type('text/xml').send(twiml(
+          apptNextStep.field === 'email'
+            ? gatherSpell(session, gatherUrl, apptNextStep.prompt())
+            : gather(gatherUrl, apptNextStep.prompt(), v)
+        ));
       }
     }
   }
