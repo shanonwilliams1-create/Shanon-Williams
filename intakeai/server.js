@@ -1972,6 +1972,71 @@ function generateIcs({ title, startIso, durationMin = 60, description = '', orga
   ].filter(Boolean).join('\r\n');
 }
 
+// ── Practice-area classifier ─────────────────────────────────────────────────
+function classifyPracticeArea(text) {
+  const t = (text || '').toLowerCase();
+  if (/accident|injur|personal injur|car crash|slip.?and.?fall|medical malprac|wrongful death/.test(t)) return 'personal_injury';
+  if (/criminal|dui|dwi|arrest|charg|felony|misdemeanor|assault|drug|theft|robbery|murder/.test(t)) return 'criminal_defense';
+  if (/divorce|custody|child support|family|domestic|adoption|marriage|spousal/.test(t)) return 'family_law';
+  if (/immigrat|visa|green card|citizenship|deport|asylum/.test(t)) return 'immigration';
+  if (/employ|workplace|discriminat|harass|wrongful terminat|wage|labor union/.test(t)) return 'employment';
+  if (/real estate|property|title|mortgage|lease|landlord|tenant|foreclosure/.test(t)) return 'real_estate';
+  if (/estate|will|trust|probate|inherit|guardian/.test(t)) return 'estate_planning';
+  if (/business|contract|corporation|llc|partnership|commercial|trademark|ip|intellectual/.test(t)) return 'business_law';
+  return 'general';
+}
+
+// ── Returning client lookup ──────────────────────────────────────────────────
+async function checkReturningClient(phone, clientToken) {
+  if (!dbPool || !phone || !clientToken) return null;
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT claimed_by FROM intakeai_leads
+       WHERE client_token=$1 AND caller_phone=$2 AND claimed_by IS NOT NULL
+       ORDER BY created_at DESC LIMIT 1`,
+      [clientToken, phone]
+    );
+    return rows[0]?.claimed_by || null;
+  } catch (e) {
+    console.error('checkReturningClient error:', e.message);
+    return null;
+  }
+}
+
+// ── Smart attorney matcher ───────────────────────────────────────────────────
+function findSmartAttorney(session) {
+  const attorneys = session.attorneys || [];
+  const FALLBACK = { name: 'an attorney', phone: '+18302653957' };
+  if (!attorneys.length) return FALLBACK;
+
+  // 1. Returning client — route to their previous attorney
+  if (session.preferredAttyToken) {
+    const preferred = attorneys.find(a => a.attorney_token === session.preferredAttyToken && a.phone);
+    if (preferred) return preferred;
+  }
+
+  // 2. New client — match by practice area specialization
+  const caseArea = classifyPracticeArea(session.description || '');
+  if (caseArea !== 'general') {
+    const specialists = attorneys.filter(a => {
+      if (!a.phone) return false;
+      try { return JSON.parse(a.specializations || '[]').includes(caseArea); }
+      catch { return false; }
+    });
+    if (specialists.length > 0) {
+      // Among specialists, pick the one with the lowest case load
+      specialists.sort((a, b) => (a.case_count || 0) - (b.case_count || 0));
+      return specialists[0];
+    }
+  }
+
+  // 3. Fallback — lowest case count among any attorney with a phone
+  const withPhone = attorneys.filter(a => a.phone);
+  if (!withPhone.length) return FALLBACK;
+  withPhone.sort((a, b) => (a.case_count || 0) - (b.case_count || 0));
+  return withPhone[0];
+}
+
 async function sendCalendarInvite({ clientName, clientEmail, apptSlot, apptMatter, attorneyName, organizerEmail }) {
   if (!clientEmail || !apptSlot) return null;
   const ics = generateIcs({
@@ -2313,6 +2378,13 @@ app.post('/api/phone/inbound', async (req, res) => {
       const firmName  = clientRows[0]?.firm_name || '';
 
       if (attorneys.length > 0) {
+        // Detect returning client — route them back to their previous attorney
+        let preferredAttyToken = null;
+        try {
+          preferredAttyToken = await checkReturningClient(from, clientToken);
+          if (preferredAttyToken) console.log(`Phone: returning client ${from} → preferred attorney ${preferredAttyToken}`);
+        } catch (_e) { /* non-fatal */ }
+
         // Check each attorney's live calendar and override manual status if there's an active event
         for (const atty of attorneys) {
           if (atty.calendar_url) {
@@ -2334,7 +2406,7 @@ app.post('/api/phone/inbound', async (req, res) => {
           );
           const holdMsg = lang === 'es' ? 'Por favor espere mientras le conectamos.' : 'Please hold while we connect you.';
           phoneSessions.set(callSid, {
-            phase: 'dialing', attemptIdx: 0, attorneys: available, lang,
+            phase: 'dialing', attemptIdx: 0, attorneys: available, lang, preferredAttyToken,
             phone: from, clientToken, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice,
           });
           console.log(`Phone: routing ${from} → ${atty.name} (${atty.phone}) [${available.length} available]`);
@@ -2348,12 +2420,12 @@ app.post('/api/phone/inbound', async (req, res) => {
         const gSid = `/api/phone/gather?sid=${encodeURIComponent(callSid)}`;
 
         if (duringHours && allUnavailable) {
-          phoneSessions.set(callSid, { phase: 'intake', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, clientToken, firmName, attorneys, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice, duringHours });
+          phoneSessions.set(callSid, { phase: 'intake', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, clientToken, firmName, attorneys, preferredAttyToken, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice, duringHours });
           return res.type('text/xml').send(twiml(gatherF({ lang, voice: firmVoice }, gSid, greeting)));
         }
 
         // After hours or always-on mode
-        phoneSessions.set(callSid, { phase: 'intake', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, clientToken, firmName, attorneys, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice, duringHours });
+        phoneSessions.set(callSid, { phase: 'intake', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, clientToken, firmName, attorneys, preferredAttyToken, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice, duringHours });
         return res.type('text/xml').send(twiml(gatherF({ lang, voice: firmVoice }, gSid, greeting)));
       }
     } catch (e) {
@@ -2827,7 +2899,7 @@ app.post('/api/phone/gather', async (req, res) => {
     if (wantsAttorney || urgent) {
       // They want to reach an attorney — treat as urgent and offer connection
       const FALLBACK_EC = { name: 'an attorney', phone: '+18302012262' };
-      const dialableEC = session.attorneys?.find(a => a.phone) || FALLBACK_EC;
+      const dialableEC = findSmartAttorney(session);
       session.phase = 'urgency-check';
       return res.type('text/xml').send(twiml(
         gather(gatherUrl, `Understood, ${session.name || ''}. Would you like me to try reaching the attorney right now?`, v)
@@ -3005,7 +3077,7 @@ app.post('/api/phone/gather', async (req, res) => {
     const lowerUC = speech.toLowerCase();
     const wantsContact = /yes|yeah|please|do|try|go ahead|sure|absolutely/.test(lowerUC);
     const FALLBACK_ATTORNEY_UC = { name: 'an attorney', phone: '+18302012262' };
-    const dialableAttyUC = session.attorneys?.find(a => a.phone) || FALLBACK_ATTORNEY_UC;
+    const dialableAttyUC = findSmartAttorney(session);
 
     if (wantsContact && dialableAttyUC) {
       session.phase    = 'holding-for-appt';
@@ -3156,7 +3228,7 @@ app.post('/api/phone/gather', async (req, res) => {
     session.apptType = pickedPhone ? 'phone' : 'in-person';
 
     const FALLBACK_ATTORNEY_ATS = { name: 'an attorney', phone: '+18302653957' };
-    const dialableAttyAts = session.attorneys?.find(a => a.phone) || FALLBACK_ATTORNEY_ATS;
+    const dialableAttyAts = findSmartAttorney(session);
 
     if (dialableAttyAts) {
       session.phase = 'holding-for-appt';
@@ -3215,7 +3287,7 @@ app.post('/api/phone/gather', async (req, res) => {
     // Any attorney with a phone — try to connect regardless of status toggle.
     // Fallback number used if no attorney is configured in the DB.
     const FALLBACK_ATTORNEY = { name: 'an attorney', phone: '+18302653957' };
-    const dialableAtty = session.attorneys?.find(a => a.phone) || FALLBACK_ATTORNEY;
+    const dialableAtty = findSmartAttorney(session);
 
     // Caller wants to speak with someone live → try to connect immediately
     if (wantsSpeakNow && !wantsAppt && dialableAtty) {
@@ -3301,7 +3373,7 @@ app.post('/api/phone/gather', async (req, res) => {
     );
 
     const FALLBACK_ATTORNEY_PIVOT = { name: 'an attorney', phone: '+18302653957' };
-    const dialableAttyPivot = session.attorneys?.find(a => a.phone) || FALLBACK_ATTORNEY_PIVOT;
+    const dialableAttyPivot = findSmartAttorney(session);
 
     if (pivotLive && dialableAttyPivot) {
       session.phase    = 'holding-for-appt';
@@ -5721,6 +5793,23 @@ async function initDb() {
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS vip_phones TEXT DEFAULT '[]'`);
     await dbPool.query(`ALTER TABLE intakeai_clients   ADD COLUMN IF NOT EXISTS voice TEXT DEFAULT 'Polly.Joanna'`);
     await dbPool.query(`ALTER TABLE intakeai_clients   ADD COLUMN IF NOT EXISTS escalation_minutes INTEGER DEFAULT 5`);
+    await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS specializations TEXT DEFAULT '[]'`);
+    await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS bio TEXT`);
+    await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS case_count INTEGER DEFAULT 0`);
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS intakeai_attorney_cases (
+        id             SERIAL PRIMARY KEY,
+        attorney_token TEXT NOT NULL,
+        client_token   TEXT NOT NULL,
+        case_type      TEXT,
+        practice_area  TEXT,
+        title          TEXT,
+        outcome        TEXT,
+        year           INTEGER,
+        summary        TEXT,
+        created_at     TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
 
     // ── Attorney auth tables ──────────────────────────────────────────────────
     await dbPool.query(`
@@ -8634,6 +8723,254 @@ app.post('/api/email-capture', async (req, res) => {
     body
   ).catch(console.error);
   res.json({ success: true });
+});
+
+// ── Demo firm: Harrison, Mitchell & Associates ────────────────────────────────
+const DEMO_FIRM_TOKEN = 'demo_harrison_mitchell_2026';
+
+const DEMO_ATTORNEYS = [
+  // Personal Injury (6)
+  { name: 'Marcus Thompson',   role: 'associate', specializations: ['personal_injury'], case_count: 47, bio: 'Board-certified civil trial attorney with 12 years focusing on catastrophic injury and wrongful death cases across Texas.' },
+  { name: 'Elena Vasquez',     role: 'associate', specializations: ['personal_injury'], case_count: 38, bio: 'Former insurance defense attorney, now fighting for plaintiffs. Fluent in Spanish. Specializes in trucking and auto accidents.' },
+  { name: 'James Patterson',   role: 'senior_associate', specializations: ['personal_injury'], case_count: 62, bio: 'Lead trial lawyer with $50M+ in verdicts. Focuses on medical malpractice and products liability.' },
+  { name: 'Priya Nair',        role: 'associate', specializations: ['personal_injury'], case_count: 29, bio: 'Personal injury litigator concentrating on slip-and-fall, premises liability, and dog bite cases.' },
+  { name: 'Robert Delacroix',  role: 'associate', specializations: ['personal_injury'], case_count: 51, bio: 'Handles complex multi-party injury cases and class actions. Former prosecutor with trial experience in 12 counties.' },
+  { name: 'Hannah Kowalski',   role: 'associate', specializations: ['personal_injury'], case_count: 22, bio: 'Emerging PI litigator specializing in rideshare accidents, workplace injuries, and nursing home abuse.' },
+  // Criminal Defense (5)
+  { name: 'David Sinclair',    role: 'senior_associate', specializations: ['criminal_defense'], case_count: 88, bio: 'Former ADA with 15 years criminal defense experience. Handles felony trials, appeals, and post-conviction relief.' },
+  { name: 'Keisha Williams',   role: 'associate', specializations: ['criminal_defense'], case_count: 55, bio: 'Aggressive criminal defense attorney focused on DWI, drug offenses, and violent crimes in Bexar County.' },
+  { name: 'Carlos Reyes',      role: 'associate', specializations: ['criminal_defense'], case_count: 41, bio: 'Bilingual criminal defense counsel. Handles white-collar crime, federal charges, and immigration consequences.' },
+  { name: 'Alexandra Brennan', role: 'associate', specializations: ['criminal_defense'], case_count: 33, bio: 'Specializes in juvenile defense, expunctions, and non-disclosures. Former public defender for 8 years.' },
+  { name: 'Tyrone Jackson',    role: 'associate', specializations: ['criminal_defense'], case_count: 60, bio: 'Trial lawyer focused on violent crimes, weapons charges, and federal criminal defense.' },
+  // Family Law (4)
+  { name: 'Sophia Chen',       role: 'associate', specializations: ['family_law'], case_count: 74, bio: 'Board-certified family law specialist. High-asset divorce, CPS defense, and contested custody litigation.' },
+  { name: 'Nathan Brooks',     role: 'associate', specializations: ['family_law'], case_count: 49, bio: 'Collaborative divorce and mediation specialist. Handles adoptions, guardianships, and paternity matters.' },
+  { name: 'Isabelle Moreau',   role: 'associate', specializations: ['family_law'], case_count: 36, bio: 'International family law with cross-border custody cases. Former Hague Convention specialist at the State Department.' },
+  { name: 'Derek Fitzpatrick', role: 'associate', specializations: ['family_law'], case_count: 28, bio: 'Domestic violence protective orders, CPS cases, and emergency custody modifications.' },
+  // Corporate/Business (3)
+  { name: 'Victoria Hammond',  role: 'partner', specializations: ['business_law'], case_count: 112, bio: 'Founding partner. Mergers & acquisitions, entity formation, and commercial contract disputes.' },
+  { name: 'Raj Patel',         role: 'associate', specializations: ['business_law'], case_count: 43, bio: 'Business litigation and IP attorney. Handles trademark disputes, trade secret cases, and non-compete enforcement.' },
+  { name: 'Courtney Whitfield',role: 'associate', specializations: ['business_law'], case_count: 31, bio: 'Startup counsel and commercial real estate transactions. Former BigLaw associate.' },
+  // Immigration (3)
+  { name: 'Miguel Guerrero',   role: 'associate', specializations: ['immigration'], case_count: 95, bio: 'Bilingual immigration attorney. Removal defense, asylum, DACA, and family-based petitions.' },
+  { name: 'Anya Volkov',       role: 'associate', specializations: ['immigration'], case_count: 67, bio: 'Employment-based immigration, H-1B, L-1, O-1 visas, and naturalization proceedings.' },
+  { name: 'Samuel Okonkwo',    role: 'associate', specializations: ['immigration'], case_count: 44, bio: 'Asylum and refugee law specialist. Handles complex removal proceedings and appeals to the BIA.' },
+  // Employment (2)
+  { name: 'Lisa Nakamura',     role: 'associate', specializations: ['employment'], case_count: 58, bio: 'Employment discrimination, sexual harassment, and FMLA retaliation cases. Former EEOC investigator.' },
+  { name: 'Benjamin Holloway', role: 'associate', specializations: ['employment'], case_count: 39, bio: 'Wage and hour class actions, non-compete agreements, and whistleblower/retaliation matters.' },
+  // Real Estate (1)
+  { name: 'Teresa Gallagher',  role: 'associate', specializations: ['real_estate'], case_count: 53, bio: 'Residential and commercial real estate closings, title disputes, and landlord-tenant litigation.' },
+  // Estate Planning (1)
+  { name: 'William Ashworth',  role: 'senior_associate', specializations: ['estate_planning'], case_count: 81, bio: 'Estate planning and probate litigator. Wills, trusts, guardianships, and complex probate administration.' },
+];
+
+const DEMO_CASES = {
+  Marcus_Thompson: [
+    { case_type: 'auto_accident', practice_area: 'personal_injury', title: 'Rodriguez v. Lone Star Freight', outcome: 'Settlement $1.2M', year: 2023, summary: 'Client struck by commercial truck on I-35. Spinal fusion surgery required. Negotiated pre-trial settlement covering medical costs, lost wages, and pain and suffering.' },
+    { case_type: 'wrongful_death', practice_area: 'personal_injury', title: 'In re Estate of Morales', outcome: 'Verdict $2.8M', year: 2022, summary: 'Wrongful death suit against nursing facility for fall resulting in fatal head injury. Jury awarded full damages plus punitive.' },
+    { case_type: 'slip_fall', practice_area: 'personal_injury', title: 'Kim v. Alamo Grocers', outcome: 'Settlement $185K', year: 2024, summary: 'Wet floor slip-and-fall in grocery store. Client sustained knee ligament tears. Resolved favorably without trial.' },
+  ],
+  Elena_Vasquez: [
+    { case_type: 'auto_accident', practice_area: 'personal_injury', title: 'Fuentes v. Hill Country Logistics', outcome: 'Settlement $875K', year: 2023, summary: 'Rear-end collision by commercial van. Herniated discs requiring surgery. Bilingual representation for Spanish-speaking family.' },
+    { case_type: 'auto_accident', practice_area: 'personal_injury', title: 'Mendoza v. City of San Antonio', outcome: 'Settlement $350K', year: 2024, summary: 'Pothole-related bicycle accident causing fractured pelvis. Municipal liability claim settled after mediation.' },
+    { case_type: 'products_liability', practice_area: 'personal_injury', title: 'Garza v. TacoBrand Equipment', outcome: 'Dismissed favorable', year: 2022, summary: 'Defective fryer equipment burned client at restaurant. Manufacturer settled before discovery closed.' },
+  ],
+  James_Patterson: [
+    { case_type: 'medical_malpractice', practice_area: 'personal_injury', title: 'Thomas v. Baptist Health System', outcome: 'Verdict $4.1M', year: 2021, summary: 'Surgical error during routine gallbladder removal caused permanent bowel damage. Expert testimony from three board-certified surgeons.' },
+    { case_type: 'products_liability', practice_area: 'personal_injury', title: 'Class Action: Defective Hip Implants', outcome: 'Settlement $14.7M (class)', year: 2023, summary: 'Led local counsel for multi-district litigation against device manufacturer. 37 Texas plaintiffs included.' },
+    { case_type: 'wrongful_death', practice_area: 'personal_injury', title: 'Harrington v. South Texas Rail', outcome: 'Settlement $3.5M', year: 2024, summary: 'Railroad crossing fatality. Established failure to maintain warning signals as proximate cause.' },
+  ],
+  Priya_Nair: [
+    { case_type: 'slip_fall', practice_area: 'personal_injury', title: 'Patel v. Downtown Hotel Group', outcome: 'Settlement $220K', year: 2024, summary: 'Hotel lobby slip on unmarked wet tile. Client suffered wrist fracture and PTSD. Settled at mediation.' },
+    { case_type: 'dog_bite', practice_area: 'personal_injury', title: 'Nguyen v. Homeowner', outcome: 'Settlement $95K', year: 2023, summary: 'Severe dog bite on child client. Homeowner liability policy exhausted. Plastic surgery costs fully covered.' },
+    { case_type: 'premises_liability', practice_area: 'personal_injury', title: 'Okafor v. Retail Chain Inc.', outcome: 'Settlement $140K', year: 2022, summary: 'Falling merchandise injured client in store aisle. Negligent shelving demonstrated through store surveillance.' },
+  ],
+  Robert_Delacroix: [
+    { case_type: 'construction_accident', practice_area: 'personal_injury', title: 'Rivera v. General Contractor LLC', outcome: 'Verdict $1.8M', year: 2022, summary: 'Scaffold collapse on commercial build site. Four plaintiffs. OSHA violations established negligence per se.' },
+    { case_type: 'auto_accident', practice_area: 'personal_injury', title: 'Multi-Vehicle I-10 Pileup', outcome: 'Settlement $2.1M (3 claimants)', year: 2023, summary: 'Led coordinated representation of three families injured in chain-reaction crash caused by impaired driver.' },
+    { case_type: 'workplace_injury', practice_area: 'personal_injury', title: 'Castillo v. Oil Field Services', outcome: 'Settlement $680K', year: 2024, summary: 'Oilfield equipment failure caused third-degree burns. Third-party liability claim separate from workers comp.' },
+  ],
+  Hannah_Kowalski: [
+    { case_type: 'rideshare_accident', practice_area: 'personal_injury', title: 'Lee v. Rideshare Driver & Platform', outcome: 'Settlement $210K', year: 2024, summary: 'Uber driver ran red light injuring passenger. Platform and driver jointly liable. Settled pre-suit.' },
+    { case_type: 'nursing_home_abuse', practice_area: 'personal_injury', title: 'In re Thompson Sr.', outcome: 'Settlement $320K', year: 2023, summary: 'Nursing home neglect resulting in Stage 4 pressure ulcers and sepsis. Facility cited by DADS.' },
+    { case_type: 'workplace_injury', practice_area: 'personal_injury', title: 'Hernandez v. Distribution Warehouse', outcome: 'Pending', year: 2025, summary: 'Forklift accident causing traumatic brain injury. OSHA investigation ongoing. Trial set for Q4 2025.' },
+  ],
+  David_Sinclair: [
+    { case_type: 'felony_trial', practice_area: 'criminal_defense', title: 'State v. Andrews (Aggravated Robbery)', outcome: 'Acquittal', year: 2023, summary: 'Eyewitness identification challenged through expert testimony. Jury returned not-guilty verdict after 4-hour deliberation.' },
+    { case_type: 'federal_defense', practice_area: 'criminal_defense', title: 'US v. Blackwell (Wire Fraud)', outcome: 'Charges reduced, probation', year: 2022, summary: 'Federal wire fraud indictment. Negotiated plea to single misdemeanor count with no prison time.' },
+    { case_type: 'appeal', practice_area: 'criminal_defense', title: 'In re Petition for Writ — Sanchez', outcome: 'Conviction overturned', year: 2024, summary: 'Fourth Court of Appeals reversed murder conviction based on ineffective assistance at trial and Brady violations.' },
+    { case_type: 'dwi', practice_area: 'criminal_defense', title: 'State v. Monroe (DWI Felony Repeat)', outcome: 'Reduced to Class A Misd.', year: 2024, summary: 'Third DWI with BAC of 0.19. Challenged field sobriety test administration and breathalyzer calibration records.' },
+  ],
+  Keisha_Williams: [
+    { case_type: 'dwi', practice_area: 'criminal_defense', title: 'State v. Harper (DWI w/ Child Passenger)', outcome: 'Probation, no jail', year: 2023, summary: 'DWI with minor in vehicle. Suppressed traffic stop evidence; negotiated deferred adjudication.' },
+    { case_type: 'drug_offense', practice_area: 'criminal_defense', title: 'State v. Coleman (Possession PG1)', outcome: 'Drug court, dismissed', year: 2024, summary: 'PG1 felony narcotics possession. Client completed 18-month drug court program; case dismissed.' },
+    { case_type: 'assault', practice_area: 'criminal_defense', title: 'State v. Reyes (Aggravated Assault)', outcome: 'Self-defense acquittal', year: 2022, summary: 'Bar altercation charged as aggravated assault with deadly weapon. Evidence supported self-defense. Jury acquitted.' },
+  ],
+  Carlos_Reyes: [
+    { case_type: 'white_collar', practice_area: 'criminal_defense', title: 'State v. Espinoza (Healthcare Fraud)', outcome: 'Plea, probation', year: 2023, summary: 'Billing fraud charges against medical practice owner. Negotiated restitution agreement with no felony conviction.' },
+    { case_type: 'drug_offense', practice_area: 'criminal_defense', title: 'US v. Vega (Federal Drug Trafficking)', outcome: 'Sentence reduced 40%', year: 2022, summary: 'Federal mandatory minimum case. Argued successfully for safety valve and substantial assistance departure.' },
+    { case_type: 'immigration_consequence', practice_area: 'criminal_defense', title: 'State v. Torres (Criminal Defense + Removal)', outcome: 'Conviction avoided, LPR status preserved', year: 2024, summary: 'Analyzed immigration consequences of proposed plea. Restructured plea to preserve lawful permanent resident status.' },
+  ],
+  Alexandra_Brennan: [
+    { case_type: 'juvenile', practice_area: 'criminal_defense', title: 'In re J.W. (Juvenile Aggravated Assault)', outcome: 'Deferred Prosecution, probation', year: 2024, summary: 'Juvenile felony charge. Diverted from adult court. Client completed community service and counseling.' },
+    { case_type: 'expunction', practice_area: 'criminal_defense', title: 'Expunction for Former Client', outcome: 'Granted', year: 2023, summary: 'Expunged two misdemeanor arrests where charges were never filed. Client now employed in law enforcement.' },
+    { case_type: 'misdemeanor', practice_area: 'criminal_defense', title: 'State v. Flores (Theft < $2500)', outcome: 'Deferred Adjudication', year: 2024, summary: 'Shoplifting charge for first-time offender. Secured deferred adjudication; no conviction on record.' },
+  ],
+  Tyrone_Jackson: [
+    { case_type: 'murder', practice_area: 'criminal_defense', title: 'State v. Williams (Capital Murder)', outcome: 'Hung jury, retrial pending', year: 2023, summary: 'Capital murder trial. Challenged cell phone tower evidence and co-conspirator testimony. Jury deadlocked 11-1.' },
+    { case_type: 'weapons', practice_area: 'criminal_defense', title: 'State v. Green (Unlawful Carry)', outcome: 'Dismissed', year: 2024, summary: 'Unlawful carry charge suppressed after establishing lack of reasonable suspicion for initial stop.' },
+    { case_type: 'assault', practice_area: 'criminal_defense', title: 'State v. Brooks (Domestic Assault Enhanced)', outcome: 'Acquittal', year: 2022, summary: 'Domestic assault allegation by estranged spouse. Prior inconsistent statements and recantation led to acquittal.' },
+  ],
+  Sophia_Chen: [
+    { case_type: 'high_asset_divorce', practice_area: 'family_law', title: 'In re Marriage of Chen', outcome: 'Settlement — equal division', year: 2023, summary: '$4.2M marital estate including business interests and retirement accounts. Forensic accountant engaged. Settled at mediation.' },
+    { case_type: 'custody', practice_area: 'family_law', title: 'CPS Intervention — Rodriguez Family', outcome: 'Children returned to parents', year: 2024, summary: 'Represented parents in CPS removal case. Completed service plan and achieved family reunification within 6 months.' },
+    { case_type: 'custody', practice_area: 'family_law', title: 'Modification of Conservatorship', outcome: 'Primary conservatorship granted', year: 2022, summary: 'Post-divorce modification based on material change in circumstances. Client became primary managing conservator.' },
+  ],
+  Nathan_Brooks: [
+    { case_type: 'collaborative_divorce', practice_area: 'family_law', title: 'Collaborative Divorce — Davis', outcome: 'Agreement reached out of court', year: 2024, summary: '15-year marriage dissolved collaboratively. Custom parenting plan and equitable property division without litigation.' },
+    { case_type: 'adoption', practice_area: 'family_law', title: 'Stepparent Adoption — Miller', outcome: 'Finalized', year: 2023, summary: 'Stepparent adoption following TPR of biological father. Guided family through home study and court hearing.' },
+    { case_type: 'paternity', practice_area: 'family_law', title: 'Paternity Establishment — Johnson', outcome: 'Paternity established, access order', year: 2024, summary: 'Unmarried father sought legal rights. DNA testing ordered by court; client granted joint managing conservatorship.' },
+  ],
+  Isabelle_Moreau: [
+    { case_type: 'international_custody', practice_area: 'family_law', title: 'Hague Convention Return Petition — Beaumont', outcome: 'Return ordered', year: 2023, summary: 'Child wrongfully retained in France by non-custodial parent. Filed Hague petition; return order issued within 60 days.' },
+    { case_type: 'divorce', practice_area: 'family_law', title: 'Divorce — Dual-Citizen Spouse', outcome: 'TX jurisdiction established, divorce finalized', year: 2024, summary: 'Complex jurisdictional dispute. Established Texas as home state; obtained divorce with support order enforceable internationally.' },
+    { case_type: 'custody', practice_area: 'family_law', title: 'International Relocation Request — Silva', outcome: 'Relocation denied', year: 2022, summary: 'Opposed custodial parent relocation to Brazil. Court denied based on child best interest factors and sibling proximity.' },
+  ],
+  Derek_Fitzpatrick: [
+    { case_type: 'protective_order', practice_area: 'family_law', title: 'Emergency Protective Order — Nguyen', outcome: 'Granted, 2-year order', year: 2024, summary: 'Emergency EPO granted within 24 hours following documented domestic assault. Two-year final order entered.' },
+    { case_type: 'cps_defense', practice_area: 'family_law', title: 'SAPCR — Foster Placement Challenge', outcome: 'Placement reversed', year: 2023, summary: 'Challenged CPS placement preference for non-relative foster home over qualified grandparent. Court reversed placement.' },
+    { case_type: 'divorce', practice_area: 'family_law', title: 'Protective Order Divorce — Turner', outcome: 'Finalized with EPO in place', year: 2024, summary: 'Represented survivor of DV in contested divorce. Coordinated with shelter and law enforcement throughout proceedings.' },
+  ],
+  Victoria_Hammond: [
+    { case_type: 'ma', practice_area: 'business_law', title: 'Acquisition of Gulf Coast Marine Supplies', outcome: 'Closed $8.4M', year: 2023, summary: 'Represented buyer in asset purchase of regional marine supply chain. Led due diligence, drafted purchase agreement.' },
+    { case_type: 'business_litigation', practice_area: 'business_law', title: 'Breach of JV Agreement — Construction Sector', outcome: 'Settlement $1.6M', year: 2024, summary: 'Joint venture partner diverted corporate opportunity. Enforced contractual fiduciary duties at mediation.' },
+    { case_type: 'entity_formation', practice_area: 'business_law', title: 'Series LLC — Real Estate Portfolio', outcome: 'Completed', year: 2022, summary: 'Structured 14-property portfolio under Texas Series LLC for asset protection and tax efficiency.' },
+  ],
+  Raj_Patel: [
+    { case_type: 'trademark', practice_area: 'business_law', title: 'Trademark Infringement — Tech Brand', outcome: 'Injunction granted', year: 2024, summary: 'Obtained TRO and preliminary injunction against competitor using confusingly similar mark in same SIC code.' },
+    { case_type: 'trade_secret', practice_area: 'business_law', title: 'Trade Secret Misappropriation — Logistics Company', outcome: 'Settlement $420K', year: 2023, summary: 'Former employee took customer database and route optimization software. DTSA federal claim settled in 4 months.' },
+    { case_type: 'non_compete', practice_area: 'business_law', title: 'Non-Compete Enforcement — Medical Group', outcome: 'Injunction enforced', year: 2022, summary: 'Physician non-compete challenged by former employee. Demonstrated legitimate business interest; injunction maintained on appeal.' },
+  ],
+  Courtney_Whitfield: [
+    { case_type: 'startup_counsel', practice_area: 'business_law', title: 'Series A Round — SaaS Startup', outcome: 'Closed $3.2M', year: 2024, summary: 'Led legal closing for Series A. Drafted term sheet, stock purchase agreement, and investor rights agreement.' },
+    { case_type: 'commercial_real_estate', practice_area: 'business_law', title: 'Office Tower Lease Negotiation', outcome: 'Favorable terms secured', year: 2023, summary: 'Negotiated 10-year commercial lease for professional services firm. TI allowance doubled from initial offer.' },
+    { case_type: 'contract_dispute', practice_area: 'business_law', title: 'IT Services Contract Dispute', outcome: 'Settlement $85K', year: 2022, summary: 'Software vendor failed to deliver on SLA obligations. Recovered implementation costs plus penalties.' },
+  ],
+  Miguel_Guerrero: [
+    { case_type: 'removal_defense', practice_area: 'immigration', title: 'Removal Defense — Alvarez', outcome: 'Removal terminated', year: 2024, summary: 'ICE removal proceedings based on 10-year-old misdemeanor. Argued exceptional hardship; IJ terminated removal.' },
+    { case_type: 'asylum', practice_area: 'immigration', title: 'Asylum — Guatemalan Family', outcome: 'Asylum granted', year: 2023, summary: 'Gang persecution asylum claim. Established nexus to particular social group (family-based). Grant affirmed by BIA.' },
+    { case_type: 'family_petition', practice_area: 'immigration', title: 'I-130/I-485 Adjustment — Martinez', outcome: 'Green card approved', year: 2024, summary: 'Concurrent filing for spouse of US citizen. RFE responded successfully; green card issued in 8 months.' },
+  ],
+  Anya_Volkov: [
+    { case_type: 'h1b', practice_area: 'immigration', title: 'H-1B Cap Exempt Petition — University', outcome: 'Approved', year: 2024, summary: 'H-1B cap-exempt petition for research scientist at R1 university. Approved without RFE in 30 days.' },
+    { case_type: 'l1', practice_area: 'immigration', title: 'L-1A Intracompany Transfer — Tech Firm', outcome: 'Approved', year: 2023, summary: 'Multinational manager transferred from Canadian subsidiary. L-1A blanket petition approved with 3-year validity.' },
+    { case_type: 'naturalization', practice_area: 'immigration', title: 'Naturalization — Complex Criminal History', outcome: 'Citizenship granted', year: 2024, summary: 'Applicant had 12-year-old misdemeanor DWI conviction. Filed detailed brief establishing good moral character; granted.' },
+  ],
+  Samuel_Okonkwo: [
+    { case_type: 'asylum', practice_area: 'immigration', title: 'Asylum — Nigerian Political Activist', outcome: 'Granted', year: 2023, summary: 'Persecution by political faction. Country condition evidence from Amnesty International. Asylum granted in full.' },
+    { case_type: 'bia_appeal', practice_area: 'immigration', title: 'BIA Appeal — Eritrean Asylum Denial', outcome: 'Remanded', year: 2024, summary: 'Immigration judge denied claim without credibility findings. BIA remanded for full credibility determination.' },
+    { case_type: 'withholding', practice_area: 'immigration', title: 'Convention Against Torture — Salvadoran Client', outcome: 'CAT protection granted', year: 2022, summary: 'Asylum deadline missed; alternative CAT claim developed based on police torture evidence. Protection granted.' },
+  ],
+  Lisa_Nakamura: [
+    { case_type: 'discrimination', practice_area: 'employment', title: 'EEOC Charge — Race Discrimination', outcome: 'EEOC settlement $95K', year: 2024, summary: 'Pattern of race-based promotion denials at regional logistics firm. EEOC investigation confirmed disparate treatment.' },
+    { case_type: 'harassment', practice_area: 'employment', title: 'Sexual Harassment — Hospitality Chain', outcome: 'Settlement $340K', year: 2023, summary: 'Documented supervisor harassment and retaliation. Obtained confidential settlement and policy reform commitment.' },
+    { case_type: 'fmla', practice_area: 'employment', title: 'FMLA Retaliation — Healthcare Worker', outcome: 'Federal suit settled $180K', year: 2022, summary: 'Nurse terminated after taking approved FMLA leave. Filed in W.D. Texas; settled on eve of trial.' },
+  ],
+  Benjamin_Holloway: [
+    { case_type: 'wage_hour', practice_area: 'employment', title: 'FLSA Collective Action — Restaurant Workers', outcome: 'Settlement $1.1M (class)', year: 2023, summary: 'Tip pool misappropriation and off-the-clock work. 68 plaintiffs. Settled before class certification hearing.' },
+    { case_type: 'non_compete', practice_area: 'employment', title: 'Non-Compete Defense — Salesperson', outcome: 'TRO denied, client retained job', year: 2024, summary: 'Former employer sought emergency TRO. Successfully argued overbreadth and lack of protectable interest.' },
+    { case_type: 'whistleblower', practice_area: 'employment', title: 'Dodd-Frank Retaliation — Finance Sector', outcome: 'Settlement $225K', year: 2022, summary: 'Financial analyst reported securities violations; terminated within 90 days. Dodd-Frank protected disclosure established.' },
+  ],
+  Teresa_Gallagher: [
+    { case_type: 'title_dispute', practice_area: 'real_estate', title: 'Title Cloud Removal — Galveston Property', outcome: 'Clear title established', year: 2024, summary: 'Quiet title action to remove 40-year-old lien from estate sale. Successfully litigated over heirship dispute.' },
+    { case_type: 'landlord_tenant', practice_area: 'real_estate', title: 'Commercial Eviction — Mixed-Use Building', outcome: 'Writ of possession issued', year: 2023, summary: 'Non-paying commercial tenant in breach for 7 months. Expedited forcible detainer proceeding; writ issued in 21 days.' },
+    { case_type: 'real_estate_closing', practice_area: 'real_estate', title: 'Industrial Complex Acquisition', outcome: 'Closed $6.8M', year: 2022, summary: 'Represented buyer in purchase of 4-acre industrial complex. Negotiated environmental indemnity and title insurance carve-outs.' },
+  ],
+  William_Ashworth: [
+    { case_type: 'estate_planning', practice_area: 'estate_planning', title: 'Complex Trust Design — Ashworth Family', outcome: 'Completed', year: 2023, summary: 'Designed dynasty trust structure for $12M estate minimizing estate tax and providing for three generations.' },
+    { case_type: 'probate', practice_area: 'estate_planning', title: 'Contested Will — Henderson Estate', outcome: 'Will upheld', year: 2024, summary: 'Adult child challenged will validity on undue influence grounds. Successfully defended testamentary capacity and voluntariness.' },
+    { case_type: 'guardianship', practice_area: 'estate_planning', title: 'Adult Guardianship — Cognitive Decline', outcome: 'Guardianship granted', year: 2022, summary: 'Established guardianship of person and estate for parent with advanced dementia. Appointed professional guardian.' },
+    { case_type: 'probate', practice_area: 'estate_planning', title: 'Heirship Determination — Intestate Estate', outcome: 'Heirs determined, estate distributed', year: 2023, summary: 'No will, disputed heirs across two states. Filed application to determine heirship; court approved agreed order.' },
+  ],
+};
+
+app.post('/api/demo/seed-firm', async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'Database unavailable' });
+  try {
+    // Upsert the demo firm client record
+    await dbPool.query(`
+      INSERT INTO intakeai_clients (client_token, customer_name, firm_name, email, created_at)
+      VALUES ($1, $2, $3, $4, NOW())
+      ON CONFLICT (client_token) DO UPDATE SET firm_name = EXCLUDED.firm_name
+    `, [DEMO_FIRM_TOKEN, 'Harrison Mitchell Demo', 'Harrison, Mitchell & Associates', 'demo@harrisonmitchell.law']);
+
+    const inserted = { attorneys: 0, cases: 0 };
+
+    for (const atty of DEMO_ATTORNEYS) {
+      const token = `demo_${atty.name.replace(/\s+/g, '_').toLowerCase()}_2026`;
+      const keyName = atty.name.replace(/\s+/g, '_');
+      await dbPool.query(`
+        INSERT INTO intakeai_attorneys
+          (client_token, attorney_token, name, role, specializations, bio, case_count, status, rotation_order, created_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,'available',0,NOW())
+        ON CONFLICT (attorney_token) DO UPDATE SET
+          name=EXCLUDED.name, role=EXCLUDED.role,
+          specializations=EXCLUDED.specializations, bio=EXCLUDED.bio,
+          case_count=EXCLUDED.case_count
+      `, [
+        DEMO_FIRM_TOKEN, token, atty.name, atty.role,
+        JSON.stringify(atty.specializations), atty.bio, atty.case_count,
+      ]);
+      inserted.attorneys++;
+
+      const cases = DEMO_CASES[keyName] || [];
+      for (const c of cases) {
+        await dbPool.query(`
+          INSERT INTO intakeai_attorney_cases
+            (attorney_token, client_token, case_type, practice_area, title, outcome, year, summary, created_at)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW())
+          ON CONFLICT DO NOTHING
+        `, [token, DEMO_FIRM_TOKEN, c.case_type, c.practice_area, c.title, c.outcome, c.year, c.summary]);
+        inserted.cases++;
+      }
+    }
+
+    res.json({ success: true, firm: 'Harrison, Mitchell & Associates', token: DEMO_FIRM_TOKEN, ...inserted });
+  } catch (e) {
+    console.error('Demo seed error:', e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.get('/api/attorneys/:token/cases', async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'Database unavailable' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_attorney_cases WHERE attorney_token=$1 ORDER BY year DESC, id DESC`,
+      [req.params.token]
+    );
+    res.json({ cases: rows });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.get('/api/demo/firm', async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'Database unavailable' });
+  try {
+    const { rows: attorneys } = await dbPool.query(
+      `SELECT a.attorney_token, a.name, a.role, a.specializations, a.bio, a.case_count, a.status,
+              COUNT(c.id) AS logged_cases
+       FROM intakeai_attorneys a
+       LEFT JOIN intakeai_attorney_cases c ON c.attorney_token = a.attorney_token
+       WHERE a.client_token=$1
+       GROUP BY a.id ORDER BY a.role, a.name`,
+      [DEMO_FIRM_TOKEN]
+    );
+    res.json({ firm: 'Harrison, Mitchell & Associates', token: DEMO_FIRM_TOKEN, attorneys });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
 });
 
 // ── Static frontend ───────────────────────────────────────────────────────────
