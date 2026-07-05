@@ -376,7 +376,7 @@ const BRAND_PS_ES = `*(P.D. — También me puede tener en su propia computadora
 // ─────────────────────────────────────────────────────────────────────────────
 
 const INTAKE_STEPS = [
-  (s) => `Hey — quick question. 👋\n\nAre you dealing with something right now, or trying to understand your options before something gets worse?\n\nEither way I can help — what's going on?${s && s.showBrandPs !== false ? '\n\n' + BRAND_PS_EN : ''}`,
+  (s) => `Hey — I'm Max. 👋\n\nAre you dealing with something right now, or trying to understand your options before something gets worse?\n\nEither way I can help — what's going on?${s && s.showBrandPs !== false ? '\n\n' + BRAND_PS_EN : ''}`,
 
   (s) => `Got it. Before I connect you with the right attorney — who am I talking to? What's your name?`,
 
@@ -416,7 +416,7 @@ const INTAKE_STEPS = [
 
 // ── Spanish translations ──────────────────────────────────────────────────────
 const INTAKE_STEPS_ES = [
-  (s) => `Hola — pregunta rápida. 👋\n\n¿Está enfrentando algo ahora mismo, o quiere entender sus opciones antes de que las cosas empeoren?\n\nDe cualquier manera puedo ayudar — ¿qué está pasando?${s && s.showBrandPs !== false ? '\n\n' + BRAND_PS_ES : ''}`,
+  (s) => `Hola — soy Max. 👋\n\n¿Está enfrentando algo ahora mismo, o quiere entender sus opciones antes de que las cosas empeoren?\n\nDe cualquier manera puedo ayudar — ¿qué está pasando?${s && s.showBrandPs !== false ? '\n\n' + BRAND_PS_ES : ''}`,
   (s) => `Entendido. Antes de conectarle con el abogado correcto — ¿con quién estoy hablando? ¿Cómo se llama?`,
   (s) => {
     const caseType = (s.caseType || '').toLowerCase();
@@ -1510,13 +1510,13 @@ function getCurrentPhasePrompt(session) {
 
 const phoneGreeting = (firmName) =>
   firmName
-    ? `Hello, thank you for calling ${firmName}. Briefly, what can I help you with today?`
-    : `Hello, thank you for calling. Briefly, what can I help you with today?`;
+    ? `Hello, thank you for calling ${firmName}. I'm Max, your AI intake assistant. Briefly, what can I help you with today?`
+    : `Hello, thank you for calling. I'm Max, your AI intake assistant. Briefly, what can I help you with today?`;
 
 const phoneGreetingEs = (firmName) =>
   firmName
-    ? `Hola, gracias por llamar a ${firmName}. En pocas palabras, ¿en qué le puedo ayudar hoy?`
-    : `Hola, gracias por llamar. En pocas palabras, ¿en qué le puedo ayudar hoy?`;
+    ? `Hola, gracias por llamar a ${firmName}. Soy Max, su asistente virtual. En pocas palabras, ¿en qué le puedo ayudar hoy?`
+    : `Hola, gracias por llamar. Soy Max, su asistente virtual. En pocas palabras, ¿en qué le puedo ayudar hoy?`;
 
 const phoneIntroPrompt = phoneGreeting;
 
@@ -2076,8 +2076,8 @@ app.post('/api/phone/inbound', async (req, res) => {
   if (!clientToken) {
     const gSid = `/api/phone/gather?sid=${encodeURIComponent(callSid)}`;
     const greeting = lang === 'es'
-      ? 'Hola, gracias por llamar. ¿Me puede dar su nombre, por favor?'
-      : 'Hello, thank you for calling. May I start with your name?';
+      ? 'Hola, gracias por llamar. Soy Max. ¿Me puede dar su nombre, por favor?'
+      : "Hello, thank you for calling. I'm Max. May I start with your name?";
     phoneSessions.set(callSid, { phase: 'intro', step: 0, phone: from, name: '', caseType: '', description: '', urgency: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, duringHours, firmName: 'IntakeAI', attorneys: [{ attorney_token: 'owner', name: OWNER_NAME, phone: OWNER_PHONE, email: NOTIFY_EMAIL, role: 'associate', rotation_order: 0 }], firmTz: 'America/Chicago', firmOpen: '09:00', firmClose: '17:00', voice: VOICE_FEMALE });
     console.log(`Phone: intro flow from ...${from.slice(-4)} [lang=${lang}]`);
     return res.type('text/xml').send(twiml(gatherF({ lang }, gSid, greeting)));
