@@ -562,24 +562,29 @@ export default function LandingPage() {
                   <span className="text-yellow-400 text-xs font-bold tracking-wider uppercase">{plan.badge} — {plan.name}</span>
                 </div>
                 <p className="text-2xl font-bold text-white mb-2">{plan.tagline}</p>
-                <div className="flex flex-wrap gap-6 text-sm mt-4">
-                  <div>
-                    <p className="text-slate-400 text-xs mb-1">Monthly base</p>
-                    <p className="text-white font-bold text-xl">${plan.price?.toLocaleString()}<span className="text-slate-400 font-normal text-sm">/mo</span></p>
+                {plan.description && (
+                  <p className="text-slate-300 text-sm leading-relaxed mb-2">{plan.description}</p>
+                )}
+                {plan.price && (
+                  <div className="flex flex-wrap gap-6 text-sm mt-4">
+                    <div>
+                      <p className="text-slate-400 text-xs mb-1">Monthly base</p>
+                      <p className="text-white font-bold text-xl">${plan.price?.toLocaleString()}<span className="text-slate-400 font-normal text-sm">/mo</span></p>
+                    </div>
+                    {plan.seat_price && (
+                      <div>
+                        <p className="text-slate-400 text-xs mb-1">Per attorney seat</p>
+                        <p className="text-white font-bold text-xl">${plan.seat_price}<span className="text-slate-400 font-normal text-sm">/seat/mo</span></p>
+                      </div>
+                    )}
+                    {plan.retainer && (
+                      <div>
+                        <p className="text-slate-400 text-xs mb-1">Setup retainer</p>
+                        <p className="text-white font-bold text-xl">${plan.retainer?.toLocaleString()}<span className="text-slate-400 font-normal text-sm"> one-time</span></p>
+                      </div>
+                    )}
                   </div>
-                  {plan.seat_price && (
-                    <div>
-                      <p className="text-slate-400 text-xs mb-1">Per attorney seat</p>
-                      <p className="text-white font-bold text-xl">${plan.seat_price}<span className="text-slate-400 font-normal text-sm">/seat/mo</span></p>
-                    </div>
-                  )}
-                  {plan.retainer && (
-                    <div>
-                      <p className="text-slate-400 text-xs mb-1">Setup retainer</p>
-                      <p className="text-white font-bold text-xl">${plan.retainer?.toLocaleString()}<span className="text-slate-400 font-normal text-sm"> one-time</span></p>
-                    </div>
-                  )}
-                </div>
+                )}
               </div>
               <div className="flex flex-col gap-3 min-w-[200px]">
                 <ul className="space-y-2 mb-4">
