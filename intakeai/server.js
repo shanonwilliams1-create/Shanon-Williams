@@ -1833,7 +1833,15 @@ function twilioRequest(method, path, body) {
   });
 }
 
-app.get('/api/ping', (req, res) => res.json({ ok: true, v: 7, ts: new Date().toISOString() }));
+app.get('/api/ping', (req, res) => res.json({ ok: true, v: 8, ts: new Date().toISOString() }));
+
+// Echo endpoint — Twilio POSTs here, we return what we received so we can see body/headers
+app.post('/api/phone/echo', (req, res) => {
+  console.log('ECHO body:', JSON.stringify(req.body));
+  res.type('text/xml').send(
+    `<?xml version="1.0" encoding="UTF-8"?><Response><Say voice="Polly.Joanna">Echo received. Call SID: ${req.body?.CallSid || 'none'}.</Say></Response>`
+  );
+});
 
 // Fetch last 5 Twilio error alerts to diagnose voice failures
 app.get('/api/twilio-errors', async (req, res) => {
@@ -1881,7 +1889,7 @@ app.get('/api/setup-webhook', async (req, res) => {
 app.get('/api/setup-test', async (req, res) => {
   if (!TWILIO_SID || !TWILIO_TOKEN || !TWILIO_FROM) return res.status(500).json({ error: 'Twilio env vars not set' });
   const base = process.env.APP_URL || `https://${req.get('host')}`;
-  const voiceUrl = `${base}/api/phone/test`;
+  const voiceUrl = `${base}/api/phone/echo`;
   try {
     const listData = await twilioRequest('GET', `/2010-04-01/Accounts/${TWILIO_SID}/IncomingPhoneNumbers.json?PhoneNumber=${encodeURIComponent(TWILIO_FROM)}`, null);
     const pn = listData?.incoming_phone_numbers?.[0];
