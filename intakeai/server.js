@@ -8113,6 +8113,90 @@ start();
 </html>`);
 });
 
+// ── Remote Installation Scheduling ────────────────────────────────────────────
+const bookedSlots = new Map(); // key: 'YYYY-MM-DD-HH' → { name, email }
+
+function getAvailableSlots() {
+  const slots = [];
+  const now = new Date();
+  // Work in CST offset (UTC-6 standard / UTC-5 daylight)
+  const cstOffset = -6 * 60; // conservative: always use CST
+  const toCST = (d) => new Date(d.getTime() + (cstOffset + d.getTimezoneOffset()) * 60000);
+  const cstNow = toCST(now);
+
+  for (let d = 1; d <= 21; d++) {
+    const candidate = new Date(now);
+    candidate.setDate(candidate.getDate() + d);
+    const cst = toCST(candidate);
+    const dow = cst.getDay();
+    if (dow === 0 || dow === 6) continue; // skip weekends
+
+    const year  = cst.getFullYear();
+    const month = String(cst.getMonth() + 1).padStart(2, '0');
+    const day   = String(cst.getDate()).padStart(2, '0');
+    const dateStr = `${year}-${month}-${day}`;
+
+    // 10am–4pm CST, on the hour (7 slots)
+    for (let h = 10; h <= 16; h++) {
+      const key = `${dateStr}-${h}`;
+      if (!bookedSlots.has(key)) {
+        const ampm = h < 12 ? 'AM' : 'PM';
+        const display = h <= 12 ? `${h}:00 ${ampm}` : `${h - 12}:00 ${ampm}`;
+        slots.push({ key, date: dateStr, hour: h, display, label: display + ' CST' });
+      }
+    }
+  }
+  return slots;
+}
+
+app.get('/api/schedule/slots', (_req, res) => {
+  res.json({ slots: getAvailableSlots() });
+});
+
+app.post('/api/schedule/book', async (req, res) => {
+  const { name, email, phone, slot, plan, notes } = req.body || {};
+  if (!name || !email || !slot) return res.status(400).json({ error: 'name, email, and slot are required' });
+  if (bookedSlots.has(slot)) return res.status(409).json({ error: 'That slot was just taken — please pick another time.' });
+
+  bookedSlots.set(slot, { name, email });
+
+  const [year, month, day, hour] = slot.split('-');
+  const h = parseInt(hour, 10);
+  const ampm = h < 12 ? 'AM' : 'PM';
+  const displayTime = (h <= 12 ? h : h - 12) + ':00 ' + ampm + ' CST';
+  const displayDate = `${month}/${day}/${year}`;
+
+  // SMS to owner
+  const ownerSms = `📅 Max Install Booked!\nName: ${name}\nEmail: ${email}\nPhone: ${phone || 'not provided'}\nWhen: ${displayDate} at ${displayTime}\nPlan: ${plan || 'not specified'}\nNotes: ${notes || 'none'}`;
+  sendSMS(OWNER_PHONE, ownerSms).catch(() => {});
+
+  // Confirmation email to client
+  if (SENDGRID_KEY) {
+    const html = `
+<div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:32px 24px;background:#f9f9f9;">
+  <div style="background:#7c3aed;border-radius:8px 8px 0 0;padding:24px 28px;">
+    <span style="font-size:18px;color:#e9d5ff;font-weight:300;">intake</span><span style="font-size:18px;color:#fff;font-weight:700;">AI</span>
+  </div>
+  <div style="background:#fff;border:1px solid #ede9fe;border-top:none;border-radius:0 0 8px 8px;padding:28px;">
+    <h2 style="color:#1e1338;font-size:20px;margin:0 0 12px;">You're booked, ${name}.</h2>
+    <p style="color:#6b5b9a;font-size:14px;line-height:1.6;margin:0 0 16px;">
+      Your Max remote installation is confirmed for <strong style="color:#7c3aed;">${displayDate} at ${displayTime}</strong>.
+    </p>
+    <p style="color:#6b5b9a;font-size:14px;line-height:1.6;margin:0 0 16px;">
+      We'll reach out to you at this email address before your session with a link to join. The setup typically takes 30–45 minutes and requires screen sharing access.
+    </p>
+    <p style="color:#6b5b9a;font-size:14px;margin:0 0 4px;">Questions?</p>
+    <p style="font-size:14px;margin:0;"><a href="mailto:hello@myintakeai.com" style="color:#7c3aed;">hello@myintakeai.com</a> &nbsp;·&nbsp; <a href="tel:+15126768893" style="color:#7c3aed;">(512) 676-8893</a></p>
+  </div>
+</div>`;
+    sendHtmlEmail(email, `Max Installation — ${displayDate} at ${displayTime}`, html,
+      `Hi ${name},\n\nYour Max remote installation is confirmed for ${displayDate} at ${displayTime} CST.\n\nWe'll reach out before your session with a join link.\n\nQuestions? hello@myintakeai.com or (512) 676-8893\n\n— IntakeAI Team`
+    ).catch(() => {});
+  }
+
+  res.json({ success: true, displayDate, displayTime });
+});
+
 // ── Static frontend ───────────────────────────────────────────────────────────
 app.use(express.static(join(__dirname, 'dist')));
 app.get('*', (_req, res) => {

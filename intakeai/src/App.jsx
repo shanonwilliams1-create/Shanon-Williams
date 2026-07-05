@@ -7,6 +7,7 @@ import AttorneyLogin from './pages/attorney/AttorneyLogin.jsx';
 import AttorneyVerify from './pages/attorney/AttorneyVerify.jsx';
 import AttorneyDashboard from './pages/attorney/AttorneyDashboard.jsx';
 import SetPassword from './pages/attorney/SetPassword.jsx';
+import SchedulePage from './pages/SchedulePage.jsx';
 
 export default function App() {
   return (
@@ -14,6 +15,7 @@ export default function App() {
       <Routes>
         <Route path="/admin" element={<ProspectTracker />} />
         <Route path="/onboarding" element={<OnboardingPage />} />
+        <Route path="/schedule" element={<SchedulePage />} />
         <Route path="/attorney/login" element={<AttorneyLogin />} />
         <Route path="/attorney/verify" element={<AttorneyVerify />} />
         <Route path="/attorney/dashboard" element={<AttorneyDashboard />} />
