@@ -578,13 +578,17 @@ function parseSpokenEmail(speech) {
   // Already a valid email? Return it directly.
   const direct = s.match(/[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}/);
   if (direct) return direct[0];
-  // Replace spoken words with symbols
+  // Replace spoken words with symbols / digits
   s = s
     .replace(/\bat\s+sign\b/g, '@').replace(/\bat\b/g, '@')
     .replace(/\bdot\b/g, '.').replace(/\bperiod\b/g, '.')
     .replace(/\bdash\b/g, '-').replace(/\bhyphen\b/g, '-')
     .replace(/\bunderscore\b/g, '_').replace(/\bblank\b/g, '')
-    .replace(/\bspace\b/g, '').replace(/\bno\s+space\b/g, '');
+    .replace(/\bspace\b/g, '').replace(/\bno\s+space\b/g, '')
+    .replace(/\bone\b/g, '1').replace(/\btwo\b/g, '2').replace(/\bthree\b/g, '3')
+    .replace(/\bfour\b/g, '4').replace(/\bfive\b/g, '5').replace(/\bsix\b/g, '6')
+    .replace(/\bseven\b/g, '7').replace(/\beight\b/g, '8').replace(/\bnine\b/g, '9')
+    .replace(/\bzero\b/g, '0');
   // Map phonetic words to single letters, collapse spaced-out letters
   const tokens = s.split(/\s+/);
   const mapped = tokens.map(t => {
@@ -639,15 +643,36 @@ function parseLetterStrict(speech) {
 }
 
 function spellEmail(email) {
+  const COMMON_DOMAINS = {
+    'gmail.com':      'Gmail dot com',
+    'yahoo.com':      'Yahoo dot com',
+    'hotmail.com':    'Hotmail dot com',
+    'outlook.com':    'Outlook dot com',
+    'icloud.com':     'iCloud dot com',
+    'aol.com':        'A O L dot com',
+    'me.com':         'me dot com',
+    'mac.com':        'Mac dot com',
+    'live.com':       'Live dot com',
+    'protonmail.com': 'Proton Mail dot com',
+    'proton.me':      'Proton dot me',
+    'msn.com':        'M S N dot com',
+    'comcast.net':    'Comcast dot net',
+    'att.net':        'A T T dot net',
+    'verizon.net':    'Verizon dot net',
+    'sbcglobal.net':  'S B C Global dot net',
+  };
   const [local, domain] = (email || '').split('@');
-  const spellPart = (s) => (s || '').split('').map(c => {
-    if (c === '.') return ' dot ';
-    if (c === '-') return ' dash ';
-    if (c === '_') return ' underscore ';
-    return /[a-z0-9]/i.test(c) ? c.toUpperCase() : c;
-  }).join(' ');
+  const spellChar = (c) => {
+    if (c === '.') return 'dot';
+    if (c === '-') return 'dash';
+    if (c === '_') return 'underscore';
+    if (/[0-9]/.test(c)) return `the number ${c}`;
+    return `the letter ${c.toUpperCase()}`;
+  };
+  const spellPart = (s) => (s || '').split('').map(spellChar).join(', ');
   if (!domain) return spellPart(email || '');
-  return `${spellPart(local)}, at, ${spellPart(domain)}`;
+  const domainStr = COMMON_DOMAINS[domain] || spellPart(domain);
+  return `${spellPart(local)}, at, ${domainStr}`;
 }
 
 // Returns true for jail lines, anonymous numbers, and toll-free collect-call services
@@ -1294,6 +1319,22 @@ function longGatherF(session, action, text) {
     `<Gather input="speech" action="${action}" method="POST" ` +
     `speechTimeout="5" timeout="20" language="${lang}" ` +
     `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
+    `</Gather>` +
+    `<Redirect method="POST">${action}</Redirect>`
+  );
+}
+// Spelling gather — uses default STT (not enhanced) so individual letters aren't
+// auto-corrected into words. Longer silence timeout to allow pauses between letters.
+function gatherSpell(session, action, text) {
+  const es    = session?.lang === 'es';
+  const voice = es ? VOICE_FEMALE_ES : (session?.voice || VOICE_FEMALE);
+  const lang  = es ? 'es-US' : 'en-US';
+  const safe  = (text || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  return (
+    `<Say voice="${voice}">${safe}</Say>` +
+    `<Gather input="speech" action="${action}" method="POST" ` +
+    `speechTimeout="6" timeout="25" language="${lang}" ` +
+    `speechModel="default" actionOnEmptyResult="true">` +
     `</Gather>` +
     `<Redirect method="POST">${action}</Redirect>`
   );
@@ -3048,17 +3089,17 @@ app.post('/api/phone/gather', async (req, res) => {
       session.emailAttempts = 3;
       session.phase = 'email_respell';
       return res.type('text/xml').send(twiml(
-        gatherF(session, gatherUrl, P(session,
-          `Let me try a different way. Please spell your email one letter at a time — for example: J — O — H — N, at, G — M — A — I — L, dot, C — O — M.`,
-          `Intentemos diferente. Por favor deletree su correo una letra a la vez — por ejemplo: J — O — H — N, arroba, G — M — A — I — L, punto, C — O — M.`
+        gatherSpell(session, gatherUrl, P(session,
+          `No problem. One last try — please spell each letter slowly with a pause between them. For example: S... H... A... N... O... N, at, icloud, dot, com.`,
+          `Sin problema. Un último intento — deletree cada letra lentamente con una pausa entre ellas.`
         ))
       ));
     }
     session.email = '';
-    const skipMsg = `That is perfectly okay. We have your information. ${contactClosingPhrase(session)} ` +
+    const skipMsg = `That is perfectly okay. We are sending you a text message right now — just reply to it with your email address and we will add it to your file. ` +
       (session.emailPhaseReturn === 'appointment'
         ? `Your appointment request has been received. We look forward to speaking with you. Take care.`
-        : `Your information has been sent to the attorneys and someone will be in touch soon. You are in good hands. Take care.`);
+        : `Your information has been sent and someone will be in touch soon. You are in good hands. Take care.`);
     phoneSessions.delete(callSid);
     sendPostCallSms(session.phone, session.name, '', session.firmName, session).catch(console.error);
     return res.type('text/xml').send(twiml(say(skipMsg, v) + '<Hangup/>'));
@@ -3089,10 +3130,13 @@ app.post('/api/phone/gather', async (req, res) => {
   }
 
   // ── Email respell: letter-by-letter third attempt ─────────────────────────
+  // Uses gatherSpell (default STT, no enhanced) so letters aren't auto-corrected to words.
+  // Uses parseLetterStrict to map individual letter sounds (tee→t, ess→s, etc.)
   if (session.phase === 'email_respell') {
     if (noEmailDetected(speech)) {
       session.email = '';
       const skipMsgRS = `That is perfectly okay. ${contactClosingPhrase(session)} ` +
+        `We will send you a text message right now — just reply to it with your email address and we will add it to your file. ` +
         (session.emailPhaseReturn === 'appointment'
           ? `Your appointment request has been received. We look forward to speaking with you. Take care.`
           : `Your information has been sent and someone will be in touch soon. You are in good hands. Take care.`);
@@ -3100,7 +3144,7 @@ app.post('/api/phone/gather', async (req, res) => {
       sendPostCallSms(session.phone, session.name, '', session.firmName, session).catch(console.error);
       return res.type('text/xml').send(twiml(say(skipMsgRS, v) + '<Hangup/>'));
     }
-    const parsedRS = parseSpokenEmail(speech);
+    const parsedRS = parseLetterStrict(speech);
     session.email         = parsedRS;
     session.emailRaw      = speech;
     session.emailAttempts = 3;
