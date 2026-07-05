@@ -381,6 +381,56 @@ function StepAlerts({ data, updateAttorney, addAttorney, removeAttorney, plan })
   );
 }
 
+// ── Step 3: Phone setup — Starter (simplified) ───────────────────────────────
+function StepStarterPhone({ data, update }) {
+  return (
+    <div className="space-y-6">
+      <div>
+        <h2 className="text-xl font-bold text-gray-900">Phone — Rachel</h2>
+        <p className="text-sm text-gray-500 mt-1">
+          Rachel answers every missed or after-hours call for you, collects the caller's name, case details, and contact info — then alerts you instantly.
+        </p>
+      </div>
+
+      <div className="bg-violet-50 border border-violet-100 rounded-xl p-4 space-y-1.5">
+        <p className="text-sm font-semibold text-violet-800">How Rachel works on Starter</p>
+        <p className="text-sm text-violet-700">• <strong>You're available during hours</strong> — call rings your phone directly</p>
+        <p className="text-sm text-violet-700">• <strong>You're busy or after hours</strong> — Rachel answers, does intake, and alerts you</p>
+        <p className="text-sm text-violet-700">• No appointment booking on Starter — Rachel captures the lead and hands it off to you</p>
+      </div>
+
+      <Field label="Your timezone" hint="Used to know when business hours start and end.">
+        <select value={data.timezone} onChange={e => update('timezone', e.target.value)}
+          className="w-full px-4 py-2.5 border border-gray-200 rounded-lg text-sm text-gray-900
+                     focus:outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-100">
+          {TIMEZONES.map(tz => (
+            <option key={tz.value} value={tz.value}>{tz.label}</option>
+          ))}
+        </select>
+      </Field>
+
+      <div className="grid grid-cols-2 gap-4">
+        <Field label="Office opens">
+          <input type="time" value={data.businessOpen}
+            onChange={e => update('businessOpen', e.target.value)}
+            className="w-full px-4 py-2.5 border border-gray-200 rounded-lg text-sm
+                       focus:outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-100" />
+        </Field>
+        <Field label="Office closes">
+          <input type="time" value={data.businessClose}
+            onChange={e => update('businessClose', e.target.value)}
+            className="w-full px-4 py-2.5 border border-gray-200 rounded-lg text-sm
+                       focus:outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-100" />
+        </Field>
+      </div>
+
+      <div className="bg-gray-50 border border-gray-200 rounded-xl p-4 text-sm text-gray-500">
+        You'll get the Twilio webhook URL on the next screen. Setup takes about 5 minutes.
+      </div>
+    </div>
+  );
+}
+
 // ── Step 3: Phone setup (Pro / Elite / Enterprise only) ───────────────────────
 function StepPhone({ data, update }) {
   return (
@@ -472,7 +522,7 @@ function StepPhone({ data, update }) {
 }
 
 // ── Done screen — Starter ─────────────────────────────────────────────────────
-function DoneScreenStarter({ data, token, formUrl }) {
+function DoneScreenStarter({ data, token, formUrl, webhookUrl }) {
   const iframeCode = `<iframe\n  src="${formUrl}"\n  width="100%"\n  height="560"\n  frameborder="0"\n  style="border-radius:16px;box-shadow:0 4px 24px rgba(0,0,0,.08)"\n  title="Contact ${data.firmName || 'Our Firm'}">\n</iframe>`;
 
   return (
@@ -516,13 +566,34 @@ function DoneScreenStarter({ data, token, formUrl }) {
             </p>
           </div>
 
+          {/* Rachel phone webhook */}
+          {webhookUrl && (
+            <div className="bg-white border border-gray-200 rounded-xl p-6">
+              <h3 className="font-semibold text-gray-900 mb-1">Rachel — your phone webhook URL</h3>
+              <p className="text-sm text-gray-500 mb-3">
+                Point any Twilio number at this URL and Rachel answers every missed or after-hours call, takes intake, and alerts you.
+              </p>
+              <CopyBox value={webhookUrl} />
+              <div className="mt-4 space-y-1.5 text-sm text-gray-500">
+                <p className="font-semibold text-gray-700">Twilio setup — 3 steps:</p>
+                <p>1. Sign up at <strong>twilio.com</strong> and buy a local phone number.</p>
+                <p>2. Go to <strong>Phone Numbers → Active Numbers</strong> → click your number.</p>
+                <p>3. Under <strong>Voice Configuration</strong>, paste the URL above (POST method) and save.</p>
+              </div>
+              <p className="text-xs text-gray-400 mt-3">
+                Hours: <strong>{data.businessOpen}–{data.businessClose}</strong>
+                {' · '}{TIMEZONES.find(t => t.value === data.timezone)?.label}
+              </p>
+            </div>
+          )}
+
           {/* What you get */}
           <div className="bg-white border border-gray-200 rounded-xl p-6">
             <h3 className="font-semibold text-gray-900 mb-3">Your Starter plan includes</h3>
             <div className="space-y-2 text-sm text-gray-600">
               <p>✓ Up to <strong>50 leads / month</strong> through your intake form</p>
-              <p>✓ Email alert for every new lead</p>
-              <p>✓ SMS alert (if you added your number)</p>
+              <p>✓ Rachel answers missed &amp; after-hours calls — captures name, case details, contact info</p>
+              <p>✓ Email + SMS alert the moment a lead comes in</p>
               <p>✓ Full lead management dashboard</p>
               <p>✓ First month free — then $149/mo</p>
             </div>
@@ -652,7 +723,7 @@ export default function OnboardingPage() {
   // Starter: [firmInfo, account]  (2 steps)
   // Others:  [firmInfo, attorneys, phone]  (3 steps)
   const steps = starter
-    ? [{ n: 1, label: 'Firm Info' }, { n: 2, label: 'Your Account' }]
+    ? [{ n: 1, label: 'Firm Info' }, { n: 2, label: 'Your Account' }, { n: 3, label: 'Phone Setup' }]
     : [{ n: 1, label: 'Firm Info'  }, { n: 2, label: 'Attorneys' }, { n: 3, label: 'Phone' }];
   const lastStep = steps[steps.length - 1].n;
 
@@ -705,8 +776,10 @@ export default function OnboardingPage() {
     attorneys: d.attorneys.filter((_, idx) => idx !== i),
   }));
 
-  const webhookUrl = token && !starter
-    ? `${window.location.origin}/api/phone/inbound?forward=${encodeURIComponent(data.forwardNumber)}&tz=${encodeURIComponent(data.timezone)}&open=${data.businessOpen}&close=${data.businessClose}&mode=${data.callMode}&token=${token}`
+  const webhookUrl = token
+    ? starter
+      ? `${window.location.origin}/api/phone/inbound?tz=${encodeURIComponent(data.timezone)}&open=${data.businessOpen}&close=${data.businessClose}&mode=afterhours&token=${token}`
+      : `${window.location.origin}/api/phone/inbound?forward=${encodeURIComponent(data.forwardNumber)}&tz=${encodeURIComponent(data.timezone)}&open=${data.businessOpen}&close=${data.businessClose}&mode=${data.callMode}&token=${token}`
     : '';
 
   const formUrl = token && starter
@@ -742,7 +815,7 @@ export default function OnboardingPage() {
   // Done screens
   if (step > lastStep && token) {
     if (starter) {
-      return <DoneScreenStarter data={data} token={token} formUrl={formUrl} />;
+      return <DoneScreenStarter data={data} token={token} formUrl={formUrl} webhookUrl={webhookUrl} />;
     }
     return <DoneScreenManaged plan={plan} data={data} webhookUrl={webhookUrl} statusPageUrl={statusPageUrl} />;
   }
@@ -793,6 +866,10 @@ export default function OnboardingPage() {
 
           {step === 2 && starter && (
             <StepStarterAccount data={data} updateAttorney={updateAttorney} />
+          )}
+
+          {step === 3 && starter && (
+            <StepStarterPhone data={data} update={update} />
           )}
 
           {step === 2 && !starter && (
