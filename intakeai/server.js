@@ -4,10 +4,12 @@ import { dirname, join } from 'path';
 import { scrypt, randomBytes, timingSafeEqual, createHmac } from 'crypto';
 import https from 'https';
 import { promisify } from 'util';
+import { createRequire } from 'module';
 import pg from 'pg';
 import multer from 'multer';
-import pdfParse from 'pdf-parse';
 import mammoth from 'mammoth';
+const require = createRequire(import.meta.url);
+const pdfParse = require('pdf-parse');
 const { Pool } = pg;
 const scryptAsync = promisify(scrypt);
 
