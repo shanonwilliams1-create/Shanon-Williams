@@ -1836,7 +1836,7 @@ function twilioRequest(method, path, body) {
 app.get('/api/setup-webhook', async (req, res) => {
   if (!TWILIO_SID || !TWILIO_TOKEN || !TWILIO_FROM) return res.status(500).json({ error: 'Twilio env vars not set' });
 
-  const base     = `${req.protocol}://${req.get('host')}`;
+  const base     = process.env.APP_URL || `https://${req.get('host')}`;
   const voiceUrl = `${base}/api/phone/inbound`;
   const statusUrl = `${base}/api/phone/call-status`;
 
