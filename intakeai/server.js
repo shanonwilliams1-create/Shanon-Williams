@@ -278,8 +278,8 @@ app.post('/api/intake/sales/start', (req, res) => {
   salesSessions.set(id, session);
   const openMsg = plan === 'enterprise'
     ? (lang === 'es'
-        ? `Hola — soy Max. 👋\n\nEl plan Enterprise de IntakeAI incluye un bot por asiento de abogado, una biblioteca legal con IA, incorporación personalizada y un gerente de cuenta dedicado.\n\nEstamos hablando de una firma grande. ¿Cuál es su nombre?`
-        : `Hey — I'm Max. 👋\n\nIntakeAI Enterprise gives every attorney their own intake bot, plus an AI law library assistant, custom onboarding, and a dedicated account manager.\n\nSounds like you're running a serious operation. What's your name?`)
+        ? `Hola — soy Max. 👋\n\nEnterprise es una solución completamente personalizada — el precio se define durante una consulta breve con nuestro equipo, no antes.\n\nNecesito algunos datos para conectarle con la persona adecuada. ¿Cuál es su nombre?`
+        : `Hey — I'm Max. 👋\n\nEnterprise is fully custom — pricing is scoped on a consultation call with our team, not before.\n\nI just need a few details to get you connected with the right person. What's your name?`)
     : getOnboardSteps(session)[0](session);
   res.json({ session_id: id, message: openMsg, done: false, lang });
 });
@@ -365,8 +365,8 @@ app.post('/api/intake/sales/message', async (req, res) => {
     const isEnterprise = session.plan === 'enterprise';
     const reply = isEnterprise
       ? (session.lang === 'es'
-          ? `✅ ¡Recibido, ${session.attorneyName}!\n\nNuestro equipo se pondrá en contacto con ${session.firmName} en un plazo de un día hábil para programar su sesión de incorporación dedicada y definir su configuración de asientos.\n\nTambién recibirá un correo electrónico de confirmación en ${session.email}.`
-          : `✅ Got it, ${session.attorneyName}!\n\nOur team will reach out to ${session.firmName} within one business day to schedule your dedicated onboarding session and scope your seat configuration.\n\nYou'll also receive a confirmation email at ${session.email}.`)
+          ? `✅ ¡Recibido, ${session.attorneyName}!\n\nNuestro equipo se pondrá en contacto con ${session.firmName} en un plazo de un día hábil para programar una consulta breve. En esa llamada analizaremos las necesidades de su firma y le proporcionaremos los precios personalizados.\n\nTambién recibirá un correo electrónico de confirmación en ${session.email}.`
+          : `✅ Got it, ${session.attorneyName}!\n\nOur team will reach out to ${session.firmName} within one business day to schedule a short consultation call. We'll walk through your firm's needs and provide custom pricing on that call.\n\nYou'll also receive a confirmation email at ${session.email}.`)
       : (session.lang === 'es'
           ? `🎉 ¡${session.firmName} ya está en vivo en IntakeAI!\n\nSu código de incrustación está listo — péguelo antes de la etiqueta </body> en su sitio web. También se lo enviamos a ${session.email} junto con su enlace de acceso.\n\n¡Empiece a recibir clientes potenciales esta noche!`
           : `🎉 ${session.firmName} is live on IntakeAI!\n\nYour embed code is ready — paste it before the </body> tag on your website. We also sent it to ${session.email} along with your login link.\n\nStart getting leads tonight.`);
