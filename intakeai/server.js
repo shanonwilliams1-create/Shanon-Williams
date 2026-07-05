@@ -59,7 +59,8 @@ const SQUARE_ACCESS_TOKEN  = process.env.SQUARE_ACCESS_TOKEN  || '';
 const SQUARE_APP_ID        = process.env.SQUARE_APP_ID        || '';
 const SQUARE_API_BASE      = 'https://connect.squareup.com/v2';
 
-// Fetched once at startup — cached for the lifetime of the process
+// Fetched once at startup — cached for the lifetime of the process.
+// Also populates SQUARE_LOC_ID (declared later) so both vars stay in sync.
 let squareLocationId = process.env.SQUARE_LOCATION_ID || '';
 async function ensureSquareLocation() {
   if (squareLocationId || !SQUARE_ACCESS_TOKEN) return;
@@ -69,7 +70,12 @@ async function ensureSquareLocation() {
     });
     const d = await r.json();
     squareLocationId = d?.locations?.[0]?.id || '';
-    if (squareLocationId) console.log(`[square] Location ID: ${squareLocationId}`);
+    if (squareLocationId) {
+      // Keep the billing-section variable in sync — it's declared as `let` further below
+      // eslint-disable-next-line no-use-before-define
+      SQUARE_LOC_ID = squareLocationId;
+      console.log(`[square] Location ID: ${squareLocationId}`);
+    }
   } catch (e) {
     console.error('[square] Could not fetch location:', e.message);
   }
@@ -1768,10 +1774,10 @@ function say(text, voice = VOICE_FEMALE) {
 
 function gather(action, text, voice = VOICE_FEMALE) {
   return (
-    say(text, voice) +
     `<Gather input="speech" action="${action}" method="POST" ` +
     `speechTimeout="3" timeout="12" language="en-US" ` +
     `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
+    say(text, voice) +
     `</Gather>` +
     `<Redirect method="POST">${action}</Redirect>`
   );
@@ -1780,25 +1786,27 @@ function gather(action, text, voice = VOICE_FEMALE) {
 // Long-listen gather: 5s silence before submitting so pauses mid-story don't cut the caller off
 function longGather(action, text, voice = VOICE_FEMALE) {
   return (
-    say(text, voice) +
     `<Gather input="speech" action="${action}" method="POST" ` +
     `speechTimeout="5" timeout="20" language="en-US" ` +
     `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
+    say(text, voice) +
     `</Gather>` +
     `<Redirect method="POST">${action}</Redirect>`
   );
 }
 
-// Language-aware gather — uses es-US STT and Lupe voice for Spanish sessions
+// Language-aware gather — uses es-US STT and Lupe voice for Spanish sessions.
+// <Play>/<Say> go INSIDE <Gather> so Twilio listens during playback and the
+// speechTimeout starts after audio ends (avoids a silent post-play gap).
 function gatherF(session, action, text) {
   const es    = session?.lang === 'es';
   const voice = es ? VOICE_FEMALE_ES : (session?.voice || VOICE_FEMALE);
   const lang  = es ? 'es-US' : 'en-US';
   return (
-    playOrSay(text, voice) +
     `<Gather input="speech" action="${action}" method="POST" ` +
     `speechTimeout="3" timeout="12" language="${lang}" ` +
     `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
+    playOrSay(text, voice) +
     `</Gather>` +
     `<Redirect method="POST">${action}</Redirect>`
   );
@@ -1808,10 +1816,10 @@ function longGatherF(session, action, text) {
   const voice = es ? VOICE_FEMALE_ES : (session?.voice || VOICE_FEMALE);
   const lang  = es ? 'es-US' : 'en-US';
   return (
-    playOrSay(text, voice) +
     `<Gather input="speech" action="${action}" method="POST" ` +
     `speechTimeout="5" timeout="20" language="${lang}" ` +
     `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
+    playOrSay(text, voice) +
     `</Gather>` +
     `<Redirect method="POST">${action}</Redirect>`
   );
@@ -1823,10 +1831,10 @@ function gatherSpell(session, action, text) {
   const voice = es ? VOICE_FEMALE_ES : (session?.voice || VOICE_FEMALE);
   const lang  = es ? 'es-US' : 'en-US';
   return (
-    playOrSay(text, voice) +
     `<Gather input="speech" action="${action}" method="POST" ` +
     `speechTimeout="6" timeout="25" language="${lang}" ` +
     `speechModel="default" actionOnEmptyResult="true">` +
+    playOrSay(text, voice) +
     `</Gather>` +
     `<Redirect method="POST">${action}</Redirect>`
   );
@@ -2535,6 +2543,18 @@ app.post('/api/phone/lang-select', (req, res) => {
 });
 
 app.post('/api/phone/inbound', async (req, res) => {
+  // Guard against Twilio's 15-second webhook timeout — bail out at 12s with valid TwiML
+  const handlerTimeout = setTimeout(() => {
+    if (!res.headersSent) {
+      console.warn('[phone/inbound] Handler timeout — responding with fallback TwiML');
+      const sid = req.body?.CallSid || '';
+      res.type('text/xml').send(twiml(
+        say("Thank you for your call. Please stay on the line.") +
+        (sid ? `<Redirect method="POST">/api/phone/gather?sid=${encodeURIComponent(sid)}</Redirect>` : '<Hangup/>')
+      ));
+    }
+  }, 12000);
+  res.on('finish', () => clearTimeout(handlerTimeout));
   try {
   const callSid  = req.body?.CallSid || '';
   const from     = req.body?.From    || '';
@@ -2634,13 +2654,14 @@ app.post('/api/phone/inbound', async (req, res) => {
           } catch (_e) { /* non-fatal */ }
         }
 
-        // Check each attorney's live calendar and override manual status if there's an active event
-        for (const atty of attorneys) {
-          if (atty.calendar_url) {
+        // Check each attorney's live calendar in parallel — sequential fetches can exceed Twilio's 15s webhook timeout
+        await Promise.all(attorneys.map(async atty => {
+          if (!atty.calendar_url) return;
+          try {
             const cal = await fetchCalendarStatus(atty.calendar_url);
             if (cal) atty.status = cal.status; // calendar beats the toggle
-          }
-        }
+          } catch (_e) { /* non-fatal — fall back to manual status */ }
+        }));
 
         // Only route live calls to intake-eligible roles (not partners/managing partners)
         const inRotation = attorneys.filter(a => INTAKE_ROLES.has(a.role || 'associate'));
@@ -2698,7 +2719,7 @@ app.post('/api/phone/inbound', async (req, res) => {
   res.type('text/xml').send(twiml(gatherF({ lang }, `/api/phone/gather?sid=${encodeURIComponent(callSid)}`, greeting0)));
   } catch (err) {
     console.error('Phone inbound crash:', err);
-    res.type('text/xml').send(twiml(say('Thank you for calling. Please leave a message after the tone.') + '<Record maxLength="120" timeout="5"/>'));
+    if (!res.headersSent) res.type('text/xml').send(twiml(say('Thank you for calling. Please leave a message after the tone.') + '<Record maxLength="120" timeout="5"/>'));
   }
 });
 
@@ -5162,7 +5183,7 @@ app.delete('/api/attorney/vip-contacts/:index', requireAttorneyAuth, requirePlan
 
 // Square credentials (from Square Developer Dashboard)
 const SQUARE_TOKEN   = process.env.SQUARE_ACCESS_TOKEN    || '';
-const SQUARE_LOC_ID  = process.env.SQUARE_LOCATION_ID     || '';
+let SQUARE_LOC_ID  = process.env.SQUARE_LOCATION_ID     || '';
 const SQUARE_SIG_KEY = process.env.SQUARE_WEBHOOK_SIG_KEY || '';
 const SQUARE_BASE    = (process.env.SQUARE_ENVIRONMENT || 'production') === 'sandbox'
   ? 'https://connect.squareupsandbox.com/v2'
@@ -5473,12 +5494,13 @@ async function checkSeatLimit(clientToken, additionalSeats = 1) {
 }
 
 // Public endpoint — pricing page reads from this (never exposes payment IDs)
+// Enterprise pricing stays null (custom quote). Starter / Pro / Elite prices are public.
 app.get('/api/plans', (_req, res) => {
   const safe = Object.values(PLANS).map(p => ({
     ...p,
-    price:              null,
-    seat_price:         null,
-    retainer:           null,
+    price:              p.key === 'enterprise' ? null : p.price,
+    seat_price:         p.key === 'enterprise' ? null : p.seat_price,
+    retainer:           p.key === 'enterprise' ? null : p.retainer,
     square_plan_id:     undefined,
     square_retainer_id: undefined,
     stripe_price:       undefined,

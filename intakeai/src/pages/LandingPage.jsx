@@ -268,6 +268,56 @@ export default function LandingPage() {
         </div>
       </section>
 
+      {/* ── Forgotten Callers ── */}
+      <section className="bg-gray-950 py-20 text-white border-t border-white/5">
+        <div className="max-w-5xl mx-auto px-4">
+          <div className="text-center mb-12">
+            <p className="text-xs font-semibold tracking-widest text-red-400 uppercase mb-4">What happens to callers who don't get answered</p>
+            <h2 className="text-2xl md:text-3xl font-bold mb-4">Thousands of clients are forgotten every day.</h2>
+            <p className="text-gray-400 max-w-2xl mx-auto leading-relaxed">
+              A caller who can't reach your firm doesn't wait. They move on — and most never come back.
+              Here's the data law firms don't want to see.
+            </p>
+          </div>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-12">
+            {[
+              { stat: '85%', label: "of callers who can't reach a firm won't try again", note: 'They call the next attorney instead' },
+              { stat: '27%', label: 'of law firm calls go unanswered on any given day', note: 'Source: Clio Legal Trends Report' },
+              { stat: '35%', label: 'of all legal inquiries — phone and web — never get any response', note: 'Ghost leads with zero follow-up' },
+              { stat: '$150K+', label: 'estimated annual revenue lost per firm from missed calls', note: 'Based on avg. case value × missed volume' },
+            ].map(({ stat, label, note }) => (
+              <div key={stat} className="bg-red-950/40 border border-red-800/30 rounded-2xl p-6 text-center">
+                <p className="text-3xl font-extrabold text-red-400 mb-2">{stat}</p>
+                <p className="text-sm text-gray-300 leading-snug mb-2">{label}</p>
+                <p className="text-xs text-gray-500 italic">{note}</p>
+              </div>
+            ))}
+          </div>
+          {/* The caller journey when nobody answers */}
+          <div className="bg-white/5 border border-white/10 rounded-2xl p-8">
+            <p className="text-sm font-semibold text-gray-300 text-center mb-7 uppercase tracking-wide">What a forgotten caller does next</p>
+            <div className="flex flex-wrap justify-center gap-0">
+              {[
+                { icon: '📱', step: 'Calls your firm', sub: 'after seeing your Google ad' },
+                { icon: '🔇', step: 'Gets voicemail', sub: 'or no answer at all' },
+                { icon: '❌', step: 'Doesn\'t leave a message', sub: '62% hang up immediately' },
+                { icon: '🔍', step: 'Goes back to Google', sub: 'and calls your competitor' },
+                { icon: '🤝', step: 'Hires someone else', sub: 'usually within 30 minutes' },
+              ].map(({ icon, step, sub }, i) => (
+                <div key={step} className="flex items-center">
+                  <div className="text-center px-4 py-2 w-32">
+                    <div className="text-2xl mb-2">{icon}</div>
+                    <p className="text-xs font-semibold text-white">{step}</p>
+                    <p className="text-xs text-gray-500 mt-1">{sub}</p>
+                  </div>
+                  {i < 4 && <div className="text-gray-600 text-lg flex-shrink-0">→</div>}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* ── Why Instant Engagement Matters ── */}
       <section className="py-20 bg-white border-y border-gray-100">
         <div className="max-w-5xl mx-auto px-4">
@@ -373,6 +423,83 @@ export default function LandingPage() {
               <p className="text-sm text-gray-500 leading-relaxed">{desc}</p>
             </div>
           ))}
+        </div>
+      </section>
+
+      {/* ── IntakeAI Impact ── */}
+      <section className="bg-violet-950 py-24 text-white">
+        <div className="max-w-5xl mx-auto px-4">
+          <div className="text-center mb-14">
+            <p className="text-xs font-semibold tracking-widest text-violet-300 uppercase mb-4">Real results, by the numbers</p>
+            <h2 className="text-3xl md:text-4xl font-bold mb-4">What IntakeAI Does for Your Firm</h2>
+            <p className="text-violet-300 max-w-2xl mx-auto">
+              Firms that switch to automated AI intake don't just stop missing calls — they fundamentally change how many cases they win.
+            </p>
+          </div>
+
+          {/* Before / After comparison */}
+          <div className="grid md:grid-cols-2 gap-6 mb-14">
+            <div className="bg-white/5 border border-white/10 rounded-2xl p-8">
+              <p className="text-base font-bold text-red-300 mb-6 flex items-center gap-2">
+                <span className="text-xl">😓</span> Without IntakeAI
+              </p>
+              <div className="space-y-4">
+                {[
+                  ['Call answer rate', '~73% (1 in 4 missed)'],
+                  ['After-hours coverage', 'Voicemail or nothing'],
+                  ['Response time', '8+ hours average callback'],
+                  ['Leads lost to no follow-up', '35% of all inquiries'],
+                  ['Annual missed revenue', '$150,000+'],
+                  ['Weekend / holiday intake', 'None'],
+                ].map(([k, v]) => (
+                  <div key={k} className="flex justify-between text-sm border-b border-white/10 pb-3">
+                    <span className="text-gray-400">{k}</span>
+                    <span className="font-semibold text-red-300">{v}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="bg-violet-700/60 border border-violet-400/40 rounded-2xl p-8 relative">
+              <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full
+                              bg-yellow-400 text-yellow-900 text-xs font-bold whitespace-nowrap">
+                The IntakeAI difference
+              </div>
+              <p className="text-base font-bold text-yellow-300 mb-6 flex items-center gap-2">
+                <span className="text-xl">🚀</span> With IntakeAI
+              </p>
+              <div className="space-y-4">
+                {[
+                  ['Call answer rate', '100% — every call answered'],
+                  ['After-hours coverage', '24 / 7 including holidays'],
+                  ['Response time', 'Under 5 minutes to attorney'],
+                  ['Leads lost to no follow-up', 'Near zero — all logged'],
+                  ['Annual savings vs. receptionist', '$43,000+'],
+                  ['Weekend / holiday intake', 'Full AI intake, no gap'],
+                ].map(([k, v]) => (
+                  <div key={k} className="flex justify-between text-sm border-b border-violet-500/50 pb-3">
+                    <span className="text-violet-200">{k}</span>
+                    <span className="font-semibold text-yellow-300">{v}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Impact stat cards */}
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            {[
+              { stat: '47%', label: 'more leads converted by firms using automated intake vs. manual tracking', icon: '📈' },
+              { stat: '21×', label: 'more likely to close a case when the client is contacted within 5 minutes', icon: '⚡' },
+              { stat: '0', label: 'missed calls — every inbound call and chat is captured and logged', icon: '📞' },
+              { stat: '30 days', label: 'typical time for firms to see measurable intake volume increase after setup', icon: '📅' },
+            ].map(({ stat, label, icon }) => (
+              <div key={stat} className="bg-white/5 border border-violet-400/20 rounded-2xl p-6 text-center">
+                <div className="text-2xl mb-3">{icon}</div>
+                <p className="text-3xl font-extrabold text-violet-200 mb-2">{stat}</p>
+                <p className="text-xs text-violet-300 leading-snug">{label}</p>
+              </div>
+            ))}
+          </div>
         </div>
       </section>
 
@@ -565,7 +692,7 @@ export default function LandingPage() {
                 {plan.description && (
                   <p className="text-slate-300 text-sm leading-relaxed mb-2">{plan.description}</p>
                 )}
-                {plan.price && (
+                {plan.price ? (
                   <div className="flex flex-wrap gap-6 text-sm mt-4">
                     <div>
                       <p className="text-slate-400 text-xs mb-1">Monthly base</p>
@@ -583,6 +710,14 @@ export default function LandingPage() {
                         <p className="text-white font-bold text-xl">${plan.retainer?.toLocaleString()}<span className="text-slate-400 font-normal text-sm"> one-time</span></p>
                       </div>
                     )}
+                  </div>
+                ) : (
+                  <div className="mt-4">
+                    <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-yellow-400/10 border border-yellow-400/30">
+                      <span className="text-yellow-300 font-bold text-sm">Enterprise</span>
+                      <span className="text-slate-300 text-sm">— Custom Pricing</span>
+                    </div>
+                    <p className="text-slate-400 text-xs mt-2">Pricing is tailored to your firm's size and needs. Contact us for a quote.</p>
                   </div>
                 )}
               </div>
