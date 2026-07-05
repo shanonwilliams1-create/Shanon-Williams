@@ -9,7 +9,6 @@ import pg from 'pg';
 import multer from 'multer';
 import mammoth from 'mammoth';
 const require = createRequire(import.meta.url);
-const pdfParse = require('pdf-parse');
 const { Pool } = pg;
 const scryptAsync = promisify(scrypt);
 
@@ -5813,6 +5812,7 @@ app.post('/api/law/upload', requireAttorneyAuth, requirePlan('law_library'), upl
     let extractedText = '';
 
     if (mimetype === 'application/pdf') {
+      const pdfParse = require('pdf-parse');
       const parsed = await pdfParse(buffer);
       extractedText = parsed.text;
     } else if (mimetype.includes('wordprocessingml') || mimetype.includes('msword')) {
