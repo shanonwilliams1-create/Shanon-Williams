@@ -4438,7 +4438,7 @@ const PLANS = {
   enterprise: {
     key:           'enterprise',
     name:          'Enterprise',
-    tagline:       'Built for firms with 10+ attorneys.',
+    tagline:       'Built for firms with 20+ attorneys.',
     price:         4000,
     seat_price:    125,
     retainer:      15000,
