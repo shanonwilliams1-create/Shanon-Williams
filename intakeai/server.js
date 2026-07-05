@@ -1646,8 +1646,7 @@ function getCurrentPhasePrompt(session) {
     case 'description':
       return 'Briefly, what is this regarding?';
     case 'urgency-check': {
-      const attyName = session.attorneys?.find(a => a.phone)?.name || 'the attorney';
-      return `Would you like me to try reaching ${attyName} right now?`;
+      return `Would you like me to try reaching the attorney right now?`;
     }
     case 'email_retry':
       return `Please say your email address slowly and clearly.`;
@@ -2483,7 +2482,7 @@ app.post('/api/phone/dial-fallback', async (req, res) => {
     if (session.apptType === 'intake' && !session.description) {
       session.phase = 'description';
       return res.type('text/xml').send(twiml(gather(gatherUrl,
-        `${attyName} is unavailable right now. Briefly, what is this regarding?`, v)));
+        `The attorney is unavailable right now. Briefly, what is this regarding?`, v)));
     }
 
     // Description already captured — skip straight to scheduling
@@ -2500,7 +2499,7 @@ app.post('/api/phone/dial-fallback', async (req, res) => {
         workClose: session.firmClose || '17:00',
       });
       session.availableSlots = slots2;
-      const sorryMsg = `I was not able to reach ${attyName} for you right now. Let me get you scheduled for a callback instead.`;
+      const sorryMsg = `I was not able to reach the attorney for you right now. Let me get you scheduled for a callback instead.`;
       if (slots2.length > 0) {
         const opts2 = slots2.map((s, i) => `Option ${i + 1}: ${s.label}`).join('. ');
         return res.type('text/xml').send(twiml(gather(gatherUrl,
@@ -2510,7 +2509,7 @@ app.post('/api/phone/dial-fallback', async (req, res) => {
         `${sorryMsg} ${PHONE_APPT_STEPS[0].prompt()}`, v2)));
     }
 
-    const busyMsg = `${attyName} is unavailable right now.`;
+    const busyMsg = `The attorney is unavailable right now.`;
     session.phase = 'appointment';
     session.step  = 0;
     const primaryCal = session.attorneys?.find(a => a.calendar_url)?.calendar_url || null;
@@ -2827,10 +2826,9 @@ app.post('/api/phone/gather', async (req, res) => {
       // They want to reach an attorney — treat as urgent and offer connection
       const FALLBACK_EC = { name: 'an attorney', phone: '+18302012262' };
       const dialableEC = session.attorneys?.find(a => a.phone) || FALLBACK_EC;
-      const attyNameEC = dialableEC.name || 'an attorney';
       session.phase = 'urgency-check';
       return res.type('text/xml').send(twiml(
-        gather(gatherUrl, `Understood, ${session.name || ''}. Would you like me to try reaching ${attyNameEC} right now?`, v)
+        gather(gatherUrl, `Understood, ${session.name || ''}. Would you like me to try reaching the attorney right now?`, v)
       ));
     }
 
@@ -2975,10 +2973,9 @@ app.post('/api/phone/gather', async (req, res) => {
 
     if (urgent) {
       session.phase = 'urgency-check';
-      const attyName = session.attorneys?.find(a => a.phone)?.name || 'the attorney';
       return res.type('text/xml').send(twiml(
         gather(gatherUrl,
-          `Thank you, ${session.name}. This sounds like it may be time-sensitive. Would you like me to try reaching ${attyName} right now?`, v)
+          `Thank you, ${session.name}. This sounds like it may be time-sensitive. Would you like me to try reaching the attorney right now?`, v)
       ));
     }
 
