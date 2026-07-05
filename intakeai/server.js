@@ -55,6 +55,57 @@ const ttsCache = new Map(); // phrase → Buffer, avoids re-generating identical
 
 const DEEPGRAM_API_KEY = process.env.DEEPGRAM_API_KEY || '';
 
+const SQUARE_ACCESS_TOKEN  = process.env.SQUARE_ACCESS_TOKEN  || '';
+const SQUARE_APP_ID        = process.env.SQUARE_APP_ID        || '';
+const SQUARE_API_BASE      = 'https://connect.squareup.com/v2';
+
+// Creates a Square customer record and returns { customerId } or throws.
+async function squareCreateCustomer({ name, email, phone }) {
+  const r = await fetch(`${SQUARE_API_BASE}/customers`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${SQUARE_ACCESS_TOKEN}`,
+      'Content-Type': 'application/json',
+      'Square-Version': '2024-01-18',
+    },
+    body: JSON.stringify({
+      idempotency_key: `${email}-${Date.now()}`,
+      given_name:  name.split(' ')[0] || name,
+      family_name: name.split(' ').slice(1).join(' ') || '',
+      email_address: email,
+      phone_number:  phone || '',
+      reference_id:  email,
+    }),
+  });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data?.errors?.[0]?.detail || 'Square customer creation failed');
+  return { customerId: data.customer.id };
+}
+
+// Creates a Square subscription for an existing customer + card on file.
+// planId must be a Square catalog subscription plan variation ID.
+async function squareCreateSubscription({ customerId, cardId, planVariationId, locationId }) {
+  const r = await fetch(`${SQUARE_API_BASE}/subscriptions`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${SQUARE_ACCESS_TOKEN}`,
+      'Content-Type': 'application/json',
+      'Square-Version': '2024-01-18',
+    },
+    body: JSON.stringify({
+      idempotency_key: `${customerId}-${planVariationId}-${Date.now()}`,
+      location_id: locationId,
+      plan_variation_id: planVariationId,
+      customer_id: customerId,
+      card_id: cardId,
+      start_date: new Date().toISOString().slice(0, 10),
+    }),
+  });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data?.errors?.[0]?.detail || 'Square subscription creation failed');
+  return { subscriptionId: data.subscription.id };
+}
+
 // Transcribes a Twilio recording URL using Deepgram nova-2-phonecall model.
 // Returns the transcript string, or null if unavailable.
 async function deepgramTranscribe(recordingUrl) {
@@ -387,6 +438,23 @@ app.post('/api/intake/sales/message', async (req, res) => {
       } catch (e) {
         console.error('Onboard create error:', e.message);
       }
+    }
+
+    // Create Square customer record for billing
+    if (SQUARE_ACCESS_TOKEN && session.email && session.plan !== 'enterprise') {
+      squareCreateCustomer({
+        name:  `${session.attorneyName} — ${session.firmName}`,
+        email: session.email,
+        phone: session.phone,
+      }).then(({ customerId }) => {
+        if (dbPool) {
+          dbPool.query(
+            `UPDATE intakeai_clients SET square_customer_id=$1 WHERE client_token=$2`,
+            [customerId, token]
+          ).catch(e => console.error('Square customer save error:', e.message));
+        }
+        console.log(`[square] Customer created: ${customerId} for ${session.email}`);
+      }).catch(e => console.error('[square] Customer creation error:', e.message));
     }
 
     // Send welcome email with login link + embed instructions
