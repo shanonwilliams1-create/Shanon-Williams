@@ -4857,7 +4857,7 @@ const PLANS = {
   starter: {
     key:           'starter',
     name:          'Starter',
-    tagline:       'Your firm on the dashboard. You run the intake.',
+    tagline:       'AI intake tools in your hands — you run the operation.',
     price:         149,
     seat_price:    null,
     retainer:      null,
@@ -4872,11 +4872,18 @@ const PLANS = {
     contact_sales: false,
     features: [
       '1 attorney seat',
-      'Lead capture dashboard',
-      'Email lead alerts',
-      'Intake form on your site',
+      'Rachel AI phone intake — English & Spanish',
+      'Appointment booking by phone',
+      'Intake form embed for your website',
       'Up to 50 leads / month',
-      'Self-guided setup (15 min)',
+      'Email + SMS alerts on every lead',
+      'Lead management dashboard',
+      'Self-guided setup (~15 min)',
+    ],
+    responsibility_notice: [
+      'Your firm is responsible for all system upkeep and configuration.',
+      'Support is available by calling IntakeAI directly — programming changes and customizations are billed at our standard hourly rate.',
+      'IntakeAI does not actively manage, monitor, or update your Starter account on your behalf.',
     ],
     limits: {
       max_attorneys:             1,

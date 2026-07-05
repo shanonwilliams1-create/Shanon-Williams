@@ -81,7 +81,7 @@ const FAQS = [
   },
   {
     q: 'How much does IntakeAI cost?',
-    a: 'Starter (Self Serve) is $149/month — AI intake widget on your site, no retainer, first month free. Pro is $299/month, no retainer — adds AI phone intake (24/7), unlimited leads, and SMS alerts. Elite is $499/month, no retainer — adds multiple attorney profiles and round-robin routing. Enterprise starts at $4,000/month for firms with 20+ attorneys, with per-seat pricing at $125/seat.',
+    a: 'Starter is $149/month — includes Rachel AI phone intake (English & Spanish), appointment booking, an intake form for your website, and up to 50 leads/month. Your firm manages the system; IntakeAI support is available by phone and programming changes are billed at our hourly rate. Pro is $299/month — adds full IntakeAI management, unlimited leads, and bilingual intake. Elite is $499/month — adds smart routing for up to 5 attorneys. Enterprise starts at $4,000/month for 20+ attorney firms. All plans include a free first month.',
   },
   {
     q: 'Can multiple attorneys share one IntakeAI account?',
@@ -516,6 +516,24 @@ export default function LandingPage() {
                         </li>
                       ))}
                     </ul>
+
+                    {plan.responsibility_notice && (
+                      <div className="mb-6 rounded-xl bg-amber-50 border border-amber-200 p-4">
+                        <p className="text-xs font-bold text-amber-800 uppercase tracking-wide mb-2">Self-Serve — Important to Know</p>
+                        <ul className="space-y-1.5">
+                          {plan.responsibility_notice.map((line, i) => (
+                            <li key={i} className="text-xs text-amber-800 leading-snug flex gap-2">
+                              <span className="mt-0.5 flex-shrink-0">•</span>
+                              <span>{line}</span>
+                            </li>
+                          ))}
+                        </ul>
+                        <p className="text-xs text-amber-700 mt-2 font-medium">
+                          Need full management? <a href="/onboarding?plan=pro" className="underline font-semibold">Upgrade to Pro →</a>
+                        </p>
+                      </div>
+                    )}
+
                     <button
                       onClick={() => plan.contact_sales ? openSales(plan.key) : startCheckout(plan.key)}
                       disabled={checkoutLoading === plan.key}
