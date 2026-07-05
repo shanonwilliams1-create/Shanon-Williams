@@ -81,7 +81,7 @@ const FAQS = [
   },
   {
     q: 'How much does IntakeAI cost?',
-    a: 'Starter is $149/month — AI web chat intake, no retainer, first month free. Pro is $299/month with a $500 one-time retainer — adds AI phone intake (24/7), unlimited leads, and SMS alerts. Elite is $499/month with a $1,500 one-time retainer — adds multiple attorney profiles and round-robin routing. Enterprise starts at $4,000/month with a $15,000 retainer plus $125 per attorney seat.',
+    a: 'Starter (Self Serve) is $149/month — AI intake widget on your site, no retainer, first month free. Pro is $299/month, no retainer — adds AI phone intake (24/7), unlimited leads, and SMS alerts. Elite is $499/month, no retainer — adds multiple attorney profiles and round-robin routing. Enterprise starts at $4,000/month for firms with 20+ attorneys, with per-seat pricing at $125/seat.',
   },
   {
     q: 'Can multiple attorneys share one IntakeAI account?',
@@ -486,6 +486,8 @@ export default function LandingPage() {
                       <div className={`absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full text-xs font-bold whitespace-nowrap
                         ${plan.badge_style === 'yellow'
                           ? 'bg-yellow-400 text-yellow-900'
+                          : plan.badge_style === 'gray'
+                          ? 'bg-gray-100 text-gray-700 border border-gray-300'
                           : 'bg-indigo-600 text-white'}`}>
                         {plan.badge}
                       </div>

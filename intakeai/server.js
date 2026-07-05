@@ -4371,6 +4371,7 @@ const PLANS = {
     // Stripe (legacy): price ID from Stripe Dashboard
     stripe_price:  process.env.STRIPE_PRICE_STARTER || process.env.STRIPE_PRICE_SELFSERVE || '',
     badge:         'Self Serve',
+    badge_style:   'gray',
     highlight:     false,
     cta:           'Start Free — First Month On Us',
     contact_sales: false,
