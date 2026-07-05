@@ -838,6 +838,13 @@ async function sendPostCallSms(to, name, email, firmName, session) {
   console.log(`SMS post-call: ${ok ? 'sent OK' : 'FAILED'} to ...${to.slice(-4)}`);
 }
 
+async function sendEmailCaptureSms(to, name) {
+  if (!to || isRestrictedLine(to)) return;
+  const link = `${APP_URL}/email-capture?p=${encodeURIComponent(to)}&n=${encodeURIComponent(name || 'there')}`;
+  const body = `Hi ${name || 'there'} — tap this link to add your email address to your file:\n${link}\n\nReply STOP to opt out.`;
+  await sendSMS(to, body);
+}
+
 function parseIntakeInput(step, input, session) {
   const txt = input.trim();
   if (step === 0) session.caseType = txt;
@@ -1541,6 +1548,11 @@ function getCurrentPhasePrompt(session) {
     case 'listen':
     case 'post-listen':
       return 'Would you prefer a phone call back or an in-person visit?';
+    case 'appt_type_select':
+      return P(session,
+        'Would you prefer a phone consultation where we call you back, or an in-person visit to our office? Say phone or in-person.',
+        '¿Prefiere una consulta telefónica donde le llamemos, o una visita en persona? Diga teléfono o en persona.'
+      );
     case 'routing':
       return PHONE_ROUTING_PROMPT(session.name);
     case 'emergency_check':
@@ -2648,6 +2660,20 @@ app.post('/api/phone/gather', async (req, res) => {
   }
   session.emptyCount = 0; // reset on any real response
 
+  // ── "Repeat that" intercept — caller asks Rachel to say it again ─────────
+  // Catches: "repeat", "say that again", "what did you say", "I couldn't hear you",
+  // "what?", "huh?", "come again", "can you repeat", "pardon", "again please", etc.
+  if (session.phase !== 'intro') {
+    const repeatCheck = speech.toLowerCase();
+    const wantsRepeat = /\brepeat\b|\bsay that again\b|\bwhat did you say\b|\bcouldn.t hear\b|\bcould.t hear\b|\bdidn.t hear\b|\bdid.t hear\b|\bwhat\?\b|\bhuh\b|\bcome again\b|\bpardon\b|\bagain please\b|\bsay again\b|\brepeat that\b|\bspeak up\b|\bi.m sorry what\b/.test(repeatCheck)
+      || /^(what|huh|again|pardon|sorry|come again|what now|one more time)\??\.?$/.test(repeatCheck.trim());
+    if (wantsRepeat) {
+      const reprompt = getCurrentPhasePrompt(session);
+      const prefix = P(session, 'Of course — ', 'Por supuesto — ');
+      return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, prefix + reprompt)));
+    }
+  }
+
   // ── Universal emergency intercept — catches "emergency" in ANY phase ──────
   if (session.phase !== 'emergency_check') {
     const universalDistress = detectDistress(speech);
@@ -2973,6 +2999,61 @@ app.post('/api/phone/gather', async (req, res) => {
     return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_ROUTING_PROMPT(session.name), v)));
   }
 
+  // ── Appointment type selection: caller says "phone" or "in-person" ──────────
+  if (session.phase === 'appt_type_select') {
+    const lower = speech.toLowerCase();
+    const pickedPhone    = /phone|call.*back|by phone|over.*phone|tele|telephone/.test(lower);
+    const pickedInPerson = /in.?person|come in|visit|office|meet.*you|see.*you/.test(lower);
+
+    if (!pickedPhone && !pickedInPerson) {
+      return res.type('text/xml').send(twiml(
+        gather(gatherUrl, P(session,
+          `I'm sorry, I didn't catch that. Would you prefer a phone consultation, or an in-person visit to the office? Please say phone or in-person.`,
+          `Lo siento, no le escuché bien. ¿Prefiere una consulta por teléfono o una visita en persona? Por favor diga teléfono o en persona.`
+        ), v)
+      ));
+    }
+
+    session.apptType = pickedPhone ? 'phone' : 'in-person';
+
+    const FALLBACK_ATTORNEY_ATS = { name: 'an attorney', phone: '+18302653957' };
+    const dialableAttyAts = session.attorneys?.find(a => a.phone) || FALLBACK_ATTORNEY_ATS;
+
+    if (dialableAttyAts) {
+      session.phase = 'holding-for-appt';
+      const screenUrlAts = `${APP_URL}/api/phone/screen-call?name=${encodeURIComponent(session.name || 'a client')}`;
+      const apptLabel = session.apptType === 'phone' ? 'phone consultation' : 'in-person visit';
+      return res.type('text/xml').send(twiml(
+        say(P(session,
+          `${session.apptType === 'phone' ? "Great, we'll set up a phone consultation for you." : "Perfect, let's get you scheduled for an in-person visit."} Please hold while I check availability.`,
+          `${session.apptType === 'phone' ? 'Perfecto, coordinaremos una consulta telefónica.' : 'Perfecto, coordinaremos una visita en persona.'} Un momento por favor.`
+        ), v) +
+        `<Dial timeout="15" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">` +
+        `<Number url="${screenUrlAts}" method="POST">${dialableAttyAts.phone}</Number>` +
+        `</Dial>`
+      ));
+    }
+
+    // No attorney phone — go straight to scheduling
+    session.phase = 'appointment';
+    session.step  = 0;
+    const primaryCalAts = session.attorneys?.find(a => a.calendar_url)?.calendar_url || null;
+    const slotsAts = await findAvailableSlots({
+      calendarUrl: primaryCalAts,
+      tz:        session.firmTz    || 'America/Chicago',
+      workOpen:  session.firmOpen  || '09:00',
+      workClose: session.firmClose || '17:00',
+    });
+    session.availableSlots = slotsAts;
+    if (slotsAts.length > 0) {
+      const optsAts = slotsAts.map((s, i) => `Option ${i + 1}: ${s.label}`).join('. ');
+      const apptTypeLabelAts = session.apptType === 'phone' ? 'phone consultation' : 'in-person visit';
+      const slotPromptAts = `I have ${slotsAts.length} open times for your ${apptTypeLabelAts}: ${optsAts}. Which works best?`;
+      return res.type('text/xml').send(twiml(gather(gatherUrl, slotPromptAts, v)));
+    }
+    return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_APPT_STEPS[0].prompt(), v)));
+  }
+
   // ── Routing: speak with attorney, schedule phone or in-person appointment ──
   if (session.phase === 'routing') {
     session.intent = speech;
@@ -3012,6 +3093,16 @@ app.post('/api/phone/gather', async (req, res) => {
     }
 
     if (wantsAppt) {
+      // Always ask explicitly — never auto-pick appointment type
+      if (!wantsPhoneAppt || !wantsInPersonAppt) {
+        session.phase = 'appt_type_select';
+        return res.type('text/xml').send(twiml(
+          gather(gatherUrl, P(session,
+            `Would you prefer a phone consultation where we call you back, or an in-person visit to our office? Just say phone or in-person.`,
+            `¿Prefiere una consulta telefónica donde le llamemos, o una visita en persona a nuestra oficina? Solo diga teléfono o en persona.`
+          ), v)
+        ));
+      }
       session.apptType = wantsPhoneAppt ? 'phone' : 'in-person';
 
       // For in-person or phone appt: try to connect with any attorney with a phone first
@@ -3306,12 +3397,13 @@ app.post('/api/phone/gather', async (req, res) => {
       ));
     }
     session.email = '';
-    const skipMsg = `That is perfectly okay. We are sending you a text message right now — just reply to it with your email address and we will add it to your file. ` +
+    const skipMsg = `That is perfectly okay. We are texting you a link right now — just tap it to enter your email address and we will add it to your file. ` +
       (session.emailPhaseReturn === 'appointment'
         ? `Your appointment request has been received. We look forward to speaking with you. Take care.`
         : `Your information has been sent and someone will be in touch soon. You are in good hands. Take care.`);
     phoneSessions.delete(callSid);
     sendPostCallSms(session.phone, session.name, '', session.firmName, session).catch(console.error);
+    sendEmailCaptureSms(session.phone, session.name).catch(console.error);
     return res.type('text/xml').send(twiml(say(skipMsg, v) + '<Hangup/>'));
   }
 
@@ -3319,12 +3411,13 @@ app.post('/api/phone/gather', async (req, res) => {
   if (session.phase === 'email_retry') {
     if (noEmailDetected(speech)) {
       session.email = '';
-      const skipMsgR = `That is perfectly okay. ${contactClosingPhrase(session)} ` +
+      const skipMsgR = `That is perfectly okay. We are texting you a link right now — just tap it to enter your email. ` +
         (session.emailPhaseReturn === 'appointment'
           ? `Your appointment request has been received. We look forward to speaking with you. Take care.`
           : `Your information has been sent to the attorneys and someone will be in touch soon. You are in good hands. Take care.`);
       phoneSessions.delete(callSid);
       sendPostCallSms(session.phone, session.name, '', session.firmName, session).catch(console.error);
+      sendEmailCaptureSms(session.phone, session.name).catch(console.error);
       return res.type('text/xml').send(twiml(say(skipMsgR, v) + '<Hangup/>'));
     }
     const parsedR = parseSpokenEmail(speech);
@@ -3345,13 +3438,13 @@ app.post('/api/phone/gather', async (req, res) => {
   if (session.phase === 'email_respell') {
     if (noEmailDetected(speech)) {
       session.email = '';
-      const skipMsgRS = `That is perfectly okay. ${contactClosingPhrase(session)} ` +
-        `We will send you a text message right now — just reply to it with your email address and we will add it to your file. ` +
+      const skipMsgRS = `That is perfectly okay. We are texting you a link right now — just tap it and type your email address. ` +
         (session.emailPhaseReturn === 'appointment'
           ? `Your appointment request has been received. We look forward to speaking with you. Take care.`
           : `Your information has been sent and someone will be in touch soon. You are in good hands. Take care.`);
       phoneSessions.delete(callSid);
       sendPostCallSms(session.phone, session.name, '', session.firmName, session).catch(console.error);
+      sendEmailCaptureSms(session.phone, session.name).catch(console.error);
       return res.type('text/xml').send(twiml(say(skipMsgRS, v) + '<Hangup/>'));
     }
     const parsedRS = parseLetterStrict(speech);
@@ -8314,6 +8407,85 @@ app.post('/api/schedule/book', async (req, res) => {
   }
 
   res.json({ success: true, displayDate, displayTime });
+});
+
+// ── Email capture page (for callers who couldn't give email by voice) ─────────
+app.get('/email-capture', (req, res) => {
+  const phone = decodeURIComponent(req.query.p || '');
+  const name  = decodeURIComponent(req.query.n || 'there');
+  res.type('text/html').send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Add Your Email — IntakeAI</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:'Helvetica Neue',Arial,sans-serif;background:#f0ecff;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+  .card{background:#fff;border-radius:12px;padding:40px 32px;max-width:420px;width:100%;box-shadow:0 4px 24px rgba(124,58,237,.12)}
+  .logo{font-size:22px;font-family:Georgia,serif;color:#1e1338;margin-bottom:28px}
+  .logo span{color:#7c3aed;font-weight:700}
+  h1{font-family:Georgia,serif;font-size:22px;color:#1e1338;font-weight:400;margin-bottom:10px;line-height:1.3}
+  p{font-size:14px;color:#6b5b9a;margin-bottom:24px;line-height:1.6}
+  label{display:block;font-size:12px;color:#6b5b9a;letter-spacing:.5px;text-transform:uppercase;margin-bottom:6px}
+  input{width:100%;padding:12px 14px;border:1.5px solid #e5e7eb;border-radius:7px;font-size:15px;outline:none;transition:border .15s}
+  input:focus{border-color:#7c3aed}
+  button{width:100%;margin-top:16px;background:#7c3aed;color:#fff;border:none;border-radius:7px;padding:13px;font-size:15px;font-weight:600;cursor:pointer}
+  button:hover{background:#6d28d9}
+  .success{text-align:center;padding:20px 0;color:#1e1338;font-family:Georgia,serif;font-size:18px;display:none}
+  .err{color:#dc2626;font-size:13px;margin-top:8px;display:none}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="logo">intake<span>AI</span></div>
+  <h1>Hi ${name} — add your email address</h1>
+  <p>We had trouble capturing your email during the call. Enter it below and we'll add it to your file so an attorney can follow up with you.</p>
+  <form id="f">
+    <label>Your email address</label>
+    <input type="email" id="email" placeholder="you@example.com" required autocomplete="email">
+    <div class="err" id="err"></div>
+    <button type="submit">Submit →</button>
+  </form>
+  <div class="success" id="ok">✓ Got it! An attorney will be in touch soon.</div>
+</div>
+<script>
+document.getElementById('f').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = e.target.querySelector('button');
+  btn.textContent = 'Sending…'; btn.disabled = true;
+  const err = document.getElementById('err');
+  err.style.display = 'none';
+  try {
+    const r = await fetch('/api/email-capture', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ phone: ${JSON.stringify(phone)}, name: ${JSON.stringify(name)}, email: document.getElementById('email').value })
+    });
+    if (!r.ok) throw new Error('Server error');
+    document.getElementById('f').style.display = 'none';
+    document.getElementById('ok').style.display = 'block';
+  } catch {
+    err.textContent = 'Something went wrong — please try again.';
+    err.style.display = 'block';
+    btn.textContent = 'Submit →'; btn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>`);
+});
+
+app.post('/api/email-capture', async (req, res) => {
+  const { phone = '', name = 'a caller', email = '' } = req.body || {};
+  if (!email || !email.includes('@')) return res.status(400).json({ error: 'Invalid email' });
+  console.log(`Email capture: ${name} (${phone}) → ${email}`);
+  const body = `📧 Email captured via link\nName: ${name}\nPhone: ${phone}\nEmail: ${email}`;
+  sendSMS(OWNER_PHONE, body).catch(console.error);
+  sendHtmlEmail(NOTIFY_EMAIL, `IntakeAI — Email Captured for ${name}`,
+    `<p><strong>Name:</strong> ${name}</p><p><strong>Phone:</strong> ${phone}</p><p><strong>Email:</strong> ${email}</p>`,
+    body
+  ).catch(console.error);
+  res.json({ success: true });
 });
 
 // ── Static frontend ───────────────────────────────────────────────────────────
