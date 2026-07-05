@@ -49,6 +49,10 @@ const SENDGRID_KEY = process.env.SENDGRID_API_KEY || '';
 const FROM_EMAIL   = process.env.FROM_EMAIL || 'no-reply@intakeai.app';
 const APP_URL      = process.env.APP_URL || 'https://www.myintakeai.com';
 
+const ELEVENLABS_API_KEY  = process.env.ELEVENLABS_API_KEY  || '';
+const ELEVENLABS_VOICE_ID = process.env.ELEVENLABS_VOICE_ID || 'hA4zGnmTwX2NQiTRMt7d'; // Riley
+const ttsCache = new Map(); // phrase → Buffer, avoids re-generating identical prompts
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: false })); // Twilio webhooks send form-encoded POST
 
@@ -1528,6 +1532,36 @@ app.post('/api/intake/chat/message', widgetCors, async (req, res) => {
   res.json({ message: reply, done, lang: activeLang, score: done ? scoreIntake(session) : undefined });
 });
 
+// ── ElevenLabs TTS proxy — Twilio <Play> fetches audio from here ─────────────
+app.get('/api/tts', async (req, res) => {
+  const text = (req.query.text || '').slice(0, 2000);
+  if (!text || !ELEVENLABS_API_KEY) return res.status(404).end();
+  if (ttsCache.has(text)) {
+    res.setHeader('Content-Type', 'audio/mpeg');
+    return res.send(ttsCache.get(text));
+  }
+  try {
+    const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}`, {
+      method: 'POST',
+      headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text,
+        model_id: 'eleven_turbo_v2',
+        voice_settings: { stability: 0.5, similarity_boost: 0.75 },
+      }),
+    });
+    if (!r.ok) throw new Error(`ElevenLabs ${r.status}: ${await r.text()}`);
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (ttsCache.size > 200) ttsCache.delete(ttsCache.keys().next().value);
+    ttsCache.set(text, buf);
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.send(buf);
+  } catch (e) {
+    console.error('[tts]', e.message);
+    res.status(500).end();
+  }
+});
+
 // ── Phone Intake (Twilio Voice) ───────────────────────────────────────────────
 const phoneSessions = new Map();
 
@@ -1595,12 +1629,18 @@ const VOICE_FEMALE    = 'Polly.Joanna-Neural'; // Rachel — English phone voice
 const VOICE_MALE      = 'Polly.Matthew-Neural';
 const VOICE_FEMALE_ES = 'Polly.Lupe-Neural';   // US Spanish female
 
-function say(text, voice = VOICE_FEMALE) {
-  const safe = (text || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+// Routes English speech through ElevenLabs (Riley) when the API key is set;
+// falls back to Amazon Polly for Spanish or when ElevenLabs is not configured.
+function playOrSay(text, voice) {
+  if (ELEVENLABS_API_KEY && voice !== VOICE_FEMALE_ES) {
+    return `<Play>${APP_URL}/api/tts?text=${encodeURIComponent(text)}</Play>`;
+  }
+  const safe = (text || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   return `<Say voice="${voice}">${safe}</Say>`;
+}
+
+function say(text, voice = VOICE_FEMALE) {
+  return playOrSay(text, voice);
 }
 
 function gather(action, text, voice = VOICE_FEMALE) {
@@ -1631,9 +1671,8 @@ function gatherF(session, action, text) {
   const es    = session?.lang === 'es';
   const voice = es ? VOICE_FEMALE_ES : (session?.voice || VOICE_FEMALE);
   const lang  = es ? 'es-US' : 'en-US';
-  const safe  = (text || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   return (
-    `<Say voice="${voice}">${safe}</Say>` +
+    playOrSay(text, voice) +
     `<Gather input="speech" action="${action}" method="POST" ` +
     `speechTimeout="3" timeout="12" language="${lang}" ` +
     `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
@@ -1645,9 +1684,8 @@ function longGatherF(session, action, text) {
   const es    = session?.lang === 'es';
   const voice = es ? VOICE_FEMALE_ES : (session?.voice || VOICE_FEMALE);
   const lang  = es ? 'es-US' : 'en-US';
-  const safe  = (text || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   return (
-    `<Say voice="${voice}">${safe}</Say>` +
+    playOrSay(text, voice) +
     `<Gather input="speech" action="${action}" method="POST" ` +
     `speechTimeout="5" timeout="20" language="${lang}" ` +
     `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
@@ -1661,9 +1699,8 @@ function gatherSpell(session, action, text) {
   const es    = session?.lang === 'es';
   const voice = es ? VOICE_FEMALE_ES : (session?.voice || VOICE_FEMALE);
   const lang  = es ? 'es-US' : 'en-US';
-  const safe  = (text || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   return (
-    `<Say voice="${voice}">${safe}</Say>` +
+    playOrSay(text, voice) +
     `<Gather input="speech" action="${action}" method="POST" ` +
     `speechTimeout="6" timeout="25" language="${lang}" ` +
     `speechModel="default" actionOnEmptyResult="true">` +
