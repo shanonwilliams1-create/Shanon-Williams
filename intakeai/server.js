@@ -198,19 +198,46 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
 // Each step is called AFTER the previous answer is stored.
 // Step 0 fires on widget open (no user input yet).
 const ONBOARD_STEPS = [
-  ()  => `Welcome! Let's get your firm live on IntakeAI — it only takes about 2 minutes.\n\nWhat's your firm's full name?`,
-  (s) => `Great, ${s.firmName}! What's the lead attorney's name? This is how the bot will introduce your firm to callers.`,
-  (s) => `What email address should lead alerts and your login link go to, ${s.attorneyName}?`,
-  (s) => `Almost done — what phone number should we text when an urgent lead comes in?`,
-  // Step 4 is the done message, generated dynamically after account creation below.
+  // Step 0: Max introduces himself, asks their name
+  () => `Hey — I'm Max. 👋\n\nI answer phones for law firms around the clock, qualify every caller, and text the attorney a summary the moment a call ends — so your team never misses a lead again.\n\nWhat's your name?`,
+
+  // Step 1: Ask practice area
+  (s) => `Good to meet you, ${s.visitorName}. What kind of law does your firm practice?`,
+
+  // Step 2: Personalized pitch based on practice area, then transition to setup
+  (s) => {
+    const area = (s.practiceArea || '').toLowerCase();
+    const pitch =
+      /personal.injur|pi|accident|injury/.test(area)
+        ? `Personal injury firms miss more after-hours calls than almost any other practice — and those callers are shopping every number they can find. Max answers, gets their story, scores the urgency, and texts you immediately. You wake up to qualified leads instead of voicemails.`
+      : /criminal|dui|dwi|defense/.test(area)
+        ? `Criminal cases are time-sensitive. When someone gets arrested at 2am, they're calling every number they find. Max picks up, takes their information, and texts you so you can decide whether to call back that night.`
+      : /family|divorce|custody/.test(area)
+        ? `Family law callers are emotional and often in crisis. Max listens, gathers the key details, and makes sure no one falls through the cracks — even when your office is closed.`
+      : /immigration/.test(area)
+        ? `Max is fully bilingual — English and Spanish. He switches automatically based on how the caller speaks, so every potential client gets a real response no matter when they call.`
+      : `Max works for any practice area. He answers as your firm, handles the intake conversation, scores the lead, and texts you a summary — so nothing gets missed.`;
+    return `${pitch}\n\nI can have your firm live in about 2 minutes. What's your firm's full name?`;
+  },
+
+  // Step 3: Attorney name
+  (s) => `Got it — ${s.firmName}. Who's the lead attorney? This is how I'll introduce your firm on every call.`,
+
+  // Step 4: Email
+  (s) => `Perfect, ${s.attorneyName}. What email should I send your login link and lead alerts to?`,
+
+  // Step 5: Phone — last step before account creation
+  (s) => `Last one — what number should I text when an urgent lead comes in?`,
 ];
 
 function parseOnboardInput(step, input, session) {
   const txt = input.trim();
-  if (step === 0) session.firmName     = txt;
-  if (step === 1) session.attorneyName = txt.split(' ')[0] || txt;
-  if (step === 2) session.email        = txt;
-  if (step === 3) session.phone        = txt;
+  if (step === 0) session.visitorName   = txt.split(' ')[0] || txt;
+  if (step === 1) session.practiceArea  = txt;
+  if (step === 2) session.firmName      = txt;
+  if (step === 3) session.attorneyName  = txt.split(' ')[0] || txt;
+  if (step === 4) session.email         = txt;
+  if (step === 5) session.phone         = txt;
 }
 
 app.post('/api/intake/sales/start', (req, res) => {
@@ -221,8 +248,8 @@ app.post('/api/intake/sales/start', (req, res) => {
   salesSessions.set(id, session);
   const openMsg = plan === 'enterprise'
     ? (lang === 'es'
-        ? `¡Bienvenido al plan Enterprise de IntakeAI!\n\nEste plan incluye bots por asiento de abogado, una biblioteca legal con IA, incorporación personalizada y un gerente de cuenta dedicado.\n\nComencemos con lo básico. ¿Cuál es el nombre completo de su firma?`
-        : `Welcome to IntakeAI Enterprise!\n\nThis plan includes per-seat attorney bots, an AI law library assistant, custom onboarding, and a dedicated account manager.\n\nLet's start with the basics. What's your firm's full name?`)
+        ? `Hola — soy Max. 👋\n\nEl plan Enterprise de IntakeAI incluye un bot por asiento de abogado, una biblioteca legal con IA, incorporación personalizada y un gerente de cuenta dedicado.\n\nEstamos hablando de una firma grande. ¿Cuál es su nombre?`
+        : `Hey — I'm Max. 👋\n\nIntakeAI Enterprise gives every attorney their own intake bot, plus an AI law library assistant, custom onboarding, and a dedicated account manager.\n\nSounds like you're running a serious operation. What's your name?`)
     : getOnboardSteps(session)[0](session);
   res.json({ session_id: id, message: openMsg, done: false, lang });
 });
@@ -448,10 +475,28 @@ const INTAKE_STEPS_ES = [
 ];
 
 const ONBOARD_STEPS_ES = [
-  ()  => `¡Bienvenido! Vamos a activar su firma en IntakeAI — solo toma unos 2 minutos.\n\n¿Cuál es el nombre completo de su firma?`,
-  (s) => `¡Excelente, ${s.firmName}! ¿Cuál es el nombre del abogado principal? Así es como el bot presentará su firma a los clientes.`,
-  (s) => `¿A qué correo electrónico deben llegar las alertas de clientes potenciales y el enlace de acceso, ${s.attorneyName}?`,
-  (s) => `¡Ya casi terminamos! ¿A qué número de teléfono debemos enviar un mensaje de texto cuando llegue un cliente potencial urgente?`,
+  () => `Hola — soy Max. 👋\n\nRespondo llamadas para firmas de abogados las 24 horas, califico a cada persona que llama, y le envío un resumen por mensaje de texto al abogado en cuanto termina la llamada.\n\n¿Cuál es su nombre?`,
+
+  (s) => `Mucho gusto, ${s.visitorName}. ¿En qué área del derecho se especializa su firma?`,
+
+  (s) => {
+    const area = (s.practiceArea || '').toLowerCase();
+    const pitch =
+      /lesion|accidente|daño|personal/.test(area)
+        ? `Las firmas de lesiones personales pierden más llamadas fuera de horario que casi cualquier otra — y esos clientes están llamando a varios números. Max responde, obtiene su historia, evalúa la urgencia y le avisa de inmediato.`
+      : /criminal|dui|defensa/.test(area)
+        ? `Los casos criminales son urgentes. Cuando alguien es arrestado a las 2am, llama a todos los números que encuentra. Max responde, toma la información y le avisa para que decida si llamar esa noche.`
+      : /familia|divorcio|custodia/.test(area)
+        ? `Los clientes de derecho familiar están en crisis. Max escucha, recopila los detalles clave y se asegura de que nadie quede sin respuesta — incluso cuando la oficina está cerrada.`
+      : `Max funciona para cualquier área del derecho. Responde como su firma, maneja la conversación de admisión y le envía un resumen por mensaje de texto.`;
+    return `${pitch}\n\nPuedo tener su firma activa en unos 2 minutos. ¿Cuál es el nombre completo de su firma?`;
+  },
+
+  (s) => `Perfecto — ${s.firmName}. ¿Quién es el abogado principal? Así es como me presentaré en cada llamada.`,
+
+  (s) => `Entendido, ${s.attorneyName}. ¿A qué correo electrónico enviamos su enlace de acceso y las alertas de clientes potenciales?`,
+
+  (s) => `Última pregunta — ¿a qué número le enviamos un mensaje de texto cuando llegue un cliente urgente?`,
 ];
 
 function getIntakeSteps(session) {
