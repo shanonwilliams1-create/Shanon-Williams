@@ -1,4 +1,7 @@
 import express from 'express';
+
+process.on('uncaughtException', err => console.error('[crash] uncaughtException:', err.message, err.stack));
+process.on('unhandledRejection', (reason) => console.error('[crash] unhandledRejection:', reason));
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { scrypt, randomBytes, timingSafeEqual, createHmac } from 'crypto';
@@ -6,21 +9,32 @@ import https from 'https';
 import { promisify } from 'util';
 import { createRequire } from 'module';
 import pg from 'pg';
-import multer from 'multer';
-import mammoth from 'mammoth';
 const require = createRequire(import.meta.url);
 const { Pool } = pg;
 const scryptAsync = promisify(scrypt);
 
-// multer: memory storage, 20 MB limit, allow common doc/image types
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 20 * 1024 * 1024 },
-  fileFilter: (_req, file, cb) => {
-    const ok = /pdf|msword|officedocument|text\/plain|image\/(jpeg|png|webp|gif)/.test(file.mimetype);
-    cb(ok ? null : new Error('Unsupported file type'), ok);
-  },
-});
+// Lazy-loaded upload middleware — multer and mammoth are loaded on first use
+// to avoid crashing the server if the packages have load-time issues
+let _uploadMiddleware = null;
+async function lazyUpload(req, res, next) {
+  if (!_uploadMiddleware) {
+    try {
+      const { default: multer } = await import('multer');
+      const instance = multer({
+        storage: multer.memoryStorage(),
+        limits: { fileSize: 20 * 1024 * 1024 },
+        fileFilter: (_req2, file, cb) => {
+          const ok = /pdf|msword|officedocument|text\/plain|image\/(jpeg|png|webp|gif)/.test(file.mimetype);
+          cb(ok ? null : new Error('Unsupported file type'), ok);
+        },
+      });
+      _uploadMiddleware = instance.single('file');
+    } catch (err) {
+      return next(err);
+    }
+  }
+  _uploadMiddleware(req, res, next);
+}
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -5803,7 +5817,7 @@ app.post('/api/law/research', requireAttorneyAuth, requirePlan('law_library'), a
 });
 
 // POST /api/law/upload — extract text from any file, then run four-angle analysis
-app.post('/api/law/upload', requireAttorneyAuth, requirePlan('law_library'), upload.single('file'), async (req, res) => {
+app.post('/api/law/upload', requireAttorneyAuth, requirePlan('law_library'), lazyUpload, async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'No file received' });
   const { mimetype, buffer, originalname } = req.file;
   const question = (req.body?.question || '').trim();
@@ -5816,6 +5830,7 @@ app.post('/api/law/upload', requireAttorneyAuth, requirePlan('law_library'), upl
       const parsed = await pdfParse(buffer);
       extractedText = parsed.text;
     } else if (mimetype.includes('wordprocessingml') || mimetype.includes('msword')) {
+      const { default: mammoth } = await import('mammoth');
       const result = await mammoth.extractRawText({ buffer });
       extractedText = result.value;
     } else if (mimetype === 'text/plain') {
