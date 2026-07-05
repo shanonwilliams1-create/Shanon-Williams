@@ -1833,6 +1833,13 @@ function twilioRequest(method, path, body) {
   });
 }
 
+// Simple test endpoint — answers calls with a plain voice message to verify Twilio connectivity
+app.post('/api/phone/test', (req, res) => {
+  res.type('text/xml').send(
+    `<?xml version="1.0" encoding="UTF-8"?><Response><Say voice="Polly.Joanna">Hello. IntakeAI is connected and working. This is a test call.</Say></Response>`
+  );
+});
+
 app.get('/api/setup-webhook', async (req, res) => {
   if (!TWILIO_SID || !TWILIO_TOKEN || !TWILIO_FROM) return res.status(500).json({ error: 'Twilio env vars not set' });
 
@@ -1851,6 +1858,25 @@ app.get('/api/setup-webhook', async (req, res) => {
     });
 
     if (updated.sid) res.json({ ok: true, voiceUrl, statusUrl, number: pn.phone_number });
+    else res.status(500).json({ error: 'Twilio update failed', detail: updated });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Points Twilio to the bare test endpoint so we can verify basic connectivity
+app.get('/api/setup-test', async (req, res) => {
+  if (!TWILIO_SID || !TWILIO_TOKEN || !TWILIO_FROM) return res.status(500).json({ error: 'Twilio env vars not set' });
+  const base = process.env.APP_URL || `https://${req.get('host')}`;
+  const voiceUrl = `${base}/api/phone/test`;
+  try {
+    const listData = await twilioRequest('GET', `/2010-04-01/Accounts/${TWILIO_SID}/IncomingPhoneNumbers.json?PhoneNumber=${encodeURIComponent(TWILIO_FROM)}`, null);
+    const pn = listData?.incoming_phone_numbers?.[0];
+    if (!pn) return res.status(404).json({ error: 'Phone number not found' });
+    const updated = await twilioRequest('POST', `/2010-04-01/Accounts/${TWILIO_SID}/IncomingPhoneNumbers/${pn.sid}.json`, {
+      VoiceUrl: voiceUrl, VoiceMethod: 'POST',
+    });
+    if (updated.sid) res.json({ ok: true, voiceUrl, number: pn.phone_number });
     else res.status(500).json({ error: 'Twilio update failed', detail: updated });
   } catch (e) {
     res.status(500).json({ error: e.message });
