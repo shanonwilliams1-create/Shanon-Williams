@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Scale, Menu, X, Globe } from 'lucide-react';
+import { Scale, Menu, X } from 'lucide-react';
 
 const NAV_LINKS = [
   { href: '/',              label: 'Home'         },
@@ -16,74 +16,48 @@ const BOTTOM_TABS = [
   { href: '/pricing',      label: 'Pricing',  icon: '💰' },
 ];
 
-// Simple language names for the banner
-const LANG_NAMES = {
-  es: 'Español', fr: 'Français', pt: 'Português', de: 'Deutsch',
-  zh: '中文', ko: '한국어', ja: '日本語', ar: 'العربية',
-  ru: 'Русский', hi: 'हिन्दी', it: 'Italiano', vi: 'Tiếng Việt',
-};
+// Languages supported by Google Translate auto-detection
+const SUPPORTED_LANGS = new Set([
+  'es','fr','pt','de','zh','ko','ja','ar','ru','hi','it','vi',
+  'pl','nl','tr','sv','da','fi','no','el','cs','ro','hu','sk',
+  'bg','hr','uk','th','id','ms','tl','bn','ta','te','ml','ur',
+]);
 
 export default function PageNav({ current = '' }) {
   const [open, setOpen] = useState(false);
-  const [langBanner, setLangBanner] = useState(null); // { code, name }
 
   useEffect(() => {
-    const dismissed = sessionStorage.getItem('lang_banner_dismissed');
-    if (dismissed) return;
-    const lang = (navigator.language || '').split('-')[0].toLowerCase();
-    if (lang && lang !== 'en' && LANG_NAMES[lang]) {
-      setLangBanner({ code: lang, name: LANG_NAMES[lang] });
+    // Auto-translate once per session — no prompt, no banner
+    if (sessionStorage.getItem('lang_applied')) return;
+    const lang = (navigator.language || navigator.userLanguage || '').split('-')[0].toLowerCase();
+    if (!lang || lang === 'en' || !SUPPORTED_LANGS.has(lang)) return;
+
+    const applyTranslate = () => {
+      const sel = document.querySelector('.goog-te-combo');
+      if (sel) {
+        sel.value = lang === 'zh' ? 'zh-CN' : lang;
+        sel.dispatchEvent(new Event('change'));
+        sessionStorage.setItem('lang_applied', lang);
+      }
+    };
+
+    // Widget may not be mounted yet — retry until it appears
+    if (document.querySelector('.goog-te-combo')) {
+      applyTranslate();
+    } else {
+      const interval = setInterval(() => {
+        if (document.querySelector('.goog-te-combo')) {
+          clearInterval(interval);
+          applyTranslate();
+        }
+      }, 200);
+      // Give up after 5 seconds if widget never loads
+      setTimeout(() => clearInterval(interval), 5000);
     }
   }, []);
 
-  const applyTranslate = (code) => {
-    // Trigger Google Translate widget for the selected language
-    const tryApply = () => {
-      const sel = document.querySelector('.goog-te-combo');
-      if (sel) {
-        sel.value = code === 'zh' ? 'zh-CN' : code;
-        sel.dispatchEvent(new Event('change'));
-      }
-    };
-    // Give the widget a moment to mount if not yet ready
-    if (document.querySelector('.goog-te-combo')) {
-      tryApply();
-    } else {
-      setTimeout(tryApply, 800);
-    }
-    sessionStorage.setItem('lang_banner_dismissed', '1');
-    setLangBanner(null);
-  };
-
-  const dismissBanner = () => {
-    sessionStorage.setItem('lang_banner_dismissed', '1');
-    setLangBanner(null);
-  };
-
   return (
     <>
-      {/* Language detection banner */}
-      {langBanner && (
-        <div className="bg-violet-900/80 border-b border-violet-700/40 px-4 py-2.5 flex items-center justify-between gap-4 text-sm">
-          <div className="flex items-center gap-2 text-violet-200">
-            <Globe size={14} className="flex-shrink-0" />
-            <span>We detected your browser is set to <strong>{langBanner.name}</strong>. Switch the site?</span>
-          </div>
-          <div className="flex items-center gap-2 flex-shrink-0">
-            <button
-              onClick={() => applyTranslate(langBanner.code)}
-              className="px-3 py-1 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold transition-colors">
-              Yes, switch
-            </button>
-            <button
-              onClick={dismissBanner}
-              className="px-3 py-1 rounded-lg text-violet-300 hover:text-white text-xs transition-colors">
-              No thanks
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Header */}
       <header className="sticky top-0 z-40 bg-gray-950/95 backdrop-blur border-b border-white/5">
         <div className="max-w-7xl mx-auto px-5 py-3.5 flex items-center justify-between">
