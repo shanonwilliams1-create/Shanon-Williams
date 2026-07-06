@@ -97,6 +97,10 @@ export default function AttorneyDashboard() {
   const [leads, setLeads]               = useState([]);
   const [myLeads, setMyLeads]           = useState([]);
   const [voicemails, setVoicemails]     = useState([]);
+  const [phoneSettings, setPhoneSettings] = useState(null);
+  const [phoneSaving, setPhoneSaving]   = useState(false);
+  const [phoneSaved, setPhoneSaved]     = useState(false);
+  const [phoneFetched, setPhoneFetched] = useState(false);
   const [loading, setLoading]           = useState(true);
   const [claiming, setClaiming]         = useState(null);
   const [error, setError]               = useState('');
@@ -323,6 +327,30 @@ export default function AttorneyDashboard() {
       if (res.ok) setVoicemails((await res.json()).voicemails || []);
     } catch {}
   }, []);
+
+  const fetchPhoneSettings = useCallback(async () => {
+    try {
+      const res = await fetch('/api/attorney/phone-settings', { credentials: 'include' });
+      if (res.ok) { setPhoneSettings(await res.json()); setPhoneFetched(true); }
+    } catch {}
+  }, []);
+
+  const savePhoneSettings = async (updates) => {
+    setPhoneSaving(true);
+    try {
+      const res = await fetch('/api/attorney/phone-settings', {
+        method: 'PUT', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updates),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setPhoneSettings(prev => ({ ...prev, ...updates, webhook_url: data.webhook_url, status_url: data.status_url }));
+        setPhoneSaved(true);
+        setTimeout(() => setPhoneSaved(false), 3000);
+      }
+    } finally { setPhoneSaving(false); }
+  };
 
   const fetchDevices = useCallback(async () => {
     const res = await fetch('/api/attorney/trusted-devices', { credentials: 'include' });
@@ -981,6 +1009,7 @@ export default function AttorneyDashboard() {
   }, [fetchLeads, fetchVoicemails]);
 
   useEffect(() => {
+    if (tab === 'phone'    && !phoneFetched)         fetchPhoneSettings();
     if (tab === 'billing'  && !billingFetched)      fetchBillingStatus();
     if (tab === 'fleet'    && !fleetFetched)         fetchFleet();
     if (tab === 'audit'    && !auditFetched)          fetchAudit();
@@ -1169,6 +1198,7 @@ export default function AttorneyDashboard() {
               { id: 'new',        label: `New (${leads.length})` },
               { id: 'mine',       label: `My Leads (${myLeads.length})` },
               { id: 'voicemail',  label: 'Voicemail', badge: unheardCount },
+              { id: 'phone',      label: '📞 Rachel' },
               { id: 'vip',        label: 'VIP' },
               { id: 'connectors', label: 'Connectors' },
               { id: 'lawbot',     label: '⚖️ Law Research' },
@@ -1272,6 +1302,148 @@ export default function AttorneyDashboard() {
               ))}
             </div>
           )
+        )}
+
+        {/* Rachel phone settings tab */}
+        {tab === 'phone' && (
+          <div className="max-w-2xl space-y-6">
+            <div>
+              <h2 className="text-lg font-bold text-gray-900">Rachel — Phone Intake</h2>
+              <p className="text-sm text-gray-500 mt-1">Rachel answers every call for your firm — 24/7, bilingual English and Spanish. Configure how she handles calls below.</p>
+            </div>
+
+            {!phoneSettings ? (
+              <p className="text-sm text-gray-400">Loading…</p>
+            ) : (
+              <>
+                {/* Webhook URL */}
+                <div className="bg-violet-50 border border-violet-200 rounded-xl p-5">
+                  <p className="text-xs font-bold text-violet-700 uppercase tracking-widest mb-1">Twilio Webhook URL</p>
+                  <p className="text-xs text-violet-600 mb-3">Point your Twilio number at this URL (POST method) and Rachel answers every call.</p>
+                  <div className="flex items-center gap-2 bg-white border border-violet-200 rounded-lg px-3 py-2">
+                    <code className="flex-1 text-xs text-violet-800 break-all">{phoneSettings.webhook_url}</code>
+                    <button onClick={() => { navigator.clipboard.writeText(phoneSettings.webhook_url); }}
+                      className="flex-shrink-0 text-xs px-2.5 py-1 rounded bg-violet-600 text-white hover:bg-violet-700 transition-colors">Copy</button>
+                  </div>
+                  <div className="mt-4 space-y-1 text-xs text-violet-700">
+                    <p className="font-semibold">Twilio setup — 3 steps:</p>
+                    <p>1. Go to <strong>twilio.com</strong> → Phone Numbers → Active Numbers → click your number.</p>
+                    <p>2. Under <strong>Voice Configuration</strong>, set webhook to the URL above (POST method).</p>
+                    <p>3. Set <strong>Call Status Changes</strong> to: <code className="bg-violet-100 px-1 rounded">{phoneSettings.status_url}</code></p>
+                  </div>
+                </div>
+
+                {/* Forwarding number */}
+                <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-4">
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-1">Forward-to Number</label>
+                    <p className="text-xs text-gray-500 mb-2">During business hours, Rachel will try to connect callers here first. Leave blank for AI-only.</p>
+                    <input type="tel" value={phoneSettings.forward_number || ''}
+                      onChange={e => setPhoneSettings(p => ({ ...p, forward_number: e.target.value }))}
+                      placeholder="+1 555 000 0000"
+                      className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-violet-400" />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-1">Call Answering Mode</label>
+                    <div className="space-y-2">
+                      {[
+                        { value: 'afterhours', label: 'After hours only', desc: 'Rachel answers when your office is closed. Calls during hours ring your forwarding number.' },
+                        { value: 'always', label: 'Always on', desc: 'Rachel answers every call 24/7 — full AI receptionist.' },
+                      ].map(opt => (
+                        <label key={opt.value} className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${phoneSettings.call_mode === opt.value ? 'border-violet-400 bg-violet-50' : 'border-gray-200 hover:border-gray-300'}`}>
+                          <input type="radio" name="call_mode" value={opt.value}
+                            checked={phoneSettings.call_mode === opt.value}
+                            onChange={() => setPhoneSettings(p => ({ ...p, call_mode: opt.value }))}
+                            className="mt-0.5" />
+                          <div>
+                            <p className={`text-sm font-semibold ${phoneSettings.call_mode === opt.value ? 'text-violet-700' : 'text-gray-800'}`}>{opt.label}</p>
+                            <p className="text-xs text-gray-500 mt-0.5">{opt.desc}</p>
+                          </div>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Business hours */}
+                <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-4">
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-2">Timezone</label>
+                    <select value={phoneSettings.timezone || 'America/Chicago'}
+                      onChange={e => setPhoneSettings(p => ({ ...p, timezone: e.target.value }))}
+                      className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-violet-400">
+                      {[
+                        { value: 'America/New_York',    label: 'Eastern (ET)' },
+                        { value: 'America/Chicago',     label: 'Central (CT)' },
+                        { value: 'America/Denver',      label: 'Mountain (MT)' },
+                        { value: 'America/Los_Angeles', label: 'Pacific (PT)' },
+                        { value: 'America/Phoenix',     label: 'Arizona (no DST)' },
+                        { value: 'America/Anchorage',   label: 'Alaska (AKT)' },
+                        { value: 'Pacific/Honolulu',    label: 'Hawaii (HST)' },
+                      ].map(tz => <option key={tz.value} value={tz.value}>{tz.label}</option>)}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-600 mb-1">Office Opens</label>
+                      <input type="time" value={phoneSettings.business_open || '09:00'}
+                        onChange={e => setPhoneSettings(p => ({ ...p, business_open: e.target.value }))}
+                        className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-violet-400" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-600 mb-1">Office Closes</label>
+                      <input type="time" value={phoneSettings.business_close || '17:00'}
+                        onChange={e => setPhoneSettings(p => ({ ...p, business_close: e.target.value }))}
+                        className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-violet-400" />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Voice selection */}
+                <div className="bg-white border border-gray-200 rounded-xl p-5">
+                  <label className="block text-sm font-semibold text-gray-700 mb-3">Rachel's Voice</label>
+                  <div className="grid grid-cols-2 gap-3">
+                    {[
+                      { value: 'Polly.Joanna-Neural', label: 'Female (Neural)', desc: 'Joanna — natural American woman', icon: '👩' },
+                      { value: 'Polly.Matthew-Neural', label: 'Male (Neural)', desc: 'Matthew — natural American man', icon: '👨' },
+                      { value: 'Polly.Lupe-Neural', label: 'Female Spanish', desc: 'Lupe — for Spanish-first firms', icon: '🇪🇸' },
+                    ].map(opt => (
+                      <label key={opt.value} className={`flex items-center gap-3 p-3 rounded-xl border-2 cursor-pointer transition-colors ${phoneSettings.voice === opt.value ? 'border-violet-500 bg-violet-50' : 'border-gray-200 hover:border-gray-300'}`}>
+                        <input type="radio" name="voice" value={opt.value}
+                          checked={phoneSettings.voice === opt.value}
+                          onChange={() => setPhoneSettings(p => ({ ...p, voice: opt.value }))}
+                          className="sr-only" />
+                        <span className="text-xl">{opt.icon}</span>
+                        <div>
+                          <p className={`text-xs font-bold ${phoneSettings.voice === opt.value ? 'text-violet-700' : 'text-gray-800'}`}>{opt.label}</p>
+                          <p className="text-xs text-gray-500">{opt.desc}</p>
+                        </div>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Save button */}
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={() => savePhoneSettings({
+                      forward_number: phoneSettings.forward_number,
+                      timezone: phoneSettings.timezone,
+                      business_open: phoneSettings.business_open,
+                      business_close: phoneSettings.business_close,
+                      call_mode: phoneSettings.call_mode,
+                      voice: phoneSettings.voice,
+                    })}
+                    disabled={phoneSaving}
+                    className="px-5 py-2.5 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-sm font-semibold rounded-xl transition-colors">
+                    {phoneSaving ? 'Saving…' : 'Save Changes'}
+                  </button>
+                  {phoneSaved && <span className="text-sm text-green-600 font-medium">✓ Saved — your webhook URL has been updated</span>}
+                </div>
+              </>
+            )}
+          </div>
         )}
 
         {/* VIP contacts tab */}
@@ -3896,7 +4068,7 @@ export default function AttorneyDashboard() {
         })()}
 
         {/* Lead list */}
-        {tab !== 'voicemail' && tab !== 'vip' && tab !== 'connectors' && tab !== 'lawbot' && tab !== 'billing' && tab !== 'audit' && tab !== 'fleet' && tab !== 'outreach' && tab !== 'prospect' && tab !== 'intelligence' && tab !== 'custom' && (loading ? (
+        {tab !== 'voicemail' && tab !== 'phone' && tab !== 'vip' && tab !== 'connectors' && tab !== 'lawbot' && tab !== 'billing' && tab !== 'audit' && tab !== 'fleet' && tab !== 'outreach' && tab !== 'prospect' && tab !== 'intelligence' && tab !== 'custom' && (loading ? (
           <div className="text-center py-16 text-gray-400 text-sm">Loading leads…</div>
         ) : displayLeads.length === 0 ? (
           <div className="text-center py-16">

@@ -7111,6 +7111,71 @@ app.get('/api/attorney/me', requireAttorneyAuth, async (req, res) => {
   res.json({ ...req.attorney, firmName: firm.firm_name, plan: firm.plan, subscriptionStatus: firm.subscription_status, trialEndsAt: firm.trial_ends_at });
 });
 
+// GET /api/attorney/phone-settings — Rachel phone config for this firm
+app.get('/api/attorney/phone-settings', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const token = req.attorney.client_token;
+  if (!token) return res.status(400).json({ error: 'No firm token' });
+  const { rows } = await dbPool.query(
+    `SELECT forward_number, timezone, business_open, business_close, call_mode, voice, client_token
+     FROM intakeai_clients WHERE client_token=$1`, [token]
+  ).catch(() => ({ rows: [] }));
+  if (!rows[0]) return res.status(404).json({ error: 'Firm not found' });
+  const base = process.env.APP_URL || `https://${req.get('host')}`;
+  const r = rows[0];
+  const qs = new URLSearchParams({
+    token,
+    ...(r.forward_number ? { forward: r.forward_number } : {}),
+    tz:    r.timezone      || 'America/Chicago',
+    open:  r.business_open  || '09:00',
+    close: r.business_close || '17:00',
+    mode:  r.call_mode     || 'afterhours',
+  }).toString();
+  res.json({
+    forward_number:  r.forward_number  || '',
+    timezone:        r.timezone        || 'America/Chicago',
+    business_open:   r.business_open   || '09:00',
+    business_close:  r.business_close  || '17:00',
+    call_mode:       r.call_mode       || 'afterhours',
+    voice:           r.voice           || 'Polly.Joanna-Neural',
+    webhook_url:     `${base}/api/phone/inbound?${qs}`,
+    status_url:      `${base}/api/phone/call-status`,
+  });
+});
+
+// PUT /api/attorney/phone-settings — update Rachel phone config
+app.put('/api/attorney/phone-settings', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const token = req.attorney.client_token;
+  if (!token) return res.status(400).json({ error: 'No firm token' });
+  const { forward_number, timezone, business_open, business_close, call_mode, voice } = req.body || {};
+  const VALID_VOICES = new Set(['Polly.Joanna-Neural','Polly.Matthew-Neural','Polly.Lupe-Neural','Polly.Joanna','Polly.Matthew']);
+  const VALID_MODES  = new Set(['afterhours','always']);
+  if (voice && !VALID_VOICES.has(voice)) return res.status(400).json({ error: 'Invalid voice' });
+  if (call_mode && !VALID_MODES.has(call_mode)) return res.status(400).json({ error: 'Invalid call_mode' });
+  await dbPool.query(
+    `UPDATE intakeai_clients SET
+       forward_number  = COALESCE($1, forward_number),
+       timezone        = COALESCE($2, timezone),
+       business_open   = COALESCE($3, business_open),
+       business_close  = COALESCE($4, business_close),
+       call_mode       = COALESCE($5, call_mode),
+       voice           = COALESCE($6, voice)
+     WHERE client_token=$7`,
+    [forward_number||null, timezone||null, business_open||null, business_close||null, call_mode||null, voice||null, token]
+  );
+  const base = process.env.APP_URL || `https://${req.get('host')}`;
+  const qs = new URLSearchParams({
+    token,
+    ...(forward_number ? { forward: forward_number } : {}),
+    tz:   timezone      || 'America/Chicago',
+    open: business_open  || '09:00',
+    close: business_close || '17:00',
+    mode: call_mode     || 'afterhours',
+  }).toString();
+  res.json({ ok: true, webhook_url: `${base}/api/phone/inbound?${qs}`, status_url: `${base}/api/phone/call-status` });
+});
+
 // POST /api/attorney/set-password — use reset token from welcome email
 app.post('/api/attorney/set-password', async (req, res) => {
   const { resetToken, password } = req.body || {};
