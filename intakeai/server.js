@@ -2233,6 +2233,24 @@ function classifyPracticeArea(text) {
   return 'general';
 }
 
+// ── Smart attorney match scorer ───────────────────────────────────────────────
+// Returns 10 (perfect match), 5 (generalist), or 0 (specializes in something else)
+function scoreAttorneyMatch(atty, practiceArea) {
+  const specs = JSON.parse(atty.specializations || '[]');
+  if (specs.length === 0) return 5;                  // generalist — works for anything
+  if (specs.includes(practiceArea)) return 10;       // perfect match
+  if (practiceArea === 'general') return 5;          // caller wasn't specific — generalist wins
+  return 0;                                          // wrong specialization
+}
+
+// Picks the best-matched available attorney for a given practice area.
+// Falls back to rotation order when scores are tied.
+function pickBestAttorney(available, practiceArea) {
+  return [...available]
+    .map(a => ({ ...a, _score: scoreAttorneyMatch(a, practiceArea) }))
+    .sort((a, b) => b._score - a._score || a.rotation_order - b.rotation_order)[0];
+}
+
 // ── Returning client lookup ──────────────────────────────────────────────────
 async function checkReturningClient(phone, clientToken) {
   if (!dbPool || !phone || !clientToken) return null;
@@ -2526,6 +2544,29 @@ app.get('/api/attorney/status/:token', async (req, res) => {
       'SELECT status, name FROM intakeai_attorneys WHERE attorney_token=$1', [req.params.token]
     );
     res.json(rows[0] || { status: 'available' });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── Attorney specializations — set which practice areas an attorney handles ──
+// PUT /api/attorney/specializations/:token
+// Body: { specializations: ["personal_injury", "criminal_defense"] }
+// Valid values: personal_injury, criminal_defense, family_law, immigration,
+//               employment, real_estate, estate_planning, business_law, general
+app.put('/api/attorney/specializations/:token', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const VALID = new Set(['personal_injury','criminal_defense','family_law','immigration','employment','real_estate','estate_planning','business_law','general']);
+  const raw = req.body?.specializations;
+  if (!Array.isArray(raw)) return res.status(400).json({ error: 'specializations must be an array' });
+  const filtered = raw.filter(s => VALID.has(s));
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_attorneys SET specializations=$1 WHERE attorney_token=$2 AND client_token=$3 RETURNING id, name, specializations`,
+      [JSON.stringify(filtered), req.params.token, req.attorney.client_token]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Attorney not found' });
+    res.json({ ok: true, specializations: filtered, name: rows[0].name });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -3143,6 +3184,24 @@ app.post('/api/phone/route', async (req, res) => {
           const allUnavailable = inRotation.length === 0 || inRotation.every(a => a.status !== 'available');
 
           if (duringHours && available.length > 0) {
+            // Smart pre-routing: if multiple attorneys with specializations are available,
+            // ask what their legal matter is about so we pick the best-fit attorney.
+            const anySpecialized = available.some(a => {
+              try { return JSON.parse(a.specializations || '[]').length > 0; } catch { return false; }
+            });
+            if (available.length > 1 && anySpecialized) {
+              const askMsg = lang === 'es'
+                ? 'Para conectarle con el abogado más adecuado, ¿puede decirme brevemente de qué trata su asunto legal hoy?'
+                : 'To connect you with the right attorney, in a few words, what is your legal matter about today?';
+              phoneSessions.set(callSid, {
+                phase: 'pre_routing', phone: from, lang, preferredAttyToken, planLimits,
+                clientToken, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice,
+                attorneys: available, firmName,
+              });
+              console.log(`Phone: smart pre-routing ${from} — ${available.length} available attorneys, asking case type`);
+              return res.type('text/xml').send(twiml(gatherF({ lang, voice: firmVoice }, gSid, askMsg)));
+            }
+
             const atty = available[0];
             timedQuery(`UPDATE intakeai_attorneys SET rotation_order = rotation_order + 100 WHERE id=$1`, [atty.id]).catch(() => {});
             const holdMsg = lang === 'es' ? 'Por favor espere mientras le conectamos.' : 'Please hold while we connect you.';
@@ -3288,6 +3347,40 @@ app.post('/api/phone/gather', async (req, res) => {
         ))
       ));
     }
+  }
+
+  // ── Pre-routing: caller told us their legal matter — pick best-fit attorney and dial ──
+  if (session.phase === 'pre_routing') {
+    const practiceArea = classifyPracticeArea(speech);
+    const available = session.attorneys || [];
+    const best = pickBestAttorney(available, practiceArea);
+
+    if (!best || !best.phone) {
+      // No matchable attorney — fall back to standard intake
+      phoneSessions.set(callSid, {
+        ...session, phase: 'intake', step: 0, name: '', description: speech,
+        apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone',
+      });
+      const greeting = session.lang === 'es'
+        ? phoneGreetingEs(session.firmName || '')
+        : phoneGreeting(session.firmName || '');
+      return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, greeting)));
+    }
+
+    const holdMsg = session.lang === 'es'
+      ? 'Perfecto, le conectaré con el abogado indicado ahora mismo.'
+      : 'Perfect — let me connect you with the right attorney right now.';
+
+    if (dbPool && best.id) {
+      dbPool.query('UPDATE intakeai_attorneys SET rotation_order = rotation_order + 100 WHERE id=$1', [best.id]).catch(() => {});
+    }
+
+    phoneSessions.set(callSid, { ...session, phase: 'dialing', attemptIdx: 0 });
+    console.log(`Phone: smart-matched ${session.phone} → ${best.name} (${best.phone}) [${practiceArea}, score=${best._score}]`);
+    return res.type('text/xml').send(twiml(
+      say(holdMsg, session.lang === 'es' ? VOICE_FEMALE_ES : v) +
+      `<Dial timeout="10" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">${best.phone}</Dial>`
+    ));
   }
 
   // ── Emergency safety check — triggered any time alarming words are heard ──
