@@ -939,7 +939,7 @@ export default function LandingPage() {
               <div className="flex flex-col md:flex-row items-center gap-8 p-8 md:p-10">
                 <div className="flex-1">
                   <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400/10 border border-amber-400/30 mb-4">
-                    <span className="text-amber-400 text-xs font-black tracking-wider uppercase">{plan.badge} — {plan.name}</span>
+                    <span className="text-amber-400 text-xs font-black tracking-wider uppercase">Custom Enterprise</span>
                   </div>
                   <p className="text-2xl font-black text-white mb-2">{plan.tagline}</p>
                   {plan.description && <p className="text-slate-300 text-sm leading-relaxed mb-2">{plan.description}</p>}
