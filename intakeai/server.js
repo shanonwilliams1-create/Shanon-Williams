@@ -8873,6 +8873,10 @@ function startScheduler() {
     return;
   }
 
+  // Quote follow-up — every hour, send 24h follow-up to any pending quote leads
+  setInterval(() => { sendQuoteFollowUps().catch(console.error); }, 60 * 60 * 1000);
+  setTimeout(() => { sendQuoteFollowUps().catch(console.error); }, 5_000); // check on startup too
+
   // Discover new firms every 6 hours
   setInterval(() => { discoverFirms({ limit: 50 }).catch(console.error); }, 6 * 60 * 60 * 1000);
 
@@ -12710,8 +12714,108 @@ app.post('/api/custom-requests', requireAttorneyAuth, async (req, res) => {
 });
 
 // ── Custom Quote Calculator ───────────────────────────────────────────────────
+
+async function ensureQuoteLeadsTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_quote_leads (
+      id                SERIAL PRIMARY KEY,
+      firm_name         TEXT NOT NULL,
+      email             TEXT NOT NULL,
+      phone             TEXT,
+      seats             INTEGER NOT NULL DEFAULT 1,
+      areas             TEXT,
+      monthly_amt       INTEGER NOT NULL,
+      retainer_amt      INTEGER NOT NULL,
+      notes             TEXT,
+      followup_sent_at  TIMESTAMPTZ,
+      created_at        TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  console.log('[quote-leads] Table ready');
+}
+
+// Runs every hour — sends one follow-up 24 h after quote, exactly once per lead.
+async function sendQuoteFollowUps() {
+  if (!dbPool || !SENDGRID_KEY) return;
+  const { rows } = await dbPool.query(`
+    SELECT * FROM intakeai_quote_leads
+    WHERE followup_sent_at IS NULL
+      AND created_at < NOW() - INTERVAL '24 hours'
+    ORDER BY created_at ASC
+    LIMIT 20
+  `).catch(() => ({ rows: [] }));
+
+  for (const q of rows) {
+    const html = `
+      <div style="font-family:system-ui,sans-serif;max-width:600px;margin:0 auto;padding:0">
+        <div style="background:linear-gradient(135deg,#4c1d95,#312e81);border-radius:16px 16px 0 0;padding:28px 32px 20px">
+          <p style="color:#c4b5fd;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;margin:0 0 6px">IntakeAI</p>
+          <h1 style="color:#fff;margin:0;font-size:22px;font-weight:800">Still thinking it over?</h1>
+        </div>
+        <div style="background:#fff;border:1px solid #e5e7eb;border-top:none;border-radius:0 0 16px 16px;padding:32px">
+          <p style="color:#374151;font-size:15px;line-height:1.7;margin:0 0 20px">
+            Hi ${q.firm_name},
+          </p>
+          <p style="color:#374151;font-size:15px;line-height:1.7;margin:0 0 20px">
+            You built a quote for <strong>${q.seats} attorney seat${q.seats !== 1 ? 's' : ''}</strong> yesterday —
+            <strong>$${q.monthly_amt.toLocaleString()}/month</strong> with a
+            <strong>$${q.retainer_amt.toLocaleString()} setup retainer</strong>.
+            I wanted to follow up personally and see if you have any questions.
+          </p>
+          <p style="color:#374151;font-size:15px;line-height:1.7;margin:0 0 24px">
+            Most firms who request a quote have a few of the same questions — whether it's about how intake actually works on day one,
+            what happens when a call comes in at 2am, or how we handle conflict checks. Happy to walk through any of it.
+          </p>
+          <div style="background:#f5f3ff;border:1px solid #ddd6fe;border-radius:12px;padding:20px 24px;margin-bottom:28px">
+            <p style="font-size:13px;font-weight:700;color:#5b21b6;margin:0 0 12px;text-transform:uppercase;letter-spacing:.05em">Your Quote Recap</p>
+            <table style="font-size:14px;color:#374151;border-collapse:collapse;width:100%">
+              <tr><td style="padding:4px 0;color:#6b7280">Attorney seats</td><td style="text-align:right;font-weight:600">${q.seats}</td></tr>
+              <tr><td style="padding:4px 0;color:#6b7280">Monthly</td><td style="text-align:right;font-weight:600">$${q.monthly_amt.toLocaleString()}/mo</td></tr>
+              <tr><td style="padding:4px 0;color:#6b7280">Setup retainer</td><td style="text-align:right;font-weight:600">$${q.retainer_amt.toLocaleString()} one-time</td></tr>
+              ${q.areas ? `<tr><td style="padding:4px 0;color:#6b7280">Practice areas</td><td style="text-align:right;font-weight:600;font-size:12px">${q.areas}</td></tr>` : ''}
+            </table>
+          </div>
+          <a href="mailto:hello@myintakeai.com?subject=Re: My IntakeAI Quote"
+             style="display:block;background:#7c3aed;color:#fff;text-align:center;padding:16px 24px;border-radius:10px;font-weight:700;font-size:15px;text-decoration:none;margin-bottom:16px">
+            Reply to This Email →
+          </a>
+          <p style="text-align:center;font-size:13px;color:#6b7280;margin:0">
+            Or call us directly: <a href="tel:+15126768893" style="color:#7c3aed;font-weight:600">+1 (512) 676-8893</a>
+          </p>
+          <p style="font-size:12px;color:#9ca3af;margin:24px 0 0;line-height:1.6">
+            — Shanon Williams, IntakeAI<br>
+            <a href="${process.env.APP_URL || 'https://myintakeai.com'}/quote" style="color:#7c3aed">myintakeai.com/quote</a>
+          </p>
+        </div>
+      </div>`;
+
+    await sendHtmlEmail(
+      q.email,
+      `Following up on your IntakeAI quote — ${q.seats} seat${q.seats !== 1 ? 's' : ''}, $${q.monthly_amt}/mo`,
+      html,
+      `Hi ${q.firm_name},\n\nYou built a quote yesterday for ${q.seats} attorney seat${q.seats !== 1 ? 's' : ''} — $${q.monthly_amt}/mo + $${q.retainer_amt} setup. Wanted to follow up personally. Any questions? Reply here or call +1 (512) 676-8893.\n\n— Shanon Williams, IntakeAI`
+    ).catch(e => console.error('[quote-followup] Email error:', e.message));
+
+    // Notify Shanon that the follow-up went out
+    await sendHtmlEmail(
+      NOTIFY_EMAIL,
+      `[Follow-up sent] ${q.firm_name} — ${q.seats} seat${q.seats !== 1 ? 's' : ''}, $${q.monthly_amt}/mo`,
+      `<p style="font-family:system-ui,sans-serif;font-size:14px;color:#374151">Follow-up email sent to <strong>${q.email}</strong> (${q.firm_name}) for their ${q.seats}-seat quote ($${q.monthly_amt}/mo + $${q.retainer_amt} retainer). Quote was built ${new Date(q.created_at).toLocaleDateString()}.</p>`,
+      `Follow-up sent to ${q.email} (${q.firm_name}) for their ${q.seats}-seat quote.`
+    ).catch(() => {});
+
+    await dbPool.query(
+      `UPDATE intakeai_quote_leads SET followup_sent_at=NOW() WHERE id=$1`,
+      [q.id]
+    ).catch(e => console.error('[quote-followup] DB update error:', e.message));
+
+    console.log(`[quote-followup] Sent to ${q.email} (${q.firm_name})`);
+  }
+}
+
 // POST /api/quote — prospect submits seat count + contact info from /quote page.
-// Sends a formatted quote email to the prospect and notifies the sales team.
+// Saves to DB, emails prospect immediately, notifies Shanon, follow-up auto-fires at 24h.
 app.post('/api/quote', async (req, res) => {
   const { seats, areas = [], firmName, email, phone, notes, monthly, retainer, annual } = req.body || {};
   if (!firmName?.trim() || !email?.trim()) return res.status(400).json({ error: 'Firm name and email required' });
@@ -12811,6 +12915,24 @@ app.post('/api/quote', async (req, res) => {
       quoteHtml(false),
       `New quote from ${firmName} (${email})\nSeats: ${seatsNum} | Monthly: $${monthlyAmt} | Retainer: $${retainerAmt}${phone ? '\nPhone: ' + phone : ''}${notes ? '\nNotes: ' + notes : ''}`
     ).catch(() => {});
+
+    // Persist to DB so follow-up scheduler can fire 24 h later
+    if (dbPool) {
+      await dbPool.query(
+        `INSERT INTO intakeai_quote_leads (firm_name, email, phone, seats, areas, monthly_amt, retainer_amt, notes)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [
+          firmName.trim(),
+          email.trim(),
+          phone?.trim() || null,
+          seatsNum,
+          areasList || null,
+          monthlyAmt,
+          retainerAmt,
+          notes?.trim() || null,
+        ]
+      ).catch(e => console.error('[quote] DB save error:', e.message));
+    }
 
     res.json({ ok: true });
   } catch (e) {
@@ -13038,6 +13160,7 @@ app.listen(PORT, () => {
     .then(() => ensureReasoningColumns())
     .then(() => ensureCustomRequestsTable())
     .then(() => ensureEvidenceTable())
+    .then(() => ensureQuoteLeadsTable())
     .then(() => startScheduler())
     .catch(err => console.error('[startup] DB init error:', err.message));
 });
