@@ -2366,8 +2366,10 @@ function playOrSay(text, voice) {
 }
 
 // For prompts that contain SSML (like <say-as>) — skips HTML escaping.
+// Polly requires a <speak> root element for SSML to be interpreted; without it
+// Polly reads the raw XML tags literally, producing garbled unintelligible audio.
 function saySSML(ssmlContent, voice = VOICE_FEMALE) {
-  return `<Say voice="${voice}">${ssmlContent}</Say>`;
+  return `<Say voice="${voice}"><speak>${ssmlContent}</speak></Say>`;
 }
 
 function say(text, voice = VOICE_FEMALE) {
@@ -5274,31 +5276,26 @@ app.post('/api/phone/gather', async (req, res) => {
       ));
     }
 
-    // Spell back full name using SSML <say-as interpret-as="characters"> so Polly
-    // pronounces each letter individually with natural pauses between them.
+    const fullName = lastName ? `${firstName} ${lastName}` : firstName;
     const nameGroup = PHONETIC_NAME_GROUPS.find(g =>
       g.some(n => n.toLowerCase() === firstName.toLowerCase())
     );
-    const spellChar = (word) => `<say-as interpret-as="characters">${word.toUpperCase()}</say-as>`;
-    const firstSpelled = spellChar(firstName);
-    const lastSpelled  = lastName ? `, ${spellChar(lastName)}` : '';
-    const fullSpelled  = `${firstSpelled}${lastSpelled}`;
     session.nameVariantPending = true;
     if (nameGroup && nameGroup.length > 1) {
       const alternatives = nameGroup.filter(n => n.toLowerCase() !== firstName.toLowerCase());
       session.nameVariantOptions = alternatives;
-      const altList = alternatives.slice(0, 2).map(a => spellChar(a)).join(' or ');
+      const altListText = alternatives.slice(0, 2).join(' or ');
       return res.type('text/xml').send(twiml(
-        `<Gather input="speech" action="${gatherUrl}" method="POST" speechTimeout="3" timeout="15" language="en-US" speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
-        saySSML(`Got it — is your name ${fullSpelled}? Or could the first name be spelled ${altList}? Say yes if I have it right, or say no to correct it.`, v) +
-        `</Gather><Redirect method="POST">${gatherUrl}</Redirect>`
+        gatherF(session, gatherUrl,
+          `I have ${fullName}. Some names sound similar — is the first name ${firstName}, or could it be ${altListText}? Say yes if ${firstName} is correct, or say no to spell it out.`
+        )
       ));
     }
     session.nameVariantOptions = [];
     return res.type('text/xml').send(twiml(
-      `<Gather input="speech" action="${gatherUrl}" method="POST" speechTimeout="3" timeout="15" language="en-US" speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
-      saySSML(`Nice to meet you — is your name ${fullSpelled}? Say yes to continue, or say no if I got it wrong.`, v) +
-      `</Gather><Redirect method="POST">${gatherUrl}</Redirect>`
+      gatherF(session, gatherUrl,
+        `Nice to meet you, ${fullName}! Is that the correct name? Say yes to continue, or say no if I need to fix it.`
+      )
     ));
   }
 
