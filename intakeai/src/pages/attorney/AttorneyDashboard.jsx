@@ -167,6 +167,28 @@ export default function AttorneyDashboard() {
   const [bulkSubject, setBulkSubject]             = useState('');
   const [bulkBodyText, setBulkBodyText]           = useState('');
 
+  // Intelligence Engine
+  const [intelligenceView, setIntelligenceView]   = useState('rules'); // 'rules' | 'queue' | 'log'
+  const [firmRules, setFirmRules]                 = useState([]);
+  const [rulesFetched, setRulesFetched]           = useState(false);
+  const [rulesLoading, setRulesLoading]           = useState(false);
+  const [newRuleForm, setNewRuleForm]             = useState({ category:'routing_rule', title:'', rule_text:'', applies_to:'', priority:5 });
+  const [ruleFormOpen, setRuleFormOpen]           = useState(false);
+  const [ruleSaving, setRuleSaving]               = useState(false);
+  const [editingRuleId, setEditingRuleId]         = useState(null);
+  const [editRuleText, setEditRuleText]           = useState('');
+  const [reviewQueue, setReviewQueue]             = useState([]);
+  const [queueLoading, setQueueLoading]           = useState(false);
+  const [queueFetched, setQueueFetched]           = useState(false);
+  const [pendingCount, setPendingCount]           = useState(0);
+  const [queueFilter, setQueueFilter]             = useState('pending');
+  const [reviewingId, setReviewingId]             = useState(null);
+  const [overrideNotes, setOverrideNotes]         = useState('');
+  const [correctionText, setCorrectionText]       = useState('');
+  const [decisionLog, setDecisionLog]             = useState([]);
+  const [logLoading, setLogLoading]               = useState(false);
+  const [logFetched, setLogFetched]               = useState(false);
+
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
   const [emailContactTotal, setEmailContactTotal] = useState(0);
@@ -589,6 +611,100 @@ export default function AttorneyDashboard() {
     window.open('/api/firm/prospect/export', '_blank');
   };
 
+  const fetchFirmRules = async () => {
+    setRulesLoading(true);
+    try {
+      const res = await fetch('/api/firm/rules', { credentials: 'include' });
+      const d = await res.json();
+      setFirmRules(d.rules || []);
+      setRulesFetched(true);
+    } catch { /* silent */ }
+    finally { setRulesLoading(false); }
+  };
+
+  const saveRule = async (e) => {
+    e.preventDefault();
+    if (!newRuleForm.title || !newRuleForm.rule_text) return;
+    setRuleSaving(true);
+    try {
+      const res = await fetch('/api/firm/rules', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newRuleForm),
+      });
+      const d = await res.json();
+      if (d.rule) {
+        setFirmRules(p => [...p, d.rule]);
+        setNewRuleForm({ category:'routing_rule', title:'', rule_text:'', applies_to:'', priority:5 });
+        setRuleFormOpen(false);
+      }
+    } catch { /* silent */ }
+    finally { setRuleSaving(false); }
+  };
+
+  const toggleRule = async (id, active) => {
+    setFirmRules(p => p.map(r => r.id === id ? { ...r, active: !active } : r));
+    await fetch(`/api/firm/rules/${id}`, {
+      method: 'PATCH', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ active: !active }),
+    }).catch(() => {});
+  };
+
+  const deleteRule = async (id) => {
+    setFirmRules(p => p.filter(r => r.id !== id));
+    await fetch(`/api/firm/rules/${id}`, { method: 'DELETE', credentials: 'include' }).catch(() => {});
+  };
+
+  const saveRuleEdit = async (id) => {
+    if (!editRuleText.trim()) return;
+    setFirmRules(p => p.map(r => r.id === id ? { ...r, rule_text: editRuleText } : r));
+    setEditingRuleId(null);
+    await fetch(`/api/firm/rules/${id}`, {
+      method: 'PATCH', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rule_text: editRuleText }),
+    }).catch(() => {});
+  };
+
+  const fetchReviewQueue = async (status = queueFilter) => {
+    setQueueLoading(true);
+    try {
+      const res = await fetch(`/api/firm/review-queue?status=${status}`, { credentials: 'include' });
+      const d = await res.json();
+      setReviewQueue(d.items || []);
+      setPendingCount(d.pending || 0);
+      setQueueFetched(true);
+    } catch { /* silent */ }
+    finally { setQueueLoading(false); }
+  };
+
+  const resolveQueueItem = async (id, status) => {
+    try {
+      await fetch(`/api/firm/review-queue/${id}`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status, override_notes: overrideNotes, correction: correctionText }),
+      });
+      setReviewQueue(p => p.filter(item => item.id !== id));
+      setPendingCount(p => Math.max(0, p - 1));
+      setReviewingId(null);
+      setOverrideNotes('');
+      setCorrectionText('');
+    } catch { /* silent */ }
+  };
+
+  const fetchDecisionLog = async () => {
+    setLogLoading(true);
+    try {
+      const res = await fetch('/api/firm/decision-log', { credentials: 'include' });
+      const d = await res.json();
+      setDecisionLog(d.decisions || []);
+      setLogFetched(true);
+    } catch { /* silent */ }
+    finally { setLogLoading(false); }
+  };
+
   const fetchEmailContacts = async (audience = emailAudience) => {
     try {
       const res = await fetch(`/api/firm/email/contacts?audience=${audience}`, { credentials: 'include' });
@@ -794,8 +910,11 @@ export default function AttorneyDashboard() {
     if (tab === 'audit'    && !auditFetched)          fetchAudit();
     if (tab === 'audit'    && !activeFetched)         fetchActiveCases();
     if (tab === 'outreach' && !emailHistoryFetched)  { fetchEmailHistory(); fetchEmailContacts(); }
-    if (tab === 'prospect' && !crmFetched)            fetchCrm();
-    if (tab === 'prospect' && !followupFetched)       fetchFollowups();
+    if (tab === 'prospect'     && !crmFetched)       fetchCrm();
+    if (tab === 'prospect'     && !followupFetched)  fetchFollowups();
+    if (tab === 'intelligence' && !rulesFetched)     fetchFirmRules();
+    if (tab === 'intelligence' && !queueFetched)     fetchReviewQueue();
+    if (tab === 'intelligence' && !logFetched)       fetchDecisionLog();
   }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleLawResearch = async (e) => {
@@ -978,8 +1097,9 @@ export default function AttorneyDashboard() {
               { id: 'lawbot',     label: '⚖️ Law Research' },
               { id: 'outreach',   label: '📧 Outreach' },
               { id: 'audit',      label: '🔍 Case Audit', badge: auditCounts.high },
-              { id: 'prospect',   label: '🎯 Prospect' },
-              { id: 'fleet',      label: '🤖 Bot Fleet' },
+              { id: 'prospect',     label: '🎯 Prospect' },
+              { id: 'intelligence', label: '⚡ Intelligence', badge: pendingCount },
+              { id: 'fleet',        label: '🤖 Bot Fleet' },
               { id: 'billing',    label: 'Billing' },
             ].map(t => (
               <button key={t.id} onClick={() => setTab(t.id)}
@@ -2850,6 +2970,427 @@ export default function AttorneyDashboard() {
           </div>
         )}
 
+        {/* ── Intelligence Engine tab ── */}
+        {tab === 'intelligence' && (() => {
+          const RULE_CATEGORIES = [
+            { value: 'routing_rule',        label: 'Routing Rules',        color: 'bg-violet-50 text-violet-700 border-violet-200' },
+            { value: 'attorney_preference', label: 'Attorney Preferences', color: 'bg-blue-50 text-blue-700 border-blue-200' },
+            { value: 'case_rejection',      label: 'Case Rejections',      color: 'bg-red-50 text-red-700 border-red-200' },
+            { value: 'geographic_limit',    label: 'Geographic Limits',    color: 'bg-amber-50 text-amber-700 border-amber-200' },
+            { value: 'pricing_rule',        label: 'Pricing Rules',        color: 'bg-green-50 text-green-700 border-green-200' },
+            { value: 'office_rule',         label: 'Office Rules',         color: 'bg-gray-100 text-gray-700 border-gray-200' },
+            { value: 'keyword_alert',       label: 'Keyword Alerts',       color: 'bg-orange-50 text-orange-700 border-orange-200' },
+            { value: 'custom',              label: 'Other Rules',          color: 'bg-gray-50 text-gray-600 border-gray-200' },
+          ];
+
+          const catColor = (cat) => (RULE_CATEGORIES.find(c => c.value === cat)?.color || 'bg-gray-50 text-gray-600 border-gray-200');
+          const catLabel = (cat) => (RULE_CATEGORIES.find(c => c.value === cat)?.label || cat);
+
+          const scoreColor = (s) => s >= 90 ? 'text-green-600' : s >= 70 ? 'text-amber-600' : 'text-red-600';
+          const scoreBg    = (s) => s >= 90 ? 'bg-green-50 border-green-200' : s >= 70 ? 'bg-amber-50 border-amber-200' : 'bg-red-50 border-red-200';
+
+          const rulesByCategory = RULE_CATEGORIES.reduce((acc, cat) => {
+            acc[cat.value] = firmRules.filter(r => r.category === cat.value);
+            return acc;
+          }, {});
+
+          return (
+            <div className="space-y-4">
+              {/* Header */}
+              <div className="bg-gradient-to-r from-violet-600 to-violet-700 rounded-2xl p-5 text-white">
+                <div className="flex items-start justify-between">
+                  <div>
+                    <p className="font-bold text-lg">Firm Intelligence Engine</p>
+                    <p className="text-violet-200 text-sm mt-1">
+                      Teach IntakeAI how your firm thinks — every intake decision is scored, logged, and reviewed.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <div className="text-center">
+                      <p className="text-2xl font-bold">{firmRules.filter(r => r.active).length}</p>
+                      <p className="text-xs text-violet-300">Active rules</p>
+                    </div>
+                    <div className="text-center">
+                      <p className="text-2xl font-bold">{pendingCount}</p>
+                      <p className="text-xs text-violet-300">Need review</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Sub-nav */}
+              <div className="flex gap-1 bg-gray-100 p-1 rounded-xl w-fit">
+                {[
+                  { id:'rules', label:'📋 Firm Rules' },
+                  { id:'queue', label:`🔔 Review Queue${pendingCount ? ` (${pendingCount})` : ''}` },
+                  { id:'log',   label:'📊 Decision Log' },
+                ].map(v => (
+                  <button key={v.id} onClick={() => {
+                    setIntelligenceView(v.id);
+                    if (v.id === 'queue' && !queueFetched) fetchReviewQueue();
+                    if (v.id === 'log'   && !logFetched)   fetchDecisionLog();
+                  }}
+                    className={`px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${
+                      intelligenceView === v.id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
+                    }`}>
+                    {v.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* ── RULES VIEW ── */}
+              {intelligenceView === 'rules' && (
+                <div className="space-y-4">
+                  {/* Add rule button */}
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm text-gray-500">
+                      Rules are injected into every AI decision. The more specific, the better.
+                    </p>
+                    <button onClick={() => setRuleFormOpen(p => !p)}
+                      className="flex items-center gap-1.5 px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold rounded-lg transition-colors">
+                      <Plus size={14} />
+                      Add Rule
+                    </button>
+                  </div>
+
+                  {/* New rule form */}
+                  {ruleFormOpen && (
+                    <form onSubmit={saveRule} className="bg-white rounded-2xl border border-violet-200 shadow-sm p-5 space-y-4">
+                      <p className="text-sm font-semibold text-gray-800">New Firm Rule</p>
+                      <div className="grid sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-medium text-gray-600 mb-1">Category</label>
+                          <select value={newRuleForm.category} onChange={e => setNewRuleForm(p => ({ ...p, category: e.target.value }))}
+                            className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:border-violet-400">
+                            {RULE_CATEGORIES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-gray-600 mb-1">Title (short name)</label>
+                          <input type="text" required placeholder="e.g. No DUI cases" value={newRuleForm.title}
+                            onChange={e => setNewRuleForm(p => ({ ...p, title: e.target.value }))}
+                            className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:border-violet-400" />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-gray-600 mb-1">Rule (plain English — the AI reads this exactly)</label>
+                        <textarea required rows={3} placeholder="e.g. We do not accept DUI or traffic cases. Politely decline and suggest the caller try a criminal defense specialist."
+                          value={newRuleForm.rule_text} onChange={e => setNewRuleForm(p => ({ ...p, rule_text: e.target.value }))}
+                          className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:border-violet-400 resize-none" />
+                      </div>
+                      <div className="grid sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-medium text-gray-600 mb-1">Applies to (attorney name or practice area — optional)</label>
+                          <input type="text" placeholder="e.g. Sarah Chen, or family law"
+                            value={newRuleForm.applies_to} onChange={e => setNewRuleForm(p => ({ ...p, applies_to: e.target.value }))}
+                            className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:border-violet-400" />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-gray-600 mb-1">Priority (1–10, higher = applied first)</label>
+                          <input type="number" min={1} max={10} value={newRuleForm.priority}
+                            onChange={e => setNewRuleForm(p => ({ ...p, priority: parseInt(e.target.value) || 5 }))}
+                            className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:border-violet-400" />
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <button type="submit" disabled={ruleSaving}
+                          className="px-5 py-2 bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold rounded-lg disabled:opacity-50">
+                          {ruleSaving ? 'Saving…' : 'Save Rule'}
+                        </button>
+                        <button type="button" onClick={() => setRuleFormOpen(false)} className="text-sm text-gray-400 hover:text-gray-600">Cancel</button>
+                      </div>
+                    </form>
+                  )}
+
+                  {/* Rules grouped by category */}
+                  {rulesLoading ? (
+                    <div className="text-center py-12 text-gray-400 text-sm">Loading rules…</div>
+                  ) : firmRules.length === 0 ? (
+                    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-8 text-center">
+                      <Shield size={32} className="mx-auto text-gray-200 mb-3" />
+                      <p className="text-sm font-semibold text-gray-700 mb-1">No rules yet</p>
+                      <p className="text-xs text-gray-400 max-w-md mx-auto">
+                        Rules are what separate a generic AI from one that truly knows your firm.
+                        Add your first rule to start teaching IntakeAI how you work.
+                      </p>
+                      <div className="mt-4 grid sm:grid-cols-2 gap-2 text-left max-w-lg mx-auto">
+                        {[
+                          'We only take cases in Travis County and surrounding areas.',
+                          'John Smith does not take cases on Fridays — he is in court.',
+                          'Personal injury cases under $25,000 in estimated damages are not worth our time.',
+                          'If a caller mentions "already hired a lawyer", politely end the intake.',
+                        ].map(ex => (
+                          <button key={ex} onClick={() => { setNewRuleForm(p => ({ ...p, rule_text: ex, title: ex.split(' ').slice(0,4).join(' ') })); setRuleFormOpen(true); }}
+                            className="text-left text-xs px-3 py-2 bg-violet-50 border border-violet-100 rounded-lg text-violet-700 hover:bg-violet-100 transition-colors">
+                            "{ex}"
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {RULE_CATEGORIES.filter(cat => rulesByCategory[cat.value]?.length > 0).map(cat => (
+                        <div key={cat.value} className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                          <div className={`px-4 py-2.5 border-b border-gray-100 flex items-center gap-2`}>
+                            <span className={`text-xs px-2.5 py-1 rounded-full font-semibold border ${cat.color}`}>{cat.label}</span>
+                            <span className="text-xs text-gray-400">{rulesByCategory[cat.value].length} rule{rulesByCategory[cat.value].length !== 1 ? 's' : ''}</span>
+                          </div>
+                          <div className="divide-y divide-gray-50">
+                            {rulesByCategory[cat.value].map(rule => (
+                              <div key={rule.id} className={`px-4 py-3 group transition-colors ${rule.active ? 'hover:bg-gray-50' : 'opacity-50 bg-gray-50'}`}>
+                                {editingRuleId === rule.id ? (
+                                  <div className="space-y-2">
+                                    <textarea rows={2} value={editRuleText} onChange={e => setEditRuleText(e.target.value)}
+                                      className="w-full text-sm border border-violet-300 rounded-lg px-3 py-2 focus:outline-none resize-none" />
+                                    <div className="flex gap-2">
+                                      <button onClick={() => saveRuleEdit(rule.id)}
+                                        className="text-xs px-3 py-1 bg-violet-600 text-white rounded-lg hover:bg-violet-700">Save</button>
+                                      <button onClick={() => setEditingRuleId(null)} className="text-xs text-gray-400 hover:text-gray-600">Cancel</button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="flex items-start gap-3">
+                                    <div className="flex-1 min-w-0">
+                                      <div className="flex items-center gap-2 mb-0.5">
+                                        <p className="text-sm font-semibold text-gray-800">{rule.title}</p>
+                                        {rule.applies_to && (
+                                          <span className="text-[10px] px-1.5 py-0.5 bg-gray-100 text-gray-500 rounded">
+                                            {rule.applies_to}
+                                          </span>
+                                        )}
+                                        <span className="text-[10px] text-gray-300">p{rule.priority}</span>
+                                      </div>
+                                      <p className="text-xs text-gray-500 leading-relaxed">{rule.rule_text}</p>
+                                    </div>
+                                    <div className="flex items-center gap-1 flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+                                      <button onClick={() => { setEditingRuleId(rule.id); setEditRuleText(rule.rule_text); }}
+                                        className="p-1.5 text-gray-400 hover:text-violet-600 hover:bg-violet-50 rounded-lg transition-colors">
+                                        <Search size={12} />
+                                      </button>
+                                      <button onClick={() => toggleRule(rule.id, rule.active)}
+                                        className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors">
+                                        {rule.active ? <ToggleRight size={14} className="text-violet-500" /> : <ToggleLeft size={14} />}
+                                      </button>
+                                      <button onClick={() => deleteRule(rule.id)}
+                                        className="p-1.5 text-gray-300 hover:text-red-400 hover:bg-red-50 rounded-lg transition-colors">
+                                        <Trash2 size={12} />
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ── REVIEW QUEUE VIEW ── */}
+              {intelligenceView === 'queue' && (
+                <div className="space-y-4">
+                  {/* Filter bar */}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {['pending','approved','overridden','dismissed','all'].map(s => (
+                      <button key={s} onClick={() => { setQueueFilter(s); setQueueFetched(false); fetchReviewQueue(s); }}
+                        className={`text-xs px-3 py-1.5 rounded-lg font-medium transition-colors ${
+                          queueFilter === s ? 'bg-violet-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                        }`}>
+                        {s.charAt(0).toUpperCase() + s.slice(1)}
+                      </button>
+                    ))}
+                    <button onClick={() => fetchReviewQueue(queueFilter)}
+                      className="flex items-center gap-1 text-xs text-gray-400 hover:text-gray-600 ml-2">
+                      <RefreshCw size={11} />Refresh
+                    </button>
+                  </div>
+
+                  {queueLoading ? (
+                    <div className="text-center py-12 text-gray-400 text-sm">Loading…</div>
+                  ) : reviewQueue.length === 0 ? (
+                    <div className="text-center py-12">
+                      <Check size={32} className="mx-auto text-green-300 mb-3" />
+                      <p className="text-sm font-semibold text-gray-600">
+                        {queueFilter === 'pending' ? 'No items waiting for review.' : 'No items in this view.'}
+                      </p>
+                      <p className="text-xs text-gray-400 mt-1">
+                        Items appear here when IntakeAI's confidence score falls below 70% or a rule flags a concern.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {reviewQueue.map(item => (
+                        <div key={item.id} className={`bg-white rounded-2xl border shadow-sm overflow-hidden ${
+                          item.status === 'pending' ? 'border-amber-200' : 'border-gray-200'
+                        }`}>
+                          <div className="px-5 py-4">
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap mb-1">
+                                  <p className="text-sm font-semibold text-gray-900">
+                                    {item.caller_name || 'Unknown caller'}
+                                  </p>
+                                  {item.caller_phone && (
+                                    <a href={`tel:${item.caller_phone}`} className="text-xs text-violet-600 hover:text-violet-800 flex items-center gap-1">
+                                      <Phone size={10} />{item.caller_phone}
+                                    </a>
+                                  )}
+                                  <span className="text-xs text-gray-400">{timeAgo(item.created_at)}</span>
+                                </div>
+                                {item.call_summary && (
+                                  <p className="text-xs text-gray-500 mb-2 leading-relaxed">{item.call_summary}</p>
+                                )}
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className={`text-xs px-2 py-1 rounded-lg border font-medium ${scoreBg(item.confidence_score)}`}>
+                                    {item.confidence_score}% confidence
+                                  </span>
+                                  <span className="text-xs text-gray-400">
+                                    Triggered by: {item.triggered_by?.replace('_',' ')}
+                                  </span>
+                                  {item.status !== 'pending' && (
+                                    <span className={`text-xs px-2 py-1 rounded-lg font-medium ${
+                                      item.status === 'approved' ? 'bg-green-50 text-green-700' :
+                                      item.status === 'overridden' ? 'bg-orange-50 text-orange-700' :
+                                      'bg-gray-100 text-gray-500'
+                                    }`}>
+                                      {item.status}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <div className={`text-center px-3 py-2 rounded-xl border flex-shrink-0 ${scoreBg(item.confidence_score)}`}>
+                                <p className={`text-xl font-bold ${scoreColor(item.confidence_score)}`}>{item.confidence_score}</p>
+                                <p className="text-[10px] text-gray-400">score</p>
+                              </div>
+                            </div>
+
+                            {/* AI decision + reasoning */}
+                            {item.ai_decision && (
+                              <div className="mt-3 bg-violet-50 rounded-xl px-4 py-3">
+                                <p className="text-xs font-semibold text-violet-700 mb-1">AI Decision</p>
+                                <p className="text-xs text-violet-900">{item.ai_decision}</p>
+                                {item.ai_reasoning && (
+                                  <p className="text-xs text-violet-700 mt-1 italic">{item.ai_reasoning}</p>
+                                )}
+                                {item.missing_info && (
+                                  <p className="text-xs text-amber-700 mt-1">Missing: {item.missing_info}</p>
+                                )}
+                              </div>
+                            )}
+
+                            {/* Review actions */}
+                            {item.status === 'pending' && (
+                              reviewingId === item.id ? (
+                                <div className="mt-3 space-y-2">
+                                  <input type="text" placeholder="Override notes (optional)" value={overrideNotes}
+                                    onChange={e => setOverrideNotes(e.target.value)}
+                                    className="w-full text-xs border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:border-violet-400" />
+                                  <input type="text" placeholder="What should have happened? (helps the AI learn)" value={correctionText}
+                                    onChange={e => setCorrectionText(e.target.value)}
+                                    className="w-full text-xs border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:border-violet-400" />
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <button onClick={() => resolveQueueItem(item.id, 'approved')}
+                                      className="flex items-center gap-1.5 px-4 py-1.5 bg-green-600 hover:bg-green-700 text-white text-xs font-semibold rounded-lg">
+                                      <Check size={11} /> Approve decision
+                                    </button>
+                                    <button onClick={() => resolveQueueItem(item.id, 'overridden')}
+                                      className="flex items-center gap-1.5 px-4 py-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold rounded-lg">
+                                      <XCircle size={11} /> Override &amp; correct
+                                    </button>
+                                    <button onClick={() => resolveQueueItem(item.id, 'dismissed')}
+                                      className="text-xs text-gray-400 hover:text-gray-600">Dismiss</button>
+                                    <button onClick={() => { setReviewingId(null); setOverrideNotes(''); setCorrectionText(''); }}
+                                      className="text-xs text-gray-400 hover:text-gray-600">Cancel</button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="mt-3 flex items-center gap-2">
+                                  <button onClick={() => setReviewingId(item.id)}
+                                    className="flex items-center gap-1.5 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold rounded-lg">
+                                    <AlertCircle size={11} /> Review this decision
+                                  </button>
+                                  {item.override_notes && (
+                                    <span className="text-xs text-gray-400">By {item.reviewed_by} · {timeAgo(item.reviewed_at)}</span>
+                                  )}
+                                </div>
+                              )
+                            )}
+                            {item.status !== 'pending' && item.correction && (
+                              <div className="mt-3 bg-green-50 border border-green-100 rounded-xl px-4 py-3">
+                                <p className="text-xs font-semibold text-green-700 mb-0.5">Correction (learning signal)</p>
+                                <p className="text-xs text-green-800">{item.correction}</p>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ── DECISION LOG VIEW ── */}
+              {intelligenceView === 'log' && (
+                <div className="space-y-3">
+                  {logLoading ? (
+                    <div className="text-center py-12 text-gray-400 text-sm">Loading log…</div>
+                  ) : decisionLog.length === 0 ? (
+                    <div className="text-center py-12">
+                      <BookOpen size={32} className="mx-auto text-gray-200 mb-3" />
+                      <p className="text-sm text-gray-400">No decisions logged yet.</p>
+                      <p className="text-xs text-gray-300 mt-1">
+                        Every intake decision will appear here with its confidence score and reasoning.
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex items-center justify-between">
+                        <p className="text-sm text-gray-500">{decisionLog.length} decisions logged</p>
+                        <div className="flex items-center gap-3 text-xs text-gray-400">
+                          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-green-400 inline-block" />90+ confident</span>
+                          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-400 inline-block" />70–89 ok</span>
+                          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-red-400 inline-block" />&lt;70 review</span>
+                        </div>
+                      </div>
+                      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                        <div className="divide-y divide-gray-50">
+                          {decisionLog.map(d => (
+                            <div key={d.id} className="flex items-start gap-3 px-4 py-3 hover:bg-gray-50 transition-colors">
+                              <div className={`w-1.5 h-1.5 rounded-full mt-2 flex-shrink-0 ${
+                                (d.confidence_score||0) >= 90 ? 'bg-green-400' :
+                                (d.confidence_score||0) >= 70 ? 'bg-amber-400' : 'bg-red-400'
+                              }`} />
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <p className="text-xs font-semibold text-gray-800 truncate">{d.decision}</p>
+                                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${
+                                    d.outcome === 'confirmed' ? 'bg-green-50 text-green-700' :
+                                    d.outcome === 'overridden' ? 'bg-orange-50 text-orange-700' :
+                                    'bg-gray-100 text-gray-500'
+                                  }`}>{d.outcome}</span>
+                                </div>
+                                {d.reasoning && <p className="text-[11px] text-gray-400 mt-0.5">{d.reasoning}</p>}
+                              </div>
+                              <div className="text-right flex-shrink-0">
+                                <p className={`text-sm font-bold ${scoreColor(d.confidence_score||0)}`}>
+                                  {d.confidence_score != null ? `${d.confidence_score}%` : '—'}
+                                </p>
+                                <p className="text-[10px] text-gray-300">{timeAgo(d.created_at)}</p>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
         {/* ── Prospect Engine tab ── */}
         {tab === 'prospect' && (() => {
           const PRACTICE_AREAS = [
@@ -3277,7 +3818,7 @@ export default function AttorneyDashboard() {
         })()}
 
         {/* Lead list */}
-        {tab !== 'voicemail' && tab !== 'vip' && tab !== 'connectors' && tab !== 'lawbot' && tab !== 'billing' && tab !== 'audit' && tab !== 'fleet' && tab !== 'outreach' && tab !== 'prospect' && (loading ? (
+        {tab !== 'voicemail' && tab !== 'vip' && tab !== 'connectors' && tab !== 'lawbot' && tab !== 'billing' && tab !== 'audit' && tab !== 'fleet' && tab !== 'outreach' && tab !== 'prospect' && tab !== 'intelligence' && (loading ? (
           <div className="text-center py-16 text-gray-400 text-sm">Loading leads…</div>
         ) : displayLeads.length === 0 ? (
           <div className="text-center py-16">

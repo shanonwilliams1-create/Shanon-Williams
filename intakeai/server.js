@@ -5503,8 +5503,324 @@ async function saveLead(leadData) {
     await sendSMS(OWNER_PHONE, ownerSms);
   }
 
+  // Non-blocking: score this lead against firm rules and log the decision
+  if (leadData.client_token) {
+    scoreAndLogLead(lead, leadData.client_token).catch(() => {});
+  }
+
   return leadToken;
 }
+
+// ── Intelligence Engine ───────────────────────────────────────────────────────
+// Firm Knowledge Brain + Confidence Scoring + Review Queue + Decision Log.
+// Every intake decision is scored, logged, and queued for human review when
+// confidence is below the threshold or a rule flag is triggered.
+
+const REVIEW_CONFIDENCE_THRESHOLD = 70;
+
+async function ensureIntelligenceTables() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_firm_rules (
+      id           SERIAL PRIMARY KEY,
+      client_token TEXT NOT NULL,
+      category     TEXT NOT NULL DEFAULT 'custom',
+      title        TEXT NOT NULL,
+      rule_text    TEXT NOT NULL,
+      applies_to   TEXT,
+      priority     INTEGER DEFAULT 5,
+      active       BOOLEAN DEFAULT TRUE,
+      created_at   TIMESTAMPTZ DEFAULT NOW(),
+      updated_at   TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_review_queue (
+      id               SERIAL PRIMARY KEY,
+      client_token     TEXT NOT NULL,
+      lead_token       TEXT,
+      caller_name      TEXT,
+      caller_phone     TEXT,
+      call_summary     TEXT,
+      ai_decision      TEXT,
+      ai_reasoning     TEXT,
+      confidence_score INTEGER,
+      missing_info     TEXT,
+      triggered_by     TEXT DEFAULT 'low_confidence',
+      status           TEXT DEFAULT 'pending',
+      reviewed_by      TEXT,
+      override_notes   TEXT,
+      correction       TEXT,
+      created_at       TIMESTAMPTZ DEFAULT NOW(),
+      reviewed_at      TIMESTAMPTZ
+    )
+  `);
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_decision_log (
+      id               SERIAL PRIMARY KEY,
+      client_token     TEXT NOT NULL,
+      lead_token       TEXT,
+      decision_type    TEXT NOT NULL,
+      input_summary    TEXT,
+      decision         TEXT NOT NULL,
+      confidence_score INTEGER,
+      reasoning        TEXT,
+      rules_applied    TEXT,
+      outcome          TEXT DEFAULT 'pending',
+      created_at       TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  console.log('[intelligence] Tables ready');
+}
+
+async function loadFirmRules(clientToken) {
+  if (!dbPool || !clientToken) return [];
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_firm_rules WHERE client_token=$1 AND active=TRUE ORDER BY priority DESC, created_at ASC`,
+      [clientToken]
+    );
+    return rows;
+  } catch { return []; }
+}
+
+function buildRulesContext(rules) {
+  if (!rules || rules.length === 0) return '';
+  const grouped = {};
+  for (const r of rules) {
+    if (!grouped[r.category]) grouped[r.category] = [];
+    grouped[r.category].push(r.rule_text);
+  }
+  const LABELS = {
+    attorney_preference: 'Attorney Preferences',
+    case_rejection:      'Cases We Do NOT Accept',
+    routing_rule:        'Call Routing Rules',
+    geographic_limit:    'Geographic Limits',
+    pricing_rule:        'Pricing & Consultation Rules',
+    office_rule:         'Office Rules',
+    keyword_alert:       'Alert Keywords',
+    custom:              'Other Firm Rules',
+  };
+  const lines = ['=== FIRM RULES — apply these to every intake decision ==='];
+  for (const [cat, catRules] of Object.entries(grouped)) {
+    lines.push(`\n${LABELS[cat] || cat}:`);
+    catRules.forEach(r => lines.push(`  • ${r}`));
+  }
+  return lines.join('\n');
+}
+
+async function scoreIntakeDecision({ clientToken, callerSummary, proposedDecision, practiceArea, urgency }) {
+  if (!anthropic) return { score: 75, reasoning: 'AI unavailable', missing_info: '', flags: [], review_needed: false };
+  const rules = await loadFirmRules(clientToken);
+  const rulesCtx = buildRulesContext(rules);
+
+  const prompt = `You are an intake quality reviewer for a law firm. Evaluate this intake decision and return a confidence score.
+
+${rulesCtx || 'No firm rules have been configured yet.'}
+
+CALLER INFORMATION:
+${callerSummary}
+
+PROPOSED DECISION:
+${proposedDecision}
+Practice area classification: ${practiceArea || 'unknown'}
+Urgency: ${urgency || 'normal'}
+
+Respond with ONLY valid JSON, no markdown fences:
+{"score":<0-100>,"reasoning":"<1-2 sentences>","missing_info":"<what would improve confidence>","flags":["<rule violations or concerns>"],"review_needed":<true|false>}
+
+Score guide: 90+ very confident | 70-89 confident | 50-69 uncertain | <50 low confidence.`;
+
+  try {
+    const msg = await anthropic.messages.create({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 300,
+      messages: [{ role: 'user', content: prompt }],
+    });
+    const text = (msg.content[0]?.text || '').trim().replace(/```json?|```/g, '').trim();
+    return JSON.parse(text);
+  } catch {
+    return { score: 75, reasoning: 'Scoring unavailable', missing_info: '', flags: [], review_needed: false };
+  }
+}
+
+async function createReviewItem({ clientToken, leadToken, callerName, callerPhone, callSummary, aiDecision, aiReasoning, confidenceScore, missingInfo, triggeredBy }) {
+  if (!dbPool) return;
+  try {
+    await dbPool.query(
+      `INSERT INTO intakeai_review_queue
+       (client_token, lead_token, caller_name, caller_phone, call_summary, ai_decision, ai_reasoning, confidence_score, missing_info, triggered_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [clientToken, leadToken||null, callerName||null, callerPhone||null, callSummary||null,
+       aiDecision||null, aiReasoning||null, confidenceScore||null, missingInfo||null, triggeredBy||'low_confidence']
+    );
+  } catch (e) { console.error('createReviewItem:', e.message); }
+}
+
+async function logIntakeDecision({ clientToken, leadToken, decisionType, inputSummary, decision, confidenceScore, reasoning, rulesApplied }) {
+  if (!dbPool) return;
+  try {
+    await dbPool.query(
+      `INSERT INTO intakeai_decision_log (client_token, lead_token, decision_type, input_summary, decision, confidence_score, reasoning, rules_applied)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [clientToken, leadToken||null, decisionType, (inputSummary||'').substring(0,500),
+       decision, confidenceScore||null, reasoning||null, rulesApplied ? JSON.stringify(rulesApplied) : null]
+    );
+  } catch (e) { console.error('logIntakeDecision:', e.message); }
+}
+
+async function scoreAndLogLead(lead, clientToken) {
+  try {
+    const callerSummary = [
+      lead.name        ? `Name: ${lead.name}` : '',
+      lead.phone       ? `Phone: ${lead.phone}` : '',
+      lead.case_type   ? `Case type: ${lead.case_type}` : '',
+      lead.description ? `Description: ${lead.description}` : '',
+      lead.urgency     ? `Urgency: ${lead.urgency}` : '',
+      lead.source      ? `Source: ${lead.source}` : '',
+    ].filter(Boolean).join('\n');
+
+    const proposedDecision = lead.preferred_attorney
+      ? `Route to attorney: ${lead.preferred_attorney}`
+      : 'Route to next available attorney (round-robin by rotation)';
+
+    const scored = await scoreIntakeDecision({
+      clientToken,
+      callerSummary,
+      proposedDecision,
+      practiceArea: lead.case_type || lead.appt_matter || 'unknown',
+      urgency:      lead.urgency || 'normal',
+    });
+
+    await logIntakeDecision({
+      clientToken,
+      leadToken:       lead.lead_token,
+      decisionType:    'routing',
+      inputSummary:    callerSummary,
+      decision:        proposedDecision,
+      confidenceScore: scored.score,
+      reasoning:       scored.reasoning,
+      rulesApplied:    scored.flags,
+    });
+
+    if (scored.score < REVIEW_CONFIDENCE_THRESHOLD || scored.review_needed || (scored.flags && scored.flags.length > 0)) {
+      await createReviewItem({
+        clientToken,
+        leadToken:       lead.lead_token,
+        callerName:      lead.name,
+        callerPhone:     lead.phone,
+        callSummary:     callerSummary.substring(0, 800),
+        aiDecision:      proposedDecision,
+        aiReasoning:     scored.reasoning,
+        confidenceScore: scored.score,
+        missingInfo:     scored.missing_info,
+        triggeredBy:     scored.score < REVIEW_CONFIDENCE_THRESHOLD ? 'low_confidence' : 'rule_flag',
+      });
+    }
+  } catch (e) {
+    console.error('scoreAndLogLead:', e.message);
+  }
+}
+
+// ── Intelligence API: Firm Rules ──────────────────────────────────────────────
+app.get('/api/firm/rules', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.json({ rules: [] });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_firm_rules WHERE client_token=$1 ORDER BY category, priority DESC, created_at ASC`,
+      [req.attorney.client_token]
+    );
+    res.json({ rules: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/firm/rules', requireAttorneyAuth, async (req, res) => {
+  const { category, title, rule_text, applies_to, priority } = req.body;
+  if (!category || !title || !rule_text) return res.status(400).json({ error: 'category, title, and rule_text are required' });
+  try {
+    const { rows } = await dbPool.query(
+      `INSERT INTO intakeai_firm_rules (client_token, category, title, rule_text, applies_to, priority)
+       VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+      [req.attorney.client_token, category, title.trim(), rule_text.trim(), applies_to||null, priority||5]
+    );
+    res.json({ rule: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.patch('/api/firm/rules/:id', requireAttorneyAuth, async (req, res) => {
+  const { title, rule_text, applies_to, priority, active, category } = req.body;
+  const fields = [];
+  const vals = [];
+  let idx = 1;
+  if (title      !== undefined) { fields.push(`title=$${idx++}`);      vals.push(title); }
+  if (rule_text  !== undefined) { fields.push(`rule_text=$${idx++}`);   vals.push(rule_text); }
+  if (applies_to !== undefined) { fields.push(`applies_to=$${idx++}`); vals.push(applies_to); }
+  if (priority   !== undefined) { fields.push(`priority=$${idx++}`);   vals.push(priority); }
+  if (active     !== undefined) { fields.push(`active=$${idx++}`);     vals.push(active); }
+  if (category   !== undefined) { fields.push(`category=$${idx++}`);   vals.push(category); }
+  if (!fields.length) return res.status(400).json({ error: 'Nothing to update' });
+  fields.push(`updated_at=NOW()`);
+  vals.push(req.params.id, req.attorney.client_token);
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_firm_rules SET ${fields.join(',')} WHERE id=$${idx} AND client_token=$${idx+1} RETURNING *`,
+      vals
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Rule not found' });
+    res.json({ rule: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.delete('/api/firm/rules/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query(`DELETE FROM intakeai_firm_rules WHERE id=$1 AND client_token=$2`, [req.params.id, req.attorney.client_token]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Intelligence API: Review Queue ────────────────────────────────────────────
+app.get('/api/firm/review-queue', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.json({ items: [], pending: 0 });
+  try {
+    const status = req.query.status || 'pending';
+    const useFilter = status !== 'all';
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_review_queue WHERE client_token=$1${useFilter ? ' AND status=$2' : ''} ORDER BY created_at DESC LIMIT 100`,
+      useFilter ? [req.attorney.client_token, status] : [req.attorney.client_token]
+    );
+    const { rows: [{ count }] } = await dbPool.query(
+      `SELECT COUNT(*) FROM intakeai_review_queue WHERE client_token=$1 AND status='pending'`,
+      [req.attorney.client_token]
+    );
+    res.json({ items: rows, pending: parseInt(count) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.patch('/api/firm/review-queue/:id', requireAttorneyAuth, async (req, res) => {
+  const { status, override_notes, correction } = req.body;
+  if (!status) return res.status(400).json({ error: 'status required' });
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_review_queue SET status=$1, reviewed_by=$2, override_notes=$3, correction=$4, reviewed_at=NOW()
+       WHERE id=$5 AND client_token=$6 RETURNING *`,
+      [status, req.attorney.name||'Attorney', override_notes||null, correction||null, req.params.id, req.attorney.client_token]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Item not found' });
+    res.json({ item: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Intelligence API: Decision Log ────────────────────────────────────────────
+app.get('/api/firm/decision-log', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.json({ decisions: [] });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_decision_log WHERE client_token=$1 ORDER BY created_at DESC LIMIT 200`,
+      [req.attorney.client_token]
+    );
+    res.json({ decisions: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
 
 // ── Lead Escalation Timer ──────────────────────────────────────────────────────
 // Runs every 60 seconds — escalates unclaimed leads to the next attorney in rotation
@@ -12074,6 +12390,7 @@ app.listen(PORT, () => {
     .then(() => ensureSquarePlans())
     .then(() => ensureEmailTables())
     .then(() => ensureProspectTables())
+    .then(() => ensureIntelligenceTables())
     .then(() => startScheduler())
     .catch(err => console.error('[startup] DB init error:', err.message));
 });
