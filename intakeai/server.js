@@ -109,7 +109,7 @@ async function tryUpgradeClaudeModel() {
 const ttsCache = new Map(); // phrase → Buffer, avoids re-generating identical prompts
 
 async function warmTtsCache() {
-  if (!ELEVENLABS_API_KEY) return;
+  if (!ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) return;
   const phrases = [
     // Rachel's opening greeting (no firm name — generic version used for demo / missing config)
     `Hello, thank you for calling. I'm Rachel, your AI intake assistant. Briefly, what can I help you with today?`,
