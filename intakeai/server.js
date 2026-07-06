@@ -1420,7 +1420,7 @@ function findEmailNameVariants(email) {
     const alternatives = group.filter(n => n.toLowerCase() !== lower);
     if (alternatives.length === 0) continue;
     // Spell out the found name for voice readback: "S-H-A-N-N-O-N"
-    const spelled = token.toUpperCase().split('').join('-');
+    const spelled = token.toUpperCase().split('').join('. ');
     hits.push({ found: token, alternatives, spelled });
   }
   return hits;
@@ -2235,34 +2235,59 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
 // ── ElevenLabs TTS proxy — Twilio <Play> fetches audio from here ─────────────
 app.get('/api/tts', async (req, res) => {
   const text = (req.query.text || '').slice(0, 2000);
-  if (!text || !ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) return res.status(404).end();
+  const pollyFallback = () => {
+    const safe = (text || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    res.type('text/xml').send(
+      `<?xml version="1.0" encoding="UTF-8"?><Response><Say voice="Polly.Joanna-Neural">${safe}</Say></Response>`
+    );
+  };
+  if (!text) return res.status(404).end();
+  if (!ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) return pollyFallback();
+
+  // Serve from cache instantly when available
   if (ttsCache.has(text)) {
     res.setHeader('Content-Type', 'audio/mpeg');
     return res.send(ttsCache.get(text));
   }
+
   try {
-    const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}`, {
+    // Stream endpoint — Twilio starts playing as first bytes arrive, cutting
+    // perceived latency from 2-3s (full buffer) to under 500ms.
+    const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}/stream`, {
       method: 'POST',
       headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         text,
         model_id: 'eleven_turbo_v2',
         voice_settings: { stability: 0.55, similarity_boost: 0.75, speed: 0.85 },
+        output_format: 'mp3_44100_128',
       }),
     });
     if (!r.ok) throw new Error(`ElevenLabs ${r.status}: ${await r.text()}`);
-    const buf = Buffer.from(await r.arrayBuffer());
-    if (ttsCache.size > 200) ttsCache.delete(ttsCache.keys().next().value);
-    ttsCache.set(text, buf);
+
     res.setHeader('Content-Type', 'audio/mpeg');
-    res.send(buf);
+    res.setHeader('Transfer-Encoding', 'chunked');
+
+    // Tee the stream — pipe to client and also collect for cache
+    const chunks = [];
+    const reader = r.body.getReader();
+    const pump = async () => {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        res.write(value);
+      }
+      res.end();
+      // Cache after streaming completes
+      const buf = Buffer.concat(chunks.map(c => Buffer.from(c)));
+      if (ttsCache.size > 200) ttsCache.delete(ttsCache.keys().next().value);
+      ttsCache.set(text, buf);
+    };
+    pump().catch(e => { console.error('[tts stream]', e.message); if (!res.headersSent) pollyFallback(); });
   } catch (e) {
     console.error('[tts]', e.message);
-    // Fall back to Polly TwiML so caller always hears audio — never return 500 silence
-    const safeText = (text || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-    res.type('text/xml').send(
-      `<?xml version="1.0" encoding="UTF-8"?><Response><Say voice="Polly.Joanna-Neural">${safeText}</Say></Response>`
-    );
+    if (!res.headersSent) pollyFallback();
   }
 });
 
@@ -2333,11 +2358,13 @@ const VOICE_FEMALE    = 'Polly.Joanna-Neural'; // Rachel — English phone voice
 const VOICE_MALE      = 'Polly.Matthew-Neural';
 const VOICE_FEMALE_ES = 'Polly.Lupe-Neural';   // US Spanish female
 
-// Always use Amazon Polly via Twilio's built-in <Say> — zero extra hops, instant,
-// no choppy audio. ElevenLabs had a multi-hop chain (Twilio→Railway→ElevenLabs→Railway→Twilio)
-// that caused stalls, broken audio, and silence on phone calls.
+// ElevenLabs via streaming /api/tts — Twilio plays as first bytes arrive (~500ms latency).
+// Falls back to Polly inside /api/tts if ElevenLabs is unavailable.
 function playOrSay(text, voice) {
   const safe = (text || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  if (ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID && voice !== VOICE_FEMALE_ES) {
+    return `<Play>${APP_URL}/api/tts?text=${encodeURIComponent(text)}</Play>`;
+  }
   return `<Say voice="${voice}">${safe}</Say>`;
 }
 
@@ -5167,7 +5194,7 @@ app.post('/api/phone/gather', async (req, res) => {
         }
         if (session.lastName && session.lastName.length >= 2) {
           session.nameVariantPending = 'spelling_last_confirm';
-          const lastSpelled = session.lastName.toUpperCase().split('').join('-');
+          const lastSpelled = session.lastName.toUpperCase().split('').join('. ');
           return res.type('text/xml').send(twiml(gather(gatherUrl,
             `Got it — ${session.name}. Now your last name — is that ${lastSpelled}? Say yes, or say no to correct it.`, v
           )));
@@ -5248,14 +5275,14 @@ app.post('/api/phone/gather', async (req, res) => {
     const nameGroup = PHONETIC_NAME_GROUPS.find(g =>
       g.some(n => n.toLowerCase() === firstName.toLowerCase())
     );
-    const firstSpelled = firstName.toUpperCase().split('').join('-');
-    const lastSpelled  = lastName ? `, ${lastName.toUpperCase().split('').join('-')}` : '';
+    const firstSpelled = firstName.toUpperCase().split('').join('. ');
+    const lastSpelled  = lastName ? `, ${lastName.toUpperCase().split('').join('. ')}` : '';
     const fullSpelled  = `${firstSpelled}${lastSpelled}`;
     session.nameVariantPending = true;
     if (nameGroup && nameGroup.length > 1) {
       const alternatives = nameGroup.filter(n => n.toLowerCase() !== firstName.toLowerCase());
       session.nameVariantOptions = alternatives;
-      const altList = alternatives.slice(0, 2).map(a => a.toUpperCase().split('').join('-')).join(' or ');
+      const altList = alternatives.slice(0, 2).map(a => a.toUpperCase().split('').join('. ')).join(' or ');
       return res.type('text/xml').send(twiml(gather(gatherUrl,
         `Got it — is your name ${fullSpelled}? Or could the first name be spelled ${altList}? Say yes if I have it right, or say no to correct it.`, v
       )));
