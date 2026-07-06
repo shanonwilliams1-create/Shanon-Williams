@@ -2244,11 +2244,15 @@ function scoreAttorneyMatch(atty, practiceArea) {
 }
 
 // Picks the best-matched available attorney for a given practice area.
-// Falls back to rotation order when scores are tied.
+// Tie-break order: specialization score → win rate (higher is better) → rotation order.
 function pickBestAttorney(available, practiceArea) {
   return [...available]
     .map(a => ({ ...a, _score: scoreAttorneyMatch(a, practiceArea) }))
-    .sort((a, b) => b._score - a._score || a.rotation_order - b.rotation_order)[0];
+    .sort((a, b) =>
+      b._score - a._score ||
+      (parseFloat(b.win_rate) || 0) - (parseFloat(a.win_rate) || 0) ||
+      a.rotation_order - b.rotation_order
+    )[0];
 }
 
 // ── Returning client lookup ──────────────────────────────────────────────────
@@ -2292,8 +2296,11 @@ function findSmartAttorney(session) {
         catch { return false; }
       });
       if (specialists.length > 0) {
-        // Among specialists, pick the one with the lowest case load
-        specialists.sort((a, b) => (a.case_count || 0) - (b.case_count || 0));
+        // Among specialists: fewest cases first, then highest win rate
+        specialists.sort((a, b) =>
+          (a.case_count || 0) - (b.case_count || 0) ||
+          (parseFloat(b.win_rate) || 0) - (parseFloat(a.win_rate) || 0)
+        );
         return specialists[0];
       }
     }
@@ -2302,8 +2309,13 @@ function findSmartAttorney(session) {
   // 3. Fallback — first attorney with a phone (all plans)
   const withPhone = attorneys.filter(a => a.phone);
   if (!withPhone.length) return FALLBACK;
-  // If smart_routing: sort by case_count; otherwise just take first in rotation order
-  if (limits.smart_routing) withPhone.sort((a, b) => (a.case_count || 0) - (b.case_count || 0));
+  // If smart_routing: fewest cases then highest win rate; otherwise first in rotation order
+  if (limits.smart_routing) {
+    withPhone.sort((a, b) =>
+      (a.case_count || 0) - (b.case_count || 0) ||
+      (parseFloat(b.win_rate) || 0) - (parseFloat(a.win_rate) || 0)
+    );
+  }
   return withPhone[0];
 }
 
@@ -2393,6 +2405,11 @@ app.get('/status/:token', async (req, res) => {
     <div class="logo">⚖️ IntakeAI</div>
     <h2>${a.name || 'Attorney'}</h2>
     <p class="sub">Tap to update your status — callers are routed based on this</p>
+    ${a.win_rate !== null && a.win_rate !== undefined ? `
+    <div style="background:#f5f3ff;border:1px solid #ddd6fe;border-radius:12px;padding:12px 16px;margin-bottom:20px;display:flex;align-items:center;justify-content:space-between">
+      <span style="font-size:13px;color:#6d28d9;font-weight:600">Win Rate</span>
+      <span style="font-size:22px;font-weight:700;color:#7c3aed">${parseFloat(a.win_rate).toFixed(1)}%</span>
+    </div>` : ''}
     ${statuses.map(s => `
     <form method="POST" action="/api/attorney/status/${req.params.token}?_method=POST">
       <button type="submit" name="status" value="${s.value}" class="btn"
@@ -2567,6 +2584,40 @@ app.put('/api/attorney/specializations/:token', requireAttorneyAuth, async (req,
     );
     if (!rows.length) return res.status(404).json({ error: 'Attorney not found' });
     res.json({ ok: true, specializations: filtered, name: rows[0].name });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── Attorney win rate — percentage of cases won, used as a routing tiebreaker ─
+// PUT /api/firm/attorneys/:token/win-rate
+// Body: { win_rate: 78.5 }   — number 0–100, up to 2 decimal places
+// Send { win_rate: null } or omit to clear.
+app.put('/api/firm/attorneys/:token/win-rate', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const raw = req.body?.win_rate;
+  if (raw === null || raw === undefined || raw === '') {
+    try {
+      const { rows } = await dbPool.query(
+        `UPDATE intakeai_attorneys SET win_rate=NULL WHERE attorney_token=$1 AND client_token=$2 RETURNING name`,
+        [req.params.token, req.attorney.client_token]
+      );
+      if (!rows.length) return res.status(404).json({ error: 'Attorney not found' });
+      return res.json({ ok: true, win_rate: null, name: rows[0].name });
+    } catch (e) { return res.status(500).json({ error: e.message }); }
+  }
+  const rate = parseFloat(raw);
+  if (isNaN(rate) || rate < 0 || rate > 100) {
+    return res.status(400).json({ error: 'win_rate must be a number between 0 and 100' });
+  }
+  try {
+    const rounded = Math.round(rate * 100) / 100;
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_attorneys SET win_rate=$1 WHERE attorney_token=$2 AND client_token=$3 RETURNING name, win_rate`,
+      [rounded, req.params.token, req.attorney.client_token]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Attorney not found' });
+    res.json({ ok: true, win_rate: parseFloat(rows[0].win_rate), name: rows[0].name });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -5282,7 +5333,7 @@ app.get('/api/firm/attorneys', requireAttorneyAuth, async (req, res) => {
   try {
     const { rows } = await dbPool.query(
       `SELECT attorney_token, name, email, phone, role, status, specializations,
-              bio, case_count, rotation_order, calendar_url
+              bio, case_count, win_rate, rotation_order, calendar_url
        FROM intakeai_attorneys WHERE client_token=$1 ORDER BY rotation_order ASC, id ASC`,
       [req.attorney.client_token]
     );
@@ -6818,6 +6869,7 @@ async function initDb() {
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS specializations TEXT DEFAULT '[]'`);
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS bio TEXT`);
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS case_count INTEGER DEFAULT 0`);
+    await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS win_rate NUMERIC(5,2) DEFAULT NULL`);
     await dbPool.query(`
       CREATE TABLE IF NOT EXISTS intakeai_attorney_cases (
         id             SERIAL PRIMARY KEY,
