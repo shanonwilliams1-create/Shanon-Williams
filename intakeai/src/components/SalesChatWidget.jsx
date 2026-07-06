@@ -238,12 +238,12 @@ export default function SalesChatWidget({ open, onClose, plan }) {
           </div>
           <div>
             <p className="text-sm font-bold text-white leading-none">
-              {es ? 'Configuración IntakeAI' : 'IntakeAI Setup'}
+              {es ? 'Max — Asistente de Ventas' : 'Max — Sales Assistant'}
             </p>
             <div className="flex items-center gap-1.5 mt-0.5">
               <span className="w-1.5 h-1.5 rounded-full bg-green-400" style={{ animation: 'pulse 2s infinite' }} />
               <p className="text-xs" style={{ color: 'rgba(255,255,255,0.75)' }}>
-                {es ? 'En vivo en 2 minutos' : 'Get live in 2 minutes'}
+                {es ? 'IntakeAI · En línea ahora' : 'IntakeAI · Online now'}
               </p>
             </div>
           </div>

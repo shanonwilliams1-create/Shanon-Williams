@@ -822,8 +822,9 @@ app.post('/api/intake/sales/message', async (req, res) => {
           }),
         });
         const d = await r.json();
+        if (!r.ok) console.error('[max] Anthropic error:', r.status, JSON.stringify(d).slice(0, 300));
         reply = d.content?.find(c => c.type === 'text')?.text?.trim();
-      } catch { /* fall through */ }
+      } catch (e) { console.error('[max] Anthropic fetch threw:', e.message); }
     }
     if (!reply) reply = session.lang === 'es'
       ? 'Disculpe, hubo un error. Puede escribirnos directamente a hello@myintakeai.com.'
