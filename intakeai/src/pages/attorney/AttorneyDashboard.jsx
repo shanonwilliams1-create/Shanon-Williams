@@ -139,6 +139,24 @@ export default function AttorneyDashboard() {
   const [fleetRoamQR, setFleetRoamQR]             = useState({});  // clientId → { roamUrl, qrUrl }
   const [fleetRoamOpen, setFleetRoamOpen]         = useState(null); // clientId with QR panel open
 
+  // Email outreach
+  const [emailContacts, setEmailContacts]   = useState([]);
+  const [emailContactTotal, setEmailContactTotal] = useState(0);
+  const [emailHistory, setEmailHistory]     = useState([]);
+  const [emailHistoryFetched, setEmailHistoryFetched] = useState(false);
+  const [emailAudience, setEmailAudience]   = useState('all');
+  const [emailSubject, setEmailSubject]     = useState('');
+  const [emailBodyHtml, setEmailBodyHtml]   = useState('');
+  const [emailBodyText, setEmailBodyText]   = useState('');
+  const [emailFromName, setEmailFromName]   = useState('');
+  const [emailReplyTo, setEmailReplyTo]     = useState('');
+  const [emailPurpose, setEmailPurpose]     = useState('');
+  const [emailComposing, setEmailComposing] = useState(false);
+  const [emailSending, setEmailSending]     = useState(false);
+  const [emailPreviewed, setEmailPreviewed] = useState(false);
+  const [emailSentMsg, setEmailSentMsg]     = useState('');
+  const [emailTab, setEmailTab]             = useState('compose'); // 'compose' | 'history'
+
   // Case Audit — closed cases
   const [auditCases, setAuditCases]       = useState([]);
   const [auditCounts, setAuditCounts]     = useState({ high: 0, medium: 0, low: 0, unanalyzed: 0 });
@@ -398,6 +416,79 @@ export default function AttorneyDashboard() {
     finally { setBillingLoading(false); }
   };
 
+  const fetchEmailContacts = async (audience = emailAudience) => {
+    try {
+      const res = await fetch(`/api/firm/email/contacts?audience=${audience}`, { credentials: 'include' });
+      const d = await res.json();
+      setEmailContacts(d.contacts || []);
+      setEmailContactTotal(d.total || 0);
+    } catch { /* silent */ }
+  };
+
+  const fetchEmailHistory = async () => {
+    try {
+      const res = await fetch('/api/firm/email/history', { credentials: 'include' });
+      const d = await res.json();
+      setEmailHistory(d.campaigns || []);
+      setEmailHistoryFetched(true);
+    } catch { /* silent */ }
+  };
+
+  const composeWithAI = async () => {
+    if (!emailPurpose.trim()) return;
+    setEmailComposing(true);
+    try {
+      const res = await fetch('/api/firm/email/compose', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          purpose: emailPurpose, tone: 'professional',
+          firm_name: attorney?.firm_name || attorney?.name,
+          attorney_name: attorney?.name,
+        }),
+      });
+      const d = await res.json();
+      if (d.subject) setEmailSubject(d.subject);
+      if (d.body_html) setEmailBodyHtml(d.body_html);
+      if (d.body_text) setEmailBodyText(d.body_text);
+    } catch { /* silent */ }
+    finally { setEmailComposing(false); }
+  };
+
+  const previewEmail = async () => {
+    await fetchEmailContacts(emailAudience);
+    setEmailPreviewed(true);
+  };
+
+  const sendCampaign = async () => {
+    if (!emailSubject || !emailBodyHtml) return;
+    setEmailSending(true);
+    setEmailSentMsg('');
+    try {
+      const res = await fetch('/api/firm/email/send', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          subject: emailSubject,
+          body_html: emailBodyHtml,
+          body_text: emailBodyText,
+          from_name: emailFromName,
+          reply_to: emailReplyTo,
+          audience: emailAudience,
+        }),
+      });
+      const d = await res.json();
+      if (d.ok) {
+        setEmailSentMsg(`Sending to ${d.queued} contacts. Check history for results.`);
+        setEmailTab('history');
+        setTimeout(fetchEmailHistory, 3000);
+      } else {
+        setEmailSentMsg(d.error || 'Send failed');
+      }
+    } catch { setEmailSentMsg('Send failed — check your network.'); }
+    finally { setEmailSending(false); }
+  };
+
   const fetchAudit = async () => {
     setAuditLoading(true);
     try {
@@ -527,8 +618,9 @@ export default function AttorneyDashboard() {
   useEffect(() => {
     if (tab === 'billing' && !billingFetched) fetchBillingStatus();
     if (tab === 'fleet'   && !fleetFetched)   fetchFleet();
-    if (tab === 'audit'   && !auditFetched)   fetchAudit();
-    if (tab === 'audit'   && !activeFetched)  fetchActiveCases();
+    if (tab === 'audit'    && !auditFetched)   fetchAudit();
+    if (tab === 'audit'    && !activeFetched)  fetchActiveCases();
+    if (tab === 'outreach' && !emailHistoryFetched) { fetchEmailHistory(); fetchEmailContacts(); }
   }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleLawResearch = async (e) => {
@@ -709,6 +801,7 @@ export default function AttorneyDashboard() {
               { id: 'vip',        label: 'VIP' },
               { id: 'connectors', label: 'Connectors' },
               { id: 'lawbot',     label: '⚖️ Law Research' },
+              { id: 'outreach',   label: '📧 Outreach' },
               { id: 'audit',      label: '🔍 Case Audit', badge: auditCounts.high },
               { id: 'fleet',      label: '🤖 Bot Fleet' },
               { id: 'billing',    label: 'Billing' },
@@ -1299,6 +1392,175 @@ export default function AttorneyDashboard() {
                     </button>
                   ))}
                 </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ── Outreach tab ── */}
+        {tab === 'outreach' && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-bold text-gray-900">📧 Email Outreach</h2>
+                <p className="text-sm text-gray-500">Send to every email collected from phone intakes, web forms, and imported clients.</p>
+              </div>
+              <div className="flex bg-gray-100 p-0.5 rounded-lg">
+                {[{ id: 'compose', label: 'Compose' }, { id: 'history', label: `History (${emailHistory.length})` }].map(v => (
+                  <button key={v.id} onClick={() => setEmailTab(v.id)}
+                    className={`px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+                      emailTab === v.id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
+                    }`}>
+                    {v.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Compose view */}
+            {emailTab === 'compose' && (
+              <div className="space-y-4">
+                {/* Audience + contact count */}
+                <div className="bg-white rounded-2xl border border-gray-200 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-semibold text-gray-900">Audience</p>
+                    <div className="flex bg-gray-100 p-0.5 rounded-lg">
+                      {[
+                        { id: 'all',     label: 'All' },
+                        { id: 'leads',   label: 'Leads only' },
+                        { id: 'clients', label: 'Clients only' },
+                      ].map(a => (
+                        <button key={a.id}
+                          onClick={() => { setEmailAudience(a.id); setEmailPreviewed(false); fetchEmailContacts(a.id); }}
+                          className={`px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+                            emailAudience === a.id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
+                          }`}>
+                          {a.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {emailContactTotal > 0 && (
+                    <p className="text-xs text-gray-500">
+                      <strong className="text-violet-700">{emailContactTotal}</strong> unique email{emailContactTotal !== 1 ? 's' : ''} collected so far
+                    </p>
+                  )}
+                </div>
+
+                {/* AI compose */}
+                <div className="bg-white rounded-2xl border border-gray-200 p-4 space-y-3">
+                  <p className="text-sm font-semibold text-gray-900">AI Draft</p>
+                  <div className="flex gap-2">
+                    <input value={emailPurpose} onChange={e => setEmailPurpose(e.target.value)}
+                      placeholder="e.g. Follow up with leads who called last month, offer a free consultation"
+                      className="flex-1 text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                    <button onClick={composeWithAI} disabled={emailComposing || !emailPurpose.trim()}
+                      className="flex items-center gap-1.5 text-xs bg-violet-600 text-white px-3 py-2 rounded-lg font-semibold hover:bg-violet-700 disabled:opacity-60 transition-colors">
+                      {emailComposing ? <Loader size={11} className="animate-spin" /> : <Sparkles size={11} />}
+                      {emailComposing ? 'Drafting…' : 'Draft'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Email fields */}
+                <div className="bg-white rounded-2xl border border-gray-200 p-4 space-y-3">
+                  <p className="text-sm font-semibold text-gray-900">Email Content</p>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs text-gray-500 block mb-1">From name</label>
+                      <input value={emailFromName} onChange={e => setEmailFromName(e.target.value)}
+                        placeholder={attorney?.name || 'Your Firm'}
+                        className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                    </div>
+                    <div>
+                      <label className="text-xs text-gray-500 block mb-1">Reply-to email</label>
+                      <input value={emailReplyTo} onChange={e => setEmailReplyTo(e.target.value)}
+                        placeholder={attorney?.email || 'your@firm.com'}
+                        className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-500 block mb-1">Subject line</label>
+                    <input value={emailSubject} onChange={e => setEmailSubject(e.target.value)}
+                      placeholder="We're here when you need us"
+                      className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-500 block mb-1">
+                      Body <span className="text-gray-400">(HTML or plain text — use {'{{name}}'} for personalization)</span>
+                    </label>
+                    <textarea value={emailBodyHtml} onChange={e => setEmailBodyHtml(e.target.value)}
+                      rows={8} placeholder="<p>Hi {{name}},</p><p>…</p>"
+                      className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-violet-400 resize-none font-mono" />
+                  </div>
+
+                  {/* Preview panel */}
+                  {emailPreviewed && emailContacts.length > 0 && (
+                    <div className="rounded-xl bg-gray-50 border border-gray-200 p-3">
+                      <p className="text-xs font-semibold text-gray-700 mb-2">
+                        Will send to {emailContacts.length} address{emailContacts.length !== 1 ? 'es' : ''}:
+                      </p>
+                      <div className="max-h-32 overflow-y-auto space-y-1">
+                        {emailContacts.slice(0, 50).map((c, i) => (
+                          <p key={i} className="text-xs text-gray-500">
+                            {c.name && <span className="font-medium text-gray-700">{c.name} </span>}
+                            &lt;{c.email}&gt;
+                            <span className="text-gray-300 ml-1">· {c.source}</span>
+                          </p>
+                        ))}
+                        {emailContacts.length > 50 && (
+                          <p className="text-xs text-gray-400">…and {emailContacts.length - 50} more</p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {emailSentMsg && (
+                    <p className={`text-sm font-medium ${emailSentMsg.includes('failed') || emailSentMsg.includes('error') ? 'text-red-500' : 'text-green-600'}`}>
+                      {emailSentMsg}
+                    </p>
+                  )}
+
+                  <div className="flex items-center gap-3 justify-end pt-1">
+                    <button onClick={previewEmail}
+                      className="text-sm text-violet-600 font-semibold hover:text-violet-700">
+                      Preview recipients
+                    </button>
+                    <button onClick={sendCampaign}
+                      disabled={emailSending || !emailSubject || !emailBodyHtml}
+                      className="flex items-center gap-2 px-5 py-2 bg-violet-600 text-white text-sm font-semibold rounded-xl hover:bg-violet-700 disabled:opacity-60 transition-colors">
+                      {emailSending ? <Loader size={13} className="animate-spin" /> : null}
+                      {emailSending ? 'Sending…' : `Send to ${emailContactTotal || '?'} contacts`}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* History view */}
+            {emailTab === 'history' && (
+              <div className="space-y-3">
+                {emailHistory.length === 0 ? (
+                  <div className="text-center py-16 text-gray-400 text-sm">No campaigns sent yet.</div>
+                ) : emailHistory.map(c => (
+                  <div key={c.id} className="bg-white rounded-2xl border border-gray-200 p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-gray-900 text-sm truncate">{c.subject}</p>
+                        <p className="text-xs text-gray-400 mt-0.5">
+                          {new Date(c.created_at).toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit' })}
+                          {' · '}audience: {c.audience}
+                        </p>
+                      </div>
+                      <div className="flex-shrink-0 text-right">
+                        <p className="text-sm font-bold text-green-600">{c.sent_ok || c.sent_count || 0} sent</p>
+                        {(c.failed || 0) > 0 && (
+                          <p className="text-xs text-red-400">{c.failed} failed</p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </div>
@@ -2413,7 +2675,7 @@ export default function AttorneyDashboard() {
         )}
 
         {/* Lead list */}
-        {tab !== 'voicemail' && tab !== 'vip' && tab !== 'connectors' && tab !== 'lawbot' && tab !== 'billing' && tab !== 'audit' && tab !== 'fleet' && (loading ? (
+        {tab !== 'voicemail' && tab !== 'vip' && tab !== 'connectors' && tab !== 'lawbot' && tab !== 'billing' && tab !== 'audit' && tab !== 'fleet' && tab !== 'outreach' && (loading ? (
           <div className="text-center py-16 text-gray-400 text-sm">Loading leads…</div>
         ) : displayLeads.length === 0 ? (
           <div className="text-center py-16">

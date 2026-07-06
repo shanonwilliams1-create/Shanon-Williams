@@ -11400,6 +11400,240 @@ app.get('/api/demo/firm', async (req, res) => {
   }
 });
 
+// ── Outbound Email System ─────────────────────────────────────────────────────
+// Collects all emails from leads + migrated clients, sends branded outreach.
+
+async function ensureEmailTables() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_email_campaigns (
+      id           SERIAL PRIMARY KEY,
+      client_token TEXT NOT NULL,
+      subject      TEXT NOT NULL,
+      body_html    TEXT NOT NULL,
+      body_text    TEXT,
+      from_name    TEXT,
+      reply_to     TEXT,
+      audience     TEXT DEFAULT 'all',  -- 'all' | 'leads' | 'clients'
+      sent_count   INTEGER DEFAULT 0,
+      created_by   TEXT,
+      created_at   TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_email_sends (
+      id           SERIAL PRIMARY KEY,
+      campaign_id  INTEGER REFERENCES intakeai_email_campaigns(id) ON DELETE CASCADE,
+      client_token TEXT NOT NULL,
+      email        TEXT NOT NULL,
+      name         TEXT,
+      status       TEXT DEFAULT 'sent',  -- 'sent' | 'failed' | 'skipped'
+      error        TEXT,
+      sent_at      TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_email_sends_client ON intakeai_email_sends(client_token, email)`);
+}
+
+// Collect all unique email addresses for a firm
+async function collectEmails(clientToken, audience = 'all') {
+  const emails = new Map(); // email → { name, source }
+  if (!dbPool) return emails;
+
+  if (audience === 'all' || audience === 'leads') {
+    const { rows } = await dbPool.query(
+      `SELECT DISTINCT ON (LOWER(email)) name, email, 'lead' AS source
+       FROM intakeai_leads
+       WHERE client_token=$1 AND email IS NOT NULL AND email LIKE '%@%'
+       ORDER BY LOWER(email), created_at DESC`,
+      [clientToken]
+    );
+    for (const r of rows) emails.set(r.email.toLowerCase(), { name: r.name, email: r.email, source: r.source });
+  }
+
+  if (audience === 'all' || audience === 'clients') {
+    const { rows } = await dbPool.query(
+      `SELECT DISTINCT ON (LOWER(email)) name, email, 'migrated_client' AS source
+       FROM intakeai_migrated_clients
+       WHERE client_token=$1 AND email IS NOT NULL AND email LIKE '%@%'
+       ORDER BY LOWER(email), imported_at DESC`,
+      [clientToken]
+    );
+    for (const r of rows) {
+      if (!emails.has(r.email.toLowerCase()))
+        emails.set(r.email.toLowerCase(), { name: r.name, email: r.email, source: r.source });
+    }
+  }
+
+  return emails;
+}
+
+// GET /api/firm/email/contacts — all collected emails for this firm
+app.get('/api/firm/email/contacts', requireAttorneyAuth, async (req, res) => {
+  try {
+    const map = await collectEmails(req.attorney.client_token, req.query.audience || 'all');
+    const contacts = [...map.values()];
+    res.json({ contacts, total: contacts.length });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/firm/email/history — sent campaigns
+app.get('/api/firm/email/history', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT c.*, COUNT(s.id) AS total_sends,
+              SUM(CASE WHEN s.status='sent' THEN 1 ELSE 0 END) AS sent_ok,
+              SUM(CASE WHEN s.status='failed' THEN 1 ELSE 0 END) AS failed
+       FROM intakeai_email_campaigns c
+       LEFT JOIN intakeai_email_sends s ON s.campaign_id = c.id
+       WHERE c.client_token=$1
+       GROUP BY c.id ORDER BY c.created_at DESC LIMIT 50`,
+      [req.attorney.client_token]
+    );
+    res.json({ campaigns: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/firm/email/compose — AI drafts an email for the firm
+app.post('/api/firm/email/compose', requireAttorneyAuth, async (req, res) => {
+  if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+  const { purpose, tone = 'professional', firm_name, attorney_name } = req.body || {};
+  if (!purpose) return res.status(400).json({ error: 'purpose required' });
+  try {
+    const resp = await anthropic.messages.create({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 800,
+      system: `You are a legal marketing copywriter. Draft concise, professional outreach emails for law firms.
+Return JSON only: { "subject": "...", "body_text": "...", "body_html": "..." }
+The HTML should be clean inline-styled email HTML (no external CSS, no scripts).
+Personalize with {{name}} wherever a recipient name would go.
+The firm name is: ${firm_name || 'our firm'}. Attorney: ${attorney_name || ''}.
+Keep emails under 200 words. Never make specific legal promises. Always include an unsubscribe note.`,
+      messages: [{
+        role: 'user',
+        content: `Draft an outreach email for this purpose: ${purpose}\nTone: ${tone}`,
+      }],
+    });
+    const raw = resp.content[0]?.text || '{}';
+    const clean = raw.replace(/^```(?:json)?\n?/,'').replace(/\n?```$/,'').trim();
+    const draft = JSON.parse(clean);
+    res.json(draft);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/firm/email/send — send campaign to collected emails
+app.post('/api/firm/email/send', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  if (!SENDGRID_KEY) return res.status(503).json({ error: 'SendGrid not configured — set SENDGRID_API_KEY' });
+
+  const {
+    subject, body_html, body_text, from_name,
+    reply_to, audience = 'all', preview_only = false,
+  } = req.body || {};
+
+  if (!subject || !body_html) return res.status(400).json({ error: 'subject and body_html required' });
+
+  try {
+    const emailMap = await collectEmails(req.attorney.client_token, audience);
+    const contacts = [...emailMap.values()];
+
+    if (preview_only) return res.json({ contacts, total: contacts.length });
+    if (!contacts.length) return res.status(400).json({ error: 'No email addresses found for this firm' });
+
+    // Create campaign record
+    const { rows: [campaign] } = await dbPool.query(
+      `INSERT INTO intakeai_email_campaigns
+         (client_token, subject, body_html, body_text, from_name, reply_to, audience, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [req.attorney.client_token, subject, body_html, body_text || '',
+       from_name || 'IntakeAI', reply_to || req.attorney.email,
+       audience, req.attorney.attorney_token]
+    );
+
+    // Fire and forget — don't block the response waiting for all sends
+    res.json({ ok: true, campaign_id: campaign.id, queued: contacts.length });
+
+    // Send in batches of 10 with a 200ms pause between batches
+    const BATCH = 10;
+    let sentOk = 0; let failed = 0;
+    for (let i = 0; i < contacts.length; i += BATCH) {
+      const batch = contacts.slice(i, i + BATCH);
+      await Promise.all(batch.map(async (contact) => {
+        const personalizedHtml = (body_html || '').replace(/\{\{name\}\}/gi, contact.name || 'there');
+        const personalizedText = (body_text || '').replace(/\{\{name\}\}/gi, contact.name || 'there');
+        try {
+          // Wrap HTML in deliverability-friendly shell with unsubscribe footer
+          const firmName = from_name || 'IntakeAI';
+          const unsubFooter = `<div style="margin-top:32px;padding-top:16px;border-top:1px solid #e5e7eb;font-size:11px;color:#9ca3af;text-align:center">
+You received this because you contacted ${firmName}. This is not a solicitation.
+<br>To stop receiving these emails, reply with "unsubscribe" in the subject line.
+</div>`;
+          const fullHtml = `<!DOCTYPE html><html><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+</head><body style="margin:0;padding:0;background:#f9fafb;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 16px">
+<table width="600" style="max-width:600px;background:#fff;border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,.08);padding:40px;overflow:hidden" cellpadding="0" cellspacing="0">
+<tr><td>${personalizedHtml}${unsubFooter}</td></tr>
+</table></td></tr></table>
+</body></html>`;
+
+          const payload = {
+            personalizations: [{ to: [{ email: contact.email, name: contact.name || '' }] }],
+            from: { email: FROM_EMAIL, name: firmName },
+            reply_to: reply_to ? { email: reply_to, name: firmName } : { email: FROM_EMAIL, name: firmName },
+            subject,
+            // Both parts required — spam filters heavily penalize HTML-only emails
+            content: [
+              { type: 'text/plain', value: personalizedText || personalizedHtml.replace(/<[^>]+>/g,' ').replace(/\s{2,}/g,' ').trim() + '\n\nTo unsubscribe, reply with "unsubscribe" in the subject.' },
+              { type: 'text/html',  value: fullHtml },
+            ],
+            // Tracking settings — open/click tracking improves deliverability data
+            tracking_settings: {
+              click_tracking:  { enable: true },
+              open_tracking:   { enable: true },
+            },
+            // Mail settings
+            mail_settings: {
+              // bypass_list_management unset — respect suppression lists
+            },
+          };
+          const sgRes = await fetch('https://api.sendgrid.com/v3/mail/send', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${SENDGRID_KEY}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          if (sgRes.ok || sgRes.status === 202) {
+            sentOk++;
+            await dbPool.query(
+              `INSERT INTO intakeai_email_sends (campaign_id, client_token, email, name, status)
+               VALUES ($1,$2,$3,$4,'sent')`,
+              [campaign.id, req.attorney.client_token, contact.email, contact.name]
+            );
+          } else {
+            throw new Error(`HTTP ${sgRes.status}`);
+          }
+        } catch (err) {
+          failed++;
+          await dbPool.query(
+            `INSERT INTO intakeai_email_sends (campaign_id, client_token, email, name, status, error)
+             VALUES ($1,$2,$3,$4,'failed',$5)`,
+            [campaign.id, req.attorney.client_token, contact.email, contact.name, err.message]
+          ).catch(()=>{});
+        }
+      }));
+      if (i + BATCH < contacts.length) await new Promise(r => setTimeout(r, 200));
+    }
+
+    // Update campaign sent count
+    await dbPool.query(
+      `UPDATE intakeai_email_campaigns SET sent_count=$1 WHERE id=$2`,
+      [sentOk, campaign.id]
+    );
+    console.log(`[email] Campaign ${campaign.id}: ${sentOk} sent, ${failed} failed`);
+  } catch (e) { if (!res.headersSent) res.status(500).json({ error: e.message }); }
+});
+
 // ── Health check (Railway) ────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
@@ -11414,6 +11648,7 @@ app.listen(PORT, () => {
   initDb()
     .then(() => loadFleetFromDb())
     .then(() => ensureSquarePlans())
+    .then(() => ensureEmailTables())
     .then(() => startScheduler())
     .catch(err => console.error('[startup] DB init error:', err.message));
 });
