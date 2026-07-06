@@ -2538,16 +2538,16 @@ const PHONE_INTAKE_STEPS_ES = [
 
 // Path B — schedule an in-person appointment
 const PHONE_APPT_STEPS = [
-  { field: 'apptDay',    prompt: () => "Of course. What day works best for you — for example, Monday, Wednesday, or Friday?" },
+  { field: 'apptMatter', prompt: () => "What type of legal matter is this appointment for — for example, a car accident, divorce, criminal matter, or immigration issue?" },
+  { field: 'apptDay',    prompt: () => "Thank you. What day works best for you — for example, Monday, Wednesday, or Friday?" },
   { field: 'apptTime',   prompt: () => "And do you prefer morning or afternoon?" },
-  { field: 'apptMatter', prompt: () => "Got it. In just a few words, what will this appointment be about — for example, a car accident, divorce, or a criminal matter?" },
   { field: 'email',      prompt: () => "Last thing — what is your email address? Feel free to spell it out one letter at a time." },
 ];
 
 const PHONE_APPT_STEPS_ES = [
-  { field: 'apptDay',    prompt: () => "Por supuesto. ¿Qué día le viene bien — por ejemplo, lunes, miércoles, o viernes?" },
+  { field: 'apptMatter', prompt: () => "¿De qué tipo de asunto legal es esta cita — por ejemplo, un accidente de auto, divorcio, asunto penal, o inmigración?" },
+  { field: 'apptDay',    prompt: () => "Gracias. ¿Qué día le viene bien — por ejemplo, lunes, miércoles, o viernes?" },
   { field: 'apptTime',   prompt: () => "¿Prefiere mañana o tarde?" },
-  { field: 'apptMatter', prompt: () => "Entendido. En pocas palabras, ¿de qué tratará esta cita — por ejemplo, un accidente de auto, divorcio, o asunto penal?" },
   { field: 'email',      prompt: () => "Por último — ¿cuál es su correo electrónico? Puede deletrearlo letra por letra si lo prefiere." },
 ];
 
