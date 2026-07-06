@@ -930,9 +930,13 @@ export default function LandingPage() {
           {(() => {
             const standard = plans.filter(p => p.badge_style !== 'dark');
             const cols = Math.min(standard.length, 3);
+            const colClass = cols <= 1
+              ? 'grid-cols-1'
+              : cols === 2
+              ? 'grid-cols-1 sm:grid-cols-2'
+              : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
             return (
-              <div className="grid gap-6 max-w-5xl mx-auto"
-                   style={{ gridTemplateColumns: `repeat(${cols || 3}, minmax(0, 1fr))` }}>
+              <div className={`grid gap-6 max-w-5xl mx-auto ${colClass}`}>
                 {standard.map(plan => {
                   const hl = plan.highlight;
                   return (
