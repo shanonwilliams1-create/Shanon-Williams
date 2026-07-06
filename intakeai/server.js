@@ -2358,14 +2358,16 @@ const VOICE_FEMALE    = 'Polly.Joanna-Neural'; // Rachel — English phone voice
 const VOICE_MALE      = 'Polly.Matthew-Neural';
 const VOICE_FEMALE_ES = 'Polly.Lupe-Neural';   // US Spanish female
 
-// ElevenLabs via streaming /api/tts — Twilio plays as first bytes arrive (~500ms latency).
-// Falls back to Polly inside /api/tts if ElevenLabs is unavailable.
+// Phone calls use Polly directly — zero hops, zero latency, zero dropped audio.
+// ElevenLabs is reserved for the web chat widget where latency isn't critical.
 function playOrSay(text, voice) {
   const safe = (text || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-  if (ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID && voice !== VOICE_FEMALE_ES) {
-    return `<Play>${APP_URL}/api/tts?text=${encodeURIComponent(text)}</Play>`;
-  }
   return `<Say voice="${voice}">${safe}</Say>`;
+}
+
+// For prompts that contain SSML (like <say-as>) — skips HTML escaping.
+function saySSML(ssmlContent, voice = VOICE_FEMALE) {
+  return `<Say voice="${voice}">${ssmlContent}</Say>`;
 }
 
 function say(text, voice = VOICE_FEMALE) {
@@ -5194,10 +5196,12 @@ app.post('/api/phone/gather', async (req, res) => {
         }
         if (session.lastName && session.lastName.length >= 2) {
           session.nameVariantPending = 'spelling_last_confirm';
-          const lastSpelled = session.lastName.toUpperCase().split('').join('. ');
-          return res.type('text/xml').send(twiml(gather(gatherUrl,
-            `Got it — ${session.name}. Now your last name — is that ${lastSpelled}? Say yes, or say no to correct it.`, v
-          )));
+          const lastSpelled = `<say-as interpret-as="characters">${session.lastName.toUpperCase()}</say-as>`;
+          return res.type('text/xml').send(twiml(
+            `<Gather input="speech" action="${gatherUrl}" method="POST" speechTimeout="3" timeout="15" language="en-US" speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
+            saySSML(`Got it — ${session.name}. Now your last name — is that ${lastSpelled}? Say yes, or say no to correct it.`, v) +
+            `</Gather><Redirect method="POST">${gatherUrl}</Redirect>`
+          ));
         }
         delete session.nameVariantPending;
         delete session.nameVariantOptions;
@@ -5270,27 +5274,32 @@ app.post('/api/phone/gather', async (req, res) => {
       ));
     }
 
-    // Spell back full name (first + last) and ask caller to confirm.
-    // If first name is in a phonetic group, surface the known alternatives.
+    // Spell back full name using SSML <say-as interpret-as="characters"> so Polly
+    // pronounces each letter individually with natural pauses between them.
     const nameGroup = PHONETIC_NAME_GROUPS.find(g =>
       g.some(n => n.toLowerCase() === firstName.toLowerCase())
     );
-    const firstSpelled = firstName.toUpperCase().split('').join('. ');
-    const lastSpelled  = lastName ? `, ${lastName.toUpperCase().split('').join('. ')}` : '';
+    const spellChar = (word) => `<say-as interpret-as="characters">${word.toUpperCase()}</say-as>`;
+    const firstSpelled = spellChar(firstName);
+    const lastSpelled  = lastName ? `, ${spellChar(lastName)}` : '';
     const fullSpelled  = `${firstSpelled}${lastSpelled}`;
     session.nameVariantPending = true;
     if (nameGroup && nameGroup.length > 1) {
       const alternatives = nameGroup.filter(n => n.toLowerCase() !== firstName.toLowerCase());
       session.nameVariantOptions = alternatives;
-      const altList = alternatives.slice(0, 2).map(a => a.toUpperCase().split('').join('. ')).join(' or ');
-      return res.type('text/xml').send(twiml(gather(gatherUrl,
-        `Got it — is your name ${fullSpelled}? Or could the first name be spelled ${altList}? Say yes if I have it right, or say no to correct it.`, v
-      )));
+      const altList = alternatives.slice(0, 2).map(a => spellChar(a)).join(' or ');
+      return res.type('text/xml').send(twiml(
+        `<Gather input="speech" action="${gatherUrl}" method="POST" speechTimeout="3" timeout="15" language="en-US" speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
+        saySSML(`Got it — is your name ${fullSpelled}? Or could the first name be spelled ${altList}? Say yes if I have it right, or say no to correct it.`, v) +
+        `</Gather><Redirect method="POST">${gatherUrl}</Redirect>`
+      ));
     }
     session.nameVariantOptions = [];
-    return res.type('text/xml').send(twiml(gather(gatherUrl,
-      `Nice to meet you — is your name ${fullSpelled}? Say yes to continue, or say no if I got it wrong.`, v
-    )));
+    return res.type('text/xml').send(twiml(
+      `<Gather input="speech" action="${gatherUrl}" method="POST" speechTimeout="3" timeout="15" language="en-US" speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
+      saySSML(`Nice to meet you — is your name ${fullSpelled}? Say yes to continue, or say no if I got it wrong.`, v) +
+      `</Gather><Redirect method="POST">${gatherUrl}</Redirect>`
+    ));
   }
 
   // mobile_check phase removed — assume SMS capable, already handled above
