@@ -2609,6 +2609,21 @@ app.post('/api/phone/inbound', async (req, res) => {
     ));
   }
 
+  // ── Token + lang present: respond INSTANTLY, push all DB routing to /api/phone/route ──
+  // This guarantees Twilio gets a response in <200ms regardless of DB speed.
+  if (clientToken && req.query.lang) {
+    const qs = new URLSearchParams({ token: clientToken, forward: forwardTo, tz, open, close, mode, lang }).toString();
+    phoneSessions.set(callSid, {
+      phase: 'routing_pending', phone: from, lang, duringHours,
+      clientToken, firmTz: tz, firmOpen: open, firmClose: close,
+    });
+    const holdMsg = lang === 'es' ? 'Por favor espere un momento.' : 'Please hold for just a moment.';
+    return res.type('text/xml').send(twiml(
+      say(holdMsg, lang === 'es' ? VOICE_FEMALE_ES : VOICE_FEMALE) +
+      `<Redirect method="POST">/api/phone/route?${qs}&sid=${encodeURIComponent(callSid)}</Redirect>`
+    ));
+  }
+
   // Helper: DB query with a hard timeout so a slow DB doesn't block the Twilio webhook
   const timedQuery = (sql, params, ms = 3000) => Promise.race([
     dbPool.query(sql, params),
@@ -3043,6 +3058,134 @@ app.post('/api/phone/status', async (req, res) => {
 
   const ok = await sendSMS(phone, body);
   console.log(`Phone status: follow-up SMS ${ok ? 'sent OK' : 'FAILED'} to ...${phone.slice(-4)}`);
+});
+
+// ── Phone Route — does all DB routing after /api/phone/inbound responded instantly ──
+// Twilio calls this via <Redirect> so it has its own fresh 15-second window.
+app.post('/api/phone/route', async (req, res) => {
+  const callSid     = req.query.sid || req.body?.CallSid || '';
+  const clientToken = req.query.token   || '';
+  const forwardTo   = req.query.forward || '';
+  const tz          = req.query.tz      || 'America/Chicago';
+  const open        = req.query.open    || '09:00';
+  const close       = req.query.close   || '17:00';
+  const mode        = req.query.mode    || 'afterhours';
+  const lang        = req.query.lang    || 'en';
+  const from        = phoneSessions.get(callSid)?.phone || req.body?.From || '';
+  const duringHours = mode !== 'always' && isBusinessHours(tz, open, close);
+  const gSid        = `/api/phone/gather?sid=${encodeURIComponent(callSid)}`;
+
+  const routeTimeout = setTimeout(() => {
+    if (!res.headersSent) {
+      console.warn('[phone/route] Routing timeout — falling back to intake greeting');
+      const session = phoneSessions.get(callSid) || {};
+      const greeting = lang === 'es' ? phoneGreetingEs(session.firmName || '') : phoneGreeting(session.firmName || '');
+      if (!phoneSessions.has(callSid)) {
+        phoneSessions.set(callSid, { phase: 'intake', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, clientToken, firmName: session.firmName || '', attorneys: [], duringHours, firmTz: tz, firmOpen: open, firmClose: close, voice: VOICE_FEMALE });
+      }
+      res.type('text/xml').send(twiml(gatherF({ lang, voice: VOICE_FEMALE }, gSid, greeting)));
+    }
+  }, 10000);
+  res.on('finish', () => clearTimeout(routeTimeout));
+
+  try {
+    const timedQuery = (sql, params, ms = 3000) => Promise.race([
+      dbPool ? dbPool.query(sql, params) : Promise.reject(new Error('no-db')),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('db-timeout')), ms)),
+    ]);
+
+    // VIP check
+    if (clientToken && dbPool && from) {
+      try {
+        const { rows: allAttorneys } = await timedQuery(
+          `SELECT name, phone, vip_phones FROM intakeai_attorneys WHERE client_token=$1 AND phone IS NOT NULL AND phone != ''`,
+          [clientToken]
+        );
+        const callerLast10 = normalizePhone(from);
+        for (const atty of allAttorneys) {
+          const vips = JSON.parse(atty.vip_phones || '[]');
+          if (vips.some(v => normalizePhone(v.phone) === callerLast10)) {
+            console.log(`Phone: VIP caller ${from} → ${atty.name} (${atty.phone})`);
+            return res.type('text/xml').send(twiml(`<Dial timeout="30">${atty.phone}</Dial>`));
+          }
+        }
+      } catch (e) { console.error('VIP check error:', e.message); }
+    }
+
+    // Multi-attorney routing
+    if (clientToken && dbPool) {
+      try {
+        const [{ rows: attorneys }, { rows: clientRows }] = await Promise.all([
+          timedQuery(`SELECT * FROM intakeai_attorneys WHERE client_token=$1 ORDER BY rotation_order ASC, id ASC`, [clientToken]),
+          timedQuery(`SELECT voice, firm_name FROM intakeai_clients WHERE client_token=$1`, [clientToken]),
+        ]);
+        const firmVoice = clientRows[0]?.voice || VOICE_FEMALE;
+        const firmName  = clientRows[0]?.firm_name || '';
+
+        if (attorneys.length > 0) {
+          const planLimits = await getClientPlanLimits(clientToken).catch(() => PLANS.starter.limits);
+
+          let preferredAttyToken = null;
+          if (planLimits.returning_client_routing) {
+            try { preferredAttyToken = await checkReturningClient(from, clientToken); } catch (_e) {}
+          }
+
+          await Promise.all(attorneys.map(async atty => {
+            if (!atty.calendar_url) return;
+            try {
+              const cal = await fetchCalendarStatus(atty.calendar_url);
+              if (cal) atty.status = cal.status;
+            } catch (_e) {}
+          }));
+
+          const inRotation = attorneys.filter(a => INTAKE_ROLES.has(a.role || 'associate'));
+          const available  = inRotation.filter(a => a.status === 'available' && a.phone);
+          const allUnavailable = inRotation.length === 0 || inRotation.every(a => a.status !== 'available');
+
+          if (duringHours && available.length > 0) {
+            const atty = available[0];
+            timedQuery(`UPDATE intakeai_attorneys SET rotation_order = rotation_order + 100 WHERE id=$1`, [atty.id]).catch(() => {});
+            const holdMsg = lang === 'es' ? 'Por favor espere mientras le conectamos.' : 'Please hold while we connect you.';
+            phoneSessions.set(callSid, {
+              phase: 'dialing', attemptIdx: 0, attorneys: available, lang, preferredAttyToken, planLimits,
+              phone: from, clientToken, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice,
+            });
+            console.log(`Phone: routing ${from} → ${atty.name} (${atty.phone}) [${available.length} available]`);
+            return res.type('text/xml').send(twiml(
+              say(holdMsg, lang === 'es' ? VOICE_FEMALE_ES : firmVoice) +
+              `<Dial timeout="10" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">${atty.phone}</Dial>`
+            ));
+          }
+
+          const greeting = lang === 'es' ? phoneGreetingEs(firmName) : phoneGreeting(firmName);
+          phoneSessions.set(callSid, { phase: 'intake', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, clientToken, firmName, attorneys, preferredAttyToken, planLimits, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice, duringHours });
+          return res.type('text/xml').send(twiml(gatherF({ lang, voice: firmVoice }, gSid, greeting)));
+        }
+      } catch (e) {
+        console.error('Multi-attorney routing error:', e.message);
+      }
+    }
+
+    // Single-attorney / legacy fallback
+    if (duringHours && forwardTo) {
+      const holdMsg = lang === 'es' ? 'Por favor espere mientras le conectamos.' : 'Please hold while we connect your call.';
+      return res.type('text/xml').send(twiml(
+        say(holdMsg, lang === 'es' ? VOICE_FEMALE_ES : VOICE_FEMALE) +
+        `<Dial timeout="10" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">${forwardTo}</Dial>`
+      ));
+    }
+
+    const greeting0 = lang === 'es' ? phoneGreetingEs('') : phoneGreeting('');
+    phoneSessions.set(callSid, { phase: 'intake', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, duringHours });
+    res.type('text/xml').send(twiml(gatherF({ lang }, gSid, greeting0)));
+  } catch (err) {
+    console.error('Phone route crash:', err);
+    if (!res.headersSent) {
+      const greeting = lang === 'es' ? phoneGreetingEs('') : phoneGreeting('');
+      phoneSessions.set(callSid, { phase: 'intake', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, duringHours });
+      res.type('text/xml').send(twiml(gatherF({ lang }, gSid, greeting)));
+    }
+  }
 });
 
 app.post('/api/phone/gather', async (req, res) => {
