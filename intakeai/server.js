@@ -2461,14 +2461,14 @@ const VOICE_FEMALE_ES = 'Polly.Lupe-Neural';   // US Spanish female
 // ElevenLabs is reserved for the web chat widget where latency isn't critical.
 function playOrSay(text, voice) {
   const safe = (text || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-  return `<Say voice="${voice}"><speak><prosody volume="+4dB">${safe}</prosody></speak></Say>`;
+  return `<Say voice="${voice}">${safe}</Say>`;
 }
 
 // For prompts that contain SSML (like <say-as>) — skips HTML escaping.
 // Polly requires a <speak> root element for SSML to be interpreted; without it
 // Polly reads the raw XML tags literally, producing garbled unintelligible audio.
 function saySSML(ssmlContent, voice = VOICE_FEMALE) {
-  return `<Say voice="${voice}"><speak><prosody volume="+4dB">${ssmlContent}</prosody></speak></Say>`;
+  return `<Say voice="${voice}"><speak>${ssmlContent}</speak></Say>`;
 }
 
 function say(text, voice = VOICE_FEMALE) {
