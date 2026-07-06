@@ -2461,14 +2461,14 @@ const VOICE_FEMALE_ES = 'Polly.Lupe-Neural';   // US Spanish female
 // ElevenLabs is reserved for the web chat widget where latency isn't critical.
 function playOrSay(text, voice) {
   const safe = (text || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-  return `<Say voice="${voice}">${safe}</Say>`;
+  return `<Say voice="${voice}"><speak><prosody volume="+4dB">${safe}</prosody></speak></Say>`;
 }
 
 // For prompts that contain SSML (like <say-as>) — skips HTML escaping.
 // Polly requires a <speak> root element for SSML to be interpreted; without it
 // Polly reads the raw XML tags literally, producing garbled unintelligible audio.
 function saySSML(ssmlContent, voice = VOICE_FEMALE) {
-  return `<Say voice="${voice}"><speak>${ssmlContent}</speak></Say>`;
+  return `<Say voice="${voice}"><speak><prosody volume="+4dB">${ssmlContent}</prosody></speak></Say>`;
 }
 
 function say(text, voice = VOICE_FEMALE) {
@@ -2478,7 +2478,7 @@ function say(text, voice = VOICE_FEMALE) {
 function gather(action, text, voice = VOICE_FEMALE) {
   return (
     `<Gather input="speech" action="${action}" method="POST" ` +
-    `speechTimeout="3" timeout="15" language="en-US" ` +
+    `speechTimeout="5" timeout="20" language="en-US" ` +
     `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
     say(text, voice) +
     `</Gather>` +
@@ -2507,7 +2507,7 @@ function gatherF(session, action, text) {
   const lang  = es ? 'es-US' : 'en-US';
   return (
     `<Gather input="speech" action="${action}" method="POST" ` +
-    `speechTimeout="3" timeout="15" language="${lang}" ` +
+    `speechTimeout="5" timeout="20" language="${lang}" ` +
     `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
     playOrSay(text, voice) +
     `</Gather>` +
@@ -4858,14 +4858,14 @@ app.post('/api/phone/gather', async (req, res) => {
     const from = req.body?.From || '';
     console.log(`Phone: session missing for ${callSid} (${from}) — restarting intake within same call`);
     const recovered = {
-      phase: 'intro', step: 0, phone: from, name: '', intent: '',
+      phase: 'intake', step: 0, phone: from, name: '', intent: '',
       caseType: '', description: '', urgency: '',
       apptDay: '', apptTime: '', apptMatter: '', email: '',
       source: 'phone-recovered', firmName: '', attorneys: [],
     };
     phoneSessions.set(callSid, recovered);
     return res.type('text/xml').send(twiml(
-      gather(gatherUrl, "I apologize for the interruption — let's continue. " + phoneIntroPrompt(''), VOICE_FEMALE)
+      gather(gatherUrl, "I apologize for the interruption — let's continue. " + phoneGreeting(''), VOICE_FEMALE)
     ));
   }
 
@@ -5334,7 +5334,8 @@ app.post('/api/phone/gather', async (req, res) => {
     const nameParts = speech.trim().split(/\s+/).filter(w => w.length >= 2);
     const firstName = nameParts[0] || '';
     const lastName  = nameParts.slice(1).join(' ') || '';
-    if (firstName.length < 2) {
+    const greetingWord = /^(hello|hi|hey|yes|yeah|okay|ok|sure|what|huh|um|uh|yo|howdy|greetings|help|there|good|great|fine|thanks|thank)$/i;
+    if (firstName.length < 2 || greetingWord.test(firstName)) {
       return res.type('text/xml').send(twiml(
         gather(gatherUrl, "I didn't catch that. May I have your first and last name?", v)
       ));
