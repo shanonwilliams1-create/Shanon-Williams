@@ -276,10 +276,10 @@ export default function LandingPage() {
             <span className="font-extrabold text-white text-lg tracking-tight">IntakeAI</span>
           </div>
           <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-gray-400">
-            <a href="#judgment"    className="hover:text-white transition-colors">Why We Win</a>
-            <a href="#how-it-works" className="hover:text-white transition-colors">How It Works</a>
-            <a href="#features"   className="hover:text-white transition-colors">Features</a>
-            <a href="/pricing"    className="hover:text-white transition-colors">Pricing</a>
+            <a href="/why-we-win"   className="hover:text-white transition-colors">Why We Win</a>
+            <a href="/how-it-works" className="hover:text-white transition-colors">How It Works</a>
+            <a href="/features"     className="hover:text-white transition-colors">Features</a>
+            <a href="/pricing"      className="hover:text-white transition-colors">Pricing</a>
           </nav>
           <div className="flex items-center gap-3">
             <div id="google_translate_element" className="hidden sm:block" />
@@ -305,10 +305,10 @@ export default function LandingPage() {
         {mobileMenuOpen && (
           <div className="md:hidden bg-gray-950 border-t border-white/5 px-5 py-4 space-y-1">
             {[
-              ['#judgment',    'Why We Win'],
-              ['#how-it-works','How It Works'],
-              ['#features',    'Features'],
-              ['/pricing',     'Pricing'],
+              ['/why-we-win',   'Why We Win'],
+              ['/how-it-works', 'How It Works'],
+              ['/features',     'Features'],
+              ['/pricing',      'Pricing'],
             ].map(([href, label]) => (
               <a key={href} href={href}
                  onClick={() => setMobileMenuOpen(false)}

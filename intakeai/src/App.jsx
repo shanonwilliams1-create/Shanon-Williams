@@ -2,6 +2,9 @@ import React from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import LandingPage from './pages/LandingPage.jsx';
 import PricingPage from './pages/PricingPage.jsx';
+import WhyWeWinPage from './pages/WhyWeWinPage.jsx';
+import HowItWorksPage from './pages/HowItWorksPage.jsx';
+import FeaturesPage from './pages/FeaturesPage.jsx';
 import ProspectTracker from './pages/ProspectTracker.jsx';
 import OnboardingPage from './pages/OnboardingPage.jsx';
 import AttorneyLogin from './pages/attorney/AttorneyLogin.jsx';
@@ -16,6 +19,9 @@ export default function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/pricing" element={<PricingPage />} />
+        <Route path="/why-we-win" element={<WhyWeWinPage />} />
+        <Route path="/how-it-works" element={<HowItWorksPage />} />
+        <Route path="/features" element={<FeaturesPage />} />
         <Route path="/admin" element={<ProspectTracker />} />
         <Route path="/onboarding" element={<OnboardingPage />} />
         <Route path="/schedule" element={<SchedulePage />} />
