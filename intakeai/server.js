@@ -1122,7 +1122,7 @@ const BRAND_PS_ES = `*(P.D. — También me puede tener en su propia computadora
 // ─────────────────────────────────────────────────────────────────────────────
 
 const INTAKE_STEPS = [
-  (s) => `Hey — I'm Alex. 👋\n\nAre you dealing with something right now, or trying to understand your options before something gets worse?\n\nEither way I can help — what's going on?${s && s.showBrandPs !== false ? '\n\n' + BRAND_PS_EN : ''}`,
+  (s) => `Hey — I'm Alex. 👋\n\nAre you dealing with something right now, or trying to understand your options before something gets worse?\n\nEither way I can help — what's going on?`,
 
   (s) => `Got it. Before I connect you with the right attorney — who am I talking to? What's your name?`,
 
@@ -1162,7 +1162,7 @@ const INTAKE_STEPS = [
 
 // ── Spanish translations ──────────────────────────────────────────────────────
 const INTAKE_STEPS_ES = [
-  (s) => `Hola — soy Alex. 👋\n\n¿Está enfrentando algo ahora mismo, o quiere entender sus opciones antes de que las cosas empeoren?\n\nDe cualquier manera puedo ayudar — ¿qué está pasando?${s && s.showBrandPs !== false ? '\n\n' + BRAND_PS_ES : ''}`,
+  (s) => `Hola — soy Alex. 👋\n\n¿Está enfrentando algo ahora mismo, o quiere entender sus opciones antes de que las cosas empeoren?\n\nDe cualquier manera puedo ayudar — ¿qué está pasando?`,
   (s) => `Entendido. Antes de conectarle con el abogado correcto — ¿con quién estoy hablando? ¿Cómo se llama?`,
   (s) => {
     const caseType = (s.caseType || '').toLowerCase();
