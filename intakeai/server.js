@@ -3088,7 +3088,262 @@ async function ensureAnalysisColumns() {
   await dbPool.query(`ALTER TABLE intakeai_attorney_cases ADD COLUMN IF NOT EXISTS vulnerability_analysis JSONB DEFAULT NULL`);
   await dbPool.query(`ALTER TABLE intakeai_attorney_cases ADD COLUMN IF NOT EXISTS analyzed_at TIMESTAMPTZ DEFAULT NULL`);
   await dbPool.query(`ALTER TABLE intakeai_attorney_cases ADD COLUMN IF NOT EXISTS analysis_risk_level TEXT DEFAULT NULL`);
+  // Active / ongoing case support
+  await dbPool.query(`ALTER TABLE intakeai_attorney_cases ADD COLUMN IF NOT EXISTS case_status TEXT DEFAULT 'closed'`);
+  await dbPool.query(`ALTER TABLE intakeai_attorney_cases ADD COLUMN IF NOT EXISTS facts TEXT`);
+  await dbPool.query(`ALTER TABLE intakeai_attorney_cases ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW()`);
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_case_gather_items (
+      id           SERIAL PRIMARY KEY,
+      case_id      INTEGER NOT NULL REFERENCES intakeai_attorney_cases(id) ON DELETE CASCADE,
+      item         TEXT NOT NULL,
+      category     TEXT DEFAULT 'evidence',
+      priority     TEXT DEFAULT 'medium',
+      gathered     BOOLEAN DEFAULT FALSE,
+      gathered_at  TIMESTAMPTZ,
+      notes        TEXT,
+      ai_suggested BOOLEAN DEFAULT FALSE,
+      created_at   TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
 }
+
+// AI prompt for predicting what to gather on an active case
+const GATHER_PREDICT_PROMPT = `You are a senior trial attorney reviewing an active case file mid-investigation. Your job is to identify everything that still needs to be gathered before this case can be resolved — evidence, witnesses, documents, expert witnesses, records, depositions, subpoenas, digital evidence, financial records, medical records, etc.
+
+Think offensively AND defensively: what does the client need? What will opposing counsel attack? What gaps exist? What will a judge or jury need to see?
+
+Return a JSON array ONLY — no markdown, no commentary:
+[
+  {
+    "item": "Name of the thing to gather — be specific",
+    "category": "evidence|witness|document|expert|medical|financial|digital|court_record|deposition",
+    "priority": "high|medium|low",
+    "why": "One sentence explaining why this matters to the case"
+  }
+]
+
+Rules:
+- For criminal defense: always check for Brady/Giglio material, police body cam, CAD logs, 911 recordings, lab chain of custody, cell tower data, witness inconsistencies.
+- For personal injury: check all potentially liable parties, all insurance policies, black box data, medical records from every provider, future medical cost projections, lost wage documentation.
+- For family law: check financial disclosures, retirement accounts, business valuations, text/social media evidence, school records, parenting evaluator.
+- For employment: check personnel file, emails/Slack logs, HR complaints, comparator employee data, EEOC charge deadlines.
+- Be specific — "ELD logs from Smith Transport fleet management system" is better than "trucking records".
+- Prioritize: mark HIGH anything that has a deadline risk or could be destroyed/lost.`;
+
+async function predictGatherItems(caseRecord) {
+  if (!ANTHROPIC_KEY) throw new Error('ANTHROPIC_API_KEY not configured');
+
+  const caseDesc = [
+    caseRecord.title         && `Case: ${caseRecord.title}`,
+    caseRecord.case_number   && `Case Number: ${caseRecord.case_number}`,
+    caseRecord.practice_area && `Practice Area: ${caseRecord.practice_area}`,
+    caseRecord.client_name   && `Client: ${caseRecord.client_name}`,
+    caseRecord.court_name    && `Court: ${caseRecord.court_name}`,
+    caseRecord.opposing_counsel && `Opposing Counsel: ${caseRecord.opposing_counsel}`,
+    caseRecord.filed_date    && `Filed: ${caseRecord.filed_date}`,
+    caseRecord.summary       && `Summary: ${caseRecord.summary}`,
+    caseRecord.facts         && `Known Facts: ${caseRecord.facts}`,
+    caseRecord.import_meta && Object.keys(caseRecord.import_meta).length > 0
+      && `Additional Info: ${JSON.stringify(caseRecord.import_meta)}`,
+  ].filter(Boolean).join('\n');
+
+  const resp = await anthropic.messages.create({
+    model: 'claude-haiku-4-5-20251001',
+    max_tokens: 1500,
+    system: GATHER_PREDICT_PROMPT,
+    messages: [{ role: 'user', content: `Active case file:\n\n${caseDesc}\n\nWhat needs to be gathered?` }],
+  });
+
+  const raw = resp.content[0]?.text || '[]';
+  const clean = raw.replace(/^```(?:json)?\n?/,'').replace(/\n?```$/,'').trim();
+  return JSON.parse(clean);
+}
+
+// ── Active case CRUD ──────────────────────────────────────────────────────────
+
+// POST /api/firm/cases — create a new (possibly ongoing) case manually
+app.post('/api/firm/cases', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const {
+    title, case_number, practice_area, client_name, court_name, opposing_counsel,
+    filed_date, facts, summary, case_status = 'ongoing', attorney_token,
+  } = req.body || {};
+  if (!title && !case_number) return res.status(400).json({ error: 'title or case_number required' });
+  try {
+    const attyToken = attorney_token || req.attorney.attorney_token;
+    const { rows } = await dbPool.query(
+      `INSERT INTO intakeai_attorney_cases
+         (attorney_token, client_token, title, case_number, practice_area, client_name,
+          court_name, opposing_counsel, filed_date, facts, summary, case_status, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NOW())
+       RETURNING *`,
+      [attyToken, req.attorney.client_token, title, case_number,
+       practice_area || classifyPracticeArea(`${title||''} ${facts||''} ${summary||''}`),
+       client_name, court_name, opposing_counsel,
+       filed_date || null, facts, summary, case_status]
+    );
+    res.json({ case: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/firm/cases/active — list ongoing cases with gather item counts
+app.get('/api/firm/cases/active', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT c.*,
+              a.name AS attorney_name,
+              COUNT(g.id)                     AS gather_total,
+              SUM(CASE WHEN g.gathered THEN 1 ELSE 0 END) AS gather_done,
+              SUM(CASE WHEN NOT g.gathered AND g.priority='high' THEN 1 ELSE 0 END) AS gather_high_pending
+       FROM intakeai_attorney_cases c
+       LEFT JOIN intakeai_attorneys a ON a.attorney_token = c.attorney_token
+       LEFT JOIN intakeai_case_gather_items g ON g.case_id = c.id
+       WHERE c.client_token=$1 AND c.case_status='ongoing'
+       GROUP BY c.id, a.name
+       ORDER BY c.updated_at DESC NULLS LAST`,
+      [req.attorney.client_token]
+    );
+    res.json({ cases: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/firm/cases/:id/gather — get gather list for a case
+app.get('/api/firm/cases/:id/gather', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows: [c] } = await dbPool.query(
+      `SELECT * FROM intakeai_attorney_cases WHERE id=$1 AND client_token=$2`,
+      [req.params.id, req.attorney.client_token]
+    );
+    if (!c) return res.status(404).json({ error: 'Case not found' });
+    const { rows: items } = await dbPool.query(
+      `SELECT * FROM intakeai_case_gather_items WHERE case_id=$1
+       ORDER BY gathered ASC,
+         CASE priority WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,
+         created_at ASC`,
+      [c.id]
+    );
+    res.json({ case: c, items });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// PATCH /api/firm/cases/:id — update case details
+app.patch('/api/firm/cases/:id', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const allowed = ['title','case_number','practice_area','client_name','court_name',
+                   'opposing_counsel','filed_date','closed_date','facts','summary',
+                   'case_status','outcome'];
+  const sets = []; const vals = [];
+  for (const k of allowed) {
+    if (req.body[k] !== undefined) { sets.push(`${k}=$${vals.length+1}`); vals.push(req.body[k]); }
+  }
+  if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
+  vals.push(req.params.id, req.attorney.client_token);
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_attorney_cases SET ${sets.join(',')}, updated_at=NOW()
+       WHERE id=$${vals.length-1} AND client_token=$${vals.length} RETURNING *`,
+      vals
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Case not found' });
+    res.json({ case: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/firm/cases/:id/gather — add a gather item manually
+app.post('/api/firm/cases/:id/gather', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const { item, category = 'evidence', priority = 'medium', notes } = req.body || {};
+  if (!item) return res.status(400).json({ error: 'item required' });
+  try {
+    const { rows: [c] } = await dbPool.query(
+      `SELECT id FROM intakeai_attorney_cases WHERE id=$1 AND client_token=$2`,
+      [req.params.id, req.attorney.client_token]
+    );
+    if (!c) return res.status(404).json({ error: 'Case not found' });
+    const { rows: [g] } = await dbPool.query(
+      `INSERT INTO intakeai_case_gather_items (case_id, item, category, priority, notes)
+       VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+      [c.id, item, category, priority, notes || null]
+    );
+    res.json({ item: g });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// PATCH /api/firm/gather/:itemId — toggle gathered / update notes
+app.patch('/api/firm/gather/:itemId', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const { gathered, notes, priority } = req.body || {};
+  try {
+    const sets = []; const vals = [];
+    if (gathered !== undefined) {
+      sets.push(`gathered=$${vals.length+1}`, `gathered_at=${gathered ? 'NOW()' : 'NULL'}`);
+      vals.push(gathered);
+    }
+    if (notes !== undefined)    { sets.push(`notes=$${vals.length+1}`);    vals.push(notes); }
+    if (priority !== undefined) { sets.push(`priority=$${vals.length+1}`); vals.push(priority); }
+    if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
+    vals.push(req.params.itemId);
+    // Verify ownership via join
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_case_gather_items g SET ${sets.join(',')}
+       FROM intakeai_attorney_cases c
+       WHERE g.id=$${vals.length} AND g.case_id=c.id AND c.client_token=$${vals.length+1}
+       RETURNING g.*`,
+      [...vals, req.attorney.client_token]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Item not found' });
+    res.json({ item: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// DELETE /api/firm/gather/:itemId
+app.delete('/api/firm/gather/:itemId', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    await dbPool.query(
+      `DELETE FROM intakeai_case_gather_items g USING intakeai_attorney_cases c
+       WHERE g.id=$1 AND g.case_id=c.id AND c.client_token=$2`,
+      [req.params.itemId, req.attorney.client_token]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/firm/cases/:id/predict-gather — AI predicts what to gather
+app.post('/api/firm/cases/:id/predict-gather', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+  try {
+    const { rows: [c] } = await dbPool.query(
+      `SELECT * FROM intakeai_attorney_cases WHERE id=$1 AND client_token=$2`,
+      [req.params.id, req.attorney.client_token]
+    );
+    if (!c) return res.status(404).json({ error: 'Case not found' });
+
+    const predictions = await predictGatherItems(c);
+
+    // Bulk-insert as ai_suggested items (skip exact text duplicates)
+    const { rows: existing } = await dbPool.query(
+      `SELECT LOWER(item) AS item FROM intakeai_case_gather_items WHERE case_id=$1`, [c.id]
+    );
+    const existingSet = new Set(existing.map(r => r.item));
+    const newItems = predictions.filter(p => !existingSet.has(p.item.toLowerCase()));
+
+    for (const p of newItems) {
+      await dbPool.query(
+        `INSERT INTO intakeai_case_gather_items (case_id, item, category, priority, notes, ai_suggested)
+         VALUES ($1,$2,$3,$4,$5,TRUE)`,
+        [c.id, p.item, p.category || 'evidence', p.priority || 'medium', p.why || null]
+      );
+    }
+
+    await dbPool.query(`UPDATE intakeai_attorney_cases SET updated_at=NOW() WHERE id=$1`, [c.id]);
+    res.json({ added: newItems.length, skipped: predictions.length - newItems.length, predictions });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
 
 // POST /api/firm/cases/:id/analyze — analyze one case on demand
 app.post('/api/firm/cases/:id/analyze', requireAttorneyAuth, async (req, res) => {

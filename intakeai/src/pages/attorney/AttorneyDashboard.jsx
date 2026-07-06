@@ -46,6 +46,50 @@ function formatDuration(secs) {
   return m > 0 ? `${m}m ${r}s` : `${r}s`;
 }
 
+const PRIORITY_DOT = {
+  high:   'bg-red-400',
+  medium: 'bg-amber-400',
+  low:    'bg-gray-300',
+};
+const CATEGORY_LABEL = {
+  evidence: 'Evidence', witness: 'Witness', document: 'Document',
+  expert: 'Expert', medical: 'Medical', financial: 'Financial',
+  digital: 'Digital', court_record: 'Court Record', deposition: 'Deposition',
+};
+
+function GatherRow({ item, caseId, onToggle, onDelete }) {
+  return (
+    <div className={`flex items-start gap-2 px-2 py-1.5 rounded-lg group transition-colors ${item.gathered ? 'opacity-50' : 'hover:bg-gray-50'}`}>
+      <button className="mt-0.5 flex-shrink-0" onClick={() => onToggle(caseId, item.id, !item.gathered)}>
+        <div className={`w-4 h-4 rounded border-2 flex items-center justify-center transition-colors ${
+          item.gathered ? 'bg-green-500 border-green-500' : 'border-gray-300 hover:border-violet-400'
+        }`}>
+          {item.gathered && <Check size={10} className="text-white" />}
+        </div>
+      </button>
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className={`mt-1 w-1.5 h-1.5 rounded-full flex-shrink-0 ${PRIORITY_DOT[item.priority] || PRIORITY_DOT.medium}`} />
+          <p className={`text-xs font-medium text-gray-800 ${item.gathered ? 'line-through' : ''}`}>{item.item}</p>
+          {item.category && (
+            <span className="text-[10px] px-1.5 py-0.5 bg-gray-100 text-gray-500 rounded">
+              {CATEGORY_LABEL[item.category] || item.category}
+            </span>
+          )}
+          {item.ai_suggested && (
+            <span className="text-[10px] px-1.5 py-0.5 bg-violet-50 text-violet-500 rounded">AI</span>
+          )}
+        </div>
+        {item.notes && <p className="text-[11px] text-gray-400 mt-0.5 pl-3">{item.notes}</p>}
+      </div>
+      <button onClick={() => onDelete(caseId, item.id)}
+        className="flex-shrink-0 opacity-0 group-hover:opacity-100 text-gray-300 hover:text-red-400 transition-all">
+        <Trash2 size={12} />
+      </button>
+    </div>
+  );
+}
+
 export default function AttorneyDashboard() {
   const nav = useNavigate();
   const [attorney, setAttorney]         = useState(null);
@@ -95,13 +139,30 @@ export default function AttorneyDashboard() {
   const [fleetRoamQR, setFleetRoamQR]             = useState({});  // clientId → { roamUrl, qrUrl }
   const [fleetRoamOpen, setFleetRoamOpen]         = useState(null); // clientId with QR panel open
 
-  // Case Audit
+  // Case Audit — closed cases
   const [auditCases, setAuditCases]       = useState([]);
   const [auditCounts, setAuditCounts]     = useState({ high: 0, medium: 0, low: 0, unanalyzed: 0 });
   const [auditLoading, setAuditLoading]   = useState(false);
   const [auditFetched, setAuditFetched]   = useState(false);
   const [auditExpanded, setAuditExpanded] = useState(null);
   const [auditBatching, setAuditBatching] = useState(false);
+  // Case Audit — active / ongoing cases
+  const [auditView, setAuditView]             = useState('active'); // 'active' | 'closed'
+  const [activeCases, setActiveCases]         = useState([]);
+  const [activeLoading, setActiveLoading]     = useState(false);
+  const [activeFetched, setActiveFetched]     = useState(false);
+  const [activeExpanded, setActiveExpanded]   = useState(null);
+  const [gatherItems, setGatherItems]         = useState({}); // caseId → items[]
+  const [gatherLoading, setGatherLoading]     = useState({}); // caseId → bool
+  const [predicting, setPredicting]           = useState({}); // caseId → bool
+  const [newCaseOpen, setNewCaseOpen]         = useState(false);
+  const [newCaseForm, setNewCaseForm]         = useState({
+    title:'', case_number:'', client_name:'', practice_area:'',
+    court_name:'', opposing_counsel:'', filed_date:'', facts:'', summary:'',
+  });
+  const [newCaseSaving, setNewCaseSaving]     = useState(false);
+  const [addItemText, setAddItemText]         = useState({}); // caseId → text
+  const [addItemPri, setAddItemPri]           = useState({}); // caseId → priority
 
   // Pre-made professional avatars — $0.99 each
   const AVATAR_STORE = [
@@ -358,6 +419,97 @@ export default function AttorneyDashboard() {
     finally { setAuditBatching(false); }
   };
 
+  const fetchActiveCases = async () => {
+    setActiveLoading(true);
+    try {
+      const res = await fetch('/api/firm/cases/active', { credentials: 'include' });
+      const d = await res.json();
+      setActiveCases(d.cases || []);
+      setActiveFetched(true);
+    } catch { /* silent */ }
+    finally { setActiveLoading(false); }
+  };
+
+  const fetchGatherItems = async (caseId) => {
+    setGatherLoading(p => ({ ...p, [caseId]: true }));
+    try {
+      const res = await fetch(`/api/firm/cases/${caseId}/gather`, { credentials: 'include' });
+      const d = await res.json();
+      setGatherItems(p => ({ ...p, [caseId]: d.items || [] }));
+    } catch { /* silent */ }
+    finally { setGatherLoading(p => ({ ...p, [caseId]: false })); }
+  };
+
+  const toggleGatherItem = async (caseId, itemId, gathered) => {
+    setGatherItems(p => ({
+      ...p,
+      [caseId]: (p[caseId] || []).map(i => i.id === itemId ? { ...i, gathered } : i),
+    }));
+    try {
+      await fetch(`/api/firm/gather/${itemId}`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ gathered }),
+      });
+    } catch { /* silent */ }
+  };
+
+  const deleteGatherItem = async (caseId, itemId) => {
+    setGatherItems(p => ({ ...p, [caseId]: (p[caseId] || []).filter(i => i.id !== itemId) }));
+    try {
+      await fetch(`/api/firm/gather/${itemId}`, { method: 'DELETE', credentials: 'include' });
+    } catch { /* silent */ }
+  };
+
+  const addGatherItem = async (caseId) => {
+    const text = (addItemText[caseId] || '').trim();
+    if (!text) return;
+    const priority = addItemPri[caseId] || 'medium';
+    setAddItemText(p => ({ ...p, [caseId]: '' }));
+    try {
+      const res = await fetch(`/api/firm/cases/${caseId}/gather`, {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ item: text, priority }),
+      });
+      const d = await res.json();
+      if (d.item) setGatherItems(p => ({ ...p, [caseId]: [...(p[caseId] || []), d.item] }));
+    } catch { /* silent */ }
+  };
+
+  const runPredictGather = async (caseId) => {
+    setPredicting(p => ({ ...p, [caseId]: true }));
+    try {
+      await fetch(`/api/firm/cases/${caseId}/predict-gather`, { method: 'POST', credentials: 'include' });
+      await fetchGatherItems(caseId);
+    } catch { /* silent */ }
+    finally { setPredicting(p => ({ ...p, [caseId]: false })); }
+  };
+
+  const saveNewCase = async (e) => {
+    e.preventDefault();
+    setNewCaseSaving(true);
+    try {
+      const res = await fetch('/api/firm/cases', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...newCaseForm, case_status: 'ongoing' }),
+      });
+      const d = await res.json();
+      if (d.case) {
+        setActiveCases(p => [{ ...d.case, gather_total: 0, gather_done: 0, gather_high_pending: 0 }, ...p]);
+        setNewCaseOpen(false);
+        setNewCaseForm({ title:'', case_number:'', client_name:'', practice_area:'',
+                         court_name:'', opposing_counsel:'', filed_date:'', facts:'', summary:'' });
+        // Auto-run gather prediction if facts were entered
+        if (newCaseForm.facts || newCaseForm.summary) {
+          setTimeout(() => runPredictGather(d.case.id), 800);
+        }
+      }
+    } catch { /* silent */ }
+    finally { setNewCaseSaving(false); }
+  };
+
   useEffect(() => {
     fetchMe();
     fetchLeads();
@@ -376,6 +528,7 @@ export default function AttorneyDashboard() {
     if (tab === 'billing' && !billingFetched) fetchBillingStatus();
     if (tab === 'fleet'   && !fleetFetched)   fetchFleet();
     if (tab === 'audit'   && !auditFetched)   fetchAudit();
+    if (tab === 'audit'   && !activeFetched)  fetchActiveCases();
   }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleLawResearch = async (e) => {
@@ -1154,42 +1307,287 @@ export default function AttorneyDashboard() {
         {/* ── Case Audit tab ── */}
         {tab === 'audit' && (
           <div className="space-y-4">
-            {/* Header */}
+            {/* Header + sub-view toggle */}
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-lg font-bold text-gray-900">🔍 Case Audit</h2>
-                <p className="text-sm text-gray-500">AI retrospective — every closed case dissected for what was missed the first time.</p>
+                <p className="text-sm text-gray-500">
+                  {auditView === 'active'
+                    ? 'Track active investigations — AI predicts what to gather next.'
+                    : 'AI retrospective — every closed case dissected for what was missed.'}
+                </p>
               </div>
               <div className="flex items-center gap-2">
-                {auditCounts.unanalyzed > 0 && (
+                <div className="flex bg-gray-100 p-0.5 rounded-lg">
+                  {[
+                    { id: 'active', label: `Active (${activeCases.length})` },
+                    { id: 'closed', label: 'Closed Audit' },
+                  ].map(v => (
+                    <button key={v.id} onClick={() => setAuditView(v.id)}
+                      className={`px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+                        auditView === v.id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
+                      }`}>
+                      {v.label}
+                    </button>
+                  ))}
+                </div>
+                {auditView === 'active' && (
+                  <button onClick={() => setNewCaseOpen(p => !p)}
+                    className="flex items-center gap-1.5 text-xs bg-violet-600 text-white px-3 py-1.5 rounded-lg font-semibold hover:bg-violet-700 transition-colors">
+                    <Plus size={11} /> New Case
+                  </button>
+                )}
+                {auditView === 'closed' && auditCounts.unanalyzed > 0 && (
                   <button onClick={runBatchAnalysis} disabled={auditBatching}
                     className="flex items-center gap-1.5 text-xs bg-violet-600 text-white px-3 py-1.5 rounded-lg font-semibold hover:bg-violet-700 disabled:opacity-60 transition-colors">
                     {auditBatching ? <Loader size={11} className="animate-spin" /> : <Sparkles size={11} />}
                     {auditBatching ? 'Analyzing…' : `Analyze ${auditCounts.unanalyzed} pending`}
                   </button>
                 )}
-                <button onClick={fetchAudit} disabled={auditLoading}
+                <button onClick={auditView === 'active' ? fetchActiveCases : fetchAudit}
+                  disabled={auditView === 'active' ? activeLoading : auditLoading}
                   className="flex items-center gap-1.5 text-xs text-gray-400 hover:text-gray-600 transition-colors">
-                  <RefreshCw size={12} className={auditLoading ? 'animate-spin' : ''} /> Refresh
+                  <RefreshCw size={12} className={(auditView === 'active' ? activeLoading : auditLoading) ? 'animate-spin' : ''} />
+                  Refresh
                 </button>
               </div>
             </div>
 
-            {/* Risk summary tiles */}
-            <div className="grid grid-cols-4 gap-3">
-              {[
-                { label: 'High Risk',   count: auditCounts.high,       bg: '#fef2f2', text: '#dc2626', border: '#fca5a5' },
-                { label: 'Medium Risk', count: auditCounts.medium,     bg: '#fffbeb', text: '#92400e', border: '#fcd34d' },
-                { label: 'Low Risk',    count: auditCounts.low,        bg: '#f0fdf4', text: '#16a34a', border: '#86efac' },
-                { label: 'Unanalyzed', count: auditCounts.unanalyzed, bg: '#f8fafc', text: '#64748b', border: '#cbd5e1' },
-              ].map(t => (
-                <div key={t.label} className="rounded-xl border p-3 text-center"
-                  style={{ background: t.bg, borderColor: t.border }}>
-                  <div className="text-2xl font-bold" style={{ color: t.text }}>{t.count}</div>
-                  <div className="text-xs font-medium mt-0.5" style={{ color: t.text }}>{t.label}</div>
+            {/* ── New case form ── */}
+            {auditView === 'active' && newCaseOpen && (
+              <form onSubmit={saveNewCase} className="bg-white rounded-2xl border border-violet-200 shadow-sm p-5 space-y-4">
+                <p className="text-sm font-bold text-gray-900">Add Active Case</p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs text-gray-500 block mb-1">Case title *</label>
+                    <input value={newCaseForm.title} onChange={e => setNewCaseForm(p => ({...p, title: e.target.value}))}
+                      placeholder="Smith v. ABC Corp"
+                      className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-500 block mb-1">Case / matter number</label>
+                    <input value={newCaseForm.case_number} onChange={e => setNewCaseForm(p => ({...p, case_number: e.target.value}))}
+                      placeholder="2024-CV-00123"
+                      className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-500 block mb-1">Client name</label>
+                    <input value={newCaseForm.client_name} onChange={e => setNewCaseForm(p => ({...p, client_name: e.target.value}))}
+                      placeholder="John Smith"
+                      className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-500 block mb-1">Practice area</label>
+                    <select value={newCaseForm.practice_area} onChange={e => setNewCaseForm(p => ({...p, practice_area: e.target.value}))}
+                      className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-violet-400">
+                      <option value="">Auto-detect</option>
+                      {['personal_injury','criminal_defense','family_law','immigration',
+                        'employment','real_estate','estate_planning','business_law','general'].map(a => (
+                        <option key={a} value={a}>{a.replace(/_/g,' ')}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-500 block mb-1">Court / venue</label>
+                    <input value={newCaseForm.court_name} onChange={e => setNewCaseForm(p => ({...p, court_name: e.target.value}))}
+                      placeholder="Harris County District Court"
+                      className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-500 block mb-1">Opposing counsel</label>
+                    <input value={newCaseForm.opposing_counsel} onChange={e => setNewCaseForm(p => ({...p, opposing_counsel: e.target.value}))}
+                      placeholder="Jane Doe, Doe & Partners"
+                      className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-500 block mb-1">Date filed</label>
+                    <input type="date" value={newCaseForm.filed_date} onChange={e => setNewCaseForm(p => ({...p, filed_date: e.target.value}))}
+                      className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                  </div>
                 </div>
-              ))}
-            </div>
+                <div>
+                  <label className="text-xs text-gray-500 block mb-1">
+                    Known facts &amp; case summary <span className="text-violet-500">(the more detail, the better AI predictions)</span>
+                  </label>
+                  <textarea value={newCaseForm.facts} onChange={e => setNewCaseForm(p => ({...p, facts: e.target.value}))}
+                    rows={4} placeholder="Describe what happened, what's been done so far, key witnesses, injuries, damages, timeline…"
+                    className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-violet-400 resize-none" />
+                </div>
+                <div className="flex items-center gap-3 justify-end">
+                  <button type="button" onClick={() => setNewCaseOpen(false)}
+                    className="text-sm text-gray-400 hover:text-gray-600">Cancel</button>
+                  <button type="submit" disabled={newCaseSaving || (!newCaseForm.title && !newCaseForm.case_number)}
+                    className="flex items-center gap-2 px-4 py-2 bg-violet-600 text-white text-sm font-semibold rounded-lg hover:bg-violet-700 disabled:opacity-60 transition-colors">
+                    {newCaseSaving ? <Loader size={13} className="animate-spin" /> : <Plus size={13} />}
+                    {newCaseSaving ? 'Saving…' : 'Add case'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* ── Active cases view ── */}
+            {auditView === 'active' && (
+              <>
+                {activeLoading && !activeCases.length ? (
+                  <div className="text-center py-16 text-gray-400 text-sm">Loading active cases…</div>
+                ) : activeCases.length === 0 ? (
+                  <div className="text-center py-16">
+                    <p className="text-gray-400 text-sm">No active cases yet.</p>
+                    <p className="text-xs text-gray-400 mt-1">Click "New Case" to add one mid-investigation.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {activeCases.map(c => {
+                      const isOpen = activeExpanded === c.id;
+                      const items  = gatherItems[c.id] || [];
+                      const pending  = items.filter(i => !i.gathered);
+                      const done     = items.filter(i => i.gathered);
+                      const highPend = pending.filter(i => i.priority === 'high');
+
+                      return (
+                        <div key={c.id} className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                          {/* Card header */}
+                          <button className="w-full text-left p-4 flex items-start justify-between gap-3"
+                            onClick={() => {
+                              setActiveExpanded(isOpen ? null : c.id);
+                              if (!isOpen && !gatherItems[c.id]) fetchGatherItems(c.id);
+                            }}>
+                            <div className="flex items-start gap-3 min-w-0">
+                              <div className="mt-0.5 w-2.5 h-2.5 rounded-full bg-blue-400 flex-shrink-0 ring-2 ring-blue-100" title="Ongoing" />
+                              <div className="min-w-0">
+                                <p className="font-semibold text-gray-900 text-sm">{c.title || c.case_number || 'Untitled'}</p>
+                                <p className="text-xs text-gray-400 mt-0.5">
+                                  {c.attorney_name && <span>{c.attorney_name} · </span>}
+                                  {c.client_name && <span>{c.client_name} · </span>}
+                                  {c.practice_area && <span className="capitalize">{c.practice_area.replace(/_/g,' ')} · </span>}
+                                  {c.court_name && <span>{c.court_name}</span>}
+                                </p>
+                                {(c.gather_total > 0) && (
+                                  <div className="flex items-center gap-2 mt-1.5">
+                                    <div className="h-1.5 rounded-full bg-gray-100 flex-1 max-w-[120px] overflow-hidden">
+                                      <div className="h-full bg-violet-500 rounded-full transition-all"
+                                        style={{ width: `${Math.round((c.gather_done / c.gather_total) * 100)}%` }} />
+                                    </div>
+                                    <span className="text-[11px] text-gray-400">
+                                      {c.gather_done}/{c.gather_total} gathered
+                                    </span>
+                                    {c.gather_high_pending > 0 && (
+                                      <span className="text-[10px] font-semibold text-red-600 bg-red-50 px-1.5 py-0.5 rounded">
+                                        {c.gather_high_pending} high priority
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                            <ChevronDown size={16} className={`text-gray-400 flex-shrink-0 mt-1 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+                          </button>
+
+                          {/* Expanded gather list */}
+                          {isOpen && (
+                            <div className="border-t border-gray-100 px-4 pb-5 pt-4 space-y-4">
+                              {/* Toolbar */}
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <button onClick={() => runPredictGather(c.id)} disabled={predicting[c.id]}
+                                  className="flex items-center gap-1.5 text-xs bg-violet-600 text-white px-3 py-1.5 rounded-lg font-semibold hover:bg-violet-700 disabled:opacity-60 transition-colors">
+                                  {predicting[c.id] ? <Loader size={11} className="animate-spin" /> : <Sparkles size={11} />}
+                                  {predicting[c.id] ? 'Predicting…' : 'AI: predict what to gather'}
+                                </button>
+                                <button onClick={() => fetchGatherItems(c.id)} disabled={gatherLoading[c.id]}
+                                  className="flex items-center gap-1.5 text-xs text-gray-400 hover:text-gray-600">
+                                  <RefreshCw size={11} className={gatherLoading[c.id] ? 'animate-spin' : ''} />
+                                </button>
+                                {c.facts && (
+                                  <p className="text-xs text-gray-400 italic ml-auto">Based on known facts</p>
+                                )}
+                              </div>
+
+                              {/* Add item row */}
+                              <div className="flex gap-2">
+                                <select value={addItemPri[c.id] || 'medium'}
+                                  onChange={e => setAddItemPri(p => ({...p, [c.id]: e.target.value}))}
+                                  className="text-xs border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-400">
+                                  <option value="high">High</option>
+                                  <option value="medium">Medium</option>
+                                  <option value="low">Low</option>
+                                </select>
+                                <input
+                                  value={addItemText[c.id] || ''}
+                                  onChange={e => setAddItemText(p => ({...p, [c.id]: e.target.value}))}
+                                  onKeyDown={e => e.key === 'Enter' && (e.preventDefault(), addGatherItem(c.id))}
+                                  placeholder="Add something to gather…"
+                                  className="flex-1 text-sm border border-gray-200 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                                <button onClick={() => addGatherItem(c.id)}
+                                  className="text-xs bg-gray-900 text-white px-3 py-1.5 rounded-lg font-semibold hover:bg-gray-700 transition-colors">
+                                  Add
+                                </button>
+                              </div>
+
+                              {/* Gather list */}
+                              {gatherLoading[c.id] && !items.length ? (
+                                <p className="text-xs text-gray-400 text-center py-4">Loading…</p>
+                              ) : items.length === 0 ? (
+                                <p className="text-xs text-gray-400 text-center py-4">
+                                  No items yet — click "AI: predict what to gather" or add one manually.
+                                </p>
+                              ) : (
+                                <div className="space-y-1">
+                                  {/* Pending */}
+                                  {pending.length > 0 && (
+                                    <>
+                                      {highPend.length > 0 && (
+                                        <p className="text-[10px] font-bold text-red-500 uppercase tracking-wide px-1 pt-1">
+                                          High priority
+                                        </p>
+                                      )}
+                                      {pending.map(item => (
+                                        <GatherRow key={item.id} item={item} caseId={c.id}
+                                          onToggle={toggleGatherItem} onDelete={deleteGatherItem} />
+                                      ))}
+                                    </>
+                                  )}
+                                  {/* Gathered */}
+                                  {done.length > 0 && (
+                                    <>
+                                      <p className="text-[10px] font-bold text-green-600 uppercase tracking-wide px-1 pt-3">
+                                        Gathered ({done.length})
+                                      </p>
+                                      {done.map(item => (
+                                        <GatherRow key={item.id} item={item} caseId={c.id}
+                                          onToggle={toggleGatherItem} onDelete={deleteGatherItem} />
+                                      ))}
+                                    </>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* ── Closed audit view ── */}
+            {auditView === 'closed' && (
+              <>
+                {/* Risk summary tiles */}
+                <div className="grid grid-cols-4 gap-3">
+                  {[
+                    { label: 'High Risk',   count: auditCounts.high,       bg: '#fef2f2', text: '#dc2626', border: '#fca5a5' },
+                    { label: 'Medium Risk', count: auditCounts.medium,     bg: '#fffbeb', text: '#92400e', border: '#fcd34d' },
+                    { label: 'Low Risk',    count: auditCounts.low,        bg: '#f0fdf4', text: '#16a34a', border: '#86efac' },
+                    { label: 'Unanalyzed', count: auditCounts.unanalyzed, bg: '#f8fafc', text: '#64748b', border: '#cbd5e1' },
+                  ].map(t => (
+                    <div key={t.label} className="rounded-xl border p-3 text-center"
+                      style={{ background: t.bg, borderColor: t.border }}>
+                      <div className="text-2xl font-bold" style={{ color: t.text }}>{t.count}</div>
+                      <div className="text-xs font-medium mt-0.5" style={{ color: t.text }}>{t.label}</div>
+                    </div>
+                  ))}
+                </div>
 
             {/* Case list */}
             {auditLoading && !auditCases.length ? (
@@ -1399,6 +1797,8 @@ export default function AttorneyDashboard() {
                   );
                 })}
               </div>
+            )}
+              </>
             )}
           </div>
         )}
