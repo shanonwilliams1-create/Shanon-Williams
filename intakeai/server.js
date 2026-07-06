@@ -2332,12 +2332,33 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
 });
 
 // ── ElevenLabs TTS proxy — Twilio <Play> fetches audio from here ─────────────
+
+// Build a valid WAV container around raw mu-law bytes (8000 Hz mono).
+// Twilio needs a proper WAV header to interpret ulaw audio — raw bytes sound like static.
+function buildUlawWav(ulawData) {
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + ulawData.length, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16);        // fmt chunk size
+  header.writeUInt16LE(7, 20);         // WAVE_FORMAT_MULAW
+  header.writeUInt16LE(1, 22);         // mono
+  header.writeUInt32LE(8000, 24);      // sample rate
+  header.writeUInt32LE(8000, 28);      // byte rate
+  header.writeUInt16LE(1, 32);         // block align
+  header.writeUInt16LE(8, 34);         // bits per sample
+  header.write('data', 36);
+  header.writeUInt32LE(ulawData.length, 40);
+  return Buffer.concat([header, ulawData]);
+}
+
 app.get('/api/tts', async (req, res) => {
   const text = (req.query.text || '').slice(0, 2000);
   const pollyFallback = () => {
     const safe = (text || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
     res.type('text/xml').send(
-      `<?xml version="1.0" encoding="UTF-8"?><Response><Say voice="Polly.Joanna-Neural">${safe}</Say></Response>`
+      `<?xml version="1.0" encoding="UTF-8"?><Response><Say voice="Polly.Joanna">${safe}</Say></Response>`
     );
   };
   if (!text) return res.status(404).end();
@@ -2345,13 +2366,11 @@ app.get('/api/tts', async (req, res) => {
 
   // Serve from cache instantly when available
   if (ttsCache.has(text)) {
-    res.setHeader('Content-Type', 'audio/basic');
+    res.setHeader('Content-Type', 'audio/wav');
     return res.send(ttsCache.get(text));
   }
 
   try {
-    // Stream endpoint — Twilio starts playing as first bytes arrive, cutting
-    // perceived latency from 2-3s (full buffer) to under 500ms.
     const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}/stream`, {
       method: 'POST',
       headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
@@ -2364,26 +2383,15 @@ app.get('/api/tts', async (req, res) => {
     });
     if (!r.ok) throw new Error(`ElevenLabs ${r.status}: ${await r.text()}`);
 
-    res.setHeader('Content-Type', 'audio/basic');
-    res.setHeader('Transfer-Encoding', 'chunked');
+    // Collect full audio first — WAV header requires knowing total data length
+    const ulawData = Buffer.from(await r.arrayBuffer());
+    const wavFile  = buildUlawWav(ulawData);
 
-    // Tee the stream — pipe to client and also collect for cache
-    const chunks = [];
-    const reader = r.body.getReader();
-    const pump = async () => {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        chunks.push(value);
-        res.write(value);
-      }
-      res.end();
-      // Cache after streaming completes
-      const buf = Buffer.concat(chunks.map(c => Buffer.from(c)));
-      if (ttsCache.size > 200) ttsCache.delete(ttsCache.keys().next().value);
-      ttsCache.set(text, buf);
-    };
-    pump().catch(e => { console.error('[tts stream]', e.message); if (!res.headersSent) pollyFallback(); });
+    if (ttsCache.size > 200) ttsCache.delete(ttsCache.keys().next().value);
+    ttsCache.set(text, wavFile);
+
+    res.setHeader('Content-Type', 'audio/wav');
+    res.send(wavFile);
   } catch (e) {
     console.error('[tts]', e.message);
     if (!res.headersSent) pollyFallback();
