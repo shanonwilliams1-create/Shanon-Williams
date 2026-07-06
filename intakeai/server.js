@@ -2460,6 +2460,10 @@ const VOICE_FEMALE_ES = 'Polly.Lupe';  // US Spanish female
 // Phone calls use Polly directly — zero hops, zero latency, zero dropped audio.
 // ElevenLabs is reserved for the web chat widget where latency isn't critical.
 function playOrSay(text, voice) {
+  const isSpanish = voice === VOICE_FEMALE_ES;
+  if (ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID && !isSpanish) {
+    return `<Play>${APP_URL}/api/tts?text=${encodeURIComponent(text || '')}</Play>`;
+  }
   const safe = (text || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   return `<Say voice="${voice}">${safe}</Say>`;
 }
@@ -2472,6 +2476,9 @@ function saySSML(ssmlContent, voice = VOICE_FEMALE) {
 }
 
 function say(text, voice = VOICE_FEMALE) {
+  if (ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID && voice !== VOICE_FEMALE_ES) {
+    return `<Play>${APP_URL}/api/tts?text=${encodeURIComponent(text || '')}</Play>`;
+  }
   return playOrSay(text, voice);
 }
 
