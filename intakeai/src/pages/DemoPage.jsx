@@ -31,8 +31,8 @@ export default function DemoPage() {
       <main className="flex-1 flex flex-col justify-center max-w-7xl mx-auto w-full px-5 py-8 md:py-10">
         <div className="text-center mb-8">
           <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-3">Try it now — no signup</p>
-          <h1 className="text-3xl md:text-4xl font-black text-white mb-2">This Is the Real Intake Bot. Right Here.</h1>
-          <p className="text-gray-400 text-sm">Give it a case. Mention an arrest, a deadline, a domestic situation. Watch what it does.</p>
+          <h1 className="text-3xl md:text-4xl font-black text-white mb-2">Meet Alex — Your Firm's Intake Assistant.</h1>
+          <p className="text-gray-400 text-sm">This is what your clients see. Alex collects their information — name, case type, urgency, contact. The attorney gets the rest.</p>
         </div>
 
         <div className="flex flex-col lg:flex-row gap-8 items-start justify-center mb-8">

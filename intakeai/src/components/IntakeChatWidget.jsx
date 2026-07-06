@@ -159,7 +159,7 @@ function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLa
 
   const onKey = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
 
-  const displayName = ownerName || 'Max';
+  const displayName = ownerName || 'Alex';
 
   return (
     <div style={{
@@ -410,8 +410,8 @@ export default function IntakeChatWidget({ inline = false, avatarUrl = '', owner
             )}
             <p style={{ margin:0, fontSize:12.5, color:'#374151', lineHeight:1.5 }}>
               {lang === 'es'
-                ? '👋 Hola, soy Max. ¿Puedo ayudarle ahora?'
-                : '👋 Hi, I\'m Max. How can I help you today?'}
+                ? '👋 Hola, soy Alex. ¿En qué le puedo ayudar?'
+                : '👋 Hi, I\'m Alex. How can I help you today?'}
             </p>
             <span style={{
               position:'absolute', bottom:-7, right:20,

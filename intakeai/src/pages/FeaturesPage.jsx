@@ -52,7 +52,7 @@ const FEATURES = [
     icon: MessageCircle,
     label: '24/7 AI Phone + Web',
     title: 'Every Call. Every Chat. Always.',
-    desc: 'Rachel handles inbound calls with natural conversation — bilingual English and Spanish. Max handles web chat. Both run at 2am on Christmas. No voicemail. No missed leads.',
+    desc: 'Rachel handles inbound calls with natural conversation — bilingual English and Spanish. Alex handles web chat intake. Both run at 2am on Christmas. No voicemail. No missed leads.',
     accent: '#7c3aed',
   },
   {

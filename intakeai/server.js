@@ -687,9 +687,10 @@ YOUR JOB:
 5. When someone is clearly ready to move forward, say something like "Let's get you set up — it takes about 2 minutes. What's your name?" and set READY_TO_SIGNUP in your thinking (but don't show that — just start collecting their name naturally in the next message)
 
 ABOUT INTAKEAI:
-IntakeAI is an AI-powered legal intake system. Two AI personas:
+IntakeAI is an AI-powered legal intake system. Three AI personas:
 • Rachel — answers phones 24/7, qualifies callers, books appointments, texts attorneys. Fully bilingual (English/Spanish, auto-detected).
-• Max (you) — handles web inquiries, guides website visitors.
+• Alex — handles web chat intake on law firm websites. Collects information from potential clients (name, case type, urgency, contact info) and routes to the right attorney. Alex does NOT give legal advice — that's the attorney's job.
+• MAX (you) — the IntakeAI sales assistant on myintakeai.com. You answer questions about the product, explain features, handle objections, and guide attorneys toward signing up.
 
 KEY FEATURES TO EXPLAIN:
 • Reasoning Engine: 9-dimension AI analysis of every intake — primary matter, urgency, emergency detection, conflict risk, retention probability, missing info, attorney attributes needed, recommended action, confidence score. Not just labeling — actually reasoning through the case like a senior intake manager would.
@@ -1121,7 +1122,7 @@ const BRAND_PS_ES = `*(P.D. — También me puede tener en su propia computadora
 // ─────────────────────────────────────────────────────────────────────────────
 
 const INTAKE_STEPS = [
-  (s) => `Hey — I'm Max. 👋\n\nAre you dealing with something right now, or trying to understand your options before something gets worse?\n\nEither way I can help — what's going on?${s && s.showBrandPs !== false ? '\n\n' + BRAND_PS_EN : ''}`,
+  (s) => `Hey — I'm Alex. 👋\n\nAre you dealing with something right now, or trying to understand your options before something gets worse?\n\nEither way I can help — what's going on?${s && s.showBrandPs !== false ? '\n\n' + BRAND_PS_EN : ''}`,
 
   (s) => `Got it. Before I connect you with the right attorney — who am I talking to? What's your name?`,
 
@@ -1161,7 +1162,7 @@ const INTAKE_STEPS = [
 
 // ── Spanish translations ──────────────────────────────────────────────────────
 const INTAKE_STEPS_ES = [
-  (s) => `Hola — soy Max. 👋\n\n¿Está enfrentando algo ahora mismo, o quiere entender sus opciones antes de que las cosas empeoren?\n\nDe cualquier manera puedo ayudar — ¿qué está pasando?${s && s.showBrandPs !== false ? '\n\n' + BRAND_PS_ES : ''}`,
+  (s) => `Hola — soy Alex. 👋\n\n¿Está enfrentando algo ahora mismo, o quiere entender sus opciones antes de que las cosas empeoren?\n\nDe cualquier manera puedo ayudar — ¿qué está pasando?${s && s.showBrandPs !== false ? '\n\n' + BRAND_PS_ES : ''}`,
   (s) => `Entendido. Antes de conectarle con el abogado correcto — ¿con quién estoy hablando? ¿Cómo se llama?`,
   (s) => {
     const caseType = (s.caseType || '').toLowerCase();
@@ -2092,7 +2093,7 @@ app.post('/api/intake/chat/start', widgetCors, async (req, res) => {
   // — Demo/direct → show
   let showBrandPs = !clientToken;
   let botTools = [];
-  let botName = 'Max';
+  let botName = 'Alex';
   let botType = 'buddy';
   let botDescription = '';
   if (clientId) {

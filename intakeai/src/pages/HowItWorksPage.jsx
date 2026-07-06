@@ -6,7 +6,7 @@ const STEPS = [
   {
     n: '01',
     title: 'Client calls or messages',
-    desc: 'Rachel answers the phone. Max answers the web chat. Both respond instantly — no hold music, no voicemail, no missed leads at 2am on a Sunday.',
+    desc: 'Rachel answers the phone. Alex handles the web chat. Both respond instantly — no hold music, no voicemail, no missed leads at 2am on a Sunday.',
     detail: 'Natural conversation, bilingual English and Spanish, tailored to your firm\'s practice areas from day one.',
     color: '#7c3aed',
   },
