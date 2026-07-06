@@ -2335,14 +2335,8 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
 
 app.get('/api/tts', async (req, res) => {
   const text = (req.query.text || '').slice(0, 2000);
-  const pollyFallback = () => {
-    const safe = (text || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-    res.type('text/xml').send(
-      `<?xml version="1.0" encoding="UTF-8"?><Response><Say voice="Polly.Joanna">${safe}</Say></Response>`
-    );
-  };
   if (!text) return res.status(404).end();
-  if (!ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) return pollyFallback();
+  if (!ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) return res.status(503).end();
 
   // Serve from cache instantly when available
   if (ttsCache.has(text)) {
@@ -2372,7 +2366,9 @@ app.get('/api/tts', async (req, res) => {
     res.send(mp3);
   } catch (e) {
     console.error('[tts]', e.message);
-    if (!res.headersSent) pollyFallback();
+    // Return 500 — not TwiML XML. Twilio skips a failed <Play> cleanly;
+    // returning XML bytes causes Twilio to play them as audio = loud static.
+    if (!res.headersSent) res.status(500).end();
   }
 });
 
