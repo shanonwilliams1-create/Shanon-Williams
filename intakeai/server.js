@@ -2453,9 +2453,9 @@ function twiml(inner) {
   return `<?xml version="1.0" encoding="UTF-8"?><Response>${inner}</Response>`;
 }
 // alice is Twilio's built-in voice, specifically optimized for phone/compressed audio
-const VOICE_FEMALE    = 'Polly.Joanna-Neural'; // Rachel — English phone voice
-const VOICE_MALE      = 'Polly.Matthew-Neural';
-const VOICE_FEMALE_ES = 'Polly.Lupe-Neural';   // US Spanish female
+const VOICE_FEMALE    = 'Polly.Joanna'; // Rachel — English phone voice (standard, phone-optimized)
+const VOICE_MALE      = 'Polly.Matthew';
+const VOICE_FEMALE_ES = 'Polly.Lupe';  // US Spanish female
 
 // Phone calls use Polly directly — zero hops, zero latency, zero dropped audio.
 // ElevenLabs is reserved for the web chat widget where latency isn't critical.
