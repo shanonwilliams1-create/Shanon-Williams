@@ -1223,6 +1223,17 @@ const ONBOARD_STEPS_ES = [
   },
 ];
 
+function isLegalAdviceQuestion(msg) {
+  return /\b(do i have a (case|claim|lawsuit)|will i win|what are my chances|should i sue|how strong is (my|this)|is this (malpractice|negligence|illegal|a crime|grounds for|a lawsuit)|how much (can|will|should) i (get|recover|sue for|receive)|what (damages|compensation) (can|will|should) i (get|receive|expect)|am i liable|will i go to jail|what (will|does|should) (happen|the attorney|a lawyer)|do i need a (lawyer|attorney)|will (you|the attorney) take my case|what do you think (about my case|my chances)|give me (legal |your |some )?(advice|opinion|guidance)|tell me what to do|what should i do( legally| about this| now)?|what are my (legal )?(rights|options))\b/i.test(msg);
+}
+
+function getLegalDeflection(lang, currentStepQuestion) {
+  if (lang === 'es') {
+    return `Lo siento — no puedo darle consejos legales. Esa es la función del abogado.\n\nMi trabajo es recopilar su información para que el abogado correcto pueda revisar su situación y darle una respuesta real.\n\n${currentStepQuestion}`;
+  }
+  return `I'm not able to give legal advice — that's the attorney's job, not mine.\n\nWhat I can do is make sure the right attorney gets your complete information so they can give you a real answer.\n\n${currentStepQuestion}`;
+}
+
 function getIntakeSteps(session) {
   return session.lang === 'es' ? INTAKE_STEPS_ES : INTAKE_STEPS;
 }
@@ -2179,6 +2190,15 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
     } else if (detected !== 'en') {
       session.detectedLang = detected; // Claude will translate replies
     }
+  }
+
+  // Redirect legal advice questions without advancing the step
+  if (isLegalAdviceQuestion(message || '')) {
+    const steps = getIntakeSteps(session);
+    const currentQuestion = steps[session.step](session);
+    const reply = getLegalDeflection(session.lang, currentQuestion);
+    const activeLang = session.detectedLang || session.lang || 'en';
+    return res.json({ message: reply, done: false, lang: activeLang });
   }
 
   parseIntakeInput(session.step, message || '', session);

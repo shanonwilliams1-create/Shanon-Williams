@@ -105,17 +105,18 @@ export default function HowItWorksPage() {
       <section className="bg-gray-900 border-y border-white/5 py-16">
         <div className="max-w-3xl mx-auto px-5 text-center">
           <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-4">Try it right now</p>
-          <h2 className="text-2xl md:text-3xl font-black text-white mb-4">See the Reasoning Engine Live</h2>
+          <h2 className="text-2xl md:text-3xl font-black text-white mb-4">See What the Attorney Receives</h2>
           <p className="text-gray-400 mb-8 text-sm md:text-base">
-            Tell Max you were in a car accident. Watch the AI reason through your case in real time —
-            urgency, retention probability, missing information, and all.
+            Try the intake as if you were a potential client — then see the structured report the attorney gets:
+            urgency score, retention probability, missing info flagged, and recommended next action.
+            Max collects. The attorney decides.
           </p>
           <button
             onClick={() => window.dispatchEvent(new Event('intakeai:open'))}
             className="inline-flex items-center gap-2 px-8 py-4 text-base font-bold text-white bg-violet-600 hover:bg-violet-500 rounded-xl transition-colors shadow-lg shadow-violet-900/50 cursor-pointer">
             Start Live Demo <ChevronRight size={18} />
           </button>
-          <p className="text-gray-600 text-xs mt-4">No signup required. Real AI. Real reasoning.</p>
+          <p className="text-gray-600 text-xs mt-4">No signup required. Max collects intake — attorneys give legal advice.</p>
         </div>
       </section>
 
