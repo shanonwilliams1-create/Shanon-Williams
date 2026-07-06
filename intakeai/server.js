@@ -2333,12 +2333,10 @@ const VOICE_FEMALE    = 'Polly.Joanna-Neural'; // Rachel — English phone voice
 const VOICE_MALE      = 'Polly.Matthew-Neural';
 const VOICE_FEMALE_ES = 'Polly.Lupe-Neural';   // US Spanish female
 
-// Routes English speech through ElevenLabs (Riley) when the API key is set;
-// falls back to Amazon Polly for Spanish or when ElevenLabs is not configured.
+// Always use Amazon Polly via Twilio's built-in <Say> — zero extra hops, instant,
+// no choppy audio. ElevenLabs had a multi-hop chain (Twilio→Railway→ElevenLabs→Railway→Twilio)
+// that caused stalls, broken audio, and silence on phone calls.
 function playOrSay(text, voice) {
-  if (ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID && voice !== VOICE_FEMALE_ES) {
-    return `<Play>${APP_URL}/api/tts?text=${encodeURIComponent(text)}</Play>`;
-  }
   const safe = (text || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   return `<Say voice="${voice}">${safe}</Say>`;
 }
