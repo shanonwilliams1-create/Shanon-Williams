@@ -4016,8 +4016,8 @@ app.post('/api/phone/inbound', async (req, res) => {
   if (!clientToken) {
     const gSid = `/api/phone/gather?sid=${encodeURIComponent(callSid)}`;
     const greeting = lang === 'es'
-      ? 'Hola, gracias por llamar. Soy Rachel. ¿Me puede dar su nombre, por favor?'
-      : "Hello, thank you for calling. I'm Rachel. May I start with your name?";
+      ? 'Hola, gracias por llamar. Soy Rachel. ¿Me puede dar su nombre y apellido, por favor?'
+      : "Hello, thank you for calling. I'm Rachel. May I have your first and last name?";
     phoneSessions.set(callSid, { phase: 'intro', step: 0, phone: from, name: '', caseType: '', description: '', urgency: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, duringHours, firmName: 'IntakeAI', attorneys: [{ attorney_token: 'owner', name: OWNER_NAME, phone: OWNER_PHONE, email: NOTIFY_EMAIL, role: 'associate', rotation_order: 0 }], firmTz: 'America/Chicago', firmOpen: '09:00', firmClose: '17:00', voice: VOICE_FEMALE });
     console.log(`Phone: intro flow from ...${from.slice(-4)} [lang=${lang}]`);
     return res.type('text/xml').send(twiml(gatherF({ lang }, gSid, greeting)));
@@ -5165,7 +5165,7 @@ app.post('/api/phone/gather', async (req, res) => {
     const lastName  = nameParts.slice(1).join(' ') || '';
     if (firstName.length < 2) {
       return res.type('text/xml').send(twiml(
-        gather(gatherUrl, "I didn't catch your name. Could you say your first and last name for me?", v)
+        gather(gatherUrl, "I didn't catch that. May I have your first and last name?", v)
       ));
     }
     session.name     = firstName;
