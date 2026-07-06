@@ -74,6 +74,12 @@ const HUNTER_KEY   = process.env.HUNTER_API_KEY  || '';
 
 const ELEVENLABS_API_KEY  = process.env.ELEVENLABS_API_KEY  || '';
 const ELEVENLABS_VOICE_ID = process.env.ELEVENLABS_VOICE_ID || 'hA4zGnmTwX2NQiTRMt7d'; // Riley
+
+// TODO: Upgrade all Claude model references from 'claude-3-haiku-20240307' back to
+// 'claude-haiku-4-5-20251001' once the Anthropic account (IntakeAI org) has been
+// active long enough to access the newer model tier. Search for claude-3-haiku-20240307
+// across this file and replace all 12 instances. Max (sales bot) and Rachel (intake bot)
+// both benefit from the faster, smarter Haiku 4.5 model.
 const ttsCache = new Map(); // phrase → Buffer, avoids re-generating identical prompts
 
 const DEEPGRAM_API_KEY = process.env.DEEPGRAM_API_KEY || '';
