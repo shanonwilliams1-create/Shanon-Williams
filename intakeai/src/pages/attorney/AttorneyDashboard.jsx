@@ -5,7 +5,8 @@ import {
   AlertCircle, ChevronDown, RefreshCw, Shield, Trash2, Mic, Star, Plus,
   Plug, Copy, Check, Zap, ToggleLeft, ToggleRight, FlaskConical,
   CreditCard, TrendingDown, Download, XCircle, ArrowUpCircle, Sparkles,
-  BookOpen, Search, ExternalLink, Loader
+  BookOpen, Search, ExternalLink, Loader, Target, Filter, Send, MapPin,
+  Building2, UserCheck, Calendar, FileDown
 } from 'lucide-react';
 
 const URGENCY_COLOR = {
@@ -138,6 +139,33 @@ export default function AttorneyDashboard() {
   const [fleetVisitsOpen, setFleetVisitsOpen]     = useState(null); // clientId with panel open
   const [fleetRoamQR, setFleetRoamQR]             = useState({});  // clientId → { roamUrl, qrUrl }
   const [fleetRoamOpen, setFleetRoamOpen]         = useState(null); // clientId with QR panel open
+
+  // Prospect engine
+  const [prospectView, setProspectView]           = useState('search'); // 'search' | 'crm' | 'followups'
+  const [prospectSearch, setProspectSearch]       = useState({ practice_area:'general', state:'', city:'', page:1 });
+  const [searchResults, setSearchResults]         = useState([]);
+  const [searchLoading, setSearchLoading]         = useState(false);
+  const [searchError, setSearchError]             = useState('');
+  const [selectedProspects, setSelectedProspects] = useState(new Set()); // source indices
+  const [importSaving, setImportSaving]           = useState(false);
+  const [importMsg, setImportMsg]                 = useState('');
+  const [crmProspects, setCrmProspects]           = useState([]);
+  const [crmLoading, setCrmLoading]               = useState(false);
+  const [crmFetched, setCrmFetched]               = useState(false);
+  const [crmFilter, setCrmFilter]                 = useState('all');
+  const [prospectExpanded, setProspectExpanded]   = useState(null);
+  const [composingFor, setComposingFor]           = useState(null); // prospect id
+  const [prospectDraft, setProspectDraft]         = useState({}); // pid → {subject, body_html}
+  const [draftLoading, setDraftLoading]           = useState({});
+  const [sendingTo, setSendingTo]                 = useState(new Set());
+  const [bulkSelected, setBulkSelected]           = useState(new Set()); // crm prospect ids
+  const [bulkSending, setBulkSending]             = useState(false);
+  const [followups, setFollowups]                 = useState([]);
+  const [followupFetched, setFollowupFetched]     = useState(false);
+  const [verifying, setVerifying]                 = useState({}); // email → bool
+  const [verifyResult, setVerifyResult]           = useState({}); // email → result
+  const [bulkSubject, setBulkSubject]             = useState('');
+  const [bulkBodyText, setBulkBodyText]           = useState('');
 
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
@@ -416,6 +444,151 @@ export default function AttorneyDashboard() {
     finally { setBillingLoading(false); }
   };
 
+  const runProspectSearch = async (overrides = {}) => {
+    setSearchLoading(true);
+    setSearchError('');
+    setSelectedProspects(new Set());
+    const params = { ...prospectSearch, ...overrides };
+    try {
+      const res = await fetch('/api/firm/prospect/search', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+      const d = await res.json();
+      if (d.error) { setSearchError(d.setup || d.error); setSearchResults([]); }
+      else setSearchResults(d.results || []);
+    } catch (e) { setSearchError(e.message); }
+    finally { setSearchLoading(false); }
+  };
+
+  const importSelected = async () => {
+    if (!selectedProspects.size) return;
+    setImportSaving(true);
+    setImportMsg('');
+    const toImport = searchResults.filter((_, i) => selectedProspects.has(i));
+    try {
+      const res = await fetch('/api/firm/prospect/import', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prospects: toImport }),
+      });
+      const d = await res.json();
+      setImportMsg(`Imported ${d.imported}${d.skipped ? ` (${d.skipped} already in CRM)` : ''}`);
+      setSelectedProspects(new Set());
+      setCrmFetched(false); // force refresh on CRM tab
+    } catch { setImportMsg('Import failed'); }
+    finally { setImportSaving(false); }
+  };
+
+  const fetchCrm = async () => {
+    setCrmLoading(true);
+    try {
+      const params = crmFilter !== 'all' ? `?status=${crmFilter}` : '';
+      const res = await fetch(`/api/firm/prospect/list${params}`, { credentials: 'include' });
+      const d = await res.json();
+      setCrmProspects(d.prospects || []);
+      setCrmFetched(true);
+    } catch { /* silent */ }
+    finally { setCrmLoading(false); }
+  };
+
+  const fetchFollowups = async () => {
+    try {
+      const res = await fetch('/api/firm/prospect/followups', { credentials: 'include' });
+      const d = await res.json();
+      setFollowups(d.followups || []);
+      setFollowupFetched(true);
+    } catch { /* silent */ }
+  };
+
+  const updateProspectStatus = async (id, status) => {
+    setCrmProspects(p => p.map(pr => pr.id === id ? { ...pr, status } : pr));
+    await fetch(`/api/firm/prospect/${id}`, {
+      method: 'PATCH', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    }).catch(()=>{});
+  };
+
+  const removeProspect = async (id) => {
+    setCrmProspects(p => p.filter(pr => pr.id !== id));
+    await fetch(`/api/firm/prospect/${id}`, { method: 'DELETE', credentials: 'include' }).catch(()=>{});
+  };
+
+  const composeDraft = async (prospect) => {
+    setDraftLoading(p => ({ ...p, [prospect.id]: true }));
+    try {
+      const res = await fetch('/api/firm/prospect/compose', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prospect_id: prospect.id }),
+      });
+      const d = await res.json();
+      setProspectDraft(p => ({ ...p, [prospect.id]: { subject: d.subject || '', body_html: d.body_html || '' } }));
+    } catch { /* silent */ }
+    finally { setDraftLoading(p => ({ ...p, [prospect.id]: false })); }
+  };
+
+  const sendToProspect = async (prospect) => {
+    const draft = prospectDraft[prospect.id];
+    if (!draft?.subject || !draft?.body_html) return;
+    setSendingTo(p => new Set([...p, prospect.id]));
+    try {
+      await fetch('/api/firm/prospect/send', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prospect_ids: [prospect.id],
+          subject: draft.subject,
+          body_html: draft.body_html,
+        }),
+      });
+      setCrmProspects(p => p.map(pr => pr.id === prospect.id
+        ? { ...pr, status: 'contacted', last_contacted: new Date().toISOString() }
+        : pr
+      ));
+      setComposingFor(null);
+    } catch { /* silent */ }
+    finally { setSendingTo(p => { const n = new Set(p); n.delete(prospect.id); return n; }); }
+  };
+
+  const sendBulk = async (subject, bodyHtml) => {
+    if (!bulkSelected.size || !subject || !bodyHtml) return;
+    setBulkSending(true);
+    try {
+      await fetch('/api/firm/prospect/send', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prospect_ids: [...bulkSelected], subject, body_html: bodyHtml }),
+      });
+      setCrmProspects(p => p.map(pr => bulkSelected.has(pr.id)
+        ? { ...pr, status: 'contacted', last_contacted: new Date().toISOString() }
+        : pr
+      ));
+      setBulkSelected(new Set());
+    } catch { /* silent */ }
+    finally { setBulkSending(false); }
+  };
+
+  const verifyEmail = async (email) => {
+    setVerifying(p => ({ ...p, [email]: true }));
+    try {
+      const res = await fetch('/api/firm/prospect/verify', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      const d = await res.json();
+      setVerifyResult(p => ({ ...p, [email]: d }));
+    } catch { /* silent */ }
+    finally { setVerifying(p => ({ ...p, [email]: false })); }
+  };
+
+  const exportProspects = () => {
+    window.open('/api/firm/prospect/export', '_blank');
+  };
+
   const fetchEmailContacts = async (audience = emailAudience) => {
     try {
       const res = await fetch(`/api/firm/email/contacts?audience=${audience}`, { credentials: 'include' });
@@ -616,11 +789,13 @@ export default function AttorneyDashboard() {
   }, [fetchLeads, fetchVoicemails]);
 
   useEffect(() => {
-    if (tab === 'billing' && !billingFetched) fetchBillingStatus();
-    if (tab === 'fleet'   && !fleetFetched)   fetchFleet();
-    if (tab === 'audit'    && !auditFetched)   fetchAudit();
-    if (tab === 'audit'    && !activeFetched)  fetchActiveCases();
-    if (tab === 'outreach' && !emailHistoryFetched) { fetchEmailHistory(); fetchEmailContacts(); }
+    if (tab === 'billing'  && !billingFetched)      fetchBillingStatus();
+    if (tab === 'fleet'    && !fleetFetched)         fetchFleet();
+    if (tab === 'audit'    && !auditFetched)          fetchAudit();
+    if (tab === 'audit'    && !activeFetched)         fetchActiveCases();
+    if (tab === 'outreach' && !emailHistoryFetched)  { fetchEmailHistory(); fetchEmailContacts(); }
+    if (tab === 'prospect' && !crmFetched)            fetchCrm();
+    if (tab === 'prospect' && !followupFetched)       fetchFollowups();
   }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleLawResearch = async (e) => {
@@ -803,6 +978,7 @@ export default function AttorneyDashboard() {
               { id: 'lawbot',     label: '⚖️ Law Research' },
               { id: 'outreach',   label: '📧 Outreach' },
               { id: 'audit',      label: '🔍 Case Audit', badge: auditCounts.high },
+              { id: 'prospect',   label: '🎯 Prospect' },
               { id: 'fleet',      label: '🤖 Bot Fleet' },
               { id: 'billing',    label: 'Billing' },
             ].map(t => (
@@ -2674,8 +2850,434 @@ export default function AttorneyDashboard() {
           </div>
         )}
 
+        {/* ── Prospect Engine tab ── */}
+        {tab === 'prospect' && (() => {
+          const PRACTICE_AREAS = [
+            { value:'general',          label:'General Practice' },
+            { value:'family',           label:'Family Law' },
+            { value:'criminal',         label:'Criminal Defense' },
+            { value:'personal_injury',  label:'Personal Injury' },
+            { value:'real_estate',      label:'Real Estate' },
+            { value:'business',         label:'Business / Corporate' },
+            { value:'immigration',      label:'Immigration' },
+            { value:'estate_planning',  label:'Estate Planning' },
+            { value:'bankruptcy',       label:'Bankruptcy' },
+          ];
+
+          const STATUS_COLORS = {
+            new:        'bg-gray-100 text-gray-600',
+            contacted:  'bg-blue-50 text-blue-700',
+            replied:    'bg-cyan-50 text-cyan-700',
+            interested: 'bg-green-50 text-green-700',
+            not_interested: 'bg-red-50 text-red-600',
+            converted:  'bg-violet-100 text-violet-700',
+          };
+
+          const filteredCrm = crmFilter === 'all'
+            ? crmProspects
+            : crmProspects.filter(p => p.status === crmFilter);
+
+          return (
+            <div className="space-y-4">
+              {/* Sub-nav */}
+              <div className="flex gap-1 bg-gray-100 p-1 rounded-xl w-fit">
+                {[
+                  { id:'search',    label:'🔍 Search Firms' },
+                  { id:'crm',       label:`📋 CRM (${crmProspects.length})` },
+                  { id:'followups', label:`⏰ Follow-ups${followups.length ? ` (${followups.length})` : ''}` },
+                ].map(v => (
+                  <button key={v.id} onClick={() => { setProspectView(v.id); if (v.id === 'crm' && !crmFetched) fetchCrm(); if (v.id === 'followups' && !followupFetched) fetchFollowups(); }}
+                    className={`px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${
+                      prospectView === v.id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
+                    }`}>
+                    {v.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* ── SEARCH VIEW ── */}
+              {prospectView === 'search' && (
+                <div className="space-y-4">
+                  {/* Search controls */}
+                  <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+                    <p className="text-sm font-semibold text-gray-800 mb-4 flex items-center gap-2">
+                      <Building2 size={15} className="text-violet-500" />
+                      Find law firms to partner with
+                    </p>
+                    <div className="grid sm:grid-cols-3 gap-3 mb-4">
+                      <div>
+                        <label className="block text-xs font-medium text-gray-600 mb-1">Practice area</label>
+                        <select
+                          value={prospectSearch.practice_area}
+                          onChange={e => setProspectSearch(p => ({ ...p, practice_area: e.target.value }))}
+                          className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:border-violet-400">
+                          {PRACTICE_AREAS.map(a => <option key={a.value} value={a.value}>{a.label}</option>)}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-gray-600 mb-1">State (e.g. TX)</label>
+                        <input type="text" placeholder="All states" maxLength={2}
+                          value={prospectSearch.state}
+                          onChange={e => setProspectSearch(p => ({ ...p, state: e.target.value.toUpperCase() }))}
+                          className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:border-violet-400" />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-gray-600 mb-1">City</label>
+                        <input type="text" placeholder="Optional"
+                          value={prospectSearch.city}
+                          onChange={e => setProspectSearch(p => ({ ...p, city: e.target.value }))}
+                          className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:border-violet-400" />
+                      </div>
+                    </div>
+                    <button onClick={() => runProspectSearch({ page: 1 })} disabled={searchLoading}
+                      className="flex items-center gap-2 px-5 py-2 bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold rounded-lg transition-colors disabled:opacity-50">
+                      {searchLoading ? <Loader size={14} className="animate-spin" /> : <Search size={14} />}
+                      {searchLoading ? 'Searching…' : 'Search'}
+                    </button>
+                    {searchError && (
+                      <div className="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800 whitespace-pre-wrap">{searchError}</div>
+                    )}
+                  </div>
+
+                  {/* Results */}
+                  {searchResults.length > 0 && (
+                    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                      <div className="px-5 py-3 border-b border-gray-100 flex items-center justify-between">
+                        <p className="text-sm font-semibold text-gray-800">{searchResults.length} firms found</p>
+                        <div className="flex items-center gap-3">
+                          {importMsg && <span className="text-xs text-green-600 font-medium">{importMsg}</span>}
+                          <button onClick={() => setSelectedProspects(new Set(searchResults.map((_, i) => i)))}
+                            className="text-xs text-violet-600 hover:text-violet-800 font-medium">
+                            Select all
+                          </button>
+                          <button onClick={() => setSelectedProspects(new Set())}
+                            className="text-xs text-gray-400 hover:text-gray-600">
+                            Clear
+                          </button>
+                          {selectedProspects.size > 0 && (
+                            <button onClick={importSelected} disabled={importSaving}
+                              className="flex items-center gap-1.5 px-4 py-1.5 bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold rounded-lg transition-colors disabled:opacity-50">
+                              {importSaving ? <Loader size={12} className="animate-spin" /> : <Plus size={12} />}
+                              Import {selectedProspects.size} to CRM
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div className="divide-y divide-gray-50">
+                        {searchResults.map((r, i) => (
+                          <div key={i} className={`flex items-start gap-3 px-5 py-3 hover:bg-gray-50 transition-colors ${selectedProspects.has(i) ? 'bg-violet-50/40' : ''}`}>
+                            <input type="checkbox" checked={selectedProspects.has(i)}
+                              onChange={() => setSelectedProspects(p => {
+                                const n = new Set(p);
+                                n.has(i) ? n.delete(i) : n.add(i);
+                                return n;
+                              })}
+                              className="mt-1 rounded border-gray-300 text-violet-600 focus:ring-violet-500" />
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-start justify-between gap-2">
+                                <div>
+                                  <p className="text-sm font-semibold text-gray-900">{r.firm_name || 'Unknown firm'}</p>
+                                  <div className="flex items-center gap-2 flex-wrap mt-0.5">
+                                    {r.city && r.state && (
+                                      <span className="text-xs text-gray-400 flex items-center gap-1">
+                                        <MapPin size={10} />{r.city}, {r.state}
+                                      </span>
+                                    )}
+                                    {r.practice_area && (
+                                      <span className="text-xs px-1.5 py-0.5 bg-violet-50 text-violet-600 rounded">
+                                        {PRACTICE_AREAS.find(a => a.value === r.practice_area)?.label || r.practice_area}
+                                      </span>
+                                    )}
+                                    {r.employee_count && (
+                                      <span className="text-xs text-gray-400">{r.employee_count} employees</span>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="text-right flex-shrink-0">
+                                  {r.email && (
+                                    <p className="text-xs text-violet-600 font-medium flex items-center gap-1 justify-end">
+                                      <Mail size={10} />{r.email}
+                                    </p>
+                                  )}
+                                  {r.contact_name && (
+                                    <p className="text-xs text-gray-500 mt-0.5">{r.contact_name}{r.contact_title ? ` · ${r.contact_title}` : ''}</p>
+                                  )}
+                                  {r.website && (
+                                    <a href={r.website} target="_blank" rel="noreferrer"
+                                      className="text-xs text-gray-400 hover:text-violet-600 flex items-center gap-1 justify-end mt-0.5">
+                                      <Globe size={10} />website
+                                    </a>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      {/* Pagination */}
+                      <div className="px-5 py-3 border-t border-gray-100 flex items-center gap-3">
+                        <button onClick={() => runProspectSearch({ page: Math.max(1, prospectSearch.page - 1) })}
+                          disabled={prospectSearch.page <= 1 || searchLoading}
+                          className="text-xs text-gray-500 hover:text-gray-800 disabled:opacity-30">← Prev</button>
+                        <span className="text-xs text-gray-400">Page {prospectSearch.page}</span>
+                        <button onClick={() => { setProspectSearch(p => ({ ...p, page: p.page + 1 })); runProspectSearch({ page: prospectSearch.page + 1 }); }}
+                          disabled={searchResults.length < 25 || searchLoading}
+                          className="text-xs text-gray-500 hover:text-gray-800 disabled:opacity-30">Next →</button>
+                      </div>
+                    </div>
+                  )}
+
+                  {!searchLoading && searchResults.length === 0 && !searchError && (
+                    <div className="text-center py-12">
+                      <Building2 size={32} className="mx-auto text-gray-200 mb-3" />
+                      <p className="text-sm text-gray-400">Search for law firms above to find referral partners.</p>
+                      <p className="text-xs text-gray-300 mt-1">Powered by Apollo.io — requires APOLLO_API_KEY in Railway settings.</p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ── CRM VIEW ── */}
+              {prospectView === 'crm' && (
+                <div className="space-y-4">
+                  {/* Toolbar */}
+                  <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4">
+                    <div className="flex items-center justify-between flex-wrap gap-3">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {['all','new','contacted','replied','interested','not_interested','converted'].map(s => (
+                          <button key={s} onClick={() => { setCrmFilter(s); setCrmFetched(false); }}
+                            className={`text-xs px-3 py-1.5 rounded-lg font-medium transition-colors ${
+                              crmFilter === s ? 'bg-violet-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                            }`}>
+                            {s === 'all' ? 'All' : s.charAt(0).toUpperCase() + s.slice(1).replace('_',' ')}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button onClick={exportProspects}
+                          className="flex items-center gap-1.5 text-xs px-3 py-1.5 border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-50 transition-colors">
+                          <FileDown size={12} />
+                          Export CSV
+                        </button>
+                        <button onClick={() => { setCrmFetched(false); fetchCrm(); }}
+                          className="flex items-center gap-1.5 text-xs px-3 py-1.5 border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-50 transition-colors">
+                          <RefreshCw size={12} />
+                          Refresh
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Bulk actions bar */}
+                    {bulkSelected.size > 0 && (
+                      <div className="mt-3 pt-3 border-t border-gray-100 flex items-center gap-3 flex-wrap">
+                        <span className="text-xs text-gray-500 font-medium">{bulkSelected.size} selected</span>
+                        <input type="text" placeholder="Subject" value={bulkSubject} onChange={e => setBulkSubject(e.target.value)}
+                          className="text-xs border border-gray-200 rounded-lg px-3 py-1.5 focus:outline-none focus:border-violet-400 w-48" />
+                        <input type="text" placeholder="Message body" value={bulkBodyText} onChange={e => setBulkBodyText(e.target.value)}
+                          className="text-xs border border-gray-200 rounded-lg px-3 py-1.5 focus:outline-none focus:border-violet-400 flex-1 min-w-40" />
+                        <button onClick={() => sendBulk(bulkSubject, `<p>${bulkBodyText}</p>`)} disabled={bulkSending || !bulkSubject || !bulkBodyText}
+                          className="flex items-center gap-1.5 px-4 py-1.5 bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold rounded-lg disabled:opacity-50">
+                          {bulkSending ? <Loader size={11} className="animate-spin" /> : <Send size={11} />}
+                          Send bulk
+                        </button>
+                        <button onClick={() => setBulkSelected(new Set())} className="text-xs text-gray-400 hover:text-gray-600">Clear</button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Prospect list */}
+                  {crmLoading ? (
+                    <div className="text-center py-12 text-gray-400 text-sm">Loading CRM…</div>
+                  ) : filteredCrm.length === 0 ? (
+                    <div className="text-center py-12">
+                      <UserCheck size={32} className="mx-auto text-gray-200 mb-3" />
+                      <p className="text-sm text-gray-400">No prospects yet. Use Search to find and import firms.</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {filteredCrm.map(prospect => {
+                        const isOpen = prospectExpanded === prospect.id;
+                        const draft = prospectDraft[prospect.id];
+                        const sending = sendingTo.has(prospect.id);
+                        const composing = draftLoading[prospect.id];
+                        const vr = verifyResult[prospect.email];
+                        const vg = verifying[prospect.email];
+
+                        return (
+                          <div key={prospect.id} className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                            <div className="px-4 py-3 flex items-start gap-3">
+                              <input type="checkbox" checked={bulkSelected.has(prospect.id)}
+                                onChange={() => setBulkSelected(p => {
+                                  const n = new Set(p);
+                                  n.has(prospect.id) ? n.delete(prospect.id) : n.add(prospect.id);
+                                  return n;
+                                })}
+                                className="mt-1 rounded border-gray-300 text-violet-600 focus:ring-violet-500 flex-shrink-0" />
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <p className="text-sm font-semibold text-gray-900 truncate">{prospect.firm_name}</p>
+                                    <div className="flex items-center gap-2 flex-wrap mt-0.5">
+                                      {prospect.city && <span className="text-xs text-gray-400 flex items-center gap-1"><MapPin size={10} />{prospect.city}{prospect.state ? `, ${prospect.state}` : ''}</span>}
+                                      {prospect.email && (
+                                        <span className="text-xs text-gray-500 flex items-center gap-1">
+                                          <Mail size={10} />{prospect.email}
+                                          {vr && (
+                                            <span className={`ml-1 text-[10px] px-1.5 py-0.5 rounded font-medium ${
+                                              vr.deliverable ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-600'
+                                            }`}>
+                                              {vr.deliverable ? '✓ deliverable' : '✗ undeliverable'}
+                                            </span>
+                                          )}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-2 flex-shrink-0">
+                                    <select value={prospect.status}
+                                      onChange={e => updateProspectStatus(prospect.id, e.target.value)}
+                                      className={`text-xs px-2 py-1 rounded-lg border-0 font-medium focus:outline-none focus:ring-1 focus:ring-violet-400 ${STATUS_COLORS[prospect.status] || STATUS_COLORS.new}`}>
+                                      {Object.keys(STATUS_COLORS).map(s => (
+                                        <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1).replace('_',' ')}</option>
+                                      ))}
+                                    </select>
+                                    <button onClick={() => setProspectExpanded(isOpen ? null : prospect.id)}
+                                      className="p-1 text-gray-400 hover:text-gray-600 hover:bg-gray-50 rounded-lg">
+                                      <ChevronDown size={15} className={`transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+
+                            {isOpen && (
+                              <div className="border-t border-gray-100 px-4 py-4 space-y-3">
+                                {/* Info row */}
+                                <div className="grid sm:grid-cols-3 gap-3 text-xs text-gray-500">
+                                  {prospect.contact_name && <span><span className="font-medium text-gray-700">{prospect.contact_name}</span>{prospect.contact_title ? ` · ${prospect.contact_title}` : ''}</span>}
+                                  {prospect.phone && <span className="flex items-center gap-1"><Phone size={10} />{prospect.phone}</span>}
+                                  {prospect.website && <a href={prospect.website} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-violet-600 hover:text-violet-800"><Globe size={10} />website</a>}
+                                </div>
+
+                                {/* Email verify */}
+                                {prospect.email && (
+                                  <div className="flex items-center gap-2">
+                                    <button onClick={() => verifyEmail(prospect.email)} disabled={vg}
+                                      className="flex items-center gap-1.5 text-xs px-3 py-1.5 border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50">
+                                      {vg ? <Loader size={11} className="animate-spin" /> : <UserCheck size={11} />}
+                                      {vg ? 'Verifying…' : 'Verify email'}
+                                    </button>
+                                    {vr && !vg && (
+                                      <span className={`text-xs font-medium ${vr.deliverable ? 'text-green-600' : 'text-red-500'}`}>
+                                        {vr.deliverable ? `Deliverable · ${vr.score || ''}% score` : `Undeliverable · ${vr.reason || ''}`}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+
+                                {/* AI compose */}
+                                {composingFor === prospect.id ? (
+                                  <div className="space-y-3">
+                                    <div>
+                                      <label className="block text-xs font-medium text-gray-600 mb-1">Subject</label>
+                                      <input type="text"
+                                        value={draft?.subject || ''}
+                                        onChange={e => setProspectDraft(p => ({ ...p, [prospect.id]: { ...p[prospect.id], subject: e.target.value } }))}
+                                        className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:border-violet-400" />
+                                    </div>
+                                    <div>
+                                      <label className="block text-xs font-medium text-gray-600 mb-1">Email body (HTML)</label>
+                                      <textarea rows={6}
+                                        value={draft?.body_html || ''}
+                                        onChange={e => setProspectDraft(p => ({ ...p, [prospect.id]: { ...p[prospect.id], body_html: e.target.value } }))}
+                                        className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:border-violet-400 font-mono text-xs" />
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                      <button onClick={() => composeDraft(prospect)} disabled={composing}
+                                        className="flex items-center gap-1.5 text-xs px-3 py-1.5 border border-violet-200 bg-violet-50 text-violet-700 rounded-lg hover:bg-violet-100 disabled:opacity-50">
+                                        {composing ? <Loader size={11} className="animate-spin" /> : <Sparkles size={11} />}
+                                        {composing ? 'Generating…' : 'Re-generate with AI'}
+                                      </button>
+                                      <button onClick={() => sendToProspect(prospect)} disabled={sending || !draft?.subject || !draft?.body_html}
+                                        className="flex items-center gap-1.5 text-xs px-4 py-1.5 bg-violet-600 hover:bg-violet-700 text-white font-semibold rounded-lg disabled:opacity-50">
+                                        {sending ? <Loader size={11} className="animate-spin" /> : <Send size={11} />}
+                                        {sending ? 'Sending…' : 'Send email'}
+                                      </button>
+                                      <button onClick={() => setComposingFor(null)} className="text-xs text-gray-400 hover:text-gray-600">Cancel</button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="flex items-center gap-2">
+                                    <button onClick={() => { setComposingFor(prospect.id); if (!draft) composeDraft(prospect); }}
+                                      className="flex items-center gap-1.5 text-xs px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white font-semibold rounded-lg transition-colors">
+                                      <Sparkles size={11} />
+                                      AI Compose &amp; Send
+                                    </button>
+                                    <button onClick={() => removeProspect(prospect.id)}
+                                      className="flex items-center gap-1.5 text-xs px-3 py-1.5 text-red-400 hover:text-red-600 border border-red-100 hover:border-red-200 rounded-lg transition-colors">
+                                      <Trash2 size={11} />
+                                      Remove
+                                    </button>
+                                    {prospect.last_contacted && (
+                                      <span className="text-xs text-gray-400">Last contacted {timeAgo(prospect.last_contacted)}</span>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ── FOLLOW-UPS VIEW ── */}
+              {prospectView === 'followups' && (
+                <div className="space-y-3">
+                  {!followupFetched ? (
+                    <div className="text-center py-12 text-gray-400 text-sm">Loading follow-ups…</div>
+                  ) : followups.length === 0 ? (
+                    <div className="text-center py-12">
+                      <Calendar size={32} className="mx-auto text-gray-200 mb-3" />
+                      <p className="text-sm text-gray-400">No overdue follow-ups right now.</p>
+                      <p className="text-xs text-gray-300 mt-1">When a prospect's follow-up date passes, it will appear here.</p>
+                    </div>
+                  ) : (
+                    followups.map(f => (
+                      <div key={f.id} className="bg-white rounded-2xl border border-orange-200 shadow-sm p-4">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="text-sm font-semibold text-gray-900">{f.firm_name}</p>
+                            <p className="text-xs text-gray-500 mt-0.5">{f.email || 'No email'}{f.city ? ` · ${f.city}` : ''}{f.state ? `, ${f.state}` : ''}</p>
+                            <p className="text-xs text-orange-600 font-medium mt-1 flex items-center gap-1">
+                              <Calendar size={10} />
+                              Follow-up was due {timeAgo(f.follow_up_at)}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className={`text-xs px-2 py-1 rounded-lg font-medium ${STATUS_COLORS[f.status] || STATUS_COLORS.new}`}>
+                              {f.status?.replace('_',' ')}
+                            </span>
+                            <button onClick={() => { setProspectView('crm'); setProspectExpanded(f.id); setComposingFor(f.id); composeDraft(f); }}
+                              className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-violet-600 hover:bg-violet-700 text-white font-semibold rounded-lg">
+                              <Send size={11} />
+                              Follow up
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
         {/* Lead list */}
-        {tab !== 'voicemail' && tab !== 'vip' && tab !== 'connectors' && tab !== 'lawbot' && tab !== 'billing' && tab !== 'audit' && tab !== 'fleet' && tab !== 'outreach' && (loading ? (
+        {tab !== 'voicemail' && tab !== 'vip' && tab !== 'connectors' && tab !== 'lawbot' && tab !== 'billing' && tab !== 'audit' && tab !== 'fleet' && tab !== 'outreach' && tab !== 'prospect' && (loading ? (
           <div className="text-center py-16 text-gray-400 text-sm">Loading leads…</div>
         ) : displayLeads.length === 0 ? (
           <div className="text-center py-16">

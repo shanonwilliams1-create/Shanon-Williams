@@ -48,6 +48,8 @@ const seenIPs = new Set(); // tracks visitor IPs so cursor-follow only runs on f
 const SENDGRID_KEY = process.env.SENDGRID_API_KEY || '';
 const FROM_EMAIL   = process.env.FROM_EMAIL || 'no-reply@intakeai.app';
 const APP_URL      = process.env.APP_URL || 'https://www.myintakeai.com';
+const APOLLO_KEY   = process.env.APOLLO_API_KEY  || '';
+const HUNTER_KEY   = process.env.HUNTER_API_KEY  || '';
 
 const ELEVENLABS_API_KEY  = process.env.ELEVENLABS_API_KEY  || '';
 const ELEVENLABS_VOICE_ID = process.env.ELEVENLABS_VOICE_ID || 'hA4zGnmTwX2NQiTRMt7d'; // Riley
@@ -11634,6 +11636,428 @@ You received this because you contacted ${firmName}. This is not a solicitation.
   } catch (e) { if (!res.headersSent) res.status(500).json({ error: e.message }); }
 });
 
+// ── Prospect Engine ───────────────────────────────────────────────────────────
+// Find law firms by practice area + location via Apollo, verify emails via Hunter.
+// Full CRM workflow: search → import → AI email → send → track → follow-up.
+
+async function ensureProspectTables() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_prospects (
+      id               SERIAL PRIMARY KEY,
+      client_token     TEXT NOT NULL,
+      firm_name        TEXT,
+      domain           TEXT,
+      website          TEXT,
+      practice_area    TEXT,
+      city             TEXT,
+      state            TEXT,
+      phone            TEXT,
+      email            TEXT,
+      email_verified   BOOLEAN,
+      email_deliverable TEXT,
+      contact_name     TEXT,
+      contact_title    TEXT,
+      linkedin_url     TEXT,
+      employee_count   INTEGER,
+      source           TEXT DEFAULT 'manual',
+      source_id        TEXT,
+      status           TEXT DEFAULT 'new',
+      notes            TEXT,
+      follow_up_at     TIMESTAMPTZ,
+      imported_at      TIMESTAMPTZ DEFAULT NOW(),
+      updated_at       TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_prospects_client ON intakeai_prospects(client_token, status)`);
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_prospect_outreach (
+      id           SERIAL PRIMARY KEY,
+      prospect_id  INTEGER NOT NULL REFERENCES intakeai_prospects(id) ON DELETE CASCADE,
+      client_token TEXT NOT NULL,
+      subject      TEXT,
+      body_html    TEXT,
+      body_text    TEXT,
+      status       TEXT DEFAULT 'draft',
+      sent_at      TIMESTAMPTZ,
+      opened_at    TIMESTAMPTZ,
+      replied_at   TIMESTAMPTZ,
+      follow_up_at TIMESTAMPTZ,
+      sg_message_id TEXT,
+      created_at   TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+}
+
+// Apollo.io people search — finds attorneys by title + location + practice area
+async function searchApollo({ practiceArea, state, city, page = 1, perPage = 25 }) {
+  if (!APOLLO_KEY) throw new Error('APOLLO_API_KEY not configured');
+
+  // Map IntakeAI practice areas to Apollo industry tags / keywords
+  const PA_KEYWORDS = {
+    personal_injury:   ['personal injury attorney', 'accident attorney', 'plaintiff attorney'],
+    criminal_defense:  ['criminal defense attorney', 'criminal lawyer'],
+    family_law:        ['family law attorney', 'divorce attorney', 'custody attorney'],
+    immigration:       ['immigration attorney', 'immigration lawyer'],
+    employment:        ['employment attorney', 'labor attorney', 'workers compensation'],
+    real_estate:       ['real estate attorney', 'property lawyer'],
+    estate_planning:   ['estate planning attorney', 'probate attorney', 'trust attorney'],
+    business_law:      ['business attorney', 'corporate attorney', 'commercial lawyer'],
+    general:           ['attorney', 'lawyer'],
+  };
+
+  const titles = PA_KEYWORDS[practiceArea] || PA_KEYWORDS.general;
+  const locationParts = [city, state].filter(Boolean).join(', ');
+
+  const body = {
+    person_titles: titles,
+    organization_industry_tag_ids: [], // Apollo's legal services tag
+    q_organization_keyword_tags:   ['law firm', 'legal services', 'law practice'],
+    per_page: perPage,
+    page,
+  };
+  if (locationParts) body.person_locations = [locationParts];
+
+  const resp = await fetch('https://api.apollo.io/v1/mixed_people/search', {
+    method: 'POST',
+    headers: { 'X-Api-Key': APOLLO_KEY, 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' },
+    body: JSON.stringify(body),
+  });
+  if (!resp.ok) throw new Error(`Apollo API error: ${resp.status}`);
+  const data = await resp.json();
+
+  return (data.people || []).map(p => ({
+    contact_name:   `${p.first_name || ''} ${p.last_name || ''}`.trim(),
+    contact_title:  p.title,
+    email:          p.email,
+    firm_name:      p.organization?.name,
+    domain:         p.organization?.primary_domain,
+    website:        p.organization?.website_url,
+    city:           p.city || p.organization?.city,
+    state:          p.state || p.organization?.state,
+    phone:          p.phone_numbers?.[0]?.raw_number || p.organization?.phone,
+    employee_count: p.organization?.estimated_num_employees,
+    linkedin_url:   p.linkedin_url,
+    source_id:      p.id,
+    source:         'apollo',
+  }));
+}
+
+// Hunter.io domain search — find emails at a firm's domain
+async function hunterDomainSearch(domain) {
+  if (!HUNTER_KEY) return [];
+  const resp = await fetch(`https://api.hunter.io/v2/domain-search?domain=${encodeURIComponent(domain)}&api_key=${HUNTER_KEY}&type=personal&limit=5`);
+  if (!resp.ok) return [];
+  const data = await resp.json();
+  return (data.data?.emails || []).map(e => ({
+    email: e.value,
+    contact_name: `${e.first_name || ''} ${e.last_name || ''}`.trim() || null,
+    contact_title: e.position,
+    confidence: e.confidence,
+  }));
+}
+
+// Hunter.io email verifier
+async function hunterVerify(email) {
+  if (!HUNTER_KEY || !email) return null;
+  try {
+    const resp = await fetch(`https://api.hunter.io/v2/email-verifier?email=${encodeURIComponent(email)}&api_key=${HUNTER_KEY}`);
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    return {
+      verified: data.data?.status === 'valid',
+      deliverable: data.data?.result, // 'deliverable' | 'risky' | 'undeliverable'
+      score: data.data?.score,
+    };
+  } catch { return null; }
+}
+
+// AI-personalized prospect email
+async function composeProspectEmail({ prospect, firmContext, purpose }) {
+  if (!ANTHROPIC_KEY) throw new Error('AI not configured');
+  const resp = await anthropic.messages.create({
+    model: 'claude-haiku-4-5-20251001',
+    max_tokens: 600,
+    system: `You write short, personalized B2B outreach emails from a law firm technology company.
+Keep it under 150 words. No fluff. One clear ask. Sound like a human, not a salesperson.
+Return JSON only: { "subject": "...", "body_text": "...", "body_html": "<p>...</p>" }`,
+    messages: [{
+      role: 'user',
+      content: `Write a personalized outreach email.
+Recipient: ${prospect.contact_name || 'the team'} at ${prospect.firm_name || 'their firm'}
+Practice area: ${prospect.practice_area || 'law'}
+Location: ${[prospect.city, prospect.state].filter(Boolean).join(', ') || 'not specified'}
+Purpose: ${purpose || 'introduce IntakeAI — AI phone intake that captures leads 24/7 and routes them to the right attorney'}
+From: ${firmContext?.name || 'IntakeAI team'}`,
+    }],
+  });
+  const raw = resp.content[0]?.text || '{}';
+  const clean = raw.replace(/^```(?:json)?\n?/,'').replace(/\n?```$/,'').trim();
+  return JSON.parse(clean);
+}
+
+// ── Prospect API endpoints ────────────────────────────────────────────────────
+
+// POST /api/firm/prospect/search — Apollo search
+app.post('/api/firm/prospect/search', requireAttorneyAuth, async (req, res) => {
+  const { practice_area = 'general', state = '', city = '', page = 1 } = req.body || {};
+  if (!APOLLO_KEY) {
+    return res.status(503).json({
+      error: 'Apollo API key not configured',
+      setup: 'Add APOLLO_API_KEY to your Railway environment variables. Get a free key at apollo.io',
+    });
+  }
+  try {
+    const results = await searchApollo({ practiceArea: practice_area, state, city, page });
+    res.json({ results, page, practice_area, state, city });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/firm/prospect/verify — Hunter email verification
+app.post('/api/firm/prospect/verify', requireAttorneyAuth, async (req, res) => {
+  const { email, domain } = req.body || {};
+  if (!HUNTER_KEY) return res.status(503).json({ error: 'HUNTER_API_KEY not configured' });
+  try {
+    if (email) {
+      const result = await hunterVerify(email);
+      return res.json(result || { verified: null, deliverable: 'unknown' });
+    }
+    if (domain) {
+      const emails = await hunterDomainSearch(domain);
+      return res.json({ emails });
+    }
+    res.status(400).json({ error: 'email or domain required' });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/firm/prospect/import — save one or many prospects to CRM
+app.post('/api/firm/prospect/import', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const { prospects } = req.body || {};
+  if (!Array.isArray(prospects) || !prospects.length) return res.status(400).json({ error: 'prospects[] required' });
+
+  try {
+    const imported = [];
+    for (const p of prospects.slice(0, 100)) {
+      // Skip if already imported (same source_id or same email for this firm)
+      const existing = await dbPool.query(
+        `SELECT id FROM intakeai_prospects WHERE client_token=$1 AND (
+           (source_id=$2 AND source=$3) OR (email=$4 AND email IS NOT NULL)
+         ) LIMIT 1`,
+        [req.attorney.client_token, p.source_id || '', p.source || 'manual', p.email || '']
+      );
+      if (existing.rows.length) { imported.push({ ...p, skipped: true }); continue; }
+
+      const { rows: [row] } = await dbPool.query(
+        `INSERT INTO intakeai_prospects
+           (client_token, firm_name, domain, website, practice_area, city, state, phone,
+            email, contact_name, contact_title, linkedin_url, employee_count, source, source_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+         RETURNING *`,
+        [req.attorney.client_token, p.firm_name, p.domain, p.website,
+         p.practice_area, p.city, p.state, p.phone, p.email,
+         p.contact_name, p.contact_title, p.linkedin_url,
+         p.employee_count || null, p.source || 'manual', p.source_id || null]
+      );
+      imported.push(row);
+    }
+    res.json({ imported: imported.filter(p => !p.skipped).length, skipped: imported.filter(p => p.skipped).length });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/firm/prospect/list — CRM list with optional status filter
+app.get('/api/firm/prospect/list', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const { status, practice_area, state } = req.query;
+  try {
+    let q = `SELECT p.*, COUNT(o.id) AS outreach_count,
+                MAX(o.sent_at) AS last_contacted, MAX(o.opened_at) AS last_opened,
+                BOOL_OR(o.replied_at IS NOT NULL) AS replied
+             FROM intakeai_prospects p
+             LEFT JOIN intakeai_prospect_outreach o ON o.prospect_id = p.id
+             WHERE p.client_token=$1`;
+    const vals = [req.attorney.client_token];
+    if (status) { vals.push(status); q += ` AND p.status=$${vals.length}`; }
+    if (practice_area) { vals.push(practice_area); q += ` AND p.practice_area=$${vals.length}`; }
+    if (state) { vals.push(state); q += ` AND LOWER(p.state) LIKE LOWER($${vals.length})`; }
+    q += ' GROUP BY p.id ORDER BY p.imported_at DESC LIMIT 500';
+    const { rows } = await dbPool.query(q, vals);
+    res.json({ prospects: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// PATCH /api/firm/prospect/:id — update status, notes, follow_up
+app.patch('/api/firm/prospect/:id', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const allowed = ['status','notes','follow_up_at','email','phone','contact_name','practice_area'];
+  const sets = []; const vals = [];
+  for (const k of allowed) {
+    if (req.body[k] !== undefined) { sets.push(`${k}=$${vals.length+1}`); vals.push(req.body[k]); }
+  }
+  if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
+  vals.push(req.params.id, req.attorney.client_token);
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_prospects SET ${sets.join(',')}, updated_at=NOW()
+       WHERE id=$${vals.length-1} AND client_token=$${vals.length} RETURNING *`,
+      vals
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Prospect not found' });
+    res.json({ prospect: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// DELETE /api/firm/prospect/:id
+app.delete('/api/firm/prospect/:id', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    await dbPool.query(
+      `DELETE FROM intakeai_prospects WHERE id=$1 AND client_token=$2`,
+      [req.params.id, req.attorney.client_token]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/firm/prospect/compose — AI writes personalized email for one prospect
+app.post('/api/firm/prospect/compose', requireAttorneyAuth, async (req, res) => {
+  if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+  const { prospect_id, purpose } = req.body || {};
+  try {
+    let prospect = req.body.prospect || null;
+    if (prospect_id && dbPool) {
+      const { rows: [p] } = await dbPool.query(
+        `SELECT * FROM intakeai_prospects WHERE id=$1 AND client_token=$2`,
+        [prospect_id, req.attorney.client_token]
+      );
+      prospect = p;
+    }
+    if (!prospect) return res.status(400).json({ error: 'prospect or prospect_id required' });
+    const draft = await composeProspectEmail({
+      prospect,
+      firmContext: { name: req.attorney.name },
+      purpose,
+    });
+    res.json(draft);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/firm/prospect/send — send email to one or many prospects
+app.post('/api/firm/prospect/send', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  if (!SENDGRID_KEY) return res.status(503).json({ error: 'SendGrid not configured' });
+
+  const { prospect_ids, subject, body_html, body_text, follow_up_days = 3, from_name, reply_to } = req.body || {};
+  if (!Array.isArray(prospect_ids) || !prospect_ids.length) return res.status(400).json({ error: 'prospect_ids[] required' });
+  if (!subject || !body_html) return res.status(400).json({ error: 'subject and body_html required' });
+
+  try {
+    const { rows: prospects } = await dbPool.query(
+      `SELECT * FROM intakeai_prospects WHERE id = ANY($1) AND client_token=$2`,
+      [prospect_ids, req.attorney.client_token]
+    );
+
+    res.json({ ok: true, queued: prospects.length });
+
+    const firmName = from_name || req.attorney.name || 'IntakeAI';
+    const replyToEmail = reply_to || req.attorney.email || FROM_EMAIL;
+    const followUpAt = new Date(Date.now() + follow_up_days * 86400000);
+
+    for (const prospect of prospects) {
+      const personalized = (html) => (html || '')
+        .replace(/\{\{name\}\}/gi, prospect.contact_name || 'there')
+        .replace(/\{\{firm\}\}/gi, prospect.firm_name || 'your firm');
+
+      const fullHtml = `<!DOCTYPE html><html><head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:0;background:#f9fafb;font-family:-apple-system,sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 16px">
+<table width="580" style="max-width:580px;background:#fff;border-radius:12px;padding:40px" cellpadding="0" cellspacing="0">
+<tr><td>${personalized(body_html)}
+<div style="margin-top:28px;padding-top:12px;border-top:1px solid #f3f4f6;font-size:11px;color:#9ca3af">
+To stop receiving these messages, reply with "unsubscribe".
+</div></td></tr></table></td></tr></table></body></html>`;
+
+      try {
+        const sgResp = await fetch('https://api.sendgrid.com/v3/mail/send', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${SENDGRID_KEY}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            personalizations: [{ to: [{ email: prospect.email, name: prospect.contact_name || '' }] }],
+            from: { email: FROM_EMAIL, name: firmName },
+            reply_to: { email: replyToEmail, name: firmName },
+            subject,
+            content: [
+              { type: 'text/plain', value: personalized(body_text) || personalized(body_html).replace(/<[^>]+>/g,' ').trim() },
+              { type: 'text/html',  value: fullHtml },
+            ],
+            tracking_settings: { click_tracking: { enable: true }, open_tracking: { enable: true } },
+          }),
+        });
+
+        if (sgResp.ok || sgResp.status === 202) {
+          // Log outreach record
+          await dbPool.query(
+            `INSERT INTO intakeai_prospect_outreach
+               (prospect_id, client_token, subject, body_html, body_text, status, sent_at, follow_up_at)
+             VALUES ($1,$2,$3,$4,$5,'sent',NOW(),$6)`,
+            [prospect.id, req.attorney.client_token, subject, body_html, body_text, followUpAt]
+          );
+          // Update prospect status
+          await dbPool.query(
+            `UPDATE intakeai_prospects SET status='contacted', updated_at=NOW(),
+             follow_up_at=$1 WHERE id=$2`,
+            [followUpAt, prospect.id]
+          );
+        }
+      } catch { /* individual send failure — continue with rest */ }
+
+      await new Promise(r => setTimeout(r, 150)); // rate limit
+    }
+  } catch (e) { if (!res.headersSent) res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/firm/prospect/export — CSV download
+app.get('/api/firm/prospect/export', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT firm_name, contact_name, contact_title, email, email_deliverable,
+              phone, website, practice_area, city, state, status, notes,
+              imported_at, updated_at
+       FROM intakeai_prospects WHERE client_token=$1 ORDER BY imported_at DESC`,
+      [req.attorney.client_token]
+    );
+
+    const cols = ['firm_name','contact_name','contact_title','email','email_deliverable',
+                  'phone','website','practice_area','city','state','status','notes',
+                  'imported_at','updated_at'];
+    const escape = v => `"${String(v || '').replace(/"/g, '""')}"`;
+    const csv = [cols.join(','), ...rows.map(r => cols.map(c => escape(r[c])).join(','))].join('\n');
+
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', `attachment; filename="prospects-${Date.now()}.csv"`);
+    res.send(csv);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/firm/prospect/followups — prospects due for follow-up
+app.get('/api/firm/prospect/followups', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT p.*, MAX(o.sent_at) AS last_sent
+       FROM intakeai_prospects p
+       LEFT JOIN intakeai_prospect_outreach o ON o.prospect_id = p.id
+       WHERE p.client_token=$1 AND p.status='contacted'
+         AND p.follow_up_at IS NOT NULL AND p.follow_up_at <= NOW()
+       GROUP BY p.id
+       ORDER BY p.follow_up_at ASC LIMIT 50`,
+      [req.attorney.client_token]
+    );
+    res.json({ followups: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Health check (Railway) ────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
@@ -11649,6 +12073,7 @@ app.listen(PORT, () => {
     .then(() => loadFleetFromDb())
     .then(() => ensureSquarePlans())
     .then(() => ensureEmailTables())
+    .then(() => ensureProspectTables())
     .then(() => startScheduler())
     .catch(err => console.error('[startup] DB init error:', err.message));
 });
