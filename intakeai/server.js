@@ -12588,6 +12588,106 @@ app.get('/api/firm/prospect/followups', requireAttorneyAuth, async (req, res) =>
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Custom Implementation Requests ───────────────────────────────────────────
+// Head attorneys submit requests for firm-specific customizations.
+// IntakeAI team is notified immediately; target turnaround is same business day.
+
+async function ensureCustomRequestsTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_custom_requests (
+      id              SERIAL PRIMARY KEY,
+      client_token    TEXT NOT NULL,
+      attorney_token  TEXT NOT NULL,
+      attorney_name   TEXT,
+      attorney_email  TEXT,
+      category        TEXT NOT NULL DEFAULT 'general',
+      request_text    TEXT NOT NULL,
+      status          TEXT NOT NULL DEFAULT 'pending',
+      response_text   TEXT,
+      responded_at    TIMESTAMPTZ,
+      created_at      TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_custom_requests_client ON intakeai_custom_requests(client_token)`);
+  console.log('[custom-requests] Table ready');
+}
+
+// GET /api/custom-requests — list requests for this firm
+app.get('/api/custom-requests', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_custom_requests
+       WHERE client_token=$1
+       ORDER BY created_at DESC
+       LIMIT 100`,
+      [req.attorney.client_token]
+    );
+    res.json({ requests: rows });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// POST /api/custom-requests — submit a new request
+app.post('/api/custom-requests', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const { category = 'general', request_text } = req.body || {};
+  if (!request_text?.trim()) return res.status(400).json({ error: 'Request text required' });
+
+  try {
+    const { rows } = await dbPool.query(
+      `INSERT INTO intakeai_custom_requests
+         (client_token, attorney_token, attorney_name, attorney_email, category, request_text)
+       VALUES ($1,$2,$3,$4,$5,$6)
+       RETURNING *`,
+      [
+        req.attorney.client_token,
+        req.attorney.attorney_token,
+        req.attorney.name,
+        req.attorney.email,
+        category,
+        request_text.trim(),
+      ]
+    );
+    const record = rows[0];
+
+    // Notify IntakeAI team
+    if (SENDGRID_KEY && NOTIFY_EMAIL) {
+      const catLabel = {
+        integration: 'Integration', automation: 'Automation', reporting: 'Reporting & Analytics',
+        routing: 'Routing Logic', templates: 'Email / SMS Templates', workflow: 'Workflow',
+        general: 'General',
+      }[category] || category;
+
+      const html = `
+        <div style="font-family:system-ui,sans-serif;max-width:600px;margin:0 auto;padding:24px">
+          <div style="background:#7c3aed;border-radius:12px;padding:20px 24px;margin-bottom:20px">
+            <h1 style="color:#fff;margin:0;font-size:18px;font-weight:700">🛠️ New Custom Request</h1>
+            <p style="color:#ddd6fe;margin:4px 0 0;font-size:13px">IntakeAI Implementation Queue</p>
+          </div>
+          <table style="width:100%;border-collapse:collapse;font-size:14px;margin-bottom:20px">
+            <tr><td style="padding:8px 0;color:#6b7280;width:140px">Firm</td><td style="padding:8px 0;font-weight:600">${req.attorney.name || '—'}</td></tr>
+            <tr><td style="padding:8px 0;color:#6b7280">Email</td><td style="padding:8px 0">${req.attorney.email || '—'}</td></tr>
+            <tr><td style="padding:8px 0;color:#6b7280">Category</td><td style="padding:8px 0"><span style="background:#ede9fe;color:#7c3aed;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600">${catLabel}</span></td></tr>
+            <tr><td style="padding:8px 0;color:#6b7280">Request ID</td><td style="padding:8px 0;font-family:monospace;font-size:12px">#${record.id}</td></tr>
+          </table>
+          <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:10px;padding:16px;margin-bottom:20px">
+            <p style="font-size:12px;color:#6b7280;margin:0 0 8px;font-weight:600;text-transform:uppercase;letter-spacing:.04em">Request</p>
+            <p style="margin:0;color:#111827;font-size:15px;line-height:1.6">${request_text.trim().replace(/\n/g, '<br>')}</p>
+          </div>
+          <p style="font-size:13px;color:#6b7280;margin:0">Target turnaround: <strong style="color:#111827">same business day</strong></p>
+        </div>`;
+      await sendHtmlEmail(NOTIFY_EMAIL, `[IntakeAI] Custom Request #${record.id} — ${catLabel} (${req.attorney.name || req.attorney.email})`, html, `New custom request from ${req.attorney.name || req.attorney.email}:\n\n${request_text.trim()}`).catch(() => {});
+    }
+
+    res.json({ request: record });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // ── Health check (Railway) ────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
@@ -12606,6 +12706,7 @@ app.listen(PORT, () => {
     .then(() => ensureProspectTables())
     .then(() => ensureIntelligenceTables())
     .then(() => ensureReasoningColumns())
+    .then(() => ensureCustomRequestsTable())
     .then(() => startScheduler())
     .catch(err => console.error('[startup] DB init error:', err.message));
 });

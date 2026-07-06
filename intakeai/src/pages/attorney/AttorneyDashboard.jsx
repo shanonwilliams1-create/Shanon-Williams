@@ -189,6 +189,14 @@ export default function AttorneyDashboard() {
   const [logLoading, setLogLoading]               = useState(false);
   const [logFetched, setLogFetched]               = useState(false);
 
+  // Custom implementation requests
+  const [customRequests, setCustomRequests]       = useState([]);
+  const [requestsFetched, setRequestsFetched]     = useState(false);
+  const [newRequestText, setNewRequestText]       = useState('');
+  const [newRequestCategory, setNewRequestCategory] = useState('general');
+  const [requestSubmitting, setRequestSubmitting] = useState(false);
+  const [requestSubmitMsg, setRequestSubmitMsg]   = useState('');
+
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
   const [emailContactTotal, setEmailContactTotal] = useState(0);
@@ -705,6 +713,40 @@ export default function AttorneyDashboard() {
     finally { setLogLoading(false); }
   };
 
+  const fetchCustomRequests = async () => {
+    try {
+      const res = await fetch('/api/custom-requests', { credentials: 'include' });
+      const d = await res.json();
+      setCustomRequests(d.requests || []);
+      setRequestsFetched(true);
+    } catch { /* silent */ }
+  };
+
+  const submitCustomRequest = async () => {
+    if (!newRequestText.trim() || requestSubmitting) return;
+    setRequestSubmitting(true);
+    setRequestSubmitMsg('');
+    try {
+      const res = await fetch('/api/custom-requests', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ category: newRequestCategory, request_text: newRequestText.trim() }),
+      });
+      const d = await res.json();
+      if (d.request) {
+        setCustomRequests(prev => [d.request, ...prev]);
+        setNewRequestText('');
+        setNewRequestCategory('general');
+        setRequestSubmitMsg('Request submitted — our team will follow up today.');
+        setTimeout(() => setRequestSubmitMsg(''), 6000);
+      } else {
+        setRequestSubmitMsg(d.error || 'Submission failed.');
+      }
+    } catch { setRequestSubmitMsg('Network error — please try again.'); }
+    finally { setRequestSubmitting(false); }
+  };
+
   const fetchEmailContacts = async (audience = emailAudience) => {
     try {
       const res = await fetch(`/api/firm/email/contacts?audience=${audience}`, { credentials: 'include' });
@@ -915,6 +957,7 @@ export default function AttorneyDashboard() {
     if (tab === 'intelligence' && !rulesFetched)     fetchFirmRules();
     if (tab === 'intelligence' && !queueFetched)     fetchReviewQueue();
     if (tab === 'intelligence' && !logFetched)       fetchDecisionLog();
+    if (tab === 'custom'       && !requestsFetched)  fetchCustomRequests();
   }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleLawResearch = async (e) => {
@@ -1101,6 +1144,7 @@ export default function AttorneyDashboard() {
               { id: 'intelligence', label: '⚡ Intelligence', badge: pendingCount },
               { id: 'fleet',        label: '🤖 Bot Fleet' },
               { id: 'billing',    label: 'Billing' },
+              { id: 'custom',     label: '💬 Custom' },
             ].map(t => (
               <button key={t.id} onClick={() => setTab(t.id)}
                 className={`relative px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${
@@ -3818,7 +3862,7 @@ export default function AttorneyDashboard() {
         })()}
 
         {/* Lead list */}
-        {tab !== 'voicemail' && tab !== 'vip' && tab !== 'connectors' && tab !== 'lawbot' && tab !== 'billing' && tab !== 'audit' && tab !== 'fleet' && tab !== 'outreach' && tab !== 'prospect' && tab !== 'intelligence' && (loading ? (
+        {tab !== 'voicemail' && tab !== 'vip' && tab !== 'connectors' && tab !== 'lawbot' && tab !== 'billing' && tab !== 'audit' && tab !== 'fleet' && tab !== 'outreach' && tab !== 'prospect' && tab !== 'intelligence' && tab !== 'custom' && (loading ? (
           <div className="text-center py-16 text-gray-400 text-sm">Loading leads…</div>
         ) : displayLeads.length === 0 ? (
           <div className="text-center py-16">
@@ -4077,6 +4121,137 @@ export default function AttorneyDashboard() {
             })}
           </div>
         ))}
+        {/* ── Custom Implementation Requests ── */}
+        {tab === 'custom' && (() => {
+          const CATEGORIES = [
+            { value: 'general',     label: 'General' },
+            { value: 'integration', label: 'Integration' },
+            { value: 'automation',  label: 'Automation' },
+            { value: 'routing',     label: 'Routing Logic' },
+            { value: 'templates',   label: 'Email / SMS Templates' },
+            { value: 'reporting',   label: 'Reporting & Analytics' },
+            { value: 'workflow',    label: 'Workflow' },
+          ];
+          const STATUS_META = {
+            pending:     { label: 'Pending',     bg: '#fef3c7', color: '#92400e' },
+            in_progress: { label: 'In Progress', bg: '#dbeafe', color: '#1e40af' },
+            completed:   { label: 'Completed',   bg: '#dcfce7', color: '#166534' },
+          };
+          const catLabel = v => CATEGORIES.find(c => c.value === v)?.label || v;
+          return (
+            <div className="space-y-6">
+              {/* Header */}
+              <div className="bg-gradient-to-r from-violet-600 to-violet-700 rounded-2xl p-6 text-white">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <h2 className="text-xl font-bold mb-1">Custom Implementation Requests</h2>
+                    <p className="text-violet-200 text-sm leading-relaxed max-w-xl">
+                      Every IntakeAI model is custom-built for your firm. Tell us what you want added, changed, or automated — we build to spec within the same business day.
+                    </p>
+                  </div>
+                  <div className="flex-shrink-0 bg-white/15 rounded-xl px-4 py-3 text-center">
+                    <p className="text-2xl font-extrabold">24h</p>
+                    <p className="text-violet-200 text-xs font-medium">turnaround</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* New request form */}
+              <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+                <p className="text-sm font-semibold text-gray-900 mb-4">Submit a New Request</p>
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5 block">Category</label>
+                    <select
+                      value={newRequestCategory}
+                      onChange={e => setNewRequestCategory(e.target.value)}
+                      className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400 bg-white">
+                      {CATEGORIES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5 block">Request</label>
+                    <textarea
+                      rows={5}
+                      value={newRequestText}
+                      onChange={e => setNewRequestText(e.target.value)}
+                      placeholder="Describe what you'd like implemented. Be as specific as possible — the more detail you give us, the faster we can build it accurately."
+                      className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-violet-400 leading-relaxed"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    {requestSubmitMsg ? (
+                      <p className={`text-sm font-medium ${requestSubmitMsg.startsWith('Request') ? 'text-green-600' : 'text-red-500'}`}>
+                        {requestSubmitMsg}
+                      </p>
+                    ) : <span />}
+                    <button
+                      onClick={submitCustomRequest}
+                      disabled={!newRequestText.trim() || requestSubmitting}
+                      className="flex items-center gap-2 bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-white text-sm font-semibold px-5 py-2 rounded-lg transition-colors">
+                      {requestSubmitting ? 'Submitting…' : 'Submit Request'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Past requests */}
+              <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+                <p className="text-sm font-semibold text-gray-900 mb-4">
+                  Your Requests
+                  <span className="ml-2 text-xs font-normal text-gray-400">{customRequests.length} total</span>
+                </p>
+                {!requestsFetched ? (
+                  <p className="text-sm text-gray-400 text-center py-8">Loading…</p>
+                ) : customRequests.length === 0 ? (
+                  <div className="text-center py-12 text-gray-400">
+                    <p className="text-4xl mb-3">💬</p>
+                    <p className="text-sm font-medium">No requests yet</p>
+                    <p className="text-xs mt-1">Use the form above to tell us what to build for your firm.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {customRequests.map(r => {
+                      const meta = STATUS_META[r.status] || STATUS_META.pending;
+                      return (
+                        <div key={r.id} className="border border-gray-100 rounded-xl p-4">
+                          <div className="flex items-start justify-between gap-3 mb-2">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-xs px-2.5 py-0.5 rounded-full font-semibold"
+                                style={{ background: meta.bg, color: meta.color }}>
+                                {meta.label}
+                              </span>
+                              <span className="text-xs px-2.5 py-0.5 rounded-full font-medium bg-gray-100 text-gray-600">
+                                {catLabel(r.category)}
+                              </span>
+                              <span className="text-xs text-gray-400 font-mono">#{r.id}</span>
+                            </div>
+                            <span className="text-xs text-gray-400 flex-shrink-0">
+                              {new Date(r.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                            </span>
+                          </div>
+                          <p className="text-sm text-gray-800 leading-relaxed whitespace-pre-wrap">{r.request_text}</p>
+                          {r.response_text && (
+                            <div className="mt-3 bg-violet-50 border border-violet-100 rounded-lg p-3">
+                              <p className="text-xs font-semibold text-violet-700 mb-1">IntakeAI Response</p>
+                              <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap">{r.response_text}</p>
+                              {r.responded_at && (
+                                <p className="text-xs text-gray-400 mt-1">
+                                  {new Date(r.responded_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                                </p>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
       </main>
     </div>
   );
