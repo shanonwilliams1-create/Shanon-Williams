@@ -108,6 +108,50 @@ async function tryUpgradeClaudeModel() {
 
 const ttsCache = new Map(); // phrase → Buffer, avoids re-generating identical prompts
 
+async function warmTtsCache() {
+  if (!ELEVENLABS_API_KEY) return;
+  const phrases = [
+    // Rachel's opening greeting (no firm name — generic version used for demo / missing config)
+    `Hello, thank you for calling. I'm Rachel, your AI intake assistant. Briefly, what can I help you with today?`,
+    // Spanish opening greeting
+    `Hola, gracias por llamar. Soy Rachel, su asistente virtual. En pocas palabras, ¿en qué le puedo ayudar hoy?`,
+    // Routing prompt
+    `Hi there! How can we help you today? You can speak with an attorney right now, schedule a phone consultation, or schedule an in-person visit. Just let me know which works best for you.`,
+    // Intake step 0 — case type
+    `I want to make sure you get the right help. Can you tell me what type of legal matter this is? For example — a car accident, a criminal charge, a divorce, or an immigration issue.`,
+    // Intake step 2 — urgency (generic branch)
+    `Thank you. Is this time-sensitive? For example, do you have a court date, were you recently arrested, or is there a deadline we need to know about?`,
+    // Intake step 3 — email
+    `Almost done — one last thing. What is your email address? You can spell it out one letter at a time if that is easier. For example: J — O — H — N, at, G — M — A — I — L, dot, C — O — M.`,
+    // Generic fallback / hold phrase
+    `Please hold for just a moment while I look into that.`,
+    // Didn't catch that
+    `I'm sorry, I didn't quite catch that. Could you repeat that for me?`,
+  ];
+  let cached = 0;
+  for (const text of phrases) {
+    if (ttsCache.has(text)) { cached++; continue; }
+    try {
+      const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}`, {
+        method: 'POST',
+        headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings: { stability: 0.5, similarity_boost: 0.75 } }),
+      });
+      if (r.ok) {
+        const buf = Buffer.from(await r.arrayBuffer());
+        ttsCache.set(text, buf);
+        cached++;
+        console.log(`[tts-warm] Cached (${cached}/${phrases.length}): "${text.slice(0, 55)}…"`);
+      } else {
+        console.warn(`[tts-warm] ElevenLabs ${r.status} for phrase ${cached + 1}`);
+      }
+    } catch (e) {
+      console.error('[tts-warm] Failed:', e.message);
+    }
+  }
+  console.log(`[tts-warm] Done — ${cached}/${phrases.length} phrases cached`);
+}
+
 const DEEPGRAM_API_KEY = process.env.DEEPGRAM_API_KEY || '';
 
 const SQUARE_ACCESS_TOKEN  = process.env.SQUARE_ACCESS_TOKEN  || '';
@@ -2235,7 +2279,7 @@ function say(text, voice = VOICE_FEMALE) {
 function gather(action, text, voice = VOICE_FEMALE) {
   return (
     `<Gather input="speech" action="${action}" method="POST" ` +
-    `speechTimeout="3" timeout="12" language="en-US" ` +
+    `speechTimeout="2" timeout="12" language="en-US" ` +
     `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
     say(text, voice) +
     `</Gather>` +
@@ -2264,7 +2308,7 @@ function gatherF(session, action, text) {
   const lang  = es ? 'es-US' : 'en-US';
   return (
     `<Gather input="speech" action="${action}" method="POST" ` +
-    `speechTimeout="3" timeout="12" language="${lang}" ` +
+    `speechTimeout="2" timeout="12" language="${lang}" ` +
     `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
     playOrSay(text, voice) +
     `</Gather>` +
@@ -13404,5 +13448,6 @@ app.listen(PORT, () => {
     .then(() => ensureQuoteLeadsTable())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))
+    .then(() => setTimeout(warmTtsCache, 15_000))
     .catch(err => console.error('[startup] DB init error:', err.message));
 });
