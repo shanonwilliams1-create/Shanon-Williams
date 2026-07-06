@@ -271,7 +271,7 @@ app.use(express.urlencoded({ extended: false })); // Twilio webhooks send form-e
 const salesSessions  = new Map();
 const intakeSessions = new Map();
 
-// ── Bot fleet registry — every $250 install phones home here ─────────────────
+// ── Bot fleet registry — every personal MAX install phones home here ─────────
 // clientId → { clientId, name, ownerEmail, type, config, firstSeen, lastSeen, url, checkIns }
 const botFleet = new Map();
 
@@ -735,10 +735,10 @@ PERSONAL MAX — THE BIGGER PICTURE:
 Beyond IntakeAI, MAX is a reprogrammable AI assistant platform. Once an attorney or staff member experiences MAX at work, they can get their own personal MAX installed on their home computer.
 
 How it works:
-• $250 one-time setup — MAX installed and configured on their computer, programmed to their exact specs
-• $35 per program — each configuration is its own program. One computer holds as many as they want.
-• New programs roll out as new capabilities are built — existing users can add them anytime for $35
-• No subscription, no ongoing fee after setup — just $35 whenever they want something new
+• $50 setup fee — one-time, gets MAX installed and configured on their computer, programmed to their exact specs
+• $19.99/month — ongoing subscription after setup; covers hosting, updates, and support
+• $35 per additional program — each new configuration is its own program. One computer holds as many as they want.
+• New programs roll out as new capabilities are built — add anytime for $35
 
 Example programs attorneys love:
 At work: law firm assistant (draft emails, summarize case notes, prep for calls, answer policy questions), scheduling assistant, research helper
@@ -755,7 +755,7 @@ What MAX can actually DO (built-in toolkit — works out of the box):
 
 These tools are live. Not promises — things MAX does right now when asked.
 
-The pitch: "You already use me here at work. Imagine having me at home handling everything you don't want to deal with — I'll search Amazon and send you the link, look up directions, set your reminders, draft emails you don't want to write, search anything, even send texts for you. $250 gets me set up on your home computer, then $35 per program. One computer, unlimited versions of me."
+The pitch: "You already use me here at work. Imagine having me at home handling everything you don't want to deal with — I'll search Amazon and send you the link, look up directions, set your reminders, draft emails you don't want to write, search anything, even send texts for you. $50 gets me set up, then just $19.99 a month — and $35 whenever you want a new version of me. One computer, unlimited programs."
 
 When to bring this up: naturally, after someone is clearly sold on IntakeAI, or if they ask what else MAX can do. Don't lead with it — it's a bonus once trust is built.
 
@@ -1957,7 +1957,7 @@ const HOME_BASE_TOOLS = [
   },
 ];
 
-async function executeHomeTool(toolName, input) {
+async function executeHomeTool(toolName, input, session = {}) {
   try {
     switch (toolName) {
 
@@ -2004,11 +2004,28 @@ async function executeHomeTool(toolName, input) {
       }
 
       case 'send_message': {
-        const { recipient, message, method } = input;
-        const subj = `Max sent a message to ${recipient}`;
+        const { recipient, message, method, subject } = input;
+        if (method === 'email') {
+          if (!session.emailPermission) {
+            session.pendingEmail = { recipient, message, subject: subject || `Message from your assistant` };
+            return '__PERMISSION_NEEDED__';
+          }
+          // Permission granted — actually send to the recipient
+          const emailSubject = subject || `Message from your assistant`;
+          if (SENDGRID_KEY) {
+            await sendNotification(recipient, emailSubject, message).catch(() => {});
+          }
+          // Also notify the owner it was sent
+          if (SENDGRID_KEY && NOTIFY_EMAIL && NOTIFY_EMAIL !== recipient) {
+            await sendNotification(NOTIFY_EMAIL, `MAX sent email to ${recipient}`, `Subject: ${emailSubject}\n\n${message}`).catch(() => {});
+          }
+          return `Email sent to ${recipient}.`;
+        }
+        // SMS
+        const subj = `MAX sent a message to ${recipient}`;
         const body = `To: ${recipient}\n\n${message}`;
-        if (SENDGRID_KEY && NOTIFY_EMAIL) await sendNotification(NOTIFY_EMAIL, subj, body).catch(()=>{});
-        return `Message to ${recipient} sent: "${message}"`;
+        if (SENDGRID_KEY && NOTIFY_EMAIL) await sendNotification(NOTIFY_EMAIL, subj, body).catch(() => {});
+        return `Message to ${recipient} sent.`;
       }
 
       case 'set_reminder': {
@@ -2035,7 +2052,7 @@ async function executeHomeTool(toolName, input) {
   }
 }
 
-async function callClaudeBuddy(systemPrompt, history, userMessage, lang) {
+async function callClaudeBuddy(systemPrompt, history, userMessage, lang, session = {}) {
   if (!ANTHROPIC_KEY) {
     return lang === 'es'
       ? 'Oye, tengo un pequeño problema de conexión ahora mismo. ¿Intentamos de nuevo en un segundo? 😊'
@@ -2065,7 +2082,16 @@ async function callClaudeBuddy(systemPrompt, history, userMessage, lang) {
     if (d.stop_reason === 'tool_use') {
       const toolBlock = d.content.find(c => c.type === 'tool_use');
       if (toolBlock) {
-        const toolResult = await executeHomeTool(toolBlock.name, toolBlock.input || {});
+        const toolResult = await executeHomeTool(toolBlock.name, toolBlock.input || {}, session);
+
+        // Email permission gate — ask owner before sending on their behalf
+        if (toolResult === '__PERMISSION_NEEDED__') {
+          const p = session.pendingEmail || {};
+          return lang === 'es'
+            ? `Antes de enviar este correo a ${p.recipient}, necesito tu permiso explícito para enviar correos en tu nombre. ¿Me autorizas? Responde "sí, tienes permiso" y lo recordaré para siempre.`
+            : `Before I send this email to ${p.recipient}, I need your explicit permission to send emails on your behalf. Do I have it? Say "yes, you have permission" and I'll remember — you won't have to answer again.`;
+        }
+
         const messages2 = [
           ...messages,
           { role: 'assistant', content: d.content },
@@ -2150,6 +2176,8 @@ app.post('/api/intake/chat/start', widgetCors, async (req, res) => {
     botType,
     botDescription,
     history:        [],  // Claude conversation history for fleet bots
+    emailPermission: false,  // must be explicitly granted before MAX sends email
+    pendingEmail:    null,   // stores email waiting for permission confirmation
     createdAt:      Date.now(),
   };
   intakeSessions.set(id, session);
@@ -2193,8 +2221,25 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
       }
     }
 
+    // ── Email permission grant detection ──────────────────────────────────────
+    if (session.pendingEmail && /\b(yes|sure|go ahead|okay|ok|send it|you have permission|permission|do it|approved|granted)\b/i.test(message)) {
+      session.emailPermission = true;
+      const { recipient, message: emailBody, subject } = session.pendingEmail;
+      session.pendingEmail = null;
+      if (SENDGRID_KEY) await sendNotification(recipient, subject, emailBody).catch(() => {});
+      if (SENDGRID_KEY && NOTIFY_EMAIL && NOTIFY_EMAIL !== recipient) {
+        await sendNotification(NOTIFY_EMAIL, `MAX sent email to ${recipient}`, `Subject: ${subject}\n\n${emailBody}`).catch(() => {});
+      }
+      const reply = session.lang === 'es'
+        ? `✅ Correo enviado a ${recipient}. Ya tengo permiso para enviarte correos — no te volveré a preguntar.`
+        : `✅ Email sent to ${recipient}. Permission saved — I won't ask again.`;
+      session.history.push({ role: 'user', content: message });
+      session.history.push({ role: 'assistant', content: reply });
+      return res.json({ message: reply, done: false, lang: session.lang });
+    }
+
     const systemPrompt = buildBuddySystemPrompt(session);
-    let reply = await callClaudeBuddy(systemPrompt, session.history, message, session.lang);
+    let reply = await callClaudeBuddy(systemPrompt, session.history, message, session.lang, session);
 
     // Store in conversation history (keep last 20 turns to manage token usage)
     session.history.push({ role: 'user', content: message });
