@@ -95,6 +95,14 @@ export default function AttorneyDashboard() {
   const [fleetRoamQR, setFleetRoamQR]             = useState({});  // clientId → { roamUrl, qrUrl }
   const [fleetRoamOpen, setFleetRoamOpen]         = useState(null); // clientId with QR panel open
 
+  // Case Audit
+  const [auditCases, setAuditCases]       = useState([]);
+  const [auditCounts, setAuditCounts]     = useState({ high: 0, medium: 0, low: 0, unanalyzed: 0 });
+  const [auditLoading, setAuditLoading]   = useState(false);
+  const [auditFetched, setAuditFetched]   = useState(false);
+  const [auditExpanded, setAuditExpanded] = useState(null);
+  const [auditBatching, setAuditBatching] = useState(false);
+
   // Pre-made professional avatars — $0.99 each
   const AVATAR_STORE = [
     { id:'a1',  url:'https://i.pravatar.cc/150?img=1',  label:'Professional #1' },
@@ -329,6 +337,27 @@ export default function AttorneyDashboard() {
     finally { setBillingLoading(false); }
   };
 
+  const fetchAudit = async () => {
+    setAuditLoading(true);
+    try {
+      const res = await fetch('/api/firm/cases/vulnerabilities', { credentials: 'include' });
+      const d = await res.json();
+      setAuditCases(d.cases || []);
+      setAuditCounts(d.counts || { high: 0, medium: 0, low: 0, unanalyzed: 0 });
+      setAuditFetched(true);
+    } catch { /* silent */ }
+    finally { setAuditLoading(false); }
+  };
+
+  const runBatchAnalysis = async () => {
+    setAuditBatching(true);
+    try {
+      await fetch('/api/firm/cases/analyze-batch', { method: 'POST', credentials: 'include' });
+      setTimeout(fetchAudit, 4000); // give it a moment then refresh
+    } catch { /* silent */ }
+    finally { setAuditBatching(false); }
+  };
+
   useEffect(() => {
     fetchMe();
     fetchLeads();
@@ -346,6 +375,7 @@ export default function AttorneyDashboard() {
   useEffect(() => {
     if (tab === 'billing' && !billingFetched) fetchBillingStatus();
     if (tab === 'fleet'   && !fleetFetched)   fetchFleet();
+    if (tab === 'audit'   && !auditFetched)   fetchAudit();
   }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleLawResearch = async (e) => {
@@ -526,6 +556,7 @@ export default function AttorneyDashboard() {
               { id: 'vip',        label: 'VIP' },
               { id: 'connectors', label: 'Connectors' },
               { id: 'lawbot',     label: '⚖️ Law Research' },
+              { id: 'audit',      label: '🔍 Case Audit', badge: auditCounts.high },
               { id: 'fleet',      label: '🤖 Bot Fleet' },
               { id: 'billing',    label: 'Billing' },
             ].map(t => (
@@ -1115,6 +1146,258 @@ export default function AttorneyDashboard() {
                     </button>
                   ))}
                 </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ── Case Audit tab ── */}
+        {tab === 'audit' && (
+          <div className="space-y-4">
+            {/* Header */}
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-bold text-gray-900">🔍 Case Audit</h2>
+                <p className="text-sm text-gray-500">AI retrospective — every closed case dissected for what was missed the first time.</p>
+              </div>
+              <div className="flex items-center gap-2">
+                {auditCounts.unanalyzed > 0 && (
+                  <button onClick={runBatchAnalysis} disabled={auditBatching}
+                    className="flex items-center gap-1.5 text-xs bg-violet-600 text-white px-3 py-1.5 rounded-lg font-semibold hover:bg-violet-700 disabled:opacity-60 transition-colors">
+                    {auditBatching ? <Loader size={11} className="animate-spin" /> : <Sparkles size={11} />}
+                    {auditBatching ? 'Analyzing…' : `Analyze ${auditCounts.unanalyzed} pending`}
+                  </button>
+                )}
+                <button onClick={fetchAudit} disabled={auditLoading}
+                  className="flex items-center gap-1.5 text-xs text-gray-400 hover:text-gray-600 transition-colors">
+                  <RefreshCw size={12} className={auditLoading ? 'animate-spin' : ''} /> Refresh
+                </button>
+              </div>
+            </div>
+
+            {/* Risk summary tiles */}
+            <div className="grid grid-cols-4 gap-3">
+              {[
+                { label: 'High Risk',   count: auditCounts.high,       bg: '#fef2f2', text: '#dc2626', border: '#fca5a5' },
+                { label: 'Medium Risk', count: auditCounts.medium,     bg: '#fffbeb', text: '#92400e', border: '#fcd34d' },
+                { label: 'Low Risk',    count: auditCounts.low,        bg: '#f0fdf4', text: '#16a34a', border: '#86efac' },
+                { label: 'Unanalyzed', count: auditCounts.unanalyzed, bg: '#f8fafc', text: '#64748b', border: '#cbd5e1' },
+              ].map(t => (
+                <div key={t.label} className="rounded-xl border p-3 text-center"
+                  style={{ background: t.bg, borderColor: t.border }}>
+                  <div className="text-2xl font-bold" style={{ color: t.text }}>{t.count}</div>
+                  <div className="text-xs font-medium mt-0.5" style={{ color: t.text }}>{t.label}</div>
+                </div>
+              ))}
+            </div>
+
+            {/* Case list */}
+            {auditLoading && !auditCases.length ? (
+              <div className="text-center py-16 text-gray-400 text-sm">Running audit…</div>
+            ) : auditCases.length === 0 ? (
+              <div className="text-center py-16">
+                <p className="text-gray-400 text-sm">No analyzed cases yet.</p>
+                {auditCounts.unanalyzed > 0 && (
+                  <p className="text-xs text-gray-400 mt-1">
+                    {auditCounts.unanalyzed} case{auditCounts.unanalyzed !== 1 ? 's' : ''} imported — click "Analyze pending" above to start.
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {auditCases.map(c => {
+                  const riskColors = {
+                    high:   { bg: '#fef2f2', border: '#fca5a5', text: '#dc2626', label: 'HIGH RISK' },
+                    medium: { bg: '#fffbeb', border: '#fcd34d', text: '#92400e', label: 'MEDIUM' },
+                    low:    { bg: '#f0fdf4', border: '#86efac', text: '#16a34a', label: 'LOW' },
+                  };
+                  const rc = riskColors[c.analysis_risk_level] || riskColors.low;
+                  const open = auditExpanded === c.id;
+                  const analysis = c.vulnerability_analysis || {};
+
+                  return (
+                    <div key={c.id} className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                      {/* Card header */}
+                      <button className="w-full text-left p-4 flex items-start justify-between gap-3"
+                        onClick={() => setAuditExpanded(open ? null : c.id)}>
+                        <div className="flex items-start gap-3 min-w-0">
+                          <span className="mt-0.5 px-2 py-0.5 rounded text-[10px] font-bold tracking-wide flex-shrink-0"
+                            style={{ background: rc.bg, color: rc.text, border: `1px solid ${rc.border}` }}>
+                            {rc.label}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="font-semibold text-gray-900 text-sm truncate">
+                              {c.title || c.case_number || 'Untitled Case'}
+                            </p>
+                            <p className="text-xs text-gray-400 mt-0.5">
+                              {c.attorney_name && <span>{c.attorney_name} · </span>}
+                              {c.practice_area && <span className="capitalize">{c.practice_area.replace(/_/g,' ')} · </span>}
+                              {c.outcome && <span>{c.outcome} · </span>}
+                              {c.closed_date && <span>{new Date(c.closed_date).toLocaleDateString('en-US', { month:'short', year:'numeric' })}</span>}
+                            </p>
+                            {analysis.risk_summary && (
+                              <p className="text-xs text-gray-600 mt-1 italic">"{analysis.risk_summary}"</p>
+                            )}
+                          </div>
+                        </div>
+                        <ChevronDown size={16} className={`text-gray-400 flex-shrink-0 mt-1 transition-transform ${open ? 'rotate-180' : ''}`} />
+                      </button>
+
+                      {/* Expanded analysis */}
+                      {open && (
+                        <div className="border-t border-gray-100 px-4 pb-5 pt-4 space-y-5">
+
+                          {/* The one thing */}
+                          {analysis.one_thing_that_could_have_changed_everything && (
+                            <div className="rounded-xl p-4" style={{ background: rc.bg, border: `1px solid ${rc.border}` }}>
+                              <p className="text-xs font-bold uppercase tracking-wide mb-1" style={{ color: rc.text }}>
+                                The one thing that could have changed everything
+                              </p>
+                              <p className="text-sm font-medium text-gray-900">
+                                {analysis.one_thing_that_could_have_changed_everything}
+                              </p>
+                            </div>
+                          )}
+
+                          {/* Settlement assessment */}
+                          {analysis.settlement_assessment && analysis.settlement_assessment.verdict !== 'not_applicable' && (
+                            <div>
+                              <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-2">Settlement / Verdict Assessment</p>
+                              <div className="bg-gray-50 rounded-xl p-3 space-y-1">
+                                <div className="flex items-center gap-2">
+                                  <span className={`text-xs font-semibold px-2 py-0.5 rounded ${
+                                    analysis.settlement_assessment.verdict === 'too_low'
+                                      ? 'bg-red-100 text-red-700'
+                                      : analysis.settlement_assessment.verdict === 'too_high'
+                                        ? 'bg-green-100 text-green-700'
+                                        : 'bg-gray-200 text-gray-700'
+                                  }`}>
+                                    {(analysis.settlement_assessment.verdict || '').replace(/_/g,' ').toUpperCase()}
+                                  </span>
+                                  {analysis.settlement_assessment.estimated_true_value && (
+                                    <span className="text-xs text-gray-500">
+                                      Est. true value: <strong>{analysis.settlement_assessment.estimated_true_value}</strong>
+                                    </span>
+                                  )}
+                                </div>
+                                {analysis.settlement_assessment.reasoning && (
+                                  <p className="text-xs text-gray-600">{analysis.settlement_assessment.reasoning}</p>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Missed arguments */}
+                          {analysis.missed_arguments?.length > 0 && (
+                            <div>
+                              <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-2">Missed Arguments</p>
+                              <div className="space-y-2">
+                                {analysis.missed_arguments.map((a, i) => (
+                                  <div key={i} className="flex gap-2 text-xs">
+                                    <span className={`mt-0.5 flex-shrink-0 w-2 h-2 rounded-full ${
+                                      a.impact === 'high' ? 'bg-red-400' : a.impact === 'medium' ? 'bg-amber-400' : 'bg-green-400'
+                                    }`} />
+                                    <div>
+                                      <p className="font-medium text-gray-800">{a.argument}</p>
+                                      {a.why_missed && <p className="text-gray-400 mt-0.5">{a.why_missed}</p>}
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Evidence not gathered */}
+                          {analysis.evidence_not_gathered?.length > 0 && (
+                            <div>
+                              <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-2">Evidence Not Gathered</p>
+                              <div className="space-y-2">
+                                {analysis.evidence_not_gathered.map((e, i) => (
+                                  <div key={i} className="text-xs">
+                                    <p className="font-medium text-gray-800">{e.evidence}</p>
+                                    {e.how_to_obtain && <p className="text-gray-400 mt-0.5">How to obtain: {e.how_to_obtain}</p>}
+                                    {e.value && <p className="text-gray-400">Value: {e.value}</p>}
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Procedural gaps */}
+                          {analysis.procedural_gaps?.length > 0 && (
+                            <div>
+                              <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-2">Procedural Gaps</p>
+                              <div className="space-y-2">
+                                {analysis.procedural_gaps.map((g, i) => (
+                                  <div key={i} className="text-xs">
+                                    <div className="flex items-center gap-2">
+                                      <p className="font-medium text-gray-800">{g.issue}</p>
+                                      {g.stage && (
+                                        <span className="text-[10px] px-1.5 py-0.5 bg-gray-100 text-gray-500 rounded">
+                                          {g.stage}
+                                        </span>
+                                      )}
+                                    </div>
+                                    {g.consequence && <p className="text-gray-400 mt-0.5">{g.consequence}</p>}
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Strategic mistakes */}
+                          {analysis.strategic_mistakes?.length > 0 && (
+                            <div>
+                              <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-2">Strategic Mistakes</p>
+                              <div className="space-y-2">
+                                {analysis.strategic_mistakes.map((m, i) => (
+                                  <div key={i} className="text-xs">
+                                    <p className="font-medium text-gray-800">{m.mistake}</p>
+                                    {m.better_approach && (
+                                      <p className="text-gray-500 mt-0.5">Better: {m.better_approach}</p>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Opposing counsel vulnerabilities */}
+                          {analysis.opposing_counsel_vulnerabilities?.length > 0 && (
+                            <div>
+                              <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-2">Opposing Counsel Vulnerabilities</p>
+                              <ul className="space-y-1">
+                                {analysis.opposing_counsel_vulnerabilities.map((v, i) => (
+                                  <li key={i} className="text-xs text-gray-600 flex gap-2">
+                                    <span className="text-gray-300 flex-shrink-0">—</span>{v}
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+
+                          {/* Watch for next time */}
+                          {analysis.watch_for_next_time?.length > 0 && (
+                            <div>
+                              <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-2">Watch For Next Time</p>
+                              <ul className="space-y-1">
+                                {analysis.watch_for_next_time.map((w, i) => (
+                                  <li key={i} className="text-xs text-gray-600 flex gap-2">
+                                    <span className="text-violet-400 flex-shrink-0">›</span>{w}
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+
+                          <p className="text-[10px] text-gray-300 text-right">
+                            Analyzed {c.analyzed_at ? new Date(c.analyzed_at).toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric' }) : ''}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1730,7 +2013,7 @@ export default function AttorneyDashboard() {
         )}
 
         {/* Lead list */}
-        {tab !== 'voicemail' && tab !== 'vip' && tab !== 'connectors' && tab !== 'lawbot' && tab !== 'billing' && (loading ? (
+        {tab !== 'voicemail' && tab !== 'vip' && tab !== 'connectors' && tab !== 'lawbot' && tab !== 'billing' && tab !== 'audit' && tab !== 'fleet' && (loading ? (
           <div className="text-center py-16 text-gray-400 text-sm">Loading leads…</div>
         ) : displayLeads.length === 0 ? (
           <div className="text-center py-16">
