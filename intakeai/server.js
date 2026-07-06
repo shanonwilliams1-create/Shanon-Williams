@@ -135,7 +135,7 @@ async function warmTtsCache() {
       const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}`, {
         method: 'POST',
         headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings: { stability: 0.5, similarity_boost: 0.75 } }),
+        body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings: { stability: 0.55, similarity_boost: 0.75, speed: 0.85 } }),
       });
       if (r.ok) {
         const buf = Buffer.from(await r.arrayBuffer());
@@ -2247,7 +2247,7 @@ app.get('/api/tts', async (req, res) => {
       body: JSON.stringify({
         text,
         model_id: 'eleven_turbo_v2',
-        voice_settings: { stability: 0.5, similarity_boost: 0.75 },
+        voice_settings: { stability: 0.55, similarity_boost: 0.75, speed: 0.85 },
       }),
     });
     if (!r.ok) throw new Error(`ElevenLabs ${r.status}: ${await r.text()}`);
@@ -2258,7 +2258,11 @@ app.get('/api/tts', async (req, res) => {
     res.send(buf);
   } catch (e) {
     console.error('[tts]', e.message);
-    res.status(500).end();
+    // Fall back to Polly TwiML so caller always hears audio — never return 500 silence
+    const safeText = (text || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    res.type('text/xml').send(
+      `<?xml version="1.0" encoding="UTF-8"?><Response><Say voice="Polly.Joanna-Neural">${safeText}</Say></Response>`
+    );
   }
 });
 
@@ -2346,7 +2350,7 @@ function say(text, voice = VOICE_FEMALE) {
 function gather(action, text, voice = VOICE_FEMALE) {
   return (
     `<Gather input="speech" action="${action}" method="POST" ` +
-    `speechTimeout="2" timeout="12" language="en-US" ` +
+    `speechTimeout="3" timeout="15" language="en-US" ` +
     `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
     say(text, voice) +
     `</Gather>` +
@@ -2375,7 +2379,7 @@ function gatherF(session, action, text) {
   const lang  = es ? 'es-US' : 'en-US';
   return (
     `<Gather input="speech" action="${action}" method="POST" ` +
-    `speechTimeout="2" timeout="12" language="${lang}" ` +
+    `speechTimeout="3" timeout="15" language="${lang}" ` +
     `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
     playOrSay(text, voice) +
     `</Gather>` +
@@ -5215,13 +5219,10 @@ app.post('/api/phone/gather', async (req, res) => {
           gather(gatherUrl, `Before anything else — are you or anyone with you in immediate danger right now?`, v)
         ));
       }
-      // Do NOT check distressNV.distressed here — short answers like "yes", "no", "sure"
-      // are expected responses in this confirm phase and their length < 12 chars triggers
-      // the fragmented signal in detectDistress, which would incorrectly skip mobile_check.
-      session.phase = 'mobile_check';
-      return res.type('text/xml').send(twiml(gather(gatherUrl,
-        `Thank you, ${session.name}. Quick question — are you calling from a mobile phone, or a landline?`, v
-      )));
+      // Skip mobile_check — assume mobile (SMS capable) for everyone and go straight to routing.
+      session.hasSms = true;
+      session.phase  = 'routing';
+      return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, PHONE_ROUTING_PROMPT(session.name))));
     }
 
     const nameParts = speech.trim().split(/\s+/).filter(w => w.length >= 2);
@@ -5267,38 +5268,7 @@ app.post('/api/phone/gather', async (req, res) => {
     )));
   }
 
-  // ── Mobile / landline detection ───────────────────────────────────────────
-  if (session.phase === 'mobile_check') {
-    const lower = speech.toLowerCase();
-    // "landline" requires an explicit landline keyword; everything else (including just "phone") = mobile
-    const isLandline = /landline|land.?line|house phone|home phone|regular phone|wired|cord(?:less)?/.test(lower);
-    const isMobile   = !isLandline;  // default to mobile if not explicitly landline
-
-    if (!isMobile && !isLandline) {
-      session.mobileCheckRetry = (session.mobileCheckRetry || 0) + 1;
-      if (session.mobileCheckRetry >= 2) {
-        session.hasSms = true;  // assume mobile after two failed attempts
-        session.phase  = 'routing';
-        return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_ROUTING_PROMPT(session.name), v)));
-      }
-      return res.type('text/xml').send(twiml(
-        gather(gatherUrl, `I'm sorry — are you calling from a mobile phone, or a landline? Just say mobile or landline.`, v)
-      ));
-    }
-
-    session.hasSms = isMobile;
-    session.phase  = 'routing';
-
-    // Only check crisis/emotional keywords — "mobile"/"landline" are short and would
-    // falsely trigger the fragmented length-based distress signal.
-    const distressMC = detectDistress(speech);
-    if (distressMC.emergency || distressMC.crisis || distressMC.emotional) {
-      return res.type('text/xml').send(twiml(gather(gatherUrl,
-        `${session.name}, I am here and I am going to help you. Take a moment. ${PHONE_ROUTING_PROMPT(session.name)}`, v
-      )));
-    }
-    return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_ROUTING_PROMPT(session.name), v)));
-  }
+  // mobile_check phase removed — assume SMS capable, already handled above
 
   // ── Appointment type selection: caller says "phone" or "in-person" ──────────
   if (session.phase === 'appt_type_select') {
