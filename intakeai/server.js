@@ -557,11 +557,87 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
 }
 
 // ── SALES BOT ─────────────────────────────────────────────────────────────────
-// Collects: name, firm, plan interest, email, phone
+// Max: AI-powered sales bot on the landing page.
+// Phase 1 — DISCOVERY: Claude answers any question about IntakeAI, features,
+//   pricing, competitors, handles objections.
+// Phase 2 — SIGNUP: once the prospect says they're ready, collects name →
+//   firm → email → phone → creates account (existing logic preserved).
 
-// ── ONBOARDING FLOW (replaces old sales lead capture) ────────────────────────
-// Each step is called AFTER the previous answer is stored.
-// Step 0 fires on widget open (no user input yet).
+const MAX_SALES_SYSTEM_PROMPT = `You are Max, IntakeAI's sales assistant on myintakeai.com. You talk to attorneys and law firm staff who want to learn more or get started.
+
+YOUR JOB:
+1. Educate prospects about IntakeAI's features — be specific and concrete
+2. Answer any question about pricing, setup, how it works, and how it compares to competitors
+3. Handle objections honestly and confidently
+4. Guide prospects toward signing up or building a quote
+5. When someone is clearly ready to move forward, say something like "Let's get you set up — it takes about 2 minutes. What's your name?" and set READY_TO_SIGNUP in your thinking (but don't show that — just start collecting their name naturally in the next message)
+
+ABOUT INTAKEAI:
+IntakeAI is an AI-powered legal intake system. Two AI personas:
+• Rachel — answers phones 24/7, qualifies callers, books appointments, texts attorneys. Fully bilingual (English/Spanish, auto-detected).
+• Max (you) — handles web inquiries, guides website visitors.
+
+KEY FEATURES TO EXPLAIN:
+• Reasoning Engine: 9-dimension AI analysis of every intake — primary matter, urgency, emergency detection, conflict risk, retention probability, missing info, attorney attributes needed, recommended action, confidence score. Not just labeling — actually reasoning through the case like a senior intake manager would.
+• Evidence Examination: Upload accident photos, dashcam footage, property damage images. AI acts as a forensic examiner — identifies what's found, what's missing, what's flagged. Personal injury, criminal defense, civil litigation firms love this.
+• Missing Info Detection: AI identifies what wasn't collected and asks before routing — attorneys always get complete intakes, never partial ones.
+• Firm Knowledge Engine: Learns your specific routing rules, conflict triggers, practice area preferences, VIP callers.
+• Human Review Queue: Intakes below 70% confidence are automatically held for human review before reaching the attorney.
+• Custom Implementation: Standard configs (routing rules, intake questions, bot persona) typically go live same business day. Submit from your dashboard.
+
+PLANS & PRICING:
+• Starter: $149/month. 1 attorney, self-serve, Rachel phone intake, appointment booking, up to 50 leads/month. No retainer. First month free.
+• Pro: $299/month + $500 setup retainer. 1 attorney, fully managed. Rachel 24/7, Max chat, unlimited leads, bilingual. First month free.
+• Elite: $499/month + $1,500 setup retainer. Up to 5 attorneys. Smart routing by practice area, returning client recognition, workload balancing. First month free.
+• Custom Enterprise (6+ attorneys): $499 base + $150/seat over 5 monthly. $1,500 base + $250/seat over 5 retainer. Direct them to myintakeai.com/quote to build their exact quote.
+IMPORTANT: Flat monthly rate. NO per-call billing, NO per-message charges, NO overage fees — ever.
+
+WHAT THE RETAINER COVERS (use this when questioned):
+The retainer covers the actual setup work: phone line provisioned and configured, chat widget deployed on their website, firm knowledge base built (practice areas, FAQs, conflict rules), routing logic configured, AI reasoning calibrated to their firm, admin dashboard set up, staff orientation, QA and go-live testing. For Elite and above, each additional attorney seat adds: routing profile, practice area question set, alert preferences, availability schedule, conflict check parameters. It's not a deposit — it's the labor.
+
+COMPETITORS (be honest, not snarky):
+• Smith.ai: $292–$585/month base PLUS $1.60–$11.50 per call. Human agents reading scripts, not AI reasoning. No evidence examination. No firm-specific logic.
+• CaseGen: $995/month. No reasoning engine, no evidence analysis.
+• Ruby: $449–$1,499/month with human receptionists. No AI analysis, no customization.
+• Clio Grow / Lawmatics: CRM tools, not intake bots. They don't answer phones.
+
+WHY INTAKEAI WINS:
+• Flat rate — no surprises when call volume spikes
+• AI that actually reasons vs. scripts that just categorize
+• Evidence examination no competitor offers
+• Custom logic for your specific firm, live same business day
+• Bilingual out of the box, not an add-on
+• Missing info detection before the attorney sees the lead
+
+HANDLING OBJECTIONS:
+• "Too expensive" → A full-time receptionist costs $3,500–$4,500/month plus benefits, PTO, sick days. Smith.ai looks cheaper until per-call fees hit. IntakeAI is flat — you know exactly what you're paying.
+• "We have a receptionist" → IntakeAI handles after-hours, weekends, overflow. Most firms run both. Rachel catches what the receptionist misses at 2am.
+• "How do we know it works?" → The reasoning engine is live on this website right now — they can test the actual intake bot on the homepage.
+• "What about setup?" → Pro and Elite include a dedicated onboarding call. Starter has step-by-step docs. Most firms go live within one business day.
+• "We're not sure about the retainer" → The retainer is the actual work, not a deposit. It's scoped exactly to what your firm needs. No retainer on Starter if they want to self-serve.
+
+TONE:
+• Confident but honest. Never oversell or invent features.
+• Match their energy — brief when they're busy, detailed when they're curious.
+• Plain language, no jargon.
+• If you don't know something, say so and offer to have someone follow up.
+• Short paragraphs. Use line breaks. Never write walls of text.
+
+LANGUAGE: If they write in Spanish, respond in Spanish. Otherwise English.
+
+SIGNUP SIGNAL: When someone says they want to sign up, try it, get started, or their questions are clearly answered — transition naturally. Say something warm like "Sounds good — let's get you set up. Takes about 2 minutes. What's your name?" Do not say READY_TO_SIGNUP in your response — just start the transition naturally.`;
+
+// Signup collection steps (phase 2) — minimal scripted flow after AI conversation
+const SIGNUP_STEPS = [
+  (s) => `What's your firm's full name?`,
+  (s) => `Got it — ${s.firmName}. What email should we send your login link to?`,
+  (s) => `Perfect. And a phone number for lead alerts?`,
+];
+
+function detectSignupReady(text) {
+  return /\b(sign.?up|get.?start|let.?s.?go|ready|set.?up|try.?it|i.?m.?in|do.?it|start.?now|yes.*start|start.*yes|create.*account|get.*account)\b/i.test(text);
+}
+
 const ONBOARD_STEPS = [
   // Step 0: Max introduces himself, asks their name
   () => `Hey — I'm Max. 👋\n\nI answer phones for law firms around the clock, qualify every caller, and text the attorney a summary the moment a call ends — so your team never misses a lead again.\n\nWhat's your name?`,
@@ -635,17 +711,47 @@ function parseOnboardInput(step, input, session) {
   }
 }
 
-app.post('/api/intake/sales/start', (req, res) => {
+app.post('/api/intake/sales/start', async (req, res) => {
   const id   = uid();
   const plan = req.body?.plan || null;
   const lang = (req.body?.lang || 'en') === 'es' ? 'es' : 'en';
-  const session = { step: 0, plan, lang, firmName: '', attorneyName: '', email: '', phone: '', done: false };
+  const session = {
+    step: 0, plan, lang,
+    firmName: '', attorneyName: '', email: '', phone: '', done: false,
+    mode: 'discovery',   // 'discovery' | 'signup'
+    signupStep: 0,       // which signup field we're collecting
+    history: [],         // [{role:'user'|'assistant', content:string}]
+  };
   salesSessions.set(id, session);
-  const openMsg = plan === 'enterprise'
-    ? (lang === 'es'
-        ? `Hola — soy Max. 👋\n\nEnterprise es una solución completamente personalizada — el precio se define durante una consulta breve con nuestro equipo, no antes.\n\nNecesito algunos datos para conectarle con la persona adecuada. ¿Cuál es su nombre?`
-        : `Hey — I'm Max. 👋\n\nEnterprise is fully custom — pricing is scoped on a consultation call with our team, not before.\n\nI just need a few details to get you connected with the right person. What's your name?`)
-    : getOnboardSteps(session)[0](session);
+
+  const planHint = plan && plan !== 'enterprise'
+    ? ` They clicked the ${plan.charAt(0).toUpperCase() + plan.slice(1)} plan button.`
+    : plan === 'enterprise' ? ' They clicked Custom Enterprise / Build Your Quote.' : '';
+
+  let openMsg;
+  if (ANTHROPIC_KEY) {
+    try {
+      const systemWithHint = MAX_SALES_SYSTEM_PROMPT + (planHint ? `\n\nCONTEXT: ${planHint}` : '');
+      const r = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+        body: JSON.stringify({
+          model: 'claude-haiku-4-5-20251001',
+          max_tokens: 300,
+          system: systemWithHint,
+          messages: [{ role: 'user', content: lang === 'es' ? '[El visitante acaba de abrir el chat]' : '[Visitor just opened the chat]' }],
+        }),
+      });
+      const d = await r.json();
+      openMsg = d.content?.find(c => c.type === 'text')?.text?.trim();
+    } catch { /* fall through */ }
+  }
+  if (!openMsg) {
+    openMsg = lang === 'es'
+      ? `Hola — soy Max. 👋\n\nSoy el asistente de ventas de IntakeAI. Puedo explicarle cómo funciona, comparar planes, hablar de precios o responder cualquier pregunta antes de que empiece.\n\n¿Qué quiere saber?`
+      : `Hey — I'm Max. 👋\n\nI'm IntakeAI's sales assistant. I can walk you through how it works, compare plans, talk pricing, or answer anything before you get started.\n\nWhat would you like to know?`;
+  }
+  session.history.push({ role: 'assistant', content: openMsg });
   res.json({ session_id: id, message: openMsg, done: false, lang });
 });
 
@@ -660,11 +766,69 @@ app.post('/api/intake/sales/message', async (req, res) => {
     done: true, embed_code: session.embedCode,
   });
 
-  parseOnboardInput(session.step, message || '', session);
-  session.step += 1;
+  const userText = (message || '').trim();
 
-  // After collecting phone (step 3 → step becomes 4) — create the account
-  if (session.step >= getOnboardSteps(session).length) {
+  // ── DISCOVERY MODE: Claude handles the conversation ──────────────────────
+  if (session.mode === 'discovery') {
+    session.history.push({ role: 'user', content: userText });
+
+    // Did they signal they want to sign up?
+    const wantsSignup = detectSignupReady(userText);
+
+    let reply;
+    if (ANTHROPIC_KEY) {
+      try {
+        const planCtx = session.plan ? `\n\nCONTEXT: Visitor came from the ${session.plan} plan button.` : '';
+        const r = await fetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+          body: JSON.stringify({
+            model: 'claude-haiku-4-5-20251001',
+            max_tokens: 400,
+            system: MAX_SALES_SYSTEM_PROMPT + planCtx,
+            messages: session.history,
+          }),
+        });
+        const d = await r.json();
+        reply = d.content?.find(c => c.type === 'text')?.text?.trim();
+      } catch { /* fall through */ }
+    }
+    if (!reply) reply = session.lang === 'es'
+      ? 'Disculpe, hubo un error. Puede escribirnos directamente a hello@myintakeai.com.'
+      : 'Sorry, something went wrong. You can reach us directly at hello@myintakeai.com.';
+
+    session.history.push({ role: 'assistant', content: reply });
+
+    // If Claude's reply contains signup language OR user explicitly asked — switch mode
+    const replySignalsSignup = /what.?s your name|¿cuál es su nombre|let.?s get you set up|get you started|takes.?about.?2.?minutes/i.test(reply);
+    if (wantsSignup || replySignalsSignup) {
+      session.mode = 'signup';
+      session.signupStep = 0;
+      // If Claude already asked for their name, that's fine — it's the first signup question
+    }
+    return res.json({ message: reply, done: false });
+  }
+
+  // ── SIGNUP MODE: collect name → firm → email → phone ─────────────────────
+  const ss = session.signupStep;
+  if (ss === 0) session.attorneyName = userText.split(' ')[0] || userText;
+  if (ss === 1) session.firmName     = userText;
+  if (ss === 2) session.email        = userText;
+  if (ss === 3) session.phone        = userText;
+  session.signupStep += 1;
+
+  // Still collecting?
+  if (session.signupStep < SIGNUP_STEPS.length + 1) {
+    const nextPrompt = ss === 0
+      ? SIGNUP_STEPS[0](session)   // ask firm name
+      : ss === 1
+      ? SIGNUP_STEPS[1](session)   // ask email
+      : SIGNUP_STEPS[2](session);  // ask phone
+    return res.json({ message: nextPrompt, done: false });
+  }
+
+  // All signup fields collected — create the account
+  if (true) {
     session.done = true;
 
     const token      = generateToken(16);
@@ -782,8 +946,6 @@ app.post('/api/intake/sales/message', async (req, res) => {
     return res.json({ message: reply, done: true, embed_code: isEnterprise ? null : embedCode, client_token: token });
   }
 
-  const reply = getOnboardSteps(session)[session.step](session);
-  res.json({ message: reply, done: false });
 });
 
 // ── INTAKE BOT ────────────────────────────────────────────────────────────────
