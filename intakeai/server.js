@@ -2248,11 +2248,17 @@ function scoreAttorneyMatch(atty, practiceArea) {
 function pickBestAttorney(available, practiceArea) {
   return [...available]
     .map(a => ({ ...a, _score: scoreAttorneyMatch(a, practiceArea) }))
-    .sort((a, b) =>
-      b._score - a._score ||
-      (parseFloat(b.win_rate) || 0) - (parseFloat(a.win_rate) || 0) ||
-      a.rotation_order - b.rotation_order
-    )[0];
+    .sort((a, b) => {
+      if (b._score !== a._score) return b._score - a._score;
+      // Win rate tiebreaker — only applies when both attorneys have rate data.
+      // NULL means "not yet recorded" and is treated as neutral, not as 0%.
+      const aRate = a.win_rate != null ? parseFloat(a.win_rate) : null;
+      const bRate = b.win_rate != null ? parseFloat(b.win_rate) : null;
+      if (aRate !== null && bRate !== null) return bRate - aRate; // both have data
+      if (aRate !== null) return -1; // only a has data → a goes first
+      if (bRate !== null) return 1;  // only b has data → b goes first
+      return a.rotation_order - b.rotation_order; // neither has data → use rotation
+    })[0];
 }
 
 // ── Returning client lookup ──────────────────────────────────────────────────
@@ -2270,6 +2276,19 @@ async function checkReturningClient(phone, clientToken) {
     console.error('checkReturningClient error:', e.message);
     return null;
   }
+}
+
+// Sorts two attorneys: fewest cases first, then higher win rate.
+// NULL win_rate = "not yet recorded" — treated neutrally, not as 0%.
+function winRateSort(a, b) {
+  const cDiff = (a.case_count || 0) - (b.case_count || 0);
+  if (cDiff !== 0) return cDiff;
+  const aRate = a.win_rate != null ? parseFloat(a.win_rate) : null;
+  const bRate = b.win_rate != null ? parseFloat(b.win_rate) : null;
+  if (aRate !== null && bRate !== null) return bRate - aRate;
+  if (aRate !== null) return -1;
+  if (bRate !== null) return 1;
+  return a.rotation_order - b.rotation_order;
 }
 
 // ── Smart attorney matcher ───────────────────────────────────────────────────
@@ -2296,11 +2315,7 @@ function findSmartAttorney(session) {
         catch { return false; }
       });
       if (specialists.length > 0) {
-        // Among specialists: fewest cases first, then highest win rate
-        specialists.sort((a, b) =>
-          (a.case_count || 0) - (b.case_count || 0) ||
-          (parseFloat(b.win_rate) || 0) - (parseFloat(a.win_rate) || 0)
-        );
+        specialists.sort((a, b) => winRateSort(a, b));
         return specialists[0];
       }
     }
@@ -2309,13 +2324,7 @@ function findSmartAttorney(session) {
   // 3. Fallback — first attorney with a phone (all plans)
   const withPhone = attorneys.filter(a => a.phone);
   if (!withPhone.length) return FALLBACK;
-  // If smart_routing: fewest cases then highest win rate; otherwise first in rotation order
-  if (limits.smart_routing) {
-    withPhone.sort((a, b) =>
-      (a.case_count || 0) - (b.case_count || 0) ||
-      (parseFloat(b.win_rate) || 0) - (parseFloat(a.win_rate) || 0)
-    );
-  }
+  if (limits.smart_routing) withPhone.sort((a, b) => winRateSort(a, b));
   return withPhone[0];
 }
 
