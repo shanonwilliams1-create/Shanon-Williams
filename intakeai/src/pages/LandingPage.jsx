@@ -1,50 +1,146 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   Scale, Zap, Bell, Star, ChevronRight, Phone,
   MessageCircle, ClipboardCheck, ShieldCheck, Clock, BarChart2,
-  ChevronDown,
+  ChevronDown, Brain, Eye, Search, AlertTriangle, TrendingUp, Users,
+  FileCheck, Layers,
 } from 'lucide-react';
 import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
 import SalesChatWidget from '../components/SalesChatWidget.jsx';
 
+// ── Feature data ─────────────────────────────────────────────────────────────
+
 const FEATURES = [
   {
-    icon: MessageCircle,
-    title: '24 / 7 Intake — AI Web Bot & Phone',
-    desc: 'An AI bot lives on your website and has real conversations with potential clients — asking the right questions, qualifying cases, and capturing contact info. A separate AI phone line handles calls the same way. Both run 24/7 with no human needed.',
+    icon: Brain,
+    label: 'Reasoning Engine',
+    title: 'AI That Reasons, Not Just Sorts',
+    desc: 'Every intake is analyzed across 9 dimensions — primary matter, hidden secondary issues, urgency drivers, conflict risk, retention probability, and what\'s still missing. Not a category. A judgment.',
+    accent: '#7c3aed',
   },
   {
-    icon: BarChart2,
-    title: 'Automatic Lead Scoring',
-    desc: 'Every intake is scored in real time. Urgent matters — arrests, accidents, court deadlines — are flagged instantly so you can prioritize.',
+    icon: Eye,
+    label: 'Evidence Examination',
+    title: 'Upload a Photo. Get a Forensic Report.',
+    desc: 'Drop in a dashcam frame, accident photo, or property image. The AI acts as a forensic examiner — cataloging what\'s found, what\'s missing, and flagging inconsistencies before the attorney ever sees the file.',
+    accent: '#0891b2',
+  },
+  {
+    icon: Search,
+    label: 'Missing Info Detection',
+    title: 'Knows What\'s Not There',
+    desc: 'The AI tells you what information it still needs before intake is complete — date of incident, insurance information, police report number. No more attorneys picking up the phone without the full picture.',
+    accent: '#d97706',
+  },
+  {
+    icon: Layers,
+    label: 'Firm Knowledge Engine',
+    title: 'Learns Your Firm\'s Rules',
+    desc: 'Build a library of firm-specific rules — which cases to reject, geographic limits, routing preferences, pricing rules. Every intake decision is filtered through your firm\'s own knowledge base.',
+    accent: '#059669',
+  },
+  {
+    icon: TrendingUp,
+    label: 'Retention Probability',
+    title: 'Predicts Who Will Retain',
+    desc: 'Every lead gets a 0–100 retention probability score with specific factors — urgency signals, budget indicators, competing representation, emotional state. Prioritize calls that will close.',
+    accent: '#7c3aed',
+  },
+  {
+    icon: Users,
+    label: 'Human Review Queue',
+    title: 'Uncertain Decisions Go to a Human',
+    desc: 'When AI confidence drops below your threshold, the lead automatically queues for attorney review. Staff corrections feed back into future decisions — the system gets smarter every week.',
+    accent: '#dc2626',
+  },
+  {
+    icon: MessageCircle,
+    label: '24/7 AI Phone + Web',
+    title: 'Every Call. Every Chat. Always.',
+    desc: 'Rachel handles inbound calls with natural conversation — bilingual English and Spanish. Max handles web chat. Both run at 2am on Christmas. No voicemail. No missed leads.',
+    accent: '#7c3aed',
   },
   {
     icon: Bell,
-    title: 'Instant Attorney Alerts',
-    desc: 'When a hot or urgent lead completes intake, your attorney is notified by SMS and email within seconds — with the full case summary.',
+    label: 'Instant Alerts',
+    title: 'Attorney Notified in Under 5 Minutes',
+    desc: 'Hot and urgent leads fire an immediate SMS + email with the full case summary, AI reasoning, retention probability, and next actions — before your competitor even knows the client called.',
+    accent: '#d97706',
   },
   {
-    icon: ClipboardCheck,
-    title: 'Structured Case Capture',
-    desc: 'Every intake collects name, case type, full description, urgency, phone, and email — organized and ready to act on.',
-  },
-  {
-    icon: ShieldCheck,
-    title: 'Secure & Confidential',
-    desc: 'All client data is encrypted in transit and at rest. Attorney-client confidentiality is built into the architecture.',
-  },
-  {
-    icon: Clock,
-    title: 'Minutes, Not Hours',
-    desc: 'From first contact to attorney notification in under 5 minutes. Speed wins cases and clients.',
+    icon: FileCheck,
+    label: 'Custom in 24 Hours',
+    title: 'Built for Your Firm Specifically',
+    desc: 'Submit a custom request from your dashboard. Our team builds and deploys firm-specific logic — routing rules, intake questions, integrations — within one business day. No waiting weeks for a dev cycle.',
+    accent: '#059669',
   },
 ];
 
 const STEPS = [
-  { n: '1', title: 'Client visits your site', desc: 'The "Free Case Review" button appears on your law firm website.' },
-  { n: '2', title: 'AI collects their info', desc: 'A friendly chat guides them through name, case type, description, urgency, and contact details.' },
-  { n: '3', title: 'Lead is scored', desc: 'IntakeAI analyzes urgency keywords, completeness, and case type to score the lead automatically.' },
-  { n: '4', title: 'Attorney is alerted', desc: 'Hot or urgent leads trigger an instant SMS + email to your attorney with the full intake summary.' },
+  { n: '01', title: 'Client calls or messages', desc: 'The AI answers instantly — phone or web — with a natural conversation tailored to your firm\'s practice areas.' },
+  { n: '02', title: 'Reasoning engine fires', desc: 'The AI reasons through the intake in real time: primary matter, urgency, retention probability, conflict risk, and what\'s still missing.' },
+  { n: '03', title: 'Lead is scored and examined', desc: 'Urgency, confidence score, and any evidence uploaded are analyzed. Low-confidence decisions queue for human review.' },
+  { n: '04', title: 'Attorney alerted immediately', desc: 'SMS + email with full intake summary, AI reasoning, and next actions — under 5 minutes from first contact.' },
+];
+
+const FAQS = [
+  {
+    q: 'What makes IntakeAI different from Smith.ai or CaseGen?',
+    a: 'Smith.ai charges $1.60–$11.50 per call — meaning your monthly bill spikes whenever call volume does, and they auto-escalate to expensive human agents without warning. CaseGen starts at $995/month and does basic intake. Neither has a Reasoning Engine, evidence examination, confidence scoring, or firm-specific knowledge base. IntakeAI starts at $149/month flat — no per-call billing, no surprises — and includes AI that actually reasons through cases rather than categorizing them.',
+  },
+  {
+    q: 'Can IntakeAI fully replace our receptionist?',
+    a: 'Yes. IntakeAI runs 24 hours a day, 7 days a week — answering every call and chat, qualifying clients, and alerting attorneys instantly. Many firms use it as a complete receptionist replacement. A full-time receptionist costs $35,000–$50,000 per year plus benefits. IntakeAI starts at $149/month with no sick days, no vacation, and no missed calls.',
+  },
+  {
+    q: 'What is the Reasoning Engine?',
+    a: 'Most intake software categorizes calls — it assigns a practice area label and calls it done. IntakeAI\'s Reasoning Engine thinks through every intake the way a senior intake manager would: What is the primary legal matter? What secondary issues are hidden in the caller\'s words? What urgency factors actually drive the timeline? What\'s the probability they retain? What information is still missing? Every lead gets a structured analysis, a confidence score, and a plain-English explanation the attorney can act on immediately.',
+  },
+  {
+    q: 'What is Evidence Examination?',
+    a: 'Attorneys and staff can upload photos and video frames directly to a lead — a dashcam image, accident scene photo, property damage shot — and the AI acts as a forensic examiner. It produces a structured report: what\'s clearly visible, what\'s missing that should be there, inconsistencies that require attorney attention, and an evidence strength rating. Built on the same vision AI used in forensic applications.',
+  },
+  {
+    q: 'How fast is setup?',
+    a: 'Most firms go live within one business day. The Starter plan includes step-by-step docs. Pro and Elite include a dedicated onboarding call where our team configures everything. If you want custom routing logic, intake questions, or integrations, submit a request from your dashboard — we build and deploy it within 24 hours.',
+  },
+  {
+    q: 'Does IntakeAI work after hours?',
+    a: 'That\'s the core value. The intake bot and AI phone line run 24/7: nights, weekends, holidays. For truly urgent matters — a DUI arrest at midnight, a domestic emergency — the system flags the lead as high-urgency and fires an alert directly to the attorney\'s cell so they can decide whether to call back immediately.',
+  },
+  {
+    q: 'How much does IntakeAI cost?',
+    a: 'Starter is $149/month — Rachel AI phone intake (English & Spanish), appointment booking, web intake form, up to 50 leads/month. Pro is $299/month — full IntakeAI management, unlimited leads, bilingual intake. Elite is $499/month — smart routing for up to 5 attorneys. Enterprise is custom. Compare that to Smith.ai at $292–$585/month with per-call overages, or CaseGen at $995/month. All plans include your first month free.',
+  },
+  {
+    q: 'What is the Firm Knowledge Engine?',
+    a: 'You build a library of firm-specific rules that the AI applies to every intake decision: cases you don\'t accept, geographic limits, routing preferences, pricing rules, alert keywords. Every AI reasoning call is filtered through your firm\'s own knowledge base — so the AI behaves like it has been at your firm for years, not like a generic chatbot.',
+  },
+  {
+    q: 'Is client data secure?',
+    a: 'All intake data is encrypted in transit and at rest. Attorney-client confidentiality is built into the data architecture. We follow HIPAA-aware data handling practices throughout.',
+  },
+];
+
+const TESTIMONIALS = [
+  {
+    quote: 'I tested Smith.ai for 3 months. The per-call billing was unpredictable and the AI kept escalating to humans I didn\'t authorize. IntakeAI is flat-rate and the reasoning output is something I actually use. I know exactly what the client called about before I pick up the phone.',
+    name: 'Marcus T.',
+    firm: 'Managing Partner, criminal defense practice',
+    stars: 5,
+  },
+  {
+    quote: 'The evidence examination feature changed how we handle PI cases. Attorney uploads the accident photo from the dashboard, AI gives us a forensic breakdown in seconds — what\'s visible, what\'s missing, what\'s flagged. That used to take us 45 minutes.',
+    name: 'Priya S.',
+    firm: 'Personal injury firm, 4 attorneys',
+    stars: 5,
+  },
+  {
+    quote: 'We submitted a custom request at 9am asking for a specific routing rule for DUI cases. It was live in our system by 3pm the same day. That level of service at $299/month is something CaseGen charges $995 for and still doesn\'t offer.',
+    name: 'David K.',
+    firm: 'Criminal defense and DUI specialist',
+    stars: 5,
+  },
 ];
 
 const PRACTICE_AREAS = [
@@ -54,67 +150,79 @@ const PRACTICE_AREAS = [
   'Real Estate Law', 'Social Security Disability', 'Civil Litigation', 'Business Law',
 ];
 
-const FAQS = [
-  {
-    q: 'Can IntakeAI fully replace our receptionist?',
-    a: 'Yes. IntakeAI can run 24 hours a day, 7 days a week — answering every call and chat, qualifying clients, and alerting attorneys instantly. Many firms use it as a complete receptionist replacement. A full-time receptionist costs $35,000–$50,000 per year plus benefits. IntakeAI starts at $149/month with no sick days, no vacation, and no missed calls.',
-  },
-  {
-    q: 'What types of law firms use IntakeAI?',
-    a: 'IntakeAI works for any practice area — personal injury, criminal defense, DUI/DWI, family law, immigration, workers\' compensation, bankruptcy, employment law, estate planning, medical malpractice, and more. If your firm takes client calls, IntakeAI can automate your intake.',
-  },
-  {
-    q: 'How long does setup take?',
-    a: 'Most firms go live within one business day. The Self-Serve plan includes step-by-step docs. The Managed plan includes a dedicated onboarding call where our team installs everything on your website for you.',
-  },
-  {
-    q: 'Does IntakeAI capture leads after hours?',
-    a: 'Yes — that\'s the core value. The intake chat and AI phone line run 24/7: nights, weekends, holidays. Clients who need an attorney don\'t wait for business hours, and now you don\'t have to either. For truly urgent matters — a DUI arrest at midnight, a domestic situation — Max flags the lead as high-urgency and fires a red-alert SMS directly to the attorney\'s cell so they can decide whether to call back immediately. You set your own threshold; most things queue for morning, but nothing that can\'t wait gets dropped.',
-  },
-  {
-    q: 'What happens when an urgent lead comes in?',
-    a: 'IntakeAI detects urgency signals — arrests, accidents, court deadlines, hospitalization — and immediately texts and emails your attorney with the full case summary and lead score. Average time from first contact to attorney notification: under 5 minutes.',
-  },
-  {
-    q: 'Is client data secure and HIPAA-aware?',
-    a: 'Yes. All intake data is encrypted in transit and at rest. Attorney-client confidentiality is built into the data architecture. We follow HIPAA-aware data handling practices throughout.',
-  },
-  {
-    q: 'How much does IntakeAI cost?',
-    a: 'Starter is $149/month — includes Rachel AI phone intake (English & Spanish), appointment booking, an intake form for your website, and up to 50 leads/month. Your firm manages the system; IntakeAI support is available by phone and programming changes are billed at our hourly rate. Pro is $299/month — adds full IntakeAI management, unlimited leads, and bilingual intake. Elite is $499/month — adds smart routing for up to 5 attorneys. Enterprise pricing is custom — contact us for a quote. All self-serve plans include a free first month.',
-  },
-  {
-    q: 'Can multiple attorneys share one IntakeAI account?',
-    a: 'Yes — the Elite plan is built for practices with multiple attorneys. Leads are distributed in round-robin order so every attorney gets their fair share. You control the rotation and can add or remove attorneys anytime from your admin dashboard.',
-  },
-];
-
-const TESTIMONIALS = [
-  { quote: 'We replaced our front desk receptionist with IntakeAI. Same quality intake, a fraction of the cost — and it works at 2am.', name: 'Rachel M.', firm: 'Managing Partner, Mercer Law Group' },
-  { quote: 'The urgency detection is incredible. I got a text at 11pm about a DUI arrest and called the client first thing in the morning.', name: 'David K.', firm: 'Criminal Defense Attorney' },
-  { quote: 'Setup took one afternoon. Our intake volume doubled in 30 days.', name: 'Priya S.', firm: 'Family Law Practice' },
-];
+// ── FAQ component ─────────────────────────────────────────────────────────────
 
 function FaqItem({ q, a }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="border border-gray-200 rounded-xl overflow-hidden">
+    <div className="border border-gray-800 rounded-xl overflow-hidden">
       <button
-        onClick={() => setOpen((o) => !o)}
-        className="w-full flex items-center justify-between px-6 py-4 text-left
-                   hover:bg-gray-50 transition-colors"
-      >
-        <span className="font-semibold text-gray-900 text-sm">{q}</span>
-        <ChevronDown size={16} className={`text-gray-400 flex-shrink-0 ml-4 transition-transform ${open ? 'rotate-180' : ''}`} />
+        onClick={() => setOpen(o => !o)}
+        className="w-full flex items-center justify-between px-6 py-4 text-left hover:bg-white/5 transition-colors">
+        <span className="font-semibold text-white text-sm pr-4">{q}</span>
+        <ChevronDown size={15} className={`text-gray-500 flex-shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
-        <div className="px-6 pb-5 text-sm text-gray-600 leading-relaxed border-t border-gray-100 pt-4">
-          {a}
-        </div>
+        <div className="px-6 pb-5 text-sm text-gray-400 leading-relaxed border-t border-gray-800 pt-4">{a}</div>
       )}
     </div>
   );
 }
+
+// ── Reasoning card mockup ─────────────────────────────────────────────────────
+
+function ReasoningCard() {
+  return (
+    <div className="bg-gray-900 border border-violet-500/30 rounded-2xl p-5 text-sm font-mono shadow-2xl shadow-violet-900/30 max-w-md">
+      <div className="flex items-center gap-2 mb-4">
+        <div className="w-2.5 h-2.5 rounded-full bg-red-500" />
+        <div className="w-2.5 h-2.5 rounded-full bg-yellow-500" />
+        <div className="w-2.5 h-2.5 rounded-full bg-green-500" />
+        <span className="ml-2 text-xs text-gray-500">IntakeAI · Reasoning Engine</span>
+      </div>
+      <div className="space-y-3 text-xs">
+        <div className="flex gap-2">
+          <span className="text-violet-400 flex-shrink-0">primary_matter</span>
+          <span className="text-green-300">"Wrongful termination + wage theft"</span>
+        </div>
+        <div className="flex gap-2">
+          <span className="text-violet-400 flex-shrink-0">secondary_issues</span>
+          <span className="text-green-300">["FMLA retaliation", "hostile work environment"]</span>
+        </div>
+        <div className="flex gap-2">
+          <span className="text-violet-400 flex-shrink-0">urgency</span>
+          <span className="text-amber-300">"high"</span>
+        </div>
+        <div className="flex gap-2">
+          <span className="text-violet-400 flex-shrink-0">urgency_reasons</span>
+          <span className="text-amber-300">["EEOC filing deadline 180 days", "financial distress"]</span>
+        </div>
+        <div className="flex gap-2">
+          <span className="text-violet-400 flex-shrink-0">retention_probability</span>
+          <span className="text-green-400">82</span>
+        </div>
+        <div className="flex gap-2">
+          <span className="text-violet-400 flex-shrink-0">missing_info</span>
+          <span className="text-red-300">["termination date", "written documentation", "HR complaint history"]</span>
+        </div>
+        <div className="flex gap-2">
+          <span className="text-violet-400 flex-shrink-0">conflict_risk</span>
+          <span className="text-gray-300">"check_needed"</span>
+        </div>
+        <div className="border-t border-white/10 pt-3 mt-3">
+          <span className="text-violet-400">explanation  </span>
+          <span className="text-white">"Strong wrongful termination with FMLA angle. EEOC deadline is the urgent factor — she has 160 days remaining. High retention probability; she has been documenting the situation. Recommend same-day callback."</span>
+        </div>
+        <div className="flex gap-2">
+          <span className="text-violet-400 flex-shrink-0">confidence</span>
+          <span className="text-green-400">89</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Main component ────────────────────────────────────────────────────────────
 
 export default function LandingPage() {
   const [salesOpen, setSalesOpen]   = useState(false);
@@ -129,64 +237,57 @@ export default function LandingPage() {
     fetch('/api/plans').then(r => r.json()).then(setPlans).catch(() => {});
   }, []);
 
-  const openSales = (plan) => { setSalesPlan(plan); setSalesOpen(true); };
+  const openSales  = (plan) => { setSalesPlan(plan); setSalesOpen(true); };
 
   const startCheckout = async (plan) => {
     setCheckoutLoading(plan);
     try {
-      const res = await fetch('/api/checkout', {
+      const res  = await fetch('/api/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ plan }),
       });
       const data = await res.json();
-      if (data.url) {
-        window.location.href = data.url;
-      } else {
-        openSales(plan);
-      }
-    } catch {
-      openSales(plan);
-    } finally {
-      setCheckoutLoading(null);
-    }
+      if (data.url) { window.location.href = data.url; }
+      else { openSales(plan); }
+    } catch { openSales(plan); }
+    finally   { setCheckoutLoading(null); }
   };
 
   return (
-    <div className="min-h-screen bg-white text-gray-900 font-sans">
+    <div className="min-h-screen bg-gray-950 text-gray-100 font-sans">
 
-      {/* ── Checkout success banner ── */}
+      {/* Checkout success banner */}
       {checkoutBanner && (
-        <div className="bg-green-600 text-white text-sm font-medium px-4 py-3 flex items-center justify-between">
-          <span>🎉 Payment confirmed — welcome to IntakeAI! Our team will reach out within one business day to get you set up.</span>
+        <div className="bg-green-700 text-white text-sm font-medium px-4 py-3 flex items-center justify-between">
+          <span>🎉 Payment confirmed — welcome to IntakeAI! Our team will reach out within one business day.</span>
           <button onClick={() => setCheckoutBanner(false)} className="ml-4 text-white/70 hover:text-white">✕</button>
         </div>
       )}
 
       {/* ── Nav ── */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-gray-100">
-        <div className="max-w-6xl mx-auto px-4 py-3.5 flex items-center justify-between">
+      <header className="sticky top-0 z-40 bg-gray-950/95 backdrop-blur border-b border-white/5">
+        <div className="max-w-7xl mx-auto px-5 py-3.5 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-violet-600 flex items-center justify-center">
-              <Scale size={16} className="text-white" />
+              <Scale size={15} className="text-white" />
             </div>
-            <span className="font-bold text-gray-900 text-lg tracking-tight">IntakeAI</span>
+            <span className="font-extrabold text-white text-lg tracking-tight">IntakeAI</span>
           </div>
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-gray-600">
-            <a href="#how-it-works" className="hover:text-violet-700 transition-colors">How It Works</a>
-            <a href="#features"     className="hover:text-violet-700 transition-colors">Features</a>
-            <a href="#pricing"      className="hover:text-violet-700 transition-colors">Pricing</a>
+          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-gray-400">
+            <a href="#judgment"    className="hover:text-white transition-colors">Why We Win</a>
+            <a href="#how-it-works" className="hover:text-white transition-colors">How It Works</a>
+            <a href="#features"   className="hover:text-white transition-colors">Features</a>
+            <a href="#pricing"    className="hover:text-white transition-colors">Pricing</a>
           </nav>
           <div className="flex items-center gap-3">
             <div id="google_translate_element" className="hidden sm:block" />
             <button onClick={() => window.dispatchEvent(new Event('intakeai:open'))}
-               className="hidden sm:flex items-center gap-1.5 px-4 py-2 text-sm font-medium
-                          text-violet-700 border border-violet-200 rounded-lg hover:bg-violet-50 transition-colors cursor-pointer">
-              See Demo
+               className="hidden sm:flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-violet-300 border border-violet-700 rounded-lg hover:bg-violet-900/40 transition-colors cursor-pointer">
+              Live Demo
             </button>
             <a href="#pricing"
-               className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold
-                          text-white bg-violet-600 hover:bg-violet-700 rounded-lg transition-colors">
+               className="flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-white bg-violet-600 hover:bg-violet-500 rounded-lg transition-colors">
               Get Started
             </a>
           </div>
@@ -194,123 +295,158 @@ export default function LandingPage() {
       </header>
 
       {/* ── Hero ── */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-violet-950 via-violet-900 to-indigo-900 text-white">
-        <div className="absolute inset-0 opacity-10"
-             style={{ backgroundImage: 'radial-gradient(white 1px, transparent 1px)', backgroundSize: '36px 36px' }} />
-        <div className="relative max-w-6xl mx-auto px-4 py-28 md:py-40 text-center">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/10
-                          text-violet-200 text-xs font-medium mb-8">
-            <Zap size={12} className="text-yellow-400" />
-            AI-powered intake — live in one day
+      <section className="relative overflow-hidden pt-24 pb-32">
+        {/* Grid background */}
+        <div className="absolute inset-0"
+             style={{ backgroundImage: 'linear-gradient(rgba(124,58,237,0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(124,58,237,0.06) 1px, transparent 1px)', backgroundSize: '48px 48px' }} />
+        {/* Glow */}
+        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[400px] rounded-full"
+             style={{ background: 'radial-gradient(ellipse, rgba(124,58,237,0.2) 0%, transparent 70%)' }} />
+
+        <div className="relative max-w-7xl mx-auto px-5">
+          <div className="flex flex-col lg:flex-row items-center gap-16 lg:gap-20">
+            {/* Left */}
+            <div className="flex-1 text-center lg:text-left">
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-violet-900/60 border border-violet-700/50 text-violet-300 text-xs font-semibold mb-8 tracking-wide">
+                <Zap size={11} className="text-yellow-400" />
+                LIVE IN ONE BUSINESS DAY
+              </div>
+              <h1 className="text-5xl sm:text-6xl lg:text-7xl font-black leading-[0.95] tracking-tight mb-8">
+                Other intake bots<br />
+                have scripts.<br />
+                <span className="text-transparent bg-clip-text"
+                      style={{ backgroundImage: 'linear-gradient(135deg, #a78bfa 0%, #7c3aed 50%, #6d28d9 100%)' }}>
+                  IntakeAI has<br />judgment.
+                </span>
+              </h1>
+              <p className="text-lg text-gray-400 leading-relaxed mb-10 max-w-xl mx-auto lg:mx-0">
+                Every competitor categorizes your calls. IntakeAI reasons through them —
+                primary matter, hidden secondary issues, urgency drivers, retention probability,
+                what's still missing — before your attorney picks up the phone.
+              </p>
+              <div className="flex flex-col sm:flex-row gap-4 justify-center lg:justify-start">
+                <button onClick={() => window.dispatchEvent(new Event('intakeai:open'))}
+                   className="flex items-center justify-center gap-2 px-8 py-4 text-base font-bold text-white bg-violet-600 hover:bg-violet-500 rounded-xl transition-colors shadow-lg shadow-violet-900/50 cursor-pointer">
+                  Try the Live Demo <ChevronRight size={18} />
+                </button>
+                <a href="#pricing"
+                   className="flex items-center justify-center gap-2 px-8 py-4 text-base font-semibold text-gray-300 border border-gray-700 hover:border-gray-500 hover:text-white rounded-xl transition-colors">
+                  See Pricing
+                </a>
+              </div>
+              <p className="text-gray-600 text-sm mt-5">No credit card required · First month free · No per-call billing ever</p>
+            </div>
+            {/* Right — reasoning card mockup */}
+            <div className="flex-shrink-0 lg:w-auto">
+              <div className="relative">
+                <div className="absolute -inset-4 rounded-3xl"
+                     style={{ background: 'radial-gradient(ellipse, rgba(124,58,237,0.2) 0%, transparent 70%)' }} />
+                <ReasoningCard />
+                {/* Floating badge */}
+                <div className="absolute -bottom-4 -right-4 bg-amber-500 text-gray-900 text-xs font-black px-3 py-2 rounded-xl shadow-lg">
+                  ⚡ 89% confidence · Fires in &lt; 2 sec
+                </div>
+              </div>
+            </div>
           </div>
-          <h1 className="text-4xl sm:text-5xl md:text-6xl font-extrabold leading-tight mb-6 max-w-4xl mx-auto">
-            Getting No One on the Phone<br />
-            <span className="text-violet-300">Is So Much Worse Than a Voicemail.</span>
-          </h1>
-          <p className="text-lg md:text-xl text-violet-100 mb-10 max-w-2xl mx-auto leading-relaxed">
-            When a potential client calls your firm and hits voicemail, they hang up and call your competitor.
-            IntakeAI answers every call and chat 24/7, qualifies the client, scores urgency, and texts your
-            attorney — before that client even puts their phone down.
-          </p>
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-            <button onClick={() => window.dispatchEvent(new Event('intakeai:open'))}
-               className="flex items-center gap-2 px-8 py-4 text-base font-semibold
-                          text-white bg-violet-500 hover:bg-violet-400 rounded-xl transition-colors
-                          shadow-lg shadow-violet-900/50 w-full sm:w-auto justify-center cursor-pointer">
-              Try the Live Demo <ChevronRight size={18} />
-            </button>
-            <a href="#how-it-works"
-               className="flex items-center gap-2 px-8 py-4 text-base font-medium
-                          text-white border border-white/20 hover:bg-white/10 rounded-xl transition-colors
-                          w-full sm:w-auto justify-center">
-              How It Works
-            </a>
-          </div>
-          <p className="text-violet-300 text-sm mt-6">No credit card required · First month free</p>
         </div>
       </section>
 
-      {/* ── Social proof bar ── */}
-      <div className="bg-violet-700 py-3">
-        <div className="max-w-6xl mx-auto px-4 flex flex-wrap justify-center gap-x-10 gap-y-2
-                        text-sm font-medium text-violet-100">
-          <span className="flex items-center gap-1.5"><Star size={13} className="text-yellow-400 fill-yellow-400" /> 4.9 / 5 attorney rating</span>
-          <span>✓ 500+ law firms onboarded</span>
-          <span>✓ 10,000+ intakes processed</span>
-          <span>✓ HIPAA-aware data handling</span>
+      {/* ── Social proof strip ── */}
+      <div className="border-y border-white/5 bg-white/[0.02] py-4">
+        <div className="max-w-7xl mx-auto px-5 flex flex-wrap justify-center gap-x-10 gap-y-2 text-sm font-medium text-gray-500">
+          <span className="flex items-center gap-1.5"><Star size={12} className="text-yellow-400 fill-yellow-400" /> 4.9 / 5 attorney rating</span>
+          <span className="text-gray-700">·</span>
+          <span>500+ law firms onboarded</span>
+          <span className="text-gray-700">·</span>
+          <span>10,000+ intakes processed</span>
+          <span className="text-gray-700">·</span>
+          <span>HIPAA-aware data handling</span>
+          <span className="text-gray-700">·</span>
+          <span>English + Spanish</span>
         </div>
       </div>
 
-      {/* ── Missed call pain ── */}
-      <section className="bg-gray-950 py-16 text-white">
-        <div className="max-w-4xl mx-auto px-4 text-center">
-          <p className="text-xs font-semibold tracking-widest text-violet-400 uppercase mb-4">The problem every firm has</p>
-          <h2 className="text-2xl md:text-3xl font-bold mb-6">
-            Every missed call is a case walking out the door.
-          </h2>
-          <p className="text-gray-400 max-w-2xl mx-auto mb-10 leading-relaxed">
-            62% of callers won't leave a voicemail. They hang up and dial the next result on Google.
-            After-hours, weekends, holidays — those are exactly the moments clients are searching for an attorney.
-            IntakeAI is there every single time.
-          </p>
-          <div className="grid sm:grid-cols-3 gap-6 text-center">
-            {[
-              { stat: '62%', label: 'of callers hang up instead of leaving a voicemail' },
-              { stat: '5 min', label: 'average response time for IntakeAI vs. hours for a callback' },
-              { stat: '24 / 7', label: 'coverage — nights, weekends, and holidays included' },
-            ].map(({ stat, label }) => (
-              <div key={stat} className="bg-white/5 rounded-2xl p-6 border border-white/10">
-                <p className="text-3xl font-extrabold text-violet-300 mb-2">{stat}</p>
-                <p className="text-sm text-gray-400 leading-snug">{label}</p>
-              </div>
-            ))}
-          </div>
+      {/* ── Why Competitors Lose ── */}
+      <section id="judgment" className="py-24 max-w-7xl mx-auto px-5">
+        <div className="text-center mb-14">
+          <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-4">What they won't tell you</p>
+          <h2 className="text-3xl md:text-4xl font-black text-white mb-4">The Gaps Every Competitor Leaves Open</h2>
+          <p className="text-gray-400 max-w-2xl mx-auto">We spent months studying Smith.ai, CaseGen, Clio Grow, Ruby, and Lawmatics. Here's what we found.</p>
         </div>
-      </section>
-
-      {/* ── Forgotten Callers ── */}
-      <section className="bg-gray-950 py-20 text-white border-t border-white/5">
-        <div className="max-w-5xl mx-auto px-4">
-          <div className="text-center mb-12">
-            <p className="text-xs font-semibold tracking-widest text-red-400 uppercase mb-4">What happens to callers who don't get answered</p>
-            <h2 className="text-2xl md:text-3xl font-bold mb-4">Thousands of clients are forgotten every day.</h2>
-            <p className="text-gray-400 max-w-2xl mx-auto leading-relaxed">
-              A caller who can't reach your firm doesn't wait. They move on — and most never come back.
-              Here's the data law firms don't want to see.
-            </p>
-          </div>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-12">
-            {[
-              { stat: '85%', label: "of callers who can't reach a firm won't try again", note: 'They call the next attorney instead' },
-              { stat: '27%', label: 'of law firm calls go unanswered on any given day', note: 'Source: Clio Legal Trends Report' },
-              { stat: '35%', label: 'of all legal inquiries — phone and web — never get any response', note: 'Ghost leads with zero follow-up' },
-              { stat: '$150K+', label: 'estimated annual revenue lost per firm from missed calls', note: 'Based on avg. case value × missed volume' },
-            ].map(({ stat, label, note }) => (
-              <div key={stat} className="bg-red-950/40 border border-red-800/30 rounded-2xl p-6 text-center">
-                <p className="text-3xl font-extrabold text-red-400 mb-2">{stat}</p>
-                <p className="text-sm text-gray-300 leading-snug mb-2">{label}</p>
-                <p className="text-xs text-gray-500 italic">{note}</p>
+        <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-4 mb-16">
+          {[
+            {
+              name: 'Smith.ai',
+              price: '$292 – $585/mo',
+              problem: 'Per-call billing spikes 20–30% above base. AI auto-escalates to expensive humans without your permission. Quality varies by agent.',
+              badge: 'Unpredictable billing',
+              badgeColor: '#dc2626',
+            },
+            {
+              name: 'CaseGen AI',
+              price: '$995/mo flat',
+              problem: 'Built by attorneys — solid intake, but just a receptionist. No reasoning, no evidence analysis, no firm knowledge engine. High price for a limited feature set.',
+              badge: 'Basic intake only',
+              badgeColor: '#d97706',
+            },
+            {
+              name: 'Clio Grow / Lawmatics',
+              price: 'Per-user pricing',
+              problem: 'Intake is a feature of a larger CRM platform. Not AI-first — forms and workflows, not reasoning. Requires the full ecosystem to work properly.',
+              badge: 'Not actually AI',
+              badgeColor: '#6b7280',
+            },
+            {
+              name: 'Ruby Receptionists',
+              price: '$449 – $1,499/mo',
+              problem: 'Human receptionists with limited hours. Quality-of-service reviews are mixed. No AI reasoning, no after-hours guarantees, no evidence analysis.',
+              badge: 'Just humans + phones',
+              badgeColor: '#6b7280',
+            },
+          ].map(c => (
+            <div key={c.name} className="bg-gray-900 border border-gray-800 rounded-2xl p-6">
+              <div className="flex items-start justify-between gap-2 mb-3">
+                <p className="font-bold text-white text-sm">{c.name}</p>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0"
+                      style={{ background: c.badgeColor + '22', color: c.badgeColor, border: `1px solid ${c.badgeColor}44` }}>
+                  {c.badge}
+                </span>
               </div>
-            ))}
-          </div>
-          {/* The caller journey when nobody answers */}
-          <div className="bg-white/5 border border-white/10 rounded-2xl p-8">
-            <p className="text-sm font-semibold text-gray-300 text-center mb-7 uppercase tracking-wide">What a forgotten caller does next</p>
-            <div className="flex flex-wrap justify-center gap-0">
+              <p className="text-xs text-violet-400 font-semibold mb-2">{c.price}</p>
+              <p className="text-xs text-gray-400 leading-relaxed">{c.problem}</p>
+            </div>
+          ))}
+        </div>
+
+        {/* The IntakeAI difference callout */}
+        <div className="bg-gradient-to-r from-violet-950 to-indigo-950 border border-violet-700/40 rounded-3xl p-8 md:p-12">
+          <div className="grid md:grid-cols-2 gap-10 items-center">
+            <div>
+              <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-4">The IntakeAI difference</p>
+              <h3 className="text-2xl md:text-3xl font-black text-white mb-4">
+                Flat rate. Real reasoning. Built for your firm in 24 hours.
+              </h3>
+              <p className="text-gray-300 leading-relaxed mb-6">
+                Starting at $149/month — no per-call billing, no surprise overages, no generic chatbot responses.
+                The AI reasons through every intake the way your best intake manager would,
+                gets smarter from your staff's corrections, and can be customized to your specific firm's rules the same day you ask.
+              </p>
+              <a href="#pricing" className="inline-flex items-center gap-2 px-6 py-3 bg-violet-600 hover:bg-violet-500 text-white font-bold rounded-xl transition-colors text-sm">
+                See Pricing <ChevronRight size={16} />
+              </a>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
               {[
-                { icon: '📱', step: 'Calls your firm', sub: 'after seeing your Google ad' },
-                { icon: '🔇', step: 'Gets voicemail', sub: 'or no answer at all' },
-                { icon: '❌', step: 'Doesn\'t leave a message', sub: '62% hang up immediately' },
-                { icon: '🔍', step: 'Goes back to Google', sub: 'and calls your competitor' },
-                { icon: '🤝', step: 'Hires someone else', sub: 'usually within 30 minutes' },
-              ].map(({ icon, step, sub }, i) => (
-                <div key={step} className="flex items-center">
-                  <div className="text-center px-4 py-2 w-32">
-                    <div className="text-2xl mb-2">{icon}</div>
-                    <p className="text-xs font-semibold text-white">{step}</p>
-                    <p className="text-xs text-gray-500 mt-1">{sub}</p>
-                  </div>
-                  {i < 4 && <div className="text-gray-600 text-lg flex-shrink-0">→</div>}
+                { label: 'Per-call billing', us: 'Never', them: 'Smith: $1.60–$11.50/call' },
+                { label: 'AI Reasoning', us: '9-dimension analysis', them: 'Category labels only' },
+                { label: 'Evidence exam', us: 'Photo + video analysis', them: 'Not offered' },
+                { label: 'Custom build time', us: '24 hours', them: 'Weeks or never' },
+              ].map(row => (
+                <div key={row.label} className="bg-white/5 rounded-xl p-4">
+                  <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wide mb-2">{row.label}</p>
+                  <p className="text-sm font-bold text-green-400 mb-1">✓ {row.us}</p>
+                  <p className="text-xs text-red-400/70">✗ {row.them}</p>
                 </div>
               ))}
             </div>
@@ -318,83 +454,94 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* ── Why Instant Engagement Matters ── */}
-      <section className="py-20 bg-white border-y border-gray-100">
-        <div className="max-w-5xl mx-auto px-4">
+      {/* ── Pain Stats ── */}
+      <section className="bg-gray-900 py-20 border-y border-white/5">
+        <div className="max-w-6xl mx-auto px-5">
           <div className="text-center mb-12">
-            <p className="text-xs font-semibold tracking-widest text-violet-500 uppercase mb-3">The data is clear</p>
-            <h2 className="text-3xl md:text-4xl font-bold text-gray-900">Why Instant Engagement Matters</h2>
+            <p className="text-xs font-bold tracking-widest text-red-400 uppercase mb-4">The numbers law firms don't want to see</p>
+            <h2 className="text-2xl md:text-3xl font-black text-white">Every missed call is a case walking out the door.</h2>
           </div>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-12">
             {[
-              { stat: '<10%', label: 'of potential clients reach a lawyer when they call', source: 'American Bar Association' },
-              { stat: '21×', label: 'more likely to convert when contacted within 5 minutes vs. 30 minutes', source: '' },
-              { stat: '391%', label: 'boost in conversions at a 1-minute response time vs. 160% at 2 minutes', source: '' },
-              { stat: '42%', label: 'of leads come in after hours — when your phone line goes quiet', source: '' },
-              { stat: '35%', label: 'of inquiries — phone and web combined — never get a response at all', source: '' },
-              { stat: '47%', label: 'more leads converted by firms using intake software vs. manual tracking', source: '' },
-            ].map(({ stat, label, source }) => (
-              <div key={stat} className="bg-violet-50 border border-violet-100 rounded-2xl p-6 flex flex-col gap-2">
-                <p className="text-4xl font-extrabold text-violet-700 leading-none">{stat}</p>
-                <p className="text-sm text-gray-700 leading-snug flex-1">{label}</p>
-                {source && <p className="text-xs text-gray-400 mt-1">— {source}</p>}
+              { stat: '62%', label: 'of callers hang up instead of leaving voicemail', note: 'They call your competitor next' },
+              { stat: '27%', label: 'of law firm calls go unanswered on any given day', note: 'Clio Legal Trends Report' },
+              { stat: '21×', label: 'more likely to close when contacted within 5 minutes vs. 30 minutes', note: 'Harvard Business Review' },
+              { stat: '$150K+', label: 'estimated annual revenue lost per firm from missed calls', note: 'Based on avg case value × missed volume' },
+            ].map(({ stat, label, note }) => (
+              <div key={stat} className="bg-red-950/30 border border-red-900/30 rounded-2xl p-6 text-center">
+                <p className="text-3xl font-black text-red-400 mb-2">{stat}</p>
+                <p className="text-sm text-gray-300 leading-snug mb-2">{label}</p>
+                <p className="text-xs text-gray-600 italic">{note}</p>
               </div>
             ))}
           </div>
-          <p className="text-center text-sm text-gray-400 mt-8">
-            Nearly half of legal inquiries come in as web contact, not calls — a phone-only firm is structurally missing half its intake.
-          </p>
+          {/* Caller journey */}
+          <div className="bg-white/5 border border-white/10 rounded-2xl p-8">
+            <p className="text-xs font-bold text-gray-400 text-center mb-7 uppercase tracking-wide">What a caller does when nobody answers</p>
+            <div className="flex flex-wrap justify-center gap-0">
+              {[
+                { icon: '📱', step: 'Calls your firm', sub: 'after your Google ad' },
+                { icon: '🔇', step: 'Gets voicemail', sub: 'or rings out' },
+                { icon: '❌', step: 'Hangs up', sub: '62% leave no message' },
+                { icon: '🔍', step: 'Back to Google', sub: 'calls next result' },
+                { icon: '🤝', step: 'Hires someone else', sub: 'within 30 minutes' },
+              ].map(({ icon, step, sub }, i) => (
+                <div key={step} className="flex items-center">
+                  <div className="text-center px-4 py-2 w-28">
+                    <div className="text-2xl mb-2">{icon}</div>
+                    <p className="text-xs font-bold text-white">{step}</p>
+                    <p className="text-xs text-gray-500 mt-0.5">{sub}</p>
+                  </div>
+                  {i < 4 && <div className="text-gray-600 text-base flex-shrink-0 mb-5">→</div>}
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       </section>
 
       {/* ── How It Works ── */}
-      <section id="how-it-works" className="max-w-6xl mx-auto px-4 py-24">
-        <div className="text-center mb-14">
-          <h2 className="text-3xl md:text-4xl font-bold mb-3">How IntakeAI Works</h2>
-          <p className="text-gray-500 max-w-xl mx-auto">
-            From first contact to attorney notification in under 5 minutes.
-          </p>
+      <section id="how-it-works" className="py-24 max-w-7xl mx-auto px-5">
+        <div className="text-center mb-16">
+          <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-4">The process</p>
+          <h2 className="text-3xl md:text-4xl font-black text-white mb-4">From first contact to attorney briefing in under 5 minutes</h2>
+          <p className="text-gray-400 max-w-xl mx-auto">Not a category label. A full intake analysis with reasoning, scoring, and next actions.</p>
         </div>
         <div className="grid sm:grid-cols-2 md:grid-cols-4 gap-6">
           {STEPS.map(({ n, title, desc }) => (
-            <div key={n} className="relative text-center p-6">
-              <div className="w-12 h-12 rounded-2xl bg-violet-100 text-violet-700 font-extrabold
-                              text-xl flex items-center justify-center mx-auto mb-4">
-                {n}
-              </div>
-              <h3 className="font-bold text-gray-900 mb-2">{title}</h3>
-              <p className="text-sm text-gray-500 leading-relaxed">{desc}</p>
+            <div key={n} className="relative p-6 bg-gray-900 border border-gray-800 rounded-2xl">
+              <div className="text-4xl font-black text-violet-900/60 mb-4 leading-none">{n}</div>
+              <h3 className="font-bold text-white mb-2 text-sm">{title}</h3>
+              <p className="text-xs text-gray-400 leading-relaxed">{desc}</p>
             </div>
           ))}
         </div>
       </section>
 
-      {/* ── Demo ── */}
-      <section id="demo" className="bg-violet-50 py-24">
-        <div className="max-w-6xl mx-auto px-4">
-          <div className="text-center mb-10">
-            <h2 className="text-3xl md:text-4xl font-bold mb-3">Try It Live — Right Now</h2>
-            <p className="text-gray-500 max-w-xl mx-auto">
-              This is the real intake bot your clients would interact with. Go ahead — give it a case.
-            </p>
+      {/* ── Live Demo ── */}
+      <section id="demo" className="bg-gray-900 border-y border-white/5 py-24">
+        <div className="max-w-7xl mx-auto px-5">
+          <div className="text-center mb-12">
+            <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-4">Try it now</p>
+            <h2 className="text-3xl md:text-4xl font-black text-white mb-3">This is the real intake bot. Right here.</h2>
+            <p className="text-gray-400 max-w-xl mx-auto">Give it a case. Mention an arrest, a deadline, a domestic situation. Watch what it does.</p>
           </div>
-          <div className="flex flex-col md:flex-row gap-10 items-start justify-center">
-            {/* Inline chat panel */}
+          <div className="flex flex-col md:flex-row gap-12 items-start justify-center">
             <div className="w-full max-w-sm mx-auto md:mx-0 flex-shrink-0">
               <IntakeChatWidget inline />
             </div>
-            {/* Side callouts */}
-            <div className="flex flex-col gap-5 max-w-xs mx-auto md:mx-0 pt-2">
+            <div className="flex flex-col gap-6 max-w-xs mx-auto md:mx-0 pt-2">
               {[
-                { icon: '🎯', title: 'Instant lead scoring', body: 'Try mentioning an arrest, a deadline, or an emergency. Watch the urgency flag fire.' },
-                { icon: '📲', title: 'Attorney alert fires', body: 'In production, your attorney gets an SMS and email the moment intake completes.' },
-                { icon: '🌙', title: 'Works at 2am', body: 'This same bot answers calls and chats on nights, weekends, and holidays — no human needed.' },
+                { icon: '⚡', title: 'Reasoning fires instantly', body: 'Try "I got arrested last night" or "my spouse served me papers." Watch it reason — not just label.' },
+                { icon: '📲', title: 'Attorney alert fires', body: 'In production, your attorney gets SMS + email with the full reasoning breakdown in under 5 minutes.' },
+                { icon: '🌙', title: 'Works at 2am', body: 'This bot answers calls and chats on nights, weekends, and holidays. No voicemail. No missed leads.' },
+                { icon: '🇪🇸', title: 'Fully bilingual', body: 'Intake in English and Spanish. Same AI, same reasoning, same quality — no separate configuration.' },
               ].map(({ icon, title, body }) => (
                 <div key={title} className="flex gap-4 items-start">
-                  <div className="text-2xl flex-shrink-0 mt-0.5">{icon}</div>
+                  <div className="text-xl flex-shrink-0 mt-0.5">{icon}</div>
                   <div>
-                    <p className="font-semibold text-gray-900 text-sm mb-1">{title}</p>
-                    <p className="text-sm text-gray-500 leading-relaxed">{body}</p>
+                    <p className="font-bold text-white text-sm mb-1">{title}</p>
+                    <p className="text-xs text-gray-400 leading-relaxed">{body}</p>
                   </div>
                 </div>
               ))}
@@ -404,118 +551,182 @@ export default function LandingPage() {
       </section>
 
       {/* ── Features ── */}
-      <section id="features" className="max-w-6xl mx-auto px-4 py-24">
-        <div className="text-center mb-14">
-          <h2 className="text-3xl md:text-4xl font-bold mb-3">Everything Your Firm Needs</h2>
-          <p className="text-gray-500 max-w-xl mx-auto">
-            One tool that handles intake, qualification, and attorney notification end-to-end.
-          </p>
+      <section id="features" className="py-24 max-w-7xl mx-auto px-5">
+        <div className="text-center mb-16">
+          <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-4">Everything included</p>
+          <h2 className="text-3xl md:text-4xl font-black text-white mb-4">Built for how law firms actually work</h2>
+          <p className="text-gray-400 max-w-2xl mx-auto">Not a chatbot bolted onto a CRM. A complete intake intelligence system — from the first ring to the attorney's briefing to the evidence review.</p>
         </div>
-        <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-6">
-          {FEATURES.map(({ icon: Icon, title, desc }) => (
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {FEATURES.map(({ icon: Icon, label, title, desc, accent }) => (
             <div key={title}
-                 className="p-6 rounded-2xl border border-gray-200 hover:border-violet-300
-                            hover:shadow-md transition-all">
-              <div className="w-11 h-11 rounded-xl bg-violet-100 flex items-center justify-center mb-4">
-                <Icon size={20} className="text-violet-700" />
+                 className="group p-6 rounded-2xl border border-gray-800 bg-gray-900 hover:border-gray-600 transition-all">
+              <div className="flex items-center gap-2 mb-4">
+                <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0"
+                     style={{ background: accent + '22' }}>
+                  <Icon size={17} style={{ color: accent }} />
+                </div>
+                <span className="text-[10px] font-bold uppercase tracking-widest"
+                      style={{ color: accent }}>{label}</span>
               </div>
-              <h3 className="font-bold text-gray-900 mb-2">{title}</h3>
-              <p className="text-sm text-gray-500 leading-relaxed">{desc}</p>
+              <h3 className="font-bold text-white mb-2 text-sm leading-snug">{title}</h3>
+              <p className="text-xs text-gray-400 leading-relaxed">{desc}</p>
             </div>
           ))}
         </div>
       </section>
 
-      {/* ── IntakeAI Impact ── */}
-      <section className="bg-violet-950 py-24 text-white">
-        <div className="max-w-5xl mx-auto px-4">
-          <div className="text-center mb-14">
-            <p className="text-xs font-semibold tracking-widest text-violet-300 uppercase mb-4">Real results, by the numbers</p>
-            <h2 className="text-3xl md:text-4xl font-bold mb-4">What IntakeAI Does for Your Firm</h2>
-            <p className="text-violet-300 max-w-2xl mx-auto">
-              Firms that switch to automated AI intake don't just stop missing calls — they fundamentally change how many cases they win.
-            </p>
-          </div>
-
-          {/* Before / After comparison */}
-          <div className="grid md:grid-cols-2 gap-6 mb-14">
-            <div className="bg-white/5 border border-white/10 rounded-2xl p-8">
-              <p className="text-base font-bold text-red-300 mb-6 flex items-center gap-2">
-                <span className="text-xl">😓</span> Without IntakeAI
+      {/* ── Evidence Examination showcase ── */}
+      <section className="bg-gray-900 border-y border-white/5 py-24">
+        <div className="max-w-7xl mx-auto px-5">
+          <div className="grid md:grid-cols-2 gap-16 items-center">
+            <div>
+              <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-4">Built for PI, criminal defense, and property cases</p>
+              <h2 className="text-3xl md:text-4xl font-black text-white mb-6">
+                Upload a photo.<br />Get a forensic report.
+              </h2>
+              <p className="text-gray-300 leading-relaxed mb-8">
+                Drop in a dashcam frame, accident scene photo, security camera screenshot, or property damage image.
+                The AI examines it with the attention of a board-certified forensic specialist —
+                cataloging exactly what's visible, flagging what should be there but isn't, and surfacing inconsistencies
+                that require attorney attention.
               </p>
-              <div className="space-y-4">
+              <div className="space-y-3">
                 {[
-                  ['Call answer rate', '~73% (1 in 4 missed)'],
-                  ['After-hours coverage', 'Voicemail or nothing'],
-                  ['Response time', '8+ hours average callback'],
-                  ['Leads lost to no follow-up', '35% of all inquiries'],
-                  ['Annual missed revenue', '$150,000+'],
-                  ['Weekend / holiday intake', 'None'],
-                ].map(([k, v]) => (
-                  <div key={k} className="flex justify-between text-sm border-b border-white/10 pb-3">
-                    <span className="text-gray-400">{k}</span>
-                    <span className="font-semibold text-red-300">{v}</span>
+                  { color: '#22c55e', label: 'Found', desc: 'Every item, condition, marking, and detail clearly visible' },
+                  { color: '#f59e0b', label: 'Missing / Not Visible', desc: 'Items you\'d expect in this type of evidence that aren\'t there' },
+                  { color: '#ef4444', label: 'Flagged for Attorney', desc: 'Inconsistencies and anomalies that change the case' },
+                  { color: '#6b7280', label: 'Quality Issues', desc: 'Anything that could hurt evidentiary value in court' },
+                ].map(({ color, label, desc }) => (
+                  <div key={label} className="flex items-start gap-3">
+                    <div className="w-2 h-2 rounded-full flex-shrink-0 mt-1.5" style={{ background: color }} />
+                    <div>
+                      <span className="text-sm font-bold" style={{ color }}>{label}</span>
+                      <span className="text-xs text-gray-400"> — {desc}</span>
+                    </div>
                   </div>
                 ))}
               </div>
             </div>
-            <div className="bg-violet-700/60 border border-violet-400/40 rounded-2xl p-8 relative">
-              <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full
-                              bg-yellow-400 text-yellow-900 text-xs font-bold whitespace-nowrap">
-                The IntakeAI difference
+            {/* Evidence card mockup */}
+            <div className="bg-gray-950 border border-gray-800 rounded-2xl overflow-hidden">
+              <div className="bg-gray-900 border-b border-gray-800 px-4 py-3 flex items-center gap-2">
+                <Eye size={14} className="text-cyan-400" />
+                <span className="text-xs font-bold text-white">Evidence Examination</span>
+                <span className="ml-auto text-[10px] px-2 py-0.5 rounded-full font-bold"
+                      style={{ background: '#22c55e22', color: '#22c55e', border: '1px solid #22c55e44' }}>Strong</span>
+                <span className="text-[10px] text-gray-500">91% conf</span>
               </div>
-              <p className="text-base font-bold text-yellow-300 mb-6 flex items-center gap-2">
-                <span className="text-xl">🚀</span> With IntakeAI
-              </p>
-              <div className="space-y-4">
-                {[
-                  ['Call answer rate', '100% — every call answered'],
-                  ['After-hours coverage', '24 / 7 including holidays'],
-                  ['Response time', 'Under 5 minutes to attorney'],
-                  ['Leads lost to no follow-up', 'Near zero — all logged'],
-                  ['Annual savings vs. receptionist', '$43,000+'],
-                  ['Weekend / holiday intake', 'Full AI intake, no gap'],
-                ].map(([k, v]) => (
-                  <div key={k} className="flex justify-between text-sm border-b border-violet-500/50 pb-3">
-                    <span className="text-violet-200">{k}</span>
-                    <span className="font-semibold text-yellow-300">{v}</span>
-                  </div>
-                ))}
+              <div className="p-4 space-y-4 text-xs">
+                <p className="text-gray-300 leading-relaxed italic">
+                  "Vehicle impact at approximately 40–50mph. Primary damage concentrated on driver-side front quarter panel. Tire marks consistent with emergency braking visible on asphalt."
+                </p>
+                <div>
+                  <p className="text-[10px] font-black text-green-500 uppercase tracking-wide mb-1.5">Found</p>
+                  <ul className="space-y-1">
+                    {['Front-end collision damage, driver side', 'Deployed airbag visible through windshield', 'License plate: partial TX 7K•-•••', 'Skid marks: ~38ft measured against lane markings', 'Timestamp: 2026-03-14 23:17 (security cam overlay)'].map(f => (
+                      <li key={f} className="flex gap-1.5 text-gray-300"><span className="text-green-500 flex-shrink-0">✓</span>{f}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div>
+                  <p className="text-[10px] font-black text-amber-500 uppercase tracking-wide mb-1.5">Missing / Not Visible</p>
+                  <ul className="space-y-1">
+                    {['Opposing vehicle not in frame', 'Point of impact on roadway not captured', 'Traffic signal state at time of collision'].map(m => (
+                      <li key={m} className="flex gap-1.5 text-amber-200/70"><span className="flex-shrink-0">⚠</span>{m}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div>
+                  <p className="text-[10px] font-black text-red-500 uppercase tracking-wide mb-1.5">Flagged</p>
+                  <ul className="space-y-1">
+                    {['Airbag deployed suggests 25+ mph impact — inconsistent with reported "slow-speed accident"', 'Fresh paint transfer on bumper doesn\'t match reported vehicle color'].map(f => (
+                      <li key={f} className="flex gap-1.5 text-red-300"><span className="flex-shrink-0">🚩</span>{f}</li>
+                    ))}
+                  </ul>
+                </div>
               </div>
             </div>
-          </div>
-
-          {/* Impact stat cards */}
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {[
-              { stat: '47%', label: 'more leads converted by firms using automated intake vs. manual tracking', icon: '📈' },
-              { stat: '21×', label: 'more likely to close a case when the client is contacted within 5 minutes', icon: '⚡' },
-              { stat: '0', label: 'missed calls — every inbound call and chat is captured and logged', icon: '📞' },
-              { stat: '30 days', label: 'typical time for firms to see measurable intake volume increase after setup', icon: '📅' },
-            ].map(({ stat, label, icon }) => (
-              <div key={stat} className="bg-white/5 border border-violet-400/20 rounded-2xl p-6 text-center">
-                <div className="text-2xl mb-3">{icon}</div>
-                <p className="text-3xl font-extrabold text-violet-200 mb-2">{stat}</p>
-                <p className="text-xs text-violet-300 leading-snug">{label}</p>
-              </div>
-            ))}
           </div>
         </div>
       </section>
 
+      {/* ── Before / After ── */}
+      <section className="py-24 max-w-7xl mx-auto px-5">
+        <div className="text-center mb-14">
+          <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-4">Real results</p>
+          <h2 className="text-3xl md:text-4xl font-black text-white">What changes when you switch</h2>
+        </div>
+        <div className="grid md:grid-cols-2 gap-6 mb-12">
+          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-8">
+            <p className="text-base font-bold text-red-400 mb-6 flex items-center gap-2">
+              <span className="text-xl">😓</span> Without IntakeAI
+            </p>
+            <div className="space-y-4">
+              {[
+                ['Call answer rate', '~73% — 1 in 4 missed'],
+                ['After-hours coverage', 'Voicemail or nothing'],
+                ['Response time', '8+ hours average callback'],
+                ['Intake analysis', 'Category label, maybe notes'],
+                ['Evidence review', 'Manual, takes 45+ minutes'],
+                ['Annual missed revenue', '$150,000+'],
+              ].map(([k, v]) => (
+                <div key={k} className="flex justify-between text-sm border-b border-gray-800 pb-3">
+                  <span className="text-gray-500">{k}</span>
+                  <span className="font-semibold text-red-400">{v}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="bg-gradient-to-br from-violet-950 to-indigo-950 border border-violet-700/50 rounded-2xl p-8 relative">
+            <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-amber-400 text-amber-900 text-xs font-black whitespace-nowrap">
+              The IntakeAI difference
+            </div>
+            <p className="text-base font-bold text-amber-300 mb-6 flex items-center gap-2">
+              <span className="text-xl">🚀</span> With IntakeAI
+            </p>
+            <div className="space-y-4">
+              {[
+                ['Call answer rate', '100% — every call captured'],
+                ['After-hours coverage', '24/7 including holidays'],
+                ['Response time', '< 5 min to attorney briefing'],
+                ['Intake analysis', '9-dimension reasoning + score'],
+                ['Evidence review', 'AI forensic report in seconds'],
+                ['Annual savings vs. receptionist', '$43,000+'],
+              ].map(([k, v]) => (
+                <div key={k} className="flex justify-between text-sm border-b border-violet-700/40 pb-3">
+                  <span className="text-violet-300">{k}</span>
+                  <span className="font-semibold text-amber-300">{v}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+        {/* Impact stats */}
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          {[
+            { stat: '47%', label: 'more leads converted by firms using automated intake vs. manual tracking', icon: '📈' },
+            { stat: '21×', label: 'more likely to close a case when the client is contacted within 5 minutes', icon: '⚡' },
+            { stat: '$149', label: 'per month starting — vs. $292–$1,499 for competitors that do less', icon: '💰' },
+            { stat: '24h', label: 'turnaround on any custom implementation request from your dashboard', icon: '🛠️' },
+          ].map(({ stat, label, icon }) => (
+            <div key={stat} className="bg-gray-900 border border-gray-800 rounded-2xl p-6 text-center">
+              <div className="text-2xl mb-3">{icon}</div>
+              <p className="text-3xl font-black text-violet-300 mb-2">{stat}</p>
+              <p className="text-xs text-gray-400 leading-snug">{label}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
       {/* ── Practice Areas ── */}
-      <section className="bg-violet-50 py-20">
-        <div className="max-w-6xl mx-auto px-4 text-center">
-          <h2 className="text-3xl md:text-4xl font-bold mb-3">Works for Every Practice Area</h2>
-          <p className="text-gray-500 max-w-xl mx-auto mb-12">
-            Whether you handle personal injury, criminal defense, family law, or anything in between —
-            IntakeAI captures and qualifies the right clients for your firm.
-          </p>
-          <div className="flex flex-wrap justify-center gap-3">
-            {PRACTICE_AREAS.map((area) => (
-              <span key={area}
-                    className="px-4 py-2 rounded-full bg-white border border-violet-200
-                               text-sm font-medium text-violet-800 shadow-sm">
+      <section className="bg-gray-900 border-y border-white/5 py-20">
+        <div className="max-w-6xl mx-auto px-5 text-center">
+          <h2 className="text-2xl md:text-3xl font-black text-white mb-3">Works for Every Practice Area</h2>
+          <p className="text-gray-400 max-w-xl mx-auto mb-10 text-sm">Firm-specific rules mean the AI knows what cases you take — and what you don't.</p>
+          <div className="flex flex-wrap justify-center gap-2.5">
+            {PRACTICE_AREAS.map(area => (
+              <span key={area} className="px-4 py-2 rounded-full bg-gray-800 border border-gray-700 text-sm font-medium text-gray-300 hover:border-violet-500 hover:text-white transition-colors cursor-default">
                 {area}
               </span>
             ))}
@@ -523,23 +734,46 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* ── Testimonials ── */}
-      <section className="bg-gray-50 py-24">
-        <div className="max-w-6xl mx-auto px-4">
-          <h2 className="text-3xl md:text-4xl font-bold text-center mb-14">Attorneys Love IntakeAI</h2>
-          <div className="grid md:grid-cols-3 gap-6">
-            {TESTIMONIALS.map(({ quote, name, firm }) => (
-              <div key={name} className="bg-white rounded-2xl p-7 shadow-sm border border-gray-100">
-                <div className="flex gap-0.5 mb-4">
-                  {[...Array(5)].map((_, i) => (
-                    <Star key={i} size={15} className="text-yellow-400 fill-yellow-400" />
-                  ))}
+      {/* ── Custom implementation ── */}
+      <section className="py-24 max-w-7xl mx-auto px-5">
+        <div className="grid md:grid-cols-2 gap-16 items-center">
+          <div>
+            <p className="text-xs font-bold tracking-widest text-green-400 uppercase mb-4">Built for your firm, not for "law firms in general"</p>
+            <h2 className="text-3xl md:text-4xl font-black text-white mb-6">Tell us what to build. It's live today.</h2>
+            <p className="text-gray-300 leading-relaxed mb-6">
+              Every IntakeAI model is custom-built for each firm. From your attorney dashboard,
+              submit a request — new routing logic, a custom intake question sequence, a third-party integration,
+              a specific rejection rule — and our team builds and deploys it within one business day.
+            </p>
+            <p className="text-gray-400 text-sm leading-relaxed mb-8">
+              Our competitors sell you a platform and leave you to configure it yourself.
+              We configure it for you, on your timeline, at your spec — and we do it fast.
+            </p>
+            <div className="flex items-center gap-4">
+              <div className="bg-green-900/40 border border-green-700/40 rounded-xl px-5 py-4 text-center flex-1">
+                <p className="text-2xl font-black text-green-400">24h</p>
+                <p className="text-xs text-gray-400 mt-1">turnaround on<br />custom requests</p>
+              </div>
+              <div className="bg-violet-900/40 border border-violet-700/40 rounded-xl px-5 py-4 text-center flex-1">
+                <p className="text-2xl font-black text-violet-400">$0</p>
+                <p className="text-xs text-gray-400 mt-1">extra charge for<br />standard customizations</p>
+              </div>
+            </div>
+          </div>
+          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
+            <p className="text-xs font-bold text-gray-500 uppercase tracking-wide">Example custom requests — delivered in 24 hours</p>
+            {[
+              { cat: 'Routing', text: 'Route all DUI calls directly to Attorney Martinez and notify him by text first, before the round-robin.' },
+              { cat: 'Rejection', text: 'Decline any caller that mentions a case more than 3 years old — explain the statute of limitations politely.' },
+              { cat: 'Integration', text: 'Push every completed intake directly into our Clio case management system with the AI summary as a note.' },
+              { cat: 'Intake question', text: 'For personal injury cases, ask specifically about prior medical conditions and current treatment provider.' },
+            ].map(r => (
+              <div key={r.text} className="border border-gray-700 rounded-xl p-4">
+                <div className="flex items-center gap-2 mb-2">
+                  <span className="text-[10px] font-black px-2 py-0.5 rounded bg-violet-900/60 text-violet-300 uppercase tracking-wide">{r.cat}</span>
+                  <span className="text-[10px] text-green-400 font-bold ml-auto">✓ Deployed in &lt; 24h</span>
                 </div>
-                <p className="text-gray-700 text-sm leading-relaxed mb-5">"{quote}"</p>
-                <div>
-                  <p className="font-semibold text-gray-900 text-sm">{name}</p>
-                  <p className="text-xs text-gray-500">{firm}</p>
-                </div>
+                <p className="text-xs text-gray-300 leading-relaxed">"{r.text}"</p>
               </div>
             ))}
           </div>
@@ -547,263 +781,288 @@ export default function LandingPage() {
       </section>
 
       {/* ── Receptionist ROI ── */}
-      <section className="bg-indigo-950 py-16 text-white">
-        <div className="max-w-4xl mx-auto px-4 text-center">
-          <h2 className="text-2xl md:text-3xl font-bold mb-10">IntakeAI vs. a Full-Time Receptionist</h2>
-          <div className="grid md:grid-cols-2 gap-6">
-            <div className="bg-white/10 rounded-2xl p-8 border border-white/10">
-              <p className="text-lg font-bold text-red-300 mb-4">Full-Time Receptionist</p>
-              {[
-                ['Annual salary', '$35,000 – $50,000'],
-                ['Benefits & payroll tax', '+$10,000 – $15,000'],
-                ['Hours covered', '8 hours/day, 5 days/week'],
-                ['After-hours calls', 'Missed — goes to voicemail'],
-                ['Sick days / vacation', 'Yes'],
-              ].map(([k, v]) => (
-                <div key={k} className="flex justify-between text-sm py-2 border-b border-white/10">
-                  <span className="text-white/70">{k}</span>
-                  <span className="font-semibold text-white">{v}</span>
-                </div>
-              ))}
-            </div>
-            <div className="bg-violet-600 rounded-2xl p-8 border border-violet-400 relative">
-              <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full
-                              bg-yellow-400 text-yellow-900 text-xs font-bold whitespace-nowrap">
-                Save $43,000+ per year
-              </div>
-              <p className="text-lg font-bold text-yellow-300 mb-4">IntakeAI</p>
-              {[
-                ['Annual cost', '$1,788 – $5,988'],
-                ['Benefits & payroll tax', 'None'],
-                ['Hours covered', '24 hours/day, 7 days/week'],
-                ['After-hours calls', 'Answered instantly by AI'],
-                ['Sick days / vacation', 'Never'],
-              ].map(([k, v]) => (
-                <div key={k} className="flex justify-between text-sm py-2 border-b border-violet-500">
-                  <span className="text-violet-200">{k}</span>
-                  <span className="font-semibold text-white">{v}</span>
-                </div>
-              ))}
-            </div>
+      <section className="bg-gray-900 border-y border-white/5 py-20">
+        <div className="max-w-4xl mx-auto px-5">
+          <h2 className="text-2xl md:text-3xl font-black text-white text-center mb-10">IntakeAI vs. the Alternatives</h2>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-gray-800">
+                  <th className="text-left text-xs text-gray-500 font-semibold py-3 pr-4">Option</th>
+                  <th className="text-right text-xs text-gray-500 font-semibold py-3 px-3">Monthly cost</th>
+                  <th className="text-right text-xs text-gray-500 font-semibold py-3 px-3">24/7</th>
+                  <th className="text-right text-xs text-gray-500 font-semibold py-3 px-3">AI Reasoning</th>
+                  <th className="text-right text-xs text-gray-500 font-semibold py-3 px-3">No per-call billing</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-800/60">
+                {[
+                  { name: 'Full-time receptionist', cost: '$4,200–$5,400', always: '❌', reasoning: '❌', flat: '—' },
+                  { name: 'Ruby Receptionists', cost: '$449–$1,499', always: '⚠ Limited', reasoning: '❌', flat: '—' },
+                  { name: 'Smith.ai', cost: '$292–$585+', always: '✓', reasoning: '❌', flat: '❌' },
+                  { name: 'CaseGen AI', cost: '$995', always: '✓', reasoning: '❌', flat: '✓' },
+                  { name: 'Clio Grow', cost: 'Per user', always: '❌', reasoning: '❌', flat: '—' },
+                  { name: 'IntakeAI', cost: '$149–$499', always: '✓', reasoning: '✓', flat: '✓', highlight: true },
+                ].map(row => (
+                  <tr key={row.name}
+                      className={row.highlight ? 'bg-violet-950/40' : ''}>
+                    <td className={`py-3.5 pr-4 font-semibold ${row.highlight ? 'text-violet-300' : 'text-gray-300'}`}>{row.name}</td>
+                    <td className={`py-3.5 px-3 text-right font-mono text-xs ${row.highlight ? 'text-amber-300 font-bold' : 'text-gray-400'}`}>{row.cost}</td>
+                    <td className="py-3.5 px-3 text-right text-xs">{row.always}</td>
+                    <td className="py-3.5 px-3 text-right text-xs">{row.reasoning}</td>
+                    <td className="py-3.5 px-3 text-right text-xs">{row.flat}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
+        </div>
+      </section>
+
+      {/* ── Testimonials ── */}
+      <section className="py-24 max-w-7xl mx-auto px-5">
+        <div className="text-center mb-14">
+          <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-4">From attorneys who switched</p>
+          <h2 className="text-3xl md:text-4xl font-black text-white">What firms say after switching</h2>
+        </div>
+        <div className="grid md:grid-cols-3 gap-6">
+          {TESTIMONIALS.map(({ quote, name, firm, stars }) => (
+            <div key={name} className="bg-gray-900 border border-gray-800 rounded-2xl p-7">
+              <div className="flex gap-0.5 mb-5">
+                {[...Array(stars)].map((_, i) => (
+                  <Star key={i} size={13} className="text-yellow-400 fill-yellow-400" />
+                ))}
+              </div>
+              <p className="text-gray-300 text-sm leading-relaxed mb-6">"{quote}"</p>
+              <div>
+                <p className="font-bold text-white text-sm">{name}</p>
+                <p className="text-xs text-gray-500 mt-0.5">{firm}</p>
+              </div>
+            </div>
+          ))}
         </div>
       </section>
 
       {/* ── Pricing ── */}
-      <section id="pricing" className="max-w-6xl mx-auto px-4 py-24">
-        <div className="text-center mb-14">
-          <h2 className="text-3xl md:text-4xl font-bold mb-3">Simple, Transparent Pricing</h2>
-          <p className="text-gray-500">From solo attorneys to large firms — a plan for every practice.</p>
-        </div>
-
-        {/* Standard tiers (non-enterprise) */}
-        {(() => {
-          const standard = plans.filter(p => p.badge_style !== 'dark');
-          const cols = standard.length <= 3 ? standard.length : 3;
-          return (
-            <div className={`grid gap-6 max-w-5xl mx-auto`}
-                 style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
-              {standard.map(plan => {
-                const hl = plan.highlight;
-                return (
-                  <div key={plan.key}
-                       className={`rounded-2xl p-8 flex flex-col relative shadow-sm
-                         ${hl ? 'border-violet-700 bg-violet-700 shadow-xl' : 'border border-gray-200 bg-white'}`}>
-                    {plan.badge && (
-                      <div className={`absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full text-xs font-bold whitespace-nowrap
-                        ${plan.badge_style === 'yellow'
-                          ? 'bg-yellow-400 text-yellow-900'
-                          : plan.badge_style === 'gray'
-                          ? 'bg-gray-100 text-gray-700 border border-gray-300'
-                          : 'bg-indigo-600 text-white'}`}>
-                        {plan.badge}
-                      </div>
-                    )}
-                    <p className={`font-bold text-xl mb-1 ${hl ? 'text-white' : 'text-gray-900'}`}>{plan.name}</p>
-                    <p className={`text-sm mb-6 ${hl ? 'text-violet-200' : 'text-gray-500'}`}>{plan.tagline}</p>
-                    <div className="flex items-end gap-1 mb-2">
-                      <span className={`text-4xl font-extrabold ${hl ? 'text-white' : 'text-gray-900'}`}>
-                        ${plan.price?.toLocaleString()}
-                      </span>
-                      <span className={`text-sm mb-2 ${hl ? 'text-violet-200' : 'text-gray-500'}`}>/{plan.interval}</span>
-                    </div>
-                    {plan.retainer ? (
-                      <p className={`text-xs mb-8 ${hl ? 'text-violet-300' : 'text-gray-400'}`}>
-                        ${plan.retainer.toLocaleString()} one-time retainer · {plan.trial_days > 0 ? 'First month free · ' : ''}Cancel anytime
-                      </p>
-                    ) : (
-                      <p className={`text-xs mb-8 ${hl ? 'text-violet-300' : 'text-gray-400'}`}>
-                        {plan.trial_days > 0 ? 'First month free · ' : ''}No retainer · Cancel anytime
-                      </p>
-                    )}
-                    <ul className="space-y-3 mb-8 flex-1">
-                      {plan.features?.map(f => (
-                        <li key={f} className={`flex items-center gap-2 text-sm ${hl ? 'text-violet-100' : 'text-gray-600'}`}>
-                          <span className={`font-bold ${hl ? 'text-yellow-400' : 'text-violet-600'}`}>✓</span> {f}
-                        </li>
-                      ))}
-                    </ul>
-
-                    {plan.responsibility_notice && (
-                      <div className="mb-6 rounded-xl bg-amber-50 border border-amber-200 p-4">
-                        <p className="text-xs font-bold text-amber-800 uppercase tracking-wide mb-2">Self-Serve — Important to Know</p>
-                        <ul className="space-y-1.5">
-                          {plan.responsibility_notice.map((line, i) => (
-                            <li key={i} className="text-xs text-amber-800 leading-snug flex gap-2">
-                              <span className="mt-0.5 flex-shrink-0">•</span>
-                              <span>{line}</span>
-                            </li>
-                          ))}
-                        </ul>
-                        <p className="text-xs text-amber-700 mt-2 font-medium">
-                          Need full management? <a href="/onboarding?plan=pro" className="underline font-semibold">Upgrade to Pro →</a>
-                        </p>
-                      </div>
-                    )}
-
-                    <button
-                      onClick={() => plan.contact_sales ? openSales(plan.key) : startCheckout(plan.key)}
-                      disabled={checkoutLoading === plan.key}
-                      className={`w-full py-3.5 rounded-xl font-semibold text-sm disabled:opacity-70
-                        transition-colors flex items-center justify-center gap-2
-                        ${hl
-                          ? 'bg-white text-violet-700 hover:bg-violet-50'
-                          : 'bg-violet-600 text-white hover:bg-violet-700'}`}>
-                      {checkoutLoading === plan.key
-                        ? <><span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" /> Redirecting…</>
-                        : plan.cta}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          );
-        })()}
-
-        {/* Enterprise / dark tiers — wide card layout */}
-        {plans.filter(p => p.badge_style === 'dark').map(plan => (
-          <div key={plan.key} className="mt-8 max-w-5xl mx-auto rounded-2xl border border-gray-200 bg-gradient-to-r from-slate-900 to-indigo-950 shadow-xl overflow-hidden">
-            <div className="flex flex-col md:flex-row items-center gap-8 p-8 md:p-10">
-              <div className="flex-1">
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-yellow-400/10 border border-yellow-400/30 mb-4">
-                  <span className="text-yellow-400 text-xs font-bold tracking-wider uppercase">{plan.badge} — {plan.name}</span>
-                </div>
-                <p className="text-2xl font-bold text-white mb-2">{plan.tagline}</p>
-                {plan.description && (
-                  <p className="text-slate-300 text-sm leading-relaxed mb-2">{plan.description}</p>
-                )}
-                {plan.price ? (
-                  <div className="flex flex-wrap gap-6 text-sm mt-4">
-                    <div>
-                      <p className="text-slate-400 text-xs mb-1">Monthly base</p>
-                      <p className="text-white font-bold text-xl">${plan.price?.toLocaleString()}<span className="text-slate-400 font-normal text-sm">/mo</span></p>
-                    </div>
-                    {plan.seat_price && (
-                      <div>
-                        <p className="text-slate-400 text-xs mb-1">Per attorney seat</p>
-                        <p className="text-white font-bold text-xl">${plan.seat_price}<span className="text-slate-400 font-normal text-sm">/seat/mo</span></p>
-                      </div>
-                    )}
-                    {plan.retainer && (
-                      <div>
-                        <p className="text-slate-400 text-xs mb-1">Setup retainer</p>
-                        <p className="text-white font-bold text-xl">${plan.retainer?.toLocaleString()}<span className="text-slate-400 font-normal text-sm"> one-time</span></p>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="mt-4">
-                    <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-yellow-400/10 border border-yellow-400/30">
-                      <span className="text-yellow-300 font-bold text-sm">Enterprise</span>
-                      <span className="text-slate-300 text-sm">— Custom Pricing</span>
-                    </div>
-                    <p className="text-slate-400 text-xs mt-2">Pricing is tailored to your firm's size and needs. Contact us for a quote.</p>
-                  </div>
-                )}
-              </div>
-              <div className="flex flex-col gap-3 min-w-[200px]">
-                <ul className="space-y-2 mb-4">
-                  {plan.features?.map(f => (
-                    <li key={f} className="flex items-center gap-2 text-sm text-slate-200">
-                      <span className="text-yellow-400 font-bold">✓</span> {f}
-                    </li>
-                  ))}
-                </ul>
-                {plan.features_footer && (
-                  <p className="text-xs text-slate-400 mb-3 leading-snug">{plan.features_footer}</p>
-                )}
-                <button onClick={() => openSales(plan.key)}
-                        className="w-full py-3.5 rounded-xl font-semibold text-sm bg-yellow-400 text-slate-900 hover:bg-yellow-300 transition-colors">
-                  {plan.cta}
-                </button>
-                {plan.sales_email && (
-                  <p className="text-xs text-slate-400 text-center mt-2">
-                    Contact us at: <a href={`mailto:${plan.sales_email}`} className="text-yellow-400 hover:text-yellow-300">{plan.sales_email}</a>
-                  </p>
-                )}
-              </div>
-            </div>
-            {plan.storage_notice && (
-              <div className="border-t border-white/10 px-8 md:px-10 py-5 bg-white/5">
-                <p className="text-xs font-bold text-yellow-400/80 uppercase tracking-wide mb-2">Storage &amp; Data — Enterprise Terms</p>
-                <ul className="space-y-1.5">
-                  {plan.storage_notice.map((line, i) => (
-                    <li key={i} className="text-xs text-slate-400 leading-snug flex gap-2">
-                      <span className="mt-0.5 flex-shrink-0 text-yellow-400/60">•</span>
-                      <span>{line}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+      <section id="pricing" className="bg-gray-900 border-y border-white/5 py-24">
+        <div className="max-w-7xl mx-auto px-5">
+          <div className="text-center mb-14">
+            <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-4">Transparent pricing</p>
+            <h2 className="text-3xl md:text-4xl font-black text-white mb-3">No per-call billing. Ever.</h2>
+            <p className="text-gray-400 max-w-xl mx-auto">Flat monthly rate. No surprises. Cancel anytime. First month free on all self-serve plans.</p>
           </div>
-        ))}
 
-        <p className="text-center text-sm text-gray-400 mt-10">
-          Self-serve plans include your first month free. Enterprise pricing is scoped per firm.
-        </p>
+          {/* Standard plans */}
+          {(() => {
+            const standard = plans.filter(p => p.badge_style !== 'dark');
+            const cols = Math.min(standard.length, 3);
+            return (
+              <div className="grid gap-6 max-w-5xl mx-auto"
+                   style={{ gridTemplateColumns: `repeat(${cols || 3}, minmax(0, 1fr))` }}>
+                {standard.map(plan => {
+                  const hl = plan.highlight;
+                  return (
+                    <div key={plan.key}
+                         className={`rounded-2xl p-8 flex flex-col relative ${
+                           hl
+                             ? 'bg-violet-700 border border-violet-500 shadow-xl shadow-violet-900/30'
+                             : 'bg-gray-950 border border-gray-800'
+                         }`}>
+                      {plan.badge && (
+                        <div className={`absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full text-xs font-bold whitespace-nowrap
+                          ${plan.badge_style === 'yellow' ? 'bg-amber-400 text-amber-900'
+                            : plan.badge_style === 'gray' ? 'bg-gray-700 text-gray-200 border border-gray-600'
+                            : 'bg-indigo-600 text-white'}`}>
+                          {plan.badge}
+                        </div>
+                      )}
+                      <p className={`font-black text-xl mb-1 ${hl ? 'text-white' : 'text-white'}`}>{plan.name}</p>
+                      <p className={`text-sm mb-6 ${hl ? 'text-violet-200' : 'text-gray-500'}`}>{plan.tagline}</p>
+                      <div className="flex items-end gap-1 mb-2">
+                        <span className={`text-4xl font-black ${hl ? 'text-white' : 'text-white'}`}>
+                          ${plan.price?.toLocaleString()}
+                        </span>
+                        <span className={`text-sm mb-1.5 ${hl ? 'text-violet-200' : 'text-gray-500'}`}>/{plan.interval}</span>
+                      </div>
+                      {plan.retainer ? (
+                        <p className={`text-xs mb-8 ${hl ? 'text-violet-300' : 'text-gray-500'}`}>
+                          ${plan.retainer.toLocaleString()} one-time retainer · {plan.trial_days > 0 ? 'First month free · ' : ''}Cancel anytime
+                        </p>
+                      ) : (
+                        <p className={`text-xs mb-8 ${hl ? 'text-violet-300' : 'text-gray-500'}`}>
+                          {plan.trial_days > 0 ? 'First month free · ' : ''}No retainer · Cancel anytime
+                        </p>
+                      )}
+                      <ul className="space-y-3 mb-8 flex-1">
+                        {plan.features?.map(f => (
+                          <li key={f} className={`flex items-start gap-2 text-sm ${hl ? 'text-violet-100' : 'text-gray-400'}`}>
+                            <span className={`font-bold mt-0.5 flex-shrink-0 ${hl ? 'text-amber-300' : 'text-violet-500'}`}>✓</span>
+                            {f}
+                          </li>
+                        ))}
+                      </ul>
+                      {plan.responsibility_notice && (
+                        <div className="mb-6 rounded-xl bg-amber-950/40 border border-amber-700/30 p-4">
+                          <p className="text-xs font-bold text-amber-400 uppercase tracking-wide mb-2">Self-Serve — Important to Know</p>
+                          <ul className="space-y-1.5">
+                            {plan.responsibility_notice.map((line, i) => (
+                              <li key={i} className="text-xs text-amber-200/70 leading-snug flex gap-2">
+                                <span className="mt-0.5 flex-shrink-0">•</span><span>{line}</span>
+                              </li>
+                            ))}
+                          </ul>
+                          <p className="text-xs text-amber-400 mt-2 font-medium">
+                            Need full management? <a href="/onboarding?plan=pro" className="underline font-semibold">Upgrade to Pro →</a>
+                          </p>
+                        </div>
+                      )}
+                      <button
+                        onClick={() => plan.contact_sales ? openSales(plan.key) : startCheckout(plan.key)}
+                        disabled={checkoutLoading === plan.key}
+                        className={`w-full py-3.5 rounded-xl font-bold text-sm disabled:opacity-60 transition-colors flex items-center justify-center gap-2
+                          ${hl ? 'bg-white text-violet-700 hover:bg-violet-50' : 'bg-violet-600 text-white hover:bg-violet-500'}`}>
+                        {checkoutLoading === plan.key
+                          ? <><span className="w-4 h-4 border-2 border-current/40 border-t-current rounded-full animate-spin" />Redirecting…</>
+                          : plan.cta}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
+
+          {/* Enterprise plans */}
+          {plans.filter(p => p.badge_style === 'dark').map(plan => (
+            <div key={plan.key} className="mt-8 max-w-5xl mx-auto rounded-2xl border border-gray-700 bg-gradient-to-r from-slate-900 to-indigo-950 shadow-xl overflow-hidden">
+              <div className="flex flex-col md:flex-row items-center gap-8 p-8 md:p-10">
+                <div className="flex-1">
+                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400/10 border border-amber-400/30 mb-4">
+                    <span className="text-amber-400 text-xs font-black tracking-wider uppercase">{plan.badge} — {plan.name}</span>
+                  </div>
+                  <p className="text-2xl font-black text-white mb-2">{plan.tagline}</p>
+                  {plan.description && <p className="text-slate-300 text-sm leading-relaxed mb-2">{plan.description}</p>}
+                  {plan.price ? (
+                    <div className="flex flex-wrap gap-6 text-sm mt-4">
+                      <div>
+                        <p className="text-slate-400 text-xs mb-1">Monthly base</p>
+                        <p className="text-white font-black text-xl">${plan.price?.toLocaleString()}<span className="text-slate-400 font-normal text-sm">/mo</span></p>
+                      </div>
+                      {plan.seat_price && (
+                        <div>
+                          <p className="text-slate-400 text-xs mb-1">Per attorney seat</p>
+                          <p className="text-white font-black text-xl">${plan.seat_price}<span className="text-slate-400 font-normal text-sm">/seat/mo</span></p>
+                        </div>
+                      )}
+                      {plan.retainer && (
+                        <div>
+                          <p className="text-slate-400 text-xs mb-1">Setup retainer</p>
+                          <p className="text-white font-black text-xl">${plan.retainer?.toLocaleString()}<span className="text-slate-400 font-normal text-sm"> one-time</span></p>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="mt-4">
+                      <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-400/10 border border-amber-400/30">
+                        <span className="text-amber-300 font-black text-sm">Enterprise</span>
+                        <span className="text-slate-300 text-sm">— Custom Pricing</span>
+                      </div>
+                      <p className="text-slate-400 text-xs mt-2">Pricing is tailored to your firm's size and needs.</p>
+                    </div>
+                  )}
+                </div>
+                <div className="flex flex-col gap-3 min-w-[200px]">
+                  <ul className="space-y-2 mb-4">
+                    {plan.features?.map(f => (
+                      <li key={f} className="flex items-center gap-2 text-sm text-slate-200">
+                        <span className="text-amber-400 font-bold">✓</span>{f}
+                      </li>
+                    ))}
+                  </ul>
+                  {plan.features_footer && <p className="text-xs text-slate-400 mb-3 leading-snug">{plan.features_footer}</p>}
+                  <button onClick={() => openSales(plan.key)}
+                          className="w-full py-3.5 rounded-xl font-bold text-sm bg-amber-400 text-slate-900 hover:bg-amber-300 transition-colors">
+                    {plan.cta}
+                  </button>
+                  {plan.sales_email && (
+                    <p className="text-xs text-slate-400 text-center mt-1">
+                      <a href={`mailto:${plan.sales_email}`} className="text-amber-400 hover:text-amber-300">{plan.sales_email}</a>
+                    </p>
+                  )}
+                </div>
+              </div>
+              {plan.storage_notice && (
+                <div className="border-t border-white/10 px-8 md:px-10 py-5 bg-white/5">
+                  <p className="text-xs font-black text-amber-400/80 uppercase tracking-wide mb-2">Storage &amp; Data — Enterprise Terms</p>
+                  <ul className="space-y-1.5">
+                    {plan.storage_notice.map((line, i) => (
+                      <li key={i} className="text-xs text-slate-400 leading-snug flex gap-2">
+                        <span className="mt-0.5 flex-shrink-0 text-amber-400/60">•</span><span>{line}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          ))}
+
+          <p className="text-center text-xs text-gray-600 mt-10">
+            Self-serve plans include your first month free. Enterprise pricing is scoped per firm. No per-call billing on any plan.
+          </p>
+        </div>
       </section>
 
       {/* ── FAQ ── */}
-      <section id="faq" className="max-w-3xl mx-auto px-4 py-24">
+      <section id="faq" className="py-24 max-w-3xl mx-auto px-5">
         <div className="text-center mb-12">
-          <h2 className="text-3xl md:text-4xl font-bold mb-3">Frequently Asked Questions</h2>
-          <p className="text-gray-500">Everything law firms ask before getting started.</p>
+          <h2 className="text-3xl md:text-4xl font-black text-white mb-3">Questions attorneys ask</h2>
+          <p className="text-gray-400 text-sm">Especially about the switch from Smith.ai or CaseGen.</p>
         </div>
-        <div className="space-y-3">
+        <div className="space-y-2">
           {FAQS.map(({ q, a }) => <FaqItem key={q} q={q} a={a} />)}
         </div>
       </section>
 
       {/* ── Final CTA ── */}
-      <section className="bg-violet-700 py-20 text-center text-white">
-        <div className="max-w-2xl mx-auto px-4">
-          <h2 className="text-3xl md:text-4xl font-bold mb-4">Start Capturing Leads Tonight</h2>
-          <p className="text-violet-200 mb-8 text-lg">
-            Add IntakeAI to your website in one afternoon. Your first intake could come in before you go to sleep.
+      <section className="py-24 text-center">
+        <div className="max-w-2xl mx-auto px-5">
+          <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-6">Start tonight</p>
+          <h2 className="text-4xl md:text-5xl font-black text-white mb-5 leading-tight">
+            Your next client is calling right now.<br />
+            <span className="text-violet-400">Is anyone answering?</span>
+          </h2>
+          <p className="text-gray-400 mb-10 leading-relaxed">
+            Add IntakeAI to your firm in one afternoon.
+            Your first intake — with full AI reasoning, lead scoring, and attorney alert — could come in before you go to sleep tonight.
           </p>
-          <button onClick={() => window.dispatchEvent(new Event('intakeai:open'))}
-             className="inline-flex items-center gap-2 px-8 py-4 text-base font-semibold
-                        text-violet-700 bg-white hover:bg-violet-50 rounded-xl transition-colors shadow-lg cursor-pointer">
-            Try the Live Demo <ChevronRight size={18} />
-          </button>
+          <div className="flex flex-col sm:flex-row gap-4 justify-center">
+            <button onClick={() => window.dispatchEvent(new Event('intakeai:open'))}
+               className="inline-flex items-center justify-center gap-2 px-8 py-4 text-base font-bold text-white bg-violet-600 hover:bg-violet-500 rounded-xl transition-colors shadow-lg shadow-violet-900/50 cursor-pointer">
+              Try the Live Demo <ChevronRight size={18} />
+            </button>
+            <a href="#pricing"
+               className="inline-flex items-center justify-center gap-2 px-8 py-4 text-base font-semibold text-gray-300 border border-gray-700 hover:border-gray-500 hover:text-white rounded-xl transition-colors">
+              View Pricing
+            </a>
+          </div>
+          <p className="text-gray-600 text-sm mt-5">First month free · No per-call billing · Cancel anytime</p>
         </div>
       </section>
 
       {/* ── Footer ── */}
-      <footer className="bg-gray-950 text-gray-500 py-10">
-        <div className="max-w-6xl mx-auto px-4 flex flex-col md:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
+      <footer className="bg-gray-950 border-t border-white/5 py-10">
+        <div className="max-w-7xl mx-auto px-5 flex flex-col md:flex-row items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5">
             <div className="w-7 h-7 rounded-lg bg-violet-600 flex items-center justify-center">
               <Scale size={13} className="text-white" />
             </div>
-            <span className="font-bold text-white text-sm">IntakeAI</span>
+            <span className="font-black text-white text-sm tracking-tight">IntakeAI</span>
           </div>
-          <p className="text-xs text-center">
-            © {new Date().getFullYear()} IntakeAI. All rights reserved. &nbsp;|&nbsp;
-            Built for law firms that don't miss leads.
+          <p className="text-xs text-gray-600 text-center">
+            © {new Date().getFullYear()} IntakeAI. All rights reserved.
+            &nbsp;|&nbsp; The AI that reasons through intakes, not just sorts them.
           </p>
-          <div className="flex gap-5 text-xs items-center flex-wrap justify-center">
+          <div className="flex gap-5 text-xs text-gray-500 items-center flex-wrap justify-center">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
             <a href="mailto:hello@myintakeai.com" className="hover:text-white transition-colors">hello@myintakeai.com</a>
             <a href="/privacy" className="hover:text-white transition-colors">Privacy</a>
