@@ -5,6 +5,9 @@ import PricingPage from './pages/PricingPage.jsx';
 import WhyWeWinPage from './pages/WhyWeWinPage.jsx';
 import HowItWorksPage from './pages/HowItWorksPage.jsx';
 import FeaturesPage from './pages/FeaturesPage.jsx';
+import EvidencePage from './pages/EvidencePage.jsx';
+import StatsPage from './pages/StatsPage.jsx';
+import DemoPage from './pages/DemoPage.jsx';
 import ProspectTracker from './pages/ProspectTracker.jsx';
 import OnboardingPage from './pages/OnboardingPage.jsx';
 import AttorneyLogin from './pages/attorney/AttorneyLogin.jsx';
@@ -18,19 +21,22 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/pricing" element={<PricingPage />} />
-        <Route path="/why-we-win" element={<WhyWeWinPage />} />
-        <Route path="/how-it-works" element={<HowItWorksPage />} />
-        <Route path="/features" element={<FeaturesPage />} />
-        <Route path="/admin" element={<ProspectTracker />} />
-        <Route path="/onboarding" element={<OnboardingPage />} />
-        <Route path="/schedule" element={<SchedulePage />} />
-        <Route path="/attorney/login" element={<AttorneyLogin />} />
-        <Route path="/attorney/verify" element={<AttorneyVerify />} />
-        <Route path="/attorney/dashboard" element={<AttorneyDashboard />} />
+        <Route path="/pricing"        element={<PricingPage />} />
+        <Route path="/why-we-win"     element={<WhyWeWinPage />} />
+        <Route path="/how-it-works"   element={<HowItWorksPage />} />
+        <Route path="/features"       element={<FeaturesPage />} />
+        <Route path="/evidence"       element={<EvidencePage />} />
+        <Route path="/stats"          element={<StatsPage />} />
+        <Route path="/demo"           element={<DemoPage />} />
+        <Route path="/admin"          element={<ProspectTracker />} />
+        <Route path="/onboarding"     element={<OnboardingPage />} />
+        <Route path="/schedule"       element={<SchedulePage />} />
+        <Route path="/attorney/login"        element={<AttorneyLogin />} />
+        <Route path="/attorney/verify"       element={<AttorneyVerify />} />
+        <Route path="/attorney/dashboard"    element={<AttorneyDashboard />} />
         <Route path="/attorney/set-password" element={<SetPassword />} />
-        <Route path="/quote" element={<QuoteCalculator />} />
-        <Route path="*" element={<LandingPage />} />
+        <Route path="/quote"          element={<QuoteCalculator />} />
+        <Route path="*"               element={<LandingPage />} />
       </Routes>
     </BrowserRouter>
   );

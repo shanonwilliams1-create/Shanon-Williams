@@ -1,37 +1,64 @@
 import { useState, useEffect } from 'react';
-import { Scale, Menu, X } from 'lucide-react';
+import { Scale, Menu, X, ChevronLeft, ChevronRight } from 'lucide-react';
 
 const NAV_LINKS = [
-  { href: '/',              label: 'Home'         },
-  { href: '/why-we-win',   label: 'Why We Win'   },
-  { href: '/how-it-works', label: 'How It Works' },
-  { href: '/features',     label: 'Features'     },
-  { href: '/pricing',      label: 'Pricing'      },
+  { href: '/',              label: 'Home'        },
+  { href: '/why-we-win',   label: 'Why We Win'  },
+  { href: '/stats',        label: 'The Numbers' },
+  { href: '/how-it-works', label: 'How It Works'},
+  { href: '/features',     label: 'Features'    },
+  { href: '/evidence',     label: 'Evidence'    },
+  { href: '/demo',         label: 'Live Demo'   },
+  { href: '/pricing',      label: 'Pricing'     },
 ];
 
+const PAGE_ORDER = ['/', '/why-we-win', '/stats', '/how-it-works', '/features', '/evidence', '/demo', '/pricing'];
+
 const BOTTOM_TABS = [
-  { href: '/',              label: 'Home',     icon: '🏠' },
-  { href: '/why-we-win',   label: 'Why Us',   icon: '⚡' },
+  { href: '/',              label: 'Home',    icon: '🏠' },
+  { href: '/why-we-win',   label: 'Why Us',  icon: '⚡' },
   { href: '/features',     label: 'Features', icon: '🧠' },
   { href: '/pricing',      label: 'Pricing',  icon: '💰' },
 ];
 
-// Languages supported by Google Translate auto-detection
 const SUPPORTED_LANGS = new Set([
   'es','fr','pt','de','zh','ko','ja','ar','ru','hi','it','vi',
   'pl','nl','tr','sv','da','fi','no','el','cs','ro','hu','sk',
   'bg','hr','uk','th','id','ms','tl','bn','ta','te','ml','ur',
 ]);
 
+export function PagePrevNext({ current }) {
+  const idx  = PAGE_ORDER.indexOf(current);
+  const prev = idx > 0  ? PAGE_ORDER[idx - 1] : null;
+  const next = idx >= 0 && idx < PAGE_ORDER.length - 1 ? PAGE_ORDER[idx + 1] : null;
+  const label = (href) => NAV_LINKS.find(l => l.href === href)?.label || '';
+
+  if (!prev && !next) return null;
+  return (
+    <div className="flex justify-between items-center mt-8 pt-6 border-t border-white/5">
+      {prev
+        ? <a href={prev} className="inline-flex items-center gap-1.5 px-5 py-2.5 text-sm font-semibold text-gray-300 border border-gray-700 hover:border-gray-500 hover:text-white rounded-xl transition-colors">
+            <ChevronLeft size={15} /> {label(prev)}
+          </a>
+        : <span />
+      }
+      {next
+        ? <a href={next} className="inline-flex items-center gap-1.5 px-5 py-2.5 text-sm font-bold text-white bg-violet-600 hover:bg-violet-500 rounded-xl transition-colors">
+            {label(next)} <ChevronRight size={15} />
+          </a>
+        : <span />
+      }
+    </div>
+  );
+}
+
 export default function PageNav({ current = '' }) {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    // Auto-translate once per session — no prompt, no banner
     if (sessionStorage.getItem('lang_applied')) return;
     const lang = (navigator.language || navigator.userLanguage || '').split('-')[0].toLowerCase();
     if (!lang || lang === 'en' || !SUPPORTED_LANGS.has(lang)) return;
-
     const applyTranslate = () => {
       const sel = document.querySelector('.goog-te-combo');
       if (sel) {
@@ -40,28 +67,20 @@ export default function PageNav({ current = '' }) {
         sessionStorage.setItem('lang_applied', lang);
       }
     };
-
-    // Widget may not be mounted yet — retry until it appears
     if (document.querySelector('.goog-te-combo')) {
       applyTranslate();
     } else {
       const interval = setInterval(() => {
-        if (document.querySelector('.goog-te-combo')) {
-          clearInterval(interval);
-          applyTranslate();
-        }
+        if (document.querySelector('.goog-te-combo')) { clearInterval(interval); applyTranslate(); }
       }, 200);
-      // Give up after 5 seconds if widget never loads
       setTimeout(() => clearInterval(interval), 5000);
     }
   }, []);
 
   return (
     <>
-      {/* Header */}
       <header className="sticky top-0 z-40 bg-gray-950/95 backdrop-blur border-b border-white/5">
         <div className="max-w-7xl mx-auto px-5 py-3.5 flex items-center justify-between">
-          {/* Logo */}
           <a href="/" className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-violet-600 flex items-center justify-center">
               <Scale size={15} className="text-white" />
@@ -69,13 +88,12 @@ export default function PageNav({ current = '' }) {
             <span className="font-extrabold text-white text-lg tracking-tight">IntakeAI</span>
           </a>
 
-          {/* Desktop nav */}
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-gray-400">
-            {NAV_LINKS.map(({ href, label }) => {
-              const isActive = current === href || (current === '' && href === '/');
+          <nav className="hidden md:flex items-center gap-5 text-sm font-medium text-gray-400">
+            {NAV_LINKS.filter(l => l.href !== '/').map(({ href, label }) => {
+              const isActive = current === href;
               return (
                 <a key={href} href={href}
-                   className={`transition-colors ${isActive
+                   className={`transition-colors text-xs ${isActive
                      ? 'text-white font-semibold border-b border-violet-500 pb-0.5'
                      : 'hover:text-white'}`}>
                   {label}
@@ -84,7 +102,6 @@ export default function PageNav({ current = '' }) {
             })}
           </nav>
 
-          {/* Right side */}
           <div className="flex items-center gap-3">
             <div id="google_translate_element" className="hidden sm:block" />
             <button
@@ -105,7 +122,6 @@ export default function PageNav({ current = '' }) {
           </div>
         </div>
 
-        {/* Mobile drawer */}
         {open && (
           <div className="md:hidden bg-gray-950 border-t border-white/5 px-5 py-4 space-y-1">
             {NAV_LINKS.map(({ href, label }) => (
@@ -150,7 +166,6 @@ export default function PageNav({ current = '' }) {
           <span className="text-[10px] font-semibold leading-none mt-0.5">Demo</span>
         </button>
       </nav>
-
     </>
   );
 }

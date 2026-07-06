@@ -2,7 +2,7 @@ import {
   Brain, Eye, Search, Layers, TrendingUp, Users,
   MessageCircle, Bell, FileCheck, ChevronRight,
 } from 'lucide-react';
-import PageNav from '../components/PageNav.jsx';
+import PageNav, { PagePrevNext } from '../components/PageNav.jsx';
 import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
 
 const FEATURES = [
@@ -248,16 +248,16 @@ export default function FeaturesPage() {
         </div>
       </section>
 
-      {/* Footer */}
-      <footer className="bg-gray-950 border-t border-white/5 py-10 mb-16 md:mb-0">
-        <div className="max-w-7xl mx-auto px-5 flex flex-col md:flex-row items-center justify-between gap-4">
-          <span className="font-black text-white text-sm tracking-tight">IntakeAI</span>
-          <p className="text-xs text-gray-600 text-center">© {new Date().getFullYear()} IntakeAI. All rights reserved.</p>
-          <div className="flex gap-5 text-xs text-gray-500 flex-wrap justify-center">
+      <div className="max-w-5xl mx-auto px-5 pb-8">
+        <PagePrevNext current="/features" />
+      </div>
+
+      <footer className="border-t border-white/5 py-4 mb-16 md:mb-0">
+        <div className="max-w-7xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-2">
+          <p className="text-xs text-gray-600">© {new Date().getFullYear()} IntakeAI. All rights reserved.</p>
+          <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white">(512) 676-8893</a>
             <a href="mailto:hello@myintakeai.com" className="hover:text-white">hello@myintakeai.com</a>
-            <a href="/privacy" className="hover:text-white">Privacy</a>
-            <a href="/terms" className="hover:text-white">Terms</a>
           </div>
         </div>
       </footer>
