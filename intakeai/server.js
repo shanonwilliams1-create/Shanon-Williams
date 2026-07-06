@@ -5151,13 +5151,18 @@ app.post('/api/phone/gather', async (req, res) => {
           gather(gatherUrl, `Before anything else — are you or anyone with you in immediate danger right now?`, v)
         ));
       }
-      session.phase = 'routing';
       if (distressNV.distressed) {
+        // For distressed callers skip the mobile check and go straight to help
+        session.hasSms = null;
+        session.phase = 'routing';
         return res.type('text/xml').send(twiml(gather(gatherUrl,
           `${session.name}, I am here and I am going to help you. Take a moment. ${PHONE_ROUTING_PROMPT(session.name)}`, v
         )));
       }
-      return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_ROUTING_PROMPT(session.name), v)));
+      session.phase = 'mobile_check';
+      return res.type('text/xml').send(twiml(gather(gatherUrl,
+        `Thank you, ${session.name}. Quick question — are you calling from a mobile phone, or a landline?`, v
+      )));
     }
 
     const nameParts = speech.trim().split(/\s+/).filter(w => w.length >= 2);
@@ -5201,6 +5206,30 @@ app.post('/api/phone/gather', async (req, res) => {
     return res.type('text/xml').send(twiml(gather(gatherUrl,
       `Nice to meet you — is your name ${fullSpelled}? Say yes to continue, or say no if I got it wrong.`, v
     )));
+  }
+
+  // ── Mobile / landline detection ───────────────────────────────────────────
+  if (session.phase === 'mobile_check') {
+    const lower = speech.toLowerCase();
+    const isMobile   = /mobile|cell(?:phone)?|smart.?phone|iphone|android|my phone/.test(lower);
+    const isLandline = /landline|land.?line|house phone|home phone|regular phone|not mobile|wired/.test(lower);
+
+    if (!isMobile && !isLandline) {
+      return res.type('text/xml').send(twiml(
+        gather(gatherUrl, `I'm sorry — are you calling from a mobile phone, or a landline?`, v)
+      ));
+    }
+
+    session.hasSms = isMobile;
+    session.phase  = 'routing';
+
+    const distressMC = detectDistress(speech);
+    if (distressMC.distressed) {
+      return res.type('text/xml').send(twiml(gather(gatherUrl,
+        `${session.name}, I am here and I am going to help you. Take a moment. ${PHONE_ROUTING_PROMPT(session.name)}`, v
+      )));
+    }
+    return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_ROUTING_PROMPT(session.name), v)));
   }
 
   // ── Appointment type selection: caller says "phone" or "in-person" ──────────
@@ -5607,7 +5636,7 @@ app.post('/api/phone/gather', async (req, res) => {
       ));
     }
     session.email = '';
-    const canSms1 = !!(TWILIO_SID && TWILIO_TOKEN && TWILIO_FROM);
+    const canSms1 = !!(TWILIO_SID && TWILIO_TOKEN && TWILIO_FROM) && session.hasSms !== false;
     const skipMsg = canSms1
       ? `That is perfectly okay. We are sending you a short link by text — just tap it to add your email and we will include it in your file. ` +
         (session.emailPhaseReturn === 'appointment'
@@ -5627,7 +5656,7 @@ app.post('/api/phone/gather', async (req, res) => {
   if (session.phase === 'email_retry') {
     if (noEmailDetected(speech)) {
       session.email = '';
-      const canSmsR = !!(TWILIO_SID && TWILIO_TOKEN && TWILIO_FROM);
+      const canSmsR = !!(TWILIO_SID && TWILIO_TOKEN && TWILIO_FROM) && session.hasSms !== false;
       const skipMsgR = canSmsR
         ? `That is perfectly okay. We are sending you a short link by text — just tap it to add your email. ` +
           (session.emailPhaseReturn === 'appointment'
@@ -5660,7 +5689,7 @@ app.post('/api/phone/gather', async (req, res) => {
   if (session.phase === 'email_respell') {
     if (noEmailDetected(speech)) {
       session.email = '';
-      const canSmsRS = !!(TWILIO_SID && TWILIO_TOKEN && TWILIO_FROM);
+      const canSmsRS = !!(TWILIO_SID && TWILIO_TOKEN && TWILIO_FROM) && session.hasSms !== false;
       const skipMsgRS = canSmsRS
         ? `That is perfectly okay. We are sending you a short link by text — just tap it and type your email address. ` +
           (session.emailPhaseReturn === 'appointment'
