@@ -279,7 +279,7 @@ export default function LandingPage() {
             <a href="#judgment"    className="hover:text-white transition-colors">Why We Win</a>
             <a href="#how-it-works" className="hover:text-white transition-colors">How It Works</a>
             <a href="#features"   className="hover:text-white transition-colors">Features</a>
-            <a href="#pricing"    className="hover:text-white transition-colors">Pricing</a>
+            <a href="/pricing"    className="hover:text-white transition-colors">Pricing</a>
           </nav>
           <div className="flex items-center gap-3">
             <div id="google_translate_element" className="hidden sm:block" />
@@ -287,7 +287,7 @@ export default function LandingPage() {
                className="hidden sm:flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-violet-300 border border-violet-700 rounded-lg hover:bg-violet-900/40 transition-colors cursor-pointer">
               Live Demo
             </button>
-            <a href="#pricing"
+            <a href="/pricing"
                className="hidden md:flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-white bg-violet-600 hover:bg-violet-500 rounded-lg transition-colors">
               Get Started
             </a>
@@ -308,7 +308,7 @@ export default function LandingPage() {
               ['#judgment',    'Why We Win'],
               ['#how-it-works','How It Works'],
               ['#features',    'Features'],
-              ['#pricing',     'Pricing'],
+              ['/pricing',     'Pricing'],
             ].map(([href, label]) => (
               <a key={href} href={href}
                  onClick={() => setMobileMenuOpen(false)}
@@ -321,7 +321,7 @@ export default function LandingPage() {
                  className="w-full py-3 rounded-xl text-sm font-semibold text-violet-300 border border-violet-700 hover:bg-violet-900/40 transition-colors">
                 Try Live Demo
               </button>
-              <a href="#pricing" onClick={() => setMobileMenuOpen(false)}
+              <a href="/pricing" onClick={() => setMobileMenuOpen(false)}
                  className="w-full py-3 rounded-xl text-sm font-bold text-white bg-violet-600 hover:bg-violet-500 transition-colors text-center block">
                 Get Started
               </a>
@@ -365,7 +365,7 @@ export default function LandingPage() {
                    className="flex items-center justify-center gap-2 px-8 py-4 text-base font-bold text-white bg-violet-600 hover:bg-violet-500 rounded-xl transition-colors shadow-lg shadow-violet-900/50 cursor-pointer">
                   Try the Live Demo <ChevronRight size={18} />
                 </button>
-                <a href="#pricing"
+                <a href="/pricing"
                    className="flex items-center justify-center gap-2 px-8 py-4 text-base font-semibold text-gray-300 border border-gray-700 hover:border-gray-500 hover:text-white rounded-xl transition-colors">
                   See Pricing
                 </a>
@@ -483,7 +483,7 @@ export default function LandingPage() {
                 The AI reasons through every intake the way your best intake manager would,
                 gets smarter from your staff's corrections, and can be customized to your specific firm's rules — most standard configs go live the same business day you ask.
               </p>
-              <a href="#pricing" className="inline-flex items-center gap-2 px-6 py-3 bg-violet-600 hover:bg-violet-500 text-white font-bold rounded-xl transition-colors text-sm">
+              <a href="/pricing" className="inline-flex items-center gap-2 px-6 py-3 bg-violet-600 hover:bg-violet-500 text-white font-bold rounded-xl transition-colors text-sm">
                 See Pricing <ChevronRight size={16} />
               </a>
             </div>
@@ -917,194 +917,6 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* ── Pricing ── */}
-      <section id="pricing" className="bg-gray-900 border-y border-white/5 py-24">
-        <div className="max-w-7xl mx-auto px-5">
-          <div className="text-center mb-14">
-            <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-4">Transparent pricing</p>
-            <h2 className="text-3xl md:text-4xl font-black text-white mb-3">No per-call billing. Ever.</h2>
-            <p className="text-gray-400 max-w-xl mx-auto">Flat monthly rate. No surprises. Cancel anytime. First month free on all self-serve plans.</p>
-          </div>
-
-          {/* Standard plans */}
-          {(() => {
-            const standard = plans.filter(p => p.badge_style !== 'dark');
-            const cols = Math.min(standard.length, 3);
-            const colClass = cols <= 1
-              ? 'grid-cols-1'
-              : cols === 2
-              ? 'grid-cols-1 sm:grid-cols-2'
-              : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
-            return (
-              <div className={`grid gap-6 max-w-5xl mx-auto ${colClass}`}>
-                {standard.map(plan => {
-                  const hl = plan.highlight;
-                  return (
-                    <div key={plan.key}
-                         className={`rounded-2xl p-8 flex flex-col relative ${
-                           hl
-                             ? 'bg-violet-700 border border-violet-500 shadow-xl shadow-violet-900/30'
-                             : 'bg-gray-950 border border-gray-800'
-                         }`}>
-                      {plan.badge && (
-                        <div className={`absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full text-xs font-bold whitespace-nowrap
-                          ${plan.badge_style === 'yellow' ? 'bg-amber-400 text-amber-900'
-                            : plan.badge_style === 'gray' ? 'bg-gray-700 text-gray-200 border border-gray-600'
-                            : 'bg-indigo-600 text-white'}`}>
-                          {plan.badge}
-                        </div>
-                      )}
-                      <p className={`font-black text-xl mb-1 ${hl ? 'text-white' : 'text-white'}`}>{plan.name}</p>
-                      <p className={`text-sm mb-6 ${hl ? 'text-violet-200' : 'text-gray-500'}`}>{plan.tagline}</p>
-                      <div className="flex items-end gap-1 mb-2">
-                        <span className={`text-4xl font-black ${hl ? 'text-white' : 'text-white'}`}>
-                          ${plan.price?.toLocaleString()}
-                        </span>
-                        <span className={`text-sm mb-1.5 ${hl ? 'text-violet-200' : 'text-gray-500'}`}>/{plan.interval}</span>
-                      </div>
-                      {plan.retainer ? (
-                        <p className={`text-xs mb-8 ${hl ? 'text-violet-300' : 'text-gray-500'}`}>
-                          ${plan.retainer.toLocaleString()} one-time retainer · {plan.trial_days > 0 ? 'First month free · ' : ''}Cancel anytime
-                        </p>
-                      ) : (
-                        <p className={`text-xs mb-8 ${hl ? 'text-violet-300' : 'text-gray-500'}`}>
-                          {plan.trial_days > 0 ? 'First month free · ' : ''}No retainer · Cancel anytime
-                        </p>
-                      )}
-                      <ul className="space-y-3 mb-8 flex-1">
-                        {plan.features?.map(f => (
-                          <li key={f} className={`flex items-start gap-2 text-sm ${hl ? 'text-violet-100' : 'text-gray-400'}`}>
-                            <span className={`font-bold mt-0.5 flex-shrink-0 ${hl ? 'text-amber-300' : 'text-violet-500'}`}>✓</span>
-                            {f}
-                          </li>
-                        ))}
-                      </ul>
-                      {plan.responsibility_notice && (
-                        <div className="mb-6 rounded-xl bg-amber-950/40 border border-amber-700/30 p-4">
-                          <p className="text-xs font-bold text-amber-400 uppercase tracking-wide mb-2">Self-Serve — Important to Know</p>
-                          <ul className="space-y-1.5">
-                            {plan.responsibility_notice.map((line, i) => (
-                              <li key={i} className="text-xs text-amber-200/70 leading-snug flex gap-2">
-                                <span className="mt-0.5 flex-shrink-0">•</span><span>{line}</span>
-                              </li>
-                            ))}
-                          </ul>
-                          <p className="text-xs text-amber-400 mt-2 font-medium">
-                            Need full management? <a href="/onboarding?plan=pro" className="underline font-semibold">Upgrade to Pro →</a>
-                          </p>
-                        </div>
-                      )}
-                      <button
-                        onClick={() => plan.contact_sales ? openSales(plan.key) : startCheckout(plan.key)}
-                        disabled={checkoutLoading === plan.key}
-                        className={`w-full py-3.5 rounded-xl font-bold text-sm disabled:opacity-60 transition-colors flex items-center justify-center gap-2
-                          ${hl ? 'bg-white text-violet-700 hover:bg-violet-50' : 'bg-violet-600 text-white hover:bg-violet-500'}`}>
-                        {checkoutLoading === plan.key
-                          ? <><span className="w-4 h-4 border-2 border-current/40 border-t-current rounded-full animate-spin" />Redirecting…</>
-                          : plan.cta}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })()}
-
-          {/* Enterprise plans */}
-          {plans.filter(p => p.badge_style === 'dark').map(plan => (
-            <div key={plan.key} className="mt-8 max-w-5xl mx-auto rounded-2xl border border-gray-700 bg-gradient-to-r from-slate-900 to-indigo-950 shadow-xl overflow-hidden">
-              <div className="flex flex-col md:flex-row items-center gap-8 p-8 md:p-10">
-                <div className="flex-1">
-                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400/10 border border-amber-400/30 mb-4">
-                    <span className="text-amber-400 text-xs font-black tracking-wider uppercase">Custom Enterprise</span>
-                  </div>
-                  <p className="text-2xl font-black text-white mb-2">{plan.tagline}</p>
-                  {plan.description && <p className="text-slate-300 text-sm leading-relaxed mb-2">{plan.description}</p>}
-                  {plan.price ? (
-                    <div className="flex flex-wrap gap-6 text-sm mt-4">
-                      <div>
-                        <p className="text-slate-400 text-xs mb-1">Monthly base</p>
-                        <p className="text-white font-black text-xl">${plan.price?.toLocaleString()}<span className="text-slate-400 font-normal text-sm">/mo</span></p>
-                      </div>
-                      {plan.seat_price && (
-                        <div>
-                          <p className="text-slate-400 text-xs mb-1">Per attorney seat</p>
-                          <p className="text-white font-black text-xl">${plan.seat_price}<span className="text-slate-400 font-normal text-sm">/seat/mo</span></p>
-                        </div>
-                      )}
-                      {plan.retainer && (
-                        <div>
-                          <p className="text-slate-400 text-xs mb-1">Setup retainer</p>
-                          <p className="text-white font-black text-xl">${plan.retainer?.toLocaleString()}<span className="text-slate-400 font-normal text-sm"> one-time</span></p>
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="mt-4">
-                      <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-400/10 border border-amber-400/30">
-                        <span className="text-amber-300 font-black text-sm">Enterprise</span>
-                        <span className="text-slate-300 text-sm">— Custom Pricing</span>
-                      </div>
-                      <p className="text-slate-400 text-xs mt-2">Pricing is tailored to your firm's size and needs.</p>
-                    </div>
-                  )}
-                </div>
-                <div className="flex flex-col gap-3 min-w-[200px]">
-                  <ul className="space-y-2 mb-4">
-                    {plan.features?.map(f => (
-                      <li key={f} className="flex items-center gap-2 text-sm text-slate-200">
-                        <span className="text-amber-400 font-bold">✓</span>{f}
-                      </li>
-                    ))}
-                  </ul>
-                  {plan.features_footer && <p className="text-xs text-slate-400 mb-3 leading-snug">{plan.features_footer}</p>}
-                  <a href="/quote"
-                     className="w-full py-3.5 rounded-xl font-bold text-sm bg-amber-400 text-slate-900 hover:bg-amber-300 transition-colors flex items-center justify-center gap-2">
-                    Build Your Quote →
-                  </a>
-                  <button onClick={() => openSales(plan.key)}
-                          className="w-full py-3 rounded-xl font-bold text-sm border border-slate-600 text-slate-300 hover:border-slate-400 transition-colors mt-2">
-                    {plan.cta}
-                  </button>
-                  {plan.sales_email && (
-                    <p className="text-xs text-slate-400 text-center mt-1">
-                      <a href={`mailto:${plan.sales_email}`} className="text-amber-400 hover:text-amber-300">{plan.sales_email}</a>
-                    </p>
-                  )}
-                </div>
-              </div>
-              {plan.storage_notice && (
-                <div className="border-t border-white/10 px-8 md:px-10 py-5 bg-white/5">
-                  <p className="text-xs font-black text-amber-400/80 uppercase tracking-wide mb-2">Storage &amp; Data — Enterprise Terms</p>
-                  <ul className="space-y-1.5">
-                    {plan.storage_notice.map((line, i) => (
-                      <li key={i} className="text-xs text-slate-400 leading-snug flex gap-2">
-                        <span className="mt-0.5 flex-shrink-0 text-amber-400/60">•</span><span>{line}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-          ))}
-
-          <p className="text-center text-xs text-gray-600 mt-10">
-            Self-serve plans include your first month free. Enterprise pricing is scoped per firm. No per-call billing on any plan.
-          </p>
-        </div>
-      </section>
-
-      {/* ── FAQ ── */}
-      <section id="faq" className="py-24 max-w-3xl mx-auto px-5">
-        <div className="text-center mb-12">
-          <h2 className="text-3xl md:text-4xl font-black text-white mb-3">Questions attorneys ask</h2>
-          <p className="text-gray-400 text-sm">Especially about the switch from Smith.ai or CaseGen.</p>
-        </div>
-        <div className="space-y-2">
-          {FAQS.map(({ q, a }) => <FaqItem key={q} q={q} a={a} />)}
-        </div>
-      </section>
-
       {/* ── Final CTA ── */}
       <section className="py-24 text-center">
         <div className="max-w-2xl mx-auto px-5">
@@ -1122,7 +934,7 @@ export default function LandingPage() {
                className="inline-flex items-center justify-center gap-2 px-8 py-4 text-base font-bold text-white bg-violet-600 hover:bg-violet-500 rounded-xl transition-colors shadow-lg shadow-violet-900/50 cursor-pointer">
               Try the Live Demo <ChevronRight size={18} />
             </button>
-            <a href="#pricing"
+            <a href="/pricing"
                className="inline-flex items-center justify-center gap-2 px-8 py-4 text-base font-semibold text-gray-300 border border-gray-700 hover:border-gray-500 hover:text-white rounded-xl transition-colors">
               View Pricing
             </a>
@@ -1159,7 +971,7 @@ export default function LandingPage() {
           { href: '#judgment',     label: 'Why Us',   icon: '⚡' },
           { href: '#how-it-works', label: 'How',      icon: '🔄' },
           { href: '#features',     label: 'Features',  icon: '🧠' },
-          { href: '#pricing',      label: 'Pricing',   icon: '💰' },
+          { href: '/pricing',      label: 'Pricing',   icon: '💰' },
         ].map(({ href, label, icon }) => (
           <a key={href} href={href}
              className="flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-xl text-gray-500 hover:text-white hover:bg-white/5 transition-colors min-w-0">
