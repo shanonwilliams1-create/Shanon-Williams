@@ -5215,14 +5215,9 @@ app.post('/api/phone/gather', async (req, res) => {
           gather(gatherUrl, `Before anything else — are you or anyone with you in immediate danger right now?`, v)
         ));
       }
-      if (distressNV.distressed) {
-        // For distressed callers skip the mobile check and go straight to help
-        session.hasSms = null;
-        session.phase = 'routing';
-        return res.type('text/xml').send(twiml(gather(gatherUrl,
-          `${session.name}, I am here and I am going to help you. Take a moment. ${PHONE_ROUTING_PROMPT(session.name)}`, v
-        )));
-      }
+      // Do NOT check distressNV.distressed here — short answers like "yes", "no", "sure"
+      // are expected responses in this confirm phase and their length < 12 chars triggers
+      // the fragmented signal in detectDistress, which would incorrectly skip mobile_check.
       session.phase = 'mobile_check';
       return res.type('text/xml').send(twiml(gather(gatherUrl,
         `Thank you, ${session.name}. Quick question — are you calling from a mobile phone, or a landline?`, v
@@ -5294,8 +5289,10 @@ app.post('/api/phone/gather', async (req, res) => {
     session.hasSms = isMobile;
     session.phase  = 'routing';
 
+    // Only check crisis/emotional keywords — "mobile"/"landline" are short and would
+    // falsely trigger the fragmented length-based distress signal.
     const distressMC = detectDistress(speech);
-    if (distressMC.distressed) {
+    if (distressMC.emergency || distressMC.crisis || distressMC.emotional) {
       return res.type('text/xml').send(twiml(gather(gatherUrl,
         `${session.name}, I am here and I am going to help you. Take a moment. ${PHONE_ROUTING_PROMPT(session.name)}`, v
       )));
