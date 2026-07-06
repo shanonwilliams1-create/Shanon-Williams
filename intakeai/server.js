@@ -73,7 +73,7 @@ const APOLLO_KEY   = process.env.APOLLO_API_KEY  || '';
 const HUNTER_KEY   = process.env.HUNTER_API_KEY  || '';
 
 const ELEVENLABS_API_KEY  = process.env.ELEVENLABS_API_KEY  || '';
-const ELEVENLABS_VOICE_ID = process.env.ELEVENLABS_VOICE_ID || 'hA4zGnmTwX2NQiTRMt7d'; // Riley
+const ELEVENLABS_VOICE_ID = process.env.ELEVENLABS_VOICE_ID || ''; // must be set in env; no default so Polly is used when unset
 
 // ── Claude model — auto-upgrades to newest Haiku when account allows it ──────
 const CLAUDE_MODEL_PREFERRED = 'claude-haiku-4-5-20251001';
@@ -2168,7 +2168,7 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
 // ── ElevenLabs TTS proxy — Twilio <Play> fetches audio from here ─────────────
 app.get('/api/tts', async (req, res) => {
   const text = (req.query.text || '').slice(0, 2000);
-  if (!text || !ELEVENLABS_API_KEY) return res.status(404).end();
+  if (!text || !ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) return res.status(404).end();
   if (ttsCache.has(text)) {
     res.setHeader('Content-Type', 'audio/mpeg');
     return res.send(ttsCache.get(text));
@@ -2265,7 +2265,7 @@ const VOICE_FEMALE_ES = 'Polly.Lupe-Neural';   // US Spanish female
 // Routes English speech through ElevenLabs (Riley) when the API key is set;
 // falls back to Amazon Polly for Spanish or when ElevenLabs is not configured.
 function playOrSay(text, voice) {
-  if (ELEVENLABS_API_KEY && voice !== VOICE_FEMALE_ES) {
+  if (ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID && voice !== VOICE_FEMALE_ES) {
     return `<Play>${APP_URL}/api/tts?text=${encodeURIComponent(text)}</Play>`;
   }
   const safe = (text || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
