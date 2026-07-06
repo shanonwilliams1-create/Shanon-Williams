@@ -294,12 +294,193 @@ function escapeHtml(s) {
   return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
 
+// ── Reasoning Engine ─────────────────────────────────────────────────────────
+// The Reasoning Engine transforms intake from classification → judgment.
+// It thinks through every dimension of a call the way a senior intake manager
+// would: primary matter, hidden secondary issues, urgency drivers, existing
+// client signals, conflict risk, what's still missing, retention probability,
+// and a plain-English explanation the attorney can act on immediately.
+
+const REASONING_SYSTEM_PROMPT = `You are IntakeAI's Reasoning Engine — a senior intake analyst with 20 years of experience at high-volume law firms.
+
+Your job is NOT to classify. Your job is to REASON.
+
+When given a caller's words, think through every dimension:
+1. What is the primary legal matter — and what secondary issues are also present?
+2. What is the real urgency — and what specific factors drive it?
+3. Is this person likely an existing client?
+4. Are there conflict-of-interest risks? What would trigger them?
+5. What information is still missing that the attorney must have?
+6. What kind of attorney should handle this — what specific qualities matter?
+7. How likely is this caller to retain the firm — and why?
+8. What should happen in the next 24 hours, in priority order?
+9. How confident are you — and what would increase that confidence?
+
+Return ONLY valid JSON, no markdown:
+{
+  "primary_matter": "3-6 word description of the main legal issue",
+  "secondary_issues": ["other legal issues or concerns present"],
+  "practice_area": "family|criminal|personal_injury|real_estate|business|immigration|estate_planning|bankruptcy|general",
+  "urgency": "emergency|high|normal|low",
+  "urgency_reasons": ["specific reasons driving urgency"],
+  "is_emergency": true|false,
+  "existing_client_possible": true|false,
+  "conflict_risk": "none|possible|check_needed",
+  "conflict_notes": "what would create a conflict here",
+  "missing_info": ["specific pieces still needed for complete intake"],
+  "attorney_attributes_needed": ["specific qualities the right attorney must have"],
+  "retention_probability": 0-100,
+  "retention_factors": ["reasons this person will or will not retain"],
+  "recommended_action": "immediate_routing|standard_routing|schedule_consult|gather_more_info|decline|flag_for_review",
+  "explanation": "2-3 sentence plain-English explanation for the attorney — what this is really about and what to do",
+  "confidence": 0-100,
+  "next_actions": ["ordered list of what should happen next"]
+}`;
+
+async function ensureReasoningColumns() {
+  if (!dbPool) return;
+  await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS reasoning_json    TEXT`);
+  await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS primary_matter    TEXT`);
+  await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS secondary_issues  TEXT`);
+  await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS missing_info_json TEXT`);
+  await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS retention_prob    INTEGER`);
+  await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS reasoning_conf    INTEGER`);
+  await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS reasoning_expl    TEXT`);
+  console.log('[reasoning] Lead columns ready');
+}
+
+async function fetchRecentCorrections(clientToken) {
+  if (!dbPool || !clientToken) return [];
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT correction FROM intakeai_review_queue
+       WHERE client_token=$1 AND status='overridden' AND correction IS NOT NULL
+       ORDER BY reviewed_at DESC LIMIT 10`,
+      [clientToken]
+    );
+    return rows;
+  } catch { return []; }
+}
+
+async function reasonCaller({ speech, firmName, firmRules, corrections, attorneys }) {
+  if (!anthropic || !speech) return null;
+  const rulesCtx = buildRulesContext(firmRules || []);
+  const corrCtx  = (corrections || []).length > 0
+    ? `\nRECENT STAFF CORRECTIONS (the AI got these wrong before — learn from them):\n${corrections.map(c => `  • ${c.correction}`).join('\n')}`
+    : '';
+  const attyCtx  = (attorneys || []).length > 0
+    ? `\nATTORNEYS AT THIS FIRM:\n${attorneys.map(a => `  • ${a.name}${a.specialization ? ` — specializes in ${a.specialization}` : ''}`).join('\n')}`
+    : '';
+
+  const userMsg = `Firm: ${firmName || 'Law Firm'}
+${rulesCtx}${corrCtx}${attyCtx}
+
+CALLER SAID: "${speech.substring(0, 1200)}"
+
+Reason through this intake. Return only the JSON.`;
+
+  try {
+    const msg = await anthropic.messages.create({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 900,
+      system: REASONING_SYSTEM_PROMPT,
+      messages: [{ role: 'user', content: userMsg }],
+    });
+    const raw = (msg.content[0]?.text || '').trim().replace(/```json?|```/g, '').trim();
+    return JSON.parse(raw);
+  } catch (e) {
+    console.error('reasonCaller:', e.message);
+    return null;
+  }
+}
+
+async function deepReasonLead(lead, clientToken) {
+  const speech = [lead.description, lead.case_type, lead.appt_matter, lead.notes].filter(Boolean).join('. ');
+  if (!speech || !clientToken) return null;
+
+  let firmName  = '';
+  let attorneys = [];
+  try {
+    const [firmRes, attyRes] = await Promise.all([
+      dbPool ? dbPool.query(`SELECT firm_name FROM intakeai_clients WHERE client_token=$1`, [clientToken]) : { rows: [] },
+      dbPool ? dbPool.query(`SELECT name, specialization FROM intakeai_attorneys WHERE client_token=$1 AND active=TRUE`, [clientToken]) : { rows: [] },
+    ]);
+    firmName  = firmRes.rows[0]?.firm_name || '';
+    attorneys = attyRes.rows || [];
+  } catch { /* continue with defaults */ }
+
+  const [firmRules, corrections] = await Promise.all([
+    loadFirmRules(clientToken),
+    fetchRecentCorrections(clientToken),
+  ]);
+
+  const reasoning = await reasonCaller({ speech, firmName, firmRules, corrections, attorneys });
+  if (!reasoning || !dbPool) return reasoning;
+
+  // Persist reasoning to the lead record
+  try {
+    await dbPool.query(
+      `UPDATE intakeai_leads SET
+         reasoning_json    = $1,
+         primary_matter    = $2,
+         secondary_issues  = $3,
+         missing_info_json = $4,
+         retention_prob    = $5,
+         reasoning_conf    = $6,
+         reasoning_expl    = $7
+       WHERE lead_token = $8`,
+      [
+        JSON.stringify(reasoning),
+        reasoning.primary_matter || null,
+        reasoning.secondary_issues ? JSON.stringify(reasoning.secondary_issues) : null,
+        reasoning.missing_info ? JSON.stringify(reasoning.missing_info) : null,
+        reasoning.retention_probability ?? null,
+        reasoning.confidence ?? null,
+        reasoning.explanation || null,
+        lead.lead_token,
+      ]
+    );
+  } catch (e) { console.error('deepReasonLead save:', e.message); }
+
+  return reasoning;
+}
+
 function buildLeadAlertEmail({ lead, attorney, APP }) {
   const claimUrl  = `${APP}/claim/${lead.lead_token}/${attorney.attorney_token}`;
   const callUrl   = `tel:${(lead.phone || '').replace(/\D/g, '').replace(/^(\d{10})$/, '+1$1')}`;
   const smsUrl    = `sms:${(lead.phone || '').replace(/\D/g, '').replace(/^(\d{10})$/, '+1$1')}`;
   const scoreColor = lead.score >= 8 ? '#dc2626' : lead.score >= 6 ? '#d97706' : '#16a34a';
-  const urgentBadge = lead.score >= 8 ? '<span style="background:#fef2f2;color:#dc2626;padding:2px 8px;border-radius:12px;font-size:12px;font-weight:700;">🚨 URGENT</span>' : '';
+  const urgentBadge = lead.score >= 8
+    ? '<span style="background:#fef2f2;color:#dc2626;padding:2px 8px;border-radius:12px;font-size:12px;font-weight:700;">🚨 URGENT</span>' : '';
+
+  // Parse reasoning if present
+  let reasoning = null;
+  try { if (lead.reasoning_json) reasoning = JSON.parse(lead.reasoning_json); } catch { /* ignore */ }
+
+  // Reasoning block for email
+  const reasoningBlock = reasoning ? `
+  <div style="margin-top:24px;background:#f5f3ff;border-left:4px solid #7c3aed;border-radius:0 12px 12px 0;padding:16px 20px">
+    <div style="font-size:12px;font-weight:700;color:#7c3aed;letter-spacing:.5px;margin-bottom:10px">⚡ AI REASONING</div>
+    ${reasoning.explanation ? `<p style="margin:0 0 12px;font-size:14px;color:#1f1435;line-height:1.5">${escapeHtml(reasoning.explanation)}</p>` : ''}
+    <table style="width:100%;border-collapse:collapse;font-size:13px">
+      ${reasoning.primary_matter ? `<tr><td style="padding:4px 0;color:#6b7280;width:140px">Primary matter</td><td style="padding:4px 0;color:#1f1435;font-weight:600">${escapeHtml(reasoning.primary_matter)}</td></tr>` : ''}
+      ${reasoning.secondary_issues?.length ? `<tr><td style="padding:4px 0;color:#6b7280;vertical-align:top">Also involves</td><td style="padding:4px 0;color:#374151">${reasoning.secondary_issues.map(i => escapeHtml(i)).join(' · ')}</td></tr>` : ''}
+      ${reasoning.urgency ? `<tr><td style="padding:4px 0;color:#6b7280">Urgency</td><td style="padding:4px 0;font-weight:600;color:${reasoning.urgency === 'emergency' ? '#dc2626' : reasoning.urgency === 'high' ? '#d97706' : '#374151'}">${reasoning.urgency.toUpperCase()}${reasoning.urgency_reasons?.length ? ` — ${reasoning.urgency_reasons[0]}` : ''}</td></tr>` : ''}
+      ${reasoning.retention_probability != null ? `<tr><td style="padding:4px 0;color:#6b7280">Retention odds</td><td style="padding:4px 0;color:#1f1435;font-weight:600">${reasoning.retention_probability}% likely to retain</td></tr>` : ''}
+      ${reasoning.conflict_risk && reasoning.conflict_risk !== 'none' ? `<tr><td style="padding:4px 0;color:#dc2626;font-weight:600">Conflict risk</td><td style="padding:4px 0;color:#dc2626">${escapeHtml(reasoning.conflict_notes || reasoning.conflict_risk)}</td></tr>` : ''}
+      ${reasoning.confidence != null ? `<tr><td style="padding:4px 0;color:#6b7280">Confidence</td><td style="padding:4px 0;color:#374151">${reasoning.confidence}%</td></tr>` : ''}
+    </table>
+    ${reasoning.missing_info?.length ? `
+    <div style="margin-top:10px;background:#fffbeb;border-radius:8px;padding:10px 12px">
+      <div style="font-size:11px;font-weight:700;color:#92400e;margin-bottom:4px">STILL NEED FROM CALLER</div>
+      ${reasoning.missing_info.map(m => `<div style="font-size:13px;color:#78350f">• ${escapeHtml(m)}</div>`).join('')}
+    </div>` : ''}
+    ${reasoning.next_actions?.length ? `
+    <div style="margin-top:10px">
+      <div style="font-size:11px;font-weight:700;color:#7c3aed;margin-bottom:4px">NEXT ACTIONS</div>
+      ${reasoning.next_actions.slice(0,3).map((a,i) => `<div style="font-size:13px;color:#4c1d95">${i+1}. ${escapeHtml(a)}</div>`).join('')}
+    </div>` : ''}
+  </div>` : '';
 
   const html = `<!DOCTYPE html>
 <html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
@@ -314,6 +495,7 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
     <div style="display:flex;align-items:center;gap:12px;margin-bottom:24px">
       <span style="background:${scoreColor};color:white;padding:4px 12px;border-radius:20px;font-size:13px;font-weight:700">Score: ${lead.score}</span>
       ${urgentBadge}
+      ${reasoning?.retention_probability != null ? `<span style="background:#f0fdf4;color:#16a34a;border:1px solid #bbf7d0;padding:4px 10px;border-radius:20px;font-size:12px;font-weight:600">${reasoning.retention_probability}% retention</span>` : ''}
     </div>
     <table style="width:100%;border-collapse:collapse;font-size:14px">
       ${lead.case_type ? `<tr><td style="padding:8px 0;color:#6b7280;width:120px">Case Type</td><td style="padding:8px 0;color:#111827;font-weight:500">${escapeHtml(lead.case_type)}</td></tr>` : ''}
@@ -325,6 +507,7 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
       ${lead.preferred_contact ? `<tr><td style="padding:8px 0;color:#e97316;vertical-align:top;font-weight:600">Best Contact</td><td style="padding:8px 0;color:#111827;font-weight:600">${lead.preferred_contact}</td></tr>` : ''}
       ${lead.preferred_attorney ? `<tr><td style="padding:8px 0;color:#6b7280">Requested</td><td style="padding:8px 0;color:#7c3aed;font-weight:500">Requested ${lead.preferred_attorney} specifically</td></tr>` : ''}
     </table>
+    ${reasoningBlock}
     <div style="margin-top:28px;display:flex;gap:12px;flex-wrap:wrap">
       ${lead.phone ? `<a href="${callUrl}" style="display:inline-block;background:#16a34a;color:white;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px">📞 Call Client</a>` : ''}
       ${lead.phone ? `<a href="${smsUrl}" style="display:inline-block;background:#2563eb;color:white;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px">💬 Text Client</a>` : ''}
@@ -335,7 +518,20 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
 </div>
 </body></html>`;
 
-  const text = `New IntakeAI ${lead.source} Lead — ${lead.name}\nScore: ${lead.score}\nCase: ${lead.case_type || lead.appt_matter || ''}\nPhone: ${lead.phone}\nEmail: ${lead.email}${lead.preferred_contact ? `\nBest Contact: ${lead.preferred_contact}` : ''}\nClaim: ${claimUrl}`;
+  const text = [
+    `New IntakeAI ${lead.source} Lead — ${lead.name}`,
+    `Score: ${lead.score}`,
+    `Case: ${lead.case_type || lead.appt_matter || ''}`,
+    reasoning?.primary_matter   ? `AI Analysis: ${reasoning.primary_matter}` : '',
+    reasoning?.retention_probability != null ? `Retention odds: ${reasoning.retention_probability}%` : '',
+    reasoning?.explanation      ? `Reasoning: ${reasoning.explanation}` : '',
+    reasoning?.missing_info?.length ? `Still need: ${reasoning.missing_info.join(', ')}` : '',
+    `Phone: ${lead.phone}`,
+    `Email: ${lead.email}`,
+    lead.preferred_contact ? `Best Contact: ${lead.preferred_contact}` : '',
+    `Claim: ${claimUrl}`,
+  ].filter(Boolean).join('\n');
+
   return { html, text };
 }
 
@@ -5431,6 +5627,24 @@ async function saveLead(leadData) {
     } catch (e) {
       console.error('saveLead DB error:', e.message);
     }
+  }
+
+  // Run reasoning engine before sending attorney alert (4-second race so alert never delays)
+  if (leadData.client_token) {
+    try {
+      const reasoning = await Promise.race([
+        deepReasonLead(lead, leadData.client_token),
+        new Promise(resolve => setTimeout(() => resolve(null), 4000)),
+      ]);
+      if (reasoning) {
+        // Merge into lead object so buildLeadAlertEmail sees it
+        lead.reasoning_json        = JSON.stringify(reasoning);
+        lead.primary_matter        = reasoning.primary_matter;
+        lead.retention_prob        = reasoning.retention_probability;
+        lead.reasoning_conf        = reasoning.confidence;
+        lead.reasoning_expl        = reasoning.explanation;
+      }
+    } catch { /* reasoning failed — alert continues without it */ }
   }
 
   // Send calendar invite to client if a real slot was booked
@@ -12391,6 +12605,7 @@ app.listen(PORT, () => {
     .then(() => ensureEmailTables())
     .then(() => ensureProspectTables())
     .then(() => ensureIntelligenceTables())
+    .then(() => ensureReasoningColumns())
     .then(() => startScheduler())
     .catch(err => console.error('[startup] DB init error:', err.message));
 });

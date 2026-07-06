@@ -3963,6 +3963,99 @@ export default function AttorneyDashboard() {
                         )}
                       </div>
 
+                      {/* ⚡ Reasoning Engine block */}
+                      {(() => {
+                        let r = null;
+                        try { if (lead.reasoning_json) r = JSON.parse(lead.reasoning_json); } catch { /* ignore */ }
+                        if (!r && !lead.reasoning_expl) return null;
+                        const secondary = (() => { try { return JSON.parse(lead.secondary_issues || '[]'); } catch { return []; } })();
+                        const missing   = (() => { try { return JSON.parse(lead.missing_info_json || '[]'); } catch { return []; } })();
+                        const nextActions = r?.next_actions || [];
+                        const retentionPct = lead.retention_prob ?? r?.retention_probability;
+                        const conf = lead.reasoning_conf ?? r?.confidence;
+                        return (
+                          <div className="rounded-xl bg-violet-50 border border-violet-100 px-4 py-3 space-y-2">
+                            <p className="text-xs font-bold text-violet-700 flex items-center gap-1.5">
+                              <Zap size={11} />
+                              AI Reasoning
+                              {conf != null && (
+                                <span className={`ml-auto text-[10px] px-1.5 py-0.5 rounded font-bold ${
+                                  conf >= 90 ? 'bg-green-100 text-green-700' :
+                                  conf >= 70 ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-600'
+                                }`}>{conf}% confident</span>
+                              )}
+                            </p>
+
+                            {/* Explanation */}
+                            {(r?.explanation || lead.reasoning_expl) && (
+                              <p className="text-xs text-violet-900 leading-relaxed">{r?.explanation || lead.reasoning_expl}</p>
+                            )}
+
+                            {/* Primary + secondary */}
+                            {(lead.primary_matter || r?.primary_matter) && (
+                              <div className="flex items-start gap-2 flex-wrap">
+                                <span className="text-[10px] font-semibold text-violet-500 uppercase tracking-wide mt-0.5 flex-shrink-0">Issues</span>
+                                <span className="text-xs px-2 py-0.5 bg-violet-100 text-violet-800 rounded-full font-medium">
+                                  {lead.primary_matter || r?.primary_matter}
+                                </span>
+                                {secondary.map((s, i) => (
+                                  <span key={i} className="text-xs px-2 py-0.5 bg-violet-50 border border-violet-200 text-violet-700 rounded-full">{s}</span>
+                                ))}
+                              </div>
+                            )}
+
+                            {/* Retention probability bar */}
+                            {retentionPct != null && (
+                              <div>
+                                <div className="flex items-center justify-between mb-1">
+                                  <span className="text-[10px] font-semibold text-violet-500 uppercase tracking-wide">Retention probability</span>
+                                  <span className={`text-xs font-bold ${
+                                    retentionPct >= 75 ? 'text-green-600' :
+                                    retentionPct >= 50 ? 'text-amber-600' : 'text-red-500'
+                                  }`}>{retentionPct}%</span>
+                                </div>
+                                <div className="w-full bg-violet-100 rounded-full h-1.5">
+                                  <div className={`h-1.5 rounded-full transition-all ${
+                                    retentionPct >= 75 ? 'bg-green-500' :
+                                    retentionPct >= 50 ? 'bg-amber-400' : 'bg-red-400'
+                                  }`} style={{ width: `${retentionPct}%` }} />
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Missing info */}
+                            {missing.length > 0 && (
+                              <div className="bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
+                                <p className="text-[10px] font-bold text-amber-700 uppercase tracking-wide mb-1">Still need from caller</p>
+                                <div className="flex flex-wrap gap-1">
+                                  {missing.map((m, i) => (
+                                    <span key={i} className="text-[11px] px-2 py-0.5 bg-amber-100 text-amber-800 rounded">{m}</span>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Next actions */}
+                            {nextActions.length > 0 && (
+                              <div>
+                                <p className="text-[10px] font-bold text-violet-500 uppercase tracking-wide mb-1">Next actions</p>
+                                {nextActions.slice(0, 3).map((a, i) => (
+                                  <p key={i} className="text-[11px] text-violet-800">{i+1}. {a}</p>
+                                ))}
+                              </div>
+                            )}
+
+                            {/* Conflict risk */}
+                            {(r?.conflict_risk && r.conflict_risk !== 'none') && (
+                              <div className="flex items-center gap-1.5 text-xs text-red-600 font-medium">
+                                <AlertCircle size={11} />
+                                Conflict risk: {r.conflict_notes || r.conflict_risk}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+
                       {/* Web inquiry link */}
                       {lead.source === 'web' && lead.client_token && (
                         <div>
