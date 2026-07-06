@@ -148,9 +148,15 @@ export default function SalesChatWidget({ open, onClose, plan }) {
         setSessionId(data.session_id);
         setTimeout(() => { setTyping(false); addMsg('bot', data.message); }, 600);
       })
-      .catch(() => {
+      .catch((err) => {
         setTyping(false);
-        addMsg('bot', es ? 'Algo salió mal. Por favor intente de nuevo.' : 'Something went wrong. Please try again later.');
+        const blocked = !err?.response;
+        addMsg('bot', blocked
+          ? (es
+              ? '⚠️ Parece que un bloqueador de anuncios está bloqueando la conexión.\n\nDesactívelo para myintakeai.com y actualice la página, o escríbanos directamente a hello@myintakeai.com — le responderemos en minutos.'
+              : '⚠️ Looks like an ad blocker is preventing the connection.\n\nTry disabling it for myintakeai.com and refreshing the page — or email us directly at hello@myintakeai.com and we\'ll get back to you in minutes.')
+          : (es ? 'Algo salió mal. Por favor intente de nuevo.' : 'Something went wrong. Please try again later.'));
+        setDone(true);
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -173,9 +179,14 @@ export default function SalesChatWidget({ open, onClose, plan }) {
           if (data.embed_code) setEmbedCode(data.embed_code);
         }
       }, 500);
-    } catch {
+    } catch (err) {
       setTyping(false);
-      addMsg('bot', es ? 'Algo salió mal. Por favor intente de nuevo.' : 'Something went wrong. Please try again.');
+      const blocked = !err?.response;
+      addMsg('bot', blocked
+        ? (es
+            ? '⚠️ Se perdió la conexión — puede ser un bloqueador de anuncios. Intente desactivarlo para este sitio y actualice, o escríbanos a hello@myintakeai.com.'
+            : '⚠️ Connection lost — this is usually caused by an ad blocker. Try disabling it for this site and refreshing, or email us at hello@myintakeai.com.')
+        : (es ? 'Algo salió mal. Por favor intente de nuevo.' : 'Something went wrong. Please try again.'));
       setLoading(false);
     }
   };
