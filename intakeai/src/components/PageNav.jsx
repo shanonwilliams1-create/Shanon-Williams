@@ -151,8 +151,6 @@ export default function PageNav({ current = '' }) {
         </button>
       </nav>
 
-      {/* Spacer so content clears the fixed bottom nav on mobile */}
-      <div className="md:hidden h-16 pointer-events-none" />
     </>
   );
 }
