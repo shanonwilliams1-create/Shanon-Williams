@@ -2543,7 +2543,7 @@ app.post('/api/phone/lang-select', (req, res) => {
 });
 
 app.post('/api/phone/inbound', async (req, res) => {
-  // Guard against Twilio's 15-second webhook timeout — bail out at 12s with valid TwiML
+  // Guard against Twilio's 15-second webhook timeout — bail out at 8s with valid TwiML
   const handlerTimeout = setTimeout(() => {
     if (!res.headersSent) {
       console.warn('[phone/inbound] Handler timeout — responding with fallback TwiML');
@@ -2553,7 +2553,7 @@ app.post('/api/phone/inbound', async (req, res) => {
         (sid ? `<Redirect method="POST">/api/phone/gather?sid=${encodeURIComponent(sid)}</Redirect>` : '<Hangup/>')
       ));
     }
-  }, 12000);
+  }, 8000);
   res.on('finish', () => clearTimeout(handlerTimeout));
   try {
   const callSid  = req.body?.CallSid || '';
@@ -2609,10 +2609,16 @@ app.post('/api/phone/inbound', async (req, res) => {
     ));
   }
 
+  // Helper: DB query with a hard timeout so a slow DB doesn't block the Twilio webhook
+  const timedQuery = (sql, params, ms = 3000) => Promise.race([
+    dbPool.query(sql, params),
+    new Promise((_, rej) => setTimeout(() => rej(new Error('db-timeout')), ms)),
+  ]);
+
   // VIP caller check — always connect directly regardless of attorney status
   if (clientToken && dbPool && from) {
     try {
-      const { rows: allAttorneys } = await dbPool.query(
+      const { rows: allAttorneys } = await timedQuery(
         `SELECT name, phone, vip_phones FROM intakeai_attorneys WHERE client_token=$1 AND phone IS NOT NULL AND phone != ''`,
         [clientToken]
       );
@@ -2635,8 +2641,8 @@ app.post('/api/phone/inbound', async (req, res) => {
   if (clientToken && dbPool) {
     try {
       const [{ rows: attorneys }, { rows: clientRows }] = await Promise.all([
-        dbPool.query(`SELECT * FROM intakeai_attorneys WHERE client_token=$1 ORDER BY rotation_order ASC, id ASC`, [clientToken]),
-        dbPool.query(`SELECT voice, firm_name FROM intakeai_clients WHERE client_token=$1`, [clientToken]),
+        timedQuery(`SELECT * FROM intakeai_attorneys WHERE client_token=$1 ORDER BY rotation_order ASC, id ASC`, [clientToken]),
+        timedQuery(`SELECT voice, firm_name FROM intakeai_clients WHERE client_token=$1`, [clientToken]),
       ]);
       const firmVoice = clientRows[0]?.voice || VOICE_FEMALE;
       const firmName  = clientRows[0]?.firm_name || '';
@@ -2671,9 +2677,7 @@ app.post('/api/phone/inbound', async (req, res) => {
         if (duringHours && available.length > 0) {
           // Route to first available attorney; store full list for sequential retry
           const atty = available[0];
-          await dbPool.query(
-            `UPDATE intakeai_attorneys SET rotation_order = rotation_order + 100 WHERE id=$1`, [atty.id]
-          );
+          timedQuery(`UPDATE intakeai_attorneys SET rotation_order = rotation_order + 100 WHERE id=$1`, [atty.id]).catch(() => {});
           const holdMsg = lang === 'es' ? 'Por favor espere mientras le conectamos.' : 'Please hold while we connect you.';
           phoneSessions.set(callSid, {
             phase: 'dialing', attemptIdx: 0, attorneys: available, lang, preferredAttyToken, planLimits,
@@ -6508,7 +6512,13 @@ app.post('/api/scrape', async (req, res) => {
 // ── Worldwide Outreach Engine ─────────────────────────────────────────────────
 const DB_URL = process.env.DATABASE_URL || '';
 const dbPool = DB_URL
-  ? new Pool({ connectionString: DB_URL, ssl: { rejectUnauthorized: false } })
+  ? new Pool({
+      connectionString: DB_URL,
+      ssl: { rejectUnauthorized: false },
+      connectionTimeoutMillis: 4000,  // fail fast if DB is unreachable
+      idleTimeoutMillis: 30000,
+      max: 10,
+    })
   : null;
 
 async function initDb() {
