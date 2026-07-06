@@ -2595,7 +2595,7 @@ const PHONE_INTAKE_STEPS = [
   },
   {
     field: 'email',
-    prompt: () => "Almost done — one last thing. What is your email address? You can spell it out one letter at a time if that is easier. For example: J — O — H — N, at, G — M — A — I — L, dot, C — O — M.",
+    prompt: () => "Almost done. What is your email address? You can say it naturally or spell it out letter by letter. For example: john at gmail dot com.",
   },
 ];
 
@@ -2638,7 +2638,7 @@ const PHONE_APPT_STEPS = [
   { field: 'apptMatter', prompt: () => "What type of legal matter is this appointment for — for example, a car accident, divorce, criminal matter, or immigration issue?" },
   { field: 'apptDay',    prompt: () => "Thank you. What day works best for you — for example, Monday, Wednesday, or Friday?" },
   { field: 'apptTime',   prompt: () => "And do you prefer morning or afternoon?" },
-  { field: 'email',      prompt: () => "Last thing — what is your email address? Feel free to spell it out one letter at a time." },
+  { field: 'email',      prompt: () => "Last thing, what is your email address? You can say it or spell it out." },
 ];
 
 const PHONE_APPT_STEPS_ES = [
@@ -4373,28 +4373,15 @@ app.post('/api/phone/dial-fallback', async (req, res) => {
         `The attorney is unavailable right now. Briefly, what is this regarding?`, v)));
     }
 
-    // Description already captured — skip straight to scheduling
+    // Description already captured — ask phone vs in-person before scheduling
     if (session.apptType === 'intake' && session.description) {
       const v2 = session.voice || VOICE_FEMALE;
-      session.apptType = 'phone';
-      session.phase    = 'appointment';
-      session.step     = 0;
-      const primaryCal2 = session.attorneys?.find(a => a.calendar_url)?.calendar_url || null;
-      const slots2 = await findAvailableSlots({
-        calendarUrl: primaryCal2,
-        tz:        session.firmTz    || 'America/Chicago',
-        workOpen:  session.firmOpen  || '09:00',
-        workClose: session.firmClose || '17:00',
-      });
-      session.availableSlots = slots2;
-      const sorryMsg = `I was not able to reach the attorney for you right now. Let me get you scheduled for a callback instead.`;
-      if (slots2.length > 0) {
-        const opts2 = slots2.map((s, i) => `Option ${i + 1}: ${s.label}`).join('. ');
-        return res.type('text/xml').send(twiml(gather(gatherUrl,
-          `${sorryMsg} Here are the next available times: ${opts2}. Which works best?`, v2)));
-      }
+      session.phase = 'appt_type_after_miss';
       return res.type('text/xml').send(twiml(gather(gatherUrl,
-        `${sorryMsg} ${PHONE_APPT_STEPS[0].prompt()}`, v2)));
+        P(session,
+          `I was not able to reach the attorney for you right now. Would you prefer we schedule a phone consultation where we call you back, or an in-person visit to our office? Just say phone or in-person.`,
+          `No pude comunicarme con el abogado en este momento. ¿Prefiere que programemos una consulta telefónica o una visita en persona? Solo diga teléfono o en persona.`
+        ), v2)));
     }
 
     const busyMsg = `The attorney is unavailable right now.`;
@@ -5114,24 +5101,13 @@ app.post('/api/phone/gather', async (req, res) => {
       ));
     }
 
-    // Not urgent — schedule a callback
-    session.apptType = 'phone';
-    session.phase    = 'appointment';
-    session.step     = 1;  // apptMatter already captured above — start at apptDay
-    const primaryCalD = session.attorneys?.find(a => a.calendar_url)?.calendar_url || null;
-    const slotsD = await findAvailableSlots({
-      calendarUrl: primaryCalD,
-      tz: session.firmTz || 'America/Chicago',
-      workOpen: session.firmOpen || '09:00',
-      workClose: session.firmClose || '17:00',
-    });
-    session.availableSlots = slotsD;
-    if (slotsD.length > 0) {
-      const opts = slotsD.map((s, i) => `Option ${i + 1}: ${s.label}`).join('. ');
-      return res.type('text/xml').send(twiml(gather(gatherUrl,
-        `Thank you. Let me schedule a callback for you. Here are the next available times: ${opts}. Which works best?`, v)));
-    }
-    return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_APPT_STEPS[1].prompt(), v)));
+    // Not urgent — ask phone vs in-person before scheduling
+    session.phase = 'appt_type_after_miss';
+    return res.type('text/xml').send(twiml(gather(gatherUrl,
+      P(session,
+        `Thank you. Would you prefer a phone consultation where we call you back, or an in-person visit to our office? Just say phone or in-person.`,
+        `Gracias. ¿Prefiere una consulta telefónica o una visita en persona? Solo diga teléfono o en persona.`
+      ), v)));
   }
 
   // ── Urgency-check: caller says yes/no to after-hours attorney contact ────────
@@ -5300,6 +5276,44 @@ app.post('/api/phone/gather', async (req, res) => {
   }
 
   // mobile_check phase removed — assume SMS capable, already handled above
+
+  // ── Post-miss appointment type: ask phone vs in-person after attorney unavailable ──
+  // Same detection as appt_type_select but skips re-dialing — goes straight to scheduling.
+  if (session.phase === 'appt_type_after_miss') {
+    const lower = speech.toLowerCase();
+    const pickedPhone    = /phone|call.*back|by phone|over.*phone|tele|telephone/.test(lower);
+    const pickedInPerson = /in.?person|come in|visit|office|meet.*you|see.*you/.test(lower);
+
+    if (!pickedPhone && !pickedInPerson) {
+      return res.type('text/xml').send(twiml(
+        gather(gatherUrl, P(session,
+          `I didn't catch that. Would you prefer a phone consultation where we call you back, or an in-person visit to our office? Please say phone or in-person.`,
+          `No le escuché bien. ¿Prefiere una consulta telefónica o una visita en persona? Por favor diga teléfono o en persona.`
+        ), v)
+      ));
+    }
+
+    session.apptType = pickedPhone ? 'phone' : 'in-person';
+    session.phase    = 'appointment';
+    session.step     = session.apptMatter ? 1 : 0;
+
+    const primaryCalAm = session.attorneys?.find(a => a.calendar_url)?.calendar_url || null;
+    const slotsAm = await findAvailableSlots({
+      calendarUrl: primaryCalAm,
+      tz:        session.firmTz    || 'America/Chicago',
+      workOpen:  session.firmOpen  || '09:00',
+      workClose: session.firmClose || '17:00',
+    });
+    session.availableSlots = slotsAm;
+    const apptTypeLabelAm = pickedPhone ? 'phone consultation' : 'in-person visit';
+    if (slotsAm.length > 0) {
+      const optsAm = slotsAm.map((s, i) => `Option ${i + 1}: ${s.label}`).join('. ');
+      return res.type('text/xml').send(twiml(gather(gatherUrl,
+        `Here are the next available times for your ${apptTypeLabelAm}: ${optsAm}. Which works best?`, v)));
+    }
+    const firstStep = PHONE_APPT_STEPS[session.step];
+    return res.type('text/xml').send(twiml(gather(gatherUrl, firstStep.prompt(), v)));
+  }
 
   // ── Appointment type selection: caller says "phone" or "in-person" ──────────
   if (session.phase === 'appt_type_select') {
