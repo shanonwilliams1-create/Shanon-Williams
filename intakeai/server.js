@@ -1426,6 +1426,11 @@ function findEmailNameVariants(email) {
   return hits;
 }
 
+// Returns the caller's full name (first + last) from a session
+function fullName(session) {
+  return [session.name, session.lastName].filter(Boolean).join(' ');
+}
+
 // Capitalize first letter of name from STT
 function normalizeNameSpelling(raw) {
   if (!raw || raw.length < 2) return raw;
@@ -4459,7 +4464,7 @@ app.post('/api/phone/status', async (req, res) => {
   if (!session) return; // intake completed normally and already sent SMS — nothing to do
 
   const phone = session.phone || from;
-  const name  = session.name  || '';
+  const name  = fullName(session) || '';
   console.log(`Phone status: call ${callSid} ended — partial session for ${phone}, saving lead + sending SMS`);
 
   phoneSessions.delete(callSid);
@@ -5084,21 +5089,45 @@ app.post('/api/phone/gather', async (req, res) => {
         delete session.nameVariantPending;
         delete session.nameVariantOptions;
       } else if (denied) {
-        if (session.nameVariantOptions?.length) {
-          // Switch to the first known alternative
-          session.name = session.nameVariantOptions[0];
+        // Always go to letter-by-letter spelling — first name first, then last name
+        session.nameVariantPending = 'spelling_first';
+        return res.type('text/xml').send(twiml(gather(gatherUrl,
+          `No problem — let's get this right. Please spell your first name, one letter at a time.`, v
+        )));
+      } else if (session.nameVariantPending === 'spelling_first') {
+        const parsedFirst = parseLetterStrict(speech).trim();
+        if (parsedFirst.length >= 2) {
+          session.name = parsedFirst.charAt(0).toUpperCase() + parsedFirst.slice(1).toLowerCase();
+        }
+        if (session.lastName && session.lastName.length >= 2) {
+          session.nameVariantPending = 'spelling_last_confirm';
+          const lastSpelled = session.lastName.toUpperCase().split('').join('-');
+          return res.type('text/xml').send(twiml(gather(gatherUrl,
+            `Got it — ${session.name}. Now your last name — is that ${lastSpelled}? Say yes, or say no to correct it.`, v
+          )));
+        }
+        delete session.nameVariantPending;
+        delete session.nameVariantOptions;
+      } else if (session.nameVariantPending === 'spelling_last_confirm') {
+        const confirmedLC = /\byes\b|\byeah\b|\byep\b|\bcorrect\b|\bright\b/.test(lower);
+        if (confirmedLC) {
           delete session.nameVariantPending;
           delete session.nameVariantOptions;
         } else {
-          // No known alternatives — ask caller to say / spell their name
-          session.nameVariantPending = 'spelling';
+          session.nameVariantPending = 'spelling_last';
           return res.type('text/xml').send(twiml(gather(gatherUrl,
-            `No problem — what is the correct spelling? Please say each letter slowly.`, v
+            `No problem — please spell your last name, one letter at a time.`, v
           )));
         }
+      } else if (session.nameVariantPending === 'spelling_last') {
+        const parsedLast = parseLetterStrict(speech).trim();
+        if (parsedLast.length >= 2) {
+          session.lastName = parsedLast.charAt(0).toUpperCase() + parsedLast.slice(1).toLowerCase();
+        }
+        delete session.nameVariantPending;
+        delete session.nameVariantOptions;
       } else if (session.nameVariantPending === 'spelling') {
-        // Caller spelled it out — treat the response as the corrected name
-        // Capitalize first letter, lowercase the rest
+        // legacy single-name correction path
         const corrected = speech.trim().replace(/\s+/g, '');
         if (corrected.length >= 2) {
           session.name = corrected.charAt(0).toUpperCase() + corrected.slice(1).toLowerCase();
@@ -5131,13 +5160,16 @@ app.post('/api/phone/gather', async (req, res) => {
       return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_ROUTING_PROMPT(session.name), v)));
     }
 
-    const firstName = speech.split(' ')[0] || '';
+    const nameParts = speech.trim().split(/\s+/).filter(w => w.length >= 2);
+    const firstName = nameParts[0] || '';
+    const lastName  = nameParts.slice(1).join(' ') || '';
     if (firstName.length < 2) {
       return res.type('text/xml').send(twiml(
-        gather(gatherUrl, "I didn't catch your name. Could you say your first name for me?", v)
+        gather(gatherUrl, "I didn't catch your name. Could you say your first and last name for me?", v)
       ));
     }
-    session.name = firstName;
+    session.name     = firstName;
+    session.lastName = lastName;
 
     // Check for emergency keywords even in the name response
     const distress = detectDistress(speech);
@@ -5148,25 +5180,26 @@ app.post('/api/phone/gather', async (req, res) => {
       ));
     }
 
-    // Always confirm the name back — catches STT errors and unusual spellings for everyone.
-    // If name is in a phonetic group, offer the known alternatives.
-    // For all other names, simply ask yes/no so the caller can correct if needed.
+    // Spell back full name (first + last) and ask caller to confirm.
+    // If first name is in a phonetic group, surface the known alternatives.
     const nameGroup = PHONETIC_NAME_GROUPS.find(g =>
       g.some(n => n.toLowerCase() === firstName.toLowerCase())
     );
+    const firstSpelled = firstName.toUpperCase().split('').join('-');
+    const lastSpelled  = lastName ? `, ${lastName.toUpperCase().split('').join('-')}` : '';
+    const fullSpelled  = `${firstSpelled}${lastSpelled}`;
     session.nameVariantPending = true;
     if (nameGroup && nameGroup.length > 1) {
       const alternatives = nameGroup.filter(n => n.toLowerCase() !== firstName.toLowerCase());
       session.nameVariantOptions = alternatives;
       const altList = alternatives.slice(0, 2).map(a => a.toUpperCase().split('').join('-')).join(' or ');
       return res.type('text/xml').send(twiml(gather(gatherUrl,
-        `Got it — is that ${firstName.toUpperCase().split('').join('-')}? Or could it be spelled ${altList}? Say yes if I have it right, or say the correct spelling.`, v
+        `Got it — is your name ${fullSpelled}? Or could the first name be spelled ${altList}? Say yes if I have it right, or say no to correct it.`, v
       )));
     }
-    // Not in a known phonetic group — still confirm to catch any STT error
     session.nameVariantOptions = [];
     return res.type('text/xml').send(twiml(gather(gatherUrl,
-      `Nice to meet you — is that ${firstName.toUpperCase().split('').join('-')}? Say yes to continue, or say your name again if I got it wrong.`, v
+      `Nice to meet you — is your name ${fullSpelled}? Say yes to continue, or say no if I got it wrong.`, v
     )));
   }
 
@@ -5431,7 +5464,7 @@ app.post('/api/phone/gather', async (req, res) => {
       const urgent = score >= 8;
       const summary =
         `New IntakeAI Phone Lead (score: ${score}/10${urgent ? ' — URGENT' : ''})\n` +
-        `Name:        ${session.name}\n` +
+        `Name:        ${fullName(session)}\n` +
         `Case Type:   ${session.caseType}\n` +
         `Description: ${session.description}\n` +
         `Urgency:     ${session.urgency}\n` +
@@ -5441,7 +5474,7 @@ app.post('/api/phone/gather', async (req, res) => {
         `Time:        ${new Date().toLocaleString()}`;
       console.log('\n── PHONE LEAD ──────────────────\n' + summary + '\n────────────────────────────────');
       await saveLead({
-        client_token: session.clientToken, name: session.name, phone: session.phone,
+        client_token: session.clientToken, name: fullName(session), phone: session.phone,
         email: session.email, case_type: session.caseType, description: session.description,
         urgency: session.urgency, score, source: session.source || 'phone',
         preferred_attorney: session.preferredAttorney || null, attorneys: session.attorneys || [],
@@ -5485,7 +5518,7 @@ app.post('/api/phone/gather', async (req, res) => {
         const urgent = score >= 8;
         const summary =
           `New IntakeAI Phone Lead (score: ${score}/10${urgent ? ' — URGENT' : ''})\n` +
-          `Name:        ${session.name}\n` +
+          `Name:        ${fullName(session)}\n` +
           `Case Type:   ${session.caseType}\n` +
           `Description: ${session.description}\n` +
           `Urgency:     ${session.urgency}\n` +
@@ -5495,14 +5528,14 @@ app.post('/api/phone/gather', async (req, res) => {
           `Time:        ${new Date().toLocaleString()}`;
         console.log('\n── PHONE LEAD ──────────────────\n' + summary + '\n────────────────────────────────');
         await saveLead({
-          client_token: session.clientToken, name: session.name, phone: session.phone,
+          client_token: session.clientToken, name: fullName(session), phone: session.phone,
           email: session.email, case_type: session.caseType, description: session.description,
           urgency: session.urgency, score, source: session.source || 'phone',
           preferred_attorney: session.preferredAttorney || null, attorneys: session.attorneys || [],
           preferred_contact: session.preferredContact || null,
         });
         phoneSessions.delete(callSid);
-        sendPostCallSms(session.phone, session.name, session.email, session.firmName, session).catch(console.error);
+        sendPostCallSms(session.phone, fullName(session), session.email, session.firmName, session).catch(console.error);
         const holiday = getHolidayGreeting();
         const holidaySuffix = holiday ? ` ${holiday}!` : '';
         const closing = urgent
@@ -5518,9 +5551,9 @@ app.post('/api/phone/gather', async (req, res) => {
       }
       // ── Appointment completion ────────────────────────────────────────────
       if (session.emailPhaseReturn === 'appointment') {
-        console.log(`\n── APPOINTMENT ${session.apptSlot ? 'BOOKED' : 'REQUEST'} ──\nName: ${session.name} | Slot: ${session.apptDay} | Matter: ${session.apptMatter}\n`);
+        console.log(`\n── APPOINTMENT ${session.apptSlot ? 'BOOKED' : 'REQUEST'} ──\nName: ${fullName(session)} | Slot: ${session.apptDay} | Matter: ${session.apptMatter}\n`);
         await saveLead({
-          client_token: session.clientToken, name: session.name, phone: session.phone,
+          client_token: session.clientToken, name: fullName(session), phone: session.phone,
           email: session.email, appt_day: session.apptDay, appt_time: session.apptTime,
           appt_matter: session.apptMatter, appt_slot: session.apptSlot || null,
           score: 6, source: 'appointment',
@@ -5574,13 +5607,19 @@ app.post('/api/phone/gather', async (req, res) => {
       ));
     }
     session.email = '';
-    const skipMsg = `That is perfectly okay. We are texting you a link right now — just tap it to enter your email address and we will add it to your file. ` +
-      (session.emailPhaseReturn === 'appointment'
-        ? `Your appointment request has been received. We look forward to speaking with you. Take care.`
-        : `Your information has been sent and someone will be in touch soon. You are in good hands. Take care.`);
+    const canSms1 = !!(TWILIO_SID && TWILIO_TOKEN && TWILIO_FROM);
+    const skipMsg = canSms1
+      ? `That is perfectly okay. We are sending you a short link by text — just tap it to add your email and we will include it in your file. ` +
+        (session.emailPhaseReturn === 'appointment'
+          ? `Your appointment request has been received. We look forward to speaking with you. Take care.`
+          : `Your information has been sent and someone will be in touch soon. You are in good hands. Take care.`)
+      : `That is perfectly okay. We already have your phone number on file. ` +
+        (session.emailPhaseReturn === 'appointment'
+          ? `Your appointment request has been submitted and someone will reach out to confirm the details with you. Take care.`
+          : `Your information has been sent to the team and an attorney will follow up with you directly within one business day. You are in good hands. Take care.`);
     phoneSessions.delete(callSid);
-    sendPostCallSms(session.phone, session.name, '', session.firmName, session).catch(console.error);
-    sendEmailCaptureSms(session.phone, session.name).catch(console.error);
+    sendPostCallSms(session.phone, fullName(session), '', session.firmName, session).catch(console.error);
+    if (canSms1) sendEmailCaptureSms(session.phone, session.name).catch(console.error);
     return res.type('text/xml').send(twiml(say(skipMsg, v) + '<Hangup/>'));
   }
 
@@ -5588,13 +5627,19 @@ app.post('/api/phone/gather', async (req, res) => {
   if (session.phase === 'email_retry') {
     if (noEmailDetected(speech)) {
       session.email = '';
-      const skipMsgR = `That is perfectly okay. We are texting you a link right now — just tap it to enter your email. ` +
-        (session.emailPhaseReturn === 'appointment'
-          ? `Your appointment request has been received. We look forward to speaking with you. Take care.`
-          : `Your information has been sent to the attorneys and someone will be in touch soon. You are in good hands. Take care.`);
+      const canSmsR = !!(TWILIO_SID && TWILIO_TOKEN && TWILIO_FROM);
+      const skipMsgR = canSmsR
+        ? `That is perfectly okay. We are sending you a short link by text — just tap it to add your email. ` +
+          (session.emailPhaseReturn === 'appointment'
+            ? `Your appointment request has been received. We look forward to speaking with you. Take care.`
+            : `Your information has been sent to the attorneys and someone will be in touch soon. You are in good hands. Take care.`)
+        : `That is perfectly okay. We have your phone number on file. ` +
+          (session.emailPhaseReturn === 'appointment'
+            ? `Your appointment request has been submitted and someone will follow up with you directly. Take care.`
+            : `Your information has been sent and an attorney will reach out to you within one business day. You are in good hands. Take care.`);
       phoneSessions.delete(callSid);
-      sendPostCallSms(session.phone, session.name, '', session.firmName, session).catch(console.error);
-      sendEmailCaptureSms(session.phone, session.name).catch(console.error);
+      sendPostCallSms(session.phone, fullName(session), '', session.firmName, session).catch(console.error);
+      if (canSmsR) sendEmailCaptureSms(session.phone, session.name).catch(console.error);
       return res.type('text/xml').send(twiml(say(skipMsgR, v) + '<Hangup/>'));
     }
     const parsedR = parseSpokenEmail(speech);
@@ -5615,13 +5660,19 @@ app.post('/api/phone/gather', async (req, res) => {
   if (session.phase === 'email_respell') {
     if (noEmailDetected(speech)) {
       session.email = '';
-      const skipMsgRS = `That is perfectly okay. We are texting you a link right now — just tap it and type your email address. ` +
-        (session.emailPhaseReturn === 'appointment'
-          ? `Your appointment request has been received. We look forward to speaking with you. Take care.`
-          : `Your information has been sent and someone will be in touch soon. You are in good hands. Take care.`);
+      const canSmsRS = !!(TWILIO_SID && TWILIO_TOKEN && TWILIO_FROM);
+      const skipMsgRS = canSmsRS
+        ? `That is perfectly okay. We are sending you a short link by text — just tap it and type your email address. ` +
+          (session.emailPhaseReturn === 'appointment'
+            ? `Your appointment request has been received. We look forward to speaking with you. Take care.`
+            : `Your information has been sent and someone will be in touch soon. You are in good hands. Take care.`)
+        : `That is perfectly okay. We have your phone number on file. ` +
+          (session.emailPhaseReturn === 'appointment'
+            ? `Your appointment request has been submitted and someone will follow up with you directly. Take care.`
+            : `Your information has been sent and an attorney will reach out to you within one business day. You are in good hands. Take care.`);
       phoneSessions.delete(callSid);
-      sendPostCallSms(session.phone, session.name, '', session.firmName, session).catch(console.error);
-      sendEmailCaptureSms(session.phone, session.name).catch(console.error);
+      sendPostCallSms(session.phone, fullName(session), '', session.firmName, session).catch(console.error);
+      if (canSmsRS) sendEmailCaptureSms(session.phone, session.name).catch(console.error);
       return res.type('text/xml').send(twiml(say(skipMsgRS, v) + '<Hangup/>'));
     }
     const parsedRS = parseLetterStrict(speech);
