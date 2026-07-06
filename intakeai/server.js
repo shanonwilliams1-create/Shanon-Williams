@@ -2333,26 +2333,6 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
 
 // ── ElevenLabs TTS proxy — Twilio <Play> fetches audio from here ─────────────
 
-// Build a valid WAV container around raw mu-law bytes (8000 Hz mono).
-// Twilio needs a proper WAV header to interpret ulaw audio — raw bytes sound like static.
-function buildUlawWav(ulawData) {
-  const header = Buffer.alloc(44);
-  header.write('RIFF', 0);
-  header.writeUInt32LE(36 + ulawData.length, 4);
-  header.write('WAVE', 8);
-  header.write('fmt ', 12);
-  header.writeUInt32LE(16, 16);        // fmt chunk size
-  header.writeUInt16LE(7, 20);         // WAVE_FORMAT_MULAW
-  header.writeUInt16LE(1, 22);         // mono
-  header.writeUInt32LE(8000, 24);      // sample rate
-  header.writeUInt32LE(8000, 28);      // byte rate
-  header.writeUInt16LE(1, 32);         // block align
-  header.writeUInt16LE(8, 34);         // bits per sample
-  header.write('data', 36);
-  header.writeUInt32LE(ulawData.length, 40);
-  return Buffer.concat([header, ulawData]);
-}
-
 app.get('/api/tts', async (req, res) => {
   const text = (req.query.text || '').slice(0, 2000);
   const pollyFallback = () => {
@@ -2366,32 +2346,30 @@ app.get('/api/tts', async (req, res) => {
 
   // Serve from cache instantly when available
   if (ttsCache.has(text)) {
-    res.setHeader('Content-Type', 'audio/wav');
+    res.setHeader('Content-Type', 'audio/mpeg');
     return res.send(ttsCache.get(text));
   }
 
   try {
-    const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}/stream`, {
+    const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}`, {
       method: 'POST',
       headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         text,
         model_id: 'eleven_turbo_v2',
         voice_settings: { stability: 0.55, similarity_boost: 0.75, speed: 0.85 },
-        output_format: 'ulaw_8000',
+        output_format: 'mp3_44100_128',
       }),
     });
     if (!r.ok) throw new Error(`ElevenLabs ${r.status}: ${await r.text()}`);
 
-    // Collect full audio first — WAV header requires knowing total data length
-    const ulawData = Buffer.from(await r.arrayBuffer());
-    const wavFile  = buildUlawWav(ulawData);
-
+    // Buffer fully before sending — avoids mid-stream artifacts when Twilio fetches
+    const mp3 = Buffer.from(await r.arrayBuffer());
     if (ttsCache.size > 200) ttsCache.delete(ttsCache.keys().next().value);
-    ttsCache.set(text, wavFile);
+    ttsCache.set(text, mp3);
 
-    res.setHeader('Content-Type', 'audio/wav');
-    res.send(wavFile);
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.send(mp3);
   } catch (e) {
     console.error('[tts]', e.message);
     if (!res.headersSent) pollyFallback();
