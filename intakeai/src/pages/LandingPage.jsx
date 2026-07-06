@@ -69,9 +69,9 @@ const FEATURES = [
   },
   {
     icon: FileCheck,
-    label: 'Custom in 24 Hours',
+    label: 'Custom Config, Fast',
     title: 'Built for Your Firm Specifically',
-    desc: 'Submit a custom request from your dashboard. Our team builds and deploys firm-specific logic — routing rules, intake questions, integrations — within one business day. No waiting weeks for a dev cycle.',
+    desc: 'Submit a custom request from your dashboard. Our team handles routing rules, intake questions, and firm-specific logic — most standard configs go live the same business day. Complex integrations may take longer depending on scope.',
     accent: '#059669',
   },
 ];
@@ -102,7 +102,7 @@ const FAQS = [
   },
   {
     q: 'How fast is setup?',
-    a: 'Most firms go live within one business day. The Starter plan includes step-by-step docs. Pro and Elite include a dedicated onboarding call where our team configures everything. If you want custom routing logic, intake questions, or integrations, submit a request from your dashboard — we build and deploy it within 24 hours.',
+    a: 'Most firms go live within one business day. The Starter plan includes step-by-step docs. Pro and Elite include a dedicated onboarding call where our team configures everything. If you want custom routing logic, intake questions, or integrations, submit a request from your dashboard — standard configs typically go live same day. More complex builds are scoped with you before we start so there are no surprises.',
   },
   {
     q: 'Does IntakeAI work after hours?',
@@ -425,12 +425,12 @@ export default function LandingPage() {
             <div>
               <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-4">The IntakeAI difference</p>
               <h3 className="text-2xl md:text-3xl font-black text-white mb-4">
-                Flat rate. Real reasoning. Built for your firm in 24 hours.
+                Flat rate. Real reasoning. Configured for your firm fast.
               </h3>
               <p className="text-gray-300 leading-relaxed mb-6">
                 Starting at $149/month — no per-call billing, no surprise overages, no generic chatbot responses.
                 The AI reasons through every intake the way your best intake manager would,
-                gets smarter from your staff's corrections, and can be customized to your specific firm's rules the same day you ask.
+                gets smarter from your staff's corrections, and can be customized to your specific firm's rules — most standard configs go live the same business day you ask.
               </p>
               <a href="#pricing" className="inline-flex items-center gap-2 px-6 py-3 bg-violet-600 hover:bg-violet-500 text-white font-bold rounded-xl transition-colors text-sm">
                 See Pricing <ChevronRight size={16} />
@@ -441,7 +441,7 @@ export default function LandingPage() {
                 { label: 'Per-call billing', us: 'Never', them: 'Smith: $1.60–$11.50/call' },
                 { label: 'AI Reasoning', us: '9-dimension analysis', them: 'Category labels only' },
                 { label: 'Evidence exam', us: 'Photo + video analysis', them: 'Not offered' },
-                { label: 'Custom build time', us: '24 hours', them: 'Weeks or never' },
+                { label: 'Custom config time', us: 'Same business day*', them: 'Weeks or never' },
               ].map(row => (
                 <div key={row.label} className="bg-white/5 rounded-xl p-4">
                   <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wide mb-2">{row.label}</p>
@@ -450,6 +450,7 @@ export default function LandingPage() {
                 </div>
               ))}
             </div>
+            <p className="text-[10px] text-gray-600 mt-2">* For standard routing, intake question, and persona configs. Complex integrations scoped before start.</p>
           </div>
         </div>
       </section>
@@ -708,7 +709,7 @@ export default function LandingPage() {
             { stat: '47%', label: 'more leads converted by firms using automated intake vs. manual tracking', icon: '📈' },
             { stat: '21×', label: 'more likely to close a case when the client is contacted within 5 minutes', icon: '⚡' },
             { stat: '$149', label: 'per month starting — vs. $292–$1,499 for competitors that do less', icon: '💰' },
-            { stat: '24h', label: 'turnaround on any custom implementation request from your dashboard', icon: '🛠️' },
+            { stat: '1 day', label: 'typical turnaround on standard custom config requests from your dashboard', icon: '🛠️' },
           ].map(({ stat, label, icon }) => (
             <div key={stat} className="bg-gray-900 border border-gray-800 rounded-2xl p-6 text-center">
               <div className="text-2xl mb-3">{icon}</div>
@@ -751,8 +752,8 @@ export default function LandingPage() {
             </p>
             <div className="flex items-center gap-4">
               <div className="bg-green-900/40 border border-green-700/40 rounded-xl px-5 py-4 text-center flex-1">
-                <p className="text-2xl font-black text-green-400">24h</p>
-                <p className="text-xs text-gray-400 mt-1">turnaround on<br />custom requests</p>
+                <p className="text-2xl font-black text-green-400">1 day</p>
+                <p className="text-xs text-gray-400 mt-1">typical turnaround<br />on standard configs</p>
               </div>
               <div className="bg-violet-900/40 border border-violet-700/40 rounded-xl px-5 py-4 text-center flex-1">
                 <p className="text-2xl font-black text-violet-400">$0</p>
@@ -761,7 +762,7 @@ export default function LandingPage() {
             </div>
           </div>
           <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
-            <p className="text-xs font-bold text-gray-500 uppercase tracking-wide">Example custom requests — delivered in 24 hours</p>
+            <p className="text-xs font-bold text-gray-500 uppercase tracking-wide">Example custom requests — most standard configs live same day</p>
             {[
               { cat: 'Routing', text: 'Route all DUI calls directly to Attorney Martinez and notify him by text first, before the round-robin.' },
               { cat: 'Rejection', text: 'Decline any caller that mentions a case more than 3 years old — explain the statute of limitations politely.' },
@@ -771,7 +772,7 @@ export default function LandingPage() {
               <div key={r.text} className="border border-gray-700 rounded-xl p-4">
                 <div className="flex items-center gap-2 mb-2">
                   <span className="text-[10px] font-black px-2 py-0.5 rounded bg-violet-900/60 text-violet-300 uppercase tracking-wide">{r.cat}</span>
-                  <span className="text-[10px] text-green-400 font-bold ml-auto">✓ Deployed in &lt; 24h</span>
+                  <span className="text-[10px] text-green-400 font-bold ml-auto">✓ Typically live same day</span>
                 </div>
                 <p className="text-xs text-gray-300 leading-relaxed">"{r.text}"</p>
               </div>
