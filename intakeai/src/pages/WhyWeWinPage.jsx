@@ -1,3 +1,4 @@
+import { ChevronRight } from 'lucide-react';
 import PageNav, { PagePrevNext } from '../components/PageNav.jsx';
 import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
 
