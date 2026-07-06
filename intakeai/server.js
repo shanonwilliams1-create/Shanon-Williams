@@ -2709,6 +2709,271 @@ app.put('/api/firm/attorneys/:token/settings', requireAttorneyAuth, async (req, 
   }
 });
 
+// ── Data migration import ─────────────────────────────────────────────────────
+// POST /api/firm/import
+// Accepts whatever a firm brings — maps known fields, stores unknowns in import_meta.
+// type: 'clients' | 'cases' | 'attorneys'
+// After importing cases, win_rate is auto-recalculated from outcome data.
+//
+// Field aliases accepted (case-insensitive):
+//   clients: name/full_name, phone/mobile/cell, email, address, dob/date_of_birth,
+//            case_type/matter_type/matter, referred_by/referral/referral_source, notes
+//   cases:   attorney/attorney_name/atty, case_number/number/case_no, practice_area/area/type,
+//            outcome/result/verdict, fee/fee_amount/amount, court/court_name,
+//            opposing/opposing_counsel/defense_counsel, filed_date/filed/open_date,
+//            closed_date/closed/close_date, year, title/case_title, client/client_name, summary/notes
+//   attorneys: name, email, phone/mobile, bar_number/bar/license_number, years/years_experience,
+//              specializations/practice_areas, bio, languages, win_rate
+
+const FIELD_ALIASES = {
+  clients: {
+    name: ['name','full_name','client_name','first_last'],
+    phone: ['phone','mobile','cell','phone_number','contact_phone'],
+    email: ['email','email_address','contact_email'],
+    address: ['address','mailing_address','street_address'],
+    date_of_birth: ['dob','date_of_birth','birthdate','birth_date'],
+    case_type: ['case_type','matter_type','matter','legal_matter','case_category'],
+    practice_area: ['practice_area','area','area_of_law'],
+    referred_by: ['referred_by','referral','referral_source','referred_from'],
+    notes: ['notes','memo','comments','description'],
+  },
+  cases: {
+    attorney_name: ['attorney','attorney_name','atty','handled_by','assigned_to','lawyer'],
+    case_number: ['case_number','number','case_no','file_number','docket_number','matter_number'],
+    practice_area: ['practice_area','area','type','case_type','matter_type'],
+    outcome: ['outcome','result','verdict','resolution','disposition'],
+    fee_amount: ['fee','fee_amount','amount','fees_earned','total_fees'],
+    court_name: ['court','court_name','jurisdiction','venue'],
+    opposing_counsel: ['opposing','opposing_counsel','defense_counsel','plaintiff_counsel','adverse_counsel'],
+    filed_date: ['filed_date','filed','open_date','date_opened','start_date'],
+    closed_date: ['closed_date','closed','close_date','date_closed','end_date'],
+    year: ['year','case_year'],
+    title: ['title','case_title','matter_name','caption'],
+    client_name: ['client','client_name','client_full_name'],
+    summary: ['summary','notes','memo','description'],
+  },
+  attorneys: {
+    name: ['name','full_name','attorney_name'],
+    email: ['email','email_address'],
+    phone: ['phone','mobile','cell','direct_phone'],
+    bar_number: ['bar_number','bar','license_number','bar_id'],
+    years_experience: ['years','years_experience','years_in_practice'],
+    specializations: ['specializations','practice_areas','areas','specialties'],
+    bio: ['bio','biography','summary','profile'],
+    languages: ['languages','spoken_languages'],
+    win_rate: ['win_rate','win_percentage','success_rate'],
+  },
+};
+
+function resolveField(record, aliases) {
+  const lowerRecord = {};
+  for (const [k, v] of Object.entries(record)) lowerRecord[k.toLowerCase().replace(/\s+/g, '_')] = v;
+  for (const alias of aliases) {
+    if (lowerRecord[alias] !== undefined && lowerRecord[alias] !== null && lowerRecord[alias] !== '') {
+      return lowerRecord[alias];
+    }
+  }
+  return undefined;
+}
+
+function extractKnownFields(record, type) {
+  const aliases = FIELD_ALIASES[type] || {};
+  const known = {};
+  const lowerRecord = {};
+  for (const [k, v] of Object.entries(record)) lowerRecord[k.toLowerCase().replace(/\s+/g, '_')] = v;
+
+  for (const [field, fieldAliases] of Object.entries(aliases)) {
+    const val = resolveField(record, fieldAliases);
+    if (val !== undefined) known[field] = val;
+  }
+
+  // Whatever wasn't mapped goes into import_meta
+  const usedKeys = new Set();
+  for (const fieldAliases of Object.values(aliases)) {
+    for (const a of fieldAliases) usedKeys.add(a);
+  }
+  const meta = {};
+  for (const [k, v] of Object.entries(lowerRecord)) {
+    if (!usedKeys.has(k)) meta[k] = v;
+  }
+
+  return { known, meta };
+}
+
+// Recalculate win_rate for an attorney from their case history in the DB
+async function recalcWinRate(clientToken, attorneyToken) {
+  if (!dbPool) return;
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT outcome FROM intakeai_attorney_cases WHERE client_token=$1 AND attorney_token=$2 AND outcome IS NOT NULL`,
+      [clientToken, attorneyToken]
+    );
+    if (!rows.length) return;
+    const WON = new Set(['won','win','verdict - plaintiff','verdict for plaintiff','judgment for plaintiff','judgment - plaintiff','not guilty','acquitted','acquittal','settled','settlement','favorable','favorable verdict','success','charges dismissed','dismissed with prejudice','case dismissed']);
+    const total = rows.length;
+    const wins  = rows.filter(r => WON.has((r.outcome || '').toLowerCase().trim())).length;
+    const rate  = Math.round((wins / total) * 10000) / 100; // 2 decimal places
+    await dbPool.query(
+      `UPDATE intakeai_attorneys SET win_rate=$1 WHERE attorney_token=$2 AND client_token=$3`,
+      [rate, attorneyToken, clientToken]
+    );
+    console.log(`Migration: win_rate recalc ${attorneyToken} → ${wins}/${total} = ${rate}%`);
+  } catch (e) {
+    console.error('recalcWinRate error:', e.message);
+  }
+}
+
+app.post('/api/firm/import', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const { type, records } = req.body || {};
+  if (!['clients','cases','attorneys'].includes(type)) {
+    return res.status(400).json({ error: 'type must be clients, cases, or attorneys' });
+  }
+  if (!Array.isArray(records) || !records.length) {
+    return res.status(400).json({ error: 'records must be a non-empty array' });
+  }
+
+  const clientToken = req.attorney.client_token;
+  const results = { imported: 0, skipped: 0, errors: [] };
+
+  for (const raw of records.slice(0, 2000)) { // cap at 2000 per call
+    try {
+      const { known, meta } = extractKnownFields(raw, type);
+
+      if (type === 'clients') {
+        if (!known.name && !known.phone && !known.email) { results.skipped++; continue; }
+        const pa = known.practice_area || classifyPracticeArea(known.case_type || known.notes || '');
+        await dbPool.query(
+          `INSERT INTO intakeai_migrated_clients
+             (client_token, name, phone, email, address, date_of_birth, case_type, practice_area, referred_by, notes, import_meta)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+          [clientToken, known.name||null, known.phone||null, known.email||null, known.address||null,
+           known.date_of_birth||null, known.case_type||null, pa||null,
+           known.referred_by||null, known.notes||null, JSON.stringify(meta)]
+        );
+        results.imported++;
+
+      } else if (type === 'cases') {
+        // Match to an attorney by name if possible
+        let attyToken = null;
+        if (known.attorney_name) {
+          const { rows: matchedAttys } = await dbPool.query(
+            `SELECT attorney_token FROM intakeai_attorneys WHERE client_token=$1 AND LOWER(name) LIKE LOWER($2) LIMIT 1`,
+            [clientToken, `%${known.attorney_name}%`]
+          );
+          attyToken = matchedAttys[0]?.attorney_token || null;
+        }
+        const pa = known.practice_area || classifyPracticeArea(known.title || known.summary || '');
+        const yearVal = known.year
+          ? parseInt(known.year, 10)
+          : (known.filed_date ? new Date(known.filed_date).getFullYear() : null);
+
+        await dbPool.query(
+          `INSERT INTO intakeai_attorney_cases
+             (attorney_token, client_token, case_number, title, client_name, practice_area,
+              outcome, fee_amount, court_name, opposing_counsel, filed_date, closed_date, year, summary, import_meta)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+          [attyToken||'', clientToken, known.case_number||null, known.title||null, known.client_name||null,
+           pa||null, known.outcome||null,
+           known.fee_amount ? parseFloat(String(known.fee_amount).replace(/[$,]/g,'')) : null,
+           known.court_name||null, known.opposing_counsel||null,
+           known.filed_date||null, known.closed_date||null,
+           yearVal||null, known.summary||null, JSON.stringify(meta)]
+        );
+        results.imported++;
+
+        // Schedule win rate recalc for the matched attorney
+        if (attyToken) {
+          recalcWinRate(clientToken, attyToken).catch(() => {});
+        }
+
+      } else if (type === 'attorneys') {
+        if (!known.name) { results.skipped++; continue; }
+        // Check if this attorney already exists in the firm by name or email
+        const { rows: existing } = await dbPool.query(
+          `SELECT attorney_token FROM intakeai_attorneys WHERE client_token=$1 AND (LOWER(name)=LOWER($2) OR (email IS NOT NULL AND LOWER(email)=LOWER($3))) LIMIT 1`,
+          [clientToken, known.name, known.email || '']
+        );
+        const specs = Array.isArray(known.specializations) ? known.specializations
+          : (known.specializations ? known.specializations.split(/[,;|]/).map(s => s.trim()).filter(Boolean) : []);
+        const langs = Array.isArray(known.languages) ? known.languages
+          : (known.languages ? known.languages.split(/[,;|]/).map(l => l.trim()).filter(Boolean) : ['en']);
+
+        if (existing.length) {
+          // Update existing attorney with imported data
+          await dbPool.query(
+            `UPDATE intakeai_attorneys SET
+               bar_number=COALESCE($1, bar_number),
+               years_experience=COALESCE($2, years_experience),
+               bio=COALESCE(NULLIF($3,''), bio),
+               specializations=CASE WHEN $4!='[]' THEN $4 ELSE specializations END,
+               languages=CASE WHEN $5!='["en"]' THEN $5 ELSE languages END,
+               import_meta=import_meta || $6::jsonb
+             WHERE attorney_token=$7`,
+            [known.bar_number||null, known.years_experience?parseInt(known.years_experience,10):null,
+             known.bio||'', JSON.stringify(specs), JSON.stringify(langs.length ? langs : ['en']),
+             JSON.stringify(meta), existing[0].attorney_token]
+          );
+          if (known.win_rate != null) {
+            await dbPool.query(
+              `UPDATE intakeai_attorneys SET win_rate=$1 WHERE attorney_token=$2`,
+              [parseFloat(known.win_rate), existing[0].attorney_token]
+            );
+          }
+        } else {
+          // Insert new attorney record
+          const attyToken = generateToken(16);
+          await dbPool.query(
+            `INSERT INTO intakeai_attorneys
+               (attorney_token, client_token, name, email, phone, bar_number, years_experience,
+                bio, specializations, languages, win_rate, rotation_order, status, import_meta)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,
+               (SELECT COALESCE(MAX(rotation_order),0)+10 FROM intakeai_attorneys WHERE client_token=$2),
+               'available', $12)`,
+            [attyToken, clientToken, known.name, known.email||null, known.phone||null,
+             known.bar_number||null, known.years_experience?parseInt(known.years_experience,10):null,
+             known.bio||null, JSON.stringify(specs), JSON.stringify(langs.length ? langs : ['en']),
+             known.win_rate!=null ? parseFloat(known.win_rate) : null, JSON.stringify(meta)]
+          );
+        }
+        results.imported++;
+      }
+    } catch (e) {
+      results.errors.push({ record: raw, error: e.message });
+    }
+  }
+
+  console.log(`Migration [${type}]: ${results.imported} imported, ${results.skipped} skipped, ${results.errors.length} errors (firm=${clientToken})`);
+  res.json({ ok: true, type, ...results });
+});
+
+// GET /api/firm/import/cases — list imported case history with win/loss summary
+app.get('/api/firm/import/cases', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT c.*, a.name AS attorney_name
+       FROM intakeai_attorney_cases c
+       LEFT JOIN intakeai_attorneys a ON a.attorney_token = c.attorney_token
+       WHERE c.client_token=$1
+       ORDER BY c.closed_date DESC NULLS LAST, c.created_at DESC
+       LIMIT 500`,
+      [req.attorney.client_token]
+    );
+    const WON = new Set(['won','win','verdict - plaintiff','verdict for plaintiff','judgment for plaintiff','judgment - plaintiff','not guilty','acquitted','acquittal','settled','settlement','favorable','favorable verdict','success','charges dismissed','dismissed with prejudice','case dismissed']);
+    const summary = {
+      total: rows.length,
+      won: rows.filter(r => WON.has((r.outcome||'').toLowerCase())).length,
+      lost: rows.filter(r => /lost|loss|unfavorable|defendant|dismissed/.test((r.outcome||'').toLowerCase())).length,
+      other: 0,
+    };
+    summary.other = summary.total - summary.won - summary.lost;
+    res.json({ cases: rows, summary });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // ── Phone Intake ──────────────────────────────────────────────────────────────
 // ── Language selection — DTMF or spoken keyword (press 2 or say "Español") ──
 app.post('/api/phone/lang-select', (req, res) => {
@@ -7032,18 +7297,65 @@ async function initDb() {
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS daily_call_count INTEGER DEFAULT 0`);
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS daily_call_date DATE DEFAULT NULL`);
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS max_daily_calls INTEGER DEFAULT NULL`);
+    // Migration landing columns — populated when a firm imports their existing data
+    await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS bar_number TEXT`);
+    await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS years_experience INTEGER`);
+    await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS court_admissions TEXT DEFAULT '[]'`);
+    await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS import_meta JSONB DEFAULT '{}'`);
+
     await dbPool.query(`
       CREATE TABLE IF NOT EXISTS intakeai_attorney_cases (
+        id               SERIAL PRIMARY KEY,
+        attorney_token   TEXT NOT NULL,
+        client_token     TEXT NOT NULL,
+        case_number      TEXT,
+        case_type        TEXT,
+        practice_area    TEXT,
+        title            TEXT,
+        client_name      TEXT,
+        outcome          TEXT,
+        fee_amount       NUMERIC(12,2),
+        court_name       TEXT,
+        opposing_counsel TEXT,
+        filed_date       DATE,
+        closed_date      DATE,
+        year             INTEGER,
+        summary          TEXT,
+        import_meta      JSONB DEFAULT '{}',
+        created_at       TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    await dbPool.query(`ALTER TABLE intakeai_attorney_cases ADD COLUMN IF NOT EXISTS case_number TEXT`);
+    await dbPool.query(`ALTER TABLE intakeai_attorney_cases ADD COLUMN IF NOT EXISTS client_name TEXT`);
+    await dbPool.query(`ALTER TABLE intakeai_attorney_cases ADD COLUMN IF NOT EXISTS fee_amount NUMERIC(12,2)`);
+    await dbPool.query(`ALTER TABLE intakeai_attorney_cases ADD COLUMN IF NOT EXISTS court_name TEXT`);
+    await dbPool.query(`ALTER TABLE intakeai_attorney_cases ADD COLUMN IF NOT EXISTS opposing_counsel TEXT`);
+    await dbPool.query(`ALTER TABLE intakeai_attorney_cases ADD COLUMN IF NOT EXISTS filed_date DATE`);
+    await dbPool.query(`ALTER TABLE intakeai_attorney_cases ADD COLUMN IF NOT EXISTS closed_date DATE`);
+    await dbPool.query(`ALTER TABLE intakeai_attorney_cases ADD COLUMN IF NOT EXISTS import_meta JSONB DEFAULT '{}'`);
+
+    await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS address TEXT`);
+    await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS date_of_birth DATE`);
+    await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS referred_by TEXT`);
+    await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS import_meta JSONB DEFAULT '{}'`);
+
+    // Holds bulk-imported prior clients that aren't yet linked to a phone intake lead
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS intakeai_migrated_clients (
         id             SERIAL PRIMARY KEY,
-        attorney_token TEXT NOT NULL,
         client_token   TEXT NOT NULL,
+        import_id      TEXT,
+        name           TEXT,
+        phone          TEXT,
+        email          TEXT,
+        address        TEXT,
+        date_of_birth  DATE,
         case_type      TEXT,
         practice_area  TEXT,
-        title          TEXT,
-        outcome        TEXT,
-        year           INTEGER,
-        summary        TEXT,
-        created_at     TIMESTAMPTZ DEFAULT NOW()
+        referred_by    TEXT,
+        notes          TEXT,
+        import_meta    JSONB DEFAULT '{}',
+        imported_at    TIMESTAMPTZ DEFAULT NOW()
       )
     `);
 
