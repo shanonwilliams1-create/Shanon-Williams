@@ -5283,11 +5283,11 @@ app.post('/api/phone/gather', async (req, res) => {
         }
         if (session.lastName && session.lastName.length >= 2) {
           session.nameVariantPending = 'spelling_last_confirm';
-          const lastSpelled = `<say-as interpret-as="characters">${session.lastName.toUpperCase()}</say-as>`;
+          const lastSpelledPlain = session.lastName.toUpperCase().split('').join('. ');
           return res.type('text/xml').send(twiml(
-            `<Gather input="speech" action="${gatherUrl}" method="POST" speechTimeout="3" timeout="15" language="en-US" speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
-            saySSML(`Got it — ${session.name}. Now your last name — is that ${lastSpelled}? Say yes, or say no to correct it.`, v) +
-            `</Gather><Redirect method="POST">${gatherUrl}</Redirect>`
+            gatherF(session, gatherUrl,
+              `Got it — ${session.name}. Now your last name — is that ${lastSpelledPlain}? Say yes, or say no to correct it.`
+            )
           ));
         }
         delete session.nameVariantPending;
