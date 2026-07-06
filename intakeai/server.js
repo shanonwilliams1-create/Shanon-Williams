@@ -2345,7 +2345,7 @@ app.get('/api/tts', async (req, res) => {
 
   // Serve from cache instantly when available
   if (ttsCache.has(text)) {
-    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Content-Type', 'audio/basic');
     return res.send(ttsCache.get(text));
   }
 
@@ -2359,12 +2359,12 @@ app.get('/api/tts', async (req, res) => {
         text,
         model_id: 'eleven_turbo_v2',
         voice_settings: { stability: 0.55, similarity_boost: 0.75, speed: 0.85 },
-        output_format: 'mp3_44100_128',
+        output_format: 'ulaw_8000',
       }),
     });
     if (!r.ok) throw new Error(`ElevenLabs ${r.status}: ${await r.text()}`);
 
-    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Content-Type', 'audio/basic');
     res.setHeader('Transfer-Encoding', 'chunked');
 
     // Tee the stream — pipe to client and also collect for cache
