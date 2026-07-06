@@ -189,6 +189,11 @@ export default function AttorneyDashboard() {
   const [logLoading, setLogLoading]               = useState(false);
   const [logFetched, setLogFetched]               = useState(false);
 
+  // Evidence examination
+  const [evidenceItems, setEvidenceItems]         = useState({});     // leadId → []
+  const [evidenceUploading, setEvidenceUploading] = useState({});     // leadId → bool
+  const [evidenceDragging, setEvidenceDragging]   = useState({});     // leadId → bool
+
   // Custom implementation requests
   const [customRequests, setCustomRequests]       = useState([]);
   const [requestsFetched, setRequestsFetched]     = useState(false);
@@ -711,6 +716,35 @@ export default function AttorneyDashboard() {
       setLogFetched(true);
     } catch { /* silent */ }
     finally { setLogLoading(false); }
+  };
+
+  const fetchEvidenceForLead = async (leadId) => {
+    try {
+      const res = await fetch(`/api/evidence?lead_id=${leadId}`, { credentials: 'include' });
+      const d = await res.json();
+      setEvidenceItems(prev => ({ ...prev, [leadId]: d.evidence || [] }));
+    } catch { /* silent */ }
+  };
+
+  const analyzeEvidenceFile = async (leadId, file) => {
+    if (!file) return;
+    setEvidenceUploading(prev => ({ ...prev, [leadId]: true }));
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('lead_id', leadId);
+      const res = await fetch('/api/evidence/analyze', { method: 'POST', credentials: 'include', body: fd });
+      const d = await res.json();
+      if (d.analysis) {
+        setEvidenceItems(prev => ({
+          ...prev,
+          [leadId]: [{ id: d.id, original_name: file.name, analysis: d.analysis, ...d.analysis, created_at: new Date().toISOString() }, ...(prev[leadId] || [])],
+        }));
+      } else {
+        alert(d.error || d.hint || 'Analysis failed');
+      }
+    } catch (e) { alert('Upload failed: ' + e.message); }
+    finally { setEvidenceUploading(prev => ({ ...prev, [leadId]: false })); }
   };
 
   const fetchCustomRequests = async () => {
@@ -4096,6 +4130,138 @@ export default function AttorneyDashboard() {
                                 Conflict risk: {r.conflict_notes || r.conflict_risk}
                               </div>
                             )}
+                          </div>
+                        );
+                      })()}
+
+                      {/* ── Evidence Examination Panel ── */}
+                      {(() => {
+                        const lid = lead.id;
+                        const items = evidenceItems[lid] || [];
+                        const uploading = evidenceUploading[lid];
+                        const dragging  = evidenceDragging[lid];
+                        const STRENGTH_META = { strong: { color: '#15803d', bg: '#dcfce7', label: 'Strong' }, moderate: { color: '#92400e', bg: '#fef3c7', label: 'Moderate' }, weak: { color: '#991b1b', bg: '#fee2e2', label: 'Weak' } };
+
+                        const handleDrop = async (e) => {
+                          e.preventDefault();
+                          setEvidenceDragging(prev => ({ ...prev, [lid]: false }));
+                          const file = e.dataTransfer.files[0];
+                          if (file) {
+                            if (!evidenceItems[lid]) await fetchEvidenceForLead(lid);
+                            analyzeEvidenceFile(lid, file);
+                          }
+                        };
+                        const handleFile = (e) => {
+                          const file = e.target.files[0];
+                          if (file) analyzeEvidenceFile(lid, file);
+                          e.target.value = '';
+                        };
+
+                        return (
+                          <div className="space-y-2">
+                            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide flex items-center gap-1.5">
+                              📸 Evidence Analysis
+                            </p>
+                            {/* Drop zone */}
+                            <div
+                              onDragOver={e => { e.preventDefault(); setEvidenceDragging(prev => ({ ...prev, [lid]: true })); }}
+                              onDragLeave={() => setEvidenceDragging(prev => ({ ...prev, [lid]: false }))}
+                              onDrop={handleDrop}
+                              className={`relative flex flex-col items-center justify-center gap-1.5 border-2 border-dashed rounded-xl py-4 px-3 transition-colors text-center ${dragging ? 'border-violet-400 bg-violet-50' : 'border-gray-200 hover:border-violet-300 hover:bg-violet-50/50'}`}>
+                              {uploading ? (
+                                <p className="text-xs text-violet-600 font-medium animate-pulse">Examining evidence…</p>
+                              ) : (
+                                <>
+                                  <p className="text-xs font-medium text-gray-500">Drop a photo or video frame here</p>
+                                  <label className="cursor-pointer text-xs text-violet-600 hover:text-violet-700 font-semibold underline underline-offset-2">
+                                    or click to upload
+                                    <input type="file" accept="image/*,video/*" className="hidden" onChange={handleFile} />
+                                  </label>
+                                  <p className="text-[10px] text-gray-400">JPEG, PNG, WEBP · MP4, MOV, AVI · up to 50 MB</p>
+                                </>
+                              )}
+                            </div>
+                            {/* Previous evidence for this lead */}
+                            {items.length === 0 && !uploading && (
+                              <button onClick={() => fetchEvidenceForLead(lid)}
+                                className="text-[11px] text-gray-400 hover:text-violet-500 transition-colors">
+                                Load prior evidence
+                              </button>
+                            )}
+                            {items.map((ev, ei) => {
+                              const a = ev.analysis || ev;
+                              const found   = (() => { try { return JSON.parse(ev.found_json   || '[]'); } catch { return a.found   || []; } })();
+                              const missing = (() => { try { return JSON.parse(ev.missing_json  || '[]'); } catch { return a.missing  || []; } })();
+                              const flagged = (() => { try { return JSON.parse(ev.flagged_json  || '[]'); } catch { return a.flagged  || []; } })();
+                              const quality = (() => { try { return JSON.parse(ev.quality_json  || '[]'); } catch { return a.quality_issues || []; } })();
+                              const meta = STRENGTH_META[ev.strength || a.strength] || STRENGTH_META.moderate;
+                              return (
+                                <div key={ei} className="border border-gray-100 rounded-xl overflow-hidden">
+                                  {/* Header row */}
+                                  <div className="flex items-center justify-between gap-2 bg-gray-50 px-3 py-2">
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                      <span className="text-xs font-medium text-gray-700 truncate max-w-[160px]">{ev.original_name || 'Evidence'}</span>
+                                      {(ev.scene_type || a.scene_type) && (
+                                        <span className="text-[10px] px-2 py-0.5 bg-gray-200 text-gray-600 rounded-full capitalize">
+                                          {(ev.scene_type || a.scene_type).replace(/_/g,' ')}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="flex items-center gap-1.5 flex-shrink-0">
+                                      <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold" style={{ background: meta.bg, color: meta.color }}>{meta.label}</span>
+                                      <span className="text-[10px] text-gray-400">{(ev.confidence || a.confidence || 0)}% conf</span>
+                                    </div>
+                                  </div>
+                                  {/* Body */}
+                                  <div className="px-3 py-2.5 space-y-2">
+                                    {(ev.summary || a.summary) && (
+                                      <p className="text-xs text-gray-700 leading-relaxed">{ev.summary || a.summary}</p>
+                                    )}
+                                    {found.length > 0 && (
+                                      <div>
+                                        <p className="text-[10px] font-bold text-green-700 uppercase tracking-wide mb-1">Found</p>
+                                        <ul className="space-y-0.5">
+                                          {found.map((f, fi) => <li key={fi} className="text-[11px] text-gray-700 flex gap-1"><span className="text-green-500 flex-shrink-0">✓</span>{f}</li>)}
+                                        </ul>
+                                      </div>
+                                    )}
+                                    {missing.length > 0 && (
+                                      <div>
+                                        <p className="text-[10px] font-bold text-amber-700 uppercase tracking-wide mb-1">Missing / Not Visible</p>
+                                        <ul className="space-y-0.5">
+                                          {missing.map((m, mi) => <li key={mi} className="text-[11px] text-amber-800 flex gap-1"><span className="flex-shrink-0">⚠</span>{m}</li>)}
+                                        </ul>
+                                      </div>
+                                    )}
+                                    {flagged.length > 0 && (
+                                      <div>
+                                        <p className="text-[10px] font-bold text-red-600 uppercase tracking-wide mb-1">Flagged for Attorney Review</p>
+                                        <ul className="space-y-0.5">
+                                          {flagged.map((f, fi) => <li key={fi} className="text-[11px] text-red-700 flex gap-1"><span className="flex-shrink-0">🚩</span>{f}</li>)}
+                                        </ul>
+                                      </div>
+                                    )}
+                                    {quality.length > 0 && (
+                                      <div>
+                                        <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wide mb-1">Quality Issues</p>
+                                        <ul className="space-y-0.5">
+                                          {quality.map((q, qi) => <li key={qi} className="text-[11px] text-gray-500 flex gap-1"><span className="flex-shrink-0">·</span>{q}</li>)}
+                                        </ul>
+                                      </div>
+                                    )}
+                                    {(ev.identifiers || a.identifiers) && (ev.identifiers || a.identifiers) !== 'none visible' && (
+                                      <p className="text-[11px] text-gray-600"><span className="font-semibold">Identifiers: </span>{ev.identifiers || a.identifiers}</p>
+                                    )}
+                                    {(ev.vehicles || a.vehicles) && (ev.vehicles || a.vehicles) !== 'none visible' && (
+                                      <p className="text-[11px] text-gray-600"><span className="font-semibold">Vehicles: </span>{ev.vehicles || a.vehicles}</p>
+                                    )}
+                                    {(ev.persons || a.persons) && (ev.persons || a.persons) !== 'none visible' && (
+                                      <p className="text-[11px] text-gray-600"><span className="font-semibold">Persons: </span>{ev.persons || a.persons}</p>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
                           </div>
                         );
                       })()}

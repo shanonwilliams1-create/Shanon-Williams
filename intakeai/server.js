@@ -13,6 +13,27 @@ const require = createRequire(import.meta.url);
 const { Pool } = pg;
 const scryptAsync = promisify(scrypt);
 
+// ── Evidence Upload Middleware ────────────────────────────────────────────────
+// Separate multer instance that accepts images AND video files up to 50 MB.
+let _evidenceMiddleware = null;
+async function lazyEvidenceUpload(req, res, next) {
+  if (!_evidenceMiddleware) {
+    try {
+      const { default: multer } = await import('multer');
+      const instance = multer({
+        storage: multer.memoryStorage(),
+        limits: { fileSize: 50 * 1024 * 1024 },
+        fileFilter: (_req2, file, cb) => {
+          const ok = /image\/(jpeg|jpg|png|webp|gif|bmp|tiff)|video\/(mp4|avi|mov|webm|quicktime|x-msvideo|x-matroska)|application\/octet-stream/.test(file.mimetype);
+          cb(ok ? null : new Error('Upload images (JPEG, PNG, WEBP) or video (MP4, MOV, AVI)'), ok);
+        },
+      });
+      _evidenceMiddleware = instance.single('file');
+    } catch (err) { return next(err); }
+  }
+  _evidenceMiddleware(req, res, next);
+}
+
 // Lazy-loaded upload middleware — multer and mammoth are loaded on first use
 // to avoid crashing the server if the packages have load-time issues
 let _uploadMiddleware = null;
@@ -12688,6 +12709,206 @@ app.post('/api/custom-requests', requireAttorneyAuth, async (req, res) => {
   }
 });
 
+// ── Evidence Examination Engine ───────────────────────────────────────────────
+// Attorneys upload photos and video frames; the AI acts as a forensic examiner:
+// cataloging what's found, flagging what's missing, and surfacing anything that
+// requires attorney attention — before it gets missed.
+
+const EVIDENCE_SYSTEM_PROMPT = `You are a forensic evidence examiner advising attorneys. You have deep expertise in accident reconstruction, property damage assessment, crime scene documentation, and legal evidentiary standards.
+
+Analyze this image with the attention of a board-certified forensic specialist preparing a case report. Your job is not to describe — it is to examine.
+
+Answer 9 questions:
+1. What type of scene or subject is this?
+2. What is clearly present and visible? Be specific — every significant item, condition, marking, or detail.
+3. What is MISSING that you would expect in this type of evidence? Name what should be here but isn't.
+4. What inconsistencies, anomalies, or red flags demand attorney attention?
+5. Are there quality or integrity issues that could reduce evidentiary value in court?
+6. Are any timestamps, dates, serial numbers, addresses, or identifiers visible?
+7. Are vehicles present? Describe make/model/color/license plate if visible.
+8. Are persons visible? Describe (do not attempt to identify by name).
+9. What is your professional assessment of this evidence's strength for litigation?
+
+Return ONLY valid JSON — no markdown, no text outside the object:
+{
+  "scene_type": "accident_scene|property_damage|security_footage|dashcam|medical|document|vehicle|construction|crime_scene|slip_fall|fire_damage|water_damage|other",
+  "found": ["specific item or detail 1", "specific item or detail 2"],
+  "missing": ["expected item not visible 1", "expected item not visible 2"],
+  "flagged": ["inconsistency or red flag requiring attorney review 1"],
+  "quality_issues": ["evidentiary quality concern 1"],
+  "identifiers": "any timestamps, plate numbers, serial numbers, addresses, or dates visible — or 'none visible'",
+  "persons": "description of any visible persons — or 'none visible'",
+  "vehicles": "vehicle make/model/color/plate details — or 'none visible'",
+  "summary": "2-3 sentence professional evidence assessment written for the attorney",
+  "strength": "strong|moderate|weak",
+  "confidence": 0-100
+}`;
+
+async function ensureEvidenceTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_evidence (
+      id              SERIAL PRIMARY KEY,
+      client_token    TEXT NOT NULL,
+      attorney_token  TEXT,
+      lead_id         INTEGER,
+      case_id         INTEGER,
+      original_name   TEXT,
+      file_type       TEXT,
+      mime_type       TEXT,
+      scene_type      TEXT,
+      found_json      TEXT,
+      missing_json    TEXT,
+      flagged_json    TEXT,
+      quality_json    TEXT,
+      identifiers     TEXT,
+      persons         TEXT,
+      vehicles        TEXT,
+      strength        TEXT,
+      summary         TEXT,
+      confidence      INTEGER,
+      analysis_json   TEXT,
+      created_at      TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_evidence_client ON intakeai_evidence(client_token)`);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_evidence_lead   ON intakeai_evidence(lead_id)`);
+  console.log('[evidence] Table ready');
+}
+
+// POST /api/evidence/analyze — upload image or video; return AI examination
+app.post('/api/evidence/analyze', requireAttorneyAuth, lazyEvidenceUpload, async (req, res) => {
+  if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'ANTHROPIC_API_KEY not configured' });
+  if (!req.file)      return res.status(400).json({ error: 'No file uploaded' });
+
+  const { lead_id, case_id } = req.body || {};
+  const { buffer, originalname, mimetype } = req.file;
+  const isVideo = mimetype.startsWith('video/');
+
+  try {
+    let b64, analysisMime;
+
+    if (isVideo) {
+      // Try ffmpeg to extract a key frame; fall back gracefully if unavailable
+      let frameBuffer = null;
+      try {
+        const { execSync } = await import('child_process');
+        const { tmpdir }   = await import('os');
+        const { writeFileSync, readFileSync, unlinkSync } = await import('fs');
+        const tmpIn  = `${tmpdir()}/ev_in_${Date.now()}.mp4`;
+        const tmpOut = `${tmpdir()}/ev_out_${Date.now()}.jpg`;
+        writeFileSync(tmpIn, buffer);
+        // Extract 3 frames (start, middle, end) — use the middle frame
+        const duration = (() => {
+          try {
+            const probe = execSync(`ffprobe -v quiet -show_entries format=duration -of csv=p=0 "${tmpIn}" 2>/dev/null`, { timeout: 5000 }).toString().trim();
+            return parseFloat(probe) || 0;
+          } catch { return 0; }
+        })();
+        const seekSec = duration > 4 ? Math.floor(duration / 2) : 0;
+        execSync(`ffmpeg -ss ${seekSec} -i "${tmpIn}" -vframes 1 -q:v 2 "${tmpOut}" -y 2>/dev/null`, { timeout: 15000 });
+        frameBuffer = readFileSync(tmpOut);
+        try { unlinkSync(tmpIn); unlinkSync(tmpOut); } catch { /* cleanup */ }
+      } catch {
+        // ffmpeg not available — analyze video metadata only
+        return res.status(422).json({
+          error: 'Video frame extraction unavailable on this server. Please extract a screenshot from the key moment and upload that image instead.',
+          hint: 'Export a frame from your video using any video player (pause → screenshot), then upload the screenshot for analysis.',
+        });
+      }
+      b64 = frameBuffer.toString('base64');
+      analysisMime = 'image/jpeg';
+    } else {
+      b64 = buffer.toString('base64');
+      analysisMime = mimetype;
+    }
+
+    // Call Claude vision with the evidence examination prompt
+    const visionRes = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: 'claude-sonnet-5',
+        max_tokens: 2000,
+        system: EVIDENCE_SYSTEM_PROMPT,
+        messages: [{
+          role: 'user',
+          content: [
+            { type: 'image', source: { type: 'base64', media_type: analysisMime, data: b64 } },
+            { type: 'text',  text: `Examine this ${isVideo ? 'video frame' : 'image'} as legal evidence. File: ${originalname}` },
+          ],
+        }],
+      }),
+    });
+
+    const vd = await visionRes.json();
+    if (!visionRes.ok) throw new Error(vd.error?.message || `Vision API ${visionRes.status}`);
+
+    const raw = (vd.content?.[0]?.text || '{}').trim().replace(/^```json?\n?/,'').replace(/\n?```$/,'').trim();
+    let analysis;
+    try { analysis = JSON.parse(raw); } catch { analysis = { summary: raw, found: [], missing: [], flagged: [], quality_issues: [], confidence: 50, strength: 'unknown' }; }
+
+    // Persist to DB if pool available
+    let recordId = null;
+    if (dbPool) {
+      const { rows } = await dbPool.query(
+        `INSERT INTO intakeai_evidence
+           (client_token, attorney_token, lead_id, case_id, original_name, file_type, mime_type,
+            scene_type, found_json, missing_json, flagged_json, quality_json,
+            identifiers, persons, vehicles, strength, summary, confidence, analysis_json)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+         RETURNING id`,
+        [
+          req.attorney.client_token,
+          req.attorney.attorney_token,
+          lead_id ? parseInt(lead_id) : null,
+          case_id ? parseInt(case_id) : null,
+          originalname,
+          isVideo ? 'video' : 'image',
+          mimetype,
+          analysis.scene_type || 'other',
+          JSON.stringify(analysis.found        || []),
+          JSON.stringify(analysis.missing       || []),
+          JSON.stringify(analysis.flagged       || []),
+          JSON.stringify(analysis.quality_issues || []),
+          analysis.identifiers || '',
+          analysis.persons     || '',
+          analysis.vehicles    || '',
+          analysis.strength    || 'unknown',
+          analysis.summary     || '',
+          analysis.confidence  || 50,
+          JSON.stringify(analysis),
+        ]
+      );
+      recordId = rows[0]?.id;
+    }
+
+    res.json({ id: recordId, analysis, filename: originalname });
+  } catch (e) {
+    console.error('[evidence] analysis error:', e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// GET /api/evidence — list evidence for this firm (optionally filter by lead_id)
+app.get('/api/evidence', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const { lead_id, case_id } = req.query;
+  try {
+    let q = `SELECT id, lead_id, case_id, original_name, file_type, scene_type,
+                    found_json, missing_json, flagged_json, quality_json,
+                    identifiers, persons, vehicles, strength, summary, confidence, created_at
+             FROM intakeai_evidence
+             WHERE client_token=$1`;
+    const params = [req.attorney.client_token];
+    if (lead_id) { q += ` AND lead_id=$${params.length+1}`; params.push(parseInt(lead_id)); }
+    if (case_id) { q += ` AND case_id=$${params.length+1}`; params.push(parseInt(case_id)); }
+    q += ' ORDER BY created_at DESC LIMIT 50';
+    const { rows } = await dbPool.query(q, params);
+    res.json({ evidence: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Health check (Railway) ────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
@@ -12707,6 +12928,7 @@ app.listen(PORT, () => {
     .then(() => ensureIntelligenceTables())
     .then(() => ensureReasoningColumns())
     .then(() => ensureCustomRequestsTable())
+    .then(() => ensureEvidenceTable())
     .then(() => startScheduler())
     .catch(err => console.error('[startup] DB init error:', err.message));
 });
