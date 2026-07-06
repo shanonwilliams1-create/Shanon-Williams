@@ -2233,31 +2233,58 @@ function classifyPracticeArea(text) {
   return 'general';
 }
 
-// ── Smart attorney match scorer ───────────────────────────────────────────────
-// Returns 10 (perfect match), 5 (generalist), or 0 (specializes in something else)
-function scoreAttorneyMatch(atty, practiceArea) {
+// ── Multi-factor attorney scorer ──────────────────────────────────────────────
+// Specialization (0–10) + language match bonus (+4) → composite score.
+// callerLang: 'en' | 'es' | etc.  Only adds language bonus for non-English callers.
+function scoreAttorney(atty, practiceArea, callerLang = 'en') {
+  let score = 0;
+
+  // Specialization
   const specs = JSON.parse(atty.specializations || '[]');
-  if (specs.length === 0) return 5;                  // generalist — works for anything
-  if (specs.includes(practiceArea)) return 10;       // perfect match
-  if (practiceArea === 'general') return 5;          // caller wasn't specific — generalist wins
-  return 0;                                          // wrong specialization
+  if (specs.length === 0)              score += 5;  // generalist
+  else if (specs.includes(practiceArea)) score += 10; // perfect match
+  else if (practiceArea === 'general') score += 5;  // caller wasn't specific
+  // else score += 0                              — wrong specialty, no points
+
+  // Language match — bonus for bilingual attorney when caller isn't English-only
+  if (callerLang && callerLang !== 'en') {
+    try {
+      const langs = JSON.parse(atty.languages || '["en"]');
+      if (langs.includes(callerLang)) score += 4;
+    } catch { /* ignore bad JSON */ }
+  }
+
+  return score;
 }
 
-// Picks the best-matched available attorney for a given practice area.
-// Tie-break order: specialization score → win rate (higher is better) → rotation order.
-function pickBestAttorney(available, practiceArea) {
-  return [...available]
-    .map(a => ({ ...a, _score: scoreAttorneyMatch(a, practiceArea) }))
+// ── Best-attorney picker ───────────────────────────────────────────────────────
+// Filters capacity-capped and already-tried attorneys first.
+// Tie-break: composite score → win rate → rotation order.
+// triedIds: array of attorney IDs already dialed this call.
+function pickBestAttorney(available, practiceArea, callerLang = 'en', triedIds = []) {
+  // Remove attorneys already tried this call
+  const untried = available.filter(a => !triedIds.includes(a.id));
+  // Remove capacity-capped attorneys (daily limit reached); fall back to all untried if everyone's capped
+  const today = new Date().toISOString().slice(0, 10);
+  const eligible = untried.filter(a => {
+    if (a.max_daily_calls == null) return true;
+    if (a.daily_call_date !== today) return true; // counter hasn't been reset yet → not capped
+    return (a.daily_call_count || 0) < a.max_daily_calls;
+  });
+  const pool = eligible.length > 0 ? eligible : untried;
+  if (!pool.length) return null;
+
+  return [...pool]
+    .map(a => ({ ...a, _score: scoreAttorney(a, practiceArea, callerLang) }))
     .sort((a, b) => {
       if (b._score !== a._score) return b._score - a._score;
-      // Win rate tiebreaker — only applies when both attorneys have rate data.
-      // NULL means "not yet recorded" and is treated as neutral, not as 0%.
+      // Win rate — NULL = no data yet, treated neutrally (not as 0%)
       const aRate = a.win_rate != null ? parseFloat(a.win_rate) : null;
       const bRate = b.win_rate != null ? parseFloat(b.win_rate) : null;
-      if (aRate !== null && bRate !== null) return bRate - aRate; // both have data
-      if (aRate !== null) return -1; // only a has data → a goes first
-      if (bRate !== null) return 1;  // only b has data → b goes first
-      return a.rotation_order - b.rotation_order; // neither has data → use rotation
+      if (aRate !== null && bRate !== null) return bRate - aRate;
+      if (aRate !== null) return -1; // proven record beats unknown
+      if (bRate !== null) return 1;
+      return a.rotation_order - b.rotation_order;
     })[0];
 }
 
@@ -2632,6 +2659,56 @@ app.put('/api/firm/attorneys/:token/win-rate', requireAttorneyAuth, async (req, 
   }
 });
 
+// ── Attorney capacity & language settings ─────────────────────────────────────
+// PUT /api/firm/attorneys/:token/settings
+// Body: { max_daily_calls: 8, languages: ["en","es"] }
+// max_daily_calls: integer or null (unlimited). languages: array of IETF language tags.
+app.put('/api/firm/attorneys/:token/settings', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const { max_daily_calls, languages } = req.body || {};
+  const updates = [];
+  const params  = [];
+
+  if (max_daily_calls !== undefined) {
+    if (max_daily_calls === null) {
+      updates.push(`max_daily_calls=NULL`);
+    } else {
+      const cap = parseInt(max_daily_calls, 10);
+      if (isNaN(cap) || cap < 1) return res.status(400).json({ error: 'max_daily_calls must be a positive integer or null' });
+      params.push(cap);
+      updates.push(`max_daily_calls=$${params.length}`);
+    }
+  }
+
+  if (languages !== undefined) {
+    if (!Array.isArray(languages)) return res.status(400).json({ error: 'languages must be an array' });
+    const VALID_LANGS = new Set(['en','es','fr','pt','zh','ko','vi','ar','ru','pl','de','it','ja','tl','hi']);
+    const filtered = languages.filter(l => VALID_LANGS.has(l));
+    if (!filtered.includes('en')) filtered.unshift('en'); // always include English
+    params.push(JSON.stringify(filtered));
+    updates.push(`languages=$${params.length}`);
+  }
+
+  if (!updates.length) return res.status(400).json({ error: 'No valid fields provided' });
+
+  params.push(req.params.token, req.attorney.client_token);
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_attorneys SET ${updates.join(',')} WHERE attorney_token=$${params.length - 1} AND client_token=$${params.length} RETURNING name, max_daily_calls, languages`,
+      params
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Attorney not found' });
+    res.json({
+      ok: true,
+      name: rows[0].name,
+      max_daily_calls: rows[0].max_daily_calls,
+      languages: JSON.parse(rows[0].languages || '["en"]'),
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // ── Phone Intake ──────────────────────────────────────────────────────────────
 // ── Language selection — DTMF or spoken keyword (press 2 or say "Español") ──
 app.post('/api/phone/lang-select', (req, res) => {
@@ -2993,15 +3070,25 @@ app.post('/api/phone/dial-fallback', async (req, res) => {
     return res.type('text/xml').send(twiml(gather(gatherUrl, busyMsg + ' ' + PHONE_APPT_STEPS[0].prompt(), v)));
   }
 
-  // Sequential retry — try next attorney in the available list before going to AI
+  // Sequential retry — pick next best-matched attorney, not just next in rotation order
   if (session?.phase === 'dialing') {
-    const nextIdx  = session.attemptIdx + 1;
-    const nextAtty = session.attorneys?.[nextIdx];
+    const triedIds   = session.triedAttyIds || [];
+    const practiceArea = session.practiceArea || 'general';
+    const callerLang   = session.lang || 'en';
+    const nextAtty = pickBestAttorney(session.attorneys || [], practiceArea, callerLang, triedIds);
 
     if (nextAtty?.phone) {
-      session.attemptIdx = nextIdx;
-      const prevName = session.attorneys[nextIdx - 1]?.name || 'the first line';
-      console.log(`Phone: ${prevName} no answer (${dialStatus}), trying ${nextAtty.name}`);
+      session.triedAttyIds = [...triedIds, nextAtty.id];
+      session.attemptIdx   = (session.attemptIdx || 0) + 1;
+      const prevName = session.attorneys?.find(a => triedIds[triedIds.length - 1] === a.id)?.name || 'the first line';
+      console.log(`Phone: ${prevName} no answer (${dialStatus}), trying ${nextAtty.name} [area=${practiceArea}, score=${nextAtty._score}]`);
+      // Increment daily count for this attorney too
+      if (dbPool && nextAtty.id) {
+        dbPool.query(
+          `UPDATE intakeai_attorneys SET daily_call_count=CASE WHEN daily_call_date=CURRENT_DATE THEN daily_call_count+1 ELSE 1 END, daily_call_date=CURRENT_DATE WHERE id=$1`,
+          [nextAtty.id]
+        ).catch(() => {});
+      }
       const screenUrl2 = `${APP_URL}/api/phone/screen-call?name=${encodeURIComponent(session.name || 'a client')}`;
       return res.type('text/xml').send(twiml(
         say('One moment, let me try another line.', session.voice || VOICE_FEMALE) +
@@ -3262,11 +3349,18 @@ app.post('/api/phone/route', async (req, res) => {
               return res.type('text/xml').send(twiml(gatherF({ lang, voice: firmVoice }, gSid, askMsg)));
             }
 
-            const atty = available[0];
-            timedQuery(`UPDATE intakeai_attorneys SET rotation_order = rotation_order + 100 WHERE id=$1`, [atty.id]).catch(() => {});
+            // Single attorney or none specialized — pick best and dial directly
+            const atty = pickBestAttorney(available, 'general', lang, []) || available[0];
+            timedQuery(
+              `UPDATE intakeai_attorneys SET rotation_order=rotation_order+100,
+               daily_call_count=CASE WHEN daily_call_date=CURRENT_DATE THEN daily_call_count+1 ELSE 1 END,
+               daily_call_date=CURRENT_DATE WHERE id=$1`, [atty.id]
+            ).catch(() => {});
             const holdMsg = lang === 'es' ? 'Por favor espere mientras le conectamos.' : 'Please hold while we connect you.';
             phoneSessions.set(callSid, {
-              phase: 'dialing', attemptIdx: 0, attorneys: available, lang, preferredAttyToken, planLimits,
+              phase: 'dialing', attemptIdx: 0, attorneys: available,
+              practiceArea: 'general', triedAttyIds: [atty.id],
+              lang, preferredAttyToken, planLimits,
               phone: from, clientToken, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice,
             });
             console.log(`Phone: routing ${from} → ${atty.name} (${atty.phone}) [${available.length} available]`);
@@ -3409,36 +3503,87 @@ app.post('/api/phone/gather', async (req, res) => {
     }
   }
 
-  // ── Pre-routing: caller told us their legal matter — pick best-fit attorney and dial ──
+  // ── Pre-routing: caller told us their legal matter — classify, validate, dial best match ──
   if (session.phase === 'pre_routing') {
+    const available  = session.attorneys || [];
+    const callerLang = session.lang || 'en';
+
+    // 1. Urgency bypass — arrested, tonight, emergency → skip classification delay, dial fastest
+    const { urgent: isUrgent } = detectUrgency(speech);
+    if (isUrgent) {
+      const urgentBest = pickBestAttorney(available, 'general', callerLang, []);
+      if (urgentBest?.phone) {
+        const urgentMsg = callerLang === 'es'
+          ? 'Entiendo, esto es urgente — le conecto ahora mismo.'
+          : 'Understood, this sounds urgent — connecting you right now.';
+        if (dbPool && urgentBest.id) {
+          dbPool.query(
+            `UPDATE intakeai_attorneys SET rotation_order=rotation_order+100,
+             daily_call_count=CASE WHEN daily_call_date=CURRENT_DATE THEN daily_call_count+1 ELSE 1 END,
+             daily_call_date=CURRENT_DATE WHERE id=$1`, [urgentBest.id]
+          ).catch(() => {});
+        }
+        phoneSessions.set(callSid, {
+          ...session, phase: 'dialing', attemptIdx: 0,
+          practiceArea: 'urgent', triedAttyIds: [urgentBest.id],
+        });
+        console.log(`Phone: URGENT bypass ${session.phone} → ${urgentBest.name} [score=${urgentBest._score}]`);
+        return res.type('text/xml').send(twiml(
+          say(urgentMsg, callerLang === 'es' ? VOICE_FEMALE_ES : v) +
+          `<Dial timeout="10" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">${urgentBest.phone}</Dial>`
+        ));
+      }
+    }
+
+    // 2. Classify practice area from speech
     const practiceArea = classifyPracticeArea(speech);
-    const available = session.attorneys || [];
-    const best = pickBestAttorney(available, practiceArea);
+
+    // 3. Vague answer — if too short or unclassifiable and we haven't asked a follow-up yet, ask once more
+    const wordCount = speech.trim().split(/\s+/).length;
+    if (practiceArea === 'general' && wordCount < 5 && !session.preRoutingRetry) {
+      session.preRoutingRetry = true;
+      const clarifyMsg = callerLang === 'es'
+        ? 'Claro. ¿Se trata de un asunto penal, familiar como divorcio, lesión personal, o algo más?'
+        : 'Of course. Is this a criminal matter, a family issue like divorce or custody, a personal injury or accident, or something else?';
+      return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, clarifyMsg)));
+    }
+
+    // 4. Pick best attorney — respects specialization, language, capacity, win rate
+    const best = pickBestAttorney(available, practiceArea, callerLang, []);
 
     if (!best || !best.phone) {
-      // No matchable attorney — fall back to standard intake
+      // No attorney available — fall back to standard intake with description pre-filled
       phoneSessions.set(callSid, {
         ...session, phase: 'intake', step: 0, name: '', description: speech,
         apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone',
       });
-      const greeting = session.lang === 'es'
+      const greeting = callerLang === 'es'
         ? phoneGreetingEs(session.firmName || '')
         : phoneGreeting(session.firmName || '');
       return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, greeting)));
     }
 
-    const holdMsg = session.lang === 'es'
-      ? 'Perfecto, le conectaré con el abogado indicado ahora mismo.'
-      : 'Perfect — let me connect you with the right attorney right now.';
-
+    // 5. Increment daily call counter for picked attorney (fire-and-forget)
     if (dbPool && best.id) {
-      dbPool.query('UPDATE intakeai_attorneys SET rotation_order = rotation_order + 100 WHERE id=$1', [best.id]).catch(() => {});
+      dbPool.query(
+        `UPDATE intakeai_attorneys SET rotation_order=rotation_order+100,
+         daily_call_count=CASE WHEN daily_call_date=CURRENT_DATE THEN daily_call_count+1 ELSE 1 END,
+         daily_call_date=CURRENT_DATE WHERE id=$1`, [best.id]
+      ).catch(() => {});
     }
 
-    phoneSessions.set(callSid, { ...session, phase: 'dialing', attemptIdx: 0 });
-    console.log(`Phone: smart-matched ${session.phone} → ${best.name} (${best.phone}) [${practiceArea}, score=${best._score}]`);
+    const holdMsg = callerLang === 'es'
+      ? 'Perfecto, le conectaré con el abogado indicado ahora mismo.'
+      : 'Perfect — connecting you with the right attorney right now.';
+
+    phoneSessions.set(callSid, {
+      ...session, phase: 'dialing', attemptIdx: 0,
+      practiceArea,        // stored so fallback retries can re-score remaining attorneys
+      triedAttyIds: [best.id],
+    });
+    console.log(`Phone: smart-matched ${session.phone} → ${best.name} (${best.phone}) [area=${practiceArea}, score=${best._score}, lang=${callerLang}]`);
     return res.type('text/xml').send(twiml(
-      say(holdMsg, session.lang === 'es' ? VOICE_FEMALE_ES : v) +
+      say(holdMsg, callerLang === 'es' ? VOICE_FEMALE_ES : v) +
       `<Dial timeout="10" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">${best.phone}</Dial>`
     ));
   }
@@ -5340,11 +5485,15 @@ app.get('/api/attorney/voicemails/:id/audio', requireAttorneyAuth, async (req, r
 app.get('/api/firm/attorneys', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   try {
+    const today = new Date().toISOString().slice(0, 10);
     const { rows } = await dbPool.query(
       `SELECT attorney_token, name, email, phone, role, status, specializations,
-              bio, case_count, win_rate, rotation_order, calendar_url
+              bio, case_count, win_rate, languages,
+              max_daily_calls,
+              CASE WHEN daily_call_date::text=$2 THEN daily_call_count ELSE 0 END AS daily_call_count,
+              rotation_order, calendar_url
        FROM intakeai_attorneys WHERE client_token=$1 ORDER BY rotation_order ASC, id ASC`,
-      [req.attorney.client_token]
+      [req.attorney.client_token, today]
     );
     const limits = await getClientPlanLimits(req.attorney.client_token);
     res.json({
@@ -6879,6 +7028,10 @@ async function initDb() {
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS bio TEXT`);
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS case_count INTEGER DEFAULT 0`);
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS win_rate NUMERIC(5,2) DEFAULT NULL`);
+    await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS languages TEXT DEFAULT '["en"]'`);
+    await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS daily_call_count INTEGER DEFAULT 0`);
+    await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS daily_call_date DATE DEFAULT NULL`);
+    await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS max_daily_calls INTEGER DEFAULT NULL`);
     await dbPool.query(`
       CREATE TABLE IF NOT EXISTS intakeai_attorney_cases (
         id             SERIAL PRIMARY KEY,
