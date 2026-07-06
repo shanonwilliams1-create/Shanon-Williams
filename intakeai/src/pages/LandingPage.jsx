@@ -981,8 +981,12 @@ export default function LandingPage() {
                     ))}
                   </ul>
                   {plan.features_footer && <p className="text-xs text-slate-400 mb-3 leading-snug">{plan.features_footer}</p>}
+                  <a href="/quote"
+                     className="w-full py-3.5 rounded-xl font-bold text-sm bg-amber-400 text-slate-900 hover:bg-amber-300 transition-colors flex items-center justify-center gap-2">
+                    Build Your Quote →
+                  </a>
                   <button onClick={() => openSales(plan.key)}
-                          className="w-full py-3.5 rounded-xl font-bold text-sm bg-amber-400 text-slate-900 hover:bg-amber-300 transition-colors">
+                          className="w-full py-3 rounded-xl font-bold text-sm border border-slate-600 text-slate-300 hover:border-slate-400 transition-colors mt-2">
                     {plan.cta}
                   </button>
                   {plan.sales_email && (

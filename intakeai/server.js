@@ -12709,6 +12709,115 @@ app.post('/api/custom-requests', requireAttorneyAuth, async (req, res) => {
   }
 });
 
+// ── Custom Quote Calculator ───────────────────────────────────────────────────
+// POST /api/quote — prospect submits seat count + contact info from /quote page.
+// Sends a formatted quote email to the prospect and notifies the sales team.
+app.post('/api/quote', async (req, res) => {
+  const { seats, areas = [], firmName, email, phone, notes, monthly, retainer, annual } = req.body || {};
+  if (!firmName?.trim() || !email?.trim()) return res.status(400).json({ error: 'Firm name and email required' });
+
+  const seatsNum    = Math.max(1, Math.min(25, parseInt(seats, 10) || 1));
+  const monthlyAmt  = monthly  || (299 + (seatsNum - 1) * 150);
+  const retainerAmt = retainer || (500 + (seatsNum - 1) * 250);
+  const annualAmt   = annual   || monthlyAmt * 12;
+  const areasList   = Array.isArray(areas) ? areas.join(', ') : '';
+
+  const quoteHtml = (forProspect) => `
+    <div style="font-family:system-ui,sans-serif;max-width:640px;margin:0 auto;padding:0">
+      <div style="background:linear-gradient(135deg,#4c1d95,#312e81);border-radius:16px 16px 0 0;padding:32px 32px 24px">
+        <p style="color:#c4b5fd;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;margin:0 0 8px">IntakeAI Custom Quote</p>
+        <h1 style="color:#fff;margin:0;font-size:26px;font-weight:800">${firmName}</h1>
+        <p style="color:#a5b4fc;margin:8px 0 0;font-size:14px">${seatsNum} attorney seat${seatsNum !== 1 ? 's' : ''} ${areasList ? '&middot; ' + areasList : ''}</p>
+      </div>
+
+      <div style="background:#fff;border:1px solid #e5e7eb;border-top:none;padding:32px">
+        <table style="width:100%;border-collapse:collapse;margin-bottom:28px">
+          <tr style="background:#f9fafb">
+            <td style="padding:14px 16px;font-size:14px;color:#374151;border-bottom:1px solid #e5e7eb">Monthly subscription</td>
+            <td style="padding:14px 16px;font-size:14px;font-weight:700;color:#111827;text-align:right;border-bottom:1px solid #e5e7eb">$${monthlyAmt.toLocaleString()}/mo</td>
+          </tr>
+          <tr>
+            <td style="padding:14px 16px;font-size:14px;color:#374151;border-bottom:1px solid #e5e7eb">Annual value</td>
+            <td style="padding:14px 16px;font-size:14px;color:#374151;text-align:right;border-bottom:1px solid #e5e7eb">$${annualAmt.toLocaleString()}/yr</td>
+          </tr>
+          <tr style="background:#f5f3ff">
+            <td style="padding:14px 16px;font-size:14px;color:#5b21b6;border-bottom:1px solid #e5e7eb"><strong>Setup retainer (one-time)</strong></td>
+            <td style="padding:14px 16px;font-size:14px;font-weight:700;color:#5b21b6;text-align:right;border-bottom:1px solid #e5e7eb">$${retainerAmt.toLocaleString()}</td>
+          </tr>
+          <tr style="background:#4c1d95">
+            <td style="padding:16px;font-size:15px;font-weight:700;color:#fff">Total first month</td>
+            <td style="padding:16px;font-size:18px;font-weight:800;color:#fff;text-align:right">$${(monthlyAmt + retainerAmt).toLocaleString()}</td>
+          </tr>
+        </table>
+
+        <h2 style="font-size:14px;font-weight:700;color:#111827;margin:0 0 12px;text-transform:uppercase;letter-spacing:.06em">What the Retainer Covers</h2>
+        <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:10px;padding:16px 20px;margin-bottom:20px">
+          <p style="font-size:12px;font-weight:700;color:#7c3aed;text-transform:uppercase;letter-spacing:.06em;margin:0 0 10px">Base Platform Setup &mdash; $500</p>
+          <ul style="margin:0;padding-left:18px;font-size:13px;color:#374151;line-height:1.8">
+            <li>Rachel AI phone line provisioned &amp; configured</li>
+            <li>Max AI chat widget deployed on your website</li>
+            <li>Firm knowledge base built (practice areas, FAQs, conflict rules)</li>
+            <li>Head attorney routing &amp; alert preferences</li>
+            <li>AI reasoning engine calibrated to your firm</li>
+            <li>Admin dashboard &amp; reporting configured</li>
+            <li>Staff orientation session (30 min)</li>
+            <li>QA testing + supervised go-live</li>
+          </ul>
+        </div>
+        ${seatsNum > 1 ? `
+        <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:10px;padding:16px 20px;margin-bottom:20px">
+          <p style="font-size:12px;font-weight:700;color:#4338ca;text-transform:uppercase;letter-spacing:.06em;margin:0 0 10px">Per Additional Seat &mdash; $250 &times; ${seatsNum - 1} = $${((seatsNum - 1) * 250).toLocaleString()}</p>
+          <ul style="margin:0;padding-left:18px;font-size:13px;color:#374151;line-height:1.8">
+            <li>Attorney intake routing profile</li>
+            <li>Practice area question set configured</li>
+            <li>SMS + email alert preferences</li>
+            <li>Availability schedule &amp; voicemail routing</li>
+            <li>Conflict check parameters</li>
+          </ul>
+        </div>` : ''}
+
+        <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:10px;padding:16px 20px;margin-bottom:28px">
+          <p style="font-size:12px;font-weight:700;color:#065f46;text-transform:uppercase;letter-spacing:.06em;margin:0 0 10px">The Math</p>
+          <table style="width:100%;font-size:13px;border-collapse:collapse">
+            <tr><td style="padding:4px 0;color:#374151">IntakeAI (${seatsNum} seat${seatsNum !== 1 ? 's' : ''})</td><td style="text-align:right;font-weight:600;color:#065f46">$${monthlyAmt}/mo + $${retainerAmt} setup</td></tr>
+            <tr><td style="padding:4px 0;color:#374151">Receptionist salary (${seatsNum} FTE)</td><td style="text-align:right;color:#dc2626">$${(seatsNum * 3750).toLocaleString()}+/mo + benefits</td></tr>
+            <tr style="border-top:1px solid #a7f3d0"><td style="padding:8px 0 4px;font-weight:700;color:#065f46">Monthly savings</td><td style="text-align:right;font-weight:800;color:#065f46;padding:8px 0 4px">$${((seatsNum * 3750) - monthlyAmt).toLocaleString()}/mo</td></tr>
+          </table>
+        </div>
+
+        ${forProspect ? `
+        <div style="background:#4c1d95;border-radius:12px;padding:20px 24px;text-align:center">
+          <p style="color:#ddd6fe;font-size:13px;margin:0 0 12px">Ready to move forward? Reply to this email or reach us directly.</p>
+          <a href="mailto:hello@myintakeai.com" style="color:#fff;font-weight:700;font-size:14px">hello@myintakeai.com</a>
+          <span style="color:#a5b4fc;margin:0 12px">&middot;</span>
+          <a href="tel:+15126768893" style="color:#fff;font-weight:700;font-size:14px">+1 (512) 676-8893</a>
+        </div>` : ''}
+
+        ${notes?.trim() ? `<div style="margin-top:20px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:14px 18px"><p style="font-size:12px;color:#6b7280;margin:0 0 6px;font-weight:600;text-transform:uppercase;letter-spacing:.04em">Notes from prospect</p><p style="margin:0;font-size:14px;color:#374151;line-height:1.6">${notes.trim().replace(/\n/g, '<br>')}</p></div>` : ''}
+      </div>
+    </div>`;
+
+  try {
+    await sendHtmlEmail(
+      email.trim(),
+      `Your IntakeAI Quote — ${seatsNum} attorney seat${seatsNum !== 1 ? 's' : ''}, $${monthlyAmt}/mo`,
+      quoteHtml(true),
+      `IntakeAI Custom Quote for ${firmName}\n\nSeats: ${seatsNum}\nMonthly: $${monthlyAmt}/mo\nSetup Retainer: $${retainerAmt} one-time\nFirst month total: $${monthlyAmt + retainerAmt}\n\nQuestions? hello@myintakeai.com`
+    ).catch(() => {});
+
+    await sendHtmlEmail(
+      NOTIFY_EMAIL,
+      `[Quote] ${firmName} — ${seatsNum} seat${seatsNum !== 1 ? 's' : ''}, $${monthlyAmt}/mo + $${retainerAmt} retainer`,
+      quoteHtml(false),
+      `New quote from ${firmName} (${email})\nSeats: ${seatsNum} | Monthly: $${monthlyAmt} | Retainer: $${retainerAmt}${phone ? '\nPhone: ' + phone : ''}${notes ? '\nNotes: ' + notes : ''}`
+    ).catch(() => {});
+
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // ── Evidence Examination Engine ───────────────────────────────────────────────
 // Attorneys upload photos and video frames; the AI acts as a forensic examiner:
 // cataloging what's found, flagging what's missing, and surfacing anything that
