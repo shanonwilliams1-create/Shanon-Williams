@@ -116,7 +116,7 @@ function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLa
           if (cancelled) return;
           setTyping(false);
           setMessages([{ role:'bot', text:data.message, id:1 }]);
-        }, 600);
+        }, 250);
       })
       .catch(() => {
         if (cancelled) return;
@@ -149,7 +149,7 @@ function ChatPanel({ onClose, inline = false, managed = false, lang = 'en', onLa
         addMsg('bot', data.message);
         setLoading(false);
         if (data.done) setDone(true);
-      }, 500);
+      }, 150);
     } catch {
       setTyping(false);
       addMsg('bot', es ? 'Algo salió mal. Intente de nuevo.' : 'Something went wrong. Please try again.');

@@ -93,15 +93,15 @@ async function tryUpgradeClaudeModel() {
       }),
     });
     const d = await r.json();
-    if (d.content || d.id) {
+    if (r.ok && (d.content || d.id)) {
       CLAUDE_MODEL = CLAUDE_MODEL_PREFERRED;
       console.log(`[claude] Upgraded to ${CLAUDE_MODEL_PREFERRED} ✓`);
     } else {
-      console.log(`[claude] ${CLAUDE_MODEL_PREFERRED} not yet available — retrying in 3 days`);
+      console.log(`[claude] ${CLAUDE_MODEL_PREFERRED} not yet available (${r.status}) — retrying in 3 days`);
       setTimeout(tryUpgradeClaudeModel, 3 * 24 * 60 * 60 * 1000);
     }
-  } catch {
-    console.log(`[claude] Model check failed — retrying in 3 days`);
+  } catch (e) {
+    console.error(`[claude] Model check failed (${e.message || e}) — retrying in 3 days`);
     setTimeout(tryUpgradeClaudeModel, 3 * 24 * 60 * 60 * 1000);
   }
 }
@@ -231,7 +231,45 @@ const intakeSessions = new Map();
 // clientId → { clientId, name, ownerEmail, type, config, firstSeen, lastSeen, url, checkIns }
 const botFleet = new Map();
 
-function uid() { return Math.random().toString(36).slice(2) + Date.now().toString(36); }
+// ── Session TTL cleanup — prune stale sessions every 30 minutes ───────────────
+const SESSION_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
+setInterval(() => {
+  const now = Date.now();
+  for (const [id, s] of salesSessions)  if (now - (s.createdAt || 0) > SESSION_TTL_MS) salesSessions.delete(id);
+  for (const [id, s] of intakeSessions) if (now - (s.createdAt || 0) > SESSION_TTL_MS) intakeSessions.delete(id);
+  // phoneSessions are keyed by Twilio CallSid and naturally short-lived (calls end in minutes).
+  // Prune oldest entries if the Map grows unexpectedly large.
+  if (phoneSessions.size > 500) {
+    let pruned = 0;
+    for (const key of phoneSessions.keys()) { phoneSessions.delete(key); if (++pruned >= 250) break; }
+  }
+  if (seenIPs.size > 100_000) seenIPs.clear(); // safety valve — reset if very large
+}, 30 * 60 * 1000).unref();
+
+// ── Per-IP rate limiter for chat message endpoints ────────────────────────────
+const _chatWindowMs = 60_000;
+const _chatMaxReqs  = 30;
+const _chatLimiter  = new Map(); // IP → { count, windowStart }
+setInterval(() => {
+  const cutoff = Date.now() - _chatWindowMs - 5000;
+  for (const [ip, rec] of _chatLimiter) if (rec.windowStart < cutoff) _chatLimiter.delete(ip);
+}, 5 * 60 * 1000).unref();
+function chatRateLimit(req, res, next) {
+  const ip  = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
+  const now = Date.now();
+  const rec = _chatLimiter.get(ip);
+  if (!rec || now - rec.windowStart > _chatWindowMs) {
+    _chatLimiter.set(ip, { count: 1, windowStart: now });
+    return next();
+  }
+  rec.count++;
+  if (rec.count > _chatMaxReqs) return res.status(429).json({ error: 'Too many requests — please slow down.' });
+  next();
+}
+
+function uid() {
+  return randomBytes(12).toString('base64url');
+}
 
 function generateClientId(name = '') {
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20);
@@ -753,6 +791,7 @@ app.post('/api/intake/sales/start', async (req, res) => {
     mode: 'discovery',   // 'discovery' | 'signup'
     signupStep: 0,       // which signup field we're collecting
     history: [],         // [{role:'user'|'assistant', content:string}]
+    createdAt: Date.now(),
   };
   salesSessions.set(id, session);
 
@@ -775,8 +814,9 @@ app.post('/api/intake/sales/start', async (req, res) => {
         }),
       });
       const d = await r.json();
+      if (!r.ok) console.error('[max] Anthropic start error:', r.status, JSON.stringify(d).slice(0, 300));
       openMsg = d.content?.find(c => c.type === 'text')?.text?.trim();
-    } catch { /* fall through */ }
+    } catch (e) { console.error('[max] Anthropic start threw:', e.message); }
   }
   if (!openMsg) {
     openMsg = lang === 'es'
@@ -787,7 +827,7 @@ app.post('/api/intake/sales/start', async (req, res) => {
   res.json({ session_id: id, message: openMsg, done: false, lang });
 });
 
-app.post('/api/intake/sales/message', async (req, res) => {
+app.post('/api/intake/sales/message', chatRateLimit, async (req, res) => {
   const { session_id, message } = req.body || {};
   const session = salesSessions.get(session_id);
   if (!session) return res.status(404).json({ error: 'Session not found' });
@@ -798,7 +838,7 @@ app.post('/api/intake/sales/message', async (req, res) => {
     done: true, embed_code: session.embedCode,
   });
 
-  const userText = (message || '').trim();
+  const userText = (message || '').trim().slice(0, 2000);
 
   // ── DISCOVERY MODE: Claude handles the conversation ──────────────────────
   if (session.mode === 'discovery') {
@@ -1865,6 +1905,10 @@ async function callClaudeBuddy(systemPrompt, history, userMessage, lang) {
       body: JSON.stringify(apiBody),
     });
     const d = await r.json();
+    if (!r.ok) {
+      console.error('[claude-buddy] Anthropic error:', r.status, JSON.stringify(d).slice(0, 200));
+      return lang === 'es' ? '¡Ups! Algo salió mal. ¿Intentamos de nuevo? 😊' : "Oops, something went wrong on my end. Try again? 😊";
+    }
 
     // ── Tool call requested — execute at home base then get final reply ──────
     if (d.stop_reason === 'tool_use') {
@@ -1955,6 +1999,7 @@ app.post('/api/intake/chat/start', widgetCors, async (req, res) => {
     botType,
     botDescription,
     history:        [],  // Claude conversation history for fleet bots
+    createdAt:      Date.now(),
   };
   intakeSessions.set(id, session);
 
@@ -1972,8 +2017,9 @@ app.post('/api/intake/chat/start', widgetCors, async (req, res) => {
   res.json({ session_id: id, message: firstMessage, done: false, firm_name: firmName, lang });
 });
 
-app.post('/api/intake/chat/message', widgetCors, async (req, res) => {
-  const { session_id, message } = req.body || {};
+app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res) => {
+  const { session_id, message: rawMessage } = req.body || {};
+  const message = (rawMessage || '').slice(0, 2000); // cap input length
   const session = intakeSessions.get(session_id);
   if (!session) return res.status(404).json({ error: 'Session not found' });
   if (session.done) return res.json({

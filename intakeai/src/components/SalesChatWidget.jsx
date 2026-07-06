@@ -146,7 +146,7 @@ export default function SalesChatWidget({ open, onClose, plan }) {
     salesAPI.startSession(plan, lang)
       .then(({ data }) => {
         setSessionId(data.session_id);
-        setTimeout(() => { setTyping(false); addMsg('bot', data.message); }, 600);
+        setTimeout(() => { setTyping(false); addMsg('bot', data.message); }, 250);
       })
       .catch((err) => {
         setTyping(false);
@@ -178,7 +178,7 @@ export default function SalesChatWidget({ open, onClose, plan }) {
           setDone(true);
           if (data.embed_code) setEmbedCode(data.embed_code);
         }
-      }, 500);
+      }, 150);
     } catch (err) {
       setTyping(false);
       const blocked = !err?.response;
