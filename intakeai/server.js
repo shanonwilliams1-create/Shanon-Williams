@@ -1636,6 +1636,68 @@ function spellEmail(email) {
   return `${spellPart(local)}, at, ${domainStr}`;
 }
 
+// Natural-speech email readback — shorter than spellEmail, faster for ElevenLabs TTS.
+// Use this for confirmation prompts; spellEmail is for letter-by-letter correction.
+function readEmail(email) {
+  const COMMON_DOMAINS = {
+    'gmail.com':      'Gmail dot com',
+    'yahoo.com':      'Yahoo dot com',
+    'hotmail.com':    'Hotmail dot com',
+    'outlook.com':    'Outlook dot com',
+    'icloud.com':     'iCloud dot com',
+    'aol.com':        'AOL dot com',
+    'me.com':         'me dot com',
+    'mac.com':        'Mac dot com',
+    'live.com':       'Live dot com',
+    'protonmail.com': 'Proton Mail dot com',
+    'proton.me':      'Proton dot me',
+    'msn.com':        'MSN dot com',
+    'comcast.net':    'Comcast dot net',
+    'att.net':        'ATT dot net',
+    'verizon.net':    'Verizon dot net',
+    'sbcglobal.net':  'SBC Global dot net',
+  };
+  const [local, domain] = (email || '').split('@');
+  const humanize = (s) => (s || '')
+    .replace(/\./g, ' dot ')
+    .replace(/-/g, ' dash ')
+    .replace(/_/g, ' underscore ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const domainStr = COMMON_DOMAINS[domain] || humanize(domain);
+  return `${humanize(local)} at ${domainStr}`;
+}
+
+// Builds a natural-language note connecting the email's name part to the caller's confirmed name.
+// Returns a non-empty string when there's something worth telling the caller.
+function emailNameNote(email, session) {
+  if (!email || !session || !session.name) return '';
+  const local  = (email.split('@')[0] || '').toLowerCase();
+  const tokens = local.split(/[.\-_\d]+/).filter(t => t.length >= 2);
+  const first  = (session.name     || '').toLowerCase();
+  const last   = (session.lastName || '').toLowerCase();
+
+  const hasFirst = first && tokens.some(t => t === first);
+  const hasLast  = last  && tokens.some(t => t === last);
+
+  if (hasFirst && hasLast) return ` That has your full name ${fullName(session)} in it —`;
+  if (hasFirst)            return ` I can see your name ${session.name} in there —`;
+  if (hasLast)             return ` I can see your last name ${session.lastName} in there —`;
+
+  // Check for phonetic variant mismatch (email has a different spelling of caller's name)
+  for (const tok of tokens) {
+    if (!tok || tok.length < 2) continue;
+    const group = PHONETIC_NAME_GROUPS.find(g =>
+      g.some(n => n.toLowerCase() === first) && g.some(n => n.toLowerCase() === tok)
+    );
+    if (group && tok !== first) {
+      const emailVer = tok.charAt(0).toUpperCase() + tok.slice(1).toLowerCase();
+      return ` The email shows the name as ${emailVer}, but we have you as ${session.name} — is that how it is spelled in your email?`;
+    }
+  }
+  return '';
+}
+
 // Returns true for jail lines, anonymous numbers, and toll-free collect-call services
 function isRestrictedLine(from) {
   if (!from) return true;
@@ -2185,7 +2247,7 @@ app.get('/api/tts', async (req, res) => {
       body: JSON.stringify({
         text,
         model_id: 'eleven_turbo_v2',
-        voice_settings: { stability: 0.5, similarity_boost: 0.75 },
+        voice_settings: { stability: 0.5, similarity_boost: 0.75, speed: 0.88 },
       }),
     });
     if (!r.ok) throw new Error(`ElevenLabs ${r.status}: ${await r.text()}`);
@@ -2422,6 +2484,8 @@ function getCurrentPhasePrompt(session) {
         'Would you prefer a phone consultation where we call you back, or an in-person visit to our office? Say phone or in-person.',
         '¿Prefiere una consulta telefónica donde le llamemos, o una visita en persona? Diga teléfono o en persona.'
       );
+    case 'mobile_check':
+      return `Are you calling from a mobile phone, or a landline? Just say mobile or landline.`;
     case 'routing':
       return PHONE_ROUTING_PROMPT(session.name);
     case 'emergency_check':
@@ -2439,7 +2503,7 @@ function getCurrentPhasePrompt(session) {
       return step ? step.prompt() : "Could you say that again?";
     }
     case 'email_confirm':
-      return `I have your email as: ${spellEmail(session.email)}. Is that right? Say yes to confirm, or no to try again.`;
+      return `I have your email as: ${readEmail(session.email)}. Is that right? Say yes to confirm, or no to try again.`;
     case 'email_respell':
       return 'Please spell your email one letter at a time. For example: J — O — H — N, at, G — M — A — I — L, dot, C — O — M.';
     default:
@@ -5020,7 +5084,7 @@ app.post('/api/phone/gather', async (req, res) => {
     // Not urgent — schedule a callback
     session.apptType = 'phone';
     session.phase    = 'appointment';
-    session.step     = 0;
+    session.step     = 1;  // apptMatter already captured above — start at apptDay
     const primaryCalD = session.attorneys?.find(a => a.calendar_url)?.calendar_url || null;
     const slotsD = await findAvailableSlots({
       calendarUrl: primaryCalD,
@@ -5034,7 +5098,7 @@ app.post('/api/phone/gather', async (req, res) => {
       return res.type('text/xml').send(twiml(gather(gatherUrl,
         `Thank you. Let me schedule a callback for you. Here are the next available times: ${opts}. Which works best?`, v)));
     }
-    return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_APPT_STEPS[0].prompt(), v)));
+    return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_APPT_STEPS[1].prompt(), v)));
   }
 
   // ── Urgency-check: caller says yes/no to after-hours attorney contact ────────
@@ -5059,7 +5123,7 @@ app.post('/api/phone/gather', async (req, res) => {
     // No — schedule callback instead
     session.apptType = 'phone';
     session.phase    = 'appointment';
-    session.step     = 0;
+    session.step     = 1;  // apptMatter already captured in description phase — start at apptDay
     const primaryCalUC = session.attorneys?.find(a => a.calendar_url)?.calendar_url || null;
     const slotsUC = await findAvailableSlots({
       calendarUrl: primaryCalUC,
@@ -5073,7 +5137,7 @@ app.post('/api/phone/gather', async (req, res) => {
       return res.type('text/xml').send(twiml(gather(gatherUrl,
         `No problem. Let me schedule a callback for you. Here are the available times: ${opts}. Which works best?`, v)));
     }
-    return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_APPT_STEPS[0].prompt(), v)));
+    return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_APPT_STEPS[1].prompt(), v)));
   }
 
   // ── Intro: collect caller's name ──────────────────────────────────────────
@@ -5211,12 +5275,19 @@ app.post('/api/phone/gather', async (req, res) => {
   // ── Mobile / landline detection ───────────────────────────────────────────
   if (session.phase === 'mobile_check') {
     const lower = speech.toLowerCase();
-    const isMobile   = /mobile|cell(?:phone)?|smart.?phone|iphone|android|my phone/.test(lower);
-    const isLandline = /landline|land.?line|house phone|home phone|regular phone|not mobile|wired/.test(lower);
+    // "landline" requires an explicit landline keyword; everything else (including just "phone") = mobile
+    const isLandline = /landline|land.?line|house phone|home phone|regular phone|wired|cord(?:less)?/.test(lower);
+    const isMobile   = !isLandline;  // default to mobile if not explicitly landline
 
     if (!isMobile && !isLandline) {
+      session.mobileCheckRetry = (session.mobileCheckRetry || 0) + 1;
+      if (session.mobileCheckRetry >= 2) {
+        session.hasSms = true;  // assume mobile after two failed attempts
+        session.phase  = 'routing';
+        return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_ROUTING_PROMPT(session.name), v)));
+      }
       return res.type('text/xml').send(twiml(
-        gather(gatherUrl, `I'm sorry — are you calling from a mobile phone, or a landline?`, v)
+        gather(gatherUrl, `I'm sorry — are you calling from a mobile phone, or a landline? Just say mobile or landline.`, v)
       ));
     }
 
@@ -5462,15 +5533,11 @@ app.post('/api/phone/gather', async (req, res) => {
       session.emailAttempts    = 1;
       session.phase            = 'email_confirm';
       session.emailPhaseReturn = 'intake';
-      const spelled = spellEmail(parsed);
-      const nameHits = findEmailNameVariants(parsed);
-      const variantNote = nameHits.length > 0
-        ? ` Also — I have the name part as ${nameHits[0].spelled}. ` +
-          `Could it be spelled ${nameHits[0].alternatives.map(a => a.toUpperCase().split('').join('-')).slice(0,2).join(' or ')} instead?`
-        : '';
+      const spelled = readEmail(parsed);
+      const nameNote = emailNameNote(parsed, session);
       return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, P(session,
-        `I have your email as: ${spelled}.${variantNote} Say yes to confirm, or no to try again.`,
-        `Tengo su correo como: ${spelled}. ¿Es correcto? Diga sí para confirmar, o no para intentar de nuevo.`
+        `I have your email as: ${spelled}.${nameNote} Is that correct? Say yes or no.`,
+        `Tengo su correo como: ${spelled}. ¿Es correcto? Diga sí o no.`
       ))));
     }
 
@@ -5676,7 +5743,7 @@ app.post('/api/phone/gather', async (req, res) => {
     session.emailRaw      = speech;
     session.emailAttempts = 2;
     session.phase         = 'email_confirm';
-    const spelledR = spellEmail(parsedR);
+    const spelledR = readEmail(parsedR);
     return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, P(session,
       `I have your email as: ${spelledR}. Is that correct? Say yes or no.`,
       `Tengo su correo como: ${spelledR}. ¿Es correcto? Diga sí o no.`
@@ -5709,7 +5776,7 @@ app.post('/api/phone/gather', async (req, res) => {
     session.emailRaw      = speech;
     session.emailAttempts = 3;
     session.phase         = 'email_confirm';
-    const spelledRS = spellEmail(parsedRS);
+    const spelledRS = readEmail(parsedRS);
     return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, P(session,
       `I have your email as: ${spelledRS}. Is that correct? Say yes or no.`,
       `Tengo su correo como: ${spelledRS}. ¿Es correcto? Diga sí o no.`
@@ -5763,23 +5830,27 @@ app.post('/api/phone/gather', async (req, res) => {
         session.emailAttempts    = 1;
         session.phase            = 'email_confirm';
         session.emailPhaseReturn = 'appointment';
-        const spelled = spellEmail(parsed);
-        const apptNameHits = findEmailNameVariants(parsed);
-        const apptVariantNote = apptNameHits.length > 0
-          ? ` Also — I have the name part as ${apptNameHits[0].spelled}. ` +
-            `Could it be spelled ${apptNameHits[0].alternatives.map(a => a.toUpperCase().split('').join('-')).slice(0,2).join(' or ')} instead?`
-          : '';
+        const spelled = readEmail(parsed);
+        const apptNameNote = emailNameNote(parsed, session);
         return res.type('text/xml').send(twiml(
           gather(gatherUrl,
-            `Got it. Let me read that back — ${spelled}.${apptVariantNote} Is that correct? Say yes or no.`, v)
+            `Got it. Let me read that back — ${spelled}.${apptNameNote} Is that correct? Say yes or no.`, v)
         ));
       }
     } else {
       // Free-form fallback (no calendar connected or fully booked)
       const steps = PHONE_APPT_STEPS;
-      // Skip apptMatter step if already captured from listen phase
+      // Skip apptMatter step if already captured — return immediately to ask the next question
       if (steps[session.step]?.field === 'apptMatter' && session.apptMatter) {
         session.step += 1;
+        const skipToStep = steps[session.step];
+        if (skipToStep) {
+          return res.type('text/xml').send(twiml(
+            skipToStep.field === 'email'
+              ? gatherSpell(session, gatherUrl, skipToStep.prompt())
+              : gather(gatherUrl, skipToStep.prompt(), v)
+          ));
+        }
       }
       // Email step: parse and confirm
       if (steps[session.step]?.field === 'email') {
@@ -5796,15 +5867,11 @@ app.post('/api/phone/gather', async (req, res) => {
         session.emailAttempts    = 1;
         session.phase            = 'email_confirm';
         session.emailPhaseReturn = 'appointment';
-        const spelled = spellEmail(parsed);
-        const freeNameHits = findEmailNameVariants(parsed);
-        const freeVariantNote = freeNameHits.length > 0
-          ? ` Also — I have the name part as ${freeNameHits[0].spelled}. ` +
-            `Could it be spelled ${freeNameHits[0].alternatives.map(a => a.toUpperCase().split('').join('-')).slice(0,2).join(' or ')} instead?`
-          : '';
+        const spelled = readEmail(parsed);
+        const freeNameNote = emailNameNote(parsed, session);
         return res.type('text/xml').send(twiml(
           gather(gatherUrl,
-            `Got it. Let me read that back — ${spelled}.${freeVariantNote} Is that correct? Say yes or no.`, v)
+            `Got it. Let me read that back — ${spelled}.${freeNameNote} Is that correct? Say yes or no.`, v)
         ));
       }
       session[steps[session.step].field] = speech;
