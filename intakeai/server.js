@@ -77,7 +77,7 @@ const ELEVENLABS_VOICE_ID = process.env.ELEVENLABS_VOICE_ID || 'hA4zGnmTwX2NQiTR
 
 // ── Claude model — auto-upgrades to newest Haiku when account allows it ──────
 const CLAUDE_MODEL_PREFERRED = 'claude-haiku-4-5-20251001';
-const CLAUDE_MODEL_FALLBACK  = CLAUDE_MODEL;
+const CLAUDE_MODEL_FALLBACK  = 'claude-3-haiku-20240307';
 let   CLAUDE_MODEL           = CLAUDE_MODEL_FALLBACK; // starts safe, upgrades automatically
 
 async function tryUpgradeClaudeModel() {
