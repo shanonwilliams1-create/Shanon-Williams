@@ -2882,9 +2882,26 @@ app.post('/api/firm/import', requireAttorneyAuth, async (req, res) => {
         );
         results.imported++;
 
-        // Schedule win rate recalc for the matched attorney
-        if (attyToken) {
-          recalcWinRate(clientToken, attyToken).catch(() => {});
+        // Recalculate win rate and schedule vulnerability analysis (fire-and-forget)
+        if (attyToken) recalcWinRate(clientToken, attyToken).catch(() => {});
+        if (ANTHROPIC_KEY && known.outcome) {
+          // Slight stagger so batch imports don't hammer the API simultaneously
+          const stagger = results.imported * 3000;
+          setTimeout(async () => {
+            try {
+              const { rows: newCase } = await dbPool.query(
+                `SELECT * FROM intakeai_attorney_cases WHERE client_token=$1 AND case_number=$2 ORDER BY id DESC LIMIT 1`,
+                [clientToken, known.case_number || '']
+              );
+              if (!newCase.length) return;
+              const analysis = await analyzeCaseVulnerabilities(newCase[0]);
+              await dbPool.query(
+                `UPDATE intakeai_attorney_cases SET vulnerability_analysis=$1, analyzed_at=NOW(), analysis_risk_level=$2 WHERE id=$3`,
+                [JSON.stringify(analysis), analysis.risk_level || null, newCase[0].id]
+              );
+              console.log(`Case audit auto: ${newCase[0].id} [${analysis.risk_level}] — ${newCase[0].title || newCase[0].case_number}`);
+            } catch (e) { console.error('Case auto-analyze error:', e.message); }
+          }, stagger);
         }
 
       } else if (type === 'attorneys') {
@@ -2969,6 +2986,210 @@ app.get('/api/firm/import/cases', requireAttorneyAuth, async (req, res) => {
     };
     summary.other = summary.total - summary.won - summary.lost;
     res.json({ cases: rows, summary });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── Case vulnerability analysis ───────────────────────────────────────────────
+// Uses Claude Sonnet to dissect each closed case and surface what was missed.
+// Thinks like a legal malpractice reviewer going through a closed file.
+
+const CASE_AUDIT_PROMPT = `You are a senior legal malpractice attorney and case strategist conducting a closed-file audit. Your job is to dissect a completed case and identify every vulnerability, missed opportunity, and overlooked angle — the things that were not caught the first time through.
+
+You are not here to compliment what was done well. You are here to find the gaps.
+
+Analyze the case facts provided and return a JSON object with EXACTLY this structure:
+
+{
+  "risk_level": "high" | "medium" | "low",
+  "risk_summary": "One sentence: the single most important thing that was missed or left exposed.",
+  "missed_arguments": [
+    { "argument": "...", "impact": "high|medium|low", "why_missed": "..." }
+  ],
+  "procedural_gaps": [
+    { "issue": "...", "stage": "pre-trial|trial|post-trial|settlement", "consequence": "..." }
+  ],
+  "evidence_not_gathered": [
+    { "evidence": "...", "how_to_obtain": "...", "value": "..." }
+  ],
+  "strategic_mistakes": [
+    { "mistake": "...", "better_approach": "..." }
+  ],
+  "opposing_counsel_vulnerabilities": [
+    "..."
+  ],
+  "settlement_assessment": {
+    "verdict": "too_low|fair|too_high|not_applicable",
+    "reasoning": "...",
+    "estimated_true_value": "..."
+  },
+  "constitutional_issues": [...],
+  "watch_for_next_time": [
+    "..."
+  ],
+  "one_thing_that_could_have_changed_everything": "..."
+}
+
+Rules:
+- Be brutally honest. If the case was handled poorly, say so directly.
+- For criminal defense: always check 4th Amendment (search/seizure), 5th Amendment (statements), 6th Amendment (right to counsel), ineffective assistance, suppression motions, Brady violations.
+- For personal injury: check all liable parties (not just the obvious one), insurance policy limits, subrogation rights, liens, future medical costs, loss of consortium claims.
+- For family law: check hidden assets, pension/retirement division, business valuations, parental alienation documentation, jurisdictional issues.
+- For employment: check EEOC filing deadlines, class action potential, individual vs class relief, retaliation claims stacked on top.
+- For real estate: check title chain, easements, zoning violations, undisclosed defects, surveyor errors.
+- Cite specific legal standards, statutes, or case law where relevant.
+- Return ONLY valid JSON. No markdown, no commentary outside the JSON object.`;
+
+async function analyzeCaseVulnerabilities(caseRecord) {
+  if (!ANTHROPIC_KEY) throw new Error('ANTHROPIC_API_KEY not configured');
+
+  const caseDesc = [
+    caseRecord.title         ? `Case: ${caseRecord.title}` : null,
+    caseRecord.case_number   ? `Case Number: ${caseRecord.case_number}` : null,
+    caseRecord.practice_area ? `Practice Area: ${caseRecord.practice_area}` : null,
+    caseRecord.client_name   ? `Client: ${caseRecord.client_name}` : null,
+    caseRecord.outcome       ? `Outcome: ${caseRecord.outcome}` : null,
+    caseRecord.court_name    ? `Court: ${caseRecord.court_name}` : null,
+    caseRecord.filed_date    ? `Filed: ${caseRecord.filed_date}` : null,
+    caseRecord.closed_date   ? `Closed: ${caseRecord.closed_date}` : null,
+    caseRecord.fee_amount    ? `Fees: $${caseRecord.fee_amount}` : null,
+    caseRecord.opposing_counsel ? `Opposing Counsel: ${caseRecord.opposing_counsel}` : null,
+    caseRecord.summary       ? `Summary/Notes: ${caseRecord.summary}` : null,
+    caseRecord.import_meta && Object.keys(caseRecord.import_meta).length
+      ? `Additional Details: ${JSON.stringify(caseRecord.import_meta)}` : null,
+  ].filter(Boolean).join('\n');
+
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'x-api-key': ANTHROPIC_KEY,
+      'anthropic-version': '2023-06-01',
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: 'claude-sonnet-5',
+      max_tokens: 2000,
+      system: CASE_AUDIT_PROMPT,
+      messages: [{ role: 'user', content: `Audit this closed case:\n\n${caseDesc}` }],
+    }),
+  });
+  if (!r.ok) throw new Error(`Claude API error: ${r.status}`);
+  const data = await r.json();
+  const raw = data.content?.[0]?.text || '{}';
+  // Strip any markdown fences if the model wraps the JSON
+  const clean = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/i, '').trim();
+  return JSON.parse(clean);
+}
+
+// Migrate schema for vulnerability analysis columns (idempotent)
+async function ensureAnalysisColumns() {
+  if (!dbPool) return;
+  await dbPool.query(`ALTER TABLE intakeai_attorney_cases ADD COLUMN IF NOT EXISTS vulnerability_analysis JSONB DEFAULT NULL`);
+  await dbPool.query(`ALTER TABLE intakeai_attorney_cases ADD COLUMN IF NOT EXISTS analyzed_at TIMESTAMPTZ DEFAULT NULL`);
+  await dbPool.query(`ALTER TABLE intakeai_attorney_cases ADD COLUMN IF NOT EXISTS analysis_risk_level TEXT DEFAULT NULL`);
+}
+
+// POST /api/firm/cases/:id/analyze — analyze one case on demand
+app.post('/api/firm/cases/:id/analyze', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI analysis not configured — set ANTHROPIC_API_KEY' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_attorney_cases WHERE id=$1 AND client_token=$2`,
+      [req.params.id, req.attorney.client_token]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Case not found' });
+    const caseRec = rows[0];
+
+    console.log(`Case audit: analyzing case ${caseRec.id} — ${caseRec.title || caseRec.case_number}`);
+    const analysis = await analyzeCaseVulnerabilities(caseRec);
+
+    await dbPool.query(
+      `UPDATE intakeai_attorney_cases
+       SET vulnerability_analysis=$1, analyzed_at=NOW(), analysis_risk_level=$2
+       WHERE id=$3`,
+      [JSON.stringify(analysis), analysis.risk_level || null, caseRec.id]
+    );
+
+    res.json({ ok: true, case_id: caseRec.id, analysis });
+  } catch (e) {
+    console.error('Case analyze error:', e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// POST /api/firm/cases/analyze-batch — analyze up to 10 unanalyzed cases, rate-limited
+// Returns immediately with a job count; analysis runs in background.
+app.post('/api/firm/cases/analyze-batch', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI analysis not configured' });
+
+  const limit = Math.min(parseInt(req.body?.limit || '10', 10), 25);
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_attorney_cases
+       WHERE client_token=$1 AND analyzed_at IS NULL AND outcome IS NOT NULL
+       ORDER BY closed_date DESC NULLS LAST
+       LIMIT $2`,
+      [req.attorney.client_token, limit]
+    );
+    if (!rows.length) return res.json({ ok: true, queued: 0, message: 'All cases already analyzed' });
+
+    res.json({ ok: true, queued: rows.length, message: `Analyzing ${rows.length} case(s) in background` });
+
+    // Process in background with 2-second delay between each to avoid rate limits
+    (async () => {
+      for (const caseRec of rows) {
+        try {
+          console.log(`Case audit batch: ${caseRec.id} — ${caseRec.title || caseRec.case_number}`);
+          const analysis = await analyzeCaseVulnerabilities(caseRec);
+          await dbPool.query(
+            `UPDATE intakeai_attorney_cases
+             SET vulnerability_analysis=$1, analyzed_at=NOW(), analysis_risk_level=$2
+             WHERE id=$3`,
+            [JSON.stringify(analysis), analysis.risk_level || null, caseRec.id]
+          );
+          await new Promise(r => setTimeout(r, 2000)); // 2s gap between calls
+        } catch (e) {
+          console.error(`Case audit batch error (id=${caseRec.id}):`, e.message);
+        }
+      }
+      console.log(`Case audit batch complete: ${rows.length} cases processed`);
+    })();
+  } catch (e) {
+    if (!res.headersSent) res.status(500).json({ error: e.message });
+  }
+});
+
+// GET /api/firm/cases/vulnerabilities — list cases sorted by risk level
+app.get('/api/firm/cases/vulnerabilities', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT c.id, c.title, c.case_number, c.practice_area, c.outcome,
+              c.client_name, c.closed_date, c.analysis_risk_level,
+              c.analyzed_at, c.vulnerability_analysis,
+              a.name AS attorney_name
+       FROM intakeai_attorney_cases c
+       LEFT JOIN intakeai_attorneys a ON a.attorney_token = c.attorney_token
+       WHERE c.client_token=$1 AND c.analyzed_at IS NOT NULL
+       ORDER BY
+         CASE c.analysis_risk_level WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END,
+         c.closed_date DESC NULLS LAST`,
+      [req.attorney.client_token]
+    );
+    const counts = { high: 0, medium: 0, low: 0, unanalyzed: 0 };
+    for (const r of rows) counts[r.analysis_risk_level] = (counts[r.analysis_risk_level] || 0) + 1;
+
+    // Count unanalyzed
+    const { rows: [{ c }] } = await dbPool.query(
+      `SELECT COUNT(*) AS c FROM intakeai_attorney_cases WHERE client_token=$1 AND analyzed_at IS NULL`,
+      [req.attorney.client_token]
+    );
+    counts.unanalyzed = parseInt(c, 10);
+
+    res.json({ cases: rows, counts });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -7487,6 +7708,7 @@ async function initDb() {
       )
     `);
     console.log('DB: all IntakeAI tables ready');
+    await ensureAnalysisColumns();
     await dbPool.query(`
       CREATE TABLE IF NOT EXISTS intakeai_firms (
         id           SERIAL PRIMARY KEY,
