@@ -12820,9 +12820,9 @@ app.post('/api/quote', async (req, res) => {
   const { seats, areas = [], firmName, email, phone, notes, monthly, retainer, annual } = req.body || {};
   if (!firmName?.trim() || !email?.trim()) return res.status(400).json({ error: 'Firm name and email required' });
 
-  const seatsNum    = Math.max(1, Math.min(25, parseInt(seats, 10) || 1));
-  const monthlyAmt  = monthly  || (299 + (seatsNum - 1) * 150);
-  const retainerAmt = retainer || (500 + (seatsNum - 1) * 250);
+  const seatsNum    = Math.max(6, Math.min(25, parseInt(seats, 10) || 6));
+  const monthlyAmt  = monthly  || (499 + Math.max(0, seatsNum - 5) * 150);
+  const retainerAmt = retainer || (1500 + Math.max(0, seatsNum - 5) * 250);
   const annualAmt   = annual   || monthlyAmt * 12;
   const areasList   = Array.isArray(areas) ? areas.join(', ') : '';
 

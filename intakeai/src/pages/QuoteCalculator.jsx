@@ -1,10 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { ChevronDown, ChevronUp, Check, ArrowRight, Phone, Mail, Building2, Users, Zap, Shield, Clock, Star, MessageSquare, FileText } from 'lucide-react';
 
-const BASE_MONTHLY   = 299;
-const PER_SEAT       = 150;
-const BASE_RETAINER  = 500;
-const PER_SEAT_RET   = 250;
+// Custom Enterprise pricing starts at 6 seats (Elite covers 1-5 at $499/mo).
+// Base = Elite rate ($499) + each seat over 5 at $150/mo.
+// Retainer base = Elite retainer ($1,500) + $250 per seat over 5.
+const ELITE_BASE_MONTHLY  = 499;
+const ELITE_SEATS         = 5;
+const PER_SEAT            = 150;
+const ELITE_RETAINER      = 1500;
+const PER_SEAT_RET        = 250;
+const MIN_SEATS           = 6;
 
 const PRACTICE_AREAS = [
   'Personal Injury', 'Criminal Defense', 'Family Law', 'Immigration',
@@ -32,17 +37,17 @@ const PER_SEAT_DELIVERABLES = [
 ];
 
 function calcMonthly(seats) {
-  return BASE_MONTHLY + (seats - 1) * PER_SEAT;
+  return ELITE_BASE_MONTHLY + Math.max(0, seats - ELITE_SEATS) * PER_SEAT;
 }
 function calcRetainer(seats) {
-  return BASE_RETAINER + (seats - 1) * PER_SEAT_RET;
+  return ELITE_RETAINER + Math.max(0, seats - ELITE_SEATS) * PER_SEAT_RET;
 }
 function calcAnnual(seats) {
   return calcMonthly(seats) * 12;
 }
 
 export default function QuoteCalculator() {
-  const [seats,       setSeats]       = useState(1);
+  const [seats,       setSeats]       = useState(6);
   const [areas,       setAreas]       = useState([]);
   const [firmName,    setFirmName]    = useState('');
   const [email,       setEmail]       = useState('');
@@ -101,9 +106,16 @@ export default function QuoteCalculator() {
           <h1 className="text-3xl md:text-5xl font-black text-white mb-4">
             Build your firm's quote
           </h1>
-          <p className="text-gray-400 max-w-xl mx-auto text-lg">
-            Add attorney seats and see exactly what you're getting — monthly cost, setup retainer, and every deliverable included.
+          <p className="text-gray-400 max-w-xl mx-auto text-lg mb-6">
+            For firms with 6 or more attorneys. Configure your seats and see the exact monthly cost, setup retainer, and every deliverable included.
           </p>
+          {/* Redirect banner for smaller firms */}
+          <div className="inline-flex items-center gap-3 bg-gray-900 border border-gray-700 rounded-xl px-5 py-3 text-sm">
+            <span className="text-gray-400">1–5 attorneys?</span>
+            <a href="/#pricing" className="text-violet-400 font-bold hover:text-violet-300 transition-colors">
+              Our Starter, Pro &amp; Elite plans cover you →
+            </a>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
@@ -118,7 +130,7 @@ export default function QuoteCalculator() {
               </label>
               <div className="flex items-center gap-4 mb-4">
                 <button
-                  onClick={() => setSeats(s => Math.max(1, s - 1))}
+                  onClick={() => setSeats(s => Math.max(MIN_SEATS, s - 1))}
                   className="w-10 h-10 rounded-xl bg-gray-800 hover:bg-gray-700 text-white font-black text-xl flex items-center justify-center transition-colors"
                 >−</button>
                 <div className="flex-1 text-center">
@@ -131,12 +143,12 @@ export default function QuoteCalculator() {
                 >+</button>
               </div>
               <input
-                type="range" min={1} max={25} value={seats}
+                type="range" min={MIN_SEATS} max={25} value={seats}
                 onChange={e => setSeats(Number(e.target.value))}
                 className="w-full accent-violet-500"
               />
               <div className="flex justify-between text-xs text-gray-600 mt-1">
-                <span>1</span><span>25</span>
+                <span>6</span><span>25</span>
               </div>
 
               {/* Live price pills */}
@@ -153,13 +165,14 @@ export default function QuoteCalculator() {
                 </div>
               </div>
 
-              {seats > 1 && (
-                <div className="mt-3 bg-gray-800/50 rounded-xl p-3">
-                  <p className="text-xs text-gray-500 text-center">
-                    Base $299/mo + {seats - 1} additional seat{seats > 2 ? 's' : ''} × $150 = <span className="text-white font-bold">${monthly}/mo</span>
-                  </p>
-                </div>
-              )}
+              <div className="mt-3 bg-gray-800/50 rounded-xl p-3 space-y-1">
+                <p className="text-xs text-gray-500 text-center">
+                  Elite base $499/mo + {seats - ELITE_SEATS} seat{seats - ELITE_SEATS !== 1 ? 's' : ''} × $150 = <span className="text-white font-bold">${monthly.toLocaleString()}/mo</span>
+                </p>
+                <p className="text-xs text-gray-600 text-center">
+                  Retainer: $1,500 base + {seats - ELITE_SEATS} × $250 = <span className="text-violet-400 font-bold">${retainer.toLocaleString()} one-time</span>
+                </p>
+              </div>
             </div>
 
             {/* Practice areas */}
@@ -299,8 +312,8 @@ export default function QuoteCalculator() {
                 {/* Base setup */}
                 <div>
                   <div className="flex items-center gap-2 mb-3">
-                    <span className="text-xs font-black px-2 py-0.5 rounded bg-violet-900/60 text-violet-300 uppercase tracking-wide">Base — $500</span>
-                    <span className="text-xs text-gray-500">included on every plan</span>
+                    <span className="text-xs font-black px-2 py-0.5 rounded bg-violet-900/60 text-violet-300 uppercase tracking-wide">Base — $1,500</span>
+                    <span className="text-xs text-gray-500">full platform setup for up to 5 attorneys</span>
                   </div>
                   <ul className="space-y-2">
                     {BASE_DELIVERABLES.map(({ icon: Icon, label }) => (
@@ -312,30 +325,34 @@ export default function QuoteCalculator() {
                   </ul>
                 </div>
 
-                {seats > 1 && (
+                {seats > ELITE_SEATS && (
                   <div>
                     <div className="flex items-center gap-2 mb-3">
-                      <span className="text-xs font-black px-2 py-0.5 rounded bg-indigo-900/60 text-indigo-300 uppercase tracking-wide">Per Seat — $250 × {seats - 1}</span>
-                      <span className="text-xs text-gray-500">= ${(seats - 1) * 250} additional</span>
+                      <span className="text-xs font-black px-2 py-0.5 rounded bg-indigo-900/60 text-indigo-300 uppercase tracking-wide">Seats over 5 — $250 × {seats - ELITE_SEATS}</span>
+                      <span className="text-xs text-gray-500">= ${((seats - ELITE_SEATS) * 250).toLocaleString()} additional</span>
                     </div>
                     <ul className="space-y-2">
                       {PER_SEAT_DELIVERABLES.map(({ icon: Icon, label }) => (
                         <li key={label} className="flex items-start gap-2 text-xs text-gray-300">
                           <Icon size={13} className="text-indigo-400 mt-0.5 flex-shrink-0" />
-                          <span>{label} <span className="text-gray-600">× {seats - 1} attorney{seats > 2 ? 's' : ''}</span></span>
+                          <span>{label} <span className="text-gray-600">× {seats - ELITE_SEATS} attorney{seats - ELITE_SEATS > 1 ? 's' : ''}</span></span>
                         </li>
                       ))}
                     </ul>
                   </div>
                 )}
 
-                <div className="border-t border-gray-800 pt-4">
+                <div className="border-t border-gray-800 pt-4 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-gray-400">Total retainer</span>
                     <span className="text-sm font-black text-white">${retainer.toLocaleString()} one-time</span>
                   </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-gray-400">Monthly after go-live</span>
+                    <span className="text-sm font-black text-white">${monthly.toLocaleString()}/mo</span>
+                  </div>
                   <p className="text-xs text-gray-600 mt-2">
-                    Retainer is invoiced before setup begins. Monthly billing starts on go-live day.
+                    Retainer invoiced before setup begins. Monthly billing starts on go-live day.
                   </p>
                 </div>
               </div>
@@ -354,11 +371,11 @@ export default function QuoteCalculator() {
                   <span className="text-red-400 font-bold">${(seats * 3750).toLocaleString()}/mo + benefits</span>
                 </div>
                 <div className="flex justify-between text-sm">
-                  <span className="text-gray-400">Smith.ai equivalent</span>
-                  <span className="text-red-400 font-bold">${(seats * 500).toLocaleString()}+/mo + per-call</span>
+                  <span className="text-gray-400">Smith.ai equivalent ({seats} attorneys)</span>
+                  <span className="text-red-400 font-bold">${(seats * 500).toLocaleString()}+/mo + per-call fees</span>
                 </div>
                 <div className="border-t border-gray-800 pt-3 flex justify-between text-sm">
-                  <span className="text-green-400 font-bold">Monthly savings vs receptionist</span>
+                  <span className="text-green-400 font-bold">Monthly savings vs receptionists</span>
                   <span className="text-green-400 font-black">${((seats * 3750) - monthly).toLocaleString()}/mo</span>
                 </div>
               </div>
