@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import {
-  Scale, Zap, Bell, Star, ChevronRight, Phone,
+  Scale, Zap, Bell, Star, ChevronRight, Phone, Menu, X,
   MessageCircle, ClipboardCheck, ShieldCheck, Clock, BarChart2,
   ChevronDown, Brain, Eye, Search, AlertTriangle, TrendingUp, Users,
   FileCheck, Layers,
@@ -232,6 +232,7 @@ export default function LandingPage() {
     () => new URLSearchParams(window.location.search).get('checkout') === 'success'
   );
   const [plans, setPlans] = useState([]);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {
     fetch('/api/plans').then(r => r.json()).then(setPlans).catch(() => {});
@@ -287,15 +288,50 @@ export default function LandingPage() {
               Live Demo
             </button>
             <a href="#pricing"
-               className="flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-white bg-violet-600 hover:bg-violet-500 rounded-lg transition-colors">
+               className="hidden md:flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-white bg-violet-600 hover:bg-violet-500 rounded-lg transition-colors">
               Get Started
             </a>
+            {/* Hamburger — mobile only */}
+            <button
+              onClick={() => setMobileMenuOpen(o => !o)}
+              className="md:hidden p-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition-colors"
+              aria-label="Toggle menu">
+              {mobileMenuOpen ? <X size={22} /> : <Menu size={22} />}
+            </button>
           </div>
         </div>
+
+        {/* Mobile menu drawer */}
+        {mobileMenuOpen && (
+          <div className="md:hidden bg-gray-950 border-t border-white/5 px-5 py-4 space-y-1">
+            {[
+              ['#judgment',    'Why We Win'],
+              ['#how-it-works','How It Works'],
+              ['#features',    'Features'],
+              ['#pricing',     'Pricing'],
+            ].map(([href, label]) => (
+              <a key={href} href={href}
+                 onClick={() => setMobileMenuOpen(false)}
+                 className="block px-4 py-3 rounded-xl text-sm font-semibold text-gray-300 hover:text-white hover:bg-white/5 transition-colors">
+                {label}
+              </a>
+            ))}
+            <div className="pt-2 flex flex-col gap-2">
+              <button onClick={() => { setMobileMenuOpen(false); window.dispatchEvent(new Event('intakeai:open')); }}
+                 className="w-full py-3 rounded-xl text-sm font-semibold text-violet-300 border border-violet-700 hover:bg-violet-900/40 transition-colors">
+                Try Live Demo
+              </button>
+              <a href="#pricing" onClick={() => setMobileMenuOpen(false)}
+                 className="w-full py-3 rounded-xl text-sm font-bold text-white bg-violet-600 hover:bg-violet-500 transition-colors text-center block">
+                Get Started
+              </a>
+            </div>
+          </div>
+        )}
       </header>
 
       {/* ── Hero ── */}
-      <section className="relative overflow-hidden pt-24 pb-32">
+      <section className="relative overflow-hidden pt-14 pb-16 md:pt-24 md:pb-32">
         {/* Grid background */}
         <div className="absolute inset-0"
              style={{ backgroundImage: 'linear-gradient(rgba(124,58,237,0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(124,58,237,0.06) 1px, transparent 1px)', backgroundSize: '48px 48px' }} />
@@ -304,7 +340,7 @@ export default function LandingPage() {
              style={{ background: 'radial-gradient(ellipse, rgba(124,58,237,0.2) 0%, transparent 70%)' }} />
 
         <div className="relative max-w-7xl mx-auto px-5">
-          <div className="flex flex-col lg:flex-row items-center gap-16 lg:gap-20">
+          <div className="flex flex-col lg:flex-row items-center gap-8 lg:gap-20">
             {/* Left */}
             <div className="flex-1 text-center lg:text-left">
               <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-violet-900/60 border border-violet-700/50 text-violet-300 text-xs font-semibold mb-8 tracking-wide">
@@ -336,8 +372,8 @@ export default function LandingPage() {
               </div>
               <p className="text-gray-600 text-sm mt-5">No credit card required · First month free · No per-call billing ever</p>
             </div>
-            {/* Right — reasoning card mockup */}
-            <div className="flex-shrink-0 lg:w-auto">
+            {/* Right — reasoning card mockup (desktop only) */}
+            <div className="hidden lg:flex flex-shrink-0 lg:w-auto">
               <div className="relative">
                 <div className="absolute -inset-4 rounded-3xl"
                      style={{ background: 'radial-gradient(ellipse, rgba(124,58,237,0.2) 0%, transparent 70%)' }} />
@@ -347,6 +383,21 @@ export default function LandingPage() {
                   ⚡ 89% confidence · Fires in &lt; 2 sec
                 </div>
               </div>
+            </div>
+
+            {/* Mobile stats grid — replaces the reasoning card on small screens */}
+            <div className="lg:hidden w-full grid grid-cols-2 gap-3 mt-2">
+              {[
+                { value: '89%', label: 'AI Confidence Score', color: 'text-violet-400' },
+                { value: '< 2s', label: 'Reasoning Speed', color: 'text-amber-400' },
+                { value: '9×', label: 'Intake Dimensions', color: 'text-green-400' },
+                { value: '24/7', label: 'Always Answering', color: 'text-violet-400' },
+              ].map(({ value, label, color }) => (
+                <div key={label} className="bg-gray-900 border border-gray-800 rounded-2xl p-4 text-center">
+                  <p className={`text-2xl font-black ${color}`}>{value}</p>
+                  <p className="text-xs text-gray-500 mt-1 leading-snug">{label}</p>
+                </div>
+              ))}
             </div>
           </div>
         </div>
@@ -479,7 +530,8 @@ export default function LandingPage() {
           {/* Caller journey */}
           <div className="bg-white/5 border border-white/10 rounded-2xl p-8">
             <p className="text-xs font-bold text-gray-400 text-center mb-7 uppercase tracking-wide">What a caller does when nobody answers</p>
-            <div className="flex flex-wrap justify-center gap-0">
+            {/* Desktop flow: horizontal with arrows */}
+            <div className="hidden sm:flex flex-wrap justify-center gap-0">
               {[
                 { icon: '📱', step: 'Calls your firm', sub: 'after your Google ad' },
                 { icon: '🔇', step: 'Gets voicemail', sub: 'or rings out' },
@@ -494,6 +546,27 @@ export default function LandingPage() {
                     <p className="text-xs text-gray-500 mt-0.5">{sub}</p>
                   </div>
                   {i < 4 && <div className="text-gray-600 text-base flex-shrink-0 mb-5">→</div>}
+                </div>
+              ))}
+            </div>
+            {/* Mobile flow: vertical list */}
+            <div className="sm:hidden space-y-2">
+              {[
+                { icon: '📱', step: 'Calls your firm', sub: 'after your Google ad' },
+                { icon: '🔇', step: 'Gets voicemail', sub: 'or rings out' },
+                { icon: '❌', step: 'Hangs up', sub: '62% leave no message' },
+                { icon: '🔍', step: 'Back to Google', sub: 'calls next result' },
+                { icon: '🤝', step: 'Hires someone else', sub: 'within 30 minutes' },
+              ].map(({ icon, step, sub }, i) => (
+                <div key={step}>
+                  <div className="flex items-center gap-3 px-2 py-2">
+                    <span className="text-xl w-8 text-center flex-shrink-0">{icon}</span>
+                    <div>
+                      <p className="text-xs font-bold text-white">{step}</p>
+                      <p className="text-xs text-gray-500">{sub}</p>
+                    </div>
+                  </div>
+                  {i < 4 && <div className="text-gray-700 text-center text-xs pl-3">↓</div>}
                 </div>
               ))}
             </div>
@@ -1075,6 +1148,31 @@ export default function LandingPage() {
           </div>
         </div>
       </footer>
+
+      {/* ── Mobile bottom nav ── */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-gray-950/95 backdrop-blur border-t border-white/10 flex items-center justify-around px-2 py-2 safe-area-inset-bottom">
+        {[
+          { href: '#judgment',     label: 'Why Us',   icon: '⚡' },
+          { href: '#how-it-works', label: 'How',      icon: '🔄' },
+          { href: '#features',     label: 'Features',  icon: '🧠' },
+          { href: '#pricing',      label: 'Pricing',   icon: '💰' },
+        ].map(({ href, label, icon }) => (
+          <a key={href} href={href}
+             className="flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-xl text-gray-500 hover:text-white hover:bg-white/5 transition-colors min-w-0">
+            <span className="text-base leading-none">{icon}</span>
+            <span className="text-[10px] font-semibold leading-none mt-0.5">{label}</span>
+          </a>
+        ))}
+        <button
+          onClick={() => window.dispatchEvent(new Event('intakeai:open'))}
+          className="flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-xl text-violet-400 hover:text-violet-300 hover:bg-violet-900/20 transition-colors min-w-0">
+          <span className="text-base leading-none">💬</span>
+          <span className="text-[10px] font-semibold leading-none mt-0.5">Demo</span>
+        </button>
+      </nav>
+
+      {/* Spacer so content isn't hidden behind mobile bottom nav */}
+      <div className="md:hidden h-16" />
 
       <IntakeChatWidget />
       <SalesChatWidget open={salesOpen} plan={salesPlan} onClose={() => setSalesOpen(false)} />

@@ -6,3 +6,22 @@
   html { scroll-behavior: smooth; }
   body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
 }
+
+@layer utilities {
+  /* Prevent content from hiding behind the mobile bottom nav bar */
+  @media (max-width: 767px) {
+    .mobile-nav-spacer { height: 4rem; }
+  }
+}
+
+/* Tighten vertical section spacing on small screens */
+@media (max-width: 767px) {
+  section.py-24 {
+    padding-top: 3.5rem !important;
+    padding-bottom: 3.5rem !important;
+  }
+  section.py-20 {
+    padding-top: 3rem !important;
+    padding-bottom: 3rem !important;
+  }
+}
