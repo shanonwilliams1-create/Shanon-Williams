@@ -402,7 +402,7 @@ Reason through this intake. Return only the JSON.`;
 
   try {
     const msg = await anthropic.messages.create({
-      model: 'claude-haiku-4-5-20251001',
+      model: 'claude-3-haiku-20240307',
       max_tokens: 900,
       system: REASONING_SYSTEM_PROMPT,
       messages: [{ role: 'user', content: userMsg }],
@@ -736,7 +736,7 @@ app.post('/api/intake/sales/start', async (req, res) => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
         body: JSON.stringify({
-          model: 'claude-haiku-4-5-20251001',
+          model: 'claude-3-haiku-20240307',
           max_tokens: 300,
           system: systemWithHint,
           messages: [{ role: 'user', content: lang === 'es' ? '[El visitante acaba de abrir el chat]' : '[Visitor just opened the chat]' }],
@@ -783,7 +783,7 @@ app.post('/api/intake/sales/message', async (req, res) => {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
           body: JSON.stringify({
-            model: 'claude-haiku-4-5-20251001',
+            model: 'claude-3-haiku-20240307',
             max_tokens: 400,
             system: MAX_SALES_SYSTEM_PROMPT + planCtx,
             messages: session.history,
@@ -987,7 +987,7 @@ async function translateWithClaude(text, targetLang) {
       method: 'POST',
       headers: { 'Content-Type':'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version':'2023-06-01' },
       body: JSON.stringify({
-        model: 'claude-haiku-4-5-20251001',
+        model: 'claude-3-haiku-20240307',
         max_tokens: 1024,
         messages: [{ role:'user', content:`Translate the following message to ${name}. Preserve all formatting, line breaks, and emoji. Return ONLY the translation:\n\n${text}` }],
       }),
@@ -1820,7 +1820,7 @@ async function callClaudeBuddy(systemPrompt, history, userMessage, lang) {
   try {
     const messages = [...history, { role: 'user', content: userMessage }];
     const apiBody = {
-      model:      'claude-haiku-4-5-20251001',
+      model:      'claude-3-haiku-20240307',
       max_tokens: 800,
       system:     systemPrompt,
       tools:      HOME_BASE_TOOLS,
@@ -1846,7 +1846,7 @@ async function callClaudeBuddy(systemPrompt, history, userMessage, lang) {
         const r2 = await fetch('https://api.anthropic.com/v1/messages', {
           method: 'POST',
           headers: { 'Content-Type':'application/json', 'x-api-key':ANTHROPIC_KEY, 'anthropic-version':'2023-06-01' },
-          body: JSON.stringify({ model:'claude-haiku-4-5-20251001', max_tokens:700, system:systemPrompt, tools:HOME_BASE_TOOLS, messages:messages2 }),
+          body: JSON.stringify({ model:'claude-3-haiku-20240307', max_tokens:700, system:systemPrompt, tools:HOME_BASE_TOOLS, messages:messages2 }),
         });
         const d2 = await r2.json();
         return d2.content?.find(c=>c.type==='text')?.text?.trim() || "Done! ✅";
@@ -3530,7 +3530,7 @@ async function predictGatherItems(caseRecord) {
   ].filter(Boolean).join('\n');
 
   const resp = await anthropic.messages.create({
-    model: 'claude-haiku-4-5-20251001',
+    model: 'claude-3-haiku-20240307',
     max_tokens: 1500,
     system: GATHER_PREDICT_PROMPT,
     messages: [{ role: 'user', content: `Active case file:\n\n${caseDesc}\n\nWhat needs to be gathered?` }],
@@ -6030,7 +6030,7 @@ Score guide: 90+ very confident | 70-89 confident | 50-69 uncertain | <50 low co
 
   try {
     const msg = await anthropic.messages.create({
-      model: 'claude-haiku-4-5-20251001',
+      model: 'claude-3-haiku-20240307',
       max_tokens: 300,
       messages: [{ role: 'user', content: prompt }],
     });
@@ -8119,7 +8119,7 @@ async function askLawBot(question) {
       'content-type':      'application/json',
     },
     body: JSON.stringify({
-      model:      'claude-haiku-4-5-20251001',
+      model:      'claude-3-haiku-20240307',
       max_tokens: 3200,
       system:     LAW_SYSTEM_PROMPT,
       messages:   [{ role: 'user', content: question }],
@@ -8209,7 +8209,7 @@ app.post('/api/law/upload', requireAttorneyAuth, requirePlan('law_library'), laz
         method: 'POST',
         headers: { 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
         body: JSON.stringify({
-          model: 'claude-haiku-4-5-20251001',
+          model: 'claude-3-haiku-20240307',
           max_tokens: 2000,
           messages: [{
             role: 'user',
@@ -12221,7 +12221,7 @@ app.post('/api/firm/email/compose', requireAttorneyAuth, async (req, res) => {
   if (!purpose) return res.status(400).json({ error: 'purpose required' });
   try {
     const resp = await anthropic.messages.create({
-      model: 'claude-haiku-4-5-20251001',
+      model: 'claude-3-haiku-20240307',
       max_tokens: 800,
       system: `You are a legal marketing copywriter. Draft concise, professional outreach emails for law firms.
 Return JSON only: { "subject": "...", "body_text": "...", "body_html": "..." }
@@ -12493,7 +12493,7 @@ async function hunterVerify(email) {
 async function composeProspectEmail({ prospect, firmContext, purpose }) {
   if (!ANTHROPIC_KEY) throw new Error('AI not configured');
   const resp = await anthropic.messages.create({
-    model: 'claude-haiku-4-5-20251001',
+    model: 'claude-3-haiku-20240307',
     max_tokens: 600,
     system: `You write short, personalized B2B outreach emails from a law firm technology company.
 Keep it under 150 words. No fluff. One clear ask. Sound like a human, not a salesperson.
