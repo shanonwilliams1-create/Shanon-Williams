@@ -3026,8 +3026,7 @@ function winRateSort(a, b) {
 // ── Smart attorney matcher ───────────────────────────────────────────────────
 function findSmartAttorney(session) {
   const attorneys = session.attorneys || [];
-  const FALLBACK = { name: 'an attorney', phone: '+18302653957' };
-  if (!attorneys.length) return FALLBACK;
+  if (!attorneys.length) return null; // No attorneys configured — go straight to intake/scheduling
 
   const limits = session.planLimits || PLANS.starter.limits;
 
@@ -5149,7 +5148,6 @@ app.post('/api/phone/gather', async (req, res) => {
     }
 
     // During hours — find matching attorney/paralegal or fall back to first available
-    const FALLBACK_ATTORNEY_HR = { name: 'an attorney', phone: '+18302653957' };
     let targetAtty = null;
     if (session.attorneys?.length) {
       // Try to match by name or role mentioned
@@ -5161,7 +5159,12 @@ app.post('/api/phone/gather', async (req, res) => {
       }
       if (!targetAtty) targetAtty = session.attorneys.find(a => a.phone);
     }
-    targetAtty = targetAtty || FALLBACK_ATTORNEY_HR;
+    if (!targetAtty) {
+      // No attorney configured — go straight to scheduling
+      session.phase = 'appointment';
+      session.step  = 0;
+      return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_APPT_STEPS[0].prompt(), v)));
+    }
 
     session.phase    = 'holding-for-appt';
     session.apptType = 'intake';
