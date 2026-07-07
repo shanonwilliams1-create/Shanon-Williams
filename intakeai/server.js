@@ -155,8 +155,6 @@ async function warmTtsCache() {
   console.log(`[tts-warm] Done — ${cached}/${phrases.length} phrases cached`);
 }
 
-const DEEPGRAM_API_KEY = process.env.DEEPGRAM_API_KEY || '';
-
 const SQUARE_ACCESS_TOKEN  = process.env.SQUARE_ACCESS_TOKEN  || '';
 const SQUARE_APP_ID        = process.env.SQUARE_APP_ID        || '';
 const SQUARE_API_BASE      = 'https://connect.squareup.com/v2';
