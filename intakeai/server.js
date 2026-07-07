@@ -7383,12 +7383,12 @@ app.post('/api/onboarding/save', async (req, res) => {
     <p style="font-size:13px"><a href="${APP}/status/${attyToken}" style="color:#7c3aed">${APP}/status/${attyToken}</a></p>` : ''}
   </div>
 </div>`;
-          await sendHtmlEmail(
+          sendHtmlEmail(
             atty.email,
             `Welcome to IntakeAI — Set your password`,
             welcomeHtml,
             `Welcome to IntakeAI! Set your password here: ${APP}/attorney/set-password?token=${resetToken}`,
-          );
+          ).catch(e => console.error('Welcome email error:', e.message));
         }
       }
     } catch (e) {
@@ -7486,12 +7486,12 @@ app.post('/api/onboarding/save', async (req, res) => {
     <p style="font-size:13px;color:#374151;margin-top:16px;font-weight:600">The IntakeAI Team</p>
   </div>
 </div>`;
-      await sendHtmlEmail(
+      sendHtmlEmail(
         primaryAtty.email,
         `We received your IntakeAI Enterprise request — ${firmName}`,
         enterpriseHtml,
         `Thank you for your interest in IntakeAI Enterprise, ${primaryAtty.name || 'there'}. A member of our team will reach out to ${primaryAtty.email} within 1 business day.`,
-      );
+      ).catch(e => console.error('Enterprise email error:', e.message));
     } else {
       const body = `IntakeAI setup complete for ${firmName}!
 
@@ -7515,7 +7515,7 @@ HOW TO ACTIVATE PHONE INTAKE:
 Reply to this email with any questions.
 
 The IntakeAI Team`;
-      await sendNotification(primaryAtty.email, `IntakeAI Setup Complete — ${firmName}`, body);
+      sendNotification(primaryAtty.email, `IntakeAI Setup Complete — ${firmName}`, body).catch(e => console.error('Confirmation email error:', e.message));
     }
   }
 
@@ -7524,8 +7524,8 @@ The IntakeAI Team`;
     const largeFirm = parseInt(attorneyCount) >= 5;
     const flag = isEnterprise ? ' 🏢 ENTERPRISE INQUIRY' : (largeFirm && plan !== 'firm' ? ' ⚠️ FIRM UPGRADE OPPORTUNITY' : '');
     const summary = `New IntakeAI Client${flag}\nPlan: ${plan}\nFirm: ${firmName}\nAttorneys: ${attorneys.length}\nPrimary: ${primaryAtty.email}\nPhone: ${primaryAtty.phone || '—'}\nPractice Areas: ${Array.isArray(practiceAreas) ? practiceAreas.join(', ') : practiceAreas || '—'}`;
-    await sendNotification(NOTIFY_EMAIL, `New IntakeAI Client — ${firmName || 'Unknown'}${flag}`, summary);
-    await sendSMS(OWNER_PHONE, `🎉 New IntakeAI${isEnterprise ? ' ENTERPRISE' : ''} client!\nFirm: ${firmName}\nPlan: ${plan}\nContact: ${primaryAtty.email}${flag ? '\n' + flag : ''}`);
+    sendNotification(NOTIFY_EMAIL, `New IntakeAI Client — ${firmName || 'Unknown'}${flag}`, summary).catch(e => console.error('Admin notify error:', e.message));
+    sendSMS(OWNER_PHONE, `🎉 New IntakeAI${isEnterprise ? ' ENTERPRISE' : ''} client!\nFirm: ${firmName}\nPlan: ${plan}\nContact: ${primaryAtty.email}${flag ? '\n' + flag : ''}`).catch(e => console.error('Admin SMS error:', e.message));
   }
 
   console.log(`Onboarding complete: ${firmName} (${plan}) — ${attorneys.length} attorney(s)`);
@@ -8698,7 +8698,7 @@ app.post('/api/checkout', async (req, res) => {
       const result = await squarePost('/online-checkout/payment-links', {
         idempotency_key: uid(),
         checkout_options: {
-          redirect_url: `${APP_URL}/attorney/dashboard?billing=success&plan=${plan}`,
+          redirect_url: `${APP_URL}/onboarding?checkout=success&plan=${plan}`,
           ask_for_shipping_address: false,
         },
         order: {

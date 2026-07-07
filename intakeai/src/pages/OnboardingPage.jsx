@@ -831,6 +831,24 @@ export default function OnboardingPage() {
     attorneys: d.attorneys.filter((_, idx) => idx !== i),
   }));
 
+  // Restore state when returning from Square checkout (checkout=success param)
+  useEffect(() => {
+    const checkout = params.get('checkout');
+    if (checkout === 'success') {
+      const saved = sessionStorage.getItem('onboarding_return');
+      if (saved) {
+        try {
+          const s = JSON.parse(saved);
+          sessionStorage.removeItem('onboarding_return');
+          if (s.token) setToken(s.token);
+          if (s.statusPageUrl) setStatusPageUrl(s.statusPageUrl);
+          if (s.data) setData(s.data);
+          setStep(lastStep + 1);
+        } catch {}
+      }
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Fetch Square config when the payment step becomes active
   useEffect(() => {
     if (step === lastStep && showPayment && !sqConfig) {
@@ -879,6 +897,12 @@ export default function OnboardingPage() {
         });
         const checkoutJson = await checkoutRes.json();
         if (checkoutJson.url) {
+          sessionStorage.setItem('onboarding_return', JSON.stringify({
+            token: clientToken,
+            statusPageUrl: json.statusPageUrl || '',
+            plan,
+            data,
+          }));
           window.location.href = checkoutJson.url;
           return;
         }
