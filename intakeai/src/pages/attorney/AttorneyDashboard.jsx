@@ -503,6 +503,12 @@ export default function AttorneyDashboard() {
   const [allLeadsLoading, setAllLeadsLoading]             = useState(false);
   const [allLeadsOffset, setAllLeadsOffset]               = useState(0);
   const [allLeadsFilters, setAllLeadsFilters]             = useState({ status: '', attorney_token: '', office_id: '', from: '', to: '' });
+  const [selectedLeads, setSelectedLeads]                 = useState(new Set());
+  const [bulkAction, setBulkAction]                       = useState('');
+  const [bulkStatus, setBulkStatus]                       = useState('');
+  const [bulkAtty, setBulkAtty]                           = useState('');
+  const [bulkRunning, setBulkRunning]                     = useState(false);
+  const [bulkResult, setBulkResult]                       = useState(null);
   const [reassigning, setReassigning]                     = useState({}); // lead_token → bool
   const [reassignTarget, setReassignTarget]               = useState({}); // lead_token → attorney_token
   const [adminSaving, setAdminSaving]                     = useState({}); // attorney_token → bool
@@ -1306,6 +1312,70 @@ export default function AttorneyDashboard() {
         setReassignTarget(p => { const n = { ...p }; delete n[leadToken]; return n; });
       }
     } catch { /* silent */ } finally { setReassigning(p => ({ ...p, [leadToken]: false })); }
+  };
+
+  const runBulkAction = async () => {
+    if (!selectedLeads.size || !bulkAction) return;
+    if (bulkAction === 'status'   && !bulkStatus) return;
+    if (bulkAction === 'reassign' && bulkAtty === undefined) return;
+
+    // Export is a direct file download
+    if (bulkAction === 'export') {
+      const body = JSON.stringify({ lead_tokens: [...selectedLeads], action: 'export' });
+      const res  = await fetch('/api/enterprise/leads/bulk', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+      });
+      if (res.ok) {
+        const blob = await res.blob();
+        const url  = URL.createObjectURL(blob);
+        const a    = document.createElement('a');
+        a.href = url; a.download = `leads-export-${Date.now()}.csv`; a.click();
+        URL.revokeObjectURL(url);
+        setSelectedLeads(new Set()); setBulkAction('');
+      }
+      return;
+    }
+
+    const confirmMsg = {
+      reassign: `Reassign ${selectedLeads.size} lead(s) to ${bulkAtty ? enterpriseAttorneys.find(a=>a.attorney_token===bulkAtty)?.name || 'selected attorney' : 'Unassigned'}?`,
+      status:   `Change status of ${selectedLeads.size} lead(s) to "${bulkStatus}"?`,
+      pro_bono: `Mark ${selectedLeads.size} lead(s) as pro bono?`,
+      archive:  `Archive ${selectedLeads.size} lead(s)? This sets their status to "lost".`,
+    }[bulkAction];
+    if (!window.confirm(confirmMsg)) return;
+
+    setBulkRunning(true);
+    setBulkResult(null);
+    try {
+      const payload = { lead_tokens: [...selectedLeads], action: bulkAction };
+      if (bulkAction === 'reassign') payload.attorney_token = bulkAtty || null;
+      if (bulkAction === 'status')   payload.status = bulkStatus;
+      if (bulkAction === 'pro_bono') payload.pro_bono = true;
+
+      const res  = await fetch('/api/enterprise/leads/bulk', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setBulkResult({ success: true, affected: data.affected, action: bulkAction });
+        setSelectedLeads(new Set());
+        setBulkAction('');
+        setBulkStatus('');
+        setBulkAtty('');
+        // Refresh the lead board to show updated values
+        fetchAllLeads(allLeadsFilters, allLeadsOffset);
+      } else {
+        setBulkResult({ success: false, error: data.error });
+      }
+    } catch (e) {
+      setBulkResult({ success: false, error: e.message });
+    } finally {
+      setBulkRunning(false);
+    }
   };
 
   const toggleAdmin = async (token, makeAdmin) => {
@@ -6887,6 +6957,56 @@ export default function AttorneyDashboard() {
                       </div>
                     </div>
 
+                    {/* Bulk action toolbar */}
+                    {selectedLeads.size > 0 && (
+                      <div className="bg-violet-700 rounded-2xl px-5 py-3.5 flex flex-wrap items-center gap-3 shadow-lg">
+                        <span className="text-white text-sm font-bold">{selectedLeads.size} lead{selectedLeads.size !== 1 ? 's' : ''} selected</span>
+                        <div className="flex-1 flex flex-wrap items-center gap-2">
+                          <select value={bulkAction} onChange={e => { setBulkAction(e.target.value); setBulkStatus(''); setBulkAtty(''); }}
+                            className="text-sm border-0 rounded-lg px-3 py-1.5 bg-violet-600 text-white focus:outline-none focus:ring-2 focus:ring-white/40">
+                            <option value="">Choose action…</option>
+                            <option value="reassign">Reassign to Attorney</option>
+                            <option value="status">Change Status</option>
+                            <option value="pro_bono">Mark Pro Bono</option>
+                            <option value="archive">Archive</option>
+                            <option value="export">Export CSV</option>
+                          </select>
+                          {bulkAction === 'reassign' && (
+                            <select value={bulkAtty} onChange={e => setBulkAtty(e.target.value)}
+                              className="text-sm border-0 rounded-lg px-3 py-1.5 bg-violet-600 text-white focus:outline-none focus:ring-2 focus:ring-white/40">
+                              <option value="">Select attorney…</option>
+                              {enterpriseAttorneys.map(a => <option key={a.attorney_token} value={a.attorney_token}>{a.name}</option>)}
+                            </select>
+                          )}
+                          {bulkAction === 'status' && (
+                            <select value={bulkStatus} onChange={e => setBulkStatus(e.target.value)}
+                              className="text-sm border-0 rounded-lg px-3 py-1.5 bg-violet-600 text-white focus:outline-none focus:ring-2 focus:ring-white/40">
+                              <option value="">Select status…</option>
+                              {['new','contacted','qualified','booked','closed','not_interested','lost'].map(s => (
+                                <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1).replace('_',' ')}</option>
+                              ))}
+                            </select>
+                          )}
+                          {bulkAction && (
+                            <button onClick={runBulkAction} disabled={bulkRunning}
+                              className="flex items-center gap-1.5 bg-white text-violet-700 hover:bg-violet-50 disabled:opacity-50 text-sm font-bold px-4 py-1.5 rounded-lg transition-colors">
+                              {bulkRunning ? <Loader size={12} className="animate-spin" /> : null}
+                              {bulkAction === 'export' ? 'Download CSV' : 'Run'}
+                            </button>
+                          )}
+                        </div>
+                        {bulkResult && (
+                          <span className={`text-xs font-semibold px-3 py-1 rounded-full ${bulkResult.success ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-600'}`}>
+                            {bulkResult.success ? `✓ ${bulkResult.affected} lead${bulkResult.affected !== 1 ? 's' : ''} updated` : `Error: ${bulkResult.error}`}
+                          </span>
+                        )}
+                        <button onClick={() => { setSelectedLeads(new Set()); setBulkAction(''); setBulkResult(null); }}
+                          className="text-violet-200 hover:text-white text-xs underline ml-auto">
+                          Clear selection
+                        </button>
+                      </div>
+                    )}
+
                     {/* Lead table */}
                     <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
                       <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-100">
@@ -6916,6 +7036,15 @@ export default function AttorneyDashboard() {
                           <table className="w-full text-sm">
                             <thead>
                               <tr className="border-b border-gray-100 bg-gray-50">
+                                <th className="px-4 py-2.5 w-8">
+                                  <input type="checkbox"
+                                    checked={allLeads.length > 0 && allLeads.every(l => selectedLeads.has(l.lead_token))}
+                                    onChange={e => {
+                                      if (e.target.checked) setSelectedLeads(new Set(allLeads.map(l => l.lead_token)));
+                                      else setSelectedLeads(new Set());
+                                    }}
+                                    className="h-4 w-4 rounded border-gray-300 text-violet-600 focus:ring-violet-400 cursor-pointer" />
+                                </th>
                                 {['Lead', 'Case Type', 'Status', 'Score', 'Office', 'Attorney', 'Created', ...(attorney?.is_firm_admin ? ['Reassign'] : [])].map(h => (
                                   <th key={h} className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wide px-4 py-2.5">{h}</th>
                                 ))}
@@ -6928,7 +7057,21 @@ export default function AttorneyDashboard() {
                                 const target = reassignTarget[lead.lead_token];
                                 const saving = reassigning[lead.lead_token];
                                 return (
-                                  <tr key={lead.lead_token} className="hover:bg-gray-50 transition-colors">
+                                  <tr key={lead.lead_token} className={`hover:bg-gray-50 transition-colors ${selectedLeads.has(lead.lead_token) ? 'bg-violet-50' : ''}`}>
+                                    <td className="px-4 py-3 w-8">
+                                      <input type="checkbox"
+                                        checked={selectedLeads.has(lead.lead_token)}
+                                        onChange={e => {
+                                          setSelectedLeads(prev => {
+                                            const next = new Set(prev);
+                                            if (e.target.checked) next.add(lead.lead_token);
+                                            else next.delete(lead.lead_token);
+                                            return next;
+                                          });
+                                          setBulkResult(null);
+                                        }}
+                                        className="h-4 w-4 rounded border-gray-300 text-violet-600 focus:ring-violet-400 cursor-pointer" />
+                                    </td>
                                     <td className="px-4 py-3">
                                       <p className="font-semibold text-gray-800">{lead.name || '—'}</p>
                                       <p className="text-xs text-gray-400">{lead.phone || ''}</p>
