@@ -3865,7 +3865,28 @@ app.get('/api/setup-test', async (req, res) => {
 
 // Send a real test lead alert email to NOTIFY_EMAIL — verifies email is working
 app.get('/api/send-test-email', async (req, res) => {
-  if (!RESEND_KEY && !SENDGRID_KEY && !getSmtpTransport()) return res.status(500).json({ ok: false, error: 'No email provider configured — set RESEND_API_KEY in Railway' });
+  // Direct Resend test — bypasses all silent error swallowing
+  if (RESEND_KEY) {
+    try {
+      const r = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${RESEND_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          from: 'IntakeAI <onboarding@resend.dev>',
+          to: [NOTIFY_EMAIL],
+          subject: 'IntakeAI Test Email',
+          html: '<h2>It works!</h2><p>Your IntakeAI email alerts are working. Attorneys will now receive lead notifications.</p>',
+          text: 'It works! Your IntakeAI email alerts are working.',
+        }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) return res.status(500).json({ ok: false, resend_status: r.status, error: data });
+      return res.json({ ok: true, sent_to: NOTIFY_EMAIL, from: 'onboarding@resend.dev', resend_id: data.id });
+    } catch (e) {
+      return res.status(500).json({ ok: false, error: e.message });
+    }
+  }
+  if (!SENDGRID_KEY && !getSmtpTransport()) return res.status(500).json({ ok: false, error: 'No email provider configured — set RESEND_API_KEY in Railway' });
   if (!NOTIFY_EMAIL) {
     return res.status(500).json({ ok: false, error: 'NOTIFY_EMAIL not set — add it to Railway environment variables' });
   }
