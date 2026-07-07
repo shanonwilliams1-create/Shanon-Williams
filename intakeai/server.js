@@ -12827,7 +12827,108 @@ app.post('/api/widget-signup', async (req, res) => {
   const setupUrl  = `${APP}/attorney/set-password?token=${resetToken}`;
   const embedCode = `<iframe\n  src="${APP}/intake-form?token=${token}"\n  width="100%"\n  height="520"\n  frameborder="0"\n  style="border:0;border-radius:12px"\n></iframe>`;
 
+  // Send welcome email (fire-and-forget)
+  sendHtmlEmail(
+    email.trim(),
+    `Welcome to IntakeAI — your widget is ready`,
+    `<div style="font-family:-apple-system,sans-serif;max-width:520px;margin:32px auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08)">
+      <div style="background:#7c3aed;padding:28px 32px">
+        <p style="color:#fff;font-size:1.25rem;font-weight:800;margin:0">Welcome to IntakeAI</p>
+        <p style="color:rgba(255,255,255,.8);font-size:.875rem;margin:6px 0 0">Your lead capture widget is ready to go</p>
+      </div>
+      <div style="padding:28px 32px">
+        <p style="color:#374151;font-size:.9rem;line-height:1.6;margin:0 0 16px">Hi ${escapeHtml((contactName || businessName).trim())},</p>
+        <p style="color:#374151;font-size:.9rem;line-height:1.6;margin:0 0 24px">Your IntakeAI widget account has been created for <strong>${escapeHtml(businessName.trim())}</strong>. Complete your setup in two quick steps:</p>
+        <div style="background:#f9fafb;border-radius:12px;padding:20px;margin-bottom:24px">
+          <p style="color:#111827;font-size:.85rem;font-weight:700;margin:0 0 6px">Step 1 — Create your password</p>
+          <p style="color:#6b7280;font-size:.8rem;margin:0 0 12px">This gives you access to your lead dashboard and widget settings.</p>
+          <a href="${setupUrl}" style="display:inline-block;background:#7c3aed;color:#fff;font-size:.85rem;font-weight:700;padding:10px 20px;border-radius:9px;text-decoration:none">Create My Password &rarr;</a>
+        </div>
+        <div style="background:#f9fafb;border-radius:12px;padding:20px;margin-bottom:24px">
+          <p style="color:#111827;font-size:.85rem;font-weight:700;margin:0 0 6px">Step 2 — Add this code to your website</p>
+          <p style="color:#6b7280;font-size:.8rem;margin:0 0 10px">Paste this before the <code style="background:#e5e7eb;padding:1px 5px;border-radius:4px;font-size:.75rem">&lt;/body&gt;</code> tag:</p>
+          <div style="background:#111827;border-radius:8px;padding:12px 14px;overflow-x:auto">
+            <code style="color:#4ade80;font-size:.72rem;word-break:break-all;line-height:1.6">&lt;iframe src="${APP}/intake-form?token=${token}" width="100%" height="520" frameborder="0" style="border:0;border-radius:12px"&gt;&lt;/iframe&gt;</code>
+          </div>
+        </div>
+        <p style="color:#6b7280;font-size:.8rem;line-height:1.5;margin:0">Questions? Email us at <a href="mailto:hello@myintakeai.com" style="color:#7c3aed">hello@myintakeai.com</a> or call <a href="tel:+15126768893" style="color:#7c3aed">(512) 676-8893</a>.</p>
+      </div>
+      <div style="background:#f9fafb;padding:16px 32px;border-top:1px solid #e5e7eb">
+        <p style="color:#9ca3af;font-size:.7rem;margin:0">IntakeAI &mdash; myintakeai.com &mdash; Powering lead capture for businesses of every kind</p>
+      </div>
+    </div>`,
+    `Welcome to IntakeAI!\n\nYour widget account is ready.\n\nStep 1 - Create your password:\n${setupUrl}\n\nStep 2 - Add this to your website:\n<iframe src="${APP}/intake-form?token=${token}" width="100%" height="520" frameborder="0" style="border:0;border-radius:12px"></iframe>\n\nQuestions? Email hello@myintakeai.com or call (512) 676-8893.`
+  ).catch(e => console.error('[widget-signup] Welcome email error:', e.message));
+
   res.json({ ok: true, client_token: token, checkout_url: checkoutUrl, setup_url: setupUrl, embed_code: embedCode });
+});
+
+// POST /api/widget-activate  — called by /get-widget on checkout=success
+// Marks the account active and triggers the $19.99/month Square subscription
+app.post('/api/widget-activate', async (req, res) => {
+  const { client_token } = req.body || {};
+  if (!client_token) return res.status(400).json({ error: 'Missing client_token' });
+
+  let clientRow = null;
+  if (dbPool) {
+    try {
+      const { rows } = await dbPool.query(
+        `SELECT firm_name, attorney_email, attorney_name FROM intakeai_clients WHERE client_token=$1 LIMIT 1`,
+        [client_token]
+      );
+      clientRow = rows[0] || null;
+      // Mark account as paid/active
+      await dbPool.query(
+        `UPDATE intakeai_clients SET plan='starter' WHERE client_token=$1`,
+        [client_token]
+      );
+    } catch (e) { console.error('[widget-activate] DB error:', e.message); }
+  }
+
+  // Create $19.99/month Square subscription if credentials available
+  let subId = null;
+  if (USE_SQUARE && SQUARE_TOKEN && SQUARE_LOC_ID && clientRow) {
+    try {
+      // Ensure the monthly subscription plan exists
+      await ensureSquarePlans();
+      const planId = PLAN_SQUARE_IDS['starter'];
+
+      if (planId) {
+        // Create or find Square customer
+        const custRes = await squarePost('/customers', {
+          idempotency_key: `widget-cust-${client_token}`,
+          given_name: clientRow.attorney_name || clientRow.firm_name || '',
+          email_address: clientRow.attorney_email || '',
+          reference_id: client_token,
+        });
+        const customerId = custRes.customer?.id;
+
+        if (customerId) {
+          const subRes = await squarePost('/subscriptions', {
+            idempotency_key: `widget-sub-${client_token}`,
+            location_id: SQUARE_LOC_ID,
+            plan_variation_id: planId,
+            customer_id: customerId,
+            start_date: new Date().toISOString().slice(0, 10),
+          });
+          subId = subRes.subscription?.id || null;
+          console.log(`[widget-activate] Subscription created: ${subId} for ${client_token}`);
+        }
+      }
+    } catch (e) {
+      console.error('[widget-activate] Square subscription error:', e.message);
+    }
+  }
+
+  // Notify admin of new paid signup
+  const APP = process.env.APP_URL || 'https://www.myintakeai.com';
+  sendNotification(
+    'hello@myintakeai.com',
+    `New widget signup: ${clientRow?.firm_name || client_token}`,
+    `New paid widget signup!\n\nBusiness: ${clientRow?.firm_name || '?'}\nEmail: ${clientRow?.attorney_email || '?'}\nToken: ${client_token}\nSubscription ID: ${subId || 'pending manual setup'}\n\nDashboard: ${APP}/attorney/dashboard`
+  ).catch(() => {});
+
+  res.json({ ok: true, subscription_id: subId });
 });
 
 // ── Widget settings (attorney-facing, JWT-protected) ─────────────────────────

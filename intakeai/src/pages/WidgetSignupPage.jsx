@@ -113,7 +113,7 @@ export default function WidgetSignupPage() {
   const [successToken, setSuccessToken] = useState(checkoutReturn && tokenInUrl ? tokenInUrl : null);
   const [setupUrl, setSetupUrl]         = useState('');
 
-  // Restore setup_url from sessionStorage on checkout return
+  // Restore setup_url from sessionStorage on checkout return, then activate account
   useEffect(() => {
     if (checkoutReturn && tokenInUrl) {
       const saved = sessionStorage.getItem('widget_signup_return');
@@ -124,6 +124,12 @@ export default function WidgetSignupPage() {
           if (s.setup_url) setSetupUrl(s.setup_url);
         } catch (_) {}
       }
+      // Fire activation (creates $19.99/mo subscription, notifies admin)
+      fetch('/api/widget-activate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ client_token: tokenInUrl }),
+      }).catch(() => {});
       setSuccessToken(tokenInUrl);
     }
   }, []);
