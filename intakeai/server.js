@@ -2333,61 +2333,47 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
 
 // ── ElevenLabs TTS proxy — Twilio <Play> fetches audio from here ─────────────
 
-// Wrap raw PCM bytes in a WAV container. ElevenLabs pcm_16000 = 16-bit signed
-// little-endian mono — Twilio natively supports 16kHz PCM WAV and only needs
-// to halve the sample rate to reach phone quality (vs crushing 44kHz by 5x).
-function buildPcmWav(pcmData) {
-  const header = Buffer.alloc(44);
-  const sampleRate = 16000, bitsPerSample = 16, channels = 1;
-  const byteRate   = sampleRate * channels * bitsPerSample / 8;
-  const blockAlign = channels * bitsPerSample / 8;
-  header.write('RIFF', 0);
-  header.writeUInt32LE(36 + pcmData.length, 4);
-  header.write('WAVE', 8);
-  header.write('fmt ', 12);
-  header.writeUInt32LE(16, 16);
-  header.writeUInt16LE(1, 20);            // WAVE_FORMAT_PCM
-  header.writeUInt16LE(channels, 22);
-  header.writeUInt32LE(sampleRate, 24);
-  header.writeUInt32LE(byteRate, 28);
-  header.writeUInt16LE(blockAlign, 32);
-  header.writeUInt16LE(bitsPerSample, 34);
-  header.write('data', 36);
-  header.writeUInt32LE(pcmData.length, 40);
-  return Buffer.concat([header, pcmData]);
-}
-
 app.get('/api/tts', async (req, res) => {
   const text = (req.query.text || '').slice(0, 2000);
   if (!text) return res.status(404).end();
   if (!ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) return res.status(503).end();
 
   if (ttsCache.has(text)) {
-    res.setHeader('Content-Type', 'audio/wav');
+    res.setHeader('Content-Type', 'audio/mpeg');
     return res.send(ttsCache.get(text));
   }
 
   try {
-    const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}`, {
+    const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}/stream`, {
       method: 'POST',
       headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         text,
         model_id: 'eleven_turbo_v2',
-        voice_settings: { stability: 0.75, similarity_boost: 0.75 },
-        output_format: 'pcm_16000',
+        voice_settings: { stability: 0.75, similarity_boost: 0.75, speed: 0.85 },
+        output_format: 'mp3_44100_128',
       }),
     });
     if (!r.ok) throw new Error(`ElevenLabs ${r.status}: ${await r.text()}`);
 
-    const pcmData = Buffer.from(await r.arrayBuffer());
-    const wavFile = buildPcmWav(pcmData);
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Transfer-Encoding', 'chunked');
 
-    if (ttsCache.size > 200) ttsCache.delete(ttsCache.keys().next().value);
-    ttsCache.set(text, wavFile);
-
-    res.setHeader('Content-Type', 'audio/wav');
-    res.send(wavFile);
+    const chunks = [];
+    const reader = r.body.getReader();
+    const pump = async () => {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        res.write(value);
+      }
+      res.end();
+      const buf = Buffer.concat(chunks.map(c => Buffer.from(c)));
+      if (ttsCache.size > 200) ttsCache.delete(ttsCache.keys().next().value);
+      ttsCache.set(text, buf);
+    };
+    pump().catch(e => { console.error('[tts stream]', e.message); if (!res.headersSent) res.status(500).end(); });
   } catch (e) {
     console.error('[tts]', e.message);
     if (!res.headersSent) res.status(500).end();
