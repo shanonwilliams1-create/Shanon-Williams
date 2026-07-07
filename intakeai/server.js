@@ -2350,7 +2350,7 @@ app.get('/api/tts', async (req, res) => {
       body: JSON.stringify({
         text,
         model_id: 'eleven_turbo_v2',
-        voice_settings: { stability: 0.75, similarity_boost: 0.75, speed: 0.85 },
+        voice_settings: { stability: 0.75, similarity_boost: 0.75, speed: 0.75 },
         output_format: 'mp3_22050_32',
       }),
     });
@@ -2691,7 +2691,7 @@ const PHONE_INTAKE_STEPS = [
   },
   {
     field: 'email',
-    prompt: () => "Almost done. What is your email address? You can say it naturally or spell it out letter by letter. For example: john at gmail dot com.",
+    prompt: () => "Almost done. Please spell your email address one letter at a time, with a pause between each letter. For example: J... O... H... N, at, G... M... A... I... L, dot, com.",
   },
 ];
 
@@ -5793,24 +5793,14 @@ app.post('/api/phone/gather', async (req, res) => {
       }
     }
 
-    // Not confirmed — give up to two more attempts before skipping gracefully
+    // Not confirmed — one more spelling attempt, then send text
     if ((session.emailAttempts || 1) < 2) {
       session.emailAttempts = 2;
-      session.phase = 'email_retry';
-      return res.type('text/xml').send(twiml(
-        gatherSpell(session, gatherUrl, P(session,
-          `No problem — let's try one more time. Please say your email address slowly and clearly.`,
-          `Sin problema — intentemos de nuevo. Por favor diga su correo electrónico lentamente.`
-        ))
-      ));
-    }
-    if ((session.emailAttempts || 1) < 3) {
-      session.emailAttempts = 3;
       session.phase = 'email_respell';
       return res.type('text/xml').send(twiml(
         gatherSpell(session, gatherUrl, P(session,
-          `No problem. One last try — please spell each letter slowly with a pause between them. For example: S... H... A... N... O... N, at, icloud, dot, com.`,
-          `Sin problema. Un último intento — deletree cada letra lentamente con una pausa entre ellas.`
+          `No problem — one more try. Please spell each letter slowly with a pause between them. For example: S... H... A... N... O... N, at, icloud, dot, com.`,
+          `Sin problema — un intento más. Deletree cada letra lentamente con una pausa entre ellas.`
         ))
       ));
     }
@@ -5913,7 +5903,7 @@ app.post('/api/phone/gather', async (req, res) => {
         if (session.apptMatter) {
           session.step = 2;
           return res.type('text/xml').send(twiml(gatherSpell(session, gatherUrl,
-            `Perfect! I have you down for ${chosen.label}. What email address should we send your confirmation to?`)));
+            `Perfect! I have you down for ${chosen.label}. Please spell your email address one letter at a time so I can send your confirmation.`)));
         }
         session.step = 1;
         return res.type('text/xml').send(twiml(gather(gatherUrl,
@@ -5925,7 +5915,7 @@ app.post('/api/phone/gather', async (req, res) => {
         session.apptMatter = speech;
         session.step = 2;
         return res.type('text/xml').send(twiml(gatherSpell(session, gatherUrl,
-          "Almost done. What email address should we send your calendar invitation to?")));
+          "Almost done. Please spell your email address one letter at a time so I can send your calendar invitation.")));
       }
       if (session.step === 2) {
         // Email step — parse, confirm, then complete from email_confirm
