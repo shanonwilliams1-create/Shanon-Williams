@@ -7461,6 +7461,52 @@ app.post('/api/onboarding/save', async (req, res) => {
   const webhookUrl      = `${APP}/api/phone/inbound?forward=${encodeURIComponent(forwardNumber || '')}&tz=${encodeURIComponent(timezone || 'America/Chicago')}&open=${businessOpen || '09:00'}&close=${businessClose || '17:00'}&mode=${callMode || 'afterhours'}&token=${token}`;
   const statusCallbackUrl = `${APP}/api/phone/call-status`;
 
+  // Auto-provision a dedicated Twilio number for Pro / Elite clients
+  let provisionedNumber = null;
+  if (TWILIO_SID && TWILIO_TOKEN && plan !== 'starter' && plan !== 'enterprise') {
+    try {
+      const auth       = Buffer.from(`${TWILIO_SID}:${TWILIO_TOKEN}`).toString('base64');
+      const areaCode   = (forwardNumber || '').replace(/\D/g, '').slice(0, 3);
+      const searchQs   = new URLSearchParams({ Limit: '1', ...(areaCode ? { AreaCode: areaCode } : {}) });
+      const searchRes  = await fetch(
+        `https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/AvailablePhoneNumbers/US/Local.json?${searchQs}`,
+        { headers: { Authorization: `Basic ${auth}` } }
+      );
+      const searchData = await searchRes.json();
+      const available  = searchData.available_phone_numbers?.[0]?.phone_number;
+      if (available) {
+        const buyRes  = await fetch(
+          `https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/IncomingPhoneNumbers.json`,
+          {
+            method: 'POST',
+            headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({
+              PhoneNumber:            available,
+              VoiceUrl:               webhookUrl,
+              VoiceMethod:            'POST',
+              StatusCallback:         statusCallbackUrl,
+              StatusCallbackMethod:   'POST',
+              FriendlyName:           firmName || token,
+            }).toString(),
+          }
+        );
+        const buyData = await buyRes.json();
+        provisionedNumber = buyData.phone_number || null;
+        if (provisionedNumber && dbPool) {
+          dbPool.query(
+            `UPDATE intakeai_clients SET provisioned_number=$1 WHERE client_token=$2`,
+            [provisionedNumber, token]
+          ).catch(e => console.error('[twilio] Save provisioned number error:', e.message));
+        }
+        console.log(`[twilio] Provisioned ${provisionedNumber} for ${firmName}`);
+      } else {
+        console.warn('[twilio] No local numbers available for area code:', areaCode);
+      }
+    } catch (e) {
+      console.error('[twilio] Auto-provision error:', e.message);
+    }
+  }
+
   // Send confirmation email — enterprise gets a custom inquiry response; others get setup details
   if (SENDGRID_KEY && primaryAtty.email) {
     if (plan === 'enterprise') {
@@ -7493,16 +7539,20 @@ app.post('/api/onboarding/save', async (req, res) => {
         `Thank you for your interest in IntakeAI Enterprise, ${primaryAtty.name || 'there'}. A member of our team will reach out to ${primaryAtty.email} within 1 business day.`,
       ).catch(e => console.error('Enterprise email error:', e.message));
     } else {
+      const phoneSection = provisionedNumber
+        ? `YOUR INTAKEAI PHONE NUMBER: ${provisionedNumber}
+
+Forward your existing office line to this number and IntakeAI answers every call automatically. That's it — nothing else to set up.`
+        : `WHAT HAPPENS NEXT:
+Our team will provision your dedicated IntakeAI phone number and configure everything within 2 weeks. You don't need to set up anything — we handle it all.
+
+Once ready, we'll email you with your IntakeAI phone number and forwarding instructions.`;
+
       const body = `Welcome to IntakeAI, ${firmName}!
 
 Your ${plan.charAt(0).toUpperCase() + plan.slice(1)} plan is confirmed.
 
-WHAT HAPPENS NEXT:
-Our team will provision your dedicated IntakeAI phone number and configure everything within 2 weeks. You don't need to set up anything — we handle it all.
-
-Once ready, we'll email you with:
-- Your dedicated IntakeAI phone number
-- Simple instructions to forward your existing office line
+${phoneSection}
 
 PASSWORD SETUP:
 Each attorney on your account has received a separate email with a link to set their dashboard password.
@@ -9601,6 +9651,7 @@ async function initDb() {
       `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS square_subscription_id TEXT`,
       `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS trial_ends_at TIMESTAMPTZ`,
       `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS plan_activated_at TIMESTAMPTZ`,
+      `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS provisioned_number TEXT`,
     ]) { await dbPool.query(col).catch(() => {}); }
 
     // Key-value store for caching Square plan IDs and other runtime config
