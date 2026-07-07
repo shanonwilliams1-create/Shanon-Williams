@@ -697,6 +697,21 @@ export default function AttorneyDashboard() {
   const [activityFeedType, setActivityFeedType]     = useState('');
   const [activityFeedOffset, setActivityFeedOffset] = useState(0);
 
+  // Workflow automation
+  const [workflowRules, setWorkflowRules]               = useState([]);
+  const [workflowFetched, setWorkflowFetched]           = useState(false);
+  const [workflowLoading, setWorkflowLoading]           = useState(false);
+  const [workflowExecs, setWorkflowExecs]               = useState([]);
+  const [workflowExecsFetched, setWorkflowExecsFetched] = useState(false);
+  const [workflowExecsLoading, setWorkflowExecsLoading] = useState(false);
+  const [showWorkflowForm, setShowWorkflowForm]         = useState(false);
+  const [workflowEditId, setWorkflowEditId]             = useState(null);
+  const [workflowDraft, setWorkflowDraft]               = useState({
+    name: '', description: '', trigger_on: 'lead_created', conditions: [], actions: [], priority: 50,
+  });
+  const [workflowSaving, setWorkflowSaving]             = useState(false);
+  const [workflowToggles, setWorkflowToggles]           = useState({});
+
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
   const [emailContactTotal, setEmailContactTotal] = useState(0);
@@ -1998,6 +2013,83 @@ export default function AttorneyDashboard() {
       setActivityFeedOffset(offset + events.length);
     } catch { /* silent */ } finally { setActivityFeedLoading(false); }
   };
+
+  // ── Workflow automation helpers ───────────────────────────────────────────────
+
+  const fetchWorkflowRules = async () => {
+    setWorkflowLoading(true);
+    try {
+      const res  = await fetch('/api/enterprise/workflow-rules', { credentials: 'include' });
+      const data = await res.json();
+      setWorkflowRules(data.rules || []);
+      setWorkflowFetched(true);
+    } catch { /* silent */ } finally { setWorkflowLoading(false); }
+  };
+
+  const fetchWorkflowExecs = async () => {
+    setWorkflowExecsLoading(true);
+    try {
+      const res  = await fetch('/api/enterprise/workflow-executions?limit=50', { credentials: 'include' });
+      const data = await res.json();
+      setWorkflowExecs(data.executions || []);
+      setWorkflowExecsFetched(true);
+    } catch { /* silent */ } finally { setWorkflowExecsLoading(false); }
+  };
+
+  const saveWorkflowRule = async () => {
+    if (!workflowDraft.name.trim()) return;
+    setWorkflowSaving(true);
+    try {
+      const url    = workflowEditId ? `/api/enterprise/workflow-rules/${workflowEditId}` : '/api/enterprise/workflow-rules';
+      const method = workflowEditId ? 'PATCH' : 'POST';
+      const res    = await fetch(url, {
+        method, credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(workflowDraft),
+      });
+      const data = await res.json();
+      if (data.rule) {
+        if (workflowEditId) {
+          setWorkflowRules(p => p.map(r => r.id === workflowEditId ? data.rule : r));
+        } else {
+          setWorkflowRules(p => [data.rule, ...p]);
+        }
+        setShowWorkflowForm(false);
+        setWorkflowEditId(null);
+        setWorkflowDraft({ name: '', description: '', trigger_on: 'lead_created', conditions: [], actions: [], priority: 50 });
+      }
+    } catch { /* silent */ } finally { setWorkflowSaving(false); }
+  };
+
+  const deleteWorkflowRule = async (id) => {
+    if (!window.confirm('Delete this workflow rule?')) return;
+    try {
+      await fetch(`/api/enterprise/workflow-rules/${id}`, { method: 'DELETE', credentials: 'include' });
+      setWorkflowRules(p => p.filter(r => r.id !== id));
+    } catch { /* silent */ }
+  };
+
+  const toggleWorkflowRule = async (id, active) => {
+    setWorkflowToggles(p => ({ ...p, [id]: true }));
+    try {
+      const res  = await fetch(`/api/enterprise/workflow-rules/${id}`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ active }),
+      });
+      const data = await res.json();
+      if (data.rule) setWorkflowRules(p => p.map(r => r.id === id ? data.rule : r));
+    } catch { /* silent */ } finally { setWorkflowToggles(p => ({ ...p, [id]: false })); }
+  };
+
+  // Condition / action row helpers
+  const addCondition  = () => setWorkflowDraft(d => ({ ...d, conditions: [...d.conditions, { field: 'case_type', op: 'equals', value: '' }] }));
+  const removeCondition = (i) => setWorkflowDraft(d => ({ ...d, conditions: d.conditions.filter((_, j) => j !== i) }));
+  const updateCondition = (i, k, v) => setWorkflowDraft(d => ({ ...d, conditions: d.conditions.map((c, j) => j === i ? { ...c, [k]: v } : c) }));
+
+  const addAction     = () => setWorkflowDraft(d => ({ ...d, actions: [...d.actions, { type: 'log_note', value: '' }] }));
+  const removeAction  = (i) => setWorkflowDraft(d => ({ ...d, actions: d.actions.filter((_, j) => j !== i) }));
+  const updateAction  = (i, k, v) => setWorkflowDraft(d => ({ ...d, actions: d.actions.map((a, j) => j === i ? { ...a, [k]: v } : a) }));
 
   const createFollowupSequence = async () => {
     if (!seqDraft.name.trim()) return;
@@ -7131,6 +7223,7 @@ export default function AttorneyDashboard() {
                   { id: 'analytics',     label: '📊 Source ROI' },
                   { id: 'doctemplates',  label: '📄 Doc Templates' },
                   { id: 'activityfeed',  label: `🕐 Activity Feed${activityFeedTotal > 0 ? ` (${activityFeedTotal})` : ''}` },
+                  { id: 'workflows',     label: `⚡ Workflows${workflowRules.length > 0 ? ` (${workflowRules.length})` : ''}` },
                   ...(attorney?.is_firm_admin ? [
                     { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
                     { id: 'security', label: `🛡 Security${secEventsTotal > 0 && enterpriseView === 'security' ? ` (${secEventsTotal})` : ''}` },
@@ -7152,6 +7245,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'analytics'   && !analyticsFetched)         fetchAnalytics();
                     if (v.id === 'doctemplates' && !docTemplatesFetched)     fetchDocTemplates();
                     if (v.id === 'activityfeed' && !activityFeedFetched)     fetchActivityFeed();
+                    if (v.id === 'workflows'    && !workflowFetched)          fetchWorkflowRules();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
                   }}
@@ -10131,6 +10225,343 @@ export default function AttorneyDashboard() {
                         </div>
                       </div>
                     )}
+                  </div>
+                );
+              })()}
+
+              {/* ── Workflow Automation view ── */}
+              {enterpriseView === 'workflows' && (() => {
+                const TRIGGER_OPTS = [
+                  { value: 'lead_created',    label: '📥 Lead received' },
+                  { value: 'score_set',       label: '🎯 AI score assigned' },
+                  { value: 'status_changed',  label: '🔄 Status changed' },
+                ];
+                const FIELD_OPTS = [
+                  { value: 'case_type', label: 'Case type' },
+                  { value: 'state',     label: 'State' },
+                  { value: 'score',     label: 'AI score' },
+                  { value: 'tier',      label: 'Score tier' },
+                  { value: 'source',    label: 'Lead source' },
+                  { value: 'urgency',   label: 'Urgency' },
+                  { value: 'status',    label: 'Status' },
+                ];
+                const OP_OPTS_TEXT = [
+                  { value: 'equals', label: '=' }, { value: 'not_equals', label: '≠' },
+                  { value: 'contains', label: 'contains' },
+                  { value: 'is_set', label: 'is set' }, { value: 'is_empty', label: 'is empty' },
+                ];
+                const OP_OPTS_NUM = [
+                  { value: 'equals', label: '=' }, { value: 'not_equals', label: '≠' },
+                  { value: 'gte', label: '≥' }, { value: 'lte', label: '≤' },
+                  { value: 'gt', label: '>' }, { value: 'lt', label: '<' },
+                ];
+                const numericFields = new Set(['score']);
+                const ACTION_OPTS = [
+                  { value: 'assign_attorney', label: '👤 Assign attorney', placeholder: 'attorney token' },
+                  { value: 'assign_office',   label: '🏢 Assign office',   placeholder: 'office ID'       },
+                  { value: 'set_priority',    label: '🔥 Set urgency',     placeholder: 'immediate / high / medium / low' },
+                  { value: 'escalate',        label: '⚠️ Escalate',        placeholder: ''                },
+                  { value: 'tag',             label: '🏷️ Add tag',          placeholder: 'tag name'        },
+                  { value: 'log_note',        label: '📝 Log note',        placeholder: 'note text'       },
+                ];
+                const trigLabel = v => TRIGGER_OPTS.find(t => t.value === v)?.label || v;
+                const fieldLabel = v => FIELD_OPTS.find(f => f.value === v)?.label || v;
+                const actionLabel = v => ACTION_OPTS.find(a => a.value === v)?.label || v;
+                const fmtTime = ts => new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+                return (
+                  <div className="space-y-5">
+                    {/* Header */}
+                    <div className="flex items-center justify-between flex-wrap gap-3">
+                      <div>
+                        <h3 className="text-lg font-bold text-gray-900">Workflow Automation</h3>
+                        <p className="text-sm text-gray-500 mt-0.5">Rules that fire automatically when leads are received, scored, or change status</p>
+                      </div>
+                      {attorney?.is_firm_admin && (
+                        <button
+                          onClick={() => { setWorkflowEditId(null); setWorkflowDraft({ name: '', description: '', trigger_on: 'lead_created', conditions: [], actions: [], priority: 50 }); setShowWorkflowForm(true); }}
+                          className="px-4 py-2 bg-violet-600 text-white text-sm font-semibold rounded-xl hover:bg-violet-700">
+                          + New Rule
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Stats row */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      {[
+                        { label: 'Total Rules',  val: workflowRules.length,                            icon: '⚡' },
+                        { label: 'Active',       val: workflowRules.filter(r => r.active).length,      icon: '✅' },
+                        { label: 'Times Fired',  val: workflowRules.reduce((s,r) => s + (r.fired_count||0), 0), icon: '🔁' },
+                        { label: 'Triggers',     val: [...new Set(workflowRules.map(r => r.trigger_on))].length, icon: '📡' },
+                      ].map(s => (
+                        <div key={s.label} className="bg-white rounded-xl border border-gray-200 p-3 text-center">
+                          <p className="text-xl">{s.icon}</p>
+                          <p className="text-xl font-bold text-gray-900 tabular-nums mt-1">{s.val}</p>
+                          <p className="text-xs text-gray-500">{s.label}</p>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Create/edit form */}
+                    {showWorkflowForm && (
+                      <div className="bg-white rounded-2xl border border-violet-200 shadow-sm p-5 space-y-4">
+                        <div className="flex items-center justify-between">
+                          <p className="text-sm font-bold text-gray-900">{workflowEditId ? 'Edit Rule' : 'New Workflow Rule'}</p>
+                          <button onClick={() => setShowWorkflowForm(false)} className="text-gray-400 hover:text-gray-600 text-xl leading-none">×</button>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Rule Name *</label>
+                            <input type="text" value={workflowDraft.name}
+                              onChange={e => setWorkflowDraft(d => ({ ...d, name: e.target.value }))}
+                              placeholder="e.g. Auto-assign FL MVA to Miami office"
+                              className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                          </div>
+                          <div>
+                            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Trigger</label>
+                            <select value={workflowDraft.trigger_on}
+                              onChange={e => setWorkflowDraft(d => ({ ...d, trigger_on: e.target.value }))}
+                              className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-violet-300">
+                              {TRIGGER_OPTS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                            </select>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Description</label>
+                          <input type="text" value={workflowDraft.description}
+                            onChange={e => setWorkflowDraft(d => ({ ...d, description: e.target.value }))}
+                            placeholder="Optional description"
+                            className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                        </div>
+
+                        {/* Conditions */}
+                        <div>
+                          <div className="flex items-center justify-between mb-2">
+                            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Conditions (all must match)</label>
+                            <button onClick={addCondition} className="text-xs text-violet-600 hover:text-violet-800 font-semibold">+ Add condition</button>
+                          </div>
+                          {workflowDraft.conditions.length === 0 && (
+                            <p className="text-xs text-gray-400 italic">No conditions — rule fires on every matching trigger</p>
+                          )}
+                          <div className="space-y-2">
+                            {workflowDraft.conditions.map((cond, i) => (
+                              <div key={i} className="flex items-center gap-2 flex-wrap">
+                                <select value={cond.field}
+                                  onChange={e => updateCondition(i, 'field', e.target.value)}
+                                  className="text-sm border border-gray-200 rounded-lg px-2 py-1.5 bg-white focus:outline-none focus:ring-1 focus:ring-violet-300">
+                                  {FIELD_OPTS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
+                                </select>
+                                <select value={cond.op}
+                                  onChange={e => updateCondition(i, 'op', e.target.value)}
+                                  className="text-sm border border-gray-200 rounded-lg px-2 py-1.5 bg-white focus:outline-none focus:ring-1 focus:ring-violet-300">
+                                  {(numericFields.has(cond.field) ? OP_OPTS_NUM : OP_OPTS_TEXT).map(o => (
+                                    <option key={o.value} value={o.value}>{o.label}</option>
+                                  ))}
+                                </select>
+                                {!['is_set','is_empty'].includes(cond.op) && (
+                                  <input type={numericFields.has(cond.field) ? 'number' : 'text'}
+                                    value={cond.value}
+                                    onChange={e => updateCondition(i, 'value', e.target.value)}
+                                    placeholder="value"
+                                    className="flex-1 min-w-24 text-sm border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-300" />
+                                )}
+                                <button onClick={() => removeCondition(i)} className="text-red-400 hover:text-red-600 text-lg leading-none">×</button>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Actions */}
+                        <div>
+                          <div className="flex items-center justify-between mb-2">
+                            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Actions (run in order)</label>
+                            <button onClick={addAction} className="text-xs text-violet-600 hover:text-violet-800 font-semibold">+ Add action</button>
+                          </div>
+                          {workflowDraft.actions.length === 0 && (
+                            <p className="text-xs text-gray-400 italic">No actions — rule will fire but do nothing</p>
+                          )}
+                          <div className="space-y-2">
+                            {workflowDraft.actions.map((action, i) => {
+                              const meta = ACTION_OPTS.find(a => a.value === action.type);
+                              return (
+                                <div key={i} className="flex items-center gap-2 flex-wrap">
+                                  <select value={action.type}
+                                    onChange={e => updateAction(i, 'type', e.target.value)}
+                                    className="text-sm border border-gray-200 rounded-lg px-2 py-1.5 bg-white focus:outline-none focus:ring-1 focus:ring-violet-300">
+                                    {ACTION_OPTS.map(a => <option key={a.value} value={a.value}>{a.label}</option>)}
+                                  </select>
+                                  {meta?.placeholder !== '' && action.type !== 'escalate' && (
+                                    <input type="text"
+                                      value={action.value}
+                                      onChange={e => updateAction(i, 'value', e.target.value)}
+                                      placeholder={meta?.placeholder || 'value'}
+                                      className="flex-1 min-w-32 text-sm border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-300" />
+                                  )}
+                                  <button onClick={() => removeAction(i)} className="text-red-400 hover:text-red-600 text-lg leading-none">×</button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-3">
+                          <div>
+                            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Priority (higher fires first)</label>
+                            <input type="number" min={1} max={999} value={workflowDraft.priority}
+                              onChange={e => setWorkflowDraft(d => ({ ...d, priority: parseInt(e.target.value) || 50 }))}
+                              className="w-24 text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                          </div>
+                        </div>
+
+                        <div className="flex gap-2 pt-1">
+                          <button onClick={saveWorkflowRule} disabled={workflowSaving || !workflowDraft.name.trim()}
+                            className="px-5 py-2 bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold rounded-xl disabled:opacity-50 transition-colors">
+                            {workflowSaving ? 'Saving…' : (workflowEditId ? 'Save Changes' : 'Create Rule')}
+                          </button>
+                          <button onClick={() => setShowWorkflowForm(false)}
+                            className="px-4 py-2 text-sm text-gray-500 hover:text-gray-700 rounded-xl border border-gray-200 transition-colors">
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Rules list */}
+                    {workflowLoading && !workflowFetched ? (
+                      <div className="flex items-center gap-2 py-8 text-gray-400 text-sm justify-center">
+                        <Loader size={16} className="animate-spin" /> Loading rules…
+                      </div>
+                    ) : workflowRules.length === 0 ? (
+                      <div className="text-center py-12 text-gray-400">
+                        <p className="text-4xl mb-2">⚡</p>
+                        <p className="font-medium">No workflow rules yet</p>
+                        <p className="text-sm mt-1">Create your first rule to automate lead routing, escalation, and tagging</p>
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {workflowRules.map(rule => (
+                          <div key={rule.id} className={`bg-white rounded-2xl border shadow-sm p-4 transition-all ${rule.active ? 'border-gray-200' : 'border-gray-100 opacity-60'}`}>
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="flex items-start gap-3 min-w-0">
+                                <div className="flex-shrink-0 mt-0.5">
+                                  <button
+                                    onClick={() => toggleWorkflowRule(rule.id, !rule.active)}
+                                    disabled={workflowToggles[rule.id]}
+                                    title={rule.active ? 'Disable rule' : 'Enable rule'}
+                                    className={`w-8 h-5 rounded-full transition-all ${rule.active ? 'bg-violet-600' : 'bg-gray-300'} relative flex-shrink-0`}>
+                                    <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${rule.active ? 'translate-x-3' : 'translate-x-0.5'}`} />
+                                  </button>
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <p className="font-semibold text-gray-900">{rule.name}</p>
+                                    <span className="text-xs px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 font-medium">{trigLabel(rule.trigger_on)}</span>
+                                    <span className="text-xs text-gray-400">priority {rule.priority}</span>
+                                  </div>
+                                  {rule.description && <p className="text-sm text-gray-500 mt-0.5">{rule.description}</p>}
+                                  <div className="flex flex-wrap gap-1.5 mt-1.5">
+                                    {(rule.conditions || []).map((c, i) => (
+                                      <span key={i} className="text-xs bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-lg font-mono">
+                                        {fieldLabel(c.field)} {c.op} {c.value}
+                                      </span>
+                                    ))}
+                                    {(rule.conditions || []).length === 0 && (
+                                      <span className="text-xs text-gray-400 italic">always fires</span>
+                                    )}
+                                  </div>
+                                  <div className="flex flex-wrap gap-1.5 mt-1">
+                                    {(rule.actions || []).map((a, i) => (
+                                      <span key={i} className="text-xs bg-green-50 text-green-700 border border-green-200 px-2 py-0.5 rounded-lg">
+                                        {actionLabel(a.type)}{a.value ? `: ${a.value}` : ''}
+                                      </span>
+                                    ))}
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="flex-shrink-0 text-right">
+                                <p className="text-xs text-gray-400 tabular-nums">{rule.fired_count || 0} fires</p>
+                                {rule.last_fired_at && (
+                                  <p className="text-xs text-gray-300">last {fmtTime(rule.last_fired_at)}</p>
+                                )}
+                                {attorney?.is_firm_admin && (
+                                  <div className="flex gap-1 mt-2 justify-end">
+                                    <button
+                                      onClick={() => {
+                                        setWorkflowEditId(rule.id);
+                                        setWorkflowDraft({
+                                          name: rule.name, description: rule.description || '',
+                                          trigger_on: rule.trigger_on,
+                                          conditions: rule.conditions || [],
+                                          actions: rule.actions || [],
+                                          priority: rule.priority,
+                                        });
+                                        setShowWorkflowForm(true);
+                                      }}
+                                      className="text-xs px-2 py-1 text-gray-500 hover:text-violet-700 border border-gray-200 rounded-lg transition-colors">
+                                      Edit
+                                    </button>
+                                    <button onClick={() => deleteWorkflowRule(rule.id)}
+                                      className="text-xs px-2 py-1 text-red-400 hover:text-red-600 border border-red-100 rounded-lg transition-colors">
+                                      Delete
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Recent executions */}
+                    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+                      <div className="flex items-center justify-between mb-3">
+                        <p className="text-sm font-bold text-gray-900">Recent Executions</p>
+                        <button
+                          onClick={fetchWorkflowExecs}
+                          disabled={workflowExecsLoading}
+                          className="text-xs text-violet-600 hover:text-violet-800 font-semibold disabled:opacity-50">
+                          {workflowExecsLoading ? 'Loading…' : 'Load'}
+                        </button>
+                      </div>
+                      {!workflowExecsFetched ? (
+                        <p className="text-xs text-gray-400 italic">Click Load to see recent executions</p>
+                      ) : workflowExecs.length === 0 ? (
+                        <p className="text-xs text-gray-400 italic">No executions yet — rules fire as leads arrive</p>
+                      ) : (
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-xs">
+                            <thead>
+                              <tr className="text-gray-400 text-left border-b border-gray-100">
+                                <th className="pb-2 pr-3 font-semibold">Rule</th>
+                                <th className="pb-2 pr-3 font-semibold">Lead</th>
+                                <th className="pb-2 pr-3 font-semibold">Trigger</th>
+                                <th className="pb-2 pr-3 font-semibold">Actions</th>
+                                <th className="pb-2 font-semibold">Fired</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-gray-50">
+                              {workflowExecs.map(ex => (
+                                <tr key={ex.id} className="hover:bg-gray-50">
+                                  <td className="py-2 pr-3 font-medium text-gray-800">{ex.rule_name}</td>
+                                  <td className="py-2 pr-3 text-gray-600">{ex.lead_name || ex.lead_token?.slice(0,8)}</td>
+                                  <td className="py-2 pr-3 text-gray-500">{trigLabel(ex.trigger_on)}</td>
+                                  <td className="py-2 pr-3 text-gray-500">
+                                    {(ex.actions_taken || []).map((a, i) => (
+                                      <span key={i} className={`mr-1 ${a.ok ? 'text-green-600' : 'text-red-500'}`}>
+                                        {actionLabel(a.type)}{a.ok ? ' ✓' : ' ✗'}
+                                      </span>
+                                    ))}
+                                  </td>
+                                  <td className="py-2 text-gray-400 whitespace-nowrap">{fmtTime(ex.fired_at)}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 );
               })()}

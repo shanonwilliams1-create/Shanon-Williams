@@ -7046,6 +7046,9 @@ async function saveLead(leadData) {
       // Duplicate detection (fire-and-forget)
       detectDuplicates(leadToken, leadData.client_token, leadData).catch(() => {});
 
+      // Workflow automation (fire-and-forget; evaluates lead_created rules)
+      evaluateWorkflowRules(leadToken, leadData.client_token, 'lead_created', leadData).catch(() => {});
+
       // Auto-assign via distribution rules (before alert loop; ignore errors)
       try {
         const distToken = await assignLeadByDistribution(leadData.client_token, leadData.case_type, resolvedOfficeId);
@@ -8424,6 +8427,10 @@ app.patch('/api/attorney/leads/:token', requireAttorneyAuth, async (req, res) =>
         `Status updated to "${req.body.attorney_status}"`,
         { new_status: req.body.attorney_status },
         req.attorney.attorney_token, req.attorney.name
+      ).catch(() => {});
+      // Evaluate status_changed workflow rules
+      evaluateWorkflowRules(req.params.token, req.attorney.client_token, 'status_changed',
+        { attorney_status: req.body.attorney_status }
       ).catch(() => {});
     }
     res.json({ ok: true, lead: rows[0] });
@@ -19128,6 +19135,303 @@ app.post('/api/enterprise/duplicates/scan', requireAttorneyAuth, async (req, res
   })();
 });
 
+// ── Intake Workflow Automation ────────────────────────────────────────────────
+
+async function ensureWorkflowTables() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_workflow_rules (
+      id           SERIAL PRIMARY KEY,
+      client_token TEXT NOT NULL,
+      name         TEXT NOT NULL,
+      description  TEXT,
+      trigger_on   TEXT NOT NULL DEFAULT 'lead_created',
+      conditions   JSONB NOT NULL DEFAULT '[]',
+      actions      JSONB NOT NULL DEFAULT '[]',
+      priority     INTEGER NOT NULL DEFAULT 50,
+      active       BOOLEAN NOT NULL DEFAULT TRUE,
+      fired_count  INTEGER NOT NULL DEFAULT 0,
+      last_fired_at TIMESTAMPTZ,
+      created_by   TEXT,
+      created_at   TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_workflow_rules_client
+    ON intakeai_workflow_rules(client_token, active, priority DESC)`);
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_workflow_executions (
+      id           SERIAL PRIMARY KEY,
+      rule_id      INTEGER REFERENCES intakeai_workflow_rules(id) ON DELETE CASCADE,
+      rule_name    TEXT,
+      lead_token   TEXT NOT NULL,
+      client_token TEXT NOT NULL,
+      trigger_on   TEXT,
+      conditions_matched JSONB,
+      actions_taken      JSONB,
+      fired_at     TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_workflow_execs_client
+    ON intakeai_workflow_executions(client_token, fired_at DESC)`);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_workflow_execs_lead
+    ON intakeai_workflow_executions(lead_token, fired_at DESC)`);
+}
+
+// Evaluate and execute matching workflow rules for a lead
+// trigger: 'lead_created' | 'score_set' | 'status_changed'
+// leadData: { case_type, caller_state, score, source, urgency, attorney_status, ... }
+async function evaluateWorkflowRules(leadToken, clientToken, trigger, leadData) {
+  if (!dbPool || !leadToken || !clientToken) return;
+  try {
+    const { rows: rules } = await dbPool.query(
+      `SELECT * FROM intakeai_workflow_rules
+       WHERE client_token=$1 AND trigger_on=$2 AND active=TRUE
+       ORDER BY priority DESC, id ASC`,
+      [clientToken, trigger]
+    );
+    if (!rules.length) return;
+
+    // Fetch current lead state for evaluating conditions
+    const { rows: leads } = await dbPool.query(
+      `SELECT l.*, s.score AS ai_score, s.tier, s.urgency AS ai_urgency
+       FROM intakeai_leads l
+       LEFT JOIN intakeai_lead_scores s ON s.lead_token=l.lead_token
+       WHERE l.lead_token=$1`,
+      [leadToken]
+    );
+    if (!leads.length) return;
+    const lead = { ...leads[0], ...leadData }; // merge runtime data over DB state
+
+    const evalCondition = (cond) => {
+      const raw = lead[cond.field] ?? lead['ai_score'];
+      const fieldMap = {
+        case_type: lead.case_type, state: lead.caller_state,
+        score: parseFloat(lead.ai_score ?? lead.score ?? 0),
+        source: lead.source, urgency: lead.urgency || lead.ai_urgency,
+        status: lead.attorney_status || lead.status,
+        tier: lead.tier,
+      };
+      const val = fieldMap[cond.field];
+      switch (cond.op) {
+        case 'equals':      return String(val || '').toLowerCase() === String(cond.value || '').toLowerCase();
+        case 'not_equals':  return String(val || '').toLowerCase() !== String(cond.value || '').toLowerCase();
+        case 'contains':    return String(val || '').toLowerCase().includes(String(cond.value || '').toLowerCase());
+        case 'gte':         return parseFloat(val ?? 0) >= parseFloat(cond.value ?? 0);
+        case 'lte':         return parseFloat(val ?? 0) <= parseFloat(cond.value ?? 0);
+        case 'gt':          return parseFloat(val ?? 0) > parseFloat(cond.value ?? 0);
+        case 'lt':          return parseFloat(val ?? 0) < parseFloat(cond.value ?? 0);
+        case 'is_empty':    return !val;
+        case 'is_set':      return !!val;
+        default:            return false;
+      }
+    };
+
+    for (const rule of rules) {
+      const conditions = Array.isArray(rule.conditions) ? rule.conditions : [];
+      const actions    = Array.isArray(rule.actions)    ? rule.actions    : [];
+
+      // All conditions must pass (AND logic); empty conditions = always fires
+      const allPassed = conditions.length === 0 || conditions.every(evalCondition);
+      if (!allPassed) continue;
+
+      const actionsTaken = [];
+
+      for (const action of actions) {
+        try {
+          switch (action.type) {
+            case 'assign_attorney': {
+              if (!action.value) break;
+              await dbPool.query(
+                `UPDATE intakeai_leads SET claimed_by=$1, attorney_status='new'
+                 WHERE lead_token=$2 AND client_token=$3 AND claimed_by IS NULL`,
+                [action.value, leadToken, clientToken]
+              );
+              actionsTaken.push({ type: 'assign_attorney', value: action.value, ok: true });
+              logLeadActivity(leadToken, clientToken, 'assignment',
+                `Auto-assigned by workflow rule "${rule.name}"`,
+                { rule_id: rule.id, attorney_token: action.value }
+              ).catch(() => {});
+              break;
+            }
+            case 'assign_office': {
+              if (!action.value) break;
+              await dbPool.query(
+                `UPDATE intakeai_leads SET office_id=$1 WHERE lead_token=$2 AND client_token=$3`,
+                [parseInt(action.value), leadToken, clientToken]
+              );
+              actionsTaken.push({ type: 'assign_office', value: action.value, ok: true });
+              break;
+            }
+            case 'set_priority': {
+              // Store as urgency override
+              const urgVal = ['immediate','high','medium','low'].includes(action.value) ? action.value : 'high';
+              await dbPool.query(
+                `UPDATE intakeai_leads SET urgency=$1 WHERE lead_token=$2 AND client_token=$3`,
+                [urgVal, leadToken, clientToken]
+              );
+              actionsTaken.push({ type: 'set_priority', value: urgVal, ok: true });
+              break;
+            }
+            case 'escalate': {
+              // Mark with escalation note
+              logLeadActivity(leadToken, clientToken, 'status_change',
+                `Escalated by workflow rule "${rule.name}"`,
+                { rule_id: rule.id, escalated: true }
+              ).catch(() => {});
+              actionsTaken.push({ type: 'escalate', ok: true });
+              break;
+            }
+            case 'tag': {
+              if (!action.value) break;
+              // Append tag to description suffix (lightweight tagging)
+              await dbPool.query(
+                `UPDATE intakeai_leads
+                 SET description=COALESCE(description,'') || $1
+                 WHERE lead_token=$2 AND client_token=$3
+                   AND (description IS NULL OR description NOT LIKE $4)`,
+                [` [tag:${action.value}]`, leadToken, clientToken, `%[tag:${action.value}]%`]
+              );
+              actionsTaken.push({ type: 'tag', value: action.value, ok: true });
+              break;
+            }
+            case 'log_note': {
+              if (!action.value) break;
+              logLeadActivity(leadToken, clientToken, 'note',
+                action.value,
+                { rule_id: rule.id, automated: true }
+              ).catch(() => {});
+              actionsTaken.push({ type: 'log_note', ok: true });
+              break;
+            }
+            default:
+              actionsTaken.push({ type: action.type, ok: false, reason: 'unknown action' });
+          }
+        } catch (err) {
+          actionsTaken.push({ type: action.type, ok: false, reason: err.message });
+        }
+      }
+
+      // Record execution and increment fired_count
+      await dbPool.query(
+        `INSERT INTO intakeai_workflow_executions
+           (rule_id, rule_name, lead_token, client_token, trigger_on, conditions_matched, actions_taken)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [rule.id, rule.name, leadToken, clientToken, trigger,
+         JSON.stringify(conditions), JSON.stringify(actionsTaken)]
+      );
+      await dbPool.query(
+        `UPDATE intakeai_workflow_rules SET fired_count=fired_count+1, last_fired_at=NOW() WHERE id=$1`,
+        [rule.id]
+      );
+    }
+  } catch (err) {
+    console.error('[workflow] evaluateWorkflowRules error:', err.message);
+  }
+}
+
+// GET /api/enterprise/workflow-rules
+app.get('/api/enterprise/workflow-rules', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.json({ rules: [] });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_workflow_rules WHERE client_token=$1 ORDER BY priority DESC, id ASC`,
+      [req.attorney.client_token]
+    );
+    res.json({ rules: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/enterprise/workflow-rules
+app.post('/api/enterprise/workflow-rules', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const { name, description, trigger_on, conditions, actions, priority } = req.body || {};
+  if (!name?.trim()) return res.status(400).json({ error: 'Name required' });
+  const VALID_TRIGGERS = ['lead_created','score_set','status_changed'];
+  if (!VALID_TRIGGERS.includes(trigger_on)) return res.status(400).json({ error: 'Invalid trigger' });
+  try {
+    const { rows } = await dbPool.query(
+      `INSERT INTO intakeai_workflow_rules
+         (client_token, name, description, trigger_on, conditions, actions, priority, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [req.attorney.client_token, name.trim(), description?.trim() || null, trigger_on,
+       JSON.stringify(Array.isArray(conditions) ? conditions : []),
+       JSON.stringify(Array.isArray(actions) ? actions : []),
+       parseInt(priority) || 50, req.attorney.attorney_token]
+    );
+    logAuditReq(req, 'workflow_rule_created', `rule:${rows[0].id}`, name);
+    res.json({ rule: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// PATCH /api/enterprise/workflow-rules/:id
+app.patch('/api/enterprise/workflow-rules/:id', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const allowed = ['name','description','trigger_on','conditions','actions','priority','active'];
+  const updates = []; const vals = [];
+  for (const key of allowed) {
+    if (key in (req.body || {})) {
+      updates.push(`${key}=$${vals.length + 1}`);
+      vals.push(['conditions','actions'].includes(key) ? JSON.stringify(req.body[key]) : req.body[key]);
+    }
+  }
+  if (!updates.length) return res.status(400).json({ error: 'Nothing to update' });
+  try {
+    vals.push(req.params.id, req.attorney.client_token);
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_workflow_rules SET ${updates.join(', ')}
+       WHERE id=$${vals.length - 1} AND client_token=$${vals.length} RETURNING *`,
+      vals
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Rule not found' });
+    logAuditReq(req, 'workflow_rule_updated', `rule:${req.params.id}`, JSON.stringify(req.body));
+    res.json({ rule: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// DELETE /api/enterprise/workflow-rules/:id
+app.delete('/api/enterprise/workflow-rules/:id', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rowCount } = await dbPool.query(
+      `DELETE FROM intakeai_workflow_rules WHERE id=$1 AND client_token=$2`,
+      [req.params.id, req.attorney.client_token]
+    );
+    if (!rowCount) return res.status(404).json({ error: 'Rule not found' });
+    logAuditReq(req, 'workflow_rule_deleted', `rule:${req.params.id}`, '');
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/workflow-executions?rule_id=&lead_token=&limit=&offset=
+app.get('/api/enterprise/workflow-executions', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.json({ executions: [], total: 0 });
+  const ct     = req.attorney.client_token;
+  const limit  = Math.min(parseInt(req.query.limit) || 50, 200);
+  const offset = parseInt(req.query.offset) || 0;
+  const conds  = ['client_token=$1']; const vals = [ct];
+  if (req.query.rule_id)   { vals.push(req.query.rule_id);   conds.push(`rule_id=$${vals.length}`); }
+  if (req.query.lead_token){ vals.push(req.query.lead_token); conds.push(`lead_token=$${vals.length}`); }
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT e.*, l.name AS lead_name, l.case_type
+       FROM intakeai_workflow_executions e
+       LEFT JOIN intakeai_leads l ON l.lead_token=e.lead_token
+       WHERE ${conds.join(' AND ')}
+       ORDER BY e.fired_at DESC LIMIT $${vals.length+1} OFFSET $${vals.length+2}`,
+      [...vals, limit, offset]
+    );
+    const { rows: tot } = await dbPool.query(
+      `SELECT COUNT(*) AS total FROM intakeai_workflow_executions WHERE ${conds.join(' AND ')}`, vals
+    );
+    res.json({ executions: rows, total: parseInt(tot[0]?.total || 0) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Lead Activity Timeline ────────────────────────────────────────────────────
 
 async function ensureLeadActivityTable() {
@@ -19330,6 +19634,10 @@ Scoring tiers:
       logLeadActivity(leadToken, clientToken, 'score',
         `AI scored ${scoreVal}/100 — ${tier || 'untiered'}${urgency ? `, urgency: ${urgency}` : ''}`,
         { score: scoreVal, tier, urgency }
+      ).catch(() => {});
+      // Evaluate score_set workflow rules
+      evaluateWorkflowRules(leadToken, clientToken, 'score_set',
+        { ai_score: scoreVal, tier, urgency }
       ).catch(() => {});
     }
   } catch (e) {
@@ -19901,6 +20209,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureAvailabilityTables())
     .then(() => ensureFollowupSequenceTables())
     .then(() => ensureConflictsTable())
+    .then(() => ensureWorkflowTables())
     .then(() => ensureLeadActivityTable())
     .then(() => ensureDocTemplateTables())
     .then(() => ensureBroadcastsTables())
