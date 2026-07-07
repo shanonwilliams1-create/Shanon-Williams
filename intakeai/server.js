@@ -1,4 +1,5 @@
 import express from 'express';
+import nodemailer from 'nodemailer';
 
 process.on('uncaughtException', err => console.error('[crash] uncaughtException:', err.message, err.stack));
 process.on('unhandledRejection', (reason) => console.error('[crash] unhandledRejection:', reason));
@@ -69,7 +70,24 @@ const OWNER_PHONE    = process.env.OWNER_PHONE    || '+15126768893';
 const OWNER_NAME     = process.env.OWNER_NAME     || 'Shanon';
 const seenIPs = new Set(); // tracks visitor IPs so cursor-follow only runs on first visit
 const SENDGRID_KEY = process.env.SENDGRID_API_KEY || '';
-const FROM_EMAIL   = process.env.FROM_EMAIL || 'no-reply@intakeai.app';
+const FROM_EMAIL   = process.env.FROM_EMAIL || 'hello@myintakeai.com';
+const SMTP_HOST    = process.env.SMTP_HOST || 'smtpout.secureserver.net';
+const SMTP_PORT    = parseInt(process.env.SMTP_PORT || '465', 10);
+const SMTP_USER    = process.env.SMTP_USER || '';
+const SMTP_PASS    = process.env.SMTP_PASS || '';
+
+let _smtpTransport = null;
+function getSmtpTransport() {
+  if (_smtpTransport) return _smtpTransport;
+  if (!SMTP_USER || !SMTP_PASS) return null;
+  _smtpTransport = nodemailer.createTransport({
+    host: SMTP_HOST,
+    port: SMTP_PORT,
+    secure: SMTP_PORT === 465,
+    auth: { user: SMTP_USER, pass: SMTP_PASS },
+  });
+  return _smtpTransport;
+}
 const APP_URL      = process.env.APP_URL || 'https://www.myintakeai.com';
 const APOLLO_KEY   = process.env.APOLLO_API_KEY  || '';
 const HUNTER_KEY   = process.env.HUNTER_API_KEY  || '';
@@ -322,9 +340,20 @@ function generateClientId(name = '') {
   return slug ? `${slug}-${suffix}` : `bot-${suffix}`;
 }
 
-// ── Optional SendGrid notification ───────────────────────────────────────────
+// ── Email via SMTP (nodemailer) with SendGrid fallback ────────────────────────
 async function sendNotification(to, subject, text) {
-  if (!SENDGRID_KEY || !to) return;
+  if (!to) return;
+  const transport = getSmtpTransport();
+  if (transport) {
+    try {
+      await transport.sendMail({ from: `"IntakeAI" <${SMTP_USER}>`, to, subject, text });
+      console.log(`Email sent via SMTP to ${to}`);
+      return;
+    } catch (e) {
+      console.error('SMTP error, trying SendGrid fallback:', e.message);
+    }
+  }
+  if (!SENDGRID_KEY) { console.error('Email: no SMTP or SendGrid configured'); return; }
   try {
     const body = {
       personalizations: [{ to: [{ email: to }] }],
@@ -404,7 +433,32 @@ async function sendSMS(to, body) {
 }
 
 async function sendHtmlEmail(to, subject, html, text, attachments = []) {
-  if (!SENDGRID_KEY || !to) return;
+  if (!to) return;
+  const transport = getSmtpTransport();
+  if (transport) {
+    try {
+      const mailOpts = {
+        from: `"IntakeAI" <${SMTP_USER}>`,
+        to,
+        subject,
+        text: text || subject,
+        html,
+      };
+      if (attachments.length) {
+        mailOpts.attachments = attachments.map(a => ({
+          filename: a.filename,
+          content: Buffer.from(a.content, 'base64'),
+          contentType: a.type,
+        }));
+      }
+      await transport.sendMail(mailOpts);
+      console.log(`HTML email sent via SMTP to ${to}`);
+      return;
+    } catch (e) {
+      console.error('SMTP HTML error, trying SendGrid fallback:', e.message);
+    }
+  }
+  if (!SENDGRID_KEY) { console.error('Email: no SMTP or SendGrid configured'); return; }
   try {
     const payload = {
       personalizations: [{ to: [{ email: to }] }],
