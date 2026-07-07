@@ -750,6 +750,18 @@ export default function AttorneyDashboard() {
   const [leadPortalLinks, setLeadPortalLinks]     = useState({});   // leadToken → links[]
   const [portalLinkCreating, setPortalLinkCreating] = useState({}); // leadToken → bool
 
+  // ── CSV Import (Feature 17) ───────────────────────────────────────────────
+  const [importJobs, setImportJobs]               = useState([]);
+  const [importJobsFetched, setImportJobsFetched] = useState(false);
+  const [importJobsLoading, setImportJobsLoading] = useState(false);
+  const [importStep, setImportStep]               = useState(0);   // 0=list,1=upload,2=map,3=confirm,4=done
+  const [importFile, setImportFile]               = useState(null);
+  const [importPreview, setImportPreview]         = useState(null); // {headers, sample, total, suggested, fields}
+  const [importFieldMap, setImportFieldMap]       = useState({});
+  const [importRunning, setImportRunning]         = useState(false);
+  const [importResult, setImportResult]           = useState(null); // {job_id, total}
+  const [importJobDetail, setImportJobDetail]     = useState(null);
+
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
   const [emailContactTotal, setEmailContactTotal] = useState(0);
@@ -2326,6 +2338,83 @@ export default function AttorneyDashboard() {
         ),
       }));
     } catch { /* silent */ }
+  };
+
+  // ── CSV Import helpers (Feature 17) ──────────────────────────────────────────
+
+  const fetchImportJobs = async () => {
+    setImportJobsLoading(true);
+    try {
+      const res  = await fetch('/api/enterprise/import/jobs', { credentials: 'include' });
+      const data = await res.json();
+      setImportJobs(data.jobs || []);
+      setImportJobsFetched(true);
+    } catch { /* silent */ } finally { setImportJobsLoading(false); }
+  };
+
+  const refreshImportJob = async (jobId) => {
+    try {
+      const res  = await fetch(`/api/enterprise/import/jobs/${jobId}`, { credentials: 'include' });
+      const data = await res.json();
+      if (data.job) {
+        setImportJobs(prev => prev.map(j => j.id === jobId ? data.job : j));
+        setImportJobDetail(data.job);
+      }
+    } catch { /* silent */ }
+  };
+
+  const previewImport = async (file) => {
+    if (!file) return;
+    setImportFile(file);
+    const fd = new FormData();
+    fd.append('file', file);
+    try {
+      const res  = await fetch('/api/enterprise/import/preview', { method: 'POST', credentials: 'include', body: fd });
+      const data = await res.json();
+      if (!res.ok) { alert(data.error || 'Preview failed'); return; }
+      setImportPreview(data);
+      setImportFieldMap(data.suggested || {});
+      setImportStep(2);
+    } catch (e) { alert(e.message); }
+  };
+
+  const runImport = async () => {
+    if (!importFile) return;
+    setImportRunning(true);
+    const fd = new FormData();
+    fd.append('file', importFile);
+    fd.append('field_map', JSON.stringify(importFieldMap));
+    try {
+      const res  = await fetch('/api/enterprise/import/run', { method: 'POST', credentials: 'include', body: fd });
+      const data = await res.json();
+      if (!res.ok) { alert(data.error || 'Import failed'); return; }
+      setImportResult(data);
+      setImportStep(4);
+      // Poll for job completion
+      const poll = async (attempt = 0) => {
+        if (attempt > 30) return;
+        await new Promise(r => setTimeout(r, 2000));
+        try {
+          const jr = await fetch(`/api/enterprise/import/jobs/${data.job_id}`, { credentials: 'include' });
+          const jd = await jr.json();
+          if (jd.job) {
+            setImportResult(r => ({ ...r, ...jd.job }));
+            setImportJobs(prev => {
+              const exists = prev.find(j => j.id === jd.job.id);
+              return exists ? prev.map(j => j.id === jd.job.id ? jd.job : j) : [jd.job, ...prev];
+            });
+            if (jd.job.status === 'running') poll(attempt + 1);
+          }
+        } catch { /* silent */ }
+      };
+      poll();
+    } catch (e) { alert(e.message); } finally { setImportRunning(false); }
+  };
+
+  const resetImport = () => {
+    setImportStep(0); setImportFile(null);
+    setImportPreview(null); setImportFieldMap({});
+    setImportResult(null); setImportRunning(false);
   };
 
   // ── Attorney scorecard helpers ────────────────────────────────────────────────
@@ -7592,6 +7681,7 @@ export default function AttorneyDashboard() {
                   { id: 'tags',          label: `🏷️ Tags${tagStats.length > 0 ? ` (${tagStats.length})` : ''}` },
                   { id: 'formbuilder',   label: `📝 Intake Forms${forms.length > 0 ? ` (${forms.length})` : ''}` },
                   { id: 'portal',        label: `🔗 Client Portal${portalLinksTotal > 0 ? ` (${portalLinksTotal})` : ''}` },
+                  { id: 'import',        label: `📥 Import${importJobs.filter(j=>j.status==='running').length > 0 ? ' ⏳' : ''}` },
                   ...(attorney?.is_firm_admin ? [
                     { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
                     { id: 'security', label: `🛡 Security${secEventsTotal > 0 && enterpriseView === 'security' ? ` (${secEventsTotal})` : ''}` },
@@ -7618,6 +7708,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'tags'         && !tagStatsFetched)          fetchTagStats();
                     if (v.id === 'formbuilder'  && !formsFetched)             fetchForms();
                     if (v.id === 'portal'       && !portalLinksFetched)       fetchPortalLinks();
+                    if (v.id === 'import'       && !importJobsFetched)         fetchImportJobs();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
                   }}
@@ -12499,6 +12590,314 @@ export default function AttorneyDashboard() {
                             ))}
                           </tbody>
                         </table>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* ── CSV Lead Import (Feature 17) ── */}
+              {enterpriseView === 'import' && (() => {
+                const LEAD_FIELDS = {
+                  caller_name:  'Full Name',
+                  caller_phone: 'Phone',
+                  caller_email: 'Email',
+                  case_type:    'Case Type',
+                  caller_state: 'State',
+                  notes:        'Notes',
+                  source:       'Lead Source',
+                  tags:         'Tags (comma-separated)',
+                };
+
+                // ── Step 4: Done ──────────────────────────────────────────────
+                if (importStep === 4) {
+                  const job = importResult;
+                  const running = job?.status === 'running' || (!job?.status && importRunning);
+                  return (
+                    <div className="max-w-xl mx-auto text-center py-8">
+                      {running ? (
+                        <>
+                          <div className="w-16 h-16 border-4 border-violet-200 border-t-violet-600 rounded-full animate-spin mx-auto mb-5" />
+                          <h3 className="text-lg font-bold text-gray-900 mb-2">Import in Progress</h3>
+                          <p className="text-gray-500 text-sm mb-1">{job?.total || importResult?.total || 0} rows queued</p>
+                          {job?.imported > 0 && <p className="text-violet-600 font-medium text-sm">{job.imported} imported so far…</p>}
+                        </>
+                      ) : (
+                        <>
+                          <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-5">
+                            <svg className="w-8 h-8 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                            </svg>
+                          </div>
+                          <h3 className="text-lg font-bold text-gray-900 mb-2">Import Complete</h3>
+                          <div className="grid grid-cols-3 gap-4 my-5">
+                            <div className="bg-green-50 rounded-xl p-4">
+                              <p className="text-2xl font-bold text-green-700">{job?.imported ?? '—'}</p>
+                              <p className="text-xs text-green-600 mt-1">Imported</p>
+                            </div>
+                            <div className="bg-amber-50 rounded-xl p-4">
+                              <p className="text-2xl font-bold text-amber-700">{job?.skipped ?? '—'}</p>
+                              <p className="text-xs text-amber-600 mt-1">Skipped</p>
+                            </div>
+                            <div className="bg-red-50 rounded-xl p-4">
+                              <p className="text-2xl font-bold text-red-700">{job?.errors ?? '—'}</p>
+                              <p className="text-xs text-red-600 mt-1">Errors</p>
+                            </div>
+                          </div>
+                          {job?.error_log?.length > 0 && (
+                            <div className="bg-red-50 border border-red-100 rounded-xl p-4 text-left mb-5 max-h-40 overflow-y-auto">
+                              <p className="text-xs font-semibold text-red-700 mb-2">Row errors (first {job.error_log.length}):</p>
+                              {job.error_log.map((e, i) => (
+                                <p key={i} className="text-xs text-red-600">Row {e.row}: {e.error}</p>
+                              ))}
+                            </div>
+                          )}
+                          <button onClick={resetImport}
+                            className="px-5 py-2 bg-violet-600 text-white font-semibold text-sm rounded-lg hover:bg-violet-700 transition">
+                            Import Another File
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  );
+                }
+
+                // ── Step 3: Confirm ───────────────────────────────────────────
+                if (importStep === 3) {
+                  const mappedCount = Object.values(importFieldMap).filter(Boolean).length;
+                  const hasName = Object.values(importFieldMap).includes('caller_name');
+                  const hasPhone = Object.values(importFieldMap).includes('caller_phone');
+                  return (
+                    <div className="max-w-2xl mx-auto">
+                      <div className="flex items-center gap-3 mb-5">
+                        <button onClick={() => setImportStep(2)} className="text-sm text-violet-600 hover:text-violet-800">← Back</button>
+                        <h3 className="text-lg font-bold text-gray-900">Confirm Import</h3>
+                      </div>
+                      <div className="bg-white border border-gray-100 rounded-xl p-5 mb-5">
+                        <p className="text-sm text-gray-600 mb-4">
+                          <strong>{importPreview?.total || 0}</strong> rows in <strong>{importFile?.name}</strong> will be imported.
+                          <br />{mappedCount} fields mapped.
+                          {(!hasName && !hasPhone) && <span className="text-red-500 block mt-1">Warning: No Name or Phone column mapped — rows without either will be skipped.</span>}
+                        </p>
+                        <div className="space-y-1.5">
+                          {Object.entries(importFieldMap).filter(([,v]) => v).map(([col, field]) => (
+                            <div key={col} className="flex items-center gap-2 text-sm">
+                              <span className="font-mono bg-gray-100 text-gray-600 px-2 py-0.5 rounded text-xs">{col}</span>
+                              <span className="text-gray-400">→</span>
+                              <span className="text-violet-700 font-medium">{LEAD_FIELDS[field] || field}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                      {importPreview?.sample?.length > 0 && (
+                        <div className="bg-white border border-gray-100 rounded-xl overflow-hidden mb-5">
+                          <p className="text-xs font-semibold text-gray-500 px-4 py-3 border-b border-gray-50">Preview (first {Math.min(importPreview.sample.length, 5)} rows)</p>
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-xs">
+                              <thead>
+                                <tr className="bg-gray-50">
+                                  {importPreview.headers.map(h => (
+                                    <th key={h} className="text-left px-3 py-2 text-gray-500 font-semibold whitespace-nowrap">
+                                      {h}
+                                      {importFieldMap[h] && <span className="block text-violet-500 font-normal">→ {LEAD_FIELDS[importFieldMap[h]] || importFieldMap[h]}</span>}
+                                    </th>
+                                  ))}
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {importPreview.sample.slice(0, 5).map((row, i) => (
+                                  <tr key={i} className="border-t border-gray-50">
+                                    {importPreview.headers.map(h => (
+                                      <td key={h} className="px-3 py-2 text-gray-700 max-w-32 truncate">{row[h] || '—'}</td>
+                                    ))}
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+                      <div className="flex justify-end gap-3">
+                        <button onClick={resetImport} className="px-4 py-2 text-sm text-gray-500 hover:text-gray-700">Cancel</button>
+                        <button
+                          onClick={runImport}
+                          disabled={importRunning}
+                          className="px-5 py-2 bg-violet-600 text-white font-semibold text-sm rounded-lg hover:bg-violet-700 disabled:opacity-50 transition">
+                          {importRunning ? 'Starting…' : `Import ${importPreview?.total || ''} Leads`}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }
+
+                // ── Step 2: Map fields ────────────────────────────────────────
+                if (importStep === 2 && importPreview) {
+                  return (
+                    <div className="max-w-2xl mx-auto">
+                      <div className="flex items-center gap-3 mb-5">
+                        <button onClick={() => setImportStep(1)} className="text-sm text-violet-600 hover:text-violet-800">← Back</button>
+                        <h3 className="text-lg font-bold text-gray-900">Map Columns</h3>
+                        <span className="text-sm text-gray-400">{importPreview.total} rows · {importPreview.headers.length} columns</span>
+                      </div>
+
+                      <div className="bg-white border border-gray-100 rounded-xl overflow-hidden mb-5">
+                        <div className="px-5 py-3.5 border-b border-gray-50 bg-gray-50/50">
+                          <p className="text-xs font-semibold text-gray-500">Match each CSV column to an IntakeAI field. Unmapped columns are ignored.</p>
+                        </div>
+                        <div className="divide-y divide-gray-50">
+                          {importPreview.headers.map(header => (
+                            <div key={header} className="flex items-center gap-4 px-5 py-3">
+                              <div className="w-48 shrink-0">
+                                <span className="text-sm font-mono text-gray-700">{header}</span>
+                                {importPreview.sample[0]?.[header] && (
+                                  <span className="block text-xs text-gray-400 truncate">{importPreview.sample[0][header]}</span>
+                                )}
+                              </div>
+                              <span className="text-gray-300 shrink-0">→</span>
+                              <select
+                                value={importFieldMap[header] || ''}
+                                onChange={e => setImportFieldMap(prev => ({ ...prev, [header]: e.target.value || null }))}
+                                className="flex-1 border border-gray-200 rounded-lg px-3 py-1.5 text-sm bg-white focus:outline-none focus:ring-1 focus:ring-violet-300">
+                                <option value="">— Skip this column —</option>
+                                {Object.entries(LEAD_FIELDS).map(([val, label]) => (
+                                  <option key={val} value={val}>{label}</option>
+                                ))}
+                              </select>
+                              {importFieldMap[header] && (
+                                <span className="text-xs text-green-600 shrink-0">✓</span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex justify-end">
+                        <button onClick={() => setImportStep(3)}
+                          className="px-5 py-2 bg-violet-600 text-white font-semibold text-sm rounded-lg hover:bg-violet-700 transition">
+                          Review & Import →
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }
+
+                // ── Step 1: Upload ────────────────────────────────────────────
+                if (importStep === 1) {
+                  return (
+                    <div className="max-w-xl mx-auto">
+                      <div className="flex items-center gap-3 mb-5">
+                        <button onClick={resetImport} className="text-sm text-violet-600 hover:text-violet-800">← Back</button>
+                        <h3 className="text-lg font-bold text-gray-900">Upload CSV</h3>
+                      </div>
+                      <label className="block w-full border-2 border-dashed border-violet-200 rounded-2xl p-12 text-center cursor-pointer hover:border-violet-400 hover:bg-violet-50/30 transition group">
+                        <input type="file" accept=".csv,text/csv" className="hidden"
+                          onChange={e => { const f = e.target.files?.[0]; if (f) previewImport(f); }} />
+                        <div className="text-5xl mb-4">📄</div>
+                        <p className="text-base font-semibold text-gray-700 mb-1 group-hover:text-violet-700">Drop a CSV file here or click to browse</p>
+                        <p className="text-sm text-gray-400">Column headers in row 1. UTF-8 encoding. Up to 5,000 rows.</p>
+                      </label>
+                      <div className="mt-5 bg-gray-50 rounded-xl p-4">
+                        <p className="text-xs font-semibold text-gray-600 mb-2">Tips for a smooth import:</p>
+                        <ul className="text-xs text-gray-500 space-y-1 list-disc list-inside">
+                          <li>Include a header row with column names (Name, Phone, Email, etc.)</li>
+                          <li>IntakeAI auto-detects common column names and pre-fills the mapping</li>
+                          <li>Rows with no name and no phone will be skipped</li>
+                          <li>Duplicate leads are not filtered — run the dedup tool after importing if needed</li>
+                        </ul>
+                      </div>
+                    </div>
+                  );
+                }
+
+                // ── Step 0: List / landing ────────────────────────────────────
+                return (
+                  <div>
+                    <div className="flex items-center justify-between mb-5">
+                      <div>
+                        <h3 className="text-lg font-bold text-gray-900">Lead Import</h3>
+                        <p className="text-sm text-gray-500 mt-0.5">Bulk-import leads from a spreadsheet or CRM export.</p>
+                      </div>
+                      <button onClick={() => setImportStep(1)}
+                        className="flex items-center gap-2 px-4 py-2 bg-violet-600 text-white text-sm font-semibold rounded-lg hover:bg-violet-700 transition">
+                        + New Import
+                      </button>
+                    </div>
+
+                    {importJobsLoading ? (
+                      <div className="text-center py-12 text-gray-400 text-sm">Loading import history…</div>
+                    ) : importJobs.length === 0 ? (
+                      <div className="text-center py-16">
+                        <div className="text-5xl mb-4">📥</div>
+                        <p className="text-gray-600 font-medium mb-2">No imports yet</p>
+                        <p className="text-gray-400 text-sm mb-6">Upload a CSV to bulk-import leads from any source.</p>
+                        <button onClick={() => setImportStep(1)}
+                          className="px-5 py-2 bg-violet-600 text-white font-semibold text-sm rounded-lg hover:bg-violet-700 transition">
+                          Start First Import
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="bg-white border border-gray-100 rounded-xl overflow-hidden">
+                        <table className="w-full text-sm">
+                          <thead>
+                            <tr className="bg-gray-50 border-b border-gray-100">
+                              <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">File</th>
+                              <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Status</th>
+                              <th className="text-right px-4 py-3 text-xs font-semibold text-gray-500">Total</th>
+                              <th className="text-right px-4 py-3 text-xs font-semibold text-gray-500">Imported</th>
+                              <th className="text-right px-4 py-3 text-xs font-semibold text-gray-500">Skipped</th>
+                              <th className="text-right px-4 py-3 text-xs font-semibold text-gray-500">Errors</th>
+                              <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">By</th>
+                              <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Date</th>
+                              <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500"></th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {importJobs.map(job => (
+                              <tr key={job.id} className="border-b border-gray-50 hover:bg-gray-50">
+                                <td className="px-4 py-3 font-medium text-gray-800 max-w-48 truncate">{job.filename}</td>
+                                <td className="px-4 py-3">
+                                  <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${
+                                    job.status === 'completed' ? 'bg-green-100 text-green-700' :
+                                    job.status === 'running'   ? 'bg-blue-100 text-blue-700' :
+                                    job.status === 'failed'    ? 'bg-red-100 text-red-700' :
+                                                                  'bg-gray-100 text-gray-500'
+                                  }`}>{job.status}</span>
+                                </td>
+                                <td className="px-4 py-3 text-right text-gray-600 font-mono">{job.total_rows}</td>
+                                <td className="px-4 py-3 text-right text-green-600 font-mono font-semibold">{job.imported}</td>
+                                <td className="px-4 py-3 text-right text-amber-600 font-mono">{job.skipped}</td>
+                                <td className="px-4 py-3 text-right text-red-500 font-mono">{job.errors}</td>
+                                <td className="px-4 py-3 text-gray-500 text-xs">{job.created_by_name || '—'}</td>
+                                <td className="px-4 py-3 text-gray-400 text-xs whitespace-nowrap">{new Date(job.created_at).toLocaleDateString()}</td>
+                                <td className="px-4 py-3">
+                                  {job.status === 'running' && (
+                                    <button onClick={() => refreshImportJob(job.id)} className="text-xs text-blue-500 hover:text-blue-700">Refresh</button>
+                                  )}
+                                  {job.errors > 0 && (
+                                    <button onClick={() => setImportJobDetail(job)} className="text-xs text-red-500 hover:text-red-700">Errors</button>
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {/* Error log modal */}
+                    {importJobDetail && importJobDetail.error_log?.length > 0 && (
+                      <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-6">
+                        <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg">
+                          <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+                            <h2 className="font-bold text-gray-900">Import Errors — {importJobDetail.filename}</h2>
+                            <button onClick={() => setImportJobDetail(null)} className="text-gray-400 hover:text-gray-700 text-xl">×</button>
+                          </div>
+                          <div className="p-6 max-h-80 overflow-y-auto space-y-1">
+                            {importJobDetail.error_log.map((e, i) => (
+                              <div key={i} className="text-sm text-red-600">Row {e.row}: {e.error}</div>
+                            ))}
+                          </div>
+                        </div>
                       </div>
                     )}
                   </div>

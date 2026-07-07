@@ -19411,6 +19411,226 @@ app.get('/api/enterprise/tags/stats', requireAttorneyAuth, async (req, res) => {
 // GET /api/enterprise/leads with tag filter support is handled by adding ?tag= param
 // to the existing enterprise leads endpoint — handled inline below
 
+// ── CSV Lead Import (Feature 17) ──────────────────────────────────────────────
+
+async function ensureImportTables() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_import_jobs (
+      id            SERIAL PRIMARY KEY,
+      client_token  TEXT NOT NULL,
+      filename      TEXT NOT NULL,
+      field_map     JSONB NOT NULL DEFAULT '{}',
+      total_rows    INTEGER NOT NULL DEFAULT 0,
+      imported      INTEGER NOT NULL DEFAULT 0,
+      skipped       INTEGER NOT NULL DEFAULT 0,
+      errors        INTEGER NOT NULL DEFAULT 0,
+      error_log     JSONB NOT NULL DEFAULT '[]',
+      status        TEXT NOT NULL DEFAULT 'pending',
+      created_by    TEXT,
+      started_at    TIMESTAMPTZ,
+      finished_at   TIMESTAMPTZ,
+      created_at    TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_import_jobs_client
+    ON intakeai_import_jobs(client_token, created_at DESC)`);
+  console.log('[import] Import tables ready');
+}
+
+// ── CSV parsing helper ────────────────────────────────────────────────────────
+
+function parseCSVLine(line) {
+  const result = [];
+  let current  = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') { current += '"'; i++; }
+      else { inQuotes = !inQuotes; }
+    } else if (ch === ',' && !inQuotes) {
+      result.push(current.trim()); current = '';
+    } else {
+      current += ch;
+    }
+  }
+  result.push(current.trim());
+  return result;
+}
+
+function parseCSV(text) {
+  const lines = text.split(/\r?\n/).filter(l => l.trim());
+  if (!lines.length) return { headers: [], rows: [] };
+  const headers = parseCSVLine(lines[0]);
+  const rows    = lines.slice(1).map(l => {
+    const vals = parseCSVLine(l);
+    return Object.fromEntries(headers.map((h, i) => [h, vals[i] ?? '']));
+  });
+  return { headers, rows };
+}
+
+// Valid lead fields that can be mapped from CSV columns
+const IMPORTABLE_FIELDS = {
+  caller_name:   { label: 'Full Name',    required: true  },
+  caller_phone:  { label: 'Phone',        required: false },
+  caller_email:  { label: 'Email',        required: false },
+  case_type:     { label: 'Case Type',    required: false },
+  caller_state:  { label: 'State',        required: false },
+  notes:         { label: 'Notes',        required: false },
+  source:        { label: 'Lead Source',  required: false },
+  tags:          { label: 'Tags (comma-separated)', required: false },
+};
+
+// POST /api/enterprise/import/preview — upload CSV, return headers + sample rows
+app.post('/api/enterprise/import/preview', requireAttorneyAuth, lazyUpload, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
+  try {
+    const text    = req.file.buffer.toString('utf-8');
+    const { headers, rows } = parseCSV(text);
+    if (!headers.length) return res.status(422).json({ error: 'CSV appears empty or has no headers' });
+
+    // Auto-suggest field mapping based on common column names
+    const AUTO_MAP = {
+      'name': 'caller_name', 'full name': 'caller_name', 'client name': 'caller_name',
+      'phone': 'caller_phone', 'phone number': 'caller_phone', 'mobile': 'caller_phone', 'cell': 'caller_phone',
+      'email': 'caller_email', 'email address': 'caller_email',
+      'case type': 'case_type', 'matter type': 'case_type', 'practice area': 'case_type',
+      'state': 'caller_state', 'location': 'caller_state',
+      'notes': 'notes', 'description': 'notes', 'comments': 'notes', 'details': 'notes',
+      'source': 'source', 'lead source': 'source', 'origin': 'source',
+      'tags': 'tags', 'labels': 'tags',
+    };
+    const suggested = {};
+    for (const h of headers) {
+      const mapped = AUTO_MAP[h.toLowerCase()];
+      if (mapped) suggested[h] = mapped;
+    }
+
+    res.json({
+      headers,
+      sample:    rows.slice(0, 5),
+      total:     rows.length,
+      suggested,
+      fields:    IMPORTABLE_FIELDS,
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/enterprise/import/run — field-mapped import → creates leads via saveLead()
+app.post('/api/enterprise/import/run', requireAttorneyAuth, lazyUpload, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+
+  const ct        = req.attorney.client_token;
+  const at        = req.attorney.attorney_token;
+  let fieldMap    = {};
+  try { fieldMap = JSON.parse(req.body?.field_map || '{}'); } catch { /* ignore */ }
+
+  const filename  = req.file.originalname || 'import.csv';
+
+  try {
+    const text            = req.file.buffer.toString('utf-8');
+    const { rows }        = parseCSV(text);
+    const total           = rows.length;
+
+    // Create import job record
+    const { rows: jobs } = await dbPool.query(
+      `INSERT INTO intakeai_import_jobs (client_token, filename, field_map, total_rows, status, created_by, started_at)
+       VALUES ($1,$2,$3,$4,'running',$5,NOW()) RETURNING id`,
+      [ct, filename, JSON.stringify(fieldMap), total, at]
+    );
+    const jobId    = jobs[0].id;
+
+    // Respond immediately with job ID — import runs fire-and-forget
+    res.status(202).json({ job_id: jobId, total, message: `Import started. ${total} rows queued.` });
+
+    // Run import asynchronously
+    (async () => {
+      let imported = 0, skipped = 0, errors = 0;
+      const errorLog = [];
+
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        try {
+          const lead = { client_token: ct };
+
+          // Apply field map: CSV column → lead field
+          for (const [csvCol, leadField] of Object.entries(fieldMap)) {
+            if (!leadField || !(leadField in IMPORTABLE_FIELDS)) continue;
+            const val = row[csvCol];
+            if (!val) continue;
+            if (leadField === 'tags') {
+              lead.tags = val.split(',').map(t => t.trim().toLowerCase().replace(/[^a-z0-9\-\s]/g, '').slice(0, 32)).filter(Boolean);
+            } else {
+              lead[leadField] = val;
+            }
+          }
+
+          // Require at least a name or phone
+          if (!lead.caller_name && !lead.caller_phone) { skipped++; continue; }
+          lead.caller_name  = lead.caller_name  || 'Unknown';
+          lead.source       = lead.source       || 'manual';
+          lead.lead_metadata = { imported_from: filename, import_job_id: jobId, row_index: i + 1 };
+
+          await saveLead(lead);
+          imported++;
+        } catch (e) {
+          errors++;
+          if (errorLog.length < 50) errorLog.push({ row: i + 2, error: e.message });
+        }
+      }
+
+      await dbPool.query(
+        `UPDATE intakeai_import_jobs
+         SET imported=$1, skipped=$2, errors=$3, error_log=$4, status='completed', finished_at=NOW()
+         WHERE id=$5`,
+        [imported, skipped, errors, JSON.stringify(errorLog), jobId]
+      ).catch(() => {});
+    })().catch(async (fatalErr) => {
+      await dbPool.query(
+        `UPDATE intakeai_import_jobs SET status='failed', finished_at=NOW(), error_log=$1 WHERE id=$2`,
+        [JSON.stringify([{ error: fatalErr.message }]), jobId]
+      ).catch(() => {});
+    });
+
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/import/jobs — list import history
+app.get('/api/enterprise/import/jobs', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.json({ jobs: [] });
+  const ct = req.attorney.client_token;
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT j.*, a.name AS created_by_name
+       FROM intakeai_import_jobs j
+       LEFT JOIN intakeai_attorneys a ON a.attorney_token = j.created_by
+       WHERE j.client_token=$1 ORDER BY j.created_at DESC LIMIT 50`,
+      [ct]
+    );
+    res.json({ jobs: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/import/jobs/:id — single job with error log
+app.get('/api/enterprise/import/jobs/:id', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.status(404).json({ error: 'Not found' });
+  const ct = req.attorney.client_token;
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_import_jobs WHERE id=$1 AND client_token=$2`,
+      [req.params.id, ct]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Job not found' });
+    res.json({ job: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Client Portal / Lead Status Self-Service (Feature 16) ─────────────────────
 
 async function ensureClientPortalTables() {
@@ -20987,6 +21207,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureFollowupSequenceTables())
     .then(() => ensureConflictsTable())
     .then(() => ensureLeadTagsSupport())
+    .then(() => ensureImportTables())
     .then(() => ensureClientPortalTables())
     .then(() => ensureFormBuilderTables())
     .then(() => ensureWorkflowTables())
