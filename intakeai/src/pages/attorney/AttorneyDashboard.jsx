@@ -773,6 +773,15 @@ export default function AttorneyDashboard() {
   const [reportDim, setReportDim]                 = useState('source');
   const [reportExporting, setReportExporting]     = useState(false);
 
+  // ── Webhooks (Feature 19) ─────────────────────────────────────────────────
+  const [webhooks, setWebhooks]                   = useState([]);
+  const [webhooksFetched, setWebhooksFetched]     = useState(false);
+  const [webhooksLoading, setWebhooksLoading]     = useState(false);
+  const [webhookEditor, setWebhookEditor]         = useState(null); // null | 'new' | hook obj
+  const [webhookSaving, setWebhookSaving]         = useState(false);
+  const [webhookDeliveries, setWebhookDeliveries] = useState({}); // id → deliveries[]
+  const [webhookDeliveryOpen, setWebhookDeliveryOpen] = useState(null); // webhook id
+
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
   const [emailContactTotal, setEmailContactTotal] = useState(0);
@@ -2473,6 +2482,73 @@ export default function AttorneyDashboard() {
       a.click();
       URL.revokeObjectURL(a.href);
     } catch { /* silent */ } finally { setReportExporting(false); }
+  };
+
+  // ── Webhook helpers (Feature 19) ─────────────────────────────────────────────
+
+  const fetchWebhooks = async () => {
+    setWebhooksLoading(true);
+    try {
+      const res  = await fetch('/api/enterprise/webhooks', { credentials: 'include' });
+      const data = await res.json();
+      setWebhooks(data.webhooks || []);
+      setWebhooksFetched(true);
+    } catch { /* silent */ } finally { setWebhooksLoading(false); }
+  };
+
+  const saveWebhook = async (data) => {
+    setWebhookSaving(true);
+    try {
+      const isNew = !webhookEditor?.id;
+      const url   = isNew ? '/api/enterprise/webhooks' : `/api/enterprise/webhooks/${webhookEditor.id}`;
+      const res   = await fetch(url, {
+        method: isNew ? 'POST' : 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(data),
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || 'Save failed');
+      setWebhookEditor(null);
+      fetchWebhooks();
+    } catch (e) { alert(e.message); } finally { setWebhookSaving(false); }
+  };
+
+  const toggleWebhook = async (id, active) => {
+    try {
+      await fetch(`/api/enterprise/webhooks/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ active }),
+      });
+      setWebhooks(prev => prev.map(w => w.id === id ? { ...w, active } : w));
+    } catch { /* silent */ }
+  };
+
+  const deleteWebhook = async (id) => {
+    if (!confirm('Delete this webhook permanently?')) return;
+    try {
+      await fetch(`/api/enterprise/webhooks/${id}`, { method: 'DELETE', credentials: 'include' });
+      setWebhooks(prev => prev.filter(w => w.id !== id));
+    } catch { /* silent */ }
+  };
+
+  const testWebhook = async (id) => {
+    try {
+      const res  = await fetch(`/api/enterprise/webhooks/${id}/test`, { method: 'POST', credentials: 'include' });
+      const data = await res.json();
+      alert(data.message || 'Test fired.');
+    } catch { /* silent */ }
+  };
+
+  const fetchDeliveries = async (id) => {
+    try {
+      const res  = await fetch(`/api/enterprise/webhooks/${id}/deliveries?limit=50`, { credentials: 'include' });
+      const data = await res.json();
+      setWebhookDeliveries(prev => ({ ...prev, [id]: data.deliveries || [] }));
+      setWebhookDeliveryOpen(id);
+    } catch { /* silent */ }
   };
 
   // ── Attorney scorecard helpers ────────────────────────────────────────────────
@@ -7741,6 +7817,7 @@ export default function AttorneyDashboard() {
                   { id: 'portal',        label: `🔗 Client Portal${portalLinksTotal > 0 ? ` (${portalLinksTotal})` : ''}` },
                   { id: 'import',        label: `📥 Import${importJobs.filter(j=>j.status==='running').length > 0 ? ' ⏳' : ''}` },
                   { id: 'reports',       label: '📊 Reports' },
+                  { id: 'webhooks',      label: `🔌 Webhooks${webhooks.filter(w=>w.active).length > 0 ? ` (${webhooks.filter(w=>w.active).length})` : ''}` },
                   ...(attorney?.is_firm_admin ? [
                     { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
                     { id: 'security', label: `🛡 Security${secEventsTotal > 0 && enterpriseView === 'security' ? ` (${secEventsTotal})` : ''}` },
@@ -7769,6 +7846,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'portal'       && !portalLinksFetched)       fetchPortalLinks();
                     if (v.id === 'import'       && !importJobsFetched)         fetchImportJobs();
                     if (v.id === 'reports'      && !reportsFetched)            fetchReports();
+                    if (v.id === 'webhooks'     && !webhooksFetched)           fetchWebhooks();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
                   }}
@@ -13143,6 +13221,224 @@ export default function AttorneyDashboard() {
                           )}
                         </div>
                       </>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* ── Outbound Webhooks (Feature 19) ── */}
+              {enterpriseView === 'webhooks' && (() => {
+                const EVENTS = [
+                  { val: 'lead.created',        label: 'Lead Created',        desc: 'Fires when a new lead arrives via intake form, widget, or import.' },
+                  { val: 'lead.scored',         label: 'Lead Scored',         desc: 'Fires when AI scoring completes.' },
+                  { val: 'lead.assigned',       label: 'Lead Assigned',       desc: 'Fires when a lead is assigned to an attorney.' },
+                  { val: 'lead.status_changed', label: 'Status Changed',      desc: 'Fires on any status transition (new → contacted, etc.).' },
+                  { val: 'lead.tagged',         label: 'Lead Tagged',         desc: 'Fires when a tag is added or removed.' },
+                  { val: 'workflow.fired',      label: 'Workflow Fired',      desc: 'Fires when an automation rule triggers.' },
+                ];
+
+                const deliveryOpen = webhookDeliveryOpen;
+                const deliveryRows = deliveryOpen ? (webhookDeliveries[deliveryOpen] || []) : [];
+
+                const EditorModal = () => {
+                  const isNew = webhookEditor === 'new';
+                  const init  = isNew ? { url: '', events: [], active: true } : { ...webhookEditor };
+                  const [url, setUrl]       = useState(init.url);
+                  const [evts, setEvts]     = useState(init.events || []);
+                  const toggleEvt = (v) => setEvts(prev => prev.includes(v) ? prev.filter(x=>x!==v) : [...prev, v]);
+                  const valid = url.startsWith('https://') && evts.length > 0;
+
+                  return (
+                    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={() => setWebhookEditor(null)}>
+                      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg" onClick={e=>e.stopPropagation()}>
+                        <div className="flex items-center justify-between p-6 border-b border-gray-100">
+                          <h3 className="text-lg font-bold text-gray-900">{isNew ? 'New Webhook' : 'Edit Webhook'}</h3>
+                          <button onClick={() => setWebhookEditor(null)} className="text-gray-400 hover:text-gray-600 text-xl leading-none">&times;</button>
+                        </div>
+                        <div className="p-6 space-y-5">
+                          <div>
+                            <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">Endpoint URL <span className="text-red-500">*</span></label>
+                            <input
+                              type="url"
+                              value={url}
+                              onChange={e => setUrl(e.target.value)}
+                              placeholder="https://your-server.com/webhook"
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400"
+                            />
+                            <p className="text-xs text-gray-400 mt-1">Must be HTTPS. We'll POST JSON with an <code className="bg-gray-100 px-1 rounded">X-IntakeAI-Signature</code> header.</p>
+                          </div>
+                          <div>
+                            <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Events to subscribe <span className="text-red-500">*</span></label>
+                            <div className="space-y-2">
+                              {EVENTS.map(ev => (
+                                <label key={ev.val} className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-all ${evts.includes(ev.val) ? 'border-violet-400 bg-violet-50' : 'border-gray-200 hover:border-gray-300'}`}>
+                                  <input type="checkbox" checked={evts.includes(ev.val)} onChange={() => toggleEvt(ev.val)} className="mt-0.5 accent-violet-600" />
+                                  <div>
+                                    <p className="text-sm font-semibold text-gray-800">{ev.label} <code className="text-xs font-normal text-gray-500 bg-gray-100 px-1 rounded">{ev.val}</code></p>
+                                    <p className="text-xs text-gray-500 mt-0.5">{ev.desc}</p>
+                                  </div>
+                                </label>
+                              ))}
+                            </div>
+                          </div>
+                          {!isNew && webhookEditor?.secret && (
+                            <div>
+                              <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">Signing Secret</label>
+                              <div className="bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 flex items-center justify-between gap-3">
+                                <code className="text-xs text-gray-700 break-all">{webhookEditor.secret}</code>
+                                <button onClick={() => { navigator.clipboard.writeText(webhookEditor.secret).catch(()=>{}); }} className="shrink-0 text-xs text-violet-600 font-semibold hover:underline">Copy</button>
+                              </div>
+                              <p className="text-xs text-gray-400 mt-1">Use this to verify the <code className="bg-gray-100 px-1 rounded">X-IntakeAI-Signature</code> header on incoming requests.</p>
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex items-center justify-end gap-3 px-6 pb-6">
+                          <button onClick={() => setWebhookEditor(null)} className="px-4 py-2 text-sm text-gray-600 hover:text-gray-900 font-medium">Cancel</button>
+                          <button
+                            disabled={!valid || webhookSaving}
+                            onClick={() => saveWebhook(isNew ? { url, events: evts } : { id: webhookEditor.id, url, events: evts })}
+                            className="px-5 py-2 bg-violet-600 text-white text-sm font-bold rounded-xl hover:bg-violet-700 disabled:opacity-40 transition-all"
+                          >
+                            {webhookSaving ? 'Saving…' : isNew ? 'Create Webhook' : 'Save Changes'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                };
+
+                return (
+                  <div className="space-y-6">
+                    {webhookEditor && <EditorModal />}
+
+                    {/* Delivery log modal */}
+                    {deliveryOpen && (
+                      <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={() => setWebhookDeliveryOpen(null)}>
+                        <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[80vh] flex flex-col" onClick={e=>e.stopPropagation()}>
+                          <div className="flex items-center justify-between p-6 border-b border-gray-100">
+                            <h3 className="text-lg font-bold text-gray-900">Delivery Log</h3>
+                            <button onClick={() => setWebhookDeliveryOpen(null)} className="text-gray-400 hover:text-gray-600 text-xl leading-none">&times;</button>
+                          </div>
+                          <div className="overflow-y-auto flex-1 p-6">
+                            {deliveryRows.length === 0 ? (
+                              <p className="text-sm text-gray-400 text-center py-8">No deliveries yet.</p>
+                            ) : (
+                              <div className="space-y-3">
+                                {deliveryRows.map(d => (
+                                  <div key={d.id} className={`rounded-xl border p-4 ${d.status === 'success' ? 'border-green-200 bg-green-50' : 'border-red-200 bg-red-50'}`}>
+                                    <div className="flex items-center justify-between gap-2 mb-1">
+                                      <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${d.status === 'success' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                                        {d.status === 'success' ? '✓ Success' : '✗ Failed'} {d.response ? `HTTP ${d.response}` : ''}
+                                      </span>
+                                      <span className="text-xs text-gray-400">{d.duration_ms != null ? `${d.duration_ms}ms` : ''} · {new Date(d.delivered_at).toLocaleString()}</span>
+                                    </div>
+                                    <p className="text-xs font-mono text-gray-600 truncate">{d.event}</p>
+                                    {d.error && <p className="text-xs text-red-600 mt-1">{d.error}</p>}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h2 className="text-xl font-bold text-gray-900">Outbound Webhooks</h2>
+                        <p className="text-sm text-gray-500 mt-0.5">Push real-time events to your own systems via HTTPS POST.</p>
+                      </div>
+                      <button onClick={() => setWebhookEditor('new')} className="flex items-center gap-2 px-4 py-2 bg-violet-600 text-white text-sm font-bold rounded-xl hover:bg-violet-700 transition-all">
+                        <Plus size={15} /> New Webhook
+                      </button>
+                    </div>
+
+                    {/* Info card */}
+                    <div className="bg-violet-50 border border-violet-200 rounded-2xl p-5">
+                      <div className="flex gap-3">
+                        <div className="text-2xl">🔐</div>
+                        <div>
+                          <p className="text-sm font-semibold text-violet-900 mb-1">HMAC-SHA256 Verified</p>
+                          <p className="text-sm text-violet-700">Every request includes an <code className="bg-violet-100 px-1 rounded text-xs">X-IntakeAI-Signature: sha256=…</code> header. Verify it against your signing secret to confirm authenticity. Failed deliveries are retried once automatically.</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {webhooksLoading && (
+                      <div className="flex items-center justify-center py-12">
+                        <div className="w-7 h-7 border-2 border-violet-600 border-t-transparent rounded-full animate-spin" />
+                      </div>
+                    )}
+
+                    {!webhooksLoading && webhooks.length === 0 && (
+                      <div className="bg-white rounded-2xl border border-gray-100 p-12 text-center">
+                        <div className="text-5xl mb-4">🔌</div>
+                        <p className="text-gray-700 font-semibold mb-1">No webhooks yet</p>
+                        <p className="text-sm text-gray-400 mb-5">Connect your CRM, Slack, Zapier, or any custom system.</p>
+                        <button onClick={() => setWebhookEditor('new')} className="px-5 py-2.5 bg-violet-600 text-white text-sm font-bold rounded-xl hover:bg-violet-700 transition-all">
+                          Create your first webhook
+                        </button>
+                      </div>
+                    )}
+
+                    {!webhooksLoading && webhooks.length > 0 && (
+                      <div className="space-y-3">
+                        {webhooks.map(wh => (
+                          <div key={wh.id} className={`bg-white rounded-2xl border shadow-sm p-5 transition-all ${wh.active ? 'border-gray-100' : 'border-gray-200 opacity-60'}`}>
+                            <div className="flex items-start justify-between gap-4">
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2 mb-1">
+                                  <span className={`inline-block w-2 h-2 rounded-full ${wh.active ? 'bg-green-400' : 'bg-gray-300'}`} />
+                                  <p className="text-sm font-bold text-gray-900 truncate">{wh.url}</p>
+                                </div>
+                                <div className="flex flex-wrap gap-1.5 mb-2">
+                                  {(wh.events || []).map(ev => (
+                                    <span key={ev} className="text-xs px-2 py-0.5 bg-violet-100 text-violet-700 rounded-full font-medium">{ev}</span>
+                                  ))}
+                                </div>
+                                <p className="text-xs text-gray-400">
+                                  {wh.fired_count || 0} deliveries
+                                  {wh.last_fired_at ? ` · Last: ${new Date(wh.last_fired_at).toLocaleString()}` : ''}
+                                  {wh.last_status ? ` · HTTP ${wh.last_status}` : ''}
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <button
+                                  onClick={() => fetchDeliveries(wh.id).then(() => setWebhookDeliveryOpen(wh.id))}
+                                  className="text-xs px-3 py-1.5 border border-gray-200 rounded-lg text-gray-600 hover:border-violet-400 hover:text-violet-700 font-medium transition-all"
+                                >
+                                  Logs
+                                </button>
+                                <button
+                                  onClick={() => testWebhook(wh.id)}
+                                  className="text-xs px-3 py-1.5 border border-gray-200 rounded-lg text-gray-600 hover:border-violet-400 hover:text-violet-700 font-medium transition-all"
+                                  title="Send a test event"
+                                >
+                                  Test
+                                </button>
+                                <button
+                                  onClick={() => setWebhookEditor(wh)}
+                                  className="text-xs px-3 py-1.5 border border-gray-200 rounded-lg text-gray-600 hover:border-violet-400 hover:text-violet-700 font-medium transition-all"
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  onClick={() => toggleWebhook(wh.id, !wh.active)}
+                                  className={`text-xs px-3 py-1.5 rounded-lg font-medium border transition-all ${wh.active ? 'border-yellow-300 text-yellow-700 hover:bg-yellow-50' : 'border-green-300 text-green-700 hover:bg-green-50'}`}
+                                >
+                                  {wh.active ? 'Pause' : 'Enable'}
+                                </button>
+                                <button
+                                  onClick={() => deleteWebhook(wh.id)}
+                                  className="text-xs px-3 py-1.5 border border-red-200 rounded-lg text-red-600 hover:bg-red-50 font-medium transition-all"
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
                     )}
                   </div>
                 );
