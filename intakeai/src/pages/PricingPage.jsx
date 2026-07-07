@@ -6,7 +6,7 @@ import SalesChatWidget from '../components/SalesChatWidget.jsx';
 const FAQS = [
   {
     q: 'What makes IntakeAI different from Smith.ai or CaseGen?',
-    a: 'Smith.ai charges $1.60–$11.50 per call — meaning your monthly bill spikes whenever call volume does, and they auto-escalate to expensive human agents without warning. CaseGen starts at $995/month and does basic intake. Neither has a Reasoning Engine, evidence examination, confidence scoring, or firm-specific knowledge base. IntakeAI starts at $149/month flat — no per-call billing, no surprises — and includes AI that actually reasons through cases rather than categorizing them.',
+    a: 'Smith.ai charges $1.60–$11.50 per call — meaning your monthly bill spikes whenever call volume does, and they auto-escalate to expensive human agents without warning. CaseGen starts at $995/month and does basic intake. Neither has a Reasoning Engine, evidence examination, confidence scoring, or firm-specific knowledge base. IntakeAI starts at $99 setup + $19.99/month for the website widget, or $299/month for full AI phone intake management — flat rate, no per-call billing, no surprises.',
   },
   {
     q: 'Can IntakeAI fully replace our receptionist?',
@@ -18,7 +18,7 @@ const FAQS = [
   },
   {
     q: 'How much does IntakeAI cost?',
-    a: 'Starter is $149/month — Rachel AI phone intake (English & Spanish), appointment booking, web intake form, up to 50 leads/month. Pro is $299/month — full IntakeAI management, unlimited leads, bilingual intake. Elite is $499/month — smart routing for up to 5 attorneys. Enterprise is custom. Compare that to Smith.ai at $292–$585/month with per-call overages, or CaseGen at $995/month. All plans include your first month free.',
+    a: 'The Lead Capture Widget is $99 setup + $19.99/month — lead capture form for any website, instant alerts, optional appointment scheduling. Pro is $299/month — full IntakeAI management, unlimited leads, bilingual intake. Elite is $499/month — smart routing for up to 5 attorneys. Enterprise is custom. Compare that to Smith.ai at $292–$585/month with per-call overages, or CaseGen at $995/month.',
   },
   {
     q: 'Does IntakeAI work after hours?',
@@ -220,7 +220,10 @@ export default function PricingPage() {
                       </div>
                     )}
                     <button
-                      onClick={() => plan.contact_sales ? openSales(plan.key) : startCheckout(plan.key)}
+                      onClick={() => {
+                        if (plan.key === 'starter') { window.location.href = '/get-widget'; return; }
+                        if (plan.contact_sales) { openSales(plan.key); } else { startCheckout(plan.key); }
+                      }}
                       disabled={checkoutLoading === plan.key}
                       className={`w-full py-3.5 rounded-xl font-bold text-sm disabled:opacity-60 transition-colors flex items-center justify-center gap-2
                         ${hl ? 'bg-white text-violet-700 hover:bg-violet-50' : 'bg-violet-600 text-white hover:bg-violet-500'}`}>
@@ -340,7 +343,7 @@ export default function PricingPage() {
                   { name: 'Smith.ai', cost: '$292–$585+', always: '✓', reasoning: '❌', flat: '❌' },
                   { name: 'CaseGen AI', cost: '$995', always: '✓', reasoning: '❌', flat: '✓' },
                   { name: 'Clio Grow', cost: 'Per user', always: '❌', reasoning: '❌', flat: '—' },
-                  { name: 'IntakeAI', cost: '$149–$499', always: '✓', reasoning: '✓', flat: '✓', highlight: true },
+                  { name: 'IntakeAI', cost: '$99+$19.99/mo–$499', always: '✓', reasoning: '✓', flat: '✓', highlight: true },
                 ].map(row => (
                   <tr key={row.name} className={row.highlight ? 'bg-violet-950/40' : ''}>
                     <td className={`py-3.5 pr-4 font-semibold ${row.highlight ? 'text-violet-300' : 'text-gray-300'}`}>{row.name}</td>

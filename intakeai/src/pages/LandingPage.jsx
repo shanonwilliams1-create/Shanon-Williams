@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import {
   Scale, Zap, ChevronRight, Star,
-  Brain, BarChart2, Layers, Eye, MessageCircle, DollarSign,
+  Brain, BarChart2, Layers, Eye, MessageCircle, DollarSign, Inbox,
 } from 'lucide-react';
 import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
 import SalesChatWidget from '../components/SalesChatWidget.jsx';
@@ -13,7 +13,8 @@ const SECTIONS = [
   { href: '/evidence',     icon: Eye,            label: 'Evidence Exam',  desc: 'Upload a photo — get a forensic-level report'         },
   { href: '/stats',        icon: BarChart2,      label: 'The Numbers',    desc: 'How much revenue firms lose from missed calls'        },
   { href: '/demo',         icon: MessageCircle,  label: 'Live Demo',      desc: 'Talk to the actual intake bot right now'              },
-  { href: '/pricing',      icon: DollarSign,     label: 'Pricing',        desc: 'Flat rate from $149/mo — no per-call billing'         },
+  { href: '/pricing',      icon: DollarSign,     label: 'Pricing',        desc: 'Widget $99 · Pro from $299/mo'                        },
+  { href: '/get-widget',  icon: Inbox,          label: 'Get Widget',     desc: 'Lead capture form for any website — $99 + $19.99/mo'  },
 ];
 
 export default function LandingPage() {
@@ -138,6 +139,23 @@ export default function LandingPage() {
             <span className="hidden sm:inline text-gray-700">·</span>
             <span>No per-call billing</span>
           </div>
+
+          {/* Widget callout strip */}
+          <a href="/get-widget"
+             className="flex items-center justify-between gap-4 mb-6 px-5 py-3.5 rounded-2xl bg-violet-900/40 border border-violet-700/50 hover:bg-violet-900/60 hover:border-violet-600 transition-all group">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-violet-700/60 flex items-center justify-center flex-shrink-0">
+                <Inbox size={15} className="text-violet-300" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-white leading-tight">Add a lead capture widget to any website</p>
+                <p className="text-xs text-violet-300/80 leading-tight mt-0.5">$99 setup · $19.99/month · No coding required</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 flex-shrink-0 text-xs font-semibold text-violet-300 group-hover:text-white transition-colors">
+              Get Started <ChevronRight size={14} />
+            </div>
+          </a>
 
           {/* Section navigation cards */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
