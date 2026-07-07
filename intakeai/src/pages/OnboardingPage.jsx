@@ -690,15 +690,19 @@ function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl }) {
             {isEnterprise ? (
               <div className="space-y-2 text-sm text-gray-600">
                 <p>✓ Confirmation email sent to <strong>{data.attorneys[0]?.email}</strong>.</p>
-                <p>✓ A member of our team will reach out within <strong>2 weeks</strong> to schedule your custom onboarding call.</p>
+                <p>✓ A member of our team will reach out within <strong>2 business days</strong> to schedule your custom onboarding call.</p>
                 <p>✓ We'll build your intake flow, configure per-seat bots for each attorney, and test end-to-end before go-live.</p>
                 <p className="text-xs text-gray-400 mt-2">Questions? Email <a href="mailto:sales@myintakeai.com" className="text-violet-600">sales@myintakeai.com</a> — we're here.</p>
               </div>
             ) : (
               <div className="space-y-2 text-sm text-gray-600">
-                <p>✓ Our team will provision your dedicated phone number and configure everything within <strong>2 weeks</strong>.</p>
-                <p>✓ You'll receive an email with your IntakeAI phone number and instructions for forwarding your office line.</p>
-                <p>✓ No technical setup required on your end — we handle it all.</p>
+                <p>✓ <strong>Confirmation email on its way</strong> to {data.attorneys[0]?.email} with your account details.</p>
+                <p>✓ Our team will reach out within <strong>one business day</strong> with your dedicated IntakeAI phone number.</p>
+                <p>✓ Forward your office line to that number — Rachel handles every call from there.</p>
+                <p>✓ No technical configuration required on your end.</p>
+                <div className="mt-3 pt-3 border-t border-gray-100">
+                  <p className="text-xs text-gray-400">Questions? <a href="mailto:support@myintakeai.com" className="text-violet-600">support@myintakeai.com</a> · We reply same day.</p>
+                </div>
               </div>
             )}
           </div>
@@ -844,6 +848,14 @@ export default function OnboardingPage() {
           if (s.statusPageUrl) setStatusPageUrl(s.statusPageUrl);
           if (s.data) setData(s.data);
           setStep(lastStep + 1);
+          // For managed plans, tell the server the payment is confirmed
+          if (s.token && !isStarter(s.plan || plan)) {
+            fetch('/api/pro-activate', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ client_token: s.token, plan: s.plan || plan }),
+            }).catch(() => {});
+          }
         } catch {}
       }
     }

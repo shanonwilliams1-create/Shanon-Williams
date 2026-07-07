@@ -7361,7 +7361,7 @@ app.post('/api/onboarding/save', async (req, res) => {
           [attyToken, resetToken, resetExpires]
         );
         // Send welcome email with password setup link to each attorney who has an email
-        if (SENDGRID_KEY && atty.email) {
+        if (atty.email) {
           const roleLabel = {
             managing_partner: 'Managing Partner', partner: 'Partner',
             senior_associate: 'Senior Associate', associate: 'Associate',
@@ -12929,6 +12929,82 @@ app.post('/api/widget-activate', async (req, res) => {
   ).catch(() => {});
 
   res.json({ ok: true, subscription_id: subId });
+});
+
+// POST /api/pro-activate — called by OnboardingPage on checkout=success for pro/elite
+// Marks the account active and sends admin notification + client confirmation email
+app.post('/api/pro-activate', async (req, res) => {
+  const { client_token, plan } = req.body || {};
+  if (!client_token) return res.status(400).json({ error: 'Missing client_token' });
+
+  const APP = process.env.APP_URL || 'https://www.myintakeai.com';
+  let clientRow = null;
+
+  if (dbPool) {
+    try {
+      const { rows } = await dbPool.query(
+        `SELECT firm_name, attorney_email, attorney_name, plan FROM intakeai_clients WHERE client_token=$1 LIMIT 1`,
+        [client_token]
+      );
+      clientRow = rows[0] || null;
+      // Mark account as active
+      await dbPool.query(
+        `UPDATE intakeai_clients SET subscription_status='active' WHERE client_token=$1`,
+        [client_token]
+      ).catch(() => {});
+      // Also ensure the plan is set correctly if it somehow wasn't
+      await dbPool.query(
+        `UPDATE intakeai_clients SET plan=$1 WHERE client_token=$2 AND plan NOT IN ('elite','enterprise')`,
+        [plan || 'pro', client_token]
+      ).catch(() => {});
+    } catch (e) { console.error('[pro-activate] DB error:', e.message); }
+  }
+
+  const planLabel = plan === 'elite' ? 'Elite' : 'Pro';
+  const planPrice = plan === 'elite' ? '$499/month' : '$299/month';
+
+  // Send confirmation email to primary attorney
+  if (clientRow?.attorney_email) {
+    const html = `<div style="font-family:-apple-system,sans-serif;max-width:520px;margin:32px auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08)">
+  <div style="background:linear-gradient(135deg,#7c3aed,#6d28d9);padding:28px 32px">
+    <div style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600">⚖️ INTAKEAI</div>
+    <h2 style="color:#fff;margin:8px 0 4px;font-size:22px">Your IntakeAI ${planLabel} account is active!</h2>
+    <p style="color:rgba(255,255,255,.8);margin:0;font-size:14px">${clientRow.firm_name || 'Your firm'}</p>
+  </div>
+  <div style="padding:28px 32px">
+    <p style="font-size:15px;color:#111827;font-weight:600">Welcome to IntakeAI ${planLabel}, ${clientRow.attorney_name || 'there'}!</p>
+    <p style="color:#374151;font-size:14px;line-height:1.6">Your payment is confirmed and your account is live. Here's what happens next:</p>
+    <div style="background:#f5f3ff;border:1px solid #ddd6fe;border-radius:12px;padding:20px;margin:20px 0">
+      <p style="margin:0 0 10px;font-size:14px;font-weight:600;color:#5b21b6">What we're setting up for you:</p>
+      <p style="margin:4px 0;font-size:13px;color:#374151">✓ A dedicated IntakeAI phone number provisioned to your firm</p>
+      <p style="margin:4px 0;font-size:13px;color:#374151">✓ Rachel — your AI receptionist — configured with your practice areas</p>
+      <p style="margin:4px 0;font-size:13px;color:#374151">✓ Bilingual intake (English + Spanish) out of the box</p>
+      <p style="margin:4px 0;font-size:13px;color:#374151">✓ 24/7 after-hours answering, qualifying, and alerting</p>
+    </div>
+    <p style="color:#374151;font-size:14px;line-height:1.6">Our team will be in touch within <strong>one business day</strong> with your dedicated IntakeAI phone number and forwarding instructions. No technical setup required on your end.</p>
+    <div style="margin:24px 0;text-align:center">
+      <a href="${APP}/attorney/dashboard" style="display:inline-block;background:#7c3aed;color:white;padding:14px 32px;border-radius:10px;text-decoration:none;font-weight:700;font-size:15px">Open My Dashboard →</a>
+    </div>
+    <hr style="border:none;border-top:1px solid #f3f4f6;margin:20px 0">
+    <p style="font-size:12px;color:#9ca3af">Plan: IntakeAI ${planLabel} — ${planPrice} · Questions? Reply to this email or contact <a href="mailto:support@myintakeai.com" style="color:#7c3aed">support@myintakeai.com</a></p>
+  </div>
+</div>`;
+    sendHtmlEmail(
+      clientRow.attorney_email,
+      `Your IntakeAI ${planLabel} account is active — ${clientRow.firm_name || 'welcome'}`,
+      html,
+      `Your IntakeAI ${planLabel} account is active! Our team will reach out within one business day with your dedicated phone number and setup details. Dashboard: ${APP}/attorney/dashboard`,
+    ).catch(e => console.error('[pro-activate] Confirmation email error:', e.message));
+  }
+
+  // Notify admin
+  sendNotification(
+    'hello@myintakeai.com',
+    `New ${planLabel} signup: ${clientRow?.firm_name || client_token}`,
+    `New paid ${planLabel} signup!\n\nFirm: ${clientRow?.firm_name || '?'}\nEmail: ${clientRow?.attorney_email || '?'}\nToken: ${client_token}\nPlan: ${planLabel} (${planPrice})\n\nDashboard: ${APP}/attorney/dashboard`
+  ).catch(() => {});
+
+  res.json({ ok: true });
 });
 
 // ── Widget settings (attorney-facing, JWT-protected) ─────────────────────────

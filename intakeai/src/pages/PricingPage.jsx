@@ -222,7 +222,8 @@ export default function PricingPage() {
                     <button
                       onClick={() => {
                         if (plan.key === 'starter') { window.location.href = '/get-widget'; return; }
-                        if (plan.contact_sales) { openSales(plan.key); } else { startCheckout(plan.key); }
+                        if (plan.contact_sales) { openSales(plan.key); return; }
+                        window.location.href = '/onboarding?plan=' + plan.key;
                       }}
                       disabled={checkoutLoading === plan.key}
                       className={`w-full py-3.5 rounded-xl font-bold text-sm disabled:opacity-60 transition-colors flex items-center justify-center gap-2
