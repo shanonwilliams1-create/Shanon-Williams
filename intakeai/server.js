@@ -62,7 +62,7 @@ async function lazyUpload(req, res, next) {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = process.env.PORT || 3000;
-const NOTIFY_EMAIL   = process.env.NOTIFY_EMAIL || process.env.SALES_EMAIL || 'hello@myintakeai.com';
+const NOTIFY_EMAIL   = process.env.NOTIFY_EMAIL || process.env.OWNER_EMAIL || process.env.SALES_EMAIL || 'hello@myintakeai.com';
 const SUPPORT_EMAIL  = process.env.SUPPORT_EMAIL  || 'support@myintakeai.com';
 const SUPPORT_PHONE  = process.env.SUPPORT_PHONE  || '+15126768893';
 const OWNER_PHONE    = process.env.OWNER_PHONE    || '+15126768893';
@@ -3792,6 +3792,35 @@ app.get('/api/setup-test', async (req, res) => {
     else res.status(500).json({ error: 'Twilio update failed', detail: updated });
   } catch (e) {
     res.status(500).json({ error: e.message });
+  }
+});
+
+// Send a real test lead alert email to NOTIFY_EMAIL — verifies SendGrid is working
+app.get('/api/send-test-email', async (req, res) => {
+  if (!SENDGRID_KEY) return res.status(500).json({ ok: false, error: 'SENDGRID_API_KEY not set in Railway environment variables' });
+  if (!NOTIFY_EMAIL) {
+    return res.status(500).json({ ok: false, error: 'NOTIFY_EMAIL not set — add it to Railway environment variables' });
+  }
+  const testLead = {
+    name: 'Jane Smith (TEST)',
+    phone: '+15125550001',
+    email: 'jane.smith@example.com',
+    case_type: 'Personal Injury',
+    description: 'Test lead — car accident on I-35, rear-ended at a red light. Looking for representation.',
+    score: 82,
+    urgency: 'high',
+    source: 'phone',
+    lead_token: 'test_' + Date.now(),
+    created_at: new Date().toISOString(),
+    claim_url: `${APP_URL}/claim/test`,
+  };
+  const atty = { attorney_token: 'owner', name: OWNER_NAME, email: NOTIFY_EMAIL };
+  const { html, text } = buildLeadAlertEmail({ lead: testLead, attorney: atty, APP: APP_URL });
+  try {
+    await sendHtmlEmail(NOTIFY_EMAIL, '✅ IntakeAI Test — Lead Alert Email', html, text);
+    res.json({ ok: true, sent_to: NOTIFY_EMAIL, from: FROM_EMAIL });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
   }
 });
 
@@ -8081,7 +8110,7 @@ const PLANS = {
       'Rachel AI phone intake — English & Spanish',
       'Appointment booking by phone',
       'Intake form embed for your website',
-      'Up to 50 leads / month',
+      'Unlimited leads',
       'Email + SMS alerts on every lead',
       'Lead management dashboard',
       'Self-guided setup (~15 min)',
@@ -8093,7 +8122,7 @@ const PLANS = {
     ],
     limits: {
       max_attorneys:             1,
-      max_leads_per_month:       50,
+      max_leads_per_month:       null,
       managed:                   false,
       phone_intake:              true,
       bilingual:                 true,
