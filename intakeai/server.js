@@ -11661,6 +11661,135 @@ app.patch('/api/enterprise/leads/:token/reassign', requireAttorneyAuth, async (r
   }
 });
 
+// ── Bulk lead operations (admin only) ────────────────────────────────────────
+// POST /api/enterprise/leads/bulk
+// Body: { lead_tokens: [...], action: 'reassign'|'status'|'pro_bono'|'archive'|'export',
+//         attorney_token?, status?, pro_bono? }
+app.post('/api/enterprise/leads/bulk', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+
+  const { lead_tokens, action, attorney_token, status, pro_bono } = req.body || {};
+  if (!Array.isArray(lead_tokens) || lead_tokens.length === 0)
+    return res.status(400).json({ error: 'lead_tokens array required' });
+  if (lead_tokens.length > 500)
+    return res.status(400).json({ error: 'Maximum 500 leads per bulk operation' });
+
+  // Validate all tokens belong to this firm
+  const { rows: owned } = await dbPool.query(
+    `SELECT lead_token FROM intakeai_leads WHERE lead_token = ANY($1) AND client_token=$2`,
+    [lead_tokens, ct]
+  );
+  const validTokens = owned.map(r => r.lead_token);
+  if (!validTokens.length) return res.status(404).json({ error: 'No matching leads found' });
+
+  try {
+    let affected = 0;
+
+    if (action === 'reassign') {
+      // Validate target attorney
+      if (attorney_token) {
+        const { rows } = await dbPool.query(
+          `SELECT attorney_token FROM intakeai_attorneys WHERE attorney_token=$1 AND client_token=$2`,
+          [attorney_token, ct]
+        );
+        if (!rows.length) return res.status(404).json({ error: 'Attorney not found in this firm' });
+      }
+      const { rowCount } = await dbPool.query(
+        `UPDATE intakeai_leads SET
+           claimed_by=$1,
+           attorney_status=CASE WHEN $1 IS NULL THEN NULL ELSE COALESCE(attorney_status,'new') END
+         WHERE lead_token = ANY($2) AND client_token=$3`,
+        [attorney_token || null, validTokens, ct]
+      );
+      affected = rowCount;
+      logAuditReq(req, 'bulk_reassign', `${affected} leads`, `assigned_to:${attorney_token || 'unassigned'}`);
+
+    } else if (action === 'status') {
+      const VALID_STATUSES = new Set(['new','contacted','qualified','booked','closed','not_interested','lost']);
+      if (!status || !VALID_STATUSES.has(status))
+        return res.status(400).json({ error: 'Valid status required' });
+      const updates = [`attorney_status=$1`];
+      const vals = [status];
+      // Auto-set first_contacted_at if moving to a contacted-type status
+      if (['contacted','qualified','booked','closed'].includes(status)) {
+        updates.push(`first_contacted_at=COALESCE(first_contacted_at, NOW())`);
+      }
+      const { rowCount } = await dbPool.query(
+        `UPDATE intakeai_leads SET ${updates.join(',')} WHERE lead_token=ANY($2) AND client_token=$3`,
+        [...vals, validTokens, ct]
+      );
+      affected = rowCount;
+      logAuditReq(req, 'bulk_status_update', `${affected} leads`, `status:${status}`);
+
+    } else if (action === 'pro_bono') {
+      const flag = pro_bono !== false;
+      const { rowCount } = await dbPool.query(
+        `UPDATE intakeai_leads SET
+           is_pro_bono=$1,
+           pro_bono_marked_at=CASE WHEN $1 THEN COALESCE(pro_bono_marked_at, NOW()) ELSE NULL END,
+           pro_bono_marked_by=CASE WHEN $1 THEN $2 ELSE NULL END
+         WHERE lead_token=ANY($3) AND client_token=$4`,
+        [flag, req.attorney.name || req.attorney.attorney_token, validTokens, ct]
+      );
+      affected = rowCount;
+      logAuditReq(req, 'bulk_pro_bono', `${affected} leads`, `pro_bono:${flag}`);
+
+    } else if (action === 'archive') {
+      // Soft-archive: set status='lost' and attorney_status='lost'
+      const { rowCount } = await dbPool.query(
+        `UPDATE intakeai_leads SET status='lost', attorney_status='lost'
+         WHERE lead_token=ANY($1) AND client_token=$2`,
+        [validTokens, ct]
+      );
+      affected = rowCount;
+      logAuditReq(req, 'bulk_archive', `${affected} leads`, null);
+
+    } else if (action === 'export') {
+      // CSV export of selected leads
+      const { rows } = await dbPool.query(`
+        SELECT
+          l.lead_token, l.name, l.phone, l.email, l.case_type, l.description,
+          l.urgency, l.score, l.status, l.attorney_status,
+          l.source, l.caller_state, l.created_at, l.first_contacted_at,
+          l.is_pro_bono,
+          a.name AS attorney_name, o.name AS office_name
+        FROM intakeai_leads l
+        LEFT JOIN intakeai_attorneys a ON a.attorney_token=l.claimed_by AND a.client_token=l.client_token
+        LEFT JOIN intakeai_offices   o ON o.id=l.office_id::int AND o.client_token=l.client_token
+        WHERE l.lead_token=ANY($1) AND l.client_token=$2
+        ORDER BY l.created_at DESC
+      `, [validTokens, ct]);
+
+      const headers = ['Lead Token','Name','Phone','Email','Case Type','Description','Urgency','Score','Status','Attorney Status','Source','State','Created','First Contacted','Pro Bono','Attorney','Office'];
+      const lines = [
+        headers.join(','),
+        ...rows.map(r => [
+          r.lead_token, r.name, r.phone, r.email, r.case_type,
+          (r.description||'').replace(/\n/g,' '), r.urgency, r.score,
+          r.status, r.attorney_status, r.source, r.caller_state,
+          r.created_at ? new Date(r.created_at).toISOString().slice(0,10) : '',
+          r.first_contacted_at ? new Date(r.first_contacted_at).toISOString().slice(0,10) : '',
+          r.is_pro_bono ? 'Yes' : 'No', r.attorney_name, r.office_name
+        ].map(v => `"${String(v||'').replace(/"/g,'""')}"`).join(','))
+      ];
+      logAuditReq(req, 'bulk_export', `${rows.length} leads`, null);
+      res.setHeader('Content-Type', 'text/csv');
+      res.setHeader('Content-Disposition', `attachment; filename="leads-export-${Date.now()}.csv"`);
+      return res.send(lines.join('\r\n'));
+
+    } else {
+      return res.status(400).json({ error: `Unknown action: ${action}` });
+    }
+
+    res.json({ ok: true, affected, requested: lead_tokens.length, valid: validTokens.length });
+  } catch (e) {
+    console.error('[bulk-leads]', e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // ── Toggle firm admin role for an attorney (admin only) ───────────────────────
 // PATCH /api/enterprise/attorneys/:token/admin
 // Body: { is_firm_admin: true | false }
