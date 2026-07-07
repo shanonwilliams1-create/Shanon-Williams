@@ -478,7 +478,13 @@ export default function AttorneyDashboard() {
   const [officeDeleteConfirm, setOfficeDeleteConfirm]     = useState(null); // office id
   const [assignAttorneyOffice, setAssignAttorneyOffice]   = useState({}); // token → officeId
   const [assignSaving, setAssignSaving]                   = useState({}); // token → bool
-  const [enterpriseView, setEnterpriseView]               = useState('offices'); // 'offices' | 'sla' | 'attorneys'
+  const [enterpriseView, setEnterpriseView]               = useState('offices'); // 'offices' | 'sla' | 'attorneys' | 'report'
+  const [reportData, setReportData]                       = useState(null);
+  const [reportLoading, setReportLoading]                 = useState(false);
+  const [reportFrom, setReportFrom]                       = useState(() => new Date(Date.now() - 30*86400000).toISOString().slice(0,10));
+  const [reportTo, setReportTo]                           = useState(() => new Date().toISOString().slice(0,10));
+  const [reportGroupBy, setReportGroupBy]                 = useState('office');
+  const [reportOfficeId, setReportOfficeId]               = useState('');
   const [slaStats, setSlaStats]                           = useState([]);
   const [slaFetched, setSlaFetched]                       = useState(false);
   const [slaEditing, setSlaEditing]                       = useState(null); // office id
@@ -1202,6 +1208,21 @@ export default function AttorneyDashboard() {
       setEnterpriseOffices(prev => prev.filter(o => o.id !== id));
       setOfficeDeleteConfirm(null);
     } catch { /* silent */ }
+  };
+
+  const fetchReport = async (from, to, groupBy, officeId) => {
+    setReportLoading(true);
+    try {
+      const qs = new URLSearchParams({ from, to, group_by: groupBy, ...(officeId ? { office_id: officeId } : {}) }).toString();
+      const res = await fetch(`/api/enterprise/report?${qs}`, { credentials: 'include' });
+      const d = await res.json();
+      setReportData(d);
+    } catch { /* silent */ } finally { setReportLoading(false); }
+  };
+
+  const downloadExport = (from, to, officeId) => {
+    const qs = new URLSearchParams({ from, to, ...(officeId ? { office_id: officeId } : {}) }).toString();
+    window.open(`/api/enterprise/export?${qs}`, '_blank');
   };
 
   const fetchSlaStats = async () => {
@@ -5436,6 +5457,7 @@ export default function AttorneyDashboard() {
                   { id: 'offices',   label: '🏢 Offices' },
                   { id: 'sla',       label: `⏱ SLA${totalBreached > 0 ? ` (${totalBreached})` : ''}` },
                   { id: 'attorneys', label: '👥 Attorneys' },
+                  { id: 'report',    label: '📊 Report' },
                 ].map(v => (
                   <button key={v.id} onClick={() => setEnterpriseView(v.id)}
                     className={`px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${
@@ -5795,6 +5817,216 @@ export default function AttorneyDashboard() {
                   )}
                 </div>
               )}
+
+              {/* ── Report view ── */}
+              {enterpriseView === 'report' && (() => {
+                const sum  = reportData?.summary || {};
+                const rows = reportData?.breakdown || [];
+                const trend = reportData?.trend || [];
+                const caseTypes = reportData?.case_types || [];
+                const groupLabel = { office:'Office', state:'State', week:'Week', day:'Day' }[reportGroupBy] || 'Group';
+
+                const contactRate = sum.total_leads > 0
+                  ? Math.round((sum.contacted / sum.total_leads) * 100)
+                  : null;
+                const convertRate = sum.total_leads > 0
+                  ? Math.round((sum.converted / sum.total_leads) * 100)
+                  : null;
+
+                return (
+                  <div className="space-y-5">
+                    {/* Filter bar */}
+                    <div className="bg-white rounded-2xl border border-gray-200 p-4">
+                      <div className="flex flex-wrap items-end gap-3">
+                        <div>
+                          <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">From</label>
+                          <input type="date" value={reportFrom}
+                            onChange={e => setReportFrom(e.target.value)}
+                            className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                        </div>
+                        <div>
+                          <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">To</label>
+                          <input type="date" value={reportTo}
+                            onChange={e => setReportTo(e.target.value)}
+                            className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                        </div>
+                        <div>
+                          <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Group by</label>
+                          <select value={reportGroupBy} onChange={e => setReportGroupBy(e.target.value)}
+                            className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300 bg-white">
+                            <option value="office">Office</option>
+                            <option value="state">State</option>
+                            <option value="week">Week</option>
+                            <option value="day">Day</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Office filter</label>
+                          <select value={reportOfficeId} onChange={e => setReportOfficeId(e.target.value)}
+                            className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300 bg-white">
+                            <option value="">All offices</option>
+                            {enterpriseOffices.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+                          </select>
+                        </div>
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => fetchReport(reportFrom, reportTo, reportGroupBy, reportOfficeId)}
+                            disabled={reportLoading}
+                            className="flex items-center gap-2 bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-white text-sm font-bold px-4 py-2 rounded-lg transition-colors">
+                            {reportLoading ? <Loader size={13} className="animate-spin" /> : <Filter size={13} />}
+                            {reportLoading ? 'Loading…' : 'Run Report'}
+                          </button>
+                          {reportData && (
+                            <button onClick={() => downloadExport(reportFrom, reportTo, reportOfficeId)}
+                              className="flex items-center gap-2 border border-gray-200 hover:border-violet-300 text-gray-600 hover:text-violet-700 text-sm font-semibold px-4 py-2 rounded-lg transition-colors">
+                              <FileDown size={13} /> Export CSV
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {!reportData && !reportLoading && (
+                      <div className="text-center py-16 bg-white rounded-2xl border border-gray-200 text-gray-400">
+                        <p className="text-4xl mb-3">📊</p>
+                        <p className="text-sm font-medium">Set filters above and click Run Report</p>
+                      </div>
+                    )}
+
+                    {reportLoading && (
+                      <div className="text-center py-16 bg-white rounded-2xl border border-gray-200 text-gray-400">
+                        <Loader size={28} className="animate-spin mx-auto mb-3" />
+                        <p className="text-sm">Running report…</p>
+                      </div>
+                    )}
+
+                    {reportData && !reportLoading && (<>
+                      {/* Summary cards */}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        {[
+                          { label: 'Total Leads',      value: sum.total_leads ?? 0,                sub: null },
+                          { label: 'Avg Score',        value: sum.avg_score ? `${sum.avg_score}/100` : '—', sub: null },
+                          { label: 'Contact Rate',     value: contactRate !== null ? `${contactRate}%` : '—', sub: `${sum.contacted ?? 0} contacted` },
+                          { label: 'Conversion Rate',  value: convertRate !== null ? `${convertRate}%` : '—', sub: `${sum.converted ?? 0} booked/closed` },
+                          { label: 'Avg Response',     value: sum.avg_response_hrs ? `${sum.avg_response_hrs}h` : '—', sub: null },
+                          { label: 'Within 4h SLA',   value: sum.within_4h ?? 0,                  sub: sum.total_leads ? `of ${sum.total_leads}` : null },
+                          { label: 'Active Offices',   value: sum.offices_active ?? 0,             sub: null },
+                          { label: 'States Reached',   value: sum.states_active ?? 0,              sub: null },
+                        ].map(({ label, value, sub }) => (
+                          <div key={label} className="bg-white rounded-2xl border border-gray-200 p-4">
+                            <p className="text-xl font-extrabold text-gray-900">{value}</p>
+                            <p className="text-xs text-gray-500 font-medium mt-0.5">{label}</p>
+                            {sub && <p className="text-xs text-gray-400 mt-0.5">{sub}</p>}
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Daily trend sparkline (simple bar chart) */}
+                      {trend.length > 1 && (
+                        <div className="bg-white rounded-2xl border border-gray-200 p-5">
+                          <p className="text-sm font-bold text-gray-900 mb-3">Daily Lead Volume</p>
+                          <div className="flex items-end gap-0.5 h-20 overflow-x-auto pb-1">
+                            {(() => {
+                              const max = Math.max(...trend.map(d => parseInt(d.leads, 10) || 0), 1);
+                              return trend.map(d => {
+                                const h = Math.round(((parseInt(d.leads, 10) || 0) / max) * 100);
+                                return (
+                                  <div key={d.day} className="flex flex-col items-center gap-0.5 flex-1 min-w-[6px] group relative">
+                                    <div className="w-full bg-violet-500 rounded-sm transition-all"
+                                      style={{ height: `${h}%`, minHeight: h > 0 ? '2px' : '0' }} />
+                                    <div className="absolute bottom-full mb-1 hidden group-hover:block bg-gray-900 text-white text-[10px] rounded px-1.5 py-0.5 whitespace-nowrap z-10">
+                                      {d.day}<br />{d.leads} leads · {d.contacted} contacted
+                                    </div>
+                                  </div>
+                                );
+                              });
+                            })()}
+                          </div>
+                          <div className="flex justify-between text-xs text-gray-400 mt-1">
+                            <span>{trend[0]?.day}</span>
+                            <span>{trend[trend.length - 1]?.day}</span>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Breakdown table */}
+                      {rows.length > 0 && (
+                        <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+                          <div className="px-5 py-3 border-b border-gray-100 flex items-center justify-between">
+                            <p className="text-sm font-bold text-gray-900">Breakdown by {groupLabel}</p>
+                            <span className="text-xs text-gray-400">{rows.length} {groupLabel.toLowerCase()}s</span>
+                          </div>
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-sm">
+                              <thead>
+                                <tr className="text-xs text-gray-500 uppercase tracking-wide border-b border-gray-100">
+                                  <th className="px-5 py-2.5 text-left font-semibold">{groupLabel}</th>
+                                  <th className="px-4 py-2.5 text-right font-semibold">Leads</th>
+                                  <th className="px-4 py-2.5 text-right font-semibold">Avg Score</th>
+                                  <th className="px-4 py-2.5 text-right font-semibold">Contacted</th>
+                                  <th className="px-4 py-2.5 text-right font-semibold">Avg Response</th>
+                                  <th className="px-4 py-2.5 text-right font-semibold">Converted</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-gray-50">
+                                {rows.map((row, i) => {
+                                  const key = row.office ?? row.state ?? row.week ?? row.day ?? i;
+                                  const cr = row.total_leads > 0 ? Math.round((row.contacted / row.total_leads) * 100) : 0;
+                                  const convR = row.total_leads > 0 ? Math.round((row.converted / row.total_leads) * 100) : 0;
+                                  return (
+                                    <tr key={key} className="hover:bg-gray-50 transition-colors">
+                                      <td className="px-5 py-3 font-semibold text-gray-800">{key}</td>
+                                      <td className="px-4 py-3 text-right text-gray-700 font-mono tabular-nums">{row.total_leads}</td>
+                                      <td className="px-4 py-3 text-right text-gray-700 font-mono tabular-nums">{row.avg_score ?? '—'}</td>
+                                      <td className="px-4 py-3 text-right">
+                                        <span className={`font-mono tabular-nums ${cr >= 80 ? 'text-green-600' : cr >= 50 ? 'text-orange-500' : 'text-red-500'}`}>
+                                          {cr}%
+                                        </span>
+                                      </td>
+                                      <td className="px-4 py-3 text-right text-gray-500 font-mono tabular-nums">
+                                        {row.avg_response_hrs ? `${row.avg_response_hrs}h` : '—'}
+                                      </td>
+                                      <td className="px-4 py-3 text-right">
+                                        <span className={`font-mono tabular-nums ${convR >= 20 ? 'text-green-600' : 'text-gray-500'}`}>
+                                          {convR}%
+                                        </span>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Top case types */}
+                      {caseTypes.length > 0 && (
+                        <div className="bg-white rounded-2xl border border-gray-200 p-5">
+                          <p className="text-sm font-bold text-gray-900 mb-3">Top Case Types</p>
+                          <div className="space-y-2">
+                            {(() => {
+                              const max = parseInt(caseTypes[0]?.cnt || 1, 10);
+                              return caseTypes.map(ct => {
+                                const pct = Math.round((parseInt(ct.cnt, 10) / max) * 100);
+                                return (
+                                  <div key={ct.case_type} className="flex items-center gap-3">
+                                    <span className="text-xs text-gray-600 w-32 truncate capitalize">{ct.case_type}</span>
+                                    <div className="flex-1 h-2 bg-gray-100 rounded-full overflow-hidden">
+                                      <div className="h-full bg-violet-500 rounded-full" style={{ width: `${pct}%` }} />
+                                    </div>
+                                    <span className="text-xs text-gray-500 font-mono tabular-nums w-8 text-right">{ct.cnt}</span>
+                                  </div>
+                                );
+                              });
+                            })()}
+                          </div>
+                        </div>
+                      )}
+                    </>)}
+                  </div>
+                );
+              })()}
 
               {/* Add / Edit Office Modal */}
               {officeModalOpen && (

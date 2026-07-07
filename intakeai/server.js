@@ -11212,6 +11212,176 @@ app.patch('/api/enterprise/leads/:token/contacted', requireAttorneyAuth, async (
   }
 });
 
+// ── Enterprise Analytics Report ───────────────────────────────────────────────
+// GET /api/enterprise/report?from=YYYY-MM-DD&to=YYYY-MM-DD&office_id=&group_by=office|state|week|day
+app.get('/api/enterprise/report', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.json({ summary: {}, rows: [], trend: [] });
+
+  const from    = req.query.from    || new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+  const to      = req.query.to      || new Date().toISOString().slice(0, 10);
+  const groupBy = req.query.group_by || 'office'; // 'office' | 'state' | 'week' | 'day'
+  const officeId = req.query.office_id || '';
+
+  const toEnd = to + 'T23:59:59Z';
+
+  try {
+    // Base filter
+    const baseWhere = `client_token=$1 AND created_at >= $2 AND created_at <= $3${officeId ? ' AND office_id=$4' : ''}`;
+    const baseParams = officeId ? [ct, from, toEnd, officeId] : [ct, from, toEnd];
+
+    // Summary totals
+    const { rows: [sum] } = await dbPool.query(`
+      SELECT
+        COUNT(*)                                                                AS total_leads,
+        COUNT(*) FILTER (WHERE score >= 70)                                    AS high_score,
+        AVG(score)::NUMERIC(5,1)                                               AS avg_score,
+        COUNT(*) FILTER (WHERE first_contacted_at IS NOT NULL)                 AS contacted,
+        COUNT(*) FILTER (WHERE first_contacted_at IS NOT NULL
+          AND first_contacted_at - created_at <= INTERVAL '4 hours')           AS within_4h,
+        AVG(EXTRACT(EPOCH FROM (first_contacted_at - created_at))/3600
+          ) FILTER (WHERE first_contacted_at IS NOT NULL)::NUMERIC(6,1)        AS avg_response_hrs,
+        COUNT(*) FILTER (WHERE status IN ('booked','closed'))                  AS converted,
+        COUNT(DISTINCT office_id) FILTER (WHERE office_id IS NOT NULL)         AS offices_active,
+        COUNT(DISTINCT caller_state) FILTER (WHERE caller_state IS NOT NULL)   AS states_active
+      FROM intakeai_leads WHERE ${baseWhere}
+    `, baseParams);
+
+    // Breakdown rows
+    let groupExpr, groupLabel, orderBy;
+    if (groupBy === 'state') {
+      groupExpr  = `COALESCE(caller_state, 'Unknown')`;
+      groupLabel = 'state';
+      orderBy    = 'total_leads DESC';
+    } else if (groupBy === 'week') {
+      groupExpr  = `TO_CHAR(DATE_TRUNC('week', created_at), 'YYYY-MM-DD')`;
+      groupLabel = 'week';
+      orderBy    = 'week ASC';
+    } else if (groupBy === 'day') {
+      groupExpr  = `TO_CHAR(created_at, 'YYYY-MM-DD')`;
+      groupLabel = 'day';
+      orderBy    = 'day ASC';
+    } else {
+      // office (default)
+      groupExpr  = `COALESCE(o.name, 'Unassigned')`;
+      groupLabel = 'office';
+      orderBy    = 'total_leads DESC';
+    }
+
+    const joinClause = (groupBy === 'office')
+      ? `LEFT JOIN intakeai_offices o ON o.id = l.office_id`
+      : '';
+
+    const { rows: breakdown } = await dbPool.query(`
+      SELECT
+        ${groupExpr} AS ${groupLabel},
+        COUNT(*)                                                          AS total_leads,
+        COUNT(*) FILTER (WHERE l.score >= 70)                            AS high_score,
+        AVG(l.score)::NUMERIC(5,1)                                       AS avg_score,
+        COUNT(*) FILTER (WHERE l.first_contacted_at IS NOT NULL)         AS contacted,
+        AVG(EXTRACT(EPOCH FROM (l.first_contacted_at - l.created_at))/3600
+          ) FILTER (WHERE l.first_contacted_at IS NOT NULL)::NUMERIC(6,1) AS avg_response_hrs,
+        COUNT(*) FILTER (WHERE l.status IN ('booked','closed'))          AS converted,
+        STRING_AGG(DISTINCT l.case_type, ',' ORDER BY l.case_type)
+          FILTER (WHERE l.case_type IS NOT NULL)                         AS case_types
+      FROM intakeai_leads l
+      ${joinClause}
+      WHERE l.${baseWhere.replace('client_token', 'client_token')}
+      GROUP BY 1
+      ORDER BY ${orderBy}
+    `, baseParams.map((p, i) => i === 0 ? p : p)); // keep same params
+
+    // Daily trend (always returned, drives the sparkline)
+    const { rows: trend } = await dbPool.query(`
+      SELECT
+        TO_CHAR(created_at, 'YYYY-MM-DD')                                  AS day,
+        COUNT(*)                                                            AS leads,
+        COUNT(*) FILTER (WHERE first_contacted_at IS NOT NULL)             AS contacted
+      FROM intakeai_leads
+      WHERE ${baseWhere}
+      GROUP BY 1 ORDER BY 1 ASC
+    `, baseParams);
+
+    // Top case types
+    const { rows: caseTypes } = await dbPool.query(`
+      SELECT case_type, COUNT(*) AS cnt
+      FROM intakeai_leads
+      WHERE ${baseWhere} AND case_type IS NOT NULL
+      GROUP BY case_type ORDER BY cnt DESC LIMIT 8
+    `, baseParams);
+
+    res.json({
+      summary:   sum || {},
+      breakdown,
+      trend,
+      case_types: caseTypes,
+      meta: { from, to, group_by: groupBy, office_id: officeId },
+    });
+  } catch (e) {
+    console.error('Enterprise report error:', e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── Enterprise CSV Export ──────────────────────────────────────────────────────
+app.get('/api/enterprise/export', requireAttorneyAuth, async (req, res) => {
+  const ct   = req.attorney.client_token;
+  const from = req.query.from || new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+  const to   = req.query.to   || new Date().toISOString().slice(0, 10);
+  const officeId = req.query.office_id || '';
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+
+  try {
+    const params = officeId ? [ct, from, to + 'T23:59:59Z', officeId] : [ct, from, to + 'T23:59:59Z'];
+    const whereExtra = officeId ? ' AND l.office_id=$4' : '';
+
+    const { rows } = await dbPool.query(`
+      SELECT
+        l.lead_token, l.name, l.phone, l.email, l.case_type, l.description,
+        l.urgency, l.score, l.status, l.source,
+        l.caller_state, l.created_at,
+        l.first_contacted_at,
+        ROUND(EXTRACT(EPOCH FROM (l.first_contacted_at - l.created_at))/3600, 1) AS response_hrs,
+        l.sla_escalated_at,
+        o.name AS office_name, o.state_code AS office_state,
+        l.preferred_attorney, l.preferred_contact
+      FROM intakeai_leads l
+      LEFT JOIN intakeai_offices o ON o.id = l.office_id
+      WHERE l.client_token=$1 AND l.created_at >= $2 AND l.created_at <= $3${whereExtra}
+      ORDER BY l.created_at DESC
+      LIMIT 5000
+    `, params);
+
+    const escape = v => {
+      if (v === null || v === undefined) return '';
+      const s = String(v).replace(/"/g, '""');
+      return s.includes(',') || s.includes('"') || s.includes('\n') ? `"${s}"` : s;
+    };
+
+    const headers = ['Lead ID','Name','Phone','Email','Case Type','Description','Urgency',
+      'Score','Status','Source','Caller State','Created At','First Contacted At',
+      'Response Time (hrs)','SLA Escalated','Office','Office State','Preferred Attorney','Preferred Contact'];
+
+    const csvRows = rows.map(r => [
+      r.lead_token, r.name, r.phone, r.email, r.case_type, r.description, r.urgency,
+      r.score, r.status, r.source, r.caller_state,
+      r.created_at ? new Date(r.created_at).toISOString() : '',
+      r.first_contacted_at ? new Date(r.first_contacted_at).toISOString() : '',
+      r.response_hrs ?? '',
+      r.sla_escalated_at ? 'Yes' : '',
+      r.office_name, r.office_state, r.preferred_attorney, r.preferred_contact,
+    ].map(escape).join(','));
+
+    const csv = [headers.join(','), ...csvRows].join('\r\n');
+    const filename = `intakeai-leads-${from}-to-${to}.csv`;
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(csv);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // ── Car Mode — full-screen hands-free AI + GPS interface ─────────────────────
 app.get('/car', (req, res) => {
   const origin = APP_URL || `${req.protocol}://${req.get('host')}`;
