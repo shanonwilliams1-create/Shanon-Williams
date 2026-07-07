@@ -12912,6 +12912,10 @@ app.post('/api/widget-signup', async (req, res) => {
         },
       });
       checkoutUrl = result.payment_link?.url || null;
+      const widgetOrderId = result.payment_link?.order_id;
+      if (widgetOrderId && dbPool) {
+        dbPool.query(`UPDATE intakeai_clients SET square_pending_order_id=$1 WHERE client_token=$2`, [widgetOrderId, token]).catch(e => console.error('[widget-signup] order_id save error:', e.message));
+      }
     } catch (e) {
       console.error('[widget-signup] Square checkout error:', e.message);
     }
@@ -12966,13 +12970,36 @@ app.post('/api/widget-activate', async (req, res) => {
   if (dbPool) {
     try {
       const { rows } = await dbPool.query(
-        `SELECT firm_name, attorney_email, attorney_name FROM intakeai_clients WHERE client_token=$1 LIMIT 1`,
+        `SELECT firm_name, attorney_email, attorney_name, subscription_status, square_pending_order_id FROM intakeai_clients WHERE client_token=$1 LIMIT 1`,
         [client_token]
       );
       clientRow = rows[0] || null;
-      // Mark account as paid/active
+    } catch (e) { console.error('[widget-activate] DB error:', e.message); }
+  }
+
+  if (!clientRow) return res.status(404).json({ error: 'Account not found' });
+
+  // If already active, return success immediately
+  if (clientRow.subscription_status === 'active') return res.json({ ok: true, already_active: true });
+
+  // Verify Square payment before activating
+  if (USE_SQUARE && SQUARE_TOKEN) {
+    const orderId = clientRow.square_pending_order_id;
+    if (!orderId) return res.status(402).json({ error: 'payment_unverifiable' });
+    try {
+      const { order } = await squareGet(`/orders/${orderId}`);
+      if (!order || order.state !== 'COMPLETED') return res.status(402).json({ error: 'payment_pending' });
+    } catch (e) {
+      console.error('[widget-activate] Square order check error:', e.message);
+      return res.status(502).json({ error: 'payment_check_failed' });
+    }
+  }
+
+  if (dbPool) {
+    try {
+      // Mark account active
       await dbPool.query(
-        `UPDATE intakeai_clients SET plan='starter' WHERE client_token=$1`,
+        `UPDATE intakeai_clients SET plan='starter', subscription_status='active', plan_activated_at=NOW() WHERE client_token=$1`,
         [client_token]
       );
     } catch (e) { console.error('[widget-activate] DB error:', e.message); }

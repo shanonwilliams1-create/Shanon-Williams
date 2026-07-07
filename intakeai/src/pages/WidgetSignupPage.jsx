@@ -44,7 +44,7 @@ function CopyBox({ value, label }) {
 }
 
 // ── Success screen ─────────────────────────────────────────────────────────────
-function SuccessScreen({ token, setupUrl: initialSetupUrl }) {
+function SuccessScreen({ token, setupUrl: initialSetupUrl, activating, activateError }) {
   const APP = window.location.origin;
   const embedCode = `<iframe\n  src="${APP}/intake-form?token=${token}"\n  width="100%"\n  height="520"\n  frameborder="0"\n  style="border:0;border-radius:12px"\n></iframe>`;
   const previewUrl = `${APP}/intake-form?token=${token}`;
@@ -53,6 +53,19 @@ function SuccessScreen({ token, setupUrl: initialSetupUrl }) {
   return (
     <div style={{ minHeight: '100vh', background: '#f9fafb', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, fontFamily: "-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" }}>
       <div style={{ background: '#fff', borderRadius: 20, boxShadow: '0 8px 40px rgba(0,0,0,.10)', padding: '40px 36px', maxWidth: 600, width: '100%' }}>
+        {/* Activation status */}
+        {activating && (
+          <div style={{ marginBottom: 20, padding: '12px 16px', background: '#f5f3ff', border: '1px solid #ddd6fe', borderRadius: 10, display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span style={{ display: 'inline-block', width: 14, height: 14, border: '2px solid #7c3aed', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
+            <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
+            <span style={{ fontSize: '.83rem', color: '#5b21b6', fontWeight: 600 }}>Confirming your payment…</span>
+          </div>
+        )}
+        {activateError && (
+          <div style={{ marginBottom: 20, padding: '12px 16px', background: '#fffbeb', border: '1px solid #fcd34d', borderRadius: 10, fontSize: '.83rem', color: '#92400e' }}>
+            {activateError}
+          </div>
+        )}
         {/* Check */}
         <div style={{ width: 64, height: 64, background: '#dcfce7', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 20px', fontSize: 28 }}>✓</div>
         <h1 style={{ textAlign: 'center', fontSize: '1.4rem', fontWeight: 800, color: '#111827', margin: '0 0 8px' }}>Your widget is ready!</h1>
@@ -112,6 +125,32 @@ export default function WidgetSignupPage() {
 
   const [successToken, setSuccessToken] = useState(checkoutReturn && tokenInUrl ? tokenInUrl : null);
   const [setupUrl, setSetupUrl]         = useState('');
+  const [activating, setActivating]     = useState(false);
+  const [activateError, setActivateError] = useState('');
+
+  const fireWidgetActivate = async (clientToken, attempt = 1) => {
+    setActivating(true);
+    setActivateError('');
+    try {
+      const res = await fetch('/api/widget-activate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ client_token: clientToken }),
+      });
+      if (res.status === 402) {
+        if (attempt < 5) {
+          setTimeout(() => fireWidgetActivate(clientToken, attempt + 1), attempt * 2000);
+        } else {
+          setActivateError('Payment verification is taking longer than expected. Your widget is ready — check your email shortly or contact hello@myintakeai.com.');
+          setActivating(false);
+        }
+      } else {
+        setActivating(false);
+      }
+    } catch {
+      setActivating(false);
+    }
+  };
 
   // Restore setup_url from sessionStorage on checkout return, then activate account
   useEffect(() => {
@@ -124,18 +163,13 @@ export default function WidgetSignupPage() {
           if (s.setup_url) setSetupUrl(s.setup_url);
         } catch (_) {}
       }
-      // Fire activation (creates $19.99/mo subscription, notifies admin)
-      fetch('/api/widget-activate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ client_token: tokenInUrl }),
-      }).catch(() => {});
+      fireWidgetActivate(tokenInUrl);
       setSuccessToken(tokenInUrl);
     }
   }, []);
 
   if (successToken) {
-    return <SuccessScreen token={successToken} setupUrl={setupUrl} />;
+    return <SuccessScreen token={successToken} setupUrl={setupUrl} activating={activating} activateError={activateError} />;
   }
 
   return <SignupForm setSuccessToken={setSuccessToken} setSetupUrl={setSetupUrl} />;
