@@ -2333,14 +2333,37 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
 
 // ── ElevenLabs TTS proxy — Twilio <Play> fetches audio from here ─────────────
 
+// Wrap raw PCM bytes in a WAV container. ElevenLabs pcm_16000 = 16-bit signed
+// little-endian mono — Twilio natively supports 16kHz PCM WAV and only needs
+// to halve the sample rate to reach phone quality (vs crushing 44kHz by 5x).
+function buildPcmWav(pcmData) {
+  const header = Buffer.alloc(44);
+  const sampleRate = 16000, bitsPerSample = 16, channels = 1;
+  const byteRate   = sampleRate * channels * bitsPerSample / 8;
+  const blockAlign = channels * bitsPerSample / 8;
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + pcmData.length, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);            // WAVE_FORMAT_PCM
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(pcmData.length, 40);
+  return Buffer.concat([header, pcmData]);
+}
+
 app.get('/api/tts', async (req, res) => {
   const text = (req.query.text || '').slice(0, 2000);
   if (!text) return res.status(404).end();
   if (!ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) return res.status(503).end();
 
-  // Serve from cache instantly when available
   if (ttsCache.has(text)) {
-    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Content-Type', 'audio/wav');
     return res.send(ttsCache.get(text));
   }
 
@@ -2351,23 +2374,22 @@ app.get('/api/tts', async (req, res) => {
       body: JSON.stringify({
         text,
         model_id: 'eleven_turbo_v2',
-        voice_settings: { stability: 0.55, similarity_boost: 0.75, speed: 0.85 },
-        output_format: 'mp3_44100_128',
+        voice_settings: { stability: 0.75, similarity_boost: 0.75 },
+        output_format: 'pcm_16000',
       }),
     });
     if (!r.ok) throw new Error(`ElevenLabs ${r.status}: ${await r.text()}`);
 
-    // Buffer fully before sending — avoids mid-stream artifacts when Twilio fetches
-    const mp3 = Buffer.from(await r.arrayBuffer());
-    if (ttsCache.size > 200) ttsCache.delete(ttsCache.keys().next().value);
-    ttsCache.set(text, mp3);
+    const pcmData = Buffer.from(await r.arrayBuffer());
+    const wavFile = buildPcmWav(pcmData);
 
-    res.setHeader('Content-Type', 'audio/mpeg');
-    res.send(mp3);
+    if (ttsCache.size > 200) ttsCache.delete(ttsCache.keys().next().value);
+    ttsCache.set(text, wavFile);
+
+    res.setHeader('Content-Type', 'audio/wav');
+    res.send(wavFile);
   } catch (e) {
     console.error('[tts]', e.message);
-    // Return 500 — not TwiML XML. Twilio skips a failed <Play> cleanly;
-    // returning XML bytes causes Twilio to play them as audio = loud static.
     if (!res.headersSent) res.status(500).end();
   }
 });
