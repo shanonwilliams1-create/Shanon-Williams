@@ -7011,6 +7011,19 @@ async function saveLead(leadData) {
          leadData.preferred_contact||null, leadData.caller_phone||null,
          leadData.caller_state||null, resolvedOfficeId]
       );
+      // Auto-assign via distribution rules (before alert loop; ignore errors)
+      try {
+        const distToken = await assignLeadByDistribution(leadData.client_token, leadData.case_type, resolvedOfficeId);
+        if (distToken) {
+          await dbPool.query(
+            `UPDATE intakeai_leads SET claimed_by=$1, attorney_status='new'
+             WHERE lead_token=$2 AND claimed_by IS NULL`,
+            [distToken, leadToken]
+          );
+          lead.auto_assigned_to = distToken;
+        }
+      } catch { /* distribution failure never blocks the lead */ }
+
       // Fire all outbound connectors (webhooks, Zapier, Clio, etc.)
       fireConnectors(leadData.client_token, lead).catch(() => {});
     } catch (e) {
@@ -12620,6 +12633,311 @@ app.get('/api/attorney/pro-bono/export', requireAttorneyAuth, async (req, res) =
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ═══════════════════════════════════════════════════════════════════════════
+// SMART LEAD DISTRIBUTION — auto-assign leads to attorneys on arrival
+// ═══════════════════════════════════════════════════════════════════════════
+
+async function ensureDistributionTables() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_distribution_rules (
+      id             SERIAL PRIMARY KEY,
+      client_token   TEXT NOT NULL,
+      rule_name      TEXT NOT NULL,
+      office_id      INTEGER,
+      case_type_slug TEXT,
+      method         TEXT NOT NULL DEFAULT 'round_robin'
+                       CHECK (method IN ('round_robin','weighted','capacity_based','random')),
+      priority       INTEGER NOT NULL DEFAULT 0,
+      active         BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS intakeai_distribution_slots (
+      id              SERIAL PRIMARY KEY,
+      rule_id         INTEGER NOT NULL REFERENCES intakeai_distribution_rules(id) ON DELETE CASCADE,
+      client_token    TEXT NOT NULL,
+      attorney_token  TEXT NOT NULL,
+      weight          INTEGER NOT NULL DEFAULT 1,
+      max_capacity    INTEGER,
+      last_assigned_at TIMESTAMPTZ,
+      created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+}
+
+// Pick the next attorney for a new lead according to matching distribution rules.
+// Returns attorney_token or null if no rule applies.
+async function assignLeadByDistribution(clientToken, caseTypeRaw, officeId) {
+  if (!dbPool || !clientToken) return null;
+  try {
+    // Find highest-priority active rule matching this lead's case type + office
+    const { rows: rules } = await dbPool.query(`
+      SELECT r.id, r.method, r.case_type_slug, r.office_id
+      FROM intakeai_distribution_rules r
+      WHERE r.client_token=$1 AND r.active=TRUE
+        AND (r.office_id IS NULL OR r.office_id=$2)
+        AND (r.case_type_slug IS NULL OR $3 ILIKE '%' || r.case_type_slug || '%')
+      ORDER BY r.priority DESC, r.id ASC
+      LIMIT 1
+    `, [clientToken, officeId || null, caseTypeRaw || '']);
+
+    if (!rules.length) return null;
+    const rule = rules[0];
+
+    // Load slots for this rule, including current active lead count per attorney
+    const { rows: slots } = await dbPool.query(`
+      SELECT
+        s.id, s.attorney_token, s.weight, s.max_capacity, s.last_assigned_at,
+        a.name AS attorney_name,
+        COUNT(l.lead_token) FILTER (WHERE l.attorney_status NOT IN ('closed','lost','not_interested')) AS active_leads
+      FROM intakeai_distribution_slots s
+      JOIN intakeai_attorneys a
+        ON a.attorney_token=s.attorney_token AND a.client_token=s.client_token AND a.active=TRUE
+      LEFT JOIN intakeai_leads l
+        ON l.claimed_by=s.attorney_token AND l.client_token=s.client_token
+      WHERE s.rule_id=$1
+      GROUP BY s.id, s.attorney_token, s.weight, s.max_capacity, s.last_assigned_at, a.name
+      ORDER BY s.id
+    `, [rule.id]);
+
+    if (!slots.length) return null;
+
+    let chosen = null;
+
+    if (rule.method === 'round_robin') {
+      // Least recently assigned (null last_assigned_at goes first)
+      const eligible = slots.filter(s =>
+        s.max_capacity == null || parseInt(s.active_leads, 10) < s.max_capacity
+      );
+      if (!eligible.length) return null;
+      eligible.sort((a, b) => {
+        if (!a.last_assigned_at) return -1;
+        if (!b.last_assigned_at) return 1;
+        return new Date(a.last_assigned_at) - new Date(b.last_assigned_at);
+      });
+      chosen = eligible[0];
+
+    } else if (rule.method === 'weighted') {
+      const eligible = slots.filter(s =>
+        s.max_capacity == null || parseInt(s.active_leads, 10) < s.max_capacity
+      );
+      if (!eligible.length) return null;
+      const total = eligible.reduce((sum, s) => sum + (s.weight || 1), 0);
+      let rand = Math.random() * total;
+      for (const s of eligible) {
+        rand -= (s.weight || 1);
+        if (rand <= 0) { chosen = s; break; }
+      }
+      chosen = chosen || eligible[eligible.length - 1];
+
+    } else if (rule.method === 'capacity_based') {
+      // Attorney with most remaining capacity
+      const eligible = slots.filter(s =>
+        s.max_capacity == null || parseInt(s.active_leads, 10) < s.max_capacity
+      );
+      if (!eligible.length) return null;
+      eligible.sort((a, b) => {
+        const remA = (a.max_capacity ?? 9999) - parseInt(a.active_leads, 10);
+        const remB = (b.max_capacity ?? 9999) - parseInt(b.active_leads, 10);
+        return remB - remA;
+      });
+      chosen = eligible[0];
+
+    } else if (rule.method === 'random') {
+      const eligible = slots.filter(s =>
+        s.max_capacity == null || parseInt(s.active_leads, 10) < s.max_capacity
+      );
+      if (!eligible.length) return null;
+      chosen = eligible[Math.floor(Math.random() * eligible.length)];
+    }
+
+    if (!chosen) return null;
+
+    // Stamp last_assigned_at on the chosen slot
+    await dbPool.query(
+      `UPDATE intakeai_distribution_slots SET last_assigned_at=NOW() WHERE id=$1`,
+      [chosen.id]
+    );
+
+    return chosen.attorney_token;
+  } catch (e) {
+    console.error('[distribution] error:', e.message);
+    return null;
+  }
+}
+
+// ── Distribution rules CRUD ───────────────────────────────────────────────────
+
+app.get('/api/enterprise/distribution-rules', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.json({ rules: [] });
+  try {
+    const { rows: rules } = await dbPool.query(
+      `SELECT r.*,
+         (SELECT json_agg(
+            json_build_object(
+              'id', s.id, 'attorney_token', s.attorney_token, 'weight', s.weight,
+              'max_capacity', s.max_capacity, 'last_assigned_at', s.last_assigned_at,
+              'attorney_name', a.name
+            ) ORDER BY s.id
+          )
+          FROM intakeai_distribution_slots s
+          JOIN intakeai_attorneys a ON a.attorney_token=s.attorney_token AND a.client_token=s.client_token
+          WHERE s.rule_id=r.id
+         ) AS slots
+       FROM intakeai_distribution_rules r
+       WHERE r.client_token=$1
+       ORDER BY r.priority DESC, r.id ASC`,
+      [ct]
+    );
+    res.json({ rules });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/enterprise/distribution-rules', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  const { rule_name, office_id, case_type_slug, method, priority } = req.body || {};
+  if (!rule_name?.trim()) return res.status(400).json({ error: 'rule_name required' });
+  const VALID_METHODS = ['round_robin','weighted','capacity_based','random'];
+  if (method && !VALID_METHODS.includes(method)) return res.status(400).json({ error: 'Invalid method' });
+  try {
+    const { rows } = await dbPool.query(
+      `INSERT INTO intakeai_distribution_rules
+         (client_token, rule_name, office_id, case_type_slug, method, priority)
+       VALUES ($1,$2,$3,$4,$5,$6)
+       RETURNING *`,
+      [ct, rule_name.trim(), office_id || null, case_type_slug?.trim() || null,
+       method || 'round_robin', priority ?? 0]
+    );
+    logAuditReq(req, 'distribution_rule_created', `rule:${rows[0].id}`, rule_name);
+    res.json({ rule: { ...rows[0], slots: [] } });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.patch('/api/enterprise/distribution-rules/:id', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  const { rule_name, office_id, case_type_slug, method, priority, active } = req.body || {};
+  const fields = []; const vals = [];
+  if (rule_name   !== undefined) { fields.push(`rule_name=$${vals.length+1}`);     vals.push(rule_name); }
+  if (method      !== undefined) { fields.push(`method=$${vals.length+1}`);         vals.push(method); }
+  if (priority    !== undefined) { fields.push(`priority=$${vals.length+1}`);       vals.push(priority); }
+  if (active      !== undefined) { fields.push(`active=$${vals.length+1}`);         vals.push(active); }
+  if (office_id   !== undefined) { fields.push(`office_id=$${vals.length+1}`);      vals.push(office_id); }
+  if (case_type_slug !== undefined) { fields.push(`case_type_slug=$${vals.length+1}`); vals.push(case_type_slug); }
+  if (!fields.length) return res.status(400).json({ error: 'Nothing to update' });
+  fields.push(`updated_at=NOW()`);
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_distribution_rules SET ${fields.join(',')}
+       WHERE id=$${vals.length+1} AND client_token=$${vals.length+2} RETURNING *`,
+      [...vals, req.params.id, ct]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Rule not found' });
+    logAuditReq(req, 'distribution_rule_updated', `rule:${req.params.id}`, null);
+    res.json({ rule: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.delete('/api/enterprise/distribution-rules/:id', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  try {
+    const { rowCount } = await dbPool.query(
+      `DELETE FROM intakeai_distribution_rules WHERE id=$1 AND client_token=$2`, [req.params.id, ct]
+    );
+    if (!rowCount) return res.status(404).json({ error: 'Rule not found' });
+    logAuditReq(req, 'distribution_rule_deleted', `rule:${req.params.id}`, null);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Distribution slots (per-attorney config within a rule) ───────────────────
+
+app.post('/api/enterprise/distribution-rules/:id/slots', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  const { attorney_token, weight, max_capacity } = req.body || {};
+  if (!attorney_token) return res.status(400).json({ error: 'attorney_token required' });
+  try {
+    // Verify rule belongs to this firm
+    const { rows: rule } = await dbPool.query(
+      `SELECT id FROM intakeai_distribution_rules WHERE id=$1 AND client_token=$2`, [req.params.id, ct]
+    );
+    if (!rule.length) return res.status(404).json({ error: 'Rule not found' });
+    const { rows } = await dbPool.query(
+      `INSERT INTO intakeai_distribution_slots (rule_id, client_token, attorney_token, weight, max_capacity)
+       VALUES ($1,$2,$3,$4,$5)
+       ON CONFLICT DO NOTHING
+       RETURNING *`,
+      [req.params.id, ct, attorney_token, weight ?? 1, max_capacity ?? null]
+    );
+    res.json({ slot: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.patch('/api/enterprise/distribution-rules/:id/slots/:slotId', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  const { weight, max_capacity } = req.body || {};
+  const fields = []; const vals = [];
+  if (weight       !== undefined) { fields.push(`weight=$${vals.length+1}`);        vals.push(weight); }
+  if (max_capacity !== undefined) { fields.push(`max_capacity=$${vals.length+1}`);  vals.push(max_capacity); }
+  if (!fields.length) return res.status(400).json({ error: 'Nothing to update' });
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_distribution_slots SET ${fields.join(',')}
+       WHERE id=$${vals.length+1} AND client_token=$${vals.length+2} RETURNING *`,
+      [...vals, req.params.slotId, ct]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Slot not found' });
+    res.json({ slot: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.delete('/api/enterprise/distribution-rules/:id/slots/:slotId', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  try {
+    const { rowCount } = await dbPool.query(
+      `DELETE FROM intakeai_distribution_slots WHERE id=$1 AND client_token=$2`, [req.params.slotId, ct]
+    );
+    if (!rowCount) return res.status(404).json({ error: 'Slot not found' });
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Load stats: current active lead count per attorney in a rule ──────────────
+app.get('/api/enterprise/distribution-rules/:id/load', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.json({ load: [] });
+  try {
+    const { rows } = await dbPool.query(`
+      SELECT
+        s.id, s.attorney_token, a.name AS attorney_name,
+        s.weight, s.max_capacity, s.last_assigned_at,
+        COUNT(l.lead_token) FILTER (WHERE l.attorney_status NOT IN ('closed','lost','not_interested')) AS active_leads
+      FROM intakeai_distribution_slots s
+      JOIN intakeai_attorneys a ON a.attorney_token=s.attorney_token AND a.client_token=s.client_token
+      LEFT JOIN intakeai_leads l ON l.claimed_by=s.attorney_token AND l.client_token=s.client_token
+      WHERE s.rule_id=$1 AND s.client_token=$2
+      GROUP BY s.id, s.attorney_token, a.name, s.weight, s.max_capacity, s.last_assigned_at
+      ORDER BY s.id
+    `, [req.params.id, ct]);
+    res.json({ load: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 async function ensureEscalationTables() {
   if (!dbPool) return;
   await dbPool.query(`
@@ -17631,6 +17949,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureIntakeScriptsTable())
     .then(() => ensureProBonoTables())
     .then(() => ensureEscalationTables())
+    .then(() => ensureDistributionTables())
     .then(() => ensureQuoteLeadsTable())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))

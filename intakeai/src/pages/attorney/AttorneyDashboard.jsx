@@ -570,6 +570,18 @@ export default function AttorneyDashboard() {
   const [showNewRuleForm, setShowNewRuleForm]             = useState(false);
   const [newRule, setNewRule]                             = useState({ rule_name:'', trigger_type:'unclaimed', threshold_hours:2, notify_target:'firm_admin', notify_email:'', office_id:'' });
 
+  // Lead distribution rules
+  const [distRules, setDistRules]               = useState([]);
+  const [distFetched, setDistFetched]           = useState(false);
+  const [distLoading, setDistLoading]           = useState(false);
+  const [distSaving, setDistSaving]             = useState(false);
+  const [distExpanded, setDistExpanded]         = useState(null); // rule id with open slot panel
+  const [distLoadStats, setDistLoadStats]       = useState({}); // rule_id → [{attorney_name, active_leads, max_capacity, ...}]
+  const [distLoadFetching, setDistLoadFetching] = useState({});
+  const [showDistForm, setShowDistForm]         = useState(false);
+  const [distDraft, setDistDraft]               = useState({ rule_name:'', method:'round_robin', case_type_slug:'', office_id:'', priority:0 });
+  const [distSlotDraft, setDistSlotDraft]       = useState({}); // rule_id → { attorney_token, weight, max_capacity }
+
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
   const [emailContactTotal, setEmailContactTotal] = useState(0);
@@ -1622,6 +1634,112 @@ export default function AttorneyDashboard() {
       setScriptExtraInput('');
       setScriptEditing(script.id);
     }
+  };
+
+  const fetchDistribution = async () => {
+    setDistLoading(true);
+    try {
+      const res  = await fetch('/api/enterprise/distribution-rules', { credentials: 'include' });
+      const data = await res.json();
+      setDistRules(data.rules || []);
+      setDistFetched(true);
+    } catch { /* silent */ } finally { setDistLoading(false); }
+  };
+
+  const fetchDistLoad = async (ruleId) => {
+    setDistLoadFetching(p => ({ ...p, [ruleId]: true }));
+    try {
+      const res  = await fetch(`/api/enterprise/distribution-rules/${ruleId}/load`, { credentials: 'include' });
+      const data = await res.json();
+      setDistLoadStats(p => ({ ...p, [ruleId]: data.load || [] }));
+    } catch { /* silent */ } finally { setDistLoadFetching(p => ({ ...p, [ruleId]: false })); }
+  };
+
+  const createDistRule = async () => {
+    if (!distDraft.rule_name.trim()) return;
+    setDistSaving(true);
+    try {
+      const res  = await fetch('/api/enterprise/distribution-rules', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...distDraft, priority: parseInt(distDraft.priority) || 0,
+          office_id: distDraft.office_id || null }),
+      });
+      const data = await res.json();
+      if (data.rule) {
+        setDistRules(prev => [...prev, data.rule]);
+        setShowDistForm(false);
+        setDistDraft({ rule_name:'', method:'round_robin', case_type_slug:'', office_id:'', priority:0 });
+      }
+    } catch { /* silent */ } finally { setDistSaving(false); }
+  };
+
+  const patchDistRule = async (ruleId, patch) => {
+    try {
+      const res  = await fetch(`/api/enterprise/distribution-rules/${ruleId}`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      const data = await res.json();
+      if (data.rule) setDistRules(prev => prev.map(r => r.id === ruleId ? { ...r, ...data.rule } : r));
+    } catch { /* silent */ }
+  };
+
+  const deleteDistRule = async (ruleId) => {
+    if (!window.confirm('Delete this distribution rule? Leads will no longer be auto-assigned by it.')) return;
+    try {
+      await fetch(`/api/enterprise/distribution-rules/${ruleId}`, { method: 'DELETE', credentials: 'include' });
+      setDistRules(prev => prev.filter(r => r.id !== ruleId));
+      setDistExpanded(e => e === ruleId ? null : e);
+    } catch { /* silent */ }
+  };
+
+  const addDistSlot = async (ruleId) => {
+    const draft = distSlotDraft[ruleId] || {};
+    if (!draft.attorney_token) return;
+    setDistSaving(true);
+    try {
+      const res  = await fetch(`/api/enterprise/distribution-rules/${ruleId}/slots`, {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ attorney_token: draft.attorney_token,
+          weight: parseInt(draft.weight) || 1,
+          max_capacity: draft.max_capacity ? parseInt(draft.max_capacity) : null }),
+      });
+      const data = await res.json();
+      if (data.slot) {
+        const atty = enterpriseAttorneys.find(a => a.attorney_token === draft.attorney_token);
+        const slot = { ...data.slot, attorney_name: atty?.name || draft.attorney_token };
+        setDistRules(prev => prev.map(r => r.id === ruleId
+          ? { ...r, slots: [...(r.slots || []), slot] } : r));
+        setDistSlotDraft(p => ({ ...p, [ruleId]: { attorney_token:'', weight:1, max_capacity:'' } }));
+      }
+    } catch { /* silent */ } finally { setDistSaving(false); }
+  };
+
+  const removeDistSlot = async (ruleId, slotId) => {
+    try {
+      await fetch(`/api/enterprise/distribution-rules/${ruleId}/slots/${slotId}`,
+        { method: 'DELETE', credentials: 'include' });
+      setDistRules(prev => prev.map(r => r.id === ruleId
+        ? { ...r, slots: (r.slots || []).filter(s => s.id !== slotId) } : r));
+    } catch { /* silent */ }
+  };
+
+  const updateDistSlot = async (ruleId, slotId, patch) => {
+    try {
+      const res  = await fetch(`/api/enterprise/distribution-rules/${ruleId}/slots/${slotId}`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      const data = await res.json();
+      if (data.slot) {
+        setDistRules(prev => prev.map(r => r.id === ruleId
+          ? { ...r, slots: (r.slots || []).map(s => s.id === slotId ? { ...s, ...data.slot } : s) } : r));
+      }
+    } catch { /* silent */ }
   };
 
   const fetchEscalation = async () => {
@@ -6319,7 +6437,8 @@ export default function AttorneyDashboard() {
                   { id: 'report',      label: '📊 Report' },
                   { id: 'performance', label: '🏆 Performance' },
                   { id: 'escalation', label: `⚡ Escalation${escalationStale.length > 0 ? ` (${escalationStale.length})` : ''}` },
-                  { id: 'scripts',    label: '📝 Intake Scripts' },
+                  { id: 'scripts',       label: '📝 Intake Scripts' },
+                  { id: 'distribution',  label: `🔄 Distribution${distRules.filter(r=>r.active).length > 0 ? ` (${distRules.filter(r=>r.active).length})` : ''}` },
                   ...(attorney?.is_firm_admin ? [
                     { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
                     { id: 'security', label: `🛡 Security${secEventsTotal > 0 && enterpriseView === 'security' ? ` (${secEventsTotal})` : ''}` },
@@ -6329,8 +6448,9 @@ export default function AttorneyDashboard() {
                     setEnterpriseView(v.id);
                     if (v.id === 'leads'    && allLeads.length === 0)  fetchAllLeads();
                     if (v.id === 'performance' && !perfFetched)              fetchPerformance();
-                    if (v.id === 'escalation'  && !escalationFetched)        fetchEscalation();
-                    if (v.id === 'scripts'     && !intakeScriptsFetched)     fetchIntakeScripts();
+                    if (v.id === 'escalation'   && !escalationFetched)       fetchEscalation();
+                    if (v.id === 'scripts'      && !intakeScriptsFetched)    fetchIntakeScripts();
+                    if (v.id === 'distribution' && !distFetched)             fetchDistribution();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
                   }}
@@ -7602,6 +7722,265 @@ export default function AttorneyDashboard() {
                             <p className="text-[11px] text-gray-400 leading-relaxed">{desc}</p>
                           </div>
                         ))}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* ── Smart Lead Distribution view ── */}
+              {enterpriseView === 'distribution' && (() => {
+                const METHOD_META = {
+                  round_robin:     { label: 'Round Robin',     icon: '🔄', desc: 'Cycles through attorneys in order of least-recently assigned.' },
+                  weighted:        { label: 'Weighted',        icon: '⚖️',  desc: 'Randomly assigns leads proportional to each attorney\'s weight.' },
+                  capacity_based:  { label: 'Capacity Based',  icon: '📊', desc: 'Routes to the attorney with the most remaining capacity.' },
+                  random:          { label: 'Random',          icon: '🎲', desc: 'Distributes uniformly at random among eligible attorneys.' },
+                };
+                return (
+                  <div className="space-y-5">
+                    {/* Header */}
+                    <div className="bg-gradient-to-r from-indigo-600 to-violet-600 rounded-2xl p-5 text-white">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <p className="text-lg font-bold">Smart Lead Distribution</p>
+                          <p className="text-indigo-100 text-sm mt-0.5">Auto-assign incoming leads to attorneys using round-robin, weighted, or capacity-based routing</p>
+                        </div>
+                        {attorney?.is_firm_admin && (
+                          <button onClick={() => setShowDistForm(true)}
+                            className="flex items-center gap-1.5 bg-white text-indigo-700 hover:bg-indigo-50 text-sm font-bold px-4 py-2 rounded-xl transition-colors">
+                            + New Rule
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-4 gap-3 mt-4">
+                        {Object.entries(METHOD_META).map(([key, m]) => (
+                          <div key={key} className="bg-white/10 rounded-xl p-3 text-center">
+                            <p className="text-xl">{m.icon}</p>
+                            <p className="text-xs font-bold mt-1">{m.label}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* New rule form */}
+                    {showDistForm && (
+                      <div className="bg-white rounded-2xl border border-indigo-200 p-5 shadow-sm">
+                        <p className="text-sm font-bold text-gray-900 mb-4">New Distribution Rule</p>
+                        <div className="grid grid-cols-2 gap-3">
+                          <div className="col-span-2">
+                            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Rule Name *</label>
+                            <input value={distDraft.rule_name} onChange={e => setDistDraft(p => ({ ...p, rule_name: e.target.value }))}
+                              placeholder="e.g. Personal Injury Round Robin"
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300" />
+                          </div>
+                          <div>
+                            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Method</label>
+                            <select value={distDraft.method} onChange={e => setDistDraft(p => ({ ...p, method: e.target.value }))}
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300 bg-white">
+                              {Object.entries(METHOD_META).map(([k, m]) => <option key={k} value={k}>{m.icon} {m.label}</option>)}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Priority (higher = first)</label>
+                            <input type="number" min="0" value={distDraft.priority}
+                              onChange={e => setDistDraft(p => ({ ...p, priority: e.target.value }))}
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300" />
+                          </div>
+                          <div>
+                            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Case Type Filter (optional)</label>
+                            <input value={distDraft.case_type_slug} onChange={e => setDistDraft(p => ({ ...p, case_type_slug: e.target.value }))}
+                              placeholder="e.g. personal_injury (blank = all)"
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300" />
+                          </div>
+                          <div>
+                            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Office Filter (optional)</label>
+                            <select value={distDraft.office_id} onChange={e => setDistDraft(p => ({ ...p, office_id: e.target.value }))}
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300 bg-white">
+                              <option value="">All offices</option>
+                              {enterpriseOffices.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+                            </select>
+                          </div>
+                        </div>
+                        <p className="text-xs text-indigo-600 bg-indigo-50 rounded-lg px-3 py-2 mt-3">
+                          {METHOD_META[distDraft.method]?.desc}
+                        </p>
+                        <div className="flex gap-2 mt-4">
+                          <button onClick={createDistRule} disabled={!distDraft.rule_name.trim() || distSaving}
+                            className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-bold px-4 py-2 rounded-xl transition-colors">
+                            {distSaving ? <Loader size={12} className="animate-spin" /> : null} Create Rule
+                          </button>
+                          <button onClick={() => setShowDistForm(false)}
+                            className="text-sm text-gray-400 hover:text-gray-600 px-4 py-2 rounded-xl border border-gray-200">
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Rules list */}
+                    {distLoading && distRules.length === 0 ? (
+                      <div className="flex justify-center py-12"><Loader size={20} className="animate-spin text-indigo-400" /></div>
+                    ) : distRules.length === 0 ? (
+                      <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center">
+                        <p className="text-3xl mb-2">🔄</p>
+                        <p className="text-sm font-semibold text-gray-700">No distribution rules yet</p>
+                        <p className="text-xs text-gray-400 mt-1">Create a rule to start auto-assigning leads to attorneys as they arrive.</p>
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {distRules.map(rule => {
+                          const meta = METHOD_META[rule.method] || {};
+                          const isOpen = distExpanded === rule.id;
+                          const slotDraft = distSlotDraft[rule.id] || { attorney_token:'', weight:1, max_capacity:'' };
+                          const load = distLoadStats[rule.id] || null;
+                          return (
+                            <div key={rule.id} className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                              {/* Rule header row */}
+                              <div className="flex items-center gap-3 px-5 py-4">
+                                <span className="text-2xl">{meta.icon}</span>
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <p className="text-sm font-bold text-gray-900">{rule.rule_name}</p>
+                                    <span className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${rule.active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-400'}`}>
+                                      {rule.active ? 'Active' : 'Paused'}
+                                    </span>
+                                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 font-semibold">{meta.label}</span>
+                                    {rule.case_type_slug && <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-mono">{rule.case_type_slug}</span>}
+                                    {rule.office_id && <span className="text-[11px] text-gray-400">📍 {enterpriseOffices.find(o => o.id == rule.office_id)?.name || `Office ${rule.office_id}`}</span>}
+                                  </div>
+                                  <p className="text-xs text-gray-400 mt-0.5">{(rule.slots || []).length} attorney{(rule.slots||[]).length !== 1 ? 's' : ''} in pool · Priority {rule.priority}</p>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <button onClick={() => patchDistRule(rule.id, { active: !rule.active })}
+                                    className={`text-xs px-3 py-1.5 rounded-lg font-semibold border transition-colors ${rule.active ? 'border-amber-200 text-amber-600 hover:bg-amber-50' : 'border-green-200 text-green-600 hover:bg-green-50'}`}>
+                                    {rule.active ? 'Pause' : 'Resume'}
+                                  </button>
+                                  <button onClick={() => { setDistExpanded(isOpen ? null : rule.id); if (!isOpen) fetchDistLoad(rule.id); }}
+                                    className="text-xs px-3 py-1.5 rounded-lg font-semibold border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">
+                                    {isOpen ? 'Close' : 'Configure'}
+                                  </button>
+                                  <button onClick={() => deleteDistRule(rule.id)}
+                                    className="text-xs px-3 py-1.5 rounded-lg border border-red-100 text-red-400 hover:bg-red-50 transition-colors">
+                                    Delete
+                                  </button>
+                                </div>
+                              </div>
+
+                              {/* Expanded slot configuration + load stats */}
+                              {isOpen && (
+                                <div className="border-t border-gray-100 px-5 py-4 space-y-4">
+                                  {/* Load stats */}
+                                  {distLoadFetching[rule.id] ? (
+                                    <div className="flex items-center gap-2 text-xs text-gray-400"><Loader size={12} className="animate-spin" /> Loading workload…</div>
+                                  ) : load && load.length > 0 ? (
+                                    <div>
+                                      <p className="text-xs font-bold text-gray-700 mb-2">Current Workload</p>
+                                      <div className="grid gap-2">
+                                        {load.map(s => {
+                                          const active = parseInt(s.active_leads, 10);
+                                          const cap    = s.max_capacity;
+                                          const pct    = cap ? Math.min(100, Math.round(100 * active / cap)) : null;
+                                          return (
+                                            <div key={s.id} className="flex items-center gap-3 bg-gray-50 rounded-xl px-3 py-2.5">
+                                              <div className="w-7 h-7 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 text-xs font-bold">
+                                                {(s.attorney_name || '?').charAt(0).toUpperCase()}
+                                              </div>
+                                              <div className="flex-1 min-w-0">
+                                                <p className="text-xs font-semibold text-gray-800">{s.attorney_name}</p>
+                                                <div className="flex items-center gap-2 mt-0.5">
+                                                  <p className="text-[11px] text-gray-400">{active} active{cap ? ` / ${cap} max` : ''}</p>
+                                                  {s.last_assigned_at && <p className="text-[11px] text-gray-300">last: {new Date(s.last_assigned_at).toLocaleString()}</p>}
+                                                </div>
+                                                {pct !== null && (
+                                                  <div className="w-full bg-gray-200 rounded-full h-1 mt-1">
+                                                    <div className={`h-1 rounded-full transition-all ${pct >= 90 ? 'bg-red-400' : pct >= 70 ? 'bg-amber-400' : 'bg-green-400'}`}
+                                                      style={{ width: `${pct}%` }} />
+                                                  </div>
+                                                )}
+                                              </div>
+                                              {rule.method === 'weighted' && (
+                                                <div className="text-right shrink-0">
+                                                  <p className="text-[11px] text-gray-400">weight</p>
+                                                  <input type="number" min="1" defaultValue={s.weight}
+                                                    onBlur={e => updateDistSlot(rule.id, s.id, { weight: parseInt(e.target.value) || 1 })}
+                                                    className="w-14 text-xs border border-gray-200 rounded-lg px-2 py-1 text-center focus:outline-none focus:ring-2 focus:ring-indigo-300" />
+                                                </div>
+                                              )}
+                                              <button onClick={() => removeDistSlot(rule.id, s.id)}
+                                                className="text-red-300 hover:text-red-500 text-lg leading-none transition-colors">×</button>
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                  ) : null}
+
+                                  {/* Current pool (from rule.slots) */}
+                                  {(rule.slots || []).filter(s => !load?.find(l => l.id === s.id)).length > 0 && (
+                                    <div>
+                                      <p className="text-xs font-bold text-gray-700 mb-2">Attorney Pool</p>
+                                      <div className="space-y-1.5">
+                                        {(rule.slots || []).map(s => (
+                                          <div key={s.id} className="flex items-center justify-between text-xs bg-gray-50 rounded-xl px-3 py-2">
+                                            <span className="font-semibold text-gray-700">{s.attorney_name || s.attorney_token}</span>
+                                            <div className="flex items-center gap-3 text-gray-400">
+                                              {s.max_capacity && <span>max {s.max_capacity}</span>}
+                                              {rule.method === 'weighted' && <span>weight {s.weight}</span>}
+                                              <button onClick={() => removeDistSlot(rule.id, s.id)}
+                                                className="text-red-300 hover:text-red-500 text-base leading-none">×</button>
+                                            </div>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {/* Add attorney to pool */}
+                                  {attorney?.is_firm_admin && (
+                                    <div className="border-t border-gray-100 pt-4">
+                                      <p className="text-xs font-bold text-gray-700 mb-2">Add Attorney to Pool</p>
+                                      <div className="flex gap-2 flex-wrap">
+                                        <select value={slotDraft.attorney_token || ''}
+                                          onChange={e => setDistSlotDraft(p => ({ ...p, [rule.id]: { ...(p[rule.id]||{}), attorney_token: e.target.value } }))}
+                                          className="text-sm border border-gray-200 rounded-xl px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-300">
+                                          <option value="">Select attorney…</option>
+                                          {enterpriseAttorneys.filter(a => !(rule.slots||[]).find(s => s.attorney_token === a.attorney_token)).map(a => (
+                                            <option key={a.attorney_token} value={a.attorney_token}>{a.name}</option>
+                                          ))}
+                                        </select>
+                                        {rule.method === 'weighted' && (
+                                          <input type="number" min="1" value={slotDraft.weight ?? 1}
+                                            onChange={e => setDistSlotDraft(p => ({ ...p, [rule.id]: { ...(p[rule.id]||{}), weight: e.target.value } }))}
+                                            placeholder="Weight"
+                                            className="w-20 text-sm border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-300" />
+                                        )}
+                                        <input type="number" min="1" value={slotDraft.max_capacity ?? ''}
+                                          onChange={e => setDistSlotDraft(p => ({ ...p, [rule.id]: { ...(p[rule.id]||{}), max_capacity: e.target.value } }))}
+                                          placeholder="Max leads (optional)"
+                                          className="w-40 text-sm border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-300" />
+                                        <button onClick={() => addDistSlot(rule.id)} disabled={!slotDraft.attorney_token || distSaving}
+                                          className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-bold px-4 py-2 rounded-xl transition-colors">
+                                          {distSaving ? <Loader size={12} className="animate-spin" /> : null} Add
+                                        </button>
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* How rules match */}
+                    <div className="bg-indigo-50 border border-indigo-100 rounded-2xl p-5">
+                      <p className="text-sm font-bold text-indigo-900 mb-2">How Rule Matching Works</p>
+                      <div className="space-y-1.5 text-xs text-indigo-700">
+                        <p>• When a lead arrives, the engine finds the highest-priority active rule whose <strong>case type</strong> and <strong>office</strong> filters match the lead.</p>
+                        <p>• It then picks the next attorney from the rule's pool using the configured method, skipping anyone at max capacity.</p>
+                        <p>• If no rule matches, or the pool is fully at capacity, the lead is left unassigned and escalation rules may notify an admin.</p>
+                        <p>• Rules with <strong>blank</strong> case type / office filters act as catch-alls and match every lead (lower priority prevents them from blocking specific rules).</p>
                       </div>
                     </div>
                   </div>
