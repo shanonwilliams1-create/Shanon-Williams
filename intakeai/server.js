@@ -8620,6 +8620,54 @@ app.get('/api/admin/square-plans', async (req, res) => {
   }
 });
 
+// GET /api/admin/login-link?email=EMAIL&key=ADMIN_KEY
+// Returns a fresh password-setup URL for any attorney — useful when welcome email wasn't received
+app.get('/api/admin/login-link', async (req, res) => {
+  const adminKey = process.env.ADMIN_KEY || `setup-${(SQUARE_APP_ID || 'sq').slice(-8)}`;
+  if (!req.query.key || req.query.key !== adminKey) {
+    return res.status(403).json({ error: `Forbidden — pass ?key=ADMIN_KEY (your key ends with: ...${adminKey.slice(-6)})` });
+  }
+  const email = (req.query.email || '').trim().toLowerCase();
+  if (!email) return res.status(400).json({ error: 'Pass ?email=attorney@example.com' });
+  if (!dbPool) return res.status(503).json({ error: 'No database connected' });
+  try {
+    // Find attorney by email
+    const { rows: attyRows } = await dbPool.query(
+      `SELECT a.attorney_token, a.name, a.email, c.firm_name, c.plan
+       FROM intakeai_attorneys a
+       JOIN intakeai_clients c ON c.client_token = a.client_token
+       WHERE LOWER(a.email) = $1
+       ORDER BY a.created_at DESC LIMIT 1`,
+      [email]
+    );
+    if (!attyRows.length) return res.status(404).json({ error: `No attorney found with email: ${email}` });
+    const atty = attyRows[0];
+
+    // Generate a fresh reset token (48-hour expiry)
+    const resetToken   = generateToken();
+    const resetExpires = new Date(Date.now() + 48 * 3600 * 1000).toISOString();
+    await dbPool.query(
+      `INSERT INTO intakeai_attorney_accounts (attorney_token, reset_token, reset_expires)
+       VALUES ($1,$2,$3)
+       ON CONFLICT (attorney_token) DO UPDATE SET reset_token=$2, reset_expires=$3`,
+      [atty.attorney_token, resetToken, resetExpires]
+    );
+
+    const APP = process.env.APP_URL || 'https://www.myintakeai.com';
+    const setupUrl = `${APP}/attorney/set-password?token=${resetToken}`;
+    res.json({
+      ok: true,
+      attorney: atty.name,
+      firm: atty.firm_name,
+      plan: atty.plan,
+      setup_url: setupUrl,
+      instructions: 'Open setup_url in your browser to set your password and log in. Link expires in 48 hours.',
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // ── Square public config — used by onboarding payment form ───────────────────
 app.get('/api/square/config', (_req, res) => {
   res.json({
