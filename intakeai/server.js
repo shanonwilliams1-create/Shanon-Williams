@@ -1,5 +1,4 @@
 import express from 'express';
-import nodemailer from 'nodemailer';
 
 process.on('uncaughtException', err => console.error('[crash] uncaughtException:', err.message, err.stack));
 process.on('unhandledRejection', (reason) => console.error('[crash] unhandledRejection:', reason));
@@ -13,6 +12,7 @@ import { promisify } from 'util';
 import { createRequire } from 'module';
 import pg from 'pg';
 const require = createRequire(import.meta.url);
+const nodemailer = require('nodemailer');
 const { Pool } = pg;
 const scryptAsync = promisify(scrypt);
 
