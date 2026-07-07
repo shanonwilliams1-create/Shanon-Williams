@@ -2351,7 +2351,7 @@ app.get('/api/tts', async (req, res) => {
         text,
         model_id: 'eleven_turbo_v2',
         voice_settings: { stability: 0.75, similarity_boost: 0.75, speed: 0.85 },
-        output_format: 'mp3_44100_128',
+        output_format: 'mp3_22050_32',
       }),
     });
     if (!r.ok) throw new Error(`ElevenLabs ${r.status}: ${await r.text()}`);
