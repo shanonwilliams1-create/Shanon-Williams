@@ -1521,7 +1521,7 @@ function parseSpokenEmail(speech) {
     .replace(/\bdouble-u\b/g, 'w').replace(/\bdoubleyou\b/g, 'w').replace(/\bdouble u\b/g, 'w')
     .replace(/\bare\b/g, 'r').replace(/\bare\b/g, 'r');
   // Map phonetic words to single letters, collapse spaced-out letters
-  const tokens = s.split(/\s+/);
+  const tokens = s.split(/\s+/).map(t => t.replace(/[.,!?]+$/, ''));
   const mapped = tokens.map(t => {
     if ('@._-'.includes(t)) return t;
     if (t.length === 1 && /[a-z0-9]/.test(t)) return t;
@@ -1633,7 +1633,7 @@ function parseLetterStrict(speech) {
   ]);
   const tldWords = new Set(['com','net','org','edu','gov','io','co','us','info','biz','law','legal','email']);
 
-  const tokens = s.split(/\s+/);
+  const tokens = s.split(/\s+/).map(t => t.replace(/[.,!?]+$/, ''));
   return tokens.map(t => {
     if (!t) return '';
     if (/^[@._\-]$/.test(t)) return t;
@@ -5639,7 +5639,7 @@ app.post('/api/phone/gather', async (req, res) => {
         sendPostCallSms(session.phone, session.name, '', session.firmName, session).catch(console.error);
         return res.type('text/xml').send(twiml(say(skipMsg, session.lang === 'es' ? VOICE_FEMALE_ES : v) + '<Hangup/>'));
       }
-      const parsed = parseSpokenEmail(speech);
+      const parsed = parseLetterStrict(speech);
       session.email            = parsed;
       session.emailRaw         = speech;
       session.emailAttempts    = 1;
