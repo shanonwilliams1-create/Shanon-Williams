@@ -12755,6 +12755,81 @@ app.post('/api/contact/custom-plan', async (req, res) => {
   }
 });
 
+// ── Self-serve widget signup ──────────────────────────────────────────────────
+// POST /api/widget-signup  — called from /get-widget page
+// Creates a starter account, returns Square checkout URL for the $99 setup fee
+app.post('/api/widget-signup', async (req, res) => {
+  const {
+    businessName, contactName, email, phone = '',
+    website = '', businessType = 'other', formSubject = 'matter',
+    businessOpen = '09:00', businessClose = '17:00',
+    timezone = 'America/New_York', calendarEnabled = true,
+  } = req.body || {};
+
+  if (!businessName || !businessName.trim()) return res.status(400).json({ error: 'Business name is required' });
+  if (!email       || !email.trim())        return res.status(400).json({ error: 'Email address is required' });
+
+  const APP         = process.env.APP_URL || 'https://www.myintakeai.com';
+  const token       = generateToken(16);
+  const attyToken   = generateToken(16);
+  const resetToken  = generateToken();
+  const resetExpires = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString();
+
+  if (dbPool) {
+    try {
+      await dbPool.query(
+        `INSERT INTO intakeai_clients
+         (client_token, plan, firm_name, website, attorney_name, attorney_email, attorney_phone,
+          timezone, business_open, business_close, form_subject, calendar_enabled)
+         VALUES ($1,'starter',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [token, businessName.trim(), website.trim(),
+         (contactName || businessName).trim(), email.trim(), phone.trim(),
+         timezone, businessOpen, businessClose, formSubject.trim() || 'matter', !!calendarEnabled]
+      );
+      await dbPool.query(
+        `INSERT INTO intakeai_attorneys (attorney_token, client_token, name, phone, email, role, rotation_order)
+         VALUES ($1,$2,$3,$4,$5,'associate',0)`,
+        [attyToken, token, (contactName || businessName).trim(), phone.trim(), email.trim()]
+      );
+      await dbPool.query(
+        `INSERT INTO intakeai_attorney_accounts (attorney_token, reset_token, reset_expires)
+         VALUES ($1,$2,$3) ON CONFLICT (attorney_token) DO UPDATE SET reset_token=$2, reset_expires=$3`,
+        [attyToken, resetToken, resetExpires]
+      );
+    } catch (e) {
+      console.error('[widget-signup] DB error:', e.message);
+      return res.status(500).json({ error: 'Account creation failed. Please try again.' });
+    }
+  }
+
+  // Square $99 setup checkout
+  let checkoutUrl = null;
+  if (USE_SQUARE && SQUARE_TOKEN && SQUARE_LOC_ID) {
+    try {
+      const result = await squarePost('/online-checkout/payment-links', {
+        idempotency_key: `widget-signup-${token}`,
+        checkout_options: {
+          redirect_url: `${APP}/get-widget?checkout=success&token=${token}`,
+          ask_for_shipping_address: false,
+        },
+        quick_pay: {
+          name:        `IntakeAI Lead Capture Widget — Setup for ${businessName.trim()}`,
+          price_money: { amount: 9900, currency: 'USD' },
+          location_id: SQUARE_LOC_ID,
+        },
+      });
+      checkoutUrl = result.payment_link?.url || null;
+    } catch (e) {
+      console.error('[widget-signup] Square checkout error:', e.message);
+    }
+  }
+
+  const setupUrl  = `${APP}/attorney/set-password?token=${resetToken}`;
+  const embedCode = `<iframe\n  src="${APP}/intake-form?token=${token}"\n  width="100%"\n  height="520"\n  frameborder="0"\n  style="border:0;border-radius:12px"\n></iframe>`;
+
+  res.json({ ok: true, client_token: token, checkout_url: checkoutUrl, setup_url: setupUrl, embed_code: embedCode });
+});
+
 // ── Widget settings (attorney-facing, JWT-protected) ─────────────────────────
 // PATCH /api/widget-settings  → toggle calendar on/off, set form_subject
 app.patch('/api/widget-settings', requireAttorneyAuth, async (req, res) => {
