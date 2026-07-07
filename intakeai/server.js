@@ -7513,7 +7513,7 @@ app.post('/api/onboarding/save', async (req, res) => {
   }
 
   // Send confirmation email — enterprise gets a custom inquiry response; others get setup details
-  if (SENDGRID_KEY && primaryAtty.email) {
+  if (primaryAtty.email) {
     if (plan === 'enterprise') {
       const enterpriseHtml = `<div style="font-family:-apple-system,sans-serif;max-width:520px;margin:32px auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08)">
   <div style="background:linear-gradient(135deg,#7c3aed,#6d28d9);padding:28px 32px">
