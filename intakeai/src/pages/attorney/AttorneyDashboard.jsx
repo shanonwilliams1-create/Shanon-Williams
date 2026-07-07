@@ -762,6 +762,17 @@ export default function AttorneyDashboard() {
   const [importResult, setImportResult]           = useState(null); // {job_id, total}
   const [importJobDetail, setImportJobDetail]     = useState(null);
 
+  // ── Reports (Feature 18) ──────────────────────────────────────────────────
+  const [reportsFetched, setReportsFetched]       = useState(false);
+  const [reportsLoading, setReportsLoading]       = useState(false);
+  const [reportsDays, setReportsDays]             = useState(30);
+  const [reportSummary, setReportSummary]         = useState(null);
+  const [reportFunnel, setReportFunnel]           = useState([]);
+  const [reportDaily, setReportDaily]             = useState([]);
+  const [reportBreakdown, setReportBreakdown]     = useState({});
+  const [reportDim, setReportDim]                 = useState('source');
+  const [reportExporting, setReportExporting]     = useState(false);
+
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
   const [emailContactTotal, setEmailContactTotal] = useState(0);
@@ -2415,6 +2426,53 @@ export default function AttorneyDashboard() {
     setImportStep(0); setImportFile(null);
     setImportPreview(null); setImportFieldMap({});
     setImportResult(null); setImportRunning(false);
+  };
+
+  // ── Reports helpers (Feature 18) ─────────────────────────────────────────────
+
+  const fetchReports = async (days = reportsDays, dim = reportDim) => {
+    setReportsLoading(true);
+    try {
+      const [sumRes, funnelRes, dailyRes, breakRes] = await Promise.all([
+        fetch(`/api/enterprise/reports/summary?days=${days}`,          { credentials: 'include' }),
+        fetch(`/api/enterprise/reports/funnel?days=${days}`,           { credentials: 'include' }),
+        fetch(`/api/enterprise/reports/daily?days=${days}`,            { credentials: 'include' }),
+        fetch(`/api/enterprise/reports/breakdown?days=${days}&dim=${dim}&limit=10`, { credentials: 'include' }),
+      ]);
+      const [sumData, funnelData, dailyData, breakData] = await Promise.all([
+        sumRes.json(), funnelRes.json(), dailyRes.json(), breakRes.json(),
+      ]);
+      setReportSummary(sumData.current || null);
+      setReportFunnel(funnelData.funnel || []);
+      setReportDaily(dailyData.daily || []);
+      setReportBreakdown(breakData);
+      setReportsFetched(true);
+    } catch { /* silent */ } finally { setReportsLoading(false); }
+  };
+
+  const fetchBreakdown = async (dim, days = reportsDays) => {
+    try {
+      const res  = await fetch(`/api/enterprise/reports/breakdown?days=${days}&dim=${dim}&limit=10`, { credentials: 'include' });
+      const data = await res.json();
+      setReportBreakdown(data);
+    } catch { /* silent */ }
+  };
+
+  const exportReport = async (type) => {
+    setReportExporting(true);
+    try {
+      const url = `/api/enterprise/reports/export?type=${type}&days=${reportsDays}`;
+      const res = await fetch(url, { credentials: 'include' });
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const cd   = res.headers.get('Content-Disposition') || '';
+      const fn   = cd.match(/filename="([^"]+)"/)?.[1] || `${type}-export.csv`;
+      const a    = document.createElement('a');
+      a.href     = URL.createObjectURL(blob);
+      a.download = fn;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } catch { /* silent */ } finally { setReportExporting(false); }
   };
 
   // ── Attorney scorecard helpers ────────────────────────────────────────────────
@@ -7682,6 +7740,7 @@ export default function AttorneyDashboard() {
                   { id: 'formbuilder',   label: `📝 Intake Forms${forms.length > 0 ? ` (${forms.length})` : ''}` },
                   { id: 'portal',        label: `🔗 Client Portal${portalLinksTotal > 0 ? ` (${portalLinksTotal})` : ''}` },
                   { id: 'import',        label: `📥 Import${importJobs.filter(j=>j.status==='running').length > 0 ? ' ⏳' : ''}` },
+                  { id: 'reports',       label: '📊 Reports' },
                   ...(attorney?.is_firm_admin ? [
                     { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
                     { id: 'security', label: `🛡 Security${secEventsTotal > 0 && enterpriseView === 'security' ? ` (${secEventsTotal})` : ''}` },
@@ -7709,6 +7768,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'formbuilder'  && !formsFetched)             fetchForms();
                     if (v.id === 'portal'       && !portalLinksFetched)       fetchPortalLinks();
                     if (v.id === 'import'       && !importJobsFetched)         fetchImportJobs();
+                    if (v.id === 'reports'      && !reportsFetched)            fetchReports();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
                   }}
@@ -12899,6 +12959,190 @@ export default function AttorneyDashboard() {
                           </div>
                         </div>
                       </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* ── Reports & Export (Feature 18) ── */}
+              {enterpriseView === 'reports' && (() => {
+                const DAYS_OPTS = [7, 30, 60, 90, 180, 365];
+                const DIM_OPTS  = [
+                  { val: 'source',      label: 'Lead Source' },
+                  { val: 'case_type',   label: 'Case Type' },
+                  { val: 'caller_state',label: 'State' },
+                ];
+
+                const FUNNEL_LABELS = {
+                  new: 'New', read: 'Reviewed', contacted: 'Contacted',
+                  qualified: 'Qualified', booked: 'Booked', closed: 'Closed',
+                  not_interested: 'Not a Fit', lost: 'Lost',
+                };
+                const FUNNEL_COLORS = {
+                  new: 'bg-blue-400', read: 'bg-indigo-400', contacted: 'bg-violet-400',
+                  qualified: 'bg-purple-400', booked: 'bg-green-500', closed: 'bg-gray-400',
+                  not_interested: 'bg-amber-400', lost: 'bg-red-400',
+                };
+
+                const totalLeads   = parseInt(reportSummary?.total_leads || 0);
+                const funnelMax    = Math.max(...reportFunnel.map(f => parseInt(f.count) || 0), 1);
+                const dailyMax     = Math.max(...reportDaily.map(d => parseInt(d.leads) || 0), 1);
+                const breakdownMax = Math.max(...(reportBreakdown.rows || []).map(r => parseInt(r.total) || 0), 1);
+
+                const delta = (cur, prev) => {
+                  if (!cur || !prev || parseFloat(prev) === 0) return null;
+                  const d = ((parseFloat(cur) - parseFloat(prev)) / parseFloat(prev)) * 100;
+                  return { value: Math.abs(d).toFixed(0), up: d >= 0 };
+                };
+
+                return (
+                  <div className="space-y-6">
+                    {/* Controls */}
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        {DAYS_OPTS.map(d => (
+                          <button key={d} onClick={() => {
+                            setReportsDays(d);
+                            setReportsFetched(false);
+                            fetchReports(d, reportDim);
+                          }}
+                            className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition ${
+                              reportsDays === d ? 'bg-violet-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                            }`}>
+                            {d === 365 ? '1yr' : `${d}d`}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button onClick={() => exportReport('leads')} disabled={reportExporting}
+                          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-gray-200 rounded-lg text-gray-700 hover:bg-gray-50 disabled:opacity-50 transition">
+                          ⬇ Export Leads CSV
+                        </button>
+                        <button onClick={() => exportReport('attorneys')} disabled={reportExporting}
+                          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-gray-200 rounded-lg text-gray-700 hover:bg-gray-50 disabled:opacity-50 transition">
+                          ⬇ Attorney Performance CSV
+                        </button>
+                      </div>
+                    </div>
+
+                    {reportsLoading && !reportSummary ? (
+                      <div className="text-center py-16 text-gray-400 text-sm">Loading reports…</div>
+                    ) : (
+                      <>
+                        {/* KPI cards */}
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                          {[
+                            { label: 'Total Leads', val: totalLeads, prev: reportSummary ? delta(totalLeads, parseInt(reportSummary?.total_leads || 0)) : null, format: v => v },
+                            { label: 'Conversion Rate', val: `${reportSummary?.conversion_rate || 0}%`, sub: `${reportSummary?.conversions || 0} converted` },
+                            { label: 'Avg AI Score', val: reportSummary?.avg_score ? `${reportSummary.avg_score}/100` : '—', sub: 'across scored leads' },
+                            { label: 'Avg Response Time', val: reportSummary?.avg_response_min ? `${Math.round(reportSummary.avg_response_min / 60)}h ${reportSummary.avg_response_min % 60}m` : '—', sub: 'to first contact' },
+                          ].map(({ label, val, sub }) => (
+                            <div key={label} className="bg-white border border-gray-100 rounded-xl p-4">
+                              <p className="text-xs text-gray-400 mb-1">{label}</p>
+                              <p className="text-2xl font-bold text-gray-900 tabular-nums">{val}</p>
+                              {sub && <p className="text-xs text-gray-400 mt-0.5">{sub}</p>}
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* Volume chart */}
+                        {reportDaily.length > 0 && (
+                          <div className="bg-white border border-gray-100 rounded-xl p-5">
+                            <p className="text-sm font-bold text-gray-700 mb-4">Lead Volume — last {reportsDays} days</p>
+                            <div className="flex items-end gap-0.5 h-28">
+                              {reportDaily.map(d => (
+                                <div key={d.day} className="flex-1 flex flex-col items-center justify-end gap-0.5" title={`${d.day}: ${d.leads} leads, ${d.conversions} converted`}>
+                                  {parseInt(d.conversions) > 0 && (
+                                    <div className="w-full bg-green-400 rounded-sm"
+                                      style={{ height: `${Math.max(2, (parseInt(d.conversions) / dailyMax) * 112 * 0.8)}px` }} />
+                                  )}
+                                  <div className="w-full bg-violet-200 rounded-sm hover:bg-violet-400 transition"
+                                    style={{ height: `${Math.max(2, ((parseInt(d.leads) - parseInt(d.conversions)) / dailyMax) * 112 * 0.8)}px` }} />
+                                </div>
+                              ))}
+                            </div>
+                            <div className="flex items-center gap-4 mt-3">
+                              <div className="flex items-center gap-1.5"><div className="w-3 h-3 bg-violet-200 rounded-sm" /><span className="text-xs text-gray-500">Leads</span></div>
+                              <div className="flex items-center gap-1.5"><div className="w-3 h-3 bg-green-400 rounded-sm" /><span className="text-xs text-gray-500">Conversions</span></div>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Funnel */}
+                        {reportFunnel.length > 0 && (
+                          <div className="bg-white border border-gray-100 rounded-xl p-5">
+                            <p className="text-sm font-bold text-gray-700 mb-4">Conversion Funnel</p>
+                            <div className="space-y-2">
+                              {reportFunnel.filter(f => parseInt(f.count) > 0).map(f => (
+                                <div key={f.status} className="flex items-center gap-3">
+                                  <span className="text-xs text-gray-500 w-28 text-right shrink-0">{FUNNEL_LABELS[f.status] || f.status}</span>
+                                  <div className="flex-1 bg-gray-100 rounded-full h-6 overflow-hidden">
+                                    <div
+                                      className={`h-full rounded-full flex items-center justify-end pr-2 transition-all ${FUNNEL_COLORS[f.status] || 'bg-violet-400'}`}
+                                      style={{ width: `${Math.max(4, (parseInt(f.count) / funnelMax) * 100)}%` }}>
+                                      <span className="text-white text-xs font-bold">{f.count}</span>
+                                    </div>
+                                  </div>
+                                  <span className="text-xs text-gray-400 w-12 shrink-0">
+                                    {totalLeads ? `${Math.round((parseInt(f.count) / totalLeads) * 100)}%` : ''}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Breakdown table */}
+                        <div className="bg-white border border-gray-100 rounded-xl p-5">
+                          <div className="flex items-center justify-between mb-4">
+                            <p className="text-sm font-bold text-gray-700">Breakdown by</p>
+                            <div className="flex items-center gap-1">
+                              {DIM_OPTS.map(d => (
+                                <button key={d.val} onClick={() => {
+                                  setReportDim(d.val);
+                                  fetchBreakdown(d.val);
+                                }}
+                                  className={`px-3 py-1 text-xs font-semibold rounded-lg transition ${
+                                    reportDim === d.val ? 'bg-violet-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                                  }`}>
+                                  {d.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          {(reportBreakdown.rows || []).length === 0 ? (
+                            <p className="text-sm text-gray-400 text-center py-4">No data</p>
+                          ) : (
+                            <div className="space-y-2">
+                              {(reportBreakdown.rows || []).map(row => (
+                                <div key={row.label} className="flex items-center gap-3">
+                                  <span className="text-xs text-gray-700 w-36 truncate shrink-0 font-medium">{row.label}</span>
+                                  <div className="flex-1 bg-gray-100 rounded-full h-5 overflow-hidden">
+                                    <div
+                                      className="h-full bg-violet-400 rounded-full"
+                                      style={{ width: `${Math.max(2, (parseInt(row.total) / breakdownMax) * 100)}%` }}
+                                    />
+                                  </div>
+                                  <span className="text-xs text-gray-600 font-mono w-10 text-right shrink-0">{row.total}</span>
+                                  <span className="text-xs text-green-600 w-14 text-right shrink-0">
+                                    {row.conv_rate ? `${row.conv_rate}%` : '—'}
+                                  </span>
+                                  <span className="text-xs text-gray-400 w-12 text-right shrink-0">
+                                    {row.avg_score ? `⭐${row.avg_score}` : ''}
+                                  </span>
+                                </div>
+                              ))}
+                              <div className="flex items-center gap-3 pt-1 border-t border-gray-50">
+                                <span className="text-xs text-gray-400 w-36 shrink-0"></span>
+                                <div className="flex-1" />
+                                <span className="text-xs text-gray-400 w-10 text-right shrink-0">leads</span>
+                                <span className="text-xs text-gray-400 w-14 text-right shrink-0">conv %</span>
+                                <span className="text-xs text-gray-400 w-12 text-right shrink-0">score</span>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </>
                     )}
                   </div>
                 );

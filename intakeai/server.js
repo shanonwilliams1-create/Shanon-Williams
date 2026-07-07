@@ -19411,6 +19411,186 @@ app.get('/api/enterprise/tags/stats', requireAttorneyAuth, async (req, res) => {
 // GET /api/enterprise/leads with tag filter support is handled by adding ?tag= param
 // to the existing enterprise leads endpoint — handled inline below
 
+// ── Reporting & Export Dashboard (Feature 18) ─────────────────────────────────
+
+// GET /api/enterprise/reports/summary — key KPIs for the selected period
+app.get('/api/enterprise/reports/summary', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.json({});
+  const ct   = req.attorney.client_token;
+  const days = Math.min(730, parseInt(req.query.days) || 30);
+  try {
+    const { rows: cur } = await dbPool.query(`
+      SELECT
+        COUNT(*)                                                                          AS total_leads,
+        COUNT(*) FILTER (WHERE attorney_status IN ('booked','closed'))                  AS conversions,
+        ROUND(100.0 * COUNT(*) FILTER (WHERE attorney_status IN ('booked','closed'))
+              / NULLIF(COUNT(*), 0), 1)                                                  AS conversion_rate,
+        COUNT(*) FILTER (WHERE attorney_status = 'new')                                 AS new_leads,
+        COUNT(*) FILTER (WHERE first_contacted_at IS NOT NULL)                          AS contacted,
+        ROUND(AVG(EXTRACT(EPOCH FROM (first_contacted_at - created_at)) / 60)
+              FILTER (WHERE first_contacted_at IS NOT NULL), 0)                          AS avg_response_min,
+        COUNT(DISTINCT claimed_by) FILTER (WHERE claimed_by IS NOT NULL)                AS active_attorneys
+      FROM intakeai_leads
+      WHERE client_token=$1 AND created_at > NOW() - ($2 || ' days')::INTERVAL
+    `, [ct, days]);
+
+    // Previous period for delta
+    const { rows: prev } = await dbPool.query(`
+      SELECT
+        COUNT(*) AS total_leads,
+        ROUND(100.0 * COUNT(*) FILTER (WHERE attorney_status IN ('booked','closed'))
+              / NULLIF(COUNT(*), 0), 1) AS conversion_rate
+      FROM intakeai_leads
+      WHERE client_token=$1
+        AND created_at BETWEEN NOW() - ($2 || ' days')::INTERVAL * 2
+                           AND NOW() - ($2 || ' days')::INTERVAL
+    `, [ct, days]);
+
+    // Avg AI score
+    const { rows: score } = await dbPool.query(`
+      SELECT ROUND(AVG(s.score), 0) AS avg_score
+      FROM intakeai_lead_scores s
+      JOIN intakeai_leads l ON l.lead_token = s.lead_token
+      WHERE l.client_token=$1 AND l.created_at > NOW() - ($2 || ' days')::INTERVAL
+    `, [ct, days]);
+
+    res.json({
+      current: { ...cur[0], avg_score: score[0]?.avg_score || null },
+      previous: prev[0],
+      days,
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/reports/funnel — status stage counts
+app.get('/api/enterprise/reports/funnel', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.json({ funnel: [] });
+  const ct   = req.attorney.client_token;
+  const days = Math.min(730, parseInt(req.query.days) || 30);
+  const STAGES = ['new','read','contacted','qualified','booked','closed','not_interested','lost'];
+  try {
+    const { rows } = await dbPool.query(`
+      SELECT attorney_status AS status, COUNT(*) AS count
+      FROM intakeai_leads
+      WHERE client_token=$1 AND created_at > NOW() - ($2 || ' days')::INTERVAL
+      GROUP BY 1
+    `, [ct, days]);
+    const byStatus = Object.fromEntries(rows.map(r => [r.status, parseInt(r.count)]));
+    const funnel   = STAGES.map(s => ({ status: s, count: byStatus[s] || 0 }));
+    res.json({ funnel, days });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/reports/daily — daily lead volume + conversions
+app.get('/api/enterprise/reports/daily', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.json({ daily: [] });
+  const ct   = req.attorney.client_token;
+  const days = Math.min(365, parseInt(req.query.days) || 30);
+  try {
+    const { rows } = await dbPool.query(`
+      SELECT
+        DATE(created_at)::TEXT                                                         AS day,
+        COUNT(*)                                                                       AS leads,
+        COUNT(*) FILTER (WHERE attorney_status IN ('booked','closed'))                AS conversions
+      FROM intakeai_leads
+      WHERE client_token=$1 AND created_at > NOW() - ($2 || ' days')::INTERVAL
+      GROUP BY 1 ORDER BY 1
+    `, [ct, days]);
+    res.json({ daily: rows, days });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/reports/breakdown — top N by source/state/case_type/office
+app.get('/api/enterprise/reports/breakdown', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.json({ rows: [] });
+  const ct      = req.attorney.client_token;
+  const days    = Math.min(730, parseInt(req.query.days) || 30);
+  const dimension = ['source','case_type','caller_state','office_id'].includes(req.query.dim) ? req.query.dim : 'source';
+  const limit   = Math.min(20, parseInt(req.query.limit) || 10);
+  try {
+    const { rows } = await dbPool.query(`
+      SELECT
+        COALESCE(${dimension}, 'Unknown')                                              AS label,
+        COUNT(*)                                                                        AS total,
+        COUNT(*) FILTER (WHERE attorney_status IN ('booked','closed'))                 AS conversions,
+        ROUND(100.0 * COUNT(*) FILTER (WHERE attorney_status IN ('booked','closed'))
+              / NULLIF(COUNT(*), 0), 1)                                                AS conv_rate,
+        COUNT(*) FILTER (WHERE first_contacted_at IS NOT NULL)                         AS contacted,
+        ROUND(AVG(s.score), 0)                                                         AS avg_score
+      FROM intakeai_leads l
+      LEFT JOIN intakeai_lead_scores s ON s.lead_token = l.lead_token
+      WHERE l.client_token=$1 AND l.created_at > NOW() - ($2 || ' days')::INTERVAL
+      GROUP BY 1 ORDER BY total DESC LIMIT $3
+    `, [ct, days, limit]);
+    res.json({ rows, dimension, days });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/reports/export — CSV download
+app.get('/api/enterprise/reports/export', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const ct   = req.attorney.client_token;
+  const days = Math.min(730, parseInt(req.query.days) || 90);
+  const type = req.query.type === 'attorneys' ? 'attorneys' : 'leads';
+
+  try {
+    let csvRows, filename, headers;
+
+    if (type === 'leads') {
+      const { rows } = await dbPool.query(`
+        SELECT l.lead_token, l.caller_name, l.caller_phone, l.caller_email,
+               l.case_type, l.caller_state, l.source, l.attorney_status AS status,
+               a.name AS attorney, o.name AS office,
+               l.tags, s.score AS ai_score, s.tier, s.urgency,
+               l.created_at, l.first_contacted_at
+        FROM intakeai_leads l
+        LEFT JOIN intakeai_attorneys a ON a.attorney_token = l.claimed_by
+        LEFT JOIN intakeai_offices o   ON o.id = l.office_id
+        LEFT JOIN intakeai_lead_scores s ON s.lead_token = l.lead_token
+        WHERE l.client_token=$1 AND l.created_at > NOW() - ($2 || ' days')::INTERVAL
+        ORDER BY l.created_at DESC
+      `, [ct, days]);
+      headers  = ['lead_token','caller_name','caller_phone','caller_email','case_type','caller_state','source','status','attorney','office','tags','ai_score','tier','urgency','created_at','first_contacted_at'];
+      csvRows  = rows.map(r => headers.map(h => {
+        const v = r[h];
+        if (Array.isArray(v)) return `"${v.join(', ')}"`;
+        if (v instanceof Date) return v.toISOString();
+        if (v === null || v === undefined) return '';
+        const s = String(v).replace(/"/g, '""');
+        return s.includes(',') || s.includes('"') || s.includes('\n') ? `"${s}"` : s;
+      }));
+      filename = `leads-export-${new Date().toISOString().slice(0,10)}.csv`;
+    } else {
+      const { rows } = await dbPool.query(`
+        SELECT a.name, a.email, a.role,
+               COUNT(l.lead_token) FILTER (WHERE l.claimed_by = a.attorney_token AND l.created_at > NOW() - ($2 || ' days')::INTERVAL) AS leads_claimed,
+               COUNT(l.lead_token) FILTER (WHERE l.claimed_by = a.attorney_token AND l.attorney_status IN ('booked','closed') AND l.created_at > NOW() - ($2 || ' days')::INTERVAL) AS conversions,
+               ROUND(AVG(s.score) FILTER (WHERE l.claimed_by = a.attorney_token AND l.created_at > NOW() - ($2 || ' days')::INTERVAL), 0) AS avg_lead_score
+        FROM intakeai_attorneys a
+        LEFT JOIN intakeai_leads l ON l.claimed_by = a.attorney_token AND l.client_token = a.client_token
+        LEFT JOIN intakeai_lead_scores s ON s.lead_token = l.lead_token
+        WHERE a.client_token=$1
+        GROUP BY a.attorney_token, a.name, a.email, a.role
+        ORDER BY leads_claimed DESC
+      `, [ct, days]);
+      headers  = ['name','email','role','leads_claimed','conversions','avg_lead_score'];
+      csvRows  = rows.map(r => headers.map(h => r[h] ?? ''));
+      filename = `attorney-performance-${new Date().toISOString().slice(0,10)}.csv`;
+    }
+
+    const csv = [headers.join(','), ...csvRows.map(r => r.join(','))].join('\r\n');
+    logAuditReq(req, 'report_export', 'report', `type=${type} days=${days}`);
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(csv);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── CSV Lead Import (Feature 17) ──────────────────────────────────────────────
 
 async function ensureImportTables() {
