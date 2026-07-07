@@ -2334,24 +2334,35 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
 
 // ── ElevenLabs TTS proxy — Twilio <Play> fetches audio from here ─────────────
 
-// Build a mulaw WAV file from raw 8kHz mulaw bytes — Twilio plays this natively, zero transcoding
-function buildMulawWav(mulaw) {
-  const hdr = Buffer.allocUnsafe(46);
+// Downsample 16-bit LE PCM from 16kHz → 8kHz by averaging pairs
+function downsample16kTo8k(pcm16) {
+  const n = Math.floor(pcm16.length / 4);
+  const out = Buffer.allocUnsafe(n * 2);
+  for (let i = 0; i < n; i++) {
+    const s0 = pcm16.readInt16LE(i * 4);
+    const s1 = pcm16.readInt16LE(i * 4 + 2);
+    out.writeInt16LE(Math.round((s0 + s1) / 2), i * 2);
+  }
+  return out;
+}
+
+// Standard PCM WAV at 8kHz mono — universally supported by Twilio <Play>
+function buildPcm8kWav(pcm8k) {
+  const hdr = Buffer.allocUnsafe(44);
   hdr.write('RIFF', 0, 'ascii');
-  hdr.writeUInt32LE(38 + mulaw.length, 4);
+  hdr.writeUInt32LE(36 + pcm8k.length, 4);
   hdr.write('WAVE', 8, 'ascii');
   hdr.write('fmt ', 12, 'ascii');
-  hdr.writeUInt32LE(18, 16);
-  hdr.writeUInt16LE(7, 20);       // WAVE_FORMAT_MULAW
+  hdr.writeUInt32LE(16, 16);
+  hdr.writeUInt16LE(1, 20);       // PCM
   hdr.writeUInt16LE(1, 22);       // mono
-  hdr.writeUInt32LE(8000, 24);    // sample rate
-  hdr.writeUInt32LE(8000, 28);    // byte rate
-  hdr.writeUInt16LE(1, 32);       // block align
-  hdr.writeUInt16LE(8, 34);       // bits per sample
-  hdr.writeUInt16LE(0, 36);       // cbSize
-  hdr.write('data', 38, 'ascii');
-  hdr.writeUInt32LE(mulaw.length, 42);
-  return Buffer.concat([hdr, mulaw]);
+  hdr.writeUInt32LE(8000, 24);
+  hdr.writeUInt32LE(16000, 28);   // byte rate = 8000 * 2
+  hdr.writeUInt16LE(2, 32);       // block align
+  hdr.writeUInt16LE(16, 34);      // 16-bit
+  hdr.write('data', 36, 'ascii');
+  hdr.writeUInt32LE(pcm8k.length, 40);
+  return Buffer.concat([hdr, pcm8k]);
 }
 
 app.get('/api/tts', async (req, res) => {
@@ -2383,7 +2394,7 @@ app.get('/api/tts', async (req, res) => {
     if (!r.ok) throw new Error(`ElevenLabs ${r.status}: ${await r.text()}`);
 
     const pcm = Buffer.from(await r.arrayBuffer());
-    const wav = buildMulawWav(pcm16leToMulaw8(pcm));
+    const wav = buildPcm8kWav(downsample16kTo8k(pcm));
     if (ttsCache.size > 200) ttsCache.delete(ttsCache.keys().next().value);
     ttsCache.set(text, wav);
     sendWav(wav);
