@@ -510,6 +510,13 @@ export default function AttorneyDashboard() {
   const [secEventsTotal, setSecEventsTotal]               = useState(0);
   const [secEventsLoading, setSecEventsLoading]           = useState(false);
   const [secEventsFetched, setSecEventsFetched]           = useState(false);
+  const [auditLogEntries, setAuditLogEntries]             = useState([]);
+  const [auditLogTotal, setAuditLogTotal]                 = useState(0);
+  const [auditLogLoading, setAuditLogLoading]             = useState(false);
+  const [auditLogFetched, setAuditLogFetched]             = useState(false);
+  const [auditLogOffset, setAuditLogOffset]               = useState(0);
+  const [auditLogFilters, setAuditLogFilters]             = useState({ action: '', attorney_token: '', from: '', to: '' });
+  const [auditLogActions, setAuditLogActions]             = useState([]);
 
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
@@ -1283,6 +1290,29 @@ export default function AttorneyDashboard() {
       setSecEventsTotal(d.total || 0);
       setSecEventsFetched(true);
     } catch { /* silent */ } finally { setSecEventsLoading(false); }
+  };
+
+  const fetchAuditLog = async (reset = false) => {
+    setAuditLogLoading(true);
+    const offset = reset ? 0 : auditLogOffset;
+    if (reset) setAuditLogOffset(0);
+    try {
+      const qs = new URLSearchParams({ limit: 100, offset, ...Object.fromEntries(Object.entries(auditLogFilters).filter(([, v]) => v)) }).toString();
+      const [res, actRes] = await Promise.all([
+        fetch(`/api/enterprise/audit-log?${qs}`, { credentials: 'include' }),
+        auditLogActions.length === 0 ? fetch('/api/enterprise/audit-log/actions', { credentials: 'include' }) : Promise.resolve(null),
+      ]);
+      const d = await res.json();
+      setAuditLogEntries(reset ? (d.entries || []) : prev => [...prev, ...(d.entries || [])]);
+      setAuditLogTotal(d.total || 0);
+      setAuditLogFetched(true);
+      if (actRes) { const ad = await actRes.json(); setAuditLogActions(ad.actions || []); }
+    } catch { /* silent */ } finally { setAuditLogLoading(false); }
+  };
+
+  const exportAuditCsv = () => {
+    const qs = new URLSearchParams(Object.fromEntries(Object.entries(auditLogFilters).filter(([, v]) => v))).toString();
+    window.open(`/api/enterprise/audit-log/export${qs ? `?${qs}` : ''}`, '_blank');
   };
 
   const saveOffice = async () => {
@@ -5587,11 +5617,15 @@ export default function AttorneyDashboard() {
                   { id: 'attorneys', label: '👥 Attorneys' },
                   { id: 'leads',     label: `📋 Lead Board${allLeadsTotal > 0 && enterpriseView === 'leads' ? ` (${allLeadsTotal})` : ''}` },
                   { id: 'report',    label: '📊 Report' },
-                  ...(attorney?.is_firm_admin ? [{ id: 'security', label: `🛡 Security${secEventsTotal > 0 && enterpriseView === 'security' ? ` (${secEventsTotal})` : ''}` }] : []),
+                  ...(attorney?.is_firm_admin ? [
+                    { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
+                    { id: 'security', label: `🛡 Security${secEventsTotal > 0 && enterpriseView === 'security' ? ` (${secEventsTotal})` : ''}` },
+                  ] : []),
                 ].map(v => (
                   <button key={v.id} onClick={() => {
                     setEnterpriseView(v.id);
                     if (v.id === 'leads'    && allLeads.length === 0)  fetchAllLeads();
+                    if (v.id === 'audit'    && !auditLogFetched)       fetchAuditLog(true);
                     if (v.id === 'security' && !secEventsFetched)      fetchSecEvents();
                   }}
                     className={`px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${
@@ -6298,6 +6332,147 @@ export default function AttorneyDashboard() {
                             </tbody>
                           </table>
                         </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* ── Audit Log view (admin only) ── */}
+              {enterpriseView === 'audit' && attorney?.is_firm_admin && (() => {
+                const ACTION_LABELS = {
+                  access: 'Page Access', login_success: 'Login', login_failed: 'Failed Login',
+                  login_2fa_sent: '2FA Sent', login_trusted_device: 'Trusted Device',
+                  password_set: 'Password Changed', device_revoked: 'Device Revoked',
+                  dnd_on: 'DND On', dnd_off: 'DND Off',
+                  leads_viewed: 'Leads Viewed', lead_claimed: 'Lead Claimed',
+                  lead_updated: 'Lead Updated', lead_reassigned: 'Lead Reassigned',
+                  voicemail_heard: 'Voicemail Played', vip_added: 'VIP Added',
+                  admin_granted: 'Admin Granted', admin_revoked: 'Admin Revoked',
+                  sla_config_updated: 'SLA Config Updated', audit_log_exported: 'Audit Exported',
+                };
+                const ACTION_COLOR = {
+                  login_failed: 'bg-red-100 text-red-700', admin_granted: 'bg-violet-100 text-violet-700',
+                  admin_revoked: 'bg-orange-100 text-orange-700', lead_reassigned: 'bg-blue-100 text-blue-700',
+                  audit_log_exported: 'bg-gray-100 text-gray-600', sla_config_updated: 'bg-teal-100 text-teal-700',
+                  password_set: 'bg-yellow-100 text-yellow-700', device_revoked: 'bg-red-100 text-red-700',
+                };
+                const badge = (action) => ACTION_COLOR[action] || 'bg-gray-100 text-gray-600';
+
+                return (
+                  <div className="space-y-4">
+                    {/* Controls row */}
+                    <div className="flex flex-wrap items-end gap-3">
+                      <div className="flex-1 min-w-[140px]">
+                        <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Action</label>
+                        <select value={auditLogFilters.action}
+                          onChange={e => setAuditLogFilters(p => ({ ...p, action: e.target.value }))}
+                          className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300">
+                          <option value="">All actions</option>
+                          {auditLogActions.map(a => <option key={a} value={a}>{ACTION_LABELS[a] || a}</option>)}
+                        </select>
+                      </div>
+                      <div className="flex-1 min-w-[140px]">
+                        <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Attorney</label>
+                        <select value={auditLogFilters.attorney_token}
+                          onChange={e => setAuditLogFilters(p => ({ ...p, attorney_token: e.target.value }))}
+                          className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300">
+                          <option value="">All attorneys</option>
+                          {enterpriseAttorneys.map(a => <option key={a.attorney_token} value={a.attorney_token}>{a.name}</option>)}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">From</label>
+                        <input type="date" value={auditLogFilters.from}
+                          onChange={e => setAuditLogFilters(p => ({ ...p, from: e.target.value }))}
+                          className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                      </div>
+                      <div>
+                        <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">To</label>
+                        <input type="date" value={auditLogFilters.to}
+                          onChange={e => setAuditLogFilters(p => ({ ...p, to: e.target.value }))}
+                          className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                      </div>
+                      <button onClick={() => fetchAuditLog(true)} disabled={auditLogLoading}
+                        className="flex items-center gap-1.5 bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-white text-sm font-bold px-4 py-2 rounded-lg transition-colors">
+                        {auditLogLoading ? <Loader size={13} className="animate-spin" /> : null} Search
+                      </button>
+                      <button onClick={exportAuditCsv}
+                        className="flex items-center gap-1.5 border border-gray-200 hover:border-violet-300 text-gray-600 hover:text-violet-600 text-sm font-semibold px-4 py-2 rounded-lg transition-colors">
+                        ↓ Export CSV
+                      </button>
+                    </div>
+
+                    {/* Summary cards */}
+                    <div className="grid grid-cols-3 gap-3">
+                      {[
+                        { label: 'Total events',    value: auditLogTotal },
+                        { label: 'Shown',           value: auditLogEntries.length },
+                        { label: 'Attorneys tracked', value: new Set(auditLogEntries.map(e => e.attorney_token)).size },
+                      ].map(s => (
+                        <div key={s.label} className="bg-white rounded-2xl border border-gray-200 p-4 text-center">
+                          <p className="text-2xl font-extrabold text-gray-900">{s.value}</p>
+                          <p className="text-xs text-gray-400 mt-0.5">{s.label}</p>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Log table */}
+                    <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+                      {auditLogLoading && auditLogEntries.length === 0 ? (
+                        <div className="text-center py-12 text-gray-400"><Loader size={24} className="animate-spin mx-auto mb-2" /><p className="text-sm">Loading audit log…</p></div>
+                      ) : auditLogEntries.length === 0 ? (
+                        <div className="text-center py-12 text-gray-400">
+                          <p className="text-4xl mb-3">📋</p>
+                          <p className="text-sm font-medium">No audit events found.</p>
+                          <p className="text-xs mt-1">Events are recorded as attorneys take actions in the system.</p>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-sm">
+                              <thead>
+                                <tr className="border-b border-gray-100 bg-gray-50 text-left">
+                                  <th className="px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wide">Timestamp</th>
+                                  <th className="px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wide">Attorney</th>
+                                  <th className="px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wide">Action</th>
+                                  <th className="px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wide">Resource</th>
+                                  <th className="px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wide">IP Address</th>
+                                  <th className="px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wide">Detail</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-gray-50">
+                                {auditLogEntries.map((e, i) => (
+                                  <tr key={i} className="hover:bg-gray-50 transition-colors">
+                                    <td className="px-4 py-2.5 text-xs text-gray-500 whitespace-nowrap font-variant-numeric tabular-nums">
+                                      {e.created_at ? new Date(e.created_at).toLocaleString() : '—'}
+                                    </td>
+                                    <td className="px-4 py-2.5">
+                                      <span className="text-xs font-semibold text-gray-800">{e.attorney_name || '—'}</span>
+                                    </td>
+                                    <td className="px-4 py-2.5">
+                                      <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${badge(e.action)}`}>
+                                        {ACTION_LABELS[e.action] || e.action}
+                                      </span>
+                                    </td>
+                                    <td className="px-4 py-2.5 text-xs text-gray-500 font-mono max-w-[160px] truncate">{e.resource || '—'}</td>
+                                    <td className="px-4 py-2.5 text-xs text-gray-400 font-mono whitespace-nowrap">{e.ip_address || '—'}</td>
+                                    <td className="px-4 py-2.5 text-xs text-gray-500 max-w-[200px] truncate" title={e.detail || ''}>{e.detail || '—'}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                          {auditLogEntries.length < auditLogTotal && (
+                            <div className="px-4 py-3 border-t border-gray-100 text-center">
+                              <button onClick={() => { setAuditLogOffset(auditLogEntries.length); fetchAuditLog(false); }}
+                                disabled={auditLogLoading}
+                                className="text-sm font-semibold text-violet-600 hover:text-violet-700 disabled:opacity-40">
+                                {auditLogLoading ? 'Loading…' : `Load more (${auditLogTotal - auditLogEntries.length} remaining)`}
+                              </button>
+                            </div>
+                          )}
+                        </>
                       )}
                     </div>
                   </div>

@@ -7830,14 +7830,22 @@ function trackPasswordReset(ip, userAgent, email) {
   }
 }
 
-async function auditLog(attorneyToken, action, resource, ip, detail) {
+async function auditLog(attorneyToken, action, resource, ip, detail, clientToken, attorneyName) {
   if (!dbPool) return;
   try {
     await dbPool.query(
-      `INSERT INTO intakeai_audit_log (attorney_token, action, resource, ip_address, detail) VALUES ($1,$2,$3,$4,$5)`,
-      [attorneyToken, action, resource || null, ip || null, detail || null]
+      `INSERT INTO intakeai_audit_log (attorney_token, action, resource, ip_address, detail, client_token, attorney_name)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [attorneyToken, action, resource || null, ip || null, detail || null, clientToken || null, attorneyName || null]
     );
   } catch {}
+}
+
+// Convenience wrapper — uses req.attorney populated by requireAttorneyAuth
+function logAuditReq(req, action, resource, detail) {
+  const a = req.attorney;
+  if (!a) return;
+  auditLog(a.attorney_token, action, resource || null, req.ip, detail || null, a.client_token, a.name).catch(() => {});
 }
 
 async function requireAttorneyAuth(req, res, next) {
@@ -10172,6 +10180,9 @@ async function initDb() {
         created_at      TIMESTAMPTZ DEFAULT NOW()
       )
     `);
+    await dbPool.query(`ALTER TABLE intakeai_audit_log ADD COLUMN IF NOT EXISTS client_token TEXT`);
+    await dbPool.query(`ALTER TABLE intakeai_audit_log ADD COLUMN IF NOT EXISTS attorney_name TEXT`);
+    await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_audit_client ON intakeai_audit_log(client_token, created_at DESC)`);
 
     // ── Leads & escalation tables ─────────────────────────────────────────────
     await dbPool.query(`
@@ -11408,6 +11419,7 @@ app.patch('/api/enterprise/offices/:id/sla', requireAttorneyAuth, async (req, re
       `UPDATE intakeai_offices SET ${sets.join(',')} WHERE id=$${vals.length-1} AND client_token=$${vals.length}`,
       vals
     );
+    logAuditReq(req, 'sla_config_updated', `office:${req.params.id}`, JSON.stringify({ sla_hours, escalation_email }));
     res.json({ ok: true });
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -11579,6 +11591,7 @@ app.patch('/api/enterprise/leads/:token/reassign', requireAttorneyAuth, async (r
       [newToken, req.params.token, ct]
     );
     if (!rows.length) return res.status(404).json({ error: 'Lead not found' });
+    logAuditReq(req, 'lead_reassigned', `lead:${req.params.token}`, `assigned_to:${newToken || 'unassigned'}`);
     res.json({ ok: true, lead: rows[0] });
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -11599,10 +11612,92 @@ app.patch('/api/enterprise/attorneys/:token/admin', requireAttorneyAuth, async (
       [val, req.params.token, ct]
     );
     if (!rows.length) return res.status(404).json({ error: 'Attorney not found' });
+    logAuditReq(req, val ? 'admin_granted' : 'admin_revoked', `attorney:${req.params.token}`, rows[0].name || '');
     res.json({ ok: true, attorney: rows[0] });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
+});
+
+// ── Enterprise audit log (admin view) ────────────────────────────────────────
+app.get('/api/enterprise/audit-log', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.json({ entries: [], total: 0 });
+  const ct     = req.attorney.client_token;
+  const limit  = Math.min(parseInt(req.query.limit  || '100', 10), 500);
+  const offset = Math.max(parseInt(req.query.offset || '0',   10), 0);
+  const { action, attorney_token, from, to } = req.query;
+  try {
+    const conds  = ['al.client_token=$1'];
+    const params = [ct];
+    if (action)          { conds.push(`al.action=$${params.length+1}`);          params.push(action); }
+    if (attorney_token)  { conds.push(`al.attorney_token=$${params.length+1}`);  params.push(attorney_token); }
+    if (from)            { conds.push(`al.created_at>=$${params.length+1}`);      params.push(from); }
+    if (to)              { conds.push(`al.created_at<=$${params.length+1}`);      params.push(to); }
+
+    const where = conds.join(' AND ');
+    const [{ rows }, { rows: tot }] = await Promise.all([
+      dbPool.query(
+        `SELECT al.id, al.attorney_token, COALESCE(al.attorney_name, a.name) AS attorney_name,
+                al.action, al.resource, al.ip_address, al.detail, al.created_at
+         FROM intakeai_audit_log al
+         LEFT JOIN intakeai_attorneys a ON a.attorney_token = al.attorney_token
+         WHERE ${where}
+         ORDER BY al.created_at DESC
+         LIMIT $${params.length+1} OFFSET $${params.length+2}`,
+        [...params, limit, offset]
+      ),
+      dbPool.query(`SELECT COUNT(*) AS c FROM intakeai_audit_log al WHERE ${where}`, params),
+    ]);
+    res.json({ entries: rows, total: parseInt(tot[0]?.c || 0, 10) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/audit-log/export — CSV download
+app.get('/api/enterprise/audit-log/export', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const ct = req.attorney.client_token;
+  const { from, to, action } = req.query;
+  try {
+    const conds  = ['al.client_token=$1'];
+    const params = [ct];
+    if (action) { conds.push(`al.action=$${params.length+1}`); params.push(action); }
+    if (from)   { conds.push(`al.created_at>=$${params.length+1}`); params.push(from); }
+    if (to)     { conds.push(`al.created_at<=$${params.length+1}`); params.push(to); }
+    const { rows } = await dbPool.query(
+      `SELECT al.created_at, COALESCE(al.attorney_name, a.name) AS attorney_name,
+              al.attorney_token, al.action, al.resource, al.ip_address, al.detail
+       FROM intakeai_audit_log al
+       LEFT JOIN intakeai_attorneys a ON a.attorney_token = al.attorney_token
+       WHERE ${conds.join(' AND ')}
+       ORDER BY al.created_at DESC LIMIT 10000`,
+      params
+    );
+    const header = 'timestamp,attorney_name,attorney_token,action,resource,ip_address,detail\n';
+    const csv = header + rows.map(r =>
+      [r.created_at?.toISOString() || '', r.attorney_name || '', r.attorney_token || '',
+       r.action || '', r.resource || '', r.ip_address || '',
+       (r.detail || '').replace(/"/g,'""')].map(v => `"${v}"`).join(',')
+    ).join('\n');
+    logAuditReq(req, 'audit_log_exported', null, `${rows.length} rows`);
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', `attachment; filename="audit-log-${Date.now()}.csv"`);
+    res.send(csv);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/audit-log/actions — distinct action types for filter dropdown
+app.get('/api/enterprise/audit-log/actions', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.json({ actions: [] });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT DISTINCT action FROM intakeai_audit_log WHERE client_token=$1 ORDER BY action`,
+      [req.attorney.client_token]
+    );
+    res.json({ actions: rows.map(r => r.action) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 // ── Security events log (admin view) ─────────────────────────────────────────
