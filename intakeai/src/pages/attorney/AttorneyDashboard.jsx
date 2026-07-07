@@ -527,6 +527,20 @@ export default function AttorneyDashboard() {
   const [analyticsToggling, setAnalyticsToggling]         = useState(false);
   const [analyticsAcknowledged, setAnalyticsAcknowledged] = useState(false);
 
+  // Pro bono tracking
+  const [proBonoLeads, setProBonoLeads]                   = useState([]);
+  const [proBonoFetched, setProBonoFetched]               = useState(false);
+  const [proBonoLoading, setProBonoLoading]               = useState(false);
+  const [proBonoSummary, setProBonoSummary]               = useState({ years:[], by_type:[], by_attorney:[] });
+  const [proBonoYear, setProBonoYear]                     = useState(new Date().getFullYear());
+  const [proBonoAtty, setProBonoAtty]                     = useState('');
+  const [proBonoTimeEntries, setProBonoTimeEntries]       = useState({}); // lead_token → entries[]
+  const [proBonoTimeLoading, setProBonoTimeLoading]       = useState({});
+  const [proBonoHourlyRate, setProBonoHourlyRate]         = useState(250);
+  const [proBonoTimeForm, setProBonoTimeForm]             = useState(null); // lead_token | null
+  const [proBonoTimeDraft, setProBonoTimeDraft]           = useState({ hours:'', hourly_rate:'', work_date:'', description:'' });
+  const [proBonoTimeSaving, setProBonoTimeSaving]         = useState(false);
+
   // Intake scripts
   const [intakeScripts, setIntakeScripts]                 = useState([]);
   const [intakeScriptsFetched, setIntakeScriptsFetched]   = useState(false);
@@ -1390,6 +1404,100 @@ export default function AttorneyDashboard() {
     } catch { /* silent */ } finally { setAnalyticsToggling(false); }
   };
 
+  const fetchProBono = async (year = proBonoYear, atty = proBonoAtty) => {
+    setProBonoLoading(true);
+    try {
+      const qs = new URLSearchParams({ year });
+      if (atty) qs.set('attorney_token', atty);
+      const res  = await fetch(`/api/attorney/pro-bono/leads?${qs}`, { credentials: 'include' });
+      const data = await res.json();
+      setProBonoLeads(data.leads || []);
+      setProBonoFetched(true);
+    } catch { /* silent */ } finally { setProBonoLoading(false); }
+  };
+
+  const fetchProBonoSummary = async (year = proBonoYear, atty = proBonoAtty) => {
+    try {
+      const qs = new URLSearchParams({ year });
+      if (atty) qs.set('attorney_token', atty);
+      const res  = await fetch(`/api/attorney/pro-bono/summary?${qs}`, { credentials: 'include' });
+      const data = await res.json();
+      setProBonoSummary(data);
+    } catch { /* silent */ }
+  };
+
+  const toggleProBono = async (leadToken, currentValue) => {
+    try {
+      const res  = await fetch(`/api/attorney/leads/${leadToken}`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_pro_bono: !currentValue }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setProBonoLeads(prev => !currentValue
+          ? prev // will appear on next fetch
+          : prev.filter(l => l.lead_token !== leadToken)
+        );
+        setProBonoFetched(false); // trigger refetch on next view
+      }
+    } catch { /* silent */ }
+  };
+
+  const logProBonoTime = async () => {
+    if (!proBonoTimeForm || !proBonoTimeDraft.hours) return;
+    setProBonoTimeSaving(true);
+    try {
+      const payload = {
+        lead_token:   proBonoTimeForm,
+        hours:        parseFloat(proBonoTimeDraft.hours),
+        hourly_rate:  parseFloat(proBonoTimeDraft.hourly_rate || proBonoHourlyRate),
+        work_date:    proBonoTimeDraft.work_date || new Date().toISOString().slice(0,10),
+        description:  proBonoTimeDraft.description,
+      };
+      const res  = await fetch('/api/attorney/pro-bono/time', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (data.entry) {
+        setProBonoTimeEntries(prev => ({
+          ...prev,
+          [proBonoTimeForm]: [data.entry, ...(prev[proBonoTimeForm] || [])],
+        }));
+        setProBonoTimeDraft({ hours:'', hourly_rate:'', work_date:'', description:'' });
+        setProBonoTimeForm(null);
+        fetchProBono(); // refresh totals
+        fetchProBonoSummary();
+      }
+    } catch { /* silent */ } finally { setProBonoTimeSaving(false); }
+  };
+
+  const loadProBonoTimeEntries = async (leadToken) => {
+    if (proBonoTimeEntries[leadToken]) return; // already loaded
+    setProBonoTimeLoading(prev => ({ ...prev, [leadToken]: true }));
+    try {
+      const res  = await fetch(`/api/attorney/pro-bono/time/${leadToken}`, { credentials: 'include' });
+      const data = await res.json();
+      setProBonoTimeEntries(prev => ({ ...prev, [leadToken]: data.entries || [] }));
+    } catch { /* silent */ } finally {
+      setProBonoTimeLoading(prev => ({ ...prev, [leadToken]: false }));
+    }
+  };
+
+  const deleteProBonoTimeEntry = async (id, leadToken) => {
+    try {
+      await fetch(`/api/attorney/pro-bono/time/${id}`, { method: 'DELETE', credentials: 'include' });
+      setProBonoTimeEntries(prev => ({
+        ...prev,
+        [leadToken]: (prev[leadToken] || []).filter(e => e.id !== id),
+      }));
+      fetchProBono();
+      fetchProBonoSummary();
+    } catch { /* silent */ }
+  };
+
   const fetchIntakeScripts = async () => {
     setIntakeScriptsLoading(true);
     try {
@@ -1855,6 +1963,7 @@ export default function AttorneyDashboard() {
     if (tab === 'custom'       && !requestsFetched)  fetchCustomRequests();
     if (tab === 'widget'       && !widgetFetched)    fetchWidgetSettings();
     if (tab === 'home'         && !statsFetched)     fetchStats();
+    if (tab === 'probono'      && !proBonoFetched)   { fetchProBono(); fetchProBonoSummary(); }
     if (tab === 'enterprise'   && !enterpriseFetched) fetchEnterprise();
   }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -2074,6 +2183,7 @@ export default function AttorneyDashboard() {
                 { id: 'fleet',        label: '🤖 Bot Fleet' },
                 { id: 'billing',    label: 'Billing' },
                 { id: 'custom',     label: '💬 Custom' },
+                { id: 'probono',    label: '⚖️ Pro Bono' },
                 ...(attorney?.plan === 'enterprise' || attorney?.plan === 'custom' ? [{ id: 'enterprise', label: '🏢 Enterprise' }] : []),
               ].map(t => (
                 <button key={t.id} onClick={() => setTab(t.id)}
@@ -5745,6 +5855,333 @@ export default function AttorneyDashboard() {
                     })}
                   </div>
                 )}
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* ── Pro Bono Tracking ── */}
+        {tab === 'probono' && (() => {
+          const isAdmin = attorney?.is_firm_admin;
+          const currentYearData = proBonoSummary.years?.find(y => y.tax_year === proBonoYear) || {};
+          const totalHours = parseFloat(currentYearData.total_hours || 0);
+          const totalValue = parseFloat(currentYearData.total_value || currentYearData.stated_value || 0);
+          const caseCount  = parseInt(currentYearData.case_count || 0);
+          const yearOptions = [];
+          const currentYear = new Date().getFullYear();
+          for (let y = currentYear; y >= currentYear - 5; y--) yearOptions.push(y);
+
+          return (
+            <div className="space-y-5 pb-8">
+              {/* Header */}
+              <div className="bg-gradient-to-r from-emerald-600 to-teal-700 rounded-2xl p-6 text-white">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <h2 className="text-xl font-bold mb-1">Pro Bono Tracker</h2>
+                    <p className="text-emerald-100 text-sm">Track pro bono cases and generate reports for tax deductions and bar compliance</p>
+                  </div>
+                  <button
+                    onClick={() => window.open(`/api/attorney/pro-bono/export?year=${proBonoYear}${proBonoAtty ? `&attorney_token=${proBonoAtty}` : ''}`, '_blank')}
+                    className="flex-shrink-0 flex items-center gap-2 bg-white text-emerald-700 font-bold text-sm px-4 py-2 rounded-xl hover:bg-emerald-50 transition-colors">
+                    ⬇ Export CSV
+                  </button>
+                </div>
+              </div>
+
+              {/* Year + filter bar */}
+              <div className="bg-white rounded-2xl border border-gray-200 p-4 flex flex-wrap items-end gap-3">
+                <div>
+                  <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Tax Year</label>
+                  <select value={proBonoYear}
+                    onChange={e => {
+                      const y = parseInt(e.target.value);
+                      setProBonoYear(y);
+                      setProBonoFetched(false);
+                      fetchProBono(y, proBonoAtty);
+                      fetchProBonoSummary(y, proBonoAtty);
+                    }}
+                    className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-300">
+                    {yearOptions.map(y => <option key={y} value={y}>{y}</option>)}
+                  </select>
+                </div>
+                {isAdmin && (
+                  <div>
+                    <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Attorney</label>
+                    <select value={proBonoAtty}
+                      onChange={e => {
+                        setProBonoAtty(e.target.value);
+                        fetchProBono(proBonoYear, e.target.value);
+                        fetchProBonoSummary(proBonoYear, e.target.value);
+                      }}
+                      className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-300">
+                      <option value="">All attorneys</option>
+                      {enterpriseAttorneys.map(a => <option key={a.attorney_token} value={a.attorney_token}>{a.name}</option>)}
+                    </select>
+                  </div>
+                )}
+                <div className="text-xs text-gray-400 self-end pb-2 ml-auto">
+                  IRS Publication 561 · ABA Model Rule 6.1
+                </div>
+              </div>
+
+              {/* Summary cards */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {[
+                  { label: 'Pro Bono Cases', value: caseCount, color: 'bg-emerald-50 border-emerald-200 text-emerald-800', sub: `Tax Year ${proBonoYear}` },
+                  { label: 'Hours Logged',   value: totalHours.toFixed(1) + 'h', color: 'bg-teal-50 border-teal-200 text-teal-800', sub: 'Time entries' },
+                  { label: 'Service Value',  value: '$' + totalValue.toLocaleString('en-US', { minimumFractionDigits:0, maximumFractionDigits:0 }), color: 'bg-blue-50 border-blue-200 text-blue-800', sub: 'Deductible est.' },
+                  { label: 'Practice Areas', value: parseInt(currentYearData.practice_areas || 0), color: 'bg-violet-50 border-violet-200 text-violet-800', sub: 'Case types' },
+                ].map(card => (
+                  <div key={card.label} className={`rounded-2xl border p-4 ${card.color}`}>
+                    <p className="text-2xl font-bold font-variant-numeric-tabular">{card.value}</p>
+                    <p className="text-xs font-bold mt-0.5">{card.label}</p>
+                    <p className="text-[11px] opacity-70 mt-0.5">{card.sub}</p>
+                  </div>
+                ))}
+              </div>
+
+              {/* Year-over-year summary */}
+              {proBonoSummary.years?.length > 1 && (
+                <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                  <div className="px-5 py-3.5 border-b border-gray-100">
+                    <p className="text-sm font-bold text-gray-900">Year-over-Year Summary</p>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="border-b border-gray-100 bg-gray-50">
+                          {['Tax Year','Cases','Hours','Service Value','Practice Areas'].map(h => (
+                            <th key={h} className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wide px-4 py-2.5">{h}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-50">
+                        {proBonoSummary.years.map(y => (
+                          <tr key={y.tax_year} className={`hover:bg-gray-50 transition-colors ${y.tax_year === proBonoYear ? 'bg-emerald-50' : ''}`}>
+                            <td className="px-4 py-3 font-bold text-gray-900">{y.tax_year}</td>
+                            <td className="px-4 py-3 text-gray-700">{y.case_count}</td>
+                            <td className="px-4 py-3 text-gray-700">{parseFloat(y.total_hours||0).toFixed(1)}h</td>
+                            <td className="px-4 py-3 font-semibold text-emerald-700">${parseFloat(y.total_value||y.stated_value||0).toLocaleString('en-US',{minimumFractionDigits:0})}</td>
+                            <td className="px-4 py-3 text-gray-500">{y.practice_areas}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* Case type + attorney breakdown */}
+              <div className={`grid ${isAdmin && proBonoSummary.by_attorney?.length > 0 ? 'sm:grid-cols-2' : ''} gap-4`}>
+                {/* By practice area */}
+                {proBonoSummary.by_type?.length > 0 && (
+                  <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                    <div className="px-5 py-3.5 border-b border-gray-100">
+                      <p className="text-sm font-bold text-gray-900">By Practice Area — {proBonoYear}</p>
+                    </div>
+                    <div className="divide-y divide-gray-50">
+                      {proBonoSummary.by_type.map(t => (
+                        <div key={t.case_type} className="flex items-center justify-between px-5 py-3">
+                          <div>
+                            <p className="text-sm font-semibold text-gray-900">{t.case_type}</p>
+                            <p className="text-xs text-gray-400">{t.case_count} case{t.case_count !== 1 ? 's' : ''}</p>
+                          </div>
+                          <div className="text-right">
+                            <p className="text-sm font-bold text-emerald-700">${parseFloat(t.total_value||0).toLocaleString('en-US',{minimumFractionDigits:0})}</p>
+                            <p className="text-xs text-gray-400">{parseFloat(t.total_hours||0).toFixed(1)}h</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* By attorney (admin only) */}
+                {isAdmin && proBonoSummary.by_attorney?.length > 0 && (
+                  <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                    <div className="px-5 py-3.5 border-b border-gray-100">
+                      <p className="text-sm font-bold text-gray-900">By Attorney — {proBonoYear}</p>
+                    </div>
+                    <div className="divide-y divide-gray-50">
+                      {proBonoSummary.by_attorney.map(a => (
+                        <div key={a.attorney_token} className="flex items-center justify-between px-5 py-3">
+                          <p className="text-sm font-semibold text-gray-900">{a.attorney_name}</p>
+                          <div className="text-right">
+                            <p className="text-sm font-bold text-emerald-700">${parseFloat(a.total_value||0).toLocaleString('en-US',{minimumFractionDigits:0})}</p>
+                            <p className="text-xs text-gray-400">{a.case_count} cases · {parseFloat(a.total_hours||0).toFixed(1)}h</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Pro bono leads list */}
+              <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-100">
+                  <div>
+                    <p className="text-sm font-bold text-gray-900">Pro Bono Cases — {proBonoYear}</p>
+                    <p className="text-xs text-gray-400 mt-0.5">Default hourly rate for time entries: ${proBonoHourlyRate}/hr</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-gray-500">Rate:</span>
+                    <input type="number" value={proBonoHourlyRate} min="0" step="25"
+                      onChange={e => setProBonoHourlyRate(parseFloat(e.target.value)||0)}
+                      className="w-20 border border-gray-200 rounded-lg px-2 py-1.5 text-sm text-right focus:outline-none focus:ring-2 focus:ring-emerald-300" />
+                    <button onClick={() => { setProBonoFetched(false); fetchProBono(); fetchProBonoSummary(); }}
+                      disabled={proBonoLoading}
+                      className="flex items-center gap-1.5 text-xs text-emerald-600 hover:text-emerald-800 font-semibold transition-colors disabled:opacity-50">
+                      <RefreshCw size={12} className={proBonoLoading ? 'animate-spin' : ''} /> Refresh
+                    </button>
+                  </div>
+                </div>
+
+                {proBonoLoading && proBonoLeads.length === 0 ? (
+                  <div className="flex justify-center py-12"><Loader size={20} className="animate-spin text-emerald-400" /></div>
+                ) : proBonoLeads.length === 0 ? (
+                  <div className="flex flex-col items-center py-12 gap-2">
+                    <span className="text-4xl">⚖️</span>
+                    <p className="text-sm text-gray-600 font-semibold">No pro bono cases in {proBonoYear}</p>
+                    <p className="text-xs text-gray-400 text-center max-w-xs">
+                      Mark a case as pro bono from the lead detail view. It will appear here for hour tracking and tax reporting.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-gray-50">
+                    {proBonoLeads.map(lead => {
+                      const entries = proBonoTimeEntries[lead.lead_token];
+                      const isLoggingTime = proBonoTimeForm === lead.lead_token;
+                      return (
+                        <div key={lead.lead_token} className="p-5">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2 mb-0.5">
+                                <span className="text-[11px] bg-emerald-100 text-emerald-700 font-bold px-2 py-0.5 rounded-full">PRO BONO</span>
+                                <p className="text-sm font-bold text-gray-900">{lead.name || 'Unknown client'}</p>
+                                <span className="text-[11px] text-gray-400">{lead.case_type || 'Unknown type'}</span>
+                              </div>
+                              <p className="text-xs text-gray-400">{lead.office_name || ''}{lead.attorney_name ? ` · ${lead.attorney_name}` : ''} · {lead.created_at ? new Date(lead.created_at).toLocaleDateString() : ''}</p>
+                              {lead.pro_bono_notes && <p className="text-xs text-gray-500 italic mt-1">{lead.pro_bono_notes}</p>}
+                            </div>
+                            <div className="text-right flex-shrink-0">
+                              <p className="text-sm font-bold text-emerald-700">${parseFloat(lead.logged_value||0).toLocaleString('en-US',{minimumFractionDigits:0})}</p>
+                              <p className="text-xs text-gray-400">{parseFloat(lead.logged_hours||0).toFixed(1)}h logged</p>
+                            </div>
+                          </div>
+
+                          {/* Time entry controls */}
+                          <div className="flex items-center gap-2 mt-3">
+                            <button
+                              onClick={() => {
+                                if (isLoggingTime) { setProBonoTimeForm(null); return; }
+                                setProBonoTimeForm(lead.lead_token);
+                                setProBonoTimeDraft({ hours:'', hourly_rate: proBonoHourlyRate, work_date: new Date().toISOString().slice(0,10), description:'' });
+                                loadProBonoTimeEntries(lead.lead_token);
+                              }}
+                              className="text-xs font-semibold text-emerald-600 hover:text-emerald-800 border border-emerald-200 hover:border-emerald-400 px-3 py-1.5 rounded-lg transition-colors">
+                              {isLoggingTime ? '✕ Cancel' : '+ Log Hours'}
+                            </button>
+                            {!entries && (
+                              <button onClick={() => loadProBonoTimeEntries(lead.lead_token)}
+                                className="text-xs text-gray-400 hover:text-gray-600 font-semibold transition-colors">
+                                View entries
+                              </button>
+                            )}
+                          </div>
+
+                          {/* Log hours form */}
+                          {isLoggingTime && (
+                            <div className="mt-3 bg-emerald-50 border border-emerald-100 rounded-xl p-4 space-y-3">
+                              <p className="text-xs font-bold text-emerald-800">Log Time Entry</p>
+                              <div className="grid grid-cols-3 gap-3">
+                                <div>
+                                  <label className="text-[11px] font-semibold text-gray-500 block mb-1">Hours</label>
+                                  <input type="number" min="0.25" step="0.25" value={proBonoTimeDraft.hours}
+                                    onChange={e => setProBonoTimeDraft(p => ({ ...p, hours: e.target.value }))}
+                                    placeholder="0.00"
+                                    className="w-full border border-gray-200 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-300" />
+                                </div>
+                                <div>
+                                  <label className="text-[11px] font-semibold text-gray-500 block mb-1">Rate ($/hr)</label>
+                                  <input type="number" min="0" step="25" value={proBonoTimeDraft.hourly_rate}
+                                    onChange={e => setProBonoTimeDraft(p => ({ ...p, hourly_rate: e.target.value }))}
+                                    className="w-full border border-gray-200 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-300" />
+                                </div>
+                                <div>
+                                  <label className="text-[11px] font-semibold text-gray-500 block mb-1">Date</label>
+                                  <input type="date" value={proBonoTimeDraft.work_date}
+                                    onChange={e => setProBonoTimeDraft(p => ({ ...p, work_date: e.target.value }))}
+                                    className="w-full border border-gray-200 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-300" />
+                                </div>
+                              </div>
+                              <div>
+                                <label className="text-[11px] font-semibold text-gray-500 block mb-1">Description</label>
+                                <input type="text" value={proBonoTimeDraft.description}
+                                  onChange={e => setProBonoTimeDraft(p => ({ ...p, description: e.target.value }))}
+                                  placeholder="e.g. Initial consultation, court prep, document review"
+                                  className="w-full border border-gray-200 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-300" />
+                              </div>
+                              <div className="flex items-center justify-between">
+                                {proBonoTimeDraft.hours && proBonoTimeDraft.hourly_rate && (
+                                  <p className="text-xs text-emerald-700 font-semibold">
+                                    = ${(parseFloat(proBonoTimeDraft.hours||0) * parseFloat(proBonoTimeDraft.hourly_rate||0)).toFixed(2)} service value
+                                  </p>
+                                )}
+                                <button onClick={logProBonoTime} disabled={proBonoTimeSaving || !proBonoTimeDraft.hours}
+                                  className="ml-auto bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-bold px-4 py-2 rounded-lg transition-colors">
+                                  {proBonoTimeSaving ? 'Saving…' : 'Save Entry'}
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Time entries list */}
+                          {entries && entries.length > 0 && (
+                            <div className="mt-3 rounded-xl border border-gray-100 overflow-hidden">
+                              <table className="w-full text-xs">
+                                <thead>
+                                  <tr className="bg-gray-50 border-b border-gray-100">
+                                    {['Date','Attorney','Hours','Rate','Value','Description',''].map(h => (
+                                      <th key={h} className="text-left font-semibold text-gray-400 uppercase tracking-wide px-3 py-2">{h}</th>
+                                    ))}
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-50">
+                                  {entries.map(e => (
+                                    <tr key={e.id} className="hover:bg-gray-50">
+                                      <td className="px-3 py-2 text-gray-500">{e.work_date ? new Date(e.work_date).toLocaleDateString() : '—'}</td>
+                                      <td className="px-3 py-2 text-gray-700 font-semibold">{e.attorney_name || '—'}</td>
+                                      <td className="px-3 py-2 font-bold text-gray-900">{e.hours}h</td>
+                                      <td className="px-3 py-2 text-gray-400">${e.hourly_rate}/hr</td>
+                                      <td className="px-3 py-2 font-semibold text-emerald-700">${parseFloat(e.computed_value||0).toFixed(2)}</td>
+                                      <td className="px-3 py-2 text-gray-400 max-w-[160px] truncate">{e.description||'—'}</td>
+                                      <td className="px-3 py-2">
+                                        <button onClick={() => { if (window.confirm('Delete this time entry?')) deleteProBonoTimeEntry(e.id, lead.lead_token); }}
+                                          className="text-red-400 hover:text-red-600 text-[11px] font-semibold">×</button>
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                          {entries && entries.length === 0 && (
+                            <p className="text-xs text-gray-300 mt-2 ml-1">No time entries yet for this matter.</p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Tax guidance notice */}
+              <div className="bg-amber-50 border border-amber-100 rounded-2xl p-4">
+                <p className="text-xs font-bold text-amber-800 mb-1">Tax Guidance Reminder</p>
+                <p className="text-xs text-amber-600 leading-relaxed">
+                  Law firms generally cannot deduct the dollar value of pro bono legal services on federal income taxes (IRC § 162). However, <strong>out-of-pocket expenses</strong> incurred on behalf of pro bono clients (filing fees, travel, postage) may be deductible. State bars may also have separate reporting requirements for pro bono hours. Consult your tax advisor for guidance specific to your firm structure.
+                </p>
               </div>
             </div>
           );

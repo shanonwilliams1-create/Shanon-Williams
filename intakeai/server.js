@@ -8327,10 +8327,10 @@ app.get('/claim/:leadToken/:attorneyToken', async (req, res) => {
   }
 });
 
-// PATCH /api/attorney/leads/:token — update attorney_status and/or notes
+// PATCH /api/attorney/leads/:token — update attorney_status, notes, and pro bono fields
 app.patch('/api/attorney/leads/:token', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
-  const allowed = ['attorney_status', 'notes'];
+  const allowed = ['attorney_status', 'notes', 'is_pro_bono', 'pro_bono_value', 'pro_bono_hours', 'pro_bono_notes'];
   const updates = [];
   const vals    = [];
   for (const key of allowed) {
@@ -8343,6 +8343,17 @@ app.patch('/api/attorney/leads/:token', requireAttorneyAuth, async (req, res) =>
   const CONTACTED_STATUSES = new Set(['contacted', 'qualified', 'booked', 'closed']);
   if (req.body.attorney_status && CONTACTED_STATUSES.has(req.body.attorney_status)) {
     updates.push(`first_contacted_at=COALESCE(first_contacted_at, NOW())`);
+  }
+  // Auto-stamp pro bono marking metadata
+  if ('is_pro_bono' in (req.body || {})) {
+    if (req.body.is_pro_bono) {
+      updates.push(`pro_bono_marked_at=COALESCE(pro_bono_marked_at, NOW())`);
+      updates.push(`pro_bono_marked_by=$${vals.length + 1}`);
+      vals.push(req.attorney.name || req.attorney.attorney_token);
+    } else {
+      updates.push(`pro_bono_marked_at=NULL`);
+      updates.push(`pro_bono_marked_by=NULL`);
+    }
   }
   if (!updates.length) return res.status(400).json({ error: 'Nothing to update' });
   try {
@@ -12205,6 +12216,278 @@ app.delete('/api/enterprise/intake-scripts/:id', requireAttorneyAuth, async (req
     intakeScriptCache.delete(ct);
     logAuditReq(req, 'intake_script_deleted', `script:${id}`, null);
     res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Pro Bono Tracking ─────────────────────────────────────────────────────────
+async function ensureProBonoTables() {
+  if (!dbPool) return;
+  // Columns on existing leads table
+  await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS is_pro_bono        BOOLEAN DEFAULT FALSE`);
+  await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS pro_bono_value     NUMERIC(10,2)`);
+  await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS pro_bono_hours     NUMERIC(6,2)`);
+  await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS pro_bono_marked_at TIMESTAMPTZ`);
+  await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS pro_bono_marked_by TEXT`);
+  await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS pro_bono_notes     TEXT`);
+
+  // Time entry log — granular hour tracking per lead
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_pro_bono_time (
+      id              SERIAL PRIMARY KEY,
+      client_token    TEXT NOT NULL,
+      lead_token      TEXT NOT NULL,
+      attorney_token  TEXT NOT NULL,
+      attorney_name   TEXT,
+      hours           NUMERIC(6,2) NOT NULL,
+      hourly_rate     NUMERIC(10,2) DEFAULT 0,
+      computed_value  NUMERIC(10,2) GENERATED ALWAYS AS (hours * hourly_rate) STORED,
+      work_date       DATE NOT NULL DEFAULT CURRENT_DATE,
+      description     TEXT,
+      created_at      TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_pro_bono_time_client ON intakeai_pro_bono_time(client_token, work_date DESC)`);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_pro_bono_time_lead   ON intakeai_pro_bono_time(lead_token)`);
+  console.log('[pro-bono] Tables ready');
+}
+
+// PATCH /api/attorney/leads/:token — extend allowed fields to include pro bono columns
+// (handled inline below)
+
+// GET /api/attorney/pro-bono/leads — list all pro bono leads for this attorney's firm
+app.get('/api/attorney/pro-bono/leads', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.json({ leads: [] });
+  const ct = req.attorney.client_token;
+  const year = parseInt(req.query.year) || new Date().getFullYear();
+  const attorney_token = req.query.attorney_token || (req.attorney.is_firm_admin ? null : req.attorney.attorney_token);
+  try {
+    const params = [ct, `${year}-01-01`, `${year+1}-01-01`];
+    const attyFilter = attorney_token ? ` AND l.claimed_by=$${params.length+1}` : '';
+    if (attorney_token) params.push(attorney_token);
+
+    const { rows } = await dbPool.query(`
+      SELECT
+        l.lead_token, l.name, l.phone, l.email, l.case_type, l.description,
+        l.status, l.attorney_status, l.claimed_by, l.created_at,
+        l.is_pro_bono, l.pro_bono_value, l.pro_bono_hours, l.pro_bono_marked_at,
+        l.pro_bono_marked_by, l.pro_bono_notes,
+        a.name AS attorney_name,
+        o.name AS office_name,
+        COALESCE(t.total_hours, 0) AS logged_hours,
+        COALESCE(t.total_value, 0) AS logged_value
+      FROM intakeai_leads l
+      LEFT JOIN intakeai_attorneys a ON a.attorney_token = l.claimed_by AND a.client_token = l.client_token
+      LEFT JOIN intakeai_offices   o ON o.id = l.office_id::int AND o.client_token = l.client_token
+      LEFT JOIN (
+        SELECT lead_token, SUM(hours) AS total_hours, SUM(computed_value) AS total_value
+        FROM intakeai_pro_bono_time
+        WHERE client_token=$1
+        GROUP BY lead_token
+      ) t ON t.lead_token = l.lead_token
+      WHERE l.client_token=$1 AND l.is_pro_bono=TRUE
+        AND l.created_at >= $2 AND l.created_at < $3
+        ${attyFilter}
+      ORDER BY l.created_at DESC
+    `, params);
+    res.json({ leads: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/attorney/pro-bono/summary — tax summary by year
+app.get('/api/attorney/pro-bono/summary', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.json({ years: [], current: {} });
+  const ct = req.attorney.client_token;
+  const attorney_token = req.attorney.is_firm_admin ? (req.query.attorney_token || null) : req.attorney.attorney_token;
+  try {
+    const attyFilter = attorney_token ? ' AND l.claimed_by=$2' : '';
+    const params = attorney_token ? [ct, attorney_token] : [ct];
+
+    // Per-year summary
+    const { rows: yearRows } = await dbPool.query(`
+      SELECT
+        EXTRACT(YEAR FROM l.created_at)::INT AS tax_year,
+        COUNT(*)                             AS case_count,
+        SUM(COALESCE(t.total_hours,0))       AS total_hours,
+        SUM(COALESCE(t.total_value,0))       AS total_value,
+        SUM(l.pro_bono_value)                AS stated_value,
+        COUNT(DISTINCT l.case_type)          AS practice_areas
+      FROM intakeai_leads l
+      LEFT JOIN (
+        SELECT lead_token, SUM(hours) AS total_hours, SUM(computed_value) AS total_value
+        FROM intakeai_pro_bono_time WHERE client_token=$1 GROUP BY lead_token
+      ) t ON t.lead_token = l.lead_token
+      WHERE l.client_token=$1 AND l.is_pro_bono=TRUE ${attyFilter}
+      GROUP BY tax_year
+      ORDER BY tax_year DESC
+    `, params);
+
+    // Case type breakdown for current / most recent year
+    const year = parseInt(req.query.year) || new Date().getFullYear();
+    const { rows: typeRows } = await dbPool.query(`
+      SELECT
+        COALESCE(l.case_type, 'Unknown') AS case_type,
+        COUNT(*)                          AS case_count,
+        SUM(COALESCE(t.total_hours,0))    AS total_hours,
+        SUM(COALESCE(t.total_value,0))    AS total_value
+      FROM intakeai_leads l
+      LEFT JOIN (
+        SELECT lead_token, SUM(hours) AS total_hours, SUM(computed_value) AS total_value
+        FROM intakeai_pro_bono_time WHERE client_token=$1 GROUP BY lead_token
+      ) t ON t.lead_token = l.lead_token
+      WHERE l.client_token=$1 AND l.is_pro_bono=TRUE
+        AND EXTRACT(YEAR FROM l.created_at)=$${params.length+1}
+        ${attyFilter}
+      GROUP BY l.case_type
+      ORDER BY total_hours DESC NULLS LAST
+    `, [...params, year]);
+
+    // Attorney breakdown (admin only)
+    let attyRows = [];
+    if (req.attorney.is_firm_admin && !attorney_token) {
+      const { rows } = await dbPool.query(`
+        SELECT
+          a.name AS attorney_name,
+          a.attorney_token,
+          COUNT(DISTINCT l.lead_token)  AS case_count,
+          SUM(COALESCE(t.total_hours,0)) AS total_hours,
+          SUM(COALESCE(t.total_value,0)) AS total_value
+        FROM intakeai_leads l
+        JOIN intakeai_attorneys a ON a.attorney_token=l.claimed_by AND a.client_token=l.client_token
+        LEFT JOIN (
+          SELECT lead_token, SUM(hours) AS total_hours, SUM(computed_value) AS total_value
+          FROM intakeai_pro_bono_time WHERE client_token=$1 GROUP BY lead_token
+        ) t ON t.lead_token = l.lead_token
+        WHERE l.client_token=$1 AND l.is_pro_bono=TRUE
+          AND EXTRACT(YEAR FROM l.created_at)=$2
+        GROUP BY a.name, a.attorney_token
+        ORDER BY total_hours DESC NULLS LAST
+      `, [ct, year]).catch(() => ({ rows: [] }));
+      attyRows = rows;
+    }
+
+    res.json({ years: yearRows, by_type: typeRows, by_attorney: attyRows, year });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/attorney/pro-bono/time — log hours on a pro bono lead
+app.post('/api/attorney/pro-bono/time', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  const ct = req.attorney.client_token;
+  const at = req.attorney.attorney_token;
+  const { lead_token, hours, hourly_rate, work_date, description } = req.body || {};
+  if (!lead_token || !hours || parseFloat(hours) <= 0) return res.status(400).json({ error: 'lead_token and hours required' });
+
+  try {
+    // Verify the lead belongs to this firm and is pro bono
+    const { rows: [lead] } = await dbPool.query(
+      `SELECT lead_token, is_pro_bono FROM intakeai_leads WHERE lead_token=$1 AND client_token=$2`,
+      [lead_token, ct]
+    );
+    if (!lead) return res.status(404).json({ error: 'Lead not found' });
+    if (!lead.is_pro_bono) return res.status(400).json({ error: 'Lead is not marked pro bono' });
+
+    const { rows: [entry] } = await dbPool.query(`
+      INSERT INTO intakeai_pro_bono_time
+        (client_token, lead_token, attorney_token, attorney_name, hours, hourly_rate, work_date, description)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *
+    `, [ct, lead_token, at, req.attorney.name, parseFloat(hours), parseFloat(hourly_rate||0),
+        work_date || new Date().toISOString().slice(0,10), description||null]);
+
+    // Update the aggregated hours on the lead row
+    await dbPool.query(`
+      UPDATE intakeai_leads SET
+        pro_bono_hours = (SELECT COALESCE(SUM(hours),0) FROM intakeai_pro_bono_time WHERE lead_token=$1),
+        pro_bono_value = (SELECT COALESCE(SUM(computed_value),0) FROM intakeai_pro_bono_time WHERE lead_token=$1)
+      WHERE lead_token=$1
+    `, [lead_token]);
+
+    logAuditReq(req, 'pro_bono_time_logged', `lead:${lead_token}`, JSON.stringify({ hours, hourly_rate, work_date }));
+    res.json({ entry });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/attorney/pro-bono/time/:token — time entries for a lead
+app.get('/api/attorney/pro-bono/time/:token', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.json({ entries: [] });
+  const ct = req.attorney.client_token;
+  try {
+    const { rows } = await dbPool.query(`
+      SELECT * FROM intakeai_pro_bono_time
+      WHERE client_token=$1 AND lead_token=$2
+      ORDER BY work_date DESC, created_at DESC
+    `, [ct, req.params.token]);
+    res.json({ entries: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// DELETE /api/attorney/pro-bono/time/:id — remove a time entry
+app.delete('/api/attorney/pro-bono/time/:id', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  const ct = req.attorney.client_token;
+  try {
+    const { rows: [e] } = await dbPool.query(
+      `DELETE FROM intakeai_pro_bono_time WHERE id=$1 AND client_token=$2 RETURNING lead_token`, [req.params.id, ct]
+    );
+    if (!e) return res.status(404).json({ error: 'Not found' });
+    // Recompute aggregates
+    await dbPool.query(`
+      UPDATE intakeai_leads SET
+        pro_bono_hours = (SELECT COALESCE(SUM(hours),0) FROM intakeai_pro_bono_time WHERE lead_token=$1),
+        pro_bono_value = (SELECT COALESCE(SUM(computed_value),0) FROM intakeai_pro_bono_time WHERE lead_token=$1)
+      WHERE lead_token=$1
+    `, [e.lead_token]);
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// GET /api/attorney/pro-bono/export — CSV for tax filing
+app.get('/api/attorney/pro-bono/export', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  const ct = req.attorney.client_token;
+  const year = parseInt(req.query.year) || new Date().getFullYear();
+  const attorney_token = req.attorney.is_firm_admin ? (req.query.attorney_token||null) : req.attorney.attorney_token;
+  try {
+    const params = [ct, `${year}-01-01`, `${year+1}-01-01`];
+    const attyFilter = attorney_token ? ` AND l.claimed_by=$${params.length+1}` : '';
+    if (attorney_token) params.push(attorney_token);
+
+    const { rows } = await dbPool.query(`
+      SELECT
+        l.lead_token, l.name AS client_name, l.phone, l.email,
+        l.case_type, l.status, l.created_at::DATE AS matter_date,
+        l.pro_bono_marked_at::DATE AS marked_pro_bono,
+        l.pro_bono_marked_by,
+        COALESCE(t.total_hours,0) AS total_hours,
+        COALESCE(t.total_value,0) AS total_value,
+        l.pro_bono_notes,
+        a.name AS attorney_name, o.name AS office_name
+      FROM intakeai_leads l
+      LEFT JOIN intakeai_attorneys a ON a.attorney_token=l.claimed_by AND a.client_token=l.client_token
+      LEFT JOIN intakeai_offices   o ON o.id=l.office_id::int AND o.client_token=l.client_token
+      LEFT JOIN (
+        SELECT lead_token, SUM(hours) AS total_hours, SUM(computed_value) AS total_value
+        FROM intakeai_pro_bono_time WHERE client_token=$1 GROUP BY lead_token
+      ) t ON t.lead_token=l.lead_token
+      WHERE l.client_token=$1 AND l.is_pro_bono=TRUE
+        AND l.created_at>=$2 AND l.created_at<$3
+        ${attyFilter}
+      ORDER BY l.created_at ASC
+    `, params);
+
+    const headers = ['Lead Token','Client Name','Phone','Email','Case Type','Status','Matter Date','Marked Pro Bono','Marked By','Total Hours','Service Value ($)','Notes','Attorney','Office'];
+    const lines = [
+      headers.join(','),
+      ...rows.map(r => [
+        r.lead_token, r.client_name, r.phone, r.email, r.case_type, r.status,
+        r.matter_date, r.marked_pro_bono, r.pro_bono_marked_by, r.total_hours,
+        parseFloat(r.total_value||0).toFixed(2), r.pro_bono_notes||'',
+        r.attorney_name, r.office_name
+      ].map(v => `"${String(v||'').replace(/"/g,'""')}"`).join(','))
+    ];
+    logAuditReq(req, 'pro_bono_export', `year:${year}`, null);
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', `attachment; filename="pro-bono-${year}.csv"`);
+    res.send(lines.join('\r\n'));
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -17217,6 +17500,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureCustomRequestsTable())
     .then(() => ensureEvidenceTable())
     .then(() => ensureIntakeScriptsTable())
+    .then(() => ensureProBonoTables())
     .then(() => ensureEscalationTables())
     .then(() => ensureQuoteLeadsTable())
     .then(() => startScheduler())
