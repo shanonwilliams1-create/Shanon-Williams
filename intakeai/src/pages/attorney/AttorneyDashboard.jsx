@@ -501,6 +501,10 @@ export default function AttorneyDashboard() {
   const [reassigning, setReassigning]                     = useState({}); // lead_token → bool
   const [reassignTarget, setReassignTarget]               = useState({}); // lead_token → attorney_token
   const [adminSaving, setAdminSaving]                     = useState({}); // attorney_token → bool
+  const [secEvents, setSecEvents]                         = useState([]);
+  const [secEventsTotal, setSecEventsTotal]               = useState(0);
+  const [secEventsLoading, setSecEventsLoading]           = useState(false);
+  const [secEventsFetched, setSecEventsFetched]           = useState(false);
 
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
@@ -1259,6 +1263,17 @@ export default function AttorneyDashboard() {
         ));
       }
     } catch { /* silent */ } finally { setAdminSaving(p => ({ ...p, [token]: false })); }
+  };
+
+  const fetchSecEvents = async () => {
+    setSecEventsLoading(true);
+    try {
+      const res = await fetch('/api/enterprise/security-events?limit=200', { credentials: 'include' });
+      const d = await res.json();
+      setSecEvents(d.events || []);
+      setSecEventsTotal(d.total || 0);
+      setSecEventsFetched(true);
+    } catch { /* silent */ } finally { setSecEventsLoading(false); }
   };
 
   const saveOffice = async () => {
@@ -5545,10 +5560,12 @@ export default function AttorneyDashboard() {
                   { id: 'attorneys', label: '👥 Attorneys' },
                   { id: 'leads',     label: `📋 Lead Board${allLeadsTotal > 0 && enterpriseView === 'leads' ? ` (${allLeadsTotal})` : ''}` },
                   { id: 'report',    label: '📊 Report' },
+                  ...(attorney?.is_firm_admin ? [{ id: 'security', label: `🛡 Security${secEventsTotal > 0 && enterpriseView === 'security' ? ` (${secEventsTotal})` : ''}` }] : []),
                 ].map(v => (
                   <button key={v.id} onClick={() => {
                     setEnterpriseView(v.id);
-                    if (v.id === 'leads' && allLeads.length === 0) fetchAllLeads();
+                    if (v.id === 'leads'    && allLeads.length === 0)  fetchAllLeads();
+                    if (v.id === 'security' && !secEventsFetched)      fetchSecEvents();
                   }}
                     className={`px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${
                       enterpriseView === v.id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
@@ -6161,6 +6178,108 @@ export default function AttorneyDashboard() {
                           </table>
                         </div>
                       )}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* ── Security view (admin only) ── */}
+              {enterpriseView === 'security' && attorney?.is_firm_admin && (() => {
+                const SEV_COLOR = { critical: 'bg-red-100 text-red-700', high: 'bg-orange-100 text-orange-700', medium: 'bg-yellow-100 text-yellow-700', low: 'bg-gray-100 text-gray-500' };
+                const TYPE_LABEL = { failed_login:'Failed Login', bad_token:'Bad Token', api_probe:'API Probe', account_enum:'Account Enum', password_reset_abuse:'Reset Abuse', honeypot_triggered:'Honeypot Hit', env_file_probe:'Env File Probe', brute_force_login:'Brute Force', session_hijack_attempt:'Session Hijack', api_vulnerability_scan:'Vuln Scan' };
+
+                const bySeverity = (sev) => secEvents.filter(e => e.severity === sev).length;
+                return (
+                  <div className="space-y-4">
+                    {/* Summary cards */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      {[
+                        { label: 'Critical', count: bySeverity('critical'), color: 'bg-red-50 border-red-200 text-red-700' },
+                        { label: 'High',     count: bySeverity('high'),     color: 'bg-orange-50 border-orange-200 text-orange-700' },
+                        { label: 'Medium',   count: bySeverity('medium'),   color: 'bg-yellow-50 border-yellow-200 text-yellow-700' },
+                        { label: 'Low',      count: bySeverity('low'),      color: 'bg-gray-50 border-gray-200 text-gray-600' },
+                      ].map(s => (
+                        <div key={s.label} className={`rounded-2xl border p-4 text-center ${s.color}`}>
+                          <p className="text-2xl font-bold">{s.count}</p>
+                          <p className="text-xs font-semibold mt-0.5">{s.label} severity</p>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                      <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-100">
+                        <p className="text-sm font-bold text-gray-900">Security Events <span className="font-normal text-gray-400">({secEventsTotal.toLocaleString()} total)</span></p>
+                        <button onClick={fetchSecEvents} disabled={secEventsLoading}
+                          className="flex items-center gap-1.5 text-xs text-violet-600 hover:text-violet-800 font-semibold transition-colors disabled:opacity-50">
+                          <RefreshCw size={12} className={secEventsLoading ? 'animate-spin' : ''} /> Refresh
+                        </button>
+                      </div>
+                      {secEventsLoading && secEvents.length === 0 ? (
+                        <div className="flex justify-center py-12"><Loader size={20} className="animate-spin text-violet-400" /></div>
+                      ) : secEvents.length === 0 ? (
+                        <div className="flex flex-col items-center py-12 gap-2">
+                          <Shield size={28} className="text-green-400" />
+                          <p className="text-sm text-gray-500 font-semibold">No security events detected</p>
+                          <p className="text-xs text-gray-400">Your system looks clean. Events appear here when suspicious activity is detected.</p>
+                        </div>
+                      ) : (
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-sm">
+                            <thead>
+                              <tr className="border-b border-gray-100 bg-gray-50">
+                                {['Severity', 'Type', 'IP Address', 'Target', 'Details', 'Alerted', 'Time'].map(h => (
+                                  <th key={h} className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wide px-4 py-2.5">{h}</th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-gray-50">
+                              {secEvents.map(ev => (
+                                <tr key={ev.id} className="hover:bg-gray-50 transition-colors">
+                                  <td className="px-4 py-3">
+                                    <span className={`text-[11px] px-2 py-0.5 rounded-full font-bold uppercase ${SEV_COLOR[ev.severity] || 'bg-gray-100 text-gray-500'}`}>
+                                      {ev.severity}
+                                    </span>
+                                  </td>
+                                  <td className="px-4 py-3 text-xs font-semibold text-gray-700">{TYPE_LABEL[ev.event_type] || ev.event_type}</td>
+                                  <td className="px-4 py-3 text-xs font-mono text-gray-600">{ev.ip || '—'}</td>
+                                  <td className="px-4 py-3 text-xs text-gray-500">{ev.email || ev.path || '—'}</td>
+                                  <td className="px-4 py-3 text-xs text-gray-400 max-w-xs truncate">{ev.details ? JSON.stringify(ev.details) : '—'}</td>
+                                  <td className="px-4 py-3 text-center">
+                                    {ev.alerted
+                                      ? <span className="text-[11px] bg-red-100 text-red-600 px-2 py-0.5 rounded-full font-semibold">Alert sent</span>
+                                      : <span className="text-[11px] text-gray-300">—</span>}
+                                  </td>
+                                  <td className="px-4 py-3 text-xs text-gray-400">{ev.created_at ? new Date(ev.created_at).toLocaleString() : '—'}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Detection rules info panel */}
+                    <div className="bg-blue-50 border border-blue-100 rounded-2xl p-4">
+                      <p className="text-xs font-bold text-blue-800 mb-2">Active Detection Rules</p>
+                      <div className="grid sm:grid-cols-2 gap-2">
+                        {[
+                          ['Brute Force Login',      '5+ failed logins from one IP in 10 minutes'],
+                          ['Session Hijack Attempt', '15+ bad tokens from one IP in 5 minutes'],
+                          ['API Vulnerability Scan', '20+ unauthorized API requests in 2 minutes'],
+                          ['Account Enumeration',    '10+ unknown email probes in 5 minutes'],
+                          ['Password Reset Abuse',   '10+ reset requests from one IP in 10 minutes'],
+                          ['Honeypot Triggered',     'Any request to /.env, /api/admin, /api/config'],
+                          ['WordPress Probe',        'Requests to /wp-login.php or similar paths'],
+                        ].map(([name, desc]) => (
+                          <div key={name} className="flex items-start gap-2">
+                            <Shield size={11} className="text-blue-400 mt-0.5 flex-shrink-0" />
+                            <div>
+                              <p className="text-xs font-semibold text-blue-800">{name}</p>
+                              <p className="text-[11px] text-blue-500">{desc}</p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 );

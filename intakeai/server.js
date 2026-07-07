@@ -69,6 +69,26 @@ const SUPPORT_PHONE  = process.env.SUPPORT_PHONE  || '+15126768893';
 const OWNER_PHONE    = process.env.OWNER_PHONE    || '+15126768893';
 const OWNER_NAME     = process.env.OWNER_NAME     || 'Shanon';
 const seenIPs = new Set(); // tracks visitor IPs so cursor-follow only runs on first visit
+const SECURITY_ALERT_EMAIL = process.env.SECURITY_ALERT_EMAIL || NOTIFY_EMAIL;
+
+// ── Intrusion detection — in-memory window counters ───────────────────────────
+// Each map: ip → { count, firstAt, alerted, clientToken }
+const ipFailedLogins = new Map();  // 5 in 10 min → alert
+const ipBadTokens    = new Map();  // 15 in 5 min  → alert
+const ipApiProbes    = new Map();  // 20 in 2 min  → alert
+const ipEnumAttempts = new Map();  // 10 in 5 min  → alert (probing email existence)
+const ipPasswordReset = new Map(); // 10 in 10 min → alert
+
+// Purge stale IP buckets every 30 minutes
+setInterval(() => {
+  const now = Date.now();
+  [[ipFailedLogins, 10*60000], [ipBadTokens, 5*60000], [ipApiProbes, 2*60000],
+   [ipEnumAttempts, 5*60000], [ipPasswordReset, 10*60000]].forEach(([map, window]) => {
+    for (const [ip, v] of map) {
+      if (now - v.firstAt > window * 2) map.delete(ip);
+    }
+  });
+}, 30 * 60000);
 const SENDGRID_KEY = process.env.SENDGRID_API_KEY || '';
 const RESEND_KEY   = process.env.RESEND_API_KEY || '';
 const FROM_EMAIL   = process.env.FROM_EMAIL || 'hello@myintakeai.com';
@@ -286,6 +306,18 @@ async function deepgramTranscribe(recordingUrl) {
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: false })); // Twilio webhooks send form-encoded POST
+
+// ── Intrusion detection middleware ────────────────────────────────────────────
+// Tracks 401 responses to API routes to detect unauthenticated scanning
+app.use((req, res, next) => {
+  if (!req.path.startsWith('/api/')) return next();
+  res.on('finish', () => {
+    if (res.statusCode === 401) {
+      trackApiProbe(req.ip, req.get('user-agent') || '', req.path);
+    }
+  });
+  next();
+});
 
 // ── In-memory session stores ──────────────────────────────────────────────────
 const salesSessions  = new Map();
@@ -7698,6 +7730,106 @@ The IntakeAI Team`;
 });
 
 // ── Attorney Auth Middleware & Helpers ────────────────────────────────────────
+// ── Security event logging + alerting ────────────────────────────────────────
+async function logSecurityEvent({ type, severity = 'medium', ip, userAgent, clientToken, attorneyToken, email, path, details = {}, alerted = false }) {
+  if (!dbPool) return;
+  try {
+    await dbPool.query(
+      `INSERT INTO intakeai_security_events (event_type, severity, ip, user_agent, client_token, attorney_token, email, path, details, alerted)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [type, severity, ip || null, userAgent || null, clientToken || null, attorneyToken || null,
+       email || null, path || null, JSON.stringify(details), alerted]
+    );
+  } catch {}
+}
+
+async function sendSecurityAlert({ type, severity, ip, path, details = {}, clientToken }) {
+  const ts  = new Date().toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
+  const body =
+`🚨 IntakeAI Security Alert — ${type.toUpperCase()}
+Severity : ${severity}
+Time     : ${ts}
+IP       : ${ip || 'unknown'}
+Path     : ${path || 'various'}
+Details  : ${JSON.stringify(details, null, 2)}
+
+Immediate action may be required. Log into IntakeAI enterprise admin to review security events.`;
+
+  // Alert ops
+  sendNotification(SECURITY_ALERT_EMAIL, `🚨 Security Alert: ${type}`, body).catch(() => {});
+
+  // Alert firm admins if firm is known
+  if (clientToken && dbPool) {
+    const { rows } = await dbPool.query(
+      `SELECT email FROM intakeai_attorneys WHERE client_token=$1 AND is_firm_admin=TRUE AND active=TRUE LIMIT 5`,
+      [clientToken]
+    ).catch(() => ({ rows: [] }));
+    for (const r of rows) {
+      if (r.email && r.email !== SECURITY_ALERT_EMAIL) {
+        sendNotification(r.email, `🚨 Security alert for your IntakeAI account`, body).catch(() => {});
+      }
+    }
+  }
+}
+
+// Threshold check helper — returns true if threshold crossed for first time
+function checkThreshold(map, ip, windowMs, threshold, clientToken = null) {
+  const now = Date.now();
+  let entry = map.get(ip);
+  if (!entry || now - entry.firstAt > windowMs) {
+    entry = { count: 0, firstAt: now, alerted: false, clientToken };
+    map.set(ip, entry);
+  }
+  entry.count++;
+  if (!entry.clientToken && clientToken) entry.clientToken = clientToken;
+  if (entry.count === threshold && !entry.alerted) {
+    entry.alerted = true;
+    return true; // threshold just crossed
+  }
+  return false;
+}
+
+// Per-event tracking functions
+function trackFailedLogin(ip, userAgent, email, clientToken, attorneyToken) {
+  const crossed = checkThreshold(ipFailedLogins, ip, 10 * 60000, 5, clientToken);
+  logSecurityEvent({ type: 'failed_login', severity: 'high', ip, userAgent, clientToken, attorneyToken, email, details: { attempt_count: (ipFailedLogins.get(ip)?.count || 1) } });
+  if (crossed) {
+    sendSecurityAlert({ type: 'brute_force_login', severity: 'HIGH', ip, details: { email, attempts: ipFailedLogins.get(ip)?.count }, clientToken });
+  }
+}
+
+function trackBadToken(ip, userAgent, path) {
+  const crossed = checkThreshold(ipBadTokens, ip, 5 * 60000, 15);
+  logSecurityEvent({ type: 'bad_token', severity: 'medium', ip, userAgent, path, details: { count: (ipBadTokens.get(ip)?.count || 1) } });
+  if (crossed) {
+    sendSecurityAlert({ type: 'session_hijack_attempt', severity: 'HIGH', ip, path, details: { attempts: ipBadTokens.get(ip)?.count } });
+  }
+}
+
+function trackApiProbe(ip, userAgent, path) {
+  const crossed = checkThreshold(ipApiProbes, ip, 2 * 60000, 20);
+  if (crossed) {
+    logSecurityEvent({ type: 'api_probe', severity: 'high', ip, userAgent, path, details: { count: ipApiProbes.get(ip)?.count }, alerted: true });
+    sendSecurityAlert({ type: 'api_vulnerability_scan', severity: 'HIGH', ip, path, details: { requests: ipApiProbes.get(ip)?.count, window: '2 min' } });
+  }
+}
+
+function trackEnumAttempt(ip, userAgent, email) {
+  const crossed = checkThreshold(ipEnumAttempts, ip, 5 * 60000, 10);
+  if (crossed) {
+    logSecurityEvent({ type: 'account_enum', severity: 'medium', ip, userAgent, email, details: { count: ipEnumAttempts.get(ip)?.count }, alerted: true });
+    sendSecurityAlert({ type: 'account_enumeration', severity: 'MEDIUM', ip, details: { last_email: email, attempts: ipEnumAttempts.get(ip)?.count } });
+  }
+}
+
+function trackPasswordReset(ip, userAgent, email) {
+  const crossed = checkThreshold(ipPasswordReset, ip, 10 * 60000, 10);
+  if (crossed) {
+    logSecurityEvent({ type: 'password_reset_abuse', severity: 'medium', ip, userAgent, email, details: { count: ipPasswordReset.get(ip)?.count }, alerted: true });
+    sendSecurityAlert({ type: 'password_reset_abuse', severity: 'MEDIUM', ip, details: { email, attempts: ipPasswordReset.get(ip)?.count } });
+  }
+}
+
 async function auditLog(attorneyToken, action, resource, ip, detail) {
   if (!dbPool) return;
   try {
@@ -7721,7 +7853,10 @@ async function requireAttorneyAuth(req, res, next) {
        WHERE s.session_token=$1 AND s.expires_at > NOW()`,
       [token]
     );
-    if (!rows.length) return res.status(401).json({ error: 'Session expired' });
+    if (!rows.length) {
+      trackBadToken(req.ip, req.get('user-agent') || '', req.path);
+      return res.status(401).json({ error: 'Session expired' });
+    }
     req.attorney = rows[0];
     await auditLog(rows[0].attorney_token, 'access', req.path, req.ip);
     next();
@@ -7741,7 +7876,10 @@ app.post('/api/attorney/login', async (req, res) => {
     const { rows: attyRows } = await dbPool.query(
       `SELECT * FROM intakeai_attorneys WHERE LOWER(email)=LOWER($1)`, [email]
     );
-    if (!attyRows.length) return res.status(401).json({ error: 'Invalid email or password' });
+    if (!attyRows.length) {
+      trackEnumAttempt(req.ip, req.get('user-agent') || '', email);
+      return res.status(401).json({ error: 'Invalid email or password' });
+    }
     const atty = attyRows[0];
 
     const { rows: accRows } = await dbPool.query(
@@ -7764,6 +7902,7 @@ app.post('/api/attorney/login', async (req, res) => {
         [attempts, lockUntil, atty.attorney_token]
       );
       await auditLog(atty.attorney_token, 'login_failed', null, req.ip, `attempt ${attempts}`);
+      trackFailedLogin(req.ip, req.get('user-agent') || '', email, atty.client_token, atty.attorney_token);
       return res.status(401).json({ error: 'Invalid email or password' });
     }
 
@@ -10215,6 +10354,24 @@ async function initDb() {
     await dbPool.query(`ALTER TABLE intakeai_offices ADD COLUMN IF NOT EXISTS overflow_after_hours BOOLEAN DEFAULT TRUE`);
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS max_concurrent_leads INT DEFAULT NULL`);
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS is_firm_admin BOOLEAN DEFAULT FALSE`);
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS intakeai_security_events (
+        id           SERIAL PRIMARY KEY,
+        event_type   TEXT NOT NULL,
+        severity     TEXT DEFAULT 'medium',
+        ip           TEXT,
+        user_agent   TEXT,
+        client_token TEXT,
+        attorney_token TEXT,
+        email        TEXT,
+        path         TEXT,
+        details      JSONB DEFAULT '{}',
+        alerted      BOOLEAN DEFAULT FALSE,
+        created_at   TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_sec_events_created ON intakeai_security_events(created_at DESC)`);
+    await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_sec_events_ip ON intakeai_security_events(ip, created_at DESC)`);
     console.log('DB: enterprise office tables ready');
 
     // ── Max companion tables ──────────────────────────────────────────────────
@@ -11393,6 +11550,57 @@ app.patch('/api/enterprise/attorneys/:token/admin', requireAttorneyAuth, async (
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
+});
+
+// ── Security events log (admin view) ─────────────────────────────────────────
+// GET /api/enterprise/security-events?limit=100&offset=0&type=&severity=
+app.get('/api/enterprise/security-events', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.json({ events: [], total: 0 });
+  try {
+    const limit  = Math.min(parseInt(req.query.limit  || '100', 10), 500);
+    const offset = Math.max(parseInt(req.query.offset || '0',   10), 0);
+    const { type, severity } = req.query;
+
+    const conds = [`(client_token=$1 OR client_token IS NULL)`];
+    const params = [req.attorney.client_token];
+    if (type)     { params.push(type);     conds.push(`event_type=$${params.length}`); }
+    if (severity) { params.push(severity); conds.push(`severity=$${params.length}`); }
+    const where = conds.join(' AND ');
+
+    const [evRes, cntRes] = await Promise.all([
+      dbPool.query(
+        `SELECT * FROM intakeai_security_events WHERE ${where} ORDER BY created_at DESC LIMIT $${params.length+1} OFFSET $${params.length+2}`,
+        [...params, limit, offset]
+      ),
+      dbPool.query(`SELECT COUNT(*) AS cnt FROM intakeai_security_events WHERE ${where}`, params),
+    ]);
+    res.json({ events: evRes.rows, total: parseInt(cntRes.rows[0]?.cnt || '0', 10) });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── Honeypot: any request here is logged as a probe ──────────────────────────
+// Legitimate users never hit this path; scanners probing for vulnerabilities will
+app.all('/api/admin', (req, res) => {
+  logSecurityEvent({ type: 'honeypot_triggered', severity: 'high', ip: req.ip, userAgent: req.get('user-agent') || '', path: req.originalUrl, details: { method: req.method }, alerted: true });
+  sendSecurityAlert({ type: 'honeypot_triggered', severity: 'HIGH', ip: req.ip, path: req.originalUrl, details: { method: req.method } });
+  res.status(404).json({ error: 'Not found' });
+});
+app.all('/api/config', (req, res) => {
+  logSecurityEvent({ type: 'honeypot_triggered', severity: 'high', ip: req.ip, userAgent: req.get('user-agent') || '', path: req.originalUrl, details: { method: req.method }, alerted: true });
+  sendSecurityAlert({ type: 'honeypot_triggered', severity: 'HIGH', ip: req.ip, path: req.originalUrl, details: { method: req.method } });
+  res.status(404).json({ error: 'Not found' });
+});
+app.all('/.env', (req, res) => {
+  logSecurityEvent({ type: 'honeypot_triggered', severity: 'critical', ip: req.ip, userAgent: req.get('user-agent') || '', path: req.originalUrl, details: { method: req.method }, alerted: true });
+  sendSecurityAlert({ type: 'env_file_probe', severity: 'CRITICAL', ip: req.ip, path: req.originalUrl, details: { method: req.method } });
+  res.status(404).send('');
+});
+app.all('/wp-login.php', (req, res) => {
+  logSecurityEvent({ type: 'honeypot_triggered', severity: 'low', ip: req.ip, userAgent: req.get('user-agent') || '', path: req.originalUrl, details: { method: req.method } });
+  res.status(404).send('');
 });
 
 // ── Mark lead as contacted (sets first_contacted_at if not already set) ───────
