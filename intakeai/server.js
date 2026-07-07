@@ -70,6 +70,7 @@ const OWNER_PHONE    = process.env.OWNER_PHONE    || '+15126768893';
 const OWNER_NAME     = process.env.OWNER_NAME     || 'Shanon';
 const seenIPs = new Set(); // tracks visitor IPs so cursor-follow only runs on first visit
 const SENDGRID_KEY = process.env.SENDGRID_API_KEY || '';
+const RESEND_KEY   = process.env.RESEND_API_KEY || '';
 const FROM_EMAIL   = process.env.FROM_EMAIL || 'hello@myintakeai.com';
 const SMTP_HOST    = process.env.SMTP_HOST || 'smtpout.secureserver.net';
 const SMTP_PORT    = parseInt(process.env.SMTP_PORT || '465', 10);
@@ -340,9 +341,28 @@ function generateClientId(name = '') {
   return slug ? `${slug}-${suffix}` : `bot-${suffix}`;
 }
 
-// ── Email via SMTP (nodemailer) with SendGrid fallback ────────────────────────
+// ── Email: Resend → SMTP → SendGrid ──────────────────────────────────────────
+async function sendViaResend(to, subject, html, text) {
+  const r = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${RESEND_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      from: 'IntakeAI <onboarding@resend.dev>',
+      to: [to],
+      subject,
+      html: html || `<p>${text}</p>`,
+      text: text || subject,
+    }),
+  });
+  if (!r.ok) throw new Error(`Resend ${r.status}: ${await r.text().catch(() => '')}`);
+  console.log(`Email sent via Resend to ${to}`);
+}
+
 async function sendNotification(to, subject, text) {
   if (!to) return;
+  if (RESEND_KEY) {
+    try { await sendViaResend(to, subject, null, text); return; } catch (e) { console.error('Resend error:', e.message); }
+  }
   const transport = getSmtpTransport();
   if (transport) {
     try {
@@ -350,10 +370,10 @@ async function sendNotification(to, subject, text) {
       console.log(`Email sent via SMTP to ${to}`);
       return;
     } catch (e) {
-      console.error('SMTP error, trying SendGrid fallback:', e.message);
+      console.error('SMTP error:', e.message);
     }
   }
-  if (!SENDGRID_KEY) { console.error('Email: no SMTP or SendGrid configured'); return; }
+  if (!SENDGRID_KEY) { console.error('Email: no provider configured'); return; }
   try {
     const body = {
       personalizations: [{ to: [{ email: to }] }],
@@ -434,40 +454,30 @@ async function sendSMS(to, body) {
 
 async function sendHtmlEmail(to, subject, html, text, attachments = []) {
   if (!to) return;
+  if (RESEND_KEY && !attachments.length) {
+    try { await sendViaResend(to, subject, html, text); return; } catch (e) { console.error('Resend HTML error:', e.message); }
+  }
   const transport = getSmtpTransport();
   if (transport) {
     try {
-      const mailOpts = {
-        from: `"IntakeAI" <${SMTP_USER}>`,
-        to,
-        subject,
-        text: text || subject,
-        html,
-      };
+      const mailOpts = { from: `"IntakeAI" <${SMTP_USER}>`, to, subject, text: text || subject, html };
       if (attachments.length) {
         mailOpts.attachments = attachments.map(a => ({
-          filename: a.filename,
-          content: Buffer.from(a.content, 'base64'),
-          contentType: a.type,
+          filename: a.filename, content: Buffer.from(a.content, 'base64'), contentType: a.type,
         }));
       }
       await transport.sendMail(mailOpts);
       console.log(`HTML email sent via SMTP to ${to}`);
       return;
-    } catch (e) {
-      console.error('SMTP HTML error, trying SendGrid fallback:', e.message);
-    }
+    } catch (e) { console.error('SMTP HTML error:', e.message); }
   }
-  if (!SENDGRID_KEY) { console.error('Email: no SMTP or SendGrid configured'); return; }
+  if (!SENDGRID_KEY) { console.error('Email: no provider configured'); return; }
   try {
     const payload = {
       personalizations: [{ to: [{ email: to }] }],
       from: { email: FROM_EMAIL },
       subject,
-      content: [
-        { type: 'text/plain', value: text || subject },
-        { type: 'text/html',  value: html },
-      ],
+      content: [{ type: 'text/plain', value: text || subject }, { type: 'text/html', value: html }],
     };
     if (attachments.length) payload.attachments = attachments;
     await fetch('https://api.sendgrid.com/v3/mail/send', {
@@ -475,9 +485,7 @@ async function sendHtmlEmail(to, subject, html, text, attachments = []) {
       headers: { Authorization: `Bearer ${SENDGRID_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-  } catch (e) {
-    console.error('SendGrid HTML error:', e.message);
-  }
+  } catch (e) { console.error('SendGrid HTML error:', e.message); }
 }
 
 function escapeHtml(s) {
@@ -3855,9 +3863,9 @@ app.get('/api/setup-test', async (req, res) => {
   }
 });
 
-// Send a real test lead alert email to NOTIFY_EMAIL — verifies SendGrid is working
+// Send a real test lead alert email to NOTIFY_EMAIL — verifies email is working
 app.get('/api/send-test-email', async (req, res) => {
-  if (!SENDGRID_KEY) return res.status(500).json({ ok: false, error: 'SENDGRID_API_KEY not set in Railway environment variables' });
+  if (!RESEND_KEY && !SENDGRID_KEY && !getSmtpTransport()) return res.status(500).json({ ok: false, error: 'No email provider configured — set RESEND_API_KEY in Railway' });
   if (!NOTIFY_EMAIL) {
     return res.status(500).json({ ok: false, error: 'NOTIFY_EMAIL not set — add it to Railway environment variables' });
   }
