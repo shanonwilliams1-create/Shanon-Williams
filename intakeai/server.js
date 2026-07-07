@@ -9664,6 +9664,8 @@ async function initDb() {
       `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS trial_ends_at TIMESTAMPTZ`,
       `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS plan_activated_at TIMESTAMPTZ`,
       `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS provisioned_number TEXT`,
+      `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS calendar_enabled BOOLEAN DEFAULT true`,
+      `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS form_subject TEXT`,
     ]) { await dbPool.query(col).catch(() => {}); }
 
     // Key-value store for caching Square plan IDs and other runtime config
@@ -12748,6 +12750,37 @@ app.post('/api/contact/custom-plan', async (req, res) => {
   }
 });
 
+// ── Widget settings (attorney-facing, JWT-protected) ─────────────────────────
+// PATCH /api/widget-settings  → toggle calendar on/off, set form_subject
+app.patch('/api/widget-settings', requireAttorneyAuth, async (req, res) => {
+  const clientToken = req.attorney?.client_token;
+  if (!clientToken || !dbPool) return res.status(400).json({ error: 'Not available' });
+  const allowed = ['calendar_enabled', 'form_subject', 'business_open', 'business_close', 'timezone'];
+  const updates = [];
+  const vals    = [];
+  for (const key of allowed) {
+    if (key in (req.body || {})) {
+      updates.push(`${key}=$${vals.length + 1}`);
+      vals.push(req.body[key]);
+    }
+  }
+  if (!updates.length) return res.status(400).json({ error: 'No valid fields' });
+  vals.push(clientToken);
+  await dbPool.query(`UPDATE intakeai_clients SET ${updates.join(',')} WHERE client_token=$${vals.length}`, vals);
+  res.json({ ok: true });
+});
+
+// GET /api/widget-settings  → read current settings
+app.get('/api/widget-settings', requireAttorneyAuth, async (req, res) => {
+  const clientToken = req.attorney?.client_token;
+  if (!clientToken || !dbPool) return res.status(400).json({ error: 'Not available' });
+  const { rows } = await dbPool.query(
+    `SELECT calendar_enabled, form_subject, business_open, business_close, timezone FROM intakeai_clients WHERE client_token=$1 LIMIT 1`,
+    [clientToken]
+  );
+  res.json(rows[0] || {});
+});
+
 // ── Starter intake form (self-serve lead capture page) ────────────────────────
 // Served to Starter clients as their embeddable intake form.
 // GET  /intake-form?token=...  → renders branded HTML form
@@ -12756,26 +12789,32 @@ app.get('/intake-form', async (req, res) => {
   const { token } = req.query;
   if (!token) return res.status(400).send('Missing token');
 
-  let firmName = 'Our Law Firm';
-  const primaryColor = '#7c3aed';
-  let businessOpen = '09:00';
-  let businessClose = '17:00';
-  let tz = 'America/New_York';
+  let firmName        = 'Our Law Firm';
+  const primaryColor  = '#7c3aed';
+  let businessOpen    = '09:00';
+  let businessClose   = '17:00';
+  let tz              = 'America/New_York';
+  let calendarEnabled = true;
+  let formSubject     = '';   // e.g. "legal matter" or "project" or "inquiry"
 
   if (dbPool) {
     try {
       const { rows } = await dbPool.query(
-        `SELECT firm_name, business_open, business_close, timezone FROM intakeai_clients WHERE client_token=$1 LIMIT 1`,
+        `SELECT firm_name, business_open, business_close, timezone, calendar_enabled, form_subject FROM intakeai_clients WHERE client_token=$1 LIMIT 1`,
         [token]
       );
       if (rows[0]) {
-        if (rows[0].firm_name)     firmName     = rows[0].firm_name;
-        if (rows[0].business_open)  businessOpen  = rows[0].business_open;
-        if (rows[0].business_close) businessClose = rows[0].business_close;
-        if (rows[0].timezone)       tz            = rows[0].timezone;
+        if (rows[0].firm_name)     firmName        = rows[0].firm_name;
+        if (rows[0].business_open)  businessOpen    = rows[0].business_open;
+        if (rows[0].business_close) businessClose   = rows[0].business_close;
+        if (rows[0].timezone)       tz              = rows[0].timezone;
+        if (rows[0].calendar_enabled === false)     calendarEnabled = false;
+        if (rows[0].form_subject)   formSubject     = rows[0].form_subject;
       }
     } catch (_e) { /* use defaults */ }
   }
+
+  const subjectLabel = formSubject || 'matter';
 
   // Parse "HH:MM" or plain number → integer hour
   const parseHour = s => { const m = String(s || '').match(/^(\d+)/); return m ? parseInt(m[1], 10) : null; };
@@ -12868,7 +12907,7 @@ app.get('/intake-form', async (req, res) => {
     <svg width="20" height="20" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
   </div>
   <h1>Contact ${firmName}</h1>
-  <p class="sub">Tell us about your legal matter and we'll be in touch shortly.</p>
+  <p class="sub">Tell us about your ${subjectLabel} and we'll be in touch shortly.</p>
 
   <div id="form-wrap">
     <form id="f">
@@ -12881,8 +12920,8 @@ app.get('/intake-form', async (req, res) => {
       <label>Email Address</label>
       <input name="email" type="email" placeholder="jane@example.com" autocomplete="email">
 
-      <label>Briefly describe your legal matter *</label>
-      <textarea name="description" required placeholder="e.g. I was in a car accident last week and need to know my options&hellip;"></textarea>
+      <label>Briefly describe your ${subjectLabel} *</label>
+      <textarea name="description" required placeholder="Please describe how we can help you&hellip;"></textarea>
 
       <label>How would you prefer to be contacted?</label>
       <select name="preferred_contact">
@@ -12891,7 +12930,7 @@ app.get('/intake-form', async (req, res) => {
         <option value="either">Either is fine</option>
       </select>
 
-      <!-- Optional appointment booking -->
+      ${calendarEnabled ? `<!-- Optional appointment booking -->
       <div class="appt-wrap">
         <button type="button" class="appt-hdr" id="appt-hdr">
           <span>&#128197;</span>
@@ -12899,7 +12938,7 @@ app.get('/intake-form', async (req, res) => {
           <span class="chev">&#9660;</span>
         </button>
         <div class="appt-body" id="appt-body">
-          <p class="appt-hint">Pick a date and time &mdash; an attorney will call you at that time.</p>
+          <p class="appt-hint">Pick a date and time &mdash; someone will call you at that time.</p>
           <div class="date-row" id="date-row"></div>
           <div id="time-section" style="display:none">
             <div class="time-lbl">Available times:</div>
@@ -12911,7 +12950,7 @@ app.get('/intake-form', async (req, res) => {
       </div>
 
       <input type="hidden" name="appointment_date" id="inp-date">
-      <input type="hidden" name="appointment_time" id="inp-time">
+      <input type="hidden" name="appointment_time" id="inp-time">` : ''}
 
       <div class="err" id="err"></div>
       <button type="submit" class="submit-btn" id="btn">Send My Request &#8594;</button>
@@ -12928,11 +12967,11 @@ app.get('/intake-form', async (req, res) => {
   <div class="pow">Powered by <a href="https://www.myintakeai.com" target="_blank">IntakeAI</a></div>
 </div>
 <script>
-var SLOTS = ${slotsJson};
+${calendarEnabled ? `var SLOTS = ${slotsJson};
 var LABELS = ${labelsJson};
-var selDate = null, selTime = null;
+var selDate = null, selTime = null;` : 'var selDate = null, selTime = null;'}
 
-// Render date buttons
+${calendarEnabled ? `// Render date buttons
 var dateRow = document.getElementById('date-row');
 Object.keys(SLOTS).forEach(function(d) {
   var b = document.createElement('button');
@@ -12971,7 +13010,7 @@ function refreshSummary() {
   var s = document.getElementById('appt-summary');
   var c = document.getElementById('appt-clear');
   if (selDate && selTime) {
-    s.textContent = '✓ Consultation: ' + (LABELS[selDate] || selDate) + ' at ' + selTime;
+    s.textContent = '\\u2713 Appointment: ' + (LABELS[selDate] || selDate) + ' at ' + selTime;
     s.style.display = 'block'; c.style.display = 'block';
   } else if (selDate) {
     s.textContent = 'Please select a time above.';
@@ -12995,7 +13034,7 @@ document.getElementById('appt-hdr').addEventListener('click', function() {
   var hdr  = document.getElementById('appt-hdr');
   var open = body.classList.toggle('show');
   hdr.classList.toggle('open', open);
-});
+});` : ''}
 
 document.getElementById('f').addEventListener('submit', async function(e) {
   e.preventDefault();
