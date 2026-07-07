@@ -545,6 +545,8 @@ async function ensureReasoningColumns() {
   await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS retention_prob    INTEGER`);
   await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS reasoning_conf    INTEGER`);
   await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS reasoning_expl    TEXT`);
+  await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS notes             TEXT`);
+  await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS attorney_status   TEXT`);
   console.log('[reasoning] Lead columns ready');
 }
 
@@ -8015,6 +8017,78 @@ app.get('/claim/:leadToken/:attorneyToken', async (req, res) => {
       </div></body></html>`);
   } catch (e) {
     res.status(500).send('Error: ' + e.message);
+  }
+});
+
+// PATCH /api/attorney/leads/:token — update attorney_status and/or notes
+app.patch('/api/attorney/leads/:token', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const allowed = ['attorney_status', 'notes'];
+  const updates = [];
+  const vals    = [];
+  for (const key of allowed) {
+    if (key in (req.body || {})) {
+      updates.push(`${key}=$${vals.length + 1}`);
+      vals.push(req.body[key]);
+    }
+  }
+  if (!updates.length) return res.status(400).json({ error: 'Nothing to update' });
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_leads SET ${updates.join(', ')}
+       WHERE lead_token=$${vals.length + 1} AND client_token=$${vals.length + 2} AND claimed_by=$${vals.length + 3}
+       RETURNING *`,
+      [...vals, req.params.token, req.attorney.client_token, req.attorney.attorney_token]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Lead not found or not yours' });
+    await auditLog(req.attorney.attorney_token, 'lead_updated', req.params.token, req.ip, JSON.stringify(req.body));
+    res.json({ ok: true, lead: rows[0] });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// GET /api/attorney/stats — dashboard overview metrics
+app.get('/api/attorney/stats', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.json({ total: 0, this_week: 0, pipeline: {}, upcoming_appts: 0 });
+  try {
+    const ct = req.attorney.client_token;
+    const at = req.attorney.attorney_token;
+    const weekAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
+    const [totals, pipeline, appts] = await Promise.all([
+      dbPool.query(
+        `SELECT
+           COUNT(*) FILTER (WHERE status='new') AS new_count,
+           COUNT(*) FILTER (WHERE claimed_by=$2) AS my_claimed,
+           COUNT(*) FILTER (WHERE created_at >= $3) AS this_week,
+           COUNT(*) FILTER (WHERE created_at >= $3 AND claimed_by=$2) AS my_week
+         FROM intakeai_leads WHERE client_token=$1`,
+        [ct, at, weekAgo]
+      ),
+      dbPool.query(
+        `SELECT attorney_status, COUNT(*) AS cnt
+         FROM intakeai_leads WHERE client_token=$1 AND claimed_by=$2 AND attorney_status IS NOT NULL
+         GROUP BY attorney_status`,
+        [ct, at]
+      ),
+      dbPool.query(
+        `SELECT COUNT(*) AS cnt FROM intakeai_leads
+         WHERE client_token=$1 AND claimed_by=$2 AND appt_day IS NOT NULL AND attorney_status NOT IN ('closed','not_interested')`,
+        [ct, at]
+      ),
+    ]);
+    const pipelineMap = {};
+    for (const row of pipeline.rows) pipelineMap[row.attorney_status] = parseInt(row.cnt);
+    res.json({
+      new_count:     parseInt(totals.rows[0].new_count),
+      my_claimed:    parseInt(totals.rows[0].my_claimed),
+      this_week:     parseInt(totals.rows[0].this_week),
+      my_week:       parseInt(totals.rows[0].my_week),
+      pipeline:      pipelineMap,
+      upcoming_appts: parseInt(appts.rows[0].cnt),
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
   }
 });
 
