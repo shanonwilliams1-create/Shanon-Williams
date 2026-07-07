@@ -8254,53 +8254,45 @@ const USE_SQUARE = !!SQUARE_TOKEN;
 const PLANS = {
   starter: {
     key:           'starter',
-    name:          'Starter',
-    tagline:       'AI intake tools in your hands — you run the operation.',
+    name:          'Lead Capture Widget',
+    tagline:       'Capture leads from your website — one-time setup, no monthly fee.',
     price:         149,
     seat_price:    null,
     retainer:      null,
-    interval:      'month',
-    trial_days:    30,
-    square_plan_id: process.env.SQUARE_PLAN_STARTER || '',
+    interval:      'one_time',
+    trial_days:    0,
+    square_plan_id: '',
     stripe_price:  process.env.STRIPE_PRICE_STARTER || process.env.STRIPE_PRICE_SELFSERVE || '',
-    badge:         'Self Serve',
+    badge:         'One-Time Purchase',
     badge_style:   'gray',
     highlight:     false,
-    cta:           'Start Free — First Month On Us',
+    cta:           'Get the Widget — $149',
     contact_sales: false,
     features: [
-      '1 attorney seat',
-      'Rachel AI phone intake — English & Spanish',
-      'Appointment booking by phone',
-      'Intake form embed for your website',
-      'Unlimited leads',
-      'Email + SMS alerts on every lead',
+      'Lead capture form for your website',
+      'Instant email + SMS alert on every submission',
       'Lead management dashboard',
-      'Self-guided setup (~15 min)',
-    ],
-    responsibility_notice: [
-      'Your firm is responsible for all system upkeep and configuration.',
-      'Support is available by calling IntakeAI directly — programming changes and customizations are billed at our standard hourly rate.',
-      'IntakeAI does not actively manage, monitor, or update your Starter account on your behalf.',
+      'Embed on any website — copy & paste',
+      'Unlimited leads, no monthly fee',
     ],
     limits: {
       max_attorneys:             1,
       max_leads_per_month:       null,
       managed:                   false,
-      phone_intake:              true,
-      bilingual:                 true,
+      phone_intake:              false,
+      bilingual:                 false,
       vip_routing:               false,
       smart_routing:             false,
       returning_client_routing:  false,
       case_logging:              false,
       per_seat_bots:             false,
       law_library:               false,
-      appointment_booking:       true,
+      appointment_booking:       false,
     },
     model: {
-      firm_size:      'Solo practitioner — 1 attorney',
+      firm_size:      'Any firm',
       managed_by:     'Self-serve',
-      description:    '1 attorney seat. Rachel answers missed and after-hours calls in English and Spanish — collects name, case details, books appointments, and alerts you. Leads captured via intake form and phone, emailed to you.',
+      description:    'Lead capture form embed for your website. Every submission triggers an instant email and SMS alert to you. One-time $149 — no subscription.',
       demo_attorneys: 1,
     },
   },
@@ -8785,22 +8777,42 @@ app.post('/api/checkout', async (req, res) => {
   if (!planCfg || planCfg.contact_sales) return res.status(400).json({ error: 'Invalid plan' });
 
   if (USE_SQUARE) {
-    const planVariationId = PLAN_SQUARE_IDS[plan];
-    if (!planVariationId) return res.status(503).json({ error: `Square plan ID not configured for: ${plan}. Add SQUARE_PLAN_${plan.toUpperCase()} to Railway env vars.` });
+    const isOneTime = planCfg.interval === 'one_time';
     try {
-      const result = await squarePost('/online-checkout/payment-links', {
-        idempotency_key: uid(),
-        checkout_options: {
-          redirect_url: `${APP_URL}/onboarding?checkout=success&plan=${plan}`,
-          ask_for_shipping_address: false,
-        },
-        order: {
-          location_id: SQUARE_LOC_ID,
-          line_items: [{ quantity: '1', catalog_object_id: planVariationId }],
-          metadata: { client_token: client_token || '', plan },
-        },
-      });
-      console.log(`Square checkout: ${plan} → ${result.payment_link?.url}`);
+      let body;
+      if (isOneTime) {
+        // One-time purchase (Lead Capture Widget)
+        body = {
+          idempotency_key: uid(),
+          checkout_options: {
+            redirect_url: `${APP_URL}/onboarding?checkout=success&plan=${plan}`,
+            ask_for_shipping_address: false,
+          },
+          quick_pay: {
+            name:        planCfg.name,
+            price_money: { amount: planCfg.price * 100, currency: 'USD' },
+            location_id: SQUARE_LOC_ID,
+          },
+        };
+      } else {
+        // Subscription — needs plan variation ID
+        const planVariationId = PLAN_SQUARE_IDS[plan];
+        if (!planVariationId) return res.status(503).json({ error: `Square plan ID not configured for: ${plan}. Add SQUARE_PLAN_${plan.toUpperCase()} to Railway env vars.` });
+        body = {
+          idempotency_key: uid(),
+          checkout_options: {
+            redirect_url: `${APP_URL}/onboarding?checkout=success&plan=${plan}`,
+            ask_for_shipping_address: false,
+          },
+          order: {
+            location_id: SQUARE_LOC_ID,
+            line_items: [{ quantity: '1', catalog_object_id: planVariationId }],
+            metadata: { client_token: client_token || '', plan },
+          },
+        };
+      }
+      const result = await squarePost('/online-checkout/payment-links', body);
+      console.log(`Square checkout (${isOneTime ? 'one-time' : 'subscription'}): ${plan} → ${result.payment_link?.url}`);
       return res.json({ url: result.payment_link?.url });
     } catch (e) {
       console.error('Square checkout error:', e.message);

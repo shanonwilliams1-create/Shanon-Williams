@@ -716,9 +716,9 @@ function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl }) {
 
 // ── Step 4: Payment ───────────────────────────────────────────────────────────
 const PLAN_DISPLAY = {
-  starter: { name: 'Starter', price: '$149/mo', trial: 'First month free — no charge today' },
-  pro:     { name: 'Pro',     price: '$299/mo', trial: 'First month free — no charge today' },
-  elite:   { name: 'Elite',   price: '$499/mo', trial: 'First month free — no charge today' },
+  starter: { name: 'Lead Capture Widget', price: '$149', trial: 'One-time payment — no monthly fee' },
+  pro:     { name: 'Pro',                 price: '$299/mo', trial: 'First month free — no charge today' },
+  elite:   { name: 'Elite',               price: '$499/mo', trial: 'First month free — no charge today' },
 };
 
 function StepPayment({ plan }) {
@@ -930,7 +930,7 @@ export default function OnboardingPage() {
   }
 
   const planBadge = {
-    starter:    { label: 'Starter — Self-Serve', color: 'text-gray-500' },
+    starter:    { label: 'Lead Capture Widget — $149 one-time', color: 'text-gray-500' },
     pro:        { label: 'Pro — Managed by IntakeAI', color: 'text-yellow-600' },
     elite:      { label: 'Elite — Managed by IntakeAI', color: 'text-indigo-600' },
     enterprise: { label: 'Enterprise — Managed by IntakeAI', color: 'text-violet-700' },
