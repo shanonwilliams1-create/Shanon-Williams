@@ -440,6 +440,12 @@ export default function AttorneyDashboard() {
   const [evidenceUploading, setEvidenceUploading] = useState({});     // leadId → bool
   const [evidenceDragging, setEvidenceDragging]   = useState({});     // leadId → bool
 
+  // Widget settings
+  const [widgetSettings, setWidgetSettings]       = useState(null);
+  const [widgetFetched, setWidgetFetched]         = useState(false);
+  const [widgetSaving, setWidgetSaving]           = useState(false);
+  const [widgetSaved, setWidgetSaved]             = useState(false);
+
   // Custom implementation requests
   const [customRequests, setCustomRequests]       = useState([]);
   const [requestsFetched, setRequestsFetched]     = useState(false);
@@ -626,6 +632,29 @@ export default function AttorneyDashboard() {
         setTimeout(() => setPhoneSaved(false), 3000);
       }
     } finally { setPhoneSaving(false); }
+  };
+
+  const fetchWidgetSettings = useCallback(async () => {
+    try {
+      const res = await fetch('/api/widget-settings', { credentials: 'include' });
+      if (res.ok) { setWidgetSettings(await res.json()); setWidgetFetched(true); }
+    } catch {}
+  }, []);
+
+  const saveWidgetSettings = async (updates) => {
+    setWidgetSaving(true);
+    try {
+      const res = await fetch('/api/widget-settings', {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updates),
+      });
+      if (res.ok) {
+        setWidgetSettings(prev => ({ ...prev, ...updates }));
+        setWidgetSaved(true);
+        setTimeout(() => setWidgetSaved(false), 3000);
+      }
+    } finally { setWidgetSaving(false); }
   };
 
   const fetchDevices = useCallback(async () => {
@@ -1305,6 +1334,7 @@ export default function AttorneyDashboard() {
     if (tab === 'intelligence' && !queueFetched)     fetchReviewQueue();
     if (tab === 'intelligence' && !logFetched)       fetchDecisionLog();
     if (tab === 'custom'       && !requestsFetched)  fetchCustomRequests();
+    if (tab === 'widget'       && !widgetFetched)    fetchWidgetSettings();
   }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleLawResearch = async (e) => {
@@ -1518,6 +1548,7 @@ export default function AttorneyDashboard() {
               { id: 'prospect',     label: '🎯 Prospect' },
               { id: 'intelligence', label: '⚡ Intelligence', badge: pendingCount },
               { id: 'fleet',        label: '🤖 Bot Fleet' },
+              { id: 'widget',     label: '🟣 Widget' },
               { id: 'billing',    label: 'Billing' },
               { id: 'custom',     label: '💬 Custom' },
             ].map(t => (
@@ -3316,6 +3347,122 @@ export default function AttorneyDashboard() {
                   );
                 })}
               </div>
+            )}
+          </div>
+        )}
+
+        {/* ── Widget settings tab ── */}
+        {tab === 'widget' && (
+          <div className="max-w-2xl space-y-6">
+            <div>
+              <h2 className="text-lg font-bold text-gray-900">Lead Capture Widget</h2>
+              <p className="text-sm text-gray-500 mt-1">Your embeddable intake form — paste the code on any website to start collecting leads.</p>
+            </div>
+
+            {!widgetSettings ? (
+              <p className="text-sm text-gray-400">Loading…</p>
+            ) : (
+              <>
+                {/* Embed code */}
+                <div className="bg-gray-900 rounded-xl p-4 relative">
+                  <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-3">Your Embed Code</p>
+                  <button
+                    onClick={() => { navigator.clipboard.writeText(`<iframe src="https://www.myintakeai.com/intake-form?token=${attorney?.client_token}" width="100%" height="600" frameborder="0" style="border:0;border-radius:12px"></iframe>`); }}
+                    className="absolute top-3 right-3 flex items-center gap-1 text-xs px-2.5 py-1.5 bg-violet-600 text-white rounded-lg hover:bg-violet-700 transition-colors">
+                    Copy
+                  </button>
+                  <code className="text-xs text-green-400 break-all leading-relaxed pr-20">
+                    {`<iframe src="https://www.myintakeai.com/intake-form?token=${attorney?.client_token}" width="100%" height="600" frameborder="0" style="border:0;border-radius:12px"></iframe>`}
+                  </code>
+                  <div className="mt-4 pt-3 border-t border-gray-700 flex items-center gap-3">
+                    <a href={`/intake-form?token=${attorney?.client_token}`} target="_blank" rel="noopener noreferrer"
+                       className="text-xs text-violet-400 hover:text-violet-300 underline transition-colors">
+                      Preview your form →
+                    </a>
+                  </div>
+                </div>
+
+                {/* Appointment calendar toggle */}
+                <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-sm font-semibold text-gray-800">Appointment Scheduling</p>
+                      <p className="text-xs text-gray-500 mt-0.5">When enabled, visitors can pick a date and time in the form.</p>
+                    </div>
+                    <button
+                      onClick={() => saveWidgetSettings({ calendar_enabled: !widgetSettings.calendar_enabled })}
+                      className={`relative w-11 h-6 rounded-full transition-colors ${widgetSettings.calendar_enabled ? 'bg-violet-600' : 'bg-gray-300'}`}>
+                      <span className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow transition-transform ${widgetSettings.calendar_enabled ? 'translate-x-6' : 'translate-x-1'}`} />
+                    </button>
+                  </div>
+
+                  {widgetSettings.calendar_enabled && (
+                    <div className="grid grid-cols-2 gap-4 pt-2 border-t border-gray-100">
+                      <div>
+                        <label className="block text-xs font-semibold text-gray-600 mb-1">Office Opens</label>
+                        <input type="time" value={widgetSettings.business_open || '09:00'}
+                          onChange={e => setWidgetSettings(p => ({ ...p, business_open: e.target.value }))}
+                          className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-violet-400" />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-gray-600 mb-1">Office Closes</label>
+                        <input type="time" value={widgetSettings.business_close || '17:00'}
+                          onChange={e => setWidgetSettings(p => ({ ...p, business_close: e.target.value }))}
+                          className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-violet-400" />
+                      </div>
+                      <div className="col-span-2">
+                        <label className="block text-xs font-semibold text-gray-600 mb-1">Timezone</label>
+                        <select value={widgetSettings.timezone || 'America/New_York'}
+                          onChange={e => setWidgetSettings(p => ({ ...p, timezone: e.target.value }))}
+                          className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-violet-400">
+                          {[
+                            { value: 'America/New_York',    label: 'Eastern (ET)' },
+                            { value: 'America/Chicago',     label: 'Central (CT)' },
+                            { value: 'America/Denver',      label: 'Mountain (MT)' },
+                            { value: 'America/Los_Angeles', label: 'Pacific (PT)' },
+                            { value: 'America/Phoenix',     label: 'Arizona (no DST)' },
+                            { value: 'America/Anchorage',   label: 'Alaska (AKT)' },
+                            { value: 'Pacific/Honolulu',    label: 'Hawaii (HST)' },
+                          ].map(tz => <option key={tz.value} value={tz.value}>{tz.label}</option>)}
+                        </select>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Form subject */}
+                <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-3">
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-800 mb-1">What does your form ask about?</label>
+                    <p className="text-xs text-gray-500 mb-3">Controls the qualifying questions visitors are asked.</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      {[
+                        { value: 'legal matter',     label: '⚖️ Legal Matter' },
+                        { value: 'project request',  label: '🔨 Project / Contracting' },
+                        { value: 'appointment request', label: '🏥 Medical / Dental' },
+                        { value: 'property inquiry', label: '🏠 Real Estate' },
+                        { value: 'insurance inquiry', label: '🛡 Insurance' },
+                        { value: 'financial inquiry', label: '💰 Financial Services' },
+                        { value: 'inquiry',           label: '💬 General Inquiry' },
+                      ].map(opt => (
+                        <button key={opt.value}
+                          onClick={() => setWidgetSettings(p => ({ ...p, form_subject: opt.value }))}
+                          className={`px-3 py-2 text-xs font-medium rounded-lg border text-left transition-colors ${widgetSettings.form_subject === opt.value ? 'border-violet-500 bg-violet-50 text-violet-800' : 'border-gray-200 text-gray-600 hover:border-gray-300'}`}>
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Save button */}
+                <button
+                  onClick={() => saveWidgetSettings({ calendar_enabled: widgetSettings.calendar_enabled, form_subject: widgetSettings.form_subject, business_open: widgetSettings.business_open, business_close: widgetSettings.business_close, timezone: widgetSettings.timezone })}
+                  disabled={widgetSaving}
+                  className="px-6 py-2.5 bg-violet-600 text-white text-sm font-semibold rounded-xl hover:bg-violet-700 disabled:opacity-50 transition-colors flex items-center gap-2">
+                  {widgetSaving ? 'Saving…' : widgetSaved ? '✓ Saved' : 'Save Settings'}
+                </button>
+              </>
             )}
           </div>
         )}
