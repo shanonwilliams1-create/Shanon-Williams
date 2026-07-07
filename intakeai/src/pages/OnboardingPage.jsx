@@ -624,7 +624,7 @@ function DoneScreenStarter({ data, token, formUrl, webhookUrl }) {
 }
 
 // ── Done screen — Pro / Elite / Enterprise ────────────────────────────────────
-function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl }) {
+function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl, provisionedNumber }) {
   const planLabel = { pro: 'Pro', elite: 'Elite', enterprise: 'Enterprise' }[plan] || plan;
   const isEnterprise = plan === 'enterprise';
 
@@ -649,6 +649,7 @@ function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl }) {
         </div>
 
         <div className="space-y-5">
+          {/* Confirmation email */}
           <div className="bg-white border border-gray-200 rounded-xl p-6">
             <h3 className="font-semibold text-gray-900 mb-1">Confirmation sent</h3>
             <p className="text-sm text-gray-500">
@@ -656,6 +657,58 @@ function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl }) {
             </p>
           </div>
 
+          {/* ── Provisioned phone number — shown if auto-provisioning succeeded ── */}
+          {provisionedNumber && !isEnterprise && (
+            <div className="bg-green-50 border border-green-200 rounded-xl p-6">
+              <div className="flex items-center gap-2 mb-2">
+                <div className="w-6 h-6 rounded-full bg-green-500 flex items-center justify-center flex-shrink-0">
+                  <Check size={13} className="text-white" />
+                </div>
+                <h3 className="font-semibold text-green-900">Your dedicated IntakeAI phone number is ready</h3>
+              </div>
+              <p className="text-sm text-green-800 mb-3">
+                This number is already configured. Rachel will answer every call according to your hours and settings.
+              </p>
+              <CopyBox value={provisionedNumber} />
+              <div className="mt-4 space-y-1.5 text-sm text-green-800">
+                <p className="font-semibold">One step to go live:</p>
+                <p>1. Log into your phone carrier or Twilio account.</p>
+                <p>2. Set your office number to <strong>forward unanswered calls</strong> to <strong>{provisionedNumber}</strong>.</p>
+                <p>3. Done — Rachel takes every overflow call from there.</p>
+              </div>
+              <p className="text-xs text-green-700 mt-3">
+                Mode: <strong>{data.callMode === 'always' ? 'Always-on' : 'After hours only'}</strong>
+                {data.forwardNumber && <> · Fall-through to: <strong>{data.forwardNumber}</strong></>}
+                {' · '}{TIMEZONES.find(t => t.value === data.timezone)?.label}
+                {' · '}{data.businessOpen}–{data.businessClose}
+              </p>
+            </div>
+          )}
+
+          {/* Fallback: team will provision (no auto-provisioned number) */}
+          {!provisionedNumber && !isEnterprise && (
+            <div className="bg-white border border-gray-200 rounded-xl p-6">
+              <h3 className="font-semibold text-gray-900 mb-2">Your dedicated phone number</h3>
+              <div className="space-y-1.5 text-sm text-gray-600">
+                <p>✓ Our team will provision your dedicated IntakeAI phone number and email it to you within <strong>one business day</strong>.</p>
+                <p>✓ You'll then forward your office line to that number — Rachel handles every call from there.</p>
+                <p>✓ No technical configuration required on your end.</p>
+              </div>
+            </div>
+          )}
+
+          {/* Webhook URL — useful if they have their own Twilio number */}
+          {webhookUrl && !isEnterprise && (
+            <div className="bg-white border border-gray-200 rounded-xl p-6">
+              <h3 className="font-semibold text-gray-900 mb-1">Rachel's Webhook URL</h3>
+              <p className="text-sm text-gray-500 mb-3">
+                If you have your own Twilio number, point its Voice Webhook here (POST) and Rachel answers those calls too.
+              </p>
+              <CopyBox value={webhookUrl} />
+            </div>
+          )}
+
+          {/* Attorney status page */}
           {statusPageUrl && (
             <div className="bg-white border border-gray-200 rounded-xl p-6">
               <h3 className="font-semibold text-gray-900 mb-1">Attorney Status Page</h3>
@@ -664,53 +717,31 @@ function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl }) {
               </p>
               <CopyBox value={statusPageUrl} />
               <p className="text-xs text-gray-400 mt-2">
-                Open on your phone → tap "Add to Home Screen" for instant one-tap access.
+                Open on your phone → tap "Add to Home Screen" for one-tap access.
               </p>
             </div>
           )}
 
-          {webhookUrl && (
+          {/* Enterprise: custom onboarding */}
+          {isEnterprise && (
             <div className="bg-white border border-gray-200 rounded-xl p-6">
-              <h3 className="font-semibold text-gray-900 mb-1">Twilio Webhook URL</h3>
-              <p className="text-sm text-gray-500 mb-3">
-                In Twilio, go to your phone number → Voice settings → paste this URL (POST method). That's it — Rachel takes it from there.
-              </p>
-              <CopyBox value={webhookUrl} />
-              <p className="text-xs text-gray-400 mt-2">
-                Mode: <strong>{data.callMode === 'always' ? 'Always-on AI' : 'After hours AI'}</strong>
-                {data.forwardNumber && <> · Forwards to: <strong>{data.forwardNumber}</strong></>}
-                {' · '}{TIMEZONES.find(t => t.value === data.timezone)?.label}
-                {' · '}{data.businessOpen}–{data.businessClose}
-              </p>
-            </div>
-          )}
-
-          <div className="bg-white border border-gray-200 rounded-xl p-6">
-            <h3 className="font-semibold text-gray-900 mb-3">Next steps</h3>
-            {isEnterprise ? (
+              <h3 className="font-semibold text-gray-900 mb-3">What happens next</h3>
               <div className="space-y-2 text-sm text-gray-600">
                 <p>✓ Confirmation email sent to <strong>{data.attorneys[0]?.email}</strong>.</p>
                 <p>✓ A member of our team will reach out within <strong>2 business days</strong> to schedule your custom onboarding call.</p>
                 <p>✓ We'll build your intake flow, configure per-seat bots for each attorney, and test end-to-end before go-live.</p>
-                <p className="text-xs text-gray-400 mt-2">Questions? Email <a href="mailto:sales@myintakeai.com" className="text-violet-600">sales@myintakeai.com</a> — we're here.</p>
+                <p className="text-xs text-gray-400 mt-2">Questions? <a href="mailto:sales@myintakeai.com" className="text-violet-600">sales@myintakeai.com</a> — we're here.</p>
               </div>
-            ) : (
-              <div className="space-y-2 text-sm text-gray-600">
-                <p>✓ <strong>Confirmation email on its way</strong> to {data.attorneys[0]?.email} with your account details.</p>
-                <p>✓ Our team will reach out within <strong>one business day</strong> with your dedicated IntakeAI phone number.</p>
-                <p>✓ Forward your office line to that number — Rachel handles every call from there.</p>
-                <p>✓ No technical configuration required on your end.</p>
-                <div className="mt-3 pt-3 border-t border-gray-100">
-                  <p className="text-xs text-gray-400">Questions? <a href="mailto:support@myintakeai.com" className="text-violet-600">support@myintakeai.com</a> · We reply same day.</p>
-                </div>
-              </div>
-            )}
-          </div>
+            </div>
+          )}
 
           <div className="text-center">
-            <a href="/" className="text-sm text-violet-600 hover:text-violet-700 font-medium">
-              ← Back to IntakeAI
+            <a href="/attorney/login" className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold rounded-lg transition-colors">
+              Go to your dashboard <ChevronRight size={15} />
             </a>
+            <p className="text-xs text-gray-400 mt-3">
+              Questions? <a href="mailto:support@myintakeai.com" className="text-violet-600">support@myintakeai.com</a> · We reply same day.
+            </p>
           </div>
         </div>
       </div>
@@ -786,7 +817,8 @@ export default function OnboardingPage() {
   const [step, setStep]       = useState(1);
   const [loading, setLoading] = useState(false);
   const [token, setToken]     = useState(null);
-  const [statusPageUrl, setStatusPageUrl] = useState('');
+  const [statusPageUrl, setStatusPageUrl]       = useState('');
+  const [provisionedNumber, setProvisionedNumber] = useState('');
   const [sqConfig, setSqConfig]   = useState(null);
   const [cardError, setCardError] = useState('');
   const cardRef = useRef(null);
@@ -846,6 +878,7 @@ export default function OnboardingPage() {
           sessionStorage.removeItem('onboarding_return');
           if (s.token) setToken(s.token);
           if (s.statusPageUrl) setStatusPageUrl(s.statusPageUrl);
+          if (s.provisionedNumber) setProvisionedNumber(s.provisionedNumber);
           if (s.data) setData(s.data);
           setStep(lastStep + 1);
           // For managed plans, tell the server the payment is confirmed
@@ -899,6 +932,7 @@ export default function OnboardingPage() {
       const clientToken = json.token || 'ok';
       setToken(clientToken);
       if (json.statusPageUrl) setStatusPageUrl(json.statusPageUrl);
+      if (json.provisionedNumber) setProvisionedNumber(json.provisionedNumber);
 
       // Redirect to Square hosted checkout if payment is required
       if (showPayment && plan !== 'enterprise') {
@@ -912,6 +946,7 @@ export default function OnboardingPage() {
           sessionStorage.setItem('onboarding_return', JSON.stringify({
             token: clientToken,
             statusPageUrl: json.statusPageUrl || '',
+            provisionedNumber: json.provisionedNumber || '',
             plan,
             data,
           }));
@@ -938,7 +973,7 @@ export default function OnboardingPage() {
     if (starter) {
       return <DoneScreenStarter data={data} token={token} formUrl={formUrl} webhookUrl={webhookUrl} />;
     }
-    return <DoneScreenManaged plan={plan} data={data} webhookUrl={webhookUrl} statusPageUrl={statusPageUrl} />;
+    return <DoneScreenManaged plan={plan} data={data} webhookUrl={webhookUrl} statusPageUrl={statusPageUrl} provisionedNumber={provisionedNumber} />;
   }
 
   const planBadge = {

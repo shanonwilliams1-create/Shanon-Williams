@@ -7579,7 +7579,7 @@ The IntakeAI Team`;
   }
 
   console.log(`Onboarding complete: ${firmName} (${plan}) — ${attorneys.length} attorney(s)`);
-  res.json({ ok: true, token, attorneyToken: primaryToken, statusPageUrl });
+  res.json({ ok: true, token, attorneyToken: primaryToken, statusPageUrl, provisionedNumber: provisionedNumber || null });
 });
 
 // ── Attorney Auth Middleware & Helpers ────────────────────────────────────────
