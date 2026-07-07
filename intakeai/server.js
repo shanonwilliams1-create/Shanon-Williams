@@ -6,6 +6,8 @@ import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { scrypt, randomBytes, timingSafeEqual, createHmac } from 'crypto';
 import https from 'https';
+import http from 'http';
+import { WebSocket as WsClient, WebSocketServer } from 'ws';
 import { promisify } from 'util';
 import { createRequire } from 'module';
 import pg from 'pg';
@@ -74,6 +76,7 @@ const HUNTER_KEY   = process.env.HUNTER_API_KEY  || '';
 
 const ELEVENLABS_API_KEY  = process.env.ELEVENLABS_API_KEY  || '';
 const ELEVENLABS_VOICE_ID = process.env.ELEVENLABS_VOICE_ID || ''; // must be set in env; no default so Polly is used when unset
+const DEEPGRAM_API_KEY    = process.env.DEEPGRAM_API_KEY    || '';
 
 // ── Claude model — auto-upgrades to newest Haiku when account allows it ──────
 const CLAUDE_MODEL_PREFERRED = 'claude-haiku-4-5-20251001';
@@ -2374,6 +2377,461 @@ app.get('/api/tts', async (req, res) => {
 // ── Phone Intake (Twilio Voice) ───────────────────────────────────────────────
 const phoneSessions = new Map();
 
+// ── Media Streams — ElevenLabs ulaw_8000 + Deepgram STT (zero transcoding) ───
+const ulawTtsCache = new Map();
+
+async function fetchUlawTts(text) {
+  if (!ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) throw new Error('ElevenLabs not configured');
+  const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}`, {
+    method: 'POST',
+    headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      text,
+      model_id: 'eleven_turbo_v2',
+      voice_settings: { stability: 0.75, similarity_boost: 0.75, speed: 0.75 },
+      output_format: 'ulaw_8000',
+    }),
+  });
+  if (!r.ok) { const e = await r.text().catch(() => ''); throw new Error(`ElevenLabs ${r.status}: ${e}`); }
+  return Buffer.from(await r.arrayBuffer());
+}
+
+async function getUlawTts(text) {
+  if (ulawTtsCache.has(text)) return ulawTtsCache.get(text);
+  const buf = await fetchUlawTts(text);
+  if (ulawTtsCache.size > 150) ulawTtsCache.delete(ulawTtsCache.keys().next().value);
+  ulawTtsCache.set(text, buf);
+  return buf;
+}
+
+// ── Stream intake state machine ───────────────────────────────────────────────
+// Returns { text: string, hangup?: boolean } — never calls res or ws directly.
+
+function streamToIntake(session) {
+  session.phase = 'intake';
+  session.step  = 0;
+  session.hasSms = true;
+  const steps = getPhoneIntakeSteps(session);
+  return { text: P(session,
+    `Thank you, ${session.name}. ` + steps[0].prompt(session),
+    `Gracias, ${session.name}. ` + steps[0].prompt(session)
+  )};
+}
+
+function processStreamNameVariant(session, speech) {
+  const lower     = speech.toLowerCase();
+  const confirmed = /\byes\b|\byeah\b|\byep\b|\bcorrect\b|\bright\b/.test(lower);
+  const denied    = /\bno\b|\bnope\b|\bwrong\b|\bincorrect\b/.test(lower);
+
+  if (typeof session.nameVariantPending === 'boolean') {
+    if (confirmed) { delete session.nameVariantPending; return streamToIntake(session); }
+    if (denied) {
+      session.nameVariantPending = 'spelling_first';
+      return { text: P(session,
+        "No problem — please spell your first name, one letter at a time.",
+        "Sin problema — por favor deletree su primer nombre, una letra a la vez."
+      )};
+    }
+    const alt = speech.trim().split(/\s+/)[0];
+    if (alt && alt.length >= 2) session.name = alt.charAt(0).toUpperCase() + alt.slice(1).toLowerCase();
+    delete session.nameVariantPending;
+    return streamToIntake(session);
+  }
+
+  if (session.nameVariantPending === 'spelling_first') {
+    const parsed = parseLetterStrict(speech).trim();
+    if (parsed.length >= 2) session.name = parsed.charAt(0).toUpperCase() + parsed.slice(1).toLowerCase();
+    if (session.lastName) {
+      session.nameVariantPending = 'spelling_last_confirm';
+      const lastSpelled = session.lastName.toUpperCase().split('').join('. ');
+      return { text: `Got it — ${session.name}. For your last name, is that spelled ${lastSpelled}? Say yes or no.` };
+    }
+    delete session.nameVariantPending;
+    return streamToIntake(session);
+  }
+
+  if (session.nameVariantPending === 'spelling_last_confirm') {
+    if (/\byes\b|\byeah\b|\bcorrect\b|\bright\b/.test(lower)) {
+      delete session.nameVariantPending;
+      return streamToIntake(session);
+    }
+    session.nameVariantPending = 'spelling_last';
+    return { text: P(session,
+      "No problem — please spell your last name, one letter at a time.",
+      "Sin problema — por favor deletree su apellido, una letra a la vez."
+    )};
+  }
+
+  if (session.nameVariantPending === 'spelling_last') {
+    const parsed = parseLetterStrict(speech).trim();
+    if (parsed.length >= 2) session.lastName = parsed.charAt(0).toUpperCase() + parsed.slice(1).toLowerCase();
+    delete session.nameVariantPending;
+    return streamToIntake(session);
+  }
+
+  delete session.nameVariantPending;
+  return streamToIntake(session);
+}
+
+async function streamCompleteIntake(session, callSid) {
+  const score   = scoreIntake(session);
+  const urgent  = score >= 8;
+  const holiday = getHolidayGreeting();
+  const suffix  = holiday ? ` ${holiday}!` : '';
+  try {
+    await saveLead({
+      client_token: session.clientToken, name: fullName(session), phone: session.phone,
+      email: session.email, case_type: session.caseType, description: session.description,
+      urgency: session.urgency, score, source: session.source || 'phone',
+      attorneys: session.attorneys || [],
+    });
+  } catch (e) { console.error('[stream] saveLead error:', e.message); }
+  phoneSessions.delete(callSid);
+  sendPostCallSms(session.phone, fullName(session), session.email, session.firmName, session).catch(() => {});
+  const closing = urgent
+    ? P(session,
+        `Thank you, ${session.name}. I have flagged your case as urgent. An attorney will reach out to you as soon as possible — please keep your phone nearby. You did the right thing by calling.${suffix} Take care.`,
+        `Gracias, ${session.name}. He marcado su caso como urgente. Un abogado se comunicará lo antes posible — por favor mantenga su teléfono cerca. Hizo lo correcto al llamar.${suffix} Cuídese.`
+      )
+    : P(session,
+        `Thank you, ${session.name}. Everything has been sent to the attorneys and someone will follow up with you within one business day. You are in good hands.${suffix} Take care.`,
+        `Gracias, ${session.name}. Todo ha sido enviado a los abogados y alguien se comunicará dentro de un día hábil. Está en buenas manos.${suffix} Cuídese.`
+      );
+  return { text: closing, hangup: true };
+}
+
+async function processStreamIntake(session, speech, callSid) {
+  // Empty/silence guard
+  if (!speech || speech.length < 2) {
+    session.emptyCount = (session.emptyCount || 0) + 1;
+    if (session.emptyCount >= 4) {
+      phoneSessions.delete(callSid);
+      sendPostCallSms(session.phone, fullName(session), '', session.firmName, session).catch(() => {});
+      return { hangup: true, text: P(session,
+        "I'm having trouble hearing you on this connection. I've noted your number and someone from our team will reach out to you shortly. Take care.",
+        "Estoy teniendo problemas para escucharle. Hemos anotado su número y alguien se comunicará pronto. Cuídese."
+      )};
+    }
+    return { text: P(session, "I didn't catch that — ", "No escuché bien — ") + getCurrentPhasePrompt(session) };
+  }
+  session.emptyCount = 0;
+
+  // Spanish auto-detect
+  if (detectSpanishSpeech(speech)) session.lang = 'es';
+
+  // Emergency intercept
+  if (session.phase !== 'emergency_check' && detectDistress(speech).emergency) {
+    session.preEmergencyPhase = session.phase;
+    session.phase = 'emergency_check';
+    return { text: P(session,
+      'Before we continue — do you or anyone with you need emergency services right now?',
+      'Antes de continuar — ¿usted o alguien con usted necesita servicios de emergencia ahora mismo?'
+    )};
+  }
+
+  // ── Emergency check ──────────────────────────────────────────────────────────
+  if (session.phase === 'emergency_check') {
+    const lower = speech.toLowerCase();
+    if (/\byes\b|\byeah\b|\bplease\b|\bhelp\b|\bneed\b/.test(lower)) {
+      phoneSessions.delete(callSid);
+      sendPostCallSms(session.phone, fullName(session), '', session.firmName, session).catch(() => {});
+      return { hangup: true, text: P(session,
+        'Please call 9-1-1 immediately. Our team will also follow up with you. Please stay safe.',
+        'Por favor llame al 9-1-1 inmediatamente. Nuestro equipo también hará seguimiento. Por favor quédese a salvo.'
+      )};
+    }
+    session.phase = session.preEmergencyPhase || 'intro';
+    return { text: P(session, "I'm glad you're safe. Let's continue. ", "Me alegra que esté bien. Continuemos. ") + getCurrentPhasePrompt(session) };
+  }
+
+  // ── Intro: collect caller name ───────────────────────────────────────────────
+  if (session.phase === 'intro') {
+    if (session.nameVariantPending) return processStreamNameVariant(session, speech);
+
+    const nameParts   = speech.trim().split(/\s+/).filter(w => w.length >= 2);
+    const firstName   = nameParts[0] || '';
+    const lastName    = nameParts.slice(1).join(' ') || '';
+    const greetingWord = /^(hello|hi|hey|yes|yeah|okay|ok|sure|what|huh|um|uh|yo|howdy|help|there|good|great|fine|thanks|thank)$/i;
+    if (firstName.length < 2 || greetingWord.test(firstName)) {
+      return { text: P(session,
+        "I didn't catch that. May I have your first and last name, please?",
+        "No escuché. ¿Me puede dar su nombre y apellido, por favor?"
+      )};
+    }
+    session.name     = firstName;
+    session.lastName = lastName;
+    const displayName = lastName ? `${firstName} ${lastName}` : firstName;
+    session.nameVariantPending = true;
+    return { text: P(session,
+      `Nice to meet you, ${displayName}. Is that the correct spelling? Say yes to continue, or no to spell it out.`,
+      `Mucho gusto, ${displayName}. ¿Es la ortografía correcta? Diga sí para continuar, o no para deletrearlo.`
+    )};
+  }
+
+  // ── Intake steps ─────────────────────────────────────────────────────────────
+  if (session.phase === 'intake') {
+    const steps        = getPhoneIntakeSteps(session);
+    const currentField = steps[session.step]?.field;
+
+    if (detectDistress(speech).emergency) {
+      session.preEmergencyPhase = 'intake';
+      session.phase = 'emergency_check';
+      return { text: P(session,
+        'I want to stop for a moment — do you or anyone with you need emergency services right now?',
+        'Quiero detenerme un momento — ¿usted o alguien con usted necesita servicios de emergencia ahora mismo?'
+      )};
+    }
+
+    // Email — spelling only
+    if (currentField === 'email') {
+      if (noEmailDetected(speech)) {
+        phoneSessions.delete(callSid);
+        sendPostCallSms(session.phone, fullName(session), '', session.firmName, session).catch(() => {});
+        return { hangup: true, text: P(session,
+          `That is perfectly okay. ${contactClosingPhrase(session)} Your information has been sent to the attorneys and someone will be in touch soon. You are in good hands. Take care.`,
+          `Está bien. Su información ha sido enviada y alguien se comunicará pronto. Está en buenas manos. Cuídese.`
+        )};
+      }
+      const parsed = parseLetterStrict(speech);
+      session.email = parsed; session.emailRaw = speech; session.emailAttempts = 1;
+      session.phase = 'email_confirm'; session.emailPhaseReturn = 'intake';
+      return { text: P(session,
+        `I have your email as: ${readEmail(parsed)}. Is that correct? Say yes or no.`,
+        `Tengo su correo como: ${readEmail(parsed)}. ¿Es correcto? Diga sí o no.`
+      )};
+    }
+
+    // Too-short guard
+    const MIN_LEN = { caseType: 3, description: 5, urgency: 2 };
+    if (speech.length < (MIN_LEN[currentField] || 2)) {
+      const reprompt = steps[session.step]?.prompt(session) || P(session, "Could you say that again?", "¿Podría repetir eso?");
+      return { text: P(session, "I didn't quite catch that. ", "No escuché bien. ") + reprompt };
+    }
+
+    session[currentField] = speech;
+    session.step += 1;
+    if (session.step >= steps.length) return await streamCompleteIntake(session, callSid);
+    return { text: steps[session.step].prompt(session) };
+  }
+
+  // ── Email confirm ─────────────────────────────────────────────────────────────
+  if (session.phase === 'email_confirm') {
+    const lower = speech.toLowerCase();
+    if (/\b(yes|yeah|yep|correct|right|that.?s right|sure|good|perfect)\b/.test(lower)) {
+      return await streamCompleteIntake(session, callSid);
+    }
+    if ((session.emailAttempts || 1) < 2) {
+      session.emailAttempts = 2;
+      session.phase = 'email_respell';
+      return { text: P(session,
+        `No problem — one more try. Please spell each letter slowly with a pause between them. For example: S... H... A... N... O... N, at, icloud, dot, com.`,
+        `Sin problema — un intento más. Deletree cada letra lentamente con una pausa entre ellas.`
+      )};
+    }
+    // 2 attempts exhausted
+    session.email = '';
+    phoneSessions.delete(callSid);
+    const canSms = !!(TWILIO_SID && TWILIO_TOKEN && TWILIO_FROM) && session.hasSms !== false;
+    sendPostCallSms(session.phone, fullName(session), '', session.firmName, session).catch(() => {});
+    if (canSms) sendEmailCaptureSms(session.phone, session.name).catch(() => {});
+    return { hangup: true, text: canSms
+      ? P(session,
+          `That is perfectly okay. We are sending you a short link by text — just tap it to add your email. Your information has been sent and someone will be in touch soon. You are in good hands. Take care.`,
+          `Está bien. Le enviamos un enlace por mensaje de texto. Su información ha sido enviada. Está en buenas manos. Cuídese.`
+        )
+      : P(session,
+          `That is perfectly okay. We have your phone number on file and someone will reach out within one business day. You are in good hands. Take care.`,
+          `Está bien. Tenemos su número y alguien se comunicará dentro de un día hábil. Está en buenas manos. Cuídese.`
+        )
+    };
+  }
+
+  // ── Email respell ─────────────────────────────────────────────────────────────
+  if (session.phase === 'email_respell') {
+    if (noEmailDetected(speech)) {
+      session.email = '';
+      phoneSessions.delete(callSid);
+      sendPostCallSms(session.phone, fullName(session), '', session.firmName, session).catch(() => {});
+      return { hangup: true, text: P(session,
+        `That is perfectly okay. We have your phone number on file. Someone will reach out soon. Take care.`,
+        `Está bien. Tenemos su número y alguien se comunicará pronto. Cuídese.`
+      )};
+    }
+    const parsed2 = parseLetterStrict(speech);
+    session.email = parsed2; session.emailRaw = speech; session.phase = 'email_confirm';
+    return { text: P(session,
+      `I have your email as: ${readEmail(parsed2)}. Is that correct? Say yes or no.`,
+      `Tengo su correo como: ${readEmail(parsed2)}. ¿Es correcto? Diga sí o no.`
+    )};
+  }
+
+  return { text: P(session, "I'm sorry, could you repeat that?", "¿Podría repetir eso?") };
+}
+
+// ── Twilio Media Streams WebSocket handler ────────────────────────────────────
+function setupStreamWss(wss) {
+  wss.on('connection', (ws, req) => {
+    const url      = new URL(req.url, 'http://localhost');
+    const token    = url.searchParams.get('token')   || '';
+    const langHint = url.searchParams.get('lang')    || 'en';
+    const from     = url.searchParams.get('from')    || '';
+    const tz       = url.searchParams.get('tz')      || 'America/Chicago';
+    const openT    = url.searchParams.get('open')    || '09:00';
+    const closeT   = url.searchParams.get('close')   || '17:00';
+    const mode     = url.searchParams.get('mode')    || 'afterhours';
+
+    let callSid = null, streamSid = null, session = null;
+    let dgWs = null, dgReady = false, listening = false, processing = false;
+    let pendingTranscript = '', markResolver = null, dgKaTimer = null;
+
+    const log = (msg) => console.log(`[stream:${(callSid || '??????').slice(-6)}] ${msg}`);
+
+    const startDgKa = () => {
+      clearInterval(dgKaTimer);
+      dgKaTimer = setInterval(() => {
+        if (dgWs?.readyState === 1) try { dgWs.send(JSON.stringify({ type: 'KeepAlive' })); } catch {}
+      }, 5000);
+    };
+    const stopDgKa = () => { clearInterval(dgKaTimer); dgKaTimer = null; };
+
+    const initDeepgram = () => {
+      const dgLang = session?.lang === 'es' ? 'es' : 'en-US';
+      const params = new URLSearchParams({
+        encoding: 'mulaw', sample_rate: '8000', channels: '1',
+        model: 'nova-2', language: dgLang,
+        smart_format: 'true', endpointing: '700', interim_results: 'false',
+      });
+      const dg = new WsClient(`wss://api.deepgram.com/v1/listen?${params}`, {
+        headers: { Authorization: `Token ${DEEPGRAM_API_KEY}` },
+      });
+      dg.on('open', () => { log('deepgram ready'); dgReady = true; });
+      dg.on('message', async (data) => {
+        try {
+          const msg = JSON.parse(data.toString());
+          if (msg.type !== 'Results') return;
+          const t = msg.channel?.alternatives?.[0]?.transcript || '';
+          if (t) pendingTranscript += (pendingTranscript ? ' ' : '') + t;
+          if (msg.speech_final && pendingTranscript.trim() && !processing) {
+            const speech = pendingTranscript.trim();
+            pendingTranscript = '';
+            processing = true;
+            listening  = false;
+            try { await handleSpeech(speech); } finally { processing = false; }
+          }
+        } catch (e) { log(`dg msg err: ${e.message}`); }
+      });
+      dg.on('error', (e) => log(`dg err: ${e.message}`));
+      dg.on('close', ()  => { log('dg closed'); dgReady = false; });
+      return dg;
+    };
+
+    const speak = async (text) => {
+      if (!streamSid || !text || ws.readyState !== 1) return;
+      log(`speak: ${text.slice(0, 70)}`);
+      listening = false;
+      startDgKa();
+      try {
+        const audio = await getUlawTts(text);
+        const CHUNK = 160; // 20ms @ 8kHz
+        for (let i = 0; i < audio.length; i += CHUNK) {
+          if (ws.readyState !== 1) return;
+          ws.send(JSON.stringify({ event: 'media', streamSid, media: { payload: audio.slice(i, i + CHUNK).toString('base64') } }));
+        }
+        // Mark — Twilio echoes when it finishes playing all buffered audio up to this point
+        ws.send(JSON.stringify({ event: 'mark', streamSid, mark: { name: `s${Date.now()}` } }));
+        const durationMs = Math.ceil(audio.length / 8000 * 1000);
+        await Promise.race([
+          new Promise(r => { markResolver = r; }),
+          new Promise(r => setTimeout(r, durationMs + 5000)),
+        ]);
+        markResolver = null;
+      } catch (e) { log(`speak err: ${e.message}`); }
+      stopDgKa();
+      if (ws.readyState === 1) listening = true;
+    };
+
+    const handleSpeech = async (speech) => {
+      if (!session) return;
+      log(`heard: "${speech.slice(0, 80)}"`);
+      try {
+        const result = await processStreamIntake(session, speech, callSid);
+        if (!result) return;
+        await speak(result.text);
+        if (result.hangup && ws.readyState === 1) ws.close();
+      } catch (e) {
+        log(`handleSpeech err: ${e.message}`);
+        try { await speak("I'm sorry, I ran into a technical issue. Let me try again. " + getCurrentPhasePrompt(session)); } catch {}
+      }
+    };
+
+    ws.on('message', async (data) => {
+      try {
+        const msg = JSON.parse(data.toString());
+        if (msg.event === 'connected') return;
+
+        if (msg.event === 'start') {
+          callSid   = msg.start.callSid;
+          streamSid = msg.streamSid;
+          log(`started from ${from || 'unknown'}`);
+
+          session = {
+            phase: 'intro', step: 0, phone: from, name: '', lastName: '',
+            caseType: '', description: '', urgency: '', email: '',
+            source: 'phone', lang: langHint === 'es' ? 'es' : 'en',
+            firmName: '', clientToken: token, attorneys: [],
+            firmTz: tz, firmOpen: openT, firmClose: closeT, hasSms: true,
+          };
+          phoneSessions.set(callSid, session);
+
+          // DB enrichment async (runs while greeting plays)
+          if (token && dbPool) {
+            (async () => {
+              try {
+                const [{ rows: cr }, { rows: ar }] = await Promise.all([
+                  dbPool.query(`SELECT firm_name FROM intakeai_clients WHERE client_token=$1`, [token]),
+                  dbPool.query(`SELECT * FROM intakeai_attorneys WHERE client_token=$1 AND active=true ORDER BY rotation_order, id`, [token]),
+                ]);
+                session.firmName  = cr[0]?.firm_name || '';
+                session.attorneys = ar || [];
+              } catch (e) { log(`db err: ${e.message}`); }
+            })();
+          }
+
+          // Connect Deepgram while greeting fetches
+          dgWs = initDeepgram();
+
+          const greeting = langHint === 'es' ? phoneGreetingEs('') : phoneGreeting('');
+          await speak(greeting);
+          if (!dgReady) await new Promise(r => setTimeout(r, 500));
+          listening = true;
+        }
+
+        if (msg.event === 'media' && msg.media.track === 'inbound') {
+          if (listening && dgReady && dgWs?.readyState === 1) {
+            dgWs.send(Buffer.from(msg.media.payload, 'base64'));
+          }
+        }
+
+        if (msg.event === 'mark' && markResolver) { markResolver(); markResolver = null; }
+
+        if (msg.event === 'stop') { log('stopped'); cleanup(); }
+      } catch (e) { log(`ws msg err: ${e.message}`); }
+    });
+
+    ws.on('close', () => { log('ws closed'); cleanup(); });
+    ws.on('error', (e) => log(`ws err: ${e.message}`));
+
+    const cleanup = () => {
+      stopDgKa();
+      listening = false;
+      if (dgWs) {
+        try { if (dgWs.readyState === 1) dgWs.send(JSON.stringify({ type: 'CloseStream' })); dgWs.close(); } catch {}
+        dgWs = null;
+      }
+    };
+  });
+}
+
 // Tracks every caller the moment they dial in — keyed by CallSid.
 // Used by the status-callback endpoint to text them back even if they hang up early.
 const callerRegistry = new Map();
@@ -4193,6 +4651,16 @@ app.post('/api/phone/inbound', async (req, res) => {
           if (entry) entry.firmName = r.rows[0]?.firm_name || '';
         }).catch(() => {});
     }
+  }
+
+  // ── Media Streams path: Deepgram STT + ElevenLabs ulaw_8000 — no transcoding ──
+  if (DEEPGRAM_API_KEY && ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID) {
+    const wsBase = APP_URL.startsWith('https://') ? APP_URL.replace('https://', 'wss://') : APP_URL.replace('http://', 'ws://');
+    const streamQs = new URLSearchParams({ token: clientToken, forward: forwardTo, tz, open, close, mode, lang, from }).toString();
+    console.log(`Phone: media-streams for ${from || 'unknown'} [sid=...${callSid.slice(-6)}]`);
+    return res.type('text/xml').send(twiml(
+      `<Connect><Stream url="${wsBase}/api/phone/stream?${streamQs}"/></Connect>`
+    ));
   }
 
   // ── No token: ask for name, then offer full routing (appointments included) ──
@@ -13739,7 +14207,22 @@ app.get('*', (_req, res) => {
   res.sendFile(join(__dirname, 'dist', 'index.html'));
 });
 
-app.listen(PORT, () => {
+const httpServer = http.createServer(app);
+
+if (DEEPGRAM_API_KEY) {
+  const streamWss = new WebSocketServer({ noServer: true });
+  setupStreamWss(streamWss);
+  httpServer.on('upgrade', (req, socket, head) => {
+    const { pathname } = new URL(req.url, 'http://localhost');
+    if (pathname === '/api/phone/stream') {
+      streamWss.handleUpgrade(req, socket, head, (ws) => streamWss.emit('connection', ws, req));
+    } else {
+      socket.destroy();
+    }
+  });
+}
+
+httpServer.listen(PORT, () => {
   console.log(`IntakeAI on port ${PORT} | notify → ${NOTIFY_EMAIL || '(no email set)'}`);
   initDb()
     .then(() => loadFleetFromDb())
