@@ -18413,6 +18413,110 @@ app.post('/api/custom-requests', requireAttorneyAuth, async (req, res) => {
   }
 });
 
+// ── Lead Source Analytics ────────────────────────────────────────────────────
+
+// GET /api/enterprise/analytics/sources
+app.get('/api/enterprise/analytics/sources', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct   = req.attorney.client_token;
+    const days = Math.min(365, parseInt(req.query.days) || 30);
+    const { rows } = await dbPool.query(`
+      SELECT
+        COALESCE(l.source, 'unknown')                        AS source,
+        COUNT(l.lead_token)                                  AS total,
+        COUNT(s.id)                                          AS scored,
+        ROUND(AVG(s.score))                                  AS avg_score,
+        COUNT(s.id) FILTER (WHERE s.tier = 'hot')            AS hot,
+        COUNT(s.id) FILTER (WHERE s.tier = 'warm')           AS warm,
+        COUNT(s.id) FILTER (WHERE s.tier = 'cold')           AS cold,
+        COUNT(s.id) FILTER (WHERE s.tier = 'disqualified')   AS disqualified,
+        COUNT(l.lead_token) FILTER (WHERE l.status IN ('booked','closed','qualified')) AS converted,
+        ROUND(AVG(
+          CASE WHEN l.first_contacted_at IS NOT NULL
+          THEN EXTRACT(EPOCH FROM (l.first_contacted_at - l.created_at))/3600
+          END
+        ), 1)                                                AS avg_response_hours
+      FROM intakeai_leads l
+      LEFT JOIN intakeai_lead_scores s ON s.lead_token = l.lead_token
+      WHERE l.client_token=$1
+        AND l.created_at > NOW() - ($2 || ' days')::INTERVAL
+        AND COALESCE(l.status,'') != 'archived'
+      GROUP BY COALESCE(l.source, 'unknown')
+      ORDER BY total DESC
+    `, [ct, days]);
+    res.json({ sources: rows, days });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/analytics/funnel
+app.get('/api/enterprise/analytics/funnel', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct   = req.attorney.client_token;
+    const days = Math.min(365, parseInt(req.query.days) || 30);
+    const { rows } = await dbPool.query(`
+      SELECT COALESCE(status,'new') AS status, COUNT(*) AS count
+      FROM intakeai_leads
+      WHERE client_token=$1
+        AND created_at > NOW() - ($2 || ' days')::INTERVAL
+        AND COALESCE(status,'') != 'archived'
+      GROUP BY COALESCE(status,'new')
+      ORDER BY count DESC
+    `, [ct, days]);
+    const total = rows.reduce((s, r) => s + Number(r.count), 0);
+    res.json({ funnel: rows, total, days });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/analytics/trends
+app.get('/api/enterprise/analytics/trends', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct   = req.attorney.client_token;
+    const days = Math.min(90, parseInt(req.query.days) || 30);
+    const { rows } = await dbPool.query(`
+      SELECT
+        DATE_TRUNC('day', created_at)::DATE AS day,
+        COUNT(*)                             AS total,
+        COUNT(s.id) FILTER (WHERE s.tier='hot')  AS hot,
+        COUNT(s.id) FILTER (WHERE s.tier='warm') AS warm
+      FROM intakeai_leads l
+      LEFT JOIN intakeai_lead_scores s ON s.lead_token=l.lead_token
+      WHERE l.client_token=$1
+        AND l.created_at > NOW() - ($2 || ' days')::INTERVAL
+        AND COALESCE(l.status,'') != 'archived'
+      GROUP BY DATE_TRUNC('day', created_at)::DATE
+      ORDER BY day ASC
+    `, [ct, days]);
+    res.json({ trends: rows, days });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/analytics/breakdown?by=case_type|office
+app.get('/api/enterprise/analytics/breakdown', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct   = req.attorney.client_token;
+    const by   = req.query.by === 'office' ? 'office' : 'case_type';
+    const days = Math.min(365, parseInt(req.query.days) || 30);
+    const col  = by === 'office' ? `COALESCE(l.office_id,'(none)')` : `COALESCE(l.case_type,'Unknown')`;
+    const { rows } = await dbPool.query(`
+      SELECT
+        ${col}                                               AS label,
+        COUNT(l.lead_token)                                  AS total,
+        ROUND(AVG(s.score))                                  AS avg_score,
+        COUNT(s.id) FILTER (WHERE s.tier='hot')              AS hot,
+        COUNT(l.lead_token) FILTER (WHERE l.status IN ('booked','closed','qualified')) AS converted
+      FROM intakeai_leads l
+      LEFT JOIN intakeai_lead_scores s ON s.lead_token=l.lead_token
+      WHERE l.client_token=$1
+        AND l.created_at > NOW() - ($2 || ' days')::INTERVAL
+        AND COALESCE(l.status,'') != 'archived'
+      GROUP BY ${col}
+      ORDER BY total DESC
+      LIMIT 20
+    `, [ct, days]);
+    res.json({ rows, by, days });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Firm Broadcasts ──────────────────────────────────────────────────────────
 
 async function ensureBroadcastsTables() {

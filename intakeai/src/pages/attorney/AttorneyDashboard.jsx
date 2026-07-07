@@ -663,6 +663,14 @@ export default function AttorneyDashboard() {
   const [broadcastReads, setBroadcastReads]         = useState({});
   const [broadcastReadsLoading, setBroadcastReadsLoading] = useState({});
 
+  // Source analytics
+  const [analyticsData, setAnalyticsData]         = useState(null);
+  const [analyticsFetched, setAnalyticsFetched]   = useState(false);
+  const [analyticsLoading, setAnalyticsLoading]   = useState(false);
+  const [analyticsDays, setAnalyticsDays]         = useState(30);
+  const [analyticsBreakBy, setAnalyticsBreakBy]   = useState('case_type'); // 'case_type' | 'office'
+  const [analyticsView, setAnalyticsView]         = useState('sources');   // 'sources' | 'funnel' | 'trends' | 'breakdown'
+
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
   const [emailContactTotal, setEmailContactTotal] = useState(0);
@@ -1843,6 +1851,21 @@ export default function AttorneyDashboard() {
     } catch { /* silent */ } finally {
       setBroadcastReadsLoading(prev => ({ ...prev, [id]: false }));
     }
+  };
+
+  const fetchAnalytics = async (days = analyticsDays, breakBy = analyticsBreakBy) => {
+    setAnalyticsLoading(true);
+    try {
+      const [srcRes, funnelRes, trendsRes, breakRes] = await Promise.all([
+        fetch(`/api/enterprise/analytics/sources?days=${days}`, { credentials: 'include' }),
+        fetch(`/api/enterprise/analytics/funnel?days=${days}`, { credentials: 'include' }),
+        fetch(`/api/enterprise/analytics/trends?days=${days}`, { credentials: 'include' }),
+        fetch(`/api/enterprise/analytics/breakdown?days=${days}&by=${breakBy}`, { credentials: 'include' }),
+      ]);
+      const [src, funnel, trends, breakdown] = await Promise.all([srcRes.json(), funnelRes.json(), trendsRes.json(), breakRes.json()]);
+      setAnalyticsData({ sources: src.sources || [], funnel: funnel.funnel || [], funnelTotal: funnel.total || 0, trends: trends.trends || [], breakdown: breakdown.rows || [] });
+      setAnalyticsFetched(true);
+    } catch { /* silent */ } finally { setAnalyticsLoading(false); }
   };
 
   const createFollowupSequence = async () => {
@@ -6901,6 +6924,7 @@ export default function AttorneyDashboard() {
                   { id: 'scoring',     label: `🎯 AI Scoring${scoreDistrib ? ` (${scoreDistrib.total})` : ''}` },
                   { id: 'duplicates',  label: `🔁 Duplicates${dupeStats?.pending > 0 ? ` (${dupeStats.pending})` : ''}` },
                   { id: 'broadcasts',  label: `📢 Broadcasts${broadcastUnread > 0 ? ` (${broadcastUnread})` : ''}` },
+                  { id: 'analytics',   label: '📊 Source ROI' },
                   ...(attorney?.is_firm_admin ? [
                     { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
                     { id: 'security', label: `🛡 Security${secEventsTotal > 0 && enterpriseView === 'security' ? ` (${secEventsTotal})` : ''}` },
@@ -6919,6 +6943,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'scoring'     && !scoresFetched)            fetchLeadScores();
                     if (v.id === 'duplicates'  && !dupeFetched)              fetchDuplicates();
                     if (v.id === 'broadcasts'  && !broadcastsFetched)        fetchBroadcasts();
+                    if (v.id === 'analytics'   && !analyticsFetched)         fetchAnalytics();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
                   }}
@@ -9674,6 +9699,248 @@ export default function AttorneyDashboard() {
                                   })}
                                 </tbody>
                               </table>
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* ── Source Analytics view ── */}
+              {enterpriseView === 'analytics' && (() => {
+                const data = analyticsData;
+                const DAYS_OPTS = [7, 14, 30, 60, 90];
+                const STATUS_ORDER = ['new','read','contacted','qualified','booked','closed','not_interested','lost'];
+                const STATUS_META  = {
+                  new:            { label: 'New',             color: 'bg-blue-500' },
+                  read:           { label: 'Viewed',          color: 'bg-indigo-400' },
+                  contacted:      { label: 'Contacted',       color: 'bg-violet-500' },
+                  qualified:      { label: 'Qualified',       color: 'bg-amber-500' },
+                  booked:         { label: 'Booked',          color: 'bg-green-500' },
+                  closed:         { label: 'Closed Won',      color: 'bg-emerald-600' },
+                  not_interested: { label: 'Not Interested',  color: 'bg-gray-300' },
+                  lost:           { label: 'Lost',            color: 'bg-red-300' },
+                };
+                const SOURCE_ICONS = {
+                  phone: '📞', web: '🌐', facebook: '📘', instagram: '📸', referral: '🤝',
+                  chat: '💬', email: '✉️', intake: '📋', manual: '✏️', unknown: '❓',
+                };
+                const trendsMax = data ? Math.max(...data.trends.map(t => Number(t.total)), 1) : 1;
+
+                return (
+                  <div className="space-y-5">
+                    {/* Header + controls */}
+                    <div className="flex items-center justify-between gap-3 flex-wrap">
+                      <div>
+                        <h3 className="text-lg font-bold text-gray-900">Lead Source Analytics</h3>
+                        <p className="text-sm text-gray-500 mt-0.5">Quality and conversion by channel — where your best leads come from</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {DAYS_OPTS.map(d => (
+                          <button key={d}
+                            onClick={() => { setAnalyticsDays(d); setAnalyticsFetched(false); fetchAnalytics(d, analyticsBreakBy); }}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${analyticsDays === d ? 'bg-violet-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
+                            {d}d
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Sub-nav */}
+                    <div className="flex gap-1 bg-gray-100 rounded-xl p-1 w-fit">
+                      {[
+                        { id: 'sources',   label: '🔗 By Source' },
+                        { id: 'funnel',    label: '🎯 Funnel' },
+                        { id: 'trends',    label: '📈 Trends' },
+                        { id: 'breakdown', label: '🗂 Breakdown' },
+                      ].map(v => (
+                        <button key={v.id}
+                          onClick={() => setAnalyticsView(v.id)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${analyticsView === v.id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>
+                          {v.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {analyticsLoading && !analyticsFetched ? (
+                      <div className="flex justify-center py-12"><Loader size={18} className="animate-spin text-violet-500" /></div>
+                    ) : !data ? null : (
+                      <>
+                        {/* ── By Source ── */}
+                        {analyticsView === 'sources' && (
+                          data.sources.length === 0 ? (
+                            <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center">
+                              <p className="text-3xl mb-2">📊</p>
+                              <p className="text-gray-500 text-sm">No leads in the last {analyticsDays} days.</p>
+                            </div>
+                          ) : (
+                            <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+                              <div className="overflow-x-auto">
+                                <table className="w-full text-sm">
+                                  <thead>
+                                    <tr className="border-b border-gray-100 bg-gray-50">
+                                      <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500">Source</th>
+                                      <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500">Total</th>
+                                      <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500">Avg Score</th>
+                                      <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 text-red-500">🔥 Hot</th>
+                                      <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 text-orange-500">🌡️ Warm</th>
+                                      <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 text-blue-500">❄️ Cold</th>
+                                      <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500">Converted</th>
+                                      <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500">Avg Response</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-gray-50">
+                                    {data.sources.map(src => {
+                                      const total    = Number(src.total);
+                                      const scored   = Number(src.scored);
+                                      const converted= Number(src.converted);
+                                      const convPct  = total > 0 ? Math.round(converted / total * 100) : 0;
+                                      const score    = src.avg_score != null ? Number(src.avg_score) : null;
+                                      const scoreColor = score == null ? 'text-gray-300'
+                                                       : score >= 75 ? 'text-red-600 font-black'
+                                                       : score >= 45 ? 'text-orange-500 font-bold'
+                                                       : 'text-blue-500';
+                                      return (
+                                        <tr key={src.source} className="hover:bg-gray-50/50">
+                                          <td className="px-4 py-3 font-semibold text-gray-900">
+                                            <span className="mr-2">{SOURCE_ICONS[src.source] || '📌'}</span>
+                                            {src.source}
+                                          </td>
+                                          <td className="px-4 py-3 text-right tabular-nums font-bold text-gray-800">{total}</td>
+                                          <td className={`px-4 py-3 text-right tabular-nums ${scoreColor}`}>{score ?? '—'}</td>
+                                          <td className="px-4 py-3 text-right tabular-nums text-red-600">{src.hot || 0}</td>
+                                          <td className="px-4 py-3 text-right tabular-nums text-orange-500">{src.warm || 0}</td>
+                                          <td className="px-4 py-3 text-right tabular-nums text-blue-500">{src.cold || 0}</td>
+                                          <td className="px-4 py-3 text-right">
+                                            <span className={`tabular-nums font-semibold ${convPct >= 20 ? 'text-green-600' : convPct >= 10 ? 'text-amber-600' : 'text-gray-400'}`}>
+                                              {converted} <span className="font-normal text-gray-400">({convPct}%)</span>
+                                            </span>
+                                          </td>
+                                          <td className="px-4 py-3 text-right text-xs text-gray-500">
+                                            {src.avg_response_hours != null ? `${src.avg_response_hours}h` : '—'}
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </div>
+                          )
+                        )}
+
+                        {/* ── Funnel ── */}
+                        {analyticsView === 'funnel' && (
+                          <div className="bg-white rounded-2xl border border-gray-200 p-6 space-y-3">
+                            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-4">Lead status funnel — last {analyticsDays} days · {data.funnelTotal} total</p>
+                            {STATUS_ORDER.map(status => {
+                              const row = data.funnel.find(r => r.status === status);
+                              const count = row ? Number(row.count) : 0;
+                              if (!count) return null;
+                              const m   = STATUS_META[status] || { label: status, color: 'bg-gray-300' };
+                              const pct = data.funnelTotal > 0 ? Math.round(count / data.funnelTotal * 100) : 0;
+                              return (
+                                <div key={status} className="flex items-center gap-3">
+                                  <p className="text-xs font-semibold text-gray-600 w-28 text-right shrink-0">{m.label}</p>
+                                  <div className="flex-1 h-7 bg-gray-100 rounded-lg overflow-hidden">
+                                    <div className={`h-full ${m.color} rounded-lg flex items-center px-2 transition-all`} style={{ width: `${Math.max(pct, 2)}%` }}>
+                                      <span className="text-white text-xs font-bold tabular-nums">{count}</span>
+                                    </div>
+                                  </div>
+                                  <p className="text-xs text-gray-400 w-10 tabular-nums">{pct}%</p>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {/* ── Trends ── */}
+                        {analyticsView === 'trends' && (
+                          <div className="bg-white rounded-2xl border border-gray-200 p-6">
+                            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-5">Daily lead volume — last {analyticsDays} days</p>
+                            {data.trends.length === 0 ? (
+                              <p className="text-gray-400 text-sm text-center py-8">No data</p>
+                            ) : (
+                              <div className="flex items-end gap-1 h-40">
+                                {data.trends.map(t => {
+                                  const total = Number(t.total);
+                                  const hot   = Number(t.hot || 0);
+                                  const h     = Math.round((total / trendsMax) * 100);
+                                  const hotH  = total > 0 ? Math.round((hot / total) * h) : 0;
+                                  return (
+                                    <div key={t.day} className="flex-1 flex flex-col items-center gap-0.5 group relative" title={`${new Date(t.day).toLocaleDateString('en-US',{month:'short',day:'numeric'})}: ${total} leads (${hot} hot)`}>
+                                      <div className="w-full flex flex-col justify-end" style={{ height: '100%' }}>
+                                        <div className="w-full rounded-t overflow-hidden" style={{ height: `${h}%`, minHeight: total > 0 ? '4px' : '0' }}>
+                                          <div className="w-full bg-red-400" style={{ height: `${hotH > 0 ? Math.round(hotH/h*100) : 0}%` }} />
+                                          <div className="w-full bg-violet-400 flex-1" style={{ height: `${100 - (hotH > 0 ? Math.round(hotH/h*100) : 0)}%` }} />
+                                        </div>
+                                      </div>
+                                      <p className="text-[9px] text-gray-300 group-hover:text-gray-500 tabular-nums">{total}</p>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                            <div className="flex gap-4 mt-3 justify-end">
+                              <span className="flex items-center gap-1.5 text-xs text-gray-500"><span className="w-3 h-3 rounded-sm bg-red-400 inline-block" />Hot leads</span>
+                              <span className="flex items-center gap-1.5 text-xs text-gray-500"><span className="w-3 h-3 rounded-sm bg-violet-400 inline-block" />Other</span>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* ── Breakdown ── */}
+                        {analyticsView === 'breakdown' && (
+                          <div className="space-y-3">
+                            <div className="flex gap-2">
+                              {[{id:'case_type',label:'By Case Type'},{id:'office',label:'By Office'}].map(v => (
+                                <button key={v.id}
+                                  onClick={() => { setAnalyticsBreakBy(v.id); fetchAnalytics(analyticsDays, v.id); }}
+                                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${analyticsBreakBy === v.id ? 'bg-violet-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
+                                  {v.label}
+                                </button>
+                              ))}
+                            </div>
+                            <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+                              <div className="overflow-x-auto">
+                                <table className="w-full text-sm">
+                                  <thead>
+                                    <tr className="border-b border-gray-100 bg-gray-50">
+                                      <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500">{analyticsBreakBy === 'office' ? 'Office' : 'Case Type'}</th>
+                                      <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500">Total</th>
+                                      <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500">Avg Score</th>
+                                      <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500">🔥 Hot</th>
+                                      <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500">Converted</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-gray-50">
+                                    {data.breakdown.map(row => {
+                                      const total   = Number(row.total);
+                                      const converted = Number(row.converted);
+                                      const convPct = total > 0 ? Math.round(converted / total * 100) : 0;
+                                      const score   = row.avg_score != null ? Number(row.avg_score) : null;
+                                      const scoreColor = score == null ? 'text-gray-300' : score >= 75 ? 'text-red-600 font-black' : score >= 45 ? 'text-orange-500 font-bold' : 'text-blue-500';
+                                      return (
+                                        <tr key={row.label} className="hover:bg-gray-50/50">
+                                          <td className="px-4 py-3 font-semibold text-gray-900">{row.label}</td>
+                                          <td className="px-4 py-3 text-right tabular-nums font-bold text-gray-800">{total}</td>
+                                          <td className={`px-4 py-3 text-right tabular-nums ${scoreColor}`}>{score ?? '—'}</td>
+                                          <td className="px-4 py-3 text-right tabular-nums text-red-500">{row.hot || 0}</td>
+                                          <td className="px-4 py-3 text-right">
+                                            <span className={`tabular-nums font-semibold ${convPct >= 20 ? 'text-green-600' : convPct >= 10 ? 'text-amber-600' : 'text-gray-400'}`}>
+                                              {converted} <span className="font-normal text-gray-400">({convPct}%)</span>
+                                            </span>
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                    {data.breakdown.length === 0 && (
+                                      <tr><td colSpan={5} className="px-4 py-8 text-center text-gray-400 text-sm">No data</td></tr>
+                                    )}
+                                  </tbody>
+                                </table>
+                              </div>
                             </div>
                           </div>
                         )}
