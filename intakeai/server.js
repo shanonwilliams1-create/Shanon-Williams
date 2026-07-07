@@ -8891,7 +8891,14 @@ app.post('/api/checkout', async (req, res) => {
         };
       }
       const result = await squarePost('/online-checkout/payment-links', body);
-      console.log(`Square checkout (${isOneTime ? 'one-time' : 'subscription'}): ${plan} → ${result.payment_link?.url}`);
+      const orderId = result.payment_link?.order_id;
+      if (orderId && client_token && dbPool) {
+        dbPool.query(
+          `UPDATE intakeai_clients SET square_pending_order_id=$1 WHERE client_token=$2`,
+          [orderId, client_token]
+        ).catch(e => console.error('[square] Save pending order ID error:', e.message));
+      }
+      console.log(`Square checkout (${isOneTime ? 'one-time' : 'subscription'}): ${plan} → ${result.payment_link?.url} (order: ${orderId})`);
       return res.json({ url: result.payment_link?.url });
     } catch (e) {
       console.error('Square checkout error:', e.message);
@@ -9740,6 +9747,7 @@ async function initDb() {
       `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS stripe_subscription_id TEXT`,
       `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS square_customer_id TEXT`,
       `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS square_subscription_id TEXT`,
+      `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS square_pending_order_id TEXT`,
       `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS trial_ends_at TIMESTAMPTZ`,
       `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS plan_activated_at TIMESTAMPTZ`,
       `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS provisioned_number TEXT`,
@@ -13006,7 +13014,7 @@ app.post('/api/widget-activate', async (req, res) => {
 });
 
 // POST /api/pro-activate — called by OnboardingPage on checkout=success for pro/elite
-// Marks the account active and sends admin notification + client confirmation email
+// Verifies payment with Square before marking the account active
 app.post('/api/pro-activate', async (req, res) => {
   const { client_token, plan } = req.body || {};
   if (!client_token) return res.status(400).json({ error: 'Missing client_token' });
@@ -13017,21 +13025,60 @@ app.post('/api/pro-activate', async (req, res) => {
   if (dbPool) {
     try {
       const { rows } = await dbPool.query(
-        `SELECT firm_name, attorney_email, attorney_name, plan FROM intakeai_clients WHERE client_token=$1 LIMIT 1`,
+        `SELECT firm_name, attorney_email, attorney_name, plan,
+                square_pending_order_id, square_subscription_id, subscription_status
+         FROM intakeai_clients WHERE client_token=$1 LIMIT 1`,
         [client_token]
       );
       clientRow = rows[0] || null;
-      // Mark account as active
+      if (!clientRow) return res.status(404).json({ error: 'Account not found' });
+
+      // If already active (webhook beat us here) — just return ok
+      if (clientRow.subscription_status === 'active') {
+        return res.json({ ok: true, already_active: true });
+      }
+
+      // ── Square payment verification ──────────────────────────────────────────
+      // If Square is configured, verify the pending order is COMPLETED before activating.
+      // Skip verification only when Square isn't in use (Stripe path) or no order recorded.
+      if (USE_SQUARE && SQUARE_TOKEN) {
+        const orderId = clientRow.square_pending_order_id;
+        if (orderId) {
+          try {
+            const { order } = await squareGet(`/orders/${orderId}`);
+            const state = order?.state;
+            console.log(`[pro-activate] Square order ${orderId} state: ${state}`);
+            if (state !== 'COMPLETED') {
+              // Payment not yet confirmed — return 402 so frontend can show a "verifying" state
+              return res.status(402).json({
+                error:  'payment_pending',
+                message: 'Payment is still being processed. Please wait a moment and try again.',
+              });
+            }
+          } catch (e) {
+            // If we can't reach Square to verify, fail closed
+            console.error('[pro-activate] Square order verify error:', e.message);
+            return res.status(502).json({ error: 'Could not verify payment with Square. Please contact support.' });
+          }
+        } else {
+          // No order recorded — Square is configured but we have no order to check.
+          // This shouldn't happen in normal flow; block and log.
+          console.warn(`[pro-activate] No square_pending_order_id for client_token=${client_token}`);
+          return res.status(402).json({ error: 'payment_unverifiable', message: 'Payment record not found. Please contact support.' });
+        }
+      }
+      // ────────────────────────────────────────────────────────────────────────
+
+      // Payment confirmed — activate
       await dbPool.query(
-        `UPDATE intakeai_clients SET subscription_status='active' WHERE client_token=$1`,
+        `UPDATE intakeai_clients SET subscription_status='active', plan_activated_at=NOW() WHERE client_token=$1`,
         [client_token]
-      ).catch(() => {});
-      // Also ensure the plan is set correctly if it somehow wasn't
+      );
       await dbPool.query(
         `UPDATE intakeai_clients SET plan=$1 WHERE client_token=$2 AND plan NOT IN ('elite','enterprise')`,
         [plan || 'pro', client_token]
-      ).catch(() => {});
-    } catch (e) { console.error('[pro-activate] DB error:', e.message); }
+      );
+    } catch (e) { console.error('[pro-activate] DB error:', e.message); return res.status(500).json({ error: 'Server error' }); }
   }
 
   const planLabel = plan === 'elite' ? 'Elite' : 'Pro';

@@ -624,7 +624,7 @@ function DoneScreenStarter({ data, token, formUrl, webhookUrl }) {
 }
 
 // ── Done screen — Pro / Elite / Enterprise ────────────────────────────────────
-function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl, provisionedNumber }) {
+function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl, provisionedNumber, activating, activateError }) {
   const planLabel = { pro: 'Pro', elite: 'Elite', enterprise: 'Enterprise' }[plan] || plan;
   const isEnterprise = plan === 'enterprise';
 
@@ -649,6 +649,19 @@ function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl, provisionedN
         </div>
 
         <div className="space-y-5">
+          {/* Payment verification status */}
+          {activating && !activateError && (
+            <div className="flex items-center gap-3 bg-violet-50 border border-violet-200 rounded-xl p-4">
+              <div className="w-4 h-4 border-2 border-violet-400 border-t-transparent rounded-full animate-spin flex-shrink-0" />
+              <p className="text-sm text-violet-800 font-medium">Confirming your payment with Square…</p>
+            </div>
+          )}
+          {activateError && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
+              <p className="text-sm text-amber-800">{activateError}</p>
+            </div>
+          )}
+
           {/* Confirmation email */}
           <div className="bg-white border border-gray-200 rounded-xl p-6">
             <h3 className="font-semibold text-gray-900 mb-1">Confirmation sent</h3>
@@ -867,6 +880,34 @@ export default function OnboardingPage() {
     attorneys: d.attorneys.filter((_, idx) => idx !== i),
   }));
 
+  const [activating, setActivating] = useState(false);
+  const [activateError, setActivateError] = useState('');
+
+  const fireProActivate = async (clientToken, planKey, attempt = 1) => {
+    setActivating(true);
+    setActivateError('');
+    try {
+      const res = await fetch('/api/pro-activate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ client_token: clientToken, plan: planKey }),
+      });
+      if (res.status === 402) {
+        // Payment still processing — retry up to 4 times with backoff
+        if (attempt < 5) {
+          setTimeout(() => fireProActivate(clientToken, planKey, attempt + 1), attempt * 2000);
+        } else {
+          setActivateError('Payment verification is taking longer than expected. Your account will be activated automatically — check your email shortly or contact support.');
+          setActivating(false);
+        }
+      } else {
+        setActivating(false);
+      }
+    } catch {
+      setActivating(false);
+    }
+  };
+
   // Restore state when returning from Square checkout (checkout=success param)
   useEffect(() => {
     const checkout = params.get('checkout');
@@ -881,13 +922,8 @@ export default function OnboardingPage() {
           if (s.provisionedNumber) setProvisionedNumber(s.provisionedNumber);
           if (s.data) setData(s.data);
           setStep(lastStep + 1);
-          // For managed plans, tell the server the payment is confirmed
           if (s.token && !isStarter(s.plan || plan)) {
-            fetch('/api/pro-activate', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ client_token: s.token, plan: s.plan || plan }),
-            }).catch(() => {});
+            fireProActivate(s.token, s.plan || plan);
           }
         } catch {}
       }
@@ -973,7 +1009,7 @@ export default function OnboardingPage() {
     if (starter) {
       return <DoneScreenStarter data={data} token={token} formUrl={formUrl} webhookUrl={webhookUrl} />;
     }
-    return <DoneScreenManaged plan={plan} data={data} webhookUrl={webhookUrl} statusPageUrl={statusPageUrl} provisionedNumber={provisionedNumber} />;
+    return <DoneScreenManaged plan={plan} data={data} webhookUrl={webhookUrl} statusPageUrl={statusPageUrl} provisionedNumber={provisionedNumber} activating={activating} activateError={activateError} />;
   }
 
   const planBadge = {
