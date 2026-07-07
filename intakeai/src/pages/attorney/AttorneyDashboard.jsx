@@ -602,6 +602,21 @@ export default function AttorneyDashboard() {
   const [conflictResolvingId, setConflictResolvingId] = useState(null);
   const [conflictResolution, setConflictResolution] = useState('');
 
+  // Availability & OOO — own attorney view
+  const [myAvailability, setMyAvailability]   = useState(null);
+  const [myOOO, setMyOOO]                     = useState([]);
+  const [availFetched, setAvailFetched]        = useState(false);
+  const [availSaving, setAvailSaving]          = useState(false);
+  const [availDraft, setAvailDraft]            = useState({ accepting_leads: true, daily_lead_cap: '', timezone: 'America/New_York', working_hours: [] });
+  const [oooDraft, setOooDraft]                = useState({ start_date: '', end_date: '', reason: '', backup_attorney: '' });
+  const [oooSaving, setOooSaving]              = useState(false);
+  // Admin fleet view
+  const [availFleet, setAvailFleet]            = useState([]);
+  const [availFleetFetched, setAvailFleetFetched] = useState(false);
+  const [availFleetLoading, setAvailFleetLoading] = useState(false);
+  const [availView, setAvailView]              = useState('fleet'); // 'fleet' | 'mine'
+  const WEEKDAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
   const [emailContactTotal, setEmailContactTotal] = useState(0);
@@ -1654,6 +1669,92 @@ export default function AttorneyDashboard() {
       setScriptExtraInput('');
       setScriptEditing(script.id);
     }
+  };
+
+  const fetchMyAvailability = async () => {
+    try {
+      const res  = await fetch('/api/attorney/availability', { credentials: 'include' });
+      const data = await res.json();
+      setMyAvailability(data.availability);
+      setMyOOO(data.ooo || []);
+      setAvailFetched(true);
+      if (data.availability) {
+        setAvailDraft({
+          accepting_leads: data.availability.accepting_leads !== false,
+          daily_lead_cap:  data.availability.daily_lead_cap ?? '',
+          timezone:        data.availability.timezone || 'America/New_York',
+          working_hours:   data.availability.working_hours || [],
+        });
+      }
+    } catch { /* silent */ }
+  };
+
+  const saveAvailability = async () => {
+    setAvailSaving(true);
+    try {
+      const body = {
+        accepting_leads: availDraft.accepting_leads,
+        daily_lead_cap:  availDraft.daily_lead_cap !== '' ? parseInt(availDraft.daily_lead_cap) : null,
+        timezone:        availDraft.timezone,
+        working_hours:   availDraft.working_hours,
+      };
+      const res  = await fetch('/api/attorney/availability', {
+        method: 'PUT', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (data.availability) setMyAvailability(data.availability);
+    } catch { /* silent */ } finally { setAvailSaving(false); }
+  };
+
+  const addOOO = async () => {
+    if (!oooDraft.start_date || !oooDraft.end_date) return;
+    setOooSaving(true);
+    try {
+      const res  = await fetch('/api/attorney/ooo', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(oooDraft),
+      });
+      const data = await res.json();
+      if (data.ooo) {
+        setMyOOO(prev => [...prev, data.ooo]);
+        setOooDraft({ start_date:'', end_date:'', reason:'', backup_attorney:'' });
+      }
+    } catch { /* silent */ } finally { setOooSaving(false); }
+  };
+
+  const deleteOOO = async (id) => {
+    try {
+      await fetch(`/api/attorney/ooo/${id}`, { method: 'DELETE', credentials: 'include' });
+      setMyOOO(prev => prev.filter(o => o.id !== id));
+    } catch { /* silent */ }
+  };
+
+  const fetchAvailFleet = async () => {
+    setAvailFleetLoading(true);
+    try {
+      const res  = await fetch('/api/enterprise/availability', { credentials: 'include' });
+      const data = await res.json();
+      setAvailFleet(data.attorneys || []);
+      setAvailFleetFetched(true);
+    } catch { /* silent */ } finally { setAvailFleetLoading(false); }
+  };
+
+  const toggleWorkingHour = (day) => {
+    setAvailDraft(prev => {
+      const existing = prev.working_hours.find(h => h.day === day);
+      if (existing) return { ...prev, working_hours: prev.working_hours.filter(h => h.day !== day) };
+      return { ...prev, working_hours: [...prev.working_hours, { day, start:'09:00', end:'17:00' }] };
+    });
+  };
+
+  const updateWorkingHourTime = (day, field, val) => {
+    setAvailDraft(prev => ({
+      ...prev,
+      working_hours: prev.working_hours.map(h => h.day === day ? { ...h, [field]: val } : h),
+    }));
   };
 
   const fetchConflictParties = async (filter = conflictPartyFilter, page = conflictPartyPage) => {
@@ -6542,6 +6643,7 @@ export default function AttorneyDashboard() {
                   { id: 'scripts',       label: '📝 Intake Scripts' },
                   { id: 'distribution',  label: `🔄 Distribution${distRules.filter(r=>r.active).length > 0 ? ` (${distRules.filter(r=>r.active).length})` : ''}` },
                   { id: 'conflicts',     label: `⚖️ Conflicts${conflictHits.length > 0 ? ` (${conflictHits.length})` : ''}` },
+                  { id: 'availability', label: '🗓 Availability' },
                   ...(attorney?.is_firm_admin ? [
                     { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
                     { id: 'security', label: `🛡 Security${secEventsTotal > 0 && enterpriseView === 'security' ? ` (${secEventsTotal})` : ''}` },
@@ -6554,7 +6656,8 @@ export default function AttorneyDashboard() {
                     if (v.id === 'escalation'   && !escalationFetched)       fetchEscalation();
                     if (v.id === 'scripts'      && !intakeScriptsFetched)    fetchIntakeScripts();
                     if (v.id === 'distribution' && !distFetched)             fetchDistribution();
-                    if (v.id === 'conflicts'   && !conflictHitsFetched)      { fetchConflictHits(); fetchConflictParties(); }
+                    if (v.id === 'conflicts'     && !conflictHitsFetched)    { fetchConflictHits(); fetchConflictParties(); }
+                    if (v.id === 'availability' && !availFetched)            { fetchMyAvailability(); if (attorney?.is_firm_admin) fetchAvailFleet(); }
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
                   }}
@@ -8087,6 +8190,234 @@ export default function AttorneyDashboard() {
                         <p>• Rules with <strong>blank</strong> case type / office filters act as catch-alls and match every lead (lower priority prevents them from blocking specific rules).</p>
                       </div>
                     </div>
+                  </div>
+                );
+              })()}
+
+              {/* ── Availability & OOO view ── */}
+              {enterpriseView === 'availability' && (() => {
+                const TZ_OPTIONS = [
+                  'America/New_York','America/Chicago','America/Denver',
+                  'America/Los_Angeles','America/Phoenix','America/Anchorage','Pacific/Honolulu',
+                ];
+                return (
+                  <div className="space-y-5">
+                    {/* Header */}
+                    <div className="bg-gradient-to-r from-teal-600 to-cyan-600 rounded-2xl p-5 text-white">
+                      <p className="text-lg font-bold">Attorney Availability</p>
+                      <p className="text-teal-100 text-sm mt-0.5">Set working hours, daily lead caps, and out-of-office blocks. The distribution engine skips unavailable attorneys automatically.</p>
+                    </div>
+
+                    {/* View toggle (admin) */}
+                    {attorney?.is_firm_admin && (
+                      <div className="flex gap-1 bg-gray-100 rounded-xl p-1 w-fit">
+                        {[['fleet','👥 Firm Overview'],['mine','🙋 My Settings']].map(([id, label]) => (
+                          <button key={id} onClick={() => setAvailView(id)}
+                            className={`text-xs font-semibold px-4 py-2 rounded-lg transition-colors ${availView === id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* ── Fleet overview (admin) ── */}
+                    {(availView === 'fleet' && attorney?.is_firm_admin) && (
+                      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                        <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-100">
+                          <p className="text-sm font-bold text-gray-900">Firm Availability — {new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})}</p>
+                          <button onClick={fetchAvailFleet} disabled={availFleetLoading}
+                            className="flex items-center gap-1.5 text-xs text-teal-600 hover:text-teal-700 font-semibold">
+                            {availFleetLoading ? <Loader size={11} className="animate-spin" /> : <RefreshCw size={11} />} Refresh
+                          </button>
+                        </div>
+                        {availFleetLoading && !availFleetFetched ? (
+                          <div className="flex justify-center py-12"><Loader size={18} className="animate-spin text-teal-400" /></div>
+                        ) : availFleet.length === 0 ? (
+                          <p className="text-sm text-gray-400 text-center py-10">No attorney data.</p>
+                        ) : (
+                          <div className="divide-y divide-gray-50">
+                            {availFleet.map(a => {
+                              const isOOO = (a.ooo_blocks || []).some(o => {
+                                const today = new Date().toISOString().slice(0,10);
+                                return o.start_date <= today && o.end_date >= today;
+                              });
+                              const notAccepting = a.accepting_leads === false;
+                              const atCap = a.daily_lead_cap != null && parseInt(a.leads_today,10) >= a.daily_lead_cap;
+                              const status = isOOO ? 'ooo' : notAccepting ? 'paused' : atCap ? 'capped' : 'available';
+                              const statusMeta = {
+                                available: { label: 'Available',    dot: 'bg-green-400' },
+                                ooo:       { label: 'Out of Office', dot: 'bg-red-400' },
+                                paused:    { label: 'Paused',       dot: 'bg-amber-400' },
+                                capped:    { label: 'At Cap',        dot: 'bg-orange-400' },
+                              }[status];
+                              return (
+                                <div key={a.attorney_token} className="flex items-center gap-3 px-5 py-3 hover:bg-gray-50">
+                                  <div className={`w-2.5 h-2.5 rounded-full shrink-0 ${statusMeta.dot}`} />
+                                  <div className="flex-1 min-w-0">
+                                    <div className="flex items-center gap-2">
+                                      <p className="text-sm font-semibold text-gray-800">{a.name}</p>
+                                      <span className="text-[11px] text-gray-400">{a.role || 'associate'}</span>
+                                    </div>
+                                    <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5 text-xs text-gray-400">
+                                      <span>{statusMeta.label}</span>
+                                      {a.daily_lead_cap && <span>{a.leads_today ?? 0}/{a.daily_lead_cap} leads today</span>}
+                                      {isOOO && (a.ooo_blocks||[]).filter(o => {
+                                        const today = new Date().toISOString().slice(0,10);
+                                        return o.start_date <= today && o.end_date >= today;
+                                      }).map(o => (
+                                        <span key={o.id}>OOO until {new Date(o.end_date).toLocaleDateString()}{o.reason ? ` — ${o.reason}` : ''}</span>
+                                      ))}
+                                      {a.working_hours?.length > 0 && (
+                                        <span>{a.working_hours.map(h => WEEKDAYS[h.day]).join('/')} {a.working_hours[0]?.start}–{a.working_hours[0]?.end}</span>
+                                      )}
+                                    </div>
+                                  </div>
+                                  {(a.ooo_blocks||[]).filter(o => {
+                                    const today = new Date().toISOString().slice(0,10);
+                                    return o.end_date >= today && o.backup_attorney;
+                                  }).map(o => {
+                                    const backup = availFleet.find(x => x.attorney_token === o.backup_attorney);
+                                    return backup ? (
+                                      <span key={o.id} className="text-[11px] text-teal-600 bg-teal-50 px-2 py-0.5 rounded-full">→ {backup.name}</span>
+                                    ) : null;
+                                  })}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* ── My settings ── */}
+                    {(availView === 'mine' || !attorney?.is_firm_admin) && (
+                      <div className="space-y-4">
+                        {/* Accepting leads toggle + daily cap */}
+                        <div className="bg-white rounded-2xl border border-gray-200 p-5 space-y-4">
+                          <p className="text-sm font-bold text-gray-900">Lead Reception</p>
+                          <div className="flex items-center justify-between">
+                            <div>
+                              <p className="text-sm font-semibold text-gray-800">Accepting leads</p>
+                              <p className="text-xs text-gray-400 mt-0.5">When off, the distribution engine skips you entirely</p>
+                            </div>
+                            <button onClick={() => setAvailDraft(p => ({ ...p, accepting_leads: !p.accepting_leads }))}
+                              className={`relative w-11 h-6 rounded-full transition-colors ${availDraft.accepting_leads ? 'bg-teal-500' : 'bg-gray-300'}`}>
+                              <span className={`absolute top-1 left-1 w-4 h-4 bg-white rounded-full shadow transition-transform ${availDraft.accepting_leads ? 'translate-x-5' : ''}`} />
+                            </button>
+                          </div>
+                          <div>
+                            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Daily lead cap (blank = unlimited)</label>
+                            <input type="number" min="1" value={availDraft.daily_lead_cap}
+                              onChange={e => setAvailDraft(p => ({ ...p, daily_lead_cap: e.target.value }))}
+                              placeholder="e.g. 10"
+                              className="w-36 border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-300" />
+                          </div>
+                          <div>
+                            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Timezone</label>
+                            <select value={availDraft.timezone} onChange={e => setAvailDraft(p => ({ ...p, timezone: e.target.value }))}
+                              className="border border-gray-200 rounded-xl px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-300">
+                              {TZ_OPTIONS.map(tz => <option key={tz} value={tz}>{tz.replace('America/','').replace('_',' ')}</option>)}
+                            </select>
+                          </div>
+                        </div>
+
+                        {/* Working hours */}
+                        <div className="bg-white rounded-2xl border border-gray-200 p-5">
+                          <p className="text-sm font-bold text-gray-900 mb-1">Working Hours</p>
+                          <p className="text-xs text-gray-400 mb-4">Leads will only be routed to you during these hours. Leave all days unchecked to be available 24/7.</p>
+                          <div className="space-y-2">
+                            {WEEKDAYS.map((day, i) => {
+                              const slot = availDraft.working_hours.find(h => h.day === i);
+                              return (
+                                <div key={i} className="flex items-center gap-3">
+                                  <button onClick={() => toggleWorkingHour(i)}
+                                    className={`w-12 text-xs font-bold py-1.5 rounded-lg border transition-colors ${slot ? 'bg-teal-500 text-white border-teal-500' : 'border-gray-200 text-gray-400 hover:border-teal-300'}`}>
+                                    {day}
+                                  </button>
+                                  {slot && (
+                                    <>
+                                      <input type="time" value={slot.start}
+                                        onChange={e => updateWorkingHourTime(i, 'start', e.target.value)}
+                                        className="border border-gray-200 rounded-lg px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-teal-300" />
+                                      <span className="text-xs text-gray-400">to</span>
+                                      <input type="time" value={slot.end}
+                                        onChange={e => updateWorkingHourTime(i, 'end', e.target.value)}
+                                        className="border border-gray-200 rounded-lg px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-teal-300" />
+                                    </>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                          <button onClick={saveAvailability} disabled={availSaving}
+                            className="mt-4 flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-sm font-bold px-5 py-2 rounded-xl transition-colors">
+                            {availSaving ? <Loader size={12} className="animate-spin" /> : null} Save Settings
+                          </button>
+                        </div>
+
+                        {/* OOO blocks */}
+                        <div className="bg-white rounded-2xl border border-gray-200 p-5">
+                          <p className="text-sm font-bold text-gray-900 mb-4">Out-of-Office Blocks</p>
+
+                          {/* Add OOO */}
+                          <div className="grid grid-cols-2 gap-3 mb-4">
+                            <div>
+                              <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">From</label>
+                              <input type="date" value={oooDraft.start_date} onChange={e => setOooDraft(p => ({ ...p, start_date: e.target.value }))}
+                                className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-300" />
+                            </div>
+                            <div>
+                              <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">To</label>
+                              <input type="date" value={oooDraft.end_date} onChange={e => setOooDraft(p => ({ ...p, end_date: e.target.value }))}
+                                className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-300" />
+                            </div>
+                            <div>
+                              <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Reason (optional)</label>
+                              <input value={oooDraft.reason} onChange={e => setOooDraft(p => ({ ...p, reason: e.target.value }))}
+                                placeholder="Vacation, trial, conference…"
+                                className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-300" />
+                            </div>
+                            <div>
+                              <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Backup attorney (optional)</label>
+                              <select value={oooDraft.backup_attorney} onChange={e => setOooDraft(p => ({ ...p, backup_attorney: e.target.value }))}
+                                className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-300">
+                                <option value="">None</option>
+                                {enterpriseAttorneys.filter(a => a.attorney_token !== attorney?.attorney_token).map(a => (
+                                  <option key={a.attorney_token} value={a.attorney_token}>{a.name}</option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+                          <button onClick={addOOO} disabled={!oooDraft.start_date || !oooDraft.end_date || oooSaving}
+                            className="flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-sm font-bold px-4 py-2 rounded-xl transition-colors mb-5">
+                            {oooSaving ? <Loader size={12} className="animate-spin" /> : null} Add OOO Block
+                          </button>
+
+                          {/* Existing OOO */}
+                          {myOOO.length === 0 ? (
+                            <p className="text-xs text-gray-400">No upcoming out-of-office blocks.</p>
+                          ) : (
+                            <div className="space-y-2">
+                              {myOOO.map(o => (
+                                <div key={o.id} className="flex items-center justify-between bg-amber-50 border border-amber-100 rounded-xl px-4 py-2.5">
+                                  <div>
+                                    <p className="text-sm font-semibold text-amber-900">
+                                      {new Date(o.start_date + 'T12:00:00').toLocaleDateString()} – {new Date(o.end_date + 'T12:00:00').toLocaleDateString()}
+                                    </p>
+                                    <p className="text-xs text-amber-600 mt-0.5">
+                                      {o.reason || 'No reason given'}
+                                      {o.backup_attorney && ` · Backup: ${enterpriseAttorneys.find(a => a.attorney_token===o.backup_attorney)?.name || o.backup_attorney}`}
+                                    </p>
+                                  </div>
+                                  <button onClick={() => deleteOOO(o.id)}
+                                    className="text-amber-300 hover:text-red-400 text-lg leading-none transition-colors">×</button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })()}

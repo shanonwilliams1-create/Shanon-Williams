@@ -12643,6 +12643,224 @@ app.get('/api/attorney/pro-bono/export', requireAttorneyAuth, async (req, res) =
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
+// ATTORNEY AVAILABILITY & OUT-OF-OFFICE MANAGEMENT
+// ═══════════════════════════════════════════════════════════════════════════
+
+async function ensureAvailabilityTables() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_attorney_availability (
+      id              SERIAL PRIMARY KEY,
+      attorney_token  TEXT NOT NULL,
+      client_token    TEXT NOT NULL,
+      -- Working hours: JSON array of { day:0-6, start:'09:00', end:'17:00' }
+      working_hours   JSONB,
+      timezone        TEXT NOT NULL DEFAULT 'America/New_York',
+      daily_lead_cap  INTEGER,
+      accepting_leads BOOLEAN NOT NULL DEFAULT TRUE,
+      updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE(attorney_token, client_token)
+    );
+    CREATE TABLE IF NOT EXISTS intakeai_ooo_blocks (
+      id              SERIAL PRIMARY KEY,
+      attorney_token  TEXT NOT NULL,
+      client_token    TEXT NOT NULL,
+      start_date      DATE NOT NULL,
+      end_date        DATE NOT NULL,
+      reason          TEXT,
+      backup_attorney TEXT,
+      created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_ooo_attorney ON intakeai_ooo_blocks(attorney_token, client_token);
+  `);
+}
+
+// Returns true if attorney is available RIGHT NOW (working hours + not OOO + not capped)
+async function isAttorneyAvailable(attorneyToken, clientToken) {
+  if (!dbPool) return true;
+  try {
+    // Check OOO blocks
+    const today = new Date().toISOString().slice(0, 10);
+    const { rows: ooo } = await dbPool.query(
+      `SELECT id FROM intakeai_ooo_blocks
+       WHERE attorney_token=$1 AND client_token=$2 AND start_date<=$3 AND end_date>=$3`,
+      [attorneyToken, clientToken, today]
+    );
+    if (ooo.length) return false;
+
+    // Check availability settings
+    const { rows: avail } = await dbPool.query(
+      `SELECT * FROM intakeai_attorney_availability WHERE attorney_token=$1 AND client_token=$2`,
+      [attorneyToken, clientToken]
+    );
+    if (!avail.length) return true; // no settings = always available
+    const a = avail[0];
+    if (!a.accepting_leads) return false;
+
+    // Check working hours
+    if (a.working_hours && Array.isArray(a.working_hours) && a.working_hours.length) {
+      const tz = a.timezone || 'America/New_York';
+      const now = new Date();
+      const localStr = now.toLocaleString('en-US', { timeZone: tz, hour12: false,
+        weekday: 'short', hour: '2-digit', minute: '2-digit' });
+      // Parse day-of-week (0=Sun)
+      const days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+      const dayAbbr = localStr.split(',')[0];
+      const dow = days.indexOf(dayAbbr);
+      const timePart = localStr.split(', ')[1] || '';
+      const [hh, mm] = timePart.split(':').map(Number);
+      const nowMins = (isNaN(hh) ? 9 : hh) * 60 + (isNaN(mm) ? 0 : mm);
+
+      const todaySlots = a.working_hours.filter(s => s.day === dow);
+      if (!todaySlots.length) return false; // no hours today = not working
+
+      const inHours = todaySlots.some(s => {
+        const [sh, sm] = (s.start || '09:00').split(':').map(Number);
+        const [eh, em] = (s.end   || '17:00').split(':').map(Number);
+        return nowMins >= sh*60+sm && nowMins < eh*60+em;
+      });
+      if (!inHours) return false;
+    }
+
+    // Check daily cap
+    if (a.daily_lead_cap != null) {
+      const todayStart = new Date(); todayStart.setHours(0,0,0,0);
+      const { rows: todayLeads } = await dbPool.query(
+        `SELECT COUNT(*) FROM intakeai_leads
+         WHERE claimed_by=$1 AND client_token=$2 AND created_at>=$3`,
+        [attorneyToken, clientToken, todayStart.toISOString()]
+      );
+      if (parseInt(todayLeads[0].count, 10) >= a.daily_lead_cap) return false;
+    }
+
+    return true;
+  } catch (e) {
+    console.error('[availability] check error:', e.message);
+    return true; // fail open — don't block lead routing
+  }
+}
+
+// ── Availability endpoints ────────────────────────────────────────────────────
+
+// Any attorney can view/set their own availability; admins can view all
+app.get('/api/attorney/availability', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  const at = req.attorney.attorney_token;
+  if (!dbPool) return res.json({ availability: null, ooo: [] });
+  try {
+    const [avail, ooo] = await Promise.all([
+      dbPool.query(
+        `SELECT * FROM intakeai_attorney_availability WHERE attorney_token=$1 AND client_token=$2`,
+        [at, ct]
+      ),
+      dbPool.query(
+        `SELECT * FROM intakeai_ooo_blocks WHERE attorney_token=$1 AND client_token=$2
+         AND end_date >= CURRENT_DATE ORDER BY start_date ASC`,
+        [at, ct]
+      ),
+    ]);
+    res.json({ availability: avail.rows[0] || null, ooo: ooo.rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.put('/api/attorney/availability', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  const at = req.attorney.attorney_token;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  const { working_hours, timezone, daily_lead_cap, accepting_leads } = req.body || {};
+  try {
+    const { rows } = await dbPool.query(
+      `INSERT INTO intakeai_attorney_availability
+         (attorney_token, client_token, working_hours, timezone, daily_lead_cap, accepting_leads, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,NOW())
+       ON CONFLICT (attorney_token, client_token) DO UPDATE SET
+         working_hours   = EXCLUDED.working_hours,
+         timezone        = EXCLUDED.timezone,
+         daily_lead_cap  = EXCLUDED.daily_lead_cap,
+         accepting_leads = EXCLUDED.accepting_leads,
+         updated_at      = NOW()
+       RETURNING *`,
+      [at, ct,
+       working_hours ? JSON.stringify(working_hours) : null,
+       timezone || 'America/New_York',
+       daily_lead_cap ?? null,
+       accepting_leads !== false]
+    );
+    logAuditReq(req, 'availability_updated', `attorney:${at}`, `accepting:${accepting_leads}`);
+    res.json({ availability: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// OOO blocks
+app.post('/api/attorney/ooo', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  const at = req.attorney.attorney_token;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  const { start_date, end_date, reason, backup_attorney } = req.body || {};
+  if (!start_date || !end_date) return res.status(400).json({ error: 'start_date and end_date required' });
+  if (start_date > end_date) return res.status(400).json({ error: 'start_date must be before end_date' });
+  try {
+    const { rows } = await dbPool.query(
+      `INSERT INTO intakeai_ooo_blocks (attorney_token, client_token, start_date, end_date, reason, backup_attorney)
+       VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+      [at, ct, start_date, end_date, reason || null, backup_attorney || null]
+    );
+    logAuditReq(req, 'ooo_added', `attorney:${at}`, `${start_date}→${end_date}`);
+    res.json({ ooo: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.delete('/api/attorney/ooo/:id', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  const at = req.attorney.attorney_token;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  try {
+    // Attorneys delete own blocks; admins can delete any block in their firm
+    const condition = req.attorney.is_firm_admin
+      ? `id=$1 AND client_token=$2`
+      : `id=$1 AND attorney_token=$2 AND client_token=$3`;
+    const params = req.attorney.is_firm_admin ? [req.params.id, ct] : [req.params.id, at, ct];
+    const { rowCount } = await dbPool.query(
+      `DELETE FROM intakeai_ooo_blocks WHERE ${condition}`, params
+    );
+    if (!rowCount) return res.status(404).json({ error: 'Block not found' });
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Admin: view all attorneys' availability + OOO for the firm
+app.get('/api/enterprise/availability', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.json({ attorneys: [] });
+  try {
+    const { rows } = await dbPool.query(`
+      SELECT
+        a.attorney_token, a.name, a.email, a.role,
+        av.accepting_leads, av.daily_lead_cap, av.working_hours, av.timezone, av.updated_at AS avail_updated,
+        COALESCE(
+          json_agg(o ORDER BY o.start_date) FILTER (WHERE o.id IS NOT NULL),
+          '[]'
+        ) AS ooo_blocks,
+        (SELECT COUNT(*) FROM intakeai_leads l
+         WHERE l.claimed_by=a.attorney_token AND l.client_token=a.client_token
+           AND l.created_at::date = CURRENT_DATE) AS leads_today
+      FROM intakeai_attorneys a
+      LEFT JOIN intakeai_attorney_availability av
+        ON av.attorney_token=a.attorney_token AND av.client_token=a.client_token
+      LEFT JOIN intakeai_ooo_blocks o
+        ON o.attorney_token=a.attorney_token AND o.client_token=a.client_token
+           AND o.end_date >= CURRENT_DATE
+      WHERE a.client_token=$1 AND a.active=TRUE
+      GROUP BY a.attorney_token, a.name, a.email, a.role,
+               av.accepting_leads, av.daily_lead_cap, av.working_hours, av.timezone, av.updated_at
+      ORDER BY a.name
+    `, [ct]);
+    res.json({ attorneys: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
 // CONFLICT OF INTEREST CHECKING
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -13000,11 +13218,19 @@ async function assignLeadByDistribution(clientToken, caseTypeRaw, officeId) {
 
     if (!slots.length) return null;
 
+    // Filter by availability (OOO + working hours + daily cap)
+    const availChecks = await Promise.all(
+      slots.map(s => isAttorneyAvailable(s.attorney_token, clientToken))
+    );
+    const availableSlots = slots.filter((_, i) => availChecks[i]);
+
+    if (!availableSlots.length) return null; // entire pool unavailable — leave unassigned
+
     let chosen = null;
 
     if (rule.method === 'round_robin') {
       // Least recently assigned (null last_assigned_at goes first)
-      const eligible = slots.filter(s =>
+      const eligible = availableSlots.filter(s =>
         s.max_capacity == null || parseInt(s.active_leads, 10) < s.max_capacity
       );
       if (!eligible.length) return null;
@@ -13016,7 +13242,7 @@ async function assignLeadByDistribution(clientToken, caseTypeRaw, officeId) {
       chosen = eligible[0];
 
     } else if (rule.method === 'weighted') {
-      const eligible = slots.filter(s =>
+      const eligible = availableSlots.filter(s =>
         s.max_capacity == null || parseInt(s.active_leads, 10) < s.max_capacity
       );
       if (!eligible.length) return null;
@@ -13029,8 +13255,7 @@ async function assignLeadByDistribution(clientToken, caseTypeRaw, officeId) {
       chosen = chosen || eligible[eligible.length - 1];
 
     } else if (rule.method === 'capacity_based') {
-      // Attorney with most remaining capacity
-      const eligible = slots.filter(s =>
+      const eligible = availableSlots.filter(s =>
         s.max_capacity == null || parseInt(s.active_leads, 10) < s.max_capacity
       );
       if (!eligible.length) return null;
@@ -13042,7 +13267,7 @@ async function assignLeadByDistribution(clientToken, caseTypeRaw, officeId) {
       chosen = eligible[0];
 
     } else if (rule.method === 'random') {
-      const eligible = slots.filter(s =>
+      const eligible = availableSlots.filter(s =>
         s.max_capacity == null || parseInt(s.active_leads, 10) < s.max_capacity
       );
       if (!eligible.length) return null;
@@ -18246,6 +18471,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureIntakeScriptsTable())
     .then(() => ensureProBonoTables())
     .then(() => ensureEscalationTables())
+    .then(() => ensureAvailabilityTables())
     .then(() => ensureConflictsTable())
     .then(() => ensureDistributionTables())
     .then(() => ensureQuoteLeadsTable())
