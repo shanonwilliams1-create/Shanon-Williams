@@ -8095,6 +8095,11 @@ app.patch('/api/attorney/leads/:token', requireAttorneyAuth, async (req, res) =>
       vals.push(req.body[key]);
     }
   }
+  // Auto-set first_contacted_at when status moves to 'contacted' (SLA tracking)
+  const CONTACTED_STATUSES = new Set(['contacted', 'qualified', 'booked', 'closed']);
+  if (req.body.attorney_status && CONTACTED_STATUSES.has(req.body.attorney_status)) {
+    updates.push(`first_contacted_at=COALESCE(first_contacted_at, NOW())`);
+  }
   if (!updates.length) return res.status(400).json({ error: 'Nothing to update' });
   try {
     const { rows } = await dbPool.query(
@@ -10150,6 +10155,10 @@ async function initDb() {
     await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS office_id TEXT`);
     await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS caller_state TEXT`);
     await dbPool.query(`ALTER TABLE intakeai_offices ADD COLUMN IF NOT EXISTS twilio_number TEXT`);
+    await dbPool.query(`ALTER TABLE intakeai_offices ADD COLUMN IF NOT EXISTS sla_hours INT DEFAULT 4`);
+    await dbPool.query(`ALTER TABLE intakeai_offices ADD COLUMN IF NOT EXISTS escalation_email TEXT`);
+    await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS first_contacted_at TIMESTAMPTZ`);
+    await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS sla_escalated_at TIMESTAMPTZ`);
     console.log('DB: enterprise office tables ready');
 
     // ── Max companion tables ──────────────────────────────────────────────────
@@ -10298,6 +10307,86 @@ async function searchDuckDuckGo(query) {
   } catch (e) {
     console.error(`DDG search failed for "${query}":`, e.message);
     return [];
+  }
+}
+
+// ── SLA Escalation Engine ──────────────────────────────────────────────────────
+// Runs every 10 minutes. Finds leads that are past their office's SLA window,
+// have never been contacted, and haven't been escalated yet. Sends one escalation
+// email to the office's escalation_email (or the firm's NOTIFY_EMAIL as fallback).
+async function runSlaEscalations() {
+  if (!dbPool) return;
+  try {
+    // Find all overdue leads: created_at + sla_hours passed, no contact, not escalated
+    const { rows: breached } = await dbPool.query(`
+      SELECT l.lead_token, l.client_token, l.name, l.phone, l.email,
+             l.case_type, l.score, l.created_at, l.office_id,
+             o.name AS office_name, o.state_code, o.escalation_email,
+             COALESCE(o.sla_hours, 4) AS sla_hours,
+             c.firm_name, c.notify_email
+        FROM intakeai_leads l
+        LEFT JOIN intakeai_offices o ON o.id = l.office_id
+        LEFT JOIN intakeai_clients c ON c.client_token = l.client_token
+       WHERE l.first_contacted_at IS NULL
+         AND l.sla_escalated_at IS NULL
+         AND l.created_at < NOW() - (COALESCE(o.sla_hours, 4) || ' hours')::INTERVAL
+         AND (l.status IS NULL OR l.status NOT IN ('closed','lost','not_interested','booked'))
+       ORDER BY l.created_at ASC
+       LIMIT 100
+    `);
+
+    if (!breached.length) return;
+    console.log(`SLA: ${breached.length} leads past SLA window — sending escalations`);
+
+    // Group by client so we send one digest per firm (not one per lead)
+    const byClient = {};
+    for (const row of breached) {
+      if (!byClient[row.client_token]) byClient[row.client_token] = { rows: [], firm_name: row.firm_name, notify_email: row.notify_email };
+      byClient[row.client_token].rows.push(row);
+    }
+
+    for (const [clientToken, { rows, firm_name, notify_email }] of Object.entries(byClient)) {
+      // Group further by office within this firm
+      const byOffice = {};
+      for (const r of rows) {
+        const key = r.office_id || '__firm__';
+        if (!byOffice[key]) byOffice[key] = { name: r.office_name || 'Main Office', email: r.escalation_email || notify_email, leads: [] };
+        byOffice[key].leads.push(r);
+      }
+
+      for (const [officeKey, { name: officeName, email: toEmail, leads }] of Object.entries(byOffice)) {
+        if (!toEmail) continue;
+
+        const leadLines = leads.slice(0, 20).map(r => {
+          const ago  = Math.round((Date.now() - new Date(r.created_at)) / 3600000 * 10) / 10;
+          const sla  = r.sla_hours || 4;
+          const over = Math.round((ago - sla) * 10) / 10;
+          return `  • ${r.name || 'Unknown'} | ${r.case_type || 'General'} | Score: ${r.score || '?'}/100 | ${ago}h ago (${over}h PAST ${sla}h SLA)`;
+        }).join('\n');
+
+        const subject = `⚠️ SLA Breach: ${leads.length} uncontacted lead${leads.length > 1 ? 's' : ''} — ${officeName} [${firm_name || 'IntakeAI'}]`;
+        const body =
+          `SLA ALERT — ${officeName}\n` +
+          `${firm_name || 'Your firm'} has ${leads.length} lead${leads.length > 1 ? 's' : ''} that passed the response window without contact:\n\n` +
+          leadLines + '\n\n' +
+          (leads.length > 20 ? `...and ${leads.length - 20} more.\n\n` : '') +
+          `Action required: Log in to your IntakeAI dashboard and contact these leads immediately.\n` +
+          `https://www.myintakeai.com\n\n` +
+          `-- IntakeAI SLA Monitor`;
+
+        await sendNotification(toEmail, subject, body).catch(e => console.error('SLA email error:', e.message));
+        console.log(`SLA: escalated ${leads.length} lead(s) from ${officeName} → ${toEmail}`);
+      }
+
+      // Mark all breached leads for this client as escalated
+      const tokens = rows.map(r => r.lead_token);
+      await dbPool.query(
+        `UPDATE intakeai_leads SET sla_escalated_at=NOW() WHERE lead_token = ANY($1)`,
+        [tokens]
+      ).catch(() => {});
+    }
+  } catch (e) {
+    console.error('SLA escalation error:', e.message);
   }
 }
 
@@ -10450,6 +10539,11 @@ function startScheduler() {
 
   // Initial discovery 30 s after startup
   setTimeout(() => { discoverFirms({ limit: 30 }).catch(console.error); }, 30_000);
+
+  // SLA escalation — every 10 min, find leads past their office's SLA window
+  setInterval(() => { runSlaEscalations().catch(console.error); }, 10 * 60 * 1000);
+  setTimeout(() => { runSlaEscalations().catch(console.error); }, 60_000); // check 1 min after startup
+
   console.log('Scheduler: worldwide outreach engine started');
 }
 
@@ -11034,6 +11128,85 @@ app.get('/api/enterprise/overview', requireAttorneyAuth, async (req, res) => {
       states:     stateRes.rows.map(r => r.state_code),
       breakdown:  officeBreakdown,
     });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── Enterprise SLA stats ──────────────────────────────────────────────────────
+app.get('/api/enterprise/sla', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.json({ offices: [] });
+  try {
+    const { rows } = await dbPool.query(`
+      SELECT
+        o.id, o.name, o.state_code,
+        COALESCE(o.sla_hours, 4)  AS sla_hours,
+        o.escalation_email,
+        COUNT(l.lead_token)        AS total_leads,
+        COUNT(l.lead_token) FILTER (WHERE l.first_contacted_at IS NOT NULL
+          AND l.first_contacted_at - l.created_at <= (COALESCE(o.sla_hours, 4) || ' hours')::INTERVAL) AS within_sla,
+        COUNT(l.lead_token) FILTER (WHERE l.sla_escalated_at IS NOT NULL) AS escalated,
+        COUNT(l.lead_token) FILTER (WHERE l.first_contacted_at IS NULL
+          AND l.sla_escalated_at IS NULL
+          AND l.created_at > NOW() - INTERVAL '7 days') AS pending_contact
+      FROM intakeai_offices o
+      LEFT JOIN intakeai_leads l ON l.office_id = o.id AND l.client_token = o.client_token
+        AND l.created_at > NOW() - INTERVAL '30 days'
+      WHERE o.client_token = $1 AND o.active = TRUE
+      GROUP BY o.id, o.name, o.state_code, o.sla_hours, o.escalation_email
+      ORDER BY escalated DESC, o.name
+    `, [ct]);
+
+    // Firm-wide totals for leads without an office
+    const { rows: noOfficeTotals } = await dbPool.query(`
+      SELECT
+        COUNT(*) AS total_leads,
+        COUNT(*) FILTER (WHERE first_contacted_at IS NOT NULL) AS contacted,
+        COUNT(*) FILTER (WHERE sla_escalated_at IS NOT NULL)   AS escalated,
+        COUNT(*) FILTER (WHERE first_contacted_at IS NULL AND sla_escalated_at IS NULL
+          AND created_at > NOW() - INTERVAL '7 days') AS pending_contact
+      FROM intakeai_leads
+      WHERE client_token=$1 AND office_id IS NULL AND created_at > NOW() - INTERVAL '30 days'
+    `, [ct]).catch(() => ({ rows: [{}] }));
+
+    res.json({ offices: rows, unassigned: noOfficeTotals[0] || {} });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── Update SLA settings for an office ────────────────────────────────────────
+app.patch('/api/enterprise/offices/:id/sla', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  const { sla_hours, escalation_email } = req.body || {};
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  try {
+    const sets = [], vals = [];
+    if (sla_hours !== undefined)       { sets.push(`sla_hours=$${vals.length+1}`);       vals.push(parseInt(sla_hours,10) || 4); }
+    if (escalation_email !== undefined){ sets.push(`escalation_email=$${vals.length+1}`); vals.push(escalation_email || null); }
+    if (!sets.length) return res.status(400).json({ error: 'no fields' });
+    vals.push(req.params.id, ct);
+    await dbPool.query(
+      `UPDATE intakeai_offices SET ${sets.join(',')} WHERE id=$${vals.length-1} AND client_token=$${vals.length}`,
+      vals
+    );
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── Mark lead as contacted (sets first_contacted_at if not already set) ───────
+app.patch('/api/enterprise/leads/:token/contacted', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  try {
+    await dbPool.query(
+      `UPDATE intakeai_leads SET first_contacted_at=COALESCE(first_contacted_at, NOW())
+       WHERE lead_token=$1 AND client_token=$2`,
+      [req.params.token, req.attorney.client_token]
+    );
+    res.json({ ok: true });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }

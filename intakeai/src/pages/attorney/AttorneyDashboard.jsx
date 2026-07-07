@@ -478,6 +478,12 @@ export default function AttorneyDashboard() {
   const [officeDeleteConfirm, setOfficeDeleteConfirm]     = useState(null); // office id
   const [assignAttorneyOffice, setAssignAttorneyOffice]   = useState({}); // token → officeId
   const [assignSaving, setAssignSaving]                   = useState({}); // token → bool
+  const [enterpriseView, setEnterpriseView]               = useState('offices'); // 'offices' | 'sla' | 'attorneys'
+  const [slaStats, setSlaStats]                           = useState([]);
+  const [slaFetched, setSlaFetched]                       = useState(false);
+  const [slaEditing, setSlaEditing]                       = useState(null); // office id
+  const [slaForm, setSlaForm]                             = useState({ sla_hours: 4, escalation_email: '' });
+  const [slaSaving, setSlaSaving]                         = useState(false);
 
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
@@ -1141,14 +1147,16 @@ export default function AttorneyDashboard() {
   const fetchEnterprise = async () => {
     setEnterpriseLoading(true);
     try {
-      const [offRes, ovRes, attyRes] = await Promise.all([
+      const [offRes, ovRes, attyRes, slaRes] = await Promise.all([
         fetch('/api/enterprise/offices', { credentials: 'include' }),
         fetch('/api/enterprise/overview', { credentials: 'include' }),
         fetch('/api/firm/attorneys', { credentials: 'include' }),
+        fetch('/api/enterprise/sla', { credentials: 'include' }),
       ]);
       const offData  = await offRes.json();
       const ovData   = await ovRes.json();
       const attyData = await attyRes.json();
+      const slaData  = await slaRes.json();
       setEnterpriseOffices(offData.offices || []);
       setEnterpriseOverview(ovData);
       const attyList = attyData.attorneys || [];
@@ -1157,6 +1165,8 @@ export default function AttorneyDashboard() {
       const seed = {};
       attyList.forEach(a => { seed[a.attorney_token] = a.office_id || ''; });
       setAssignAttorneyOffice(seed);
+      setSlaStats(slaData.offices || []);
+      setSlaFetched(true);
       setEnterpriseFetched(true);
     } catch { /* silent */ } finally { setEnterpriseLoading(false); }
   };
@@ -1192,6 +1202,28 @@ export default function AttorneyDashboard() {
       setEnterpriseOffices(prev => prev.filter(o => o.id !== id));
       setOfficeDeleteConfirm(null);
     } catch { /* silent */ }
+  };
+
+  const fetchSlaStats = async () => {
+    try {
+      const res = await fetch('/api/enterprise/sla', { credentials: 'include' });
+      const d = await res.json();
+      setSlaStats(d.offices || []);
+      setSlaFetched(true);
+    } catch { /* silent */ }
+  };
+
+  const saveSlaSettings = async (officeId) => {
+    setSlaSaving(true);
+    try {
+      await fetch(`/api/enterprise/offices/${officeId}/sla`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(slaForm),
+      });
+      setSlaStats(prev => prev.map(o => o.id === officeId ? { ...o, ...slaForm } : o));
+      setSlaEditing(null);
+    } catch { /* silent */ } finally { setSlaSaving(false); }
   };
 
   const assignAttorneyToOffice = async (token, officeId) => {
@@ -5393,8 +5425,27 @@ export default function AttorneyDashboard() {
             setOfficeModalOpen(true);
           };
 
+          const totalBreached = slaStats.reduce((s, o) => s + parseInt(o.escalated || 0, 10), 0);
+          const totalPending  = slaStats.reduce((s, o) => s + parseInt(o.pending_contact || 0, 10), 0);
+
           return (
             <div className="space-y-6">
+              {/* Sub-navigation */}
+              <div className="flex gap-1 bg-gray-100 p-1 rounded-xl w-max">
+                {[
+                  { id: 'offices',   label: '🏢 Offices' },
+                  { id: 'sla',       label: `⏱ SLA${totalBreached > 0 ? ` (${totalBreached})` : ''}` },
+                  { id: 'attorneys', label: '👥 Attorneys' },
+                ].map(v => (
+                  <button key={v.id} onClick={() => setEnterpriseView(v.id)}
+                    className={`px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${
+                      enterpriseView === v.id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
+                    }`}>
+                    {v.label}
+                  </button>
+                ))}
+              </div>
+
               {/* Overview bar */}
               <div className="bg-gradient-to-r from-violet-600 to-violet-800 rounded-2xl p-6 text-white">
                 <div className="flex items-start justify-between gap-4 mb-5">
@@ -5429,8 +5480,8 @@ export default function AttorneyDashboard() {
                 )}
               </div>
 
-              {/* Office cards */}
-              {enterpriseLoading && !enterpriseFetched ? (
+              {/* ── Offices view ── */}
+              {enterpriseView === 'offices' && enterpriseLoading && !enterpriseFetched ? (
                 <div className="text-center py-16 text-gray-400">
                   <Loader size={28} className="mx-auto animate-spin mb-3" />
                   <p className="text-sm">Loading offices…</p>
@@ -5533,51 +5584,19 @@ export default function AttorneyDashboard() {
                 </div>
               )}
 
-              {/* Attorney office assignment */}
-              {enterpriseFetched && (
-                <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
-                  <p className="text-sm font-bold text-gray-900 mb-1">Attorney Office Assignment</p>
-                  <p className="text-xs text-gray-400 mb-4">Assign each attorney to an office to enable state-based call routing.</p>
-                  {enterpriseAttorneys.length === 0 ? (
-                    <p className="text-sm text-gray-400 text-center py-6">No attorneys configured yet.</p>
-                  ) : (
-                    <div className="space-y-2">
-                      {enterpriseAttorneys.map(atty => {
-                        const currentOfficeId = assignAttorneyOffice[atty.attorney_token] ?? (atty.office_id || '');
-                        const saving = assignSaving[atty.attorney_token];
-                        return (
-                          <div key={atty.attorney_token}
-                            className="flex items-center gap-3 py-2.5 px-3 rounded-xl bg-gray-50 border border-gray-100">
-                            <div className="w-8 h-8 rounded-full bg-violet-100 flex items-center justify-center flex-shrink-0">
-                              <User size={14} className="text-violet-600" />
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <p className="text-sm font-semibold text-gray-800 truncate">{atty.name}</p>
-                              <p className="text-xs text-gray-400 truncate">{atty.email}</p>
-                            </div>
-                            <div className="flex items-center gap-2 flex-shrink-0">
-                              <select
-                                value={currentOfficeId}
-                                onChange={e => assignAttorneyToOffice(atty.attorney_token, e.target.value)}
-                                disabled={saving}
-                                className="text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-violet-300 disabled:opacity-60">
-                                <option value="">No office</option>
-                                {enterpriseOffices.map(o => (
-                                  <option key={o.id} value={o.id}>{o.name} {o.state_code ? `(${o.state_code})` : ''}</option>
-                                ))}
-                              </select>
-                              {saving && <Loader size={12} className="animate-spin text-violet-500" />}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
+              {/* ── Quick attorney count hint in offices view ── */}
+              {enterpriseView === 'offices' && enterpriseFetched && enterpriseAttorneys.length > 0 && (
+                <div className="flex items-center justify-between px-1">
+                  <p className="text-xs text-gray-400">{enterpriseAttorneys.length} attorney{enterpriseAttorneys.length !== 1 ? 's' : ''} — assign them to offices in the Attorneys tab</p>
+                  <button onClick={() => setEnterpriseView('attorneys')}
+                    className="text-xs text-violet-600 hover:text-violet-800 font-semibold flex items-center gap-1 transition-colors">
+                    Manage assignments <ChevronRight size={11} />
+                  </button>
                 </div>
               )}
 
-              {/* Office breakdown from overview */}
-              {ov.breakdown && ov.breakdown.length > 0 && (
+              {/* Office breakdown from overview (offices view only) */}
+              {enterpriseView === 'offices' && ov.breakdown && ov.breakdown.length > 0 && (
                 <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
                   <p className="text-sm font-bold text-gray-900 mb-4">Office Performance (30 days)</p>
                   <div className="space-y-2">
@@ -5601,6 +5620,179 @@ export default function AttorneyDashboard() {
                       </div>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {/* ── SLA view ── */}
+              {enterpriseView === 'sla' && (
+                <div className="space-y-4">
+                  {/* Summary row */}
+                  <div className="grid grid-cols-3 gap-3">
+                    {[
+                      { label: 'Offices tracked', value: slaStats.length, color: 'text-gray-900' },
+                      { label: 'SLA breaches (escalated)', value: totalBreached, color: totalBreached > 0 ? 'text-red-600' : 'text-gray-900' },
+                      { label: 'Awaiting contact (7d)', value: totalPending, color: totalPending > 0 ? 'text-orange-500' : 'text-gray-900' },
+                    ].map(({ label, value, color }) => (
+                      <div key={label} className="bg-white rounded-2xl border border-gray-200 p-4 text-center">
+                        <p className={`text-2xl font-extrabold ${color}`}>{value}</p>
+                        <p className="text-xs text-gray-400 mt-0.5">{label}</p>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Per-office SLA cards */}
+                  {!slaFetched ? (
+                    <div className="text-center py-12 text-gray-400"><Loader size={24} className="animate-spin mx-auto mb-2" /><p className="text-sm">Loading SLA data…</p></div>
+                  ) : slaStats.length === 0 ? (
+                    <div className="text-center py-12 bg-white rounded-2xl border border-gray-200 text-gray-400">
+                      <p className="text-4xl mb-3">⏱</p>
+                      <p className="text-sm font-medium">No offices with SLA tracking yet.</p>
+                      <p className="text-xs mt-1">Add offices first, then configure SLA windows here.</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {slaStats.map(office => {
+                        const total      = parseInt(office.total_leads || 0, 10);
+                        const withinSla  = parseInt(office.within_sla  || 0, 10);
+                        const escalated  = parseInt(office.escalated    || 0, 10);
+                        const pending    = parseInt(office.pending_contact || 0, 10);
+                        const contacted  = total > 0 ? Math.round((withinSla / total) * 100) : null;
+                        const isEditing  = slaEditing === office.id;
+                        return (
+                          <div key={office.id} className={`bg-white rounded-2xl border p-5 ${escalated > 0 ? 'border-red-200' : 'border-gray-200'}`}>
+                            <div className="flex items-start justify-between gap-3 mb-4">
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <p className="font-bold text-gray-900">{office.name}</p>
+                                  {office.state_code && <span className="text-xs bg-violet-100 text-violet-700 px-2 py-0.5 rounded-full font-semibold">{office.state_code}</span>}
+                                  {escalated > 0 && <span className="text-xs bg-red-100 text-red-600 px-2 py-0.5 rounded-full font-semibold">{escalated} escalated</span>}
+                                  {pending > 0 && escalated === 0 && <span className="text-xs bg-orange-100 text-orange-600 px-2 py-0.5 rounded-full font-semibold">{pending} pending</span>}
+                                </div>
+                                <p className="text-xs text-gray-400 mt-0.5">SLA: {office.sla_hours || 4}h response window</p>
+                              </div>
+                              <button onClick={() => {
+                                setSlaForm({ sla_hours: office.sla_hours || 4, escalation_email: office.escalation_email || '' });
+                                setSlaEditing(isEditing ? null : office.id);
+                              }}
+                                className="text-xs text-gray-400 hover:text-violet-600 px-3 py-1.5 rounded-lg border border-gray-200 hover:border-violet-300 transition-colors flex-shrink-0">
+                                {isEditing ? 'Cancel' : 'Configure'}
+                              </button>
+                            </div>
+
+                            {/* Stats row */}
+                            <div className="grid grid-cols-4 gap-2 mb-3">
+                              {[
+                                { label: 'Total leads', value: total },
+                                { label: 'Within SLA', value: withinSla, good: true },
+                                { label: 'Escalated', value: escalated, bad: escalated > 0 },
+                                { label: 'Pending', value: pending, warn: pending > 0 },
+                              ].map(({ label, value, good, bad, warn }) => (
+                                <div key={label} className={`rounded-xl p-2.5 text-center ${bad ? 'bg-red-50' : warn ? 'bg-orange-50' : good ? 'bg-green-50' : 'bg-gray-50'}`}>
+                                  <p className={`text-lg font-bold ${bad ? 'text-red-600' : warn ? 'text-orange-500' : good ? 'text-green-600' : 'text-gray-900'}`}>{value}</p>
+                                  <p className="text-xs text-gray-400">{label}</p>
+                                </div>
+                              ))}
+                            </div>
+
+                            {/* SLA compliance bar */}
+                            {contacted !== null && (
+                              <div className="mb-3">
+                                <div className="flex items-center justify-between mb-1">
+                                  <span className="text-xs text-gray-400">SLA compliance</span>
+                                  <span className={`text-xs font-bold ${contacted >= 90 ? 'text-green-600' : contacted >= 70 ? 'text-orange-500' : 'text-red-500'}`}>{contacted}%</span>
+                                </div>
+                                <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                                  <div className={`h-full rounded-full transition-all ${contacted >= 90 ? 'bg-green-500' : contacted >= 70 ? 'bg-orange-400' : 'bg-red-500'}`}
+                                    style={{ width: `${contacted}%` }} />
+                                </div>
+                              </div>
+                            )}
+
+                            {/* SLA config form (inline) */}
+                            {isEditing && (
+                              <div className="border-t border-gray-100 pt-3 mt-1 space-y-2">
+                                <div className="grid grid-cols-2 gap-3">
+                                  <div>
+                                    <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Response Window (hours)</label>
+                                    <input type="number" min={1} max={72}
+                                      value={slaForm.sla_hours}
+                                      onChange={e => setSlaForm(p => ({ ...p, sla_hours: parseInt(e.target.value,10) || 4 }))}
+                                      className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                                  </div>
+                                  <div>
+                                    <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Escalation Email</label>
+                                    <input type="email"
+                                      value={slaForm.escalation_email}
+                                      onChange={e => setSlaForm(p => ({ ...p, escalation_email: e.target.value }))}
+                                      placeholder="manager@yourfirm.com"
+                                      className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                                  </div>
+                                </div>
+                                <p className="text-xs text-gray-400">When a lead goes this many hours without contact, an escalation email is sent automatically.</p>
+                                <button onClick={() => saveSlaSettings(office.id)} disabled={slaSaving}
+                                  className="flex items-center gap-1.5 bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-white text-sm font-bold px-4 py-2 rounded-lg transition-colors">
+                                  {slaSaving ? <><Loader size={12} className="animate-spin" /> Saving…</> : <><Check size={12} /> Save SLA Settings</>}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ── Attorneys view ── */}
+              {enterpriseView === 'attorneys' && enterpriseFetched && (
+                <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+                  <div className="flex items-center justify-between mb-4">
+                    <div>
+                      <p className="text-sm font-bold text-gray-900">All Attorneys</p>
+                      <p className="text-xs text-gray-400">{enterpriseAttorneys.length} total · assign to offices below</p>
+                    </div>
+                  </div>
+                  {enterpriseAttorneys.length === 0 ? (
+                    <p className="text-sm text-gray-400 text-center py-8">No attorneys configured yet.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {enterpriseAttorneys.map(atty => {
+                        const currentOfficeId = assignAttorneyOffice[atty.attorney_token] ?? (atty.office_id || '');
+                        const currentOffice   = enterpriseOffices.find(o => o.id === currentOfficeId);
+                        const saving = assignSaving[atty.attorney_token];
+                        return (
+                          <div key={atty.attorney_token}
+                            className="flex items-center gap-3 py-3 px-3 rounded-xl bg-gray-50 border border-gray-100">
+                            <div className="w-8 h-8 rounded-full bg-violet-100 flex items-center justify-center flex-shrink-0">
+                              <User size={14} className="text-violet-600" />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <p className="text-sm font-semibold text-gray-800 truncate">{atty.name}</p>
+                              <p className="text-xs text-gray-400 truncate">{atty.email}</p>
+                            </div>
+                            {currentOffice && (
+                              <span className="text-xs bg-violet-100 text-violet-700 px-2 py-0.5 rounded-full font-medium flex-shrink-0">
+                                {currentOffice.state_code || currentOffice.name}
+                              </span>
+                            )}
+                            <div className="flex items-center gap-2 flex-shrink-0">
+                              <select
+                                value={currentOfficeId}
+                                onChange={e => assignAttorneyToOffice(atty.attorney_token, e.target.value)}
+                                disabled={saving}
+                                className="text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-violet-300 disabled:opacity-60">
+                                <option value="">No office</option>
+                                {enterpriseOffices.map(o => (
+                                  <option key={o.id} value={o.id}>{o.name} {o.state_code ? `(${o.state_code})` : ''}</option>
+                                ))}
+                              </select>
+                              {saving && <Loader size={12} className="animate-spin text-violet-500" />}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
 
