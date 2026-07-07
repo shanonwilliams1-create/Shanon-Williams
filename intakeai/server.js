@@ -18549,6 +18549,198 @@ app.get('/api/enterprise/analytics/breakdown', requireAttorneyAuth, async (req, 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Attorney Performance Scorecards ──────────────────────────────────────────
+
+// GET /api/enterprise/scorecards — all attorneys with aggregated scorecard metrics
+// Optional: ?days=30&office_id=
+app.get('/api/enterprise/scorecards', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.json({ scorecards: [] });
+  const ct    = req.attorney.client_token;
+  const days  = Math.min(365, parseInt(req.query.days) || 30);
+  const offId = req.query.office_id || '';
+  try {
+    const offCond = offId ? `AND a.office_id=${parseInt(offId)}` : '';
+    const { rows } = await dbPool.query(`
+      SELECT
+        a.attorney_token,
+        a.name,
+        a.email,
+        a.role,
+        COALESCE(o.name, 'No office')                                           AS office_name,
+        a.office_id,
+
+        -- Volume
+        COUNT(l.lead_token)                                                     AS leads_total,
+        COUNT(l.lead_token) FILTER (WHERE l.first_contacted_at IS NOT NULL)    AS leads_contacted,
+        COUNT(l.lead_token) FILTER (WHERE l.attorney_status IN ('booked','closed')) AS leads_converted,
+
+        -- Speed (hours to first contact)
+        ROUND(
+          AVG(EXTRACT(EPOCH FROM (l.first_contacted_at - l.created_at))/3600)
+          FILTER (WHERE l.first_contacted_at IS NOT NULL)::NUMERIC, 1)          AS avg_response_hrs,
+        ROUND(
+          PERCENTILE_CONT(0.5) WITHIN GROUP (
+            ORDER BY EXTRACT(EPOCH FROM (l.first_contacted_at - l.created_at))/3600
+          ) FILTER (WHERE l.first_contacted_at IS NOT NULL)::NUMERIC, 1)        AS median_response_hrs,
+
+        -- Conversion rates
+        ROUND(100.0 * COUNT(l.lead_token) FILTER (WHERE l.attorney_status IN ('booked','closed'))
+              / NULLIF(COUNT(l.lead_token), 0), 1)                              AS conversion_rate,
+        ROUND(100.0 * COUNT(l.lead_token) FILTER (WHERE l.first_contacted_at IS NOT NULL)
+              / NULLIF(COUNT(l.lead_token), 0), 1)                              AS contact_rate,
+
+        -- SLA compliance
+        ROUND(100.0 *
+          COUNT(l.lead_token) FILTER (
+            WHERE l.first_contacted_at IS NOT NULL
+              AND l.first_contacted_at - l.created_at
+                  <= (COALESCE(o.sla_hours, 4) || ' hours')::INTERVAL
+          ) / NULLIF(COUNT(l.lead_token) FILTER (WHERE l.first_contacted_at IS NOT NULL), 0)
+        , 1)                                                                    AS sla_pct,
+
+        -- AI Lead Quality (avg score of leads handled)
+        ROUND(AVG(s.score)::NUMERIC, 0)                                         AS avg_lead_score,
+        COUNT(s.id) FILTER (WHERE s.tier = 'hot')                               AS hot_leads_handled,
+
+        -- Activity notes count
+        COUNT(DISTINCT act.id)                                                  AS notes_added,
+
+        -- Current active workload
+        (SELECT COUNT(*) FROM intakeai_leads al
+         WHERE al.claimed_by = a.attorney_token AND al.client_token = $1
+           AND COALESCE(al.attorney_status,'') NOT IN ('closed','not_interested','booked','lost')
+        )                                                                        AS active_leads,
+
+        -- Last seen (latest activity)
+        MAX(l.created_at)                                                        AS last_lead_at
+
+      FROM intakeai_attorneys a
+      LEFT JOIN intakeai_offices o ON o.id = a.office_id::int AND o.client_token = a.client_token
+      LEFT JOIN intakeai_leads l
+        ON  l.claimed_by   = a.attorney_token
+        AND l.client_token = $1
+        AND l.created_at  > NOW() - ($2 || ' days')::INTERVAL
+      LEFT JOIN intakeai_lead_scores s ON s.lead_token = l.lead_token
+      LEFT JOIN intakeai_lead_activity act
+        ON  act.attorney_token = a.attorney_token
+        AND act.client_token   = $1
+        AND act.note_type      = 'note'
+        AND act.created_at    > NOW() - ($2 || ' days')::INTERVAL
+      WHERE a.client_token = $1 AND a.active = TRUE ${offCond}
+      GROUP BY a.attorney_token, a.name, a.email, a.role, o.name, a.office_id
+      ORDER BY leads_total DESC NULLS LAST, a.name ASC
+    `, [ct, days]);
+
+    // Weekly trend: leads claimed per attorney per week over the period
+    const { rows: weeklyRows } = await dbPool.query(`
+      SELECT
+        claimed_by                                              AS attorney_token,
+        DATE_TRUNC('week', created_at)::DATE                   AS week_start,
+        COUNT(*)                                               AS leads
+      FROM intakeai_leads
+      WHERE client_token=$1
+        AND created_at > NOW() - ($2 || ' days')::INTERVAL
+        AND claimed_by IS NOT NULL
+      GROUP BY claimed_by, DATE_TRUNC('week', created_at)
+      ORDER BY week_start ASC
+    `, [ct, days]);
+
+    // Group weekly data by attorney
+    const weeklyByAtty = {};
+    for (const r of weeklyRows) {
+      if (!weeklyByAtty[r.attorney_token]) weeklyByAtty[r.attorney_token] = [];
+      weeklyByAtty[r.attorney_token].push({ week: r.week_start, leads: parseInt(r.leads) });
+    }
+
+    // Compute composite score (0-100) for each attorney:
+    // contact_rate(30%) + sla_pct(25%) + conversion_rate(25%) + response_speed(20%, inverted hrs)
+    const scored = rows.map(r => {
+      const contactScore  = Math.min(100, parseFloat(r.contact_rate || 0));
+      const slaScore      = Math.min(100, parseFloat(r.sla_pct || 0));
+      const convScore     = Math.min(100, parseFloat(r.conversion_rate || 0));
+      const responseHrs   = parseFloat(r.avg_response_hrs || 24);
+      const speedScore    = Math.max(0, Math.min(100, (1 - responseHrs / 48) * 100));
+      const composite     = Math.round(0.3 * contactScore + 0.25 * slaScore + 0.25 * convScore + 0.2 * speedScore);
+      return {
+        ...r,
+        composite_score: composite,
+        weekly_trend: weeklyByAtty[r.attorney_token] || [],
+      };
+    });
+    scored.sort((a, b) => b.composite_score - a.composite_score);
+
+    res.json({ scorecards: scored, days });
+  } catch (e) {
+    console.error('[scorecards] error:', e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// GET /api/enterprise/scorecards/:token — single attorney deep-dive
+app.get('/api/enterprise/scorecards/:token', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.json({ scorecard: null });
+  const ct    = req.attorney.client_token;
+  const at    = req.params.token;
+  const days  = Math.min(365, parseInt(req.query.days) || 30);
+  try {
+    // Daily lead volume and conversion for sparklines
+    const { rows: daily } = await dbPool.query(`
+      SELECT
+        DATE_TRUNC('day', l.created_at)::DATE         AS day,
+        COUNT(*)                                       AS leads,
+        COUNT(*) FILTER (WHERE l.attorney_status IN ('booked','closed')) AS converted
+      FROM intakeai_leads l
+      WHERE l.client_token=$1 AND l.claimed_by=$2
+        AND l.created_at > NOW() - ($3 || ' days')::INTERVAL
+      GROUP BY 1 ORDER BY 1 ASC
+    `, [ct, at, days]);
+
+    // Case type breakdown
+    const { rows: byCase } = await dbPool.query(`
+      SELECT COALESCE(case_type,'Unknown') AS case_type, COUNT(*) AS total,
+             COUNT(*) FILTER (WHERE attorney_status IN ('booked','closed')) AS converted
+      FROM intakeai_leads
+      WHERE client_token=$1 AND claimed_by=$2
+        AND created_at > NOW() - ($3 || ' days')::INTERVAL
+      GROUP BY 1 ORDER BY total DESC LIMIT 10
+    `, [ct, at, days]);
+
+    // Recent activity notes by this attorney
+    const { rows: recentNotes } = await dbPool.query(`
+      SELECT body, created_at, lead_token, note_type
+      FROM intakeai_lead_activity
+      WHERE client_token=$1 AND attorney_token=$2
+        AND created_at > NOW() - ($3 || ' days')::INTERVAL
+      ORDER BY created_at DESC LIMIT 20
+    `, [ct, at, days]);
+
+    // Hourly response time distribution
+    const { rows: responseDist } = await dbPool.query(`
+      SELECT
+        CASE
+          WHEN EXTRACT(EPOCH FROM (first_contacted_at - created_at))/3600 < 1  THEN 'Under 1h'
+          WHEN EXTRACT(EPOCH FROM (first_contacted_at - created_at))/3600 < 4  THEN '1-4h'
+          WHEN EXTRACT(EPOCH FROM (first_contacted_at - created_at))/3600 < 8  THEN '4-8h'
+          WHEN EXTRACT(EPOCH FROM (first_contacted_at - created_at))/3600 < 24 THEN '8-24h'
+          ELSE 'Over 24h'
+        END AS bucket,
+        COUNT(*) AS count
+      FROM intakeai_leads
+      WHERE client_token=$1 AND claimed_by=$2
+        AND first_contacted_at IS NOT NULL
+        AND created_at > NOW() - ($3 || ' days')::INTERVAL
+      GROUP BY 1
+      ORDER BY MIN(EXTRACT(EPOCH FROM (first_contacted_at - created_at))) ASC
+    `, [ct, at, days]);
+
+    res.json({ daily, by_case: byCase, recent_notes: recentNotes, response_dist: responseDist, days });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // ── Document Template Generator ──────────────────────────────────────────────
 
 async function ensureDocTemplateTables() {

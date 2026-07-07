@@ -712,6 +712,15 @@ export default function AttorneyDashboard() {
   const [workflowSaving, setWorkflowSaving]             = useState(false);
   const [workflowToggles, setWorkflowToggles]           = useState({});
 
+  // Attorney scorecards
+  const [scorecards, setScorecards]               = useState([]);
+  const [scorecardsFetched, setScorecardsFetched] = useState(false);
+  const [scorecardsLoading, setScorecardsLoading] = useState(false);
+  const [scorecardsDays, setScorecardsDays]       = useState(30);
+  const [selectedScorecard, setSelectedScorecard] = useState(null);
+  const [scorecardDetail, setScorecardDetail]     = useState(null);
+  const [scorecardDetailLoading, setScorecardDetailLoading] = useState(false);
+
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
   const [emailContactTotal, setEmailContactTotal] = useState(0);
@@ -2080,6 +2089,28 @@ export default function AttorneyDashboard() {
       const data = await res.json();
       if (data.rule) setWorkflowRules(p => p.map(r => r.id === id ? data.rule : r));
     } catch { /* silent */ } finally { setWorkflowToggles(p => ({ ...p, [id]: false })); }
+  };
+
+  // ── Attorney scorecard helpers ────────────────────────────────────────────────
+
+  const fetchScorecards = async (days = scorecardsDays) => {
+    setScorecardsLoading(true);
+    try {
+      const res  = await fetch(`/api/enterprise/scorecards?days=${days}`, { credentials: 'include' });
+      const data = await res.json();
+      setScorecards(data.scorecards || []);
+      setScorecardsFetched(true);
+    } catch { /* silent */ } finally { setScorecardsLoading(false); }
+  };
+
+  const fetchScorecardDetail = async (token) => {
+    setScorecardDetailLoading(true);
+    setScorecardDetail(null);
+    try {
+      const res  = await fetch(`/api/enterprise/scorecards/${token}?days=${scorecardsDays}`, { credentials: 'include' });
+      const data = await res.json();
+      setScorecardDetail(data);
+    } catch { /* silent */ } finally { setScorecardDetailLoading(false); }
   };
 
   // Condition / action row helpers
@@ -7224,6 +7255,7 @@ export default function AttorneyDashboard() {
                   { id: 'doctemplates',  label: '📄 Doc Templates' },
                   { id: 'activityfeed',  label: `🕐 Activity Feed${activityFeedTotal > 0 ? ` (${activityFeedTotal})` : ''}` },
                   { id: 'workflows',     label: `⚡ Workflows${workflowRules.length > 0 ? ` (${workflowRules.length})` : ''}` },
+                  { id: 'scorecards',    label: '📋 Scorecards' },
                   ...(attorney?.is_firm_admin ? [
                     { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
                     { id: 'security', label: `🛡 Security${secEventsTotal > 0 && enterpriseView === 'security' ? ` (${secEventsTotal})` : ''}` },
@@ -7246,6 +7278,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'doctemplates' && !docTemplatesFetched)     fetchDocTemplates();
                     if (v.id === 'activityfeed' && !activityFeedFetched)     fetchActivityFeed();
                     if (v.id === 'workflows'    && !workflowFetched)          fetchWorkflowRules();
+                    if (v.id === 'scorecards'   && !scorecardsFetched)        fetchScorecards();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
                   }}
@@ -10225,6 +10258,242 @@ export default function AttorneyDashboard() {
                         </div>
                       </div>
                     )}
+                  </div>
+                );
+              })()}
+
+              {/* ── Attorney Scorecards view ── */}
+              {enterpriseView === 'scorecards' && (() => {
+                const DAYS_OPTS = [7, 14, 30, 60, 90];
+                const tierColor = score =>
+                  score >= 80 ? 'text-green-600'  :
+                  score >= 60 ? 'text-amber-600'  :
+                  score >= 40 ? 'text-orange-500' : 'text-red-500';
+                const tierBg = score =>
+                  score >= 80 ? 'bg-green-50 border-green-200'  :
+                  score >= 60 ? 'bg-amber-50 border-amber-200'  :
+                  score >= 40 ? 'bg-orange-50 border-orange-200': 'bg-red-50 border-red-200';
+                const tierLabel = score =>
+                  score >= 80 ? 'Excellent' : score >= 60 ? 'Good' : score >= 40 ? 'Fair' : 'Needs Focus';
+                const Sparkline = ({ data, height = 28 }) => {
+                  if (!data?.length) return <span className="text-xs text-gray-300">—</span>;
+                  const max = Math.max(...data.map(d => d.leads), 1);
+                  const w = 80, h = height;
+                  const pts = data.map((d, i) => {
+                    const x = (i / Math.max(data.length - 1, 1)) * w;
+                    const y = h - (d.leads / max) * h;
+                    return `${x},${y}`;
+                  }).join(' ');
+                  return (
+                    <svg width={w} height={h} className="inline-block">
+                      <polyline points={pts} fill="none" stroke="#7c3aed" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                      {data.length > 0 && (() => {
+                        const last = data[data.length - 1];
+                        const lx = w;
+                        const ly = h - (last.leads / max) * h;
+                        return <circle cx={lx} cy={ly} r="2.5" fill="#7c3aed" />;
+                      })()}
+                    </svg>
+                  );
+                };
+                return (
+                  <div className="space-y-5">
+                    {/* Header */}
+                    <div className="flex items-center justify-between flex-wrap gap-3">
+                      <div>
+                        <h3 className="text-lg font-bold text-gray-900">Attorney Scorecards</h3>
+                        <p className="text-sm text-gray-500 mt-0.5">Composite performance score based on contact rate, SLA compliance, conversion, and response speed</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <select value={scorecardsDays}
+                          onChange={e => { setScorecardsDays(+e.target.value); setScorecardsFetched(false); fetchScorecards(+e.target.value); }}
+                          className="text-sm border border-gray-200 rounded-lg px-3 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-violet-300">
+                          {DAYS_OPTS.map(d => <option key={d} value={d}>Last {d} days</option>)}
+                        </select>
+                        <button onClick={() => fetchScorecards(scorecardsDays)} disabled={scorecardsLoading}
+                          className="px-3 py-1.5 text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded-lg transition-colors disabled:opacity-50">
+                          {scorecardsLoading ? <Loader size={14} className="animate-spin" /> : '↻'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Detail panel when a card is selected */}
+                    {selectedScorecard && (() => {
+                      const sc = scorecards.find(s => s.attorney_token === selectedScorecard);
+                      if (!sc) return null;
+                      return (
+                        <div className="bg-white rounded-2xl border border-violet-200 shadow-sm p-5 space-y-4">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-3">
+                              <div className={`w-12 h-12 rounded-full flex items-center justify-center text-lg font-bold ${tierBg(sc.composite_score)}`}>
+                                {sc.name?.charAt(0) || '?'}
+                              </div>
+                              <div>
+                                <p className="font-bold text-gray-900">{sc.name}</p>
+                                <p className="text-sm text-gray-500">{sc.office_name}</p>
+                              </div>
+                              <span className={`text-2xl font-extrabold tabular-nums ${tierColor(sc.composite_score)}`}>
+                                {sc.composite_score}
+                              </span>
+                              <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${tierBg(sc.composite_score)} ${tierColor(sc.composite_score)}`}>
+                                {tierLabel(sc.composite_score)}
+                              </span>
+                            </div>
+                            <button onClick={() => { setSelectedScorecard(null); setScorecardDetail(null); }}
+                              className="text-gray-400 hover:text-gray-600 text-xl leading-none">×</button>
+                          </div>
+
+                          {/* Core metrics */}
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                            {[
+                              { label: 'Leads',       val: sc.leads_total || 0,          unit: '' },
+                              { label: 'Contact Rate', val: `${sc.contact_rate || 0}%`,  unit: '' },
+                              { label: 'Conversion',  val: `${sc.conversion_rate || 0}%`, unit: '' },
+                              { label: 'SLA',         val: `${sc.sla_pct || 0}%`,        unit: '' },
+                              { label: 'Avg Response',val: sc.avg_response_hrs != null ? `${sc.avg_response_hrs}h` : '—', unit: '' },
+                              { label: 'Avg Lead Score', val: sc.avg_lead_score || '—',  unit: '' },
+                              { label: 'Hot Leads',   val: sc.hot_leads_handled || 0,    unit: '' },
+                              { label: 'Notes Added', val: sc.notes_added || 0,          unit: '' },
+                            ].map(m => (
+                              <div key={m.label} className="bg-gray-50 rounded-xl p-3 text-center">
+                                <p className="text-lg font-bold text-gray-900 tabular-nums">{m.val}{m.unit}</p>
+                                <p className="text-xs text-gray-500">{m.label}</p>
+                              </div>
+                            ))}
+                          </div>
+
+                          {/* Load detail button */}
+                          {!scorecardDetail && !scorecardDetailLoading && (
+                            <button onClick={() => fetchScorecardDetail(sc.attorney_token)}
+                              className="text-sm text-violet-600 hover:text-violet-800 font-semibold">
+                              Load detailed breakdown →
+                            </button>
+                          )}
+                          {scorecardDetailLoading && (
+                            <div className="flex items-center gap-2 text-sm text-gray-400">
+                              <Loader size={14} className="animate-spin" /> Loading detail…
+                            </div>
+                          )}
+
+                          {scorecardDetail && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+                              {/* Response distribution */}
+                              <div>
+                                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Response Time Distribution</p>
+                                <div className="space-y-1.5">
+                                  {(scorecardDetail.response_dist || []).map(r => {
+                                    const total = scorecardDetail.response_dist.reduce((s, x) => s + parseInt(x.count), 0);
+                                    const pct = total > 0 ? Math.round(100 * r.count / total) : 0;
+                                    return (
+                                      <div key={r.bucket}>
+                                        <div className="flex justify-between text-xs mb-0.5">
+                                          <span className="text-gray-600">{r.bucket}</span>
+                                          <span className="text-gray-400 tabular-nums">{r.count} ({pct}%)</span>
+                                        </div>
+                                        <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                                          <div className="h-full bg-violet-500 rounded-full" style={{ width: `${pct}%` }} />
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                  {!scorecardDetail.response_dist?.length && <p className="text-xs text-gray-400 italic">No contact data</p>}
+                                </div>
+                              </div>
+
+                              {/* Case type breakdown */}
+                              <div>
+                                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">By Case Type</p>
+                                <div className="space-y-1.5">
+                                  {(scorecardDetail.by_case || []).slice(0, 6).map(r => {
+                                    const convPct = r.total > 0 ? Math.round(100 * r.converted / r.total) : 0;
+                                    return (
+                                      <div key={r.case_type} className="flex items-center justify-between text-xs gap-2">
+                                        <span className="text-gray-700 truncate">{r.case_type}</span>
+                                        <span className="flex-shrink-0 text-gray-400 tabular-nums">{r.total} leads · {convPct}% conv</span>
+                                      </div>
+                                    );
+                                  })}
+                                  {!scorecardDetail.by_case?.length && <p className="text-xs text-gray-400 italic">No data</p>}
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {/* Leaderboard */}
+                    {scorecardsLoading && !scorecardsFetched ? (
+                      <div className="flex items-center gap-2 py-10 justify-center text-gray-400">
+                        <Loader size={18} className="animate-spin" /> Building scorecards…
+                      </div>
+                    ) : scorecards.length === 0 ? (
+                      <div className="text-center py-12 text-gray-400">
+                        <p className="text-3xl mb-2">📋</p>
+                        <p className="font-medium">No attorney data yet</p>
+                        <p className="text-sm mt-1">Scorecards populate as attorneys claim and work leads</p>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {scorecards.map((sc, rank) => (
+                          <button key={sc.attorney_token}
+                            onClick={() => {
+                              if (selectedScorecard === sc.attorney_token) { setSelectedScorecard(null); setScorecardDetail(null); }
+                              else { setSelectedScorecard(sc.attorney_token); setScorecardDetail(null); }
+                            }}
+                            className={`w-full text-left bg-white rounded-2xl border shadow-sm p-4 hover:border-violet-300 transition-all ${selectedScorecard === sc.attorney_token ? 'border-violet-400 ring-1 ring-violet-200' : 'border-gray-200'}`}>
+                            <div className="flex items-center gap-3">
+                              {/* Rank */}
+                              <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 ${rank === 0 ? 'bg-amber-100 text-amber-700' : rank === 1 ? 'bg-gray-100 text-gray-600' : rank === 2 ? 'bg-orange-100 text-orange-700' : 'bg-gray-50 text-gray-400'}`}>
+                                {rank + 1}
+                              </span>
+                              {/* Avatar */}
+                              <div className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-sm flex-shrink-0 ${tierBg(sc.composite_score)}`}>
+                                {sc.name?.charAt(0) || '?'}
+                              </div>
+                              {/* Info */}
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <p className="font-semibold text-gray-900 text-sm">{sc.name}</p>
+                                  <span className="text-xs text-gray-400">{sc.office_name}</span>
+                                </div>
+                                <div className="flex items-center gap-3 mt-1 text-xs text-gray-500">
+                                  <span>{sc.leads_total || 0} leads</span>
+                                  <span>{sc.contact_rate || 0}% contact</span>
+                                  <span>{sc.conversion_rate || 0}% conv</span>
+                                  <span>{sc.sla_pct != null ? `${sc.sla_pct}% SLA` : 'No SLA data'}</span>
+                                  {sc.avg_response_hrs != null && <span>{sc.avg_response_hrs}h avg</span>}
+                                </div>
+                              </div>
+                              {/* Sparkline */}
+                              <div className="hidden sm:block flex-shrink-0">
+                                <Sparkline data={sc.weekly_trend} />
+                              </div>
+                              {/* Score */}
+                              <div className="flex-shrink-0 text-right">
+                                <p className={`text-2xl font-extrabold tabular-nums ${tierColor(sc.composite_score)}`}>
+                                  {sc.composite_score}
+                                </p>
+                                <p className={`text-xs font-semibold ${tierColor(sc.composite_score)}`}>
+                                  {tierLabel(sc.composite_score)}
+                                </p>
+                              </div>
+                            </div>
+                            {/* Score bar */}
+                            <div className="mt-2 h-1 bg-gray-100 rounded-full overflow-hidden">
+                              <div className={`h-full rounded-full transition-all ${sc.composite_score >= 80 ? 'bg-green-500' : sc.composite_score >= 60 ? 'bg-amber-400' : sc.composite_score >= 40 ? 'bg-orange-400' : 'bg-red-400'}`}
+                                style={{ width: `${sc.composite_score}%` }} />
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Score methodology note */}
+                    <div className="bg-gray-50 rounded-xl border border-gray-200 p-4">
+                      <p className="text-xs font-semibold text-gray-600 mb-1">Score Methodology</p>
+                      <p className="text-xs text-gray-500">Composite score (0–100): Contact Rate 30% + SLA Compliance 25% + Conversion Rate 25% + Response Speed 20%. Higher score = better performance. Requires leads to be claimed by the attorney.</p>
+                    </div>
                   </div>
                 );
               })()}
