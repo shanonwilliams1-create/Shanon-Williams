@@ -17,11 +17,13 @@ import SetPassword from './pages/attorney/SetPassword.jsx';
 import SchedulePage from './pages/SchedulePage.jsx';
 import QuoteCalculator from './pages/QuoteCalculator.jsx';
 import WidgetSignupPage from './pages/WidgetSignupPage.jsx';
+import IntakeFormPage from './pages/IntakeFormPage.jsx';
 
 export default function App() {
   return (
     <BrowserRouter>
       <Routes>
+        <Route path="/intake/:clientToken/:slug" element={<IntakeFormPage />} />
         <Route path="/pricing"        element={<PricingPage />} />
         <Route path="/why-we-win"     element={<WhyWeWinPage />} />
         <Route path="/how-it-works"   element={<HowItWorksPage />} />

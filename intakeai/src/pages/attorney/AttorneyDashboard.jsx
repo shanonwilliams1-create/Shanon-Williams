@@ -731,6 +731,17 @@ export default function AttorneyDashboard() {
   const [tagSaving, setTagSaving]             = useState({});     // token → bool
   const [allLeadsTagFilter, setAllLeadsTagFilter] = useState('');
 
+  // ── Form Builder (Feature 15) ─────────────────────────────────────────────
+  const [forms, setForms]                         = useState([]);
+  const [formsFetched, setFormsFetched]           = useState(false);
+  const [formsLoading, setFormsLoading]           = useState(false);
+  const [formEditor, setFormEditor]               = useState(null);
+  const [formEditorSaving, setFormEditorSaving]   = useState(false);
+  const [formDetail, setFormDetail]               = useState(null);
+  const [formDetailLoading, setFormDetailLoading] = useState(false);
+  const [formSubmissions, setFormSubmissions]     = useState([]);
+  const [formAnalytics, setFormAnalytics]         = useState(null);
+
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
   const [emailContactTotal, setEmailContactTotal] = useState(0);
@@ -2140,6 +2151,108 @@ export default function AttorneyDashboard() {
     setLeadTags(p => ({ ...p, [token]: next }));
     saveLeadTags(token, next);
   };
+
+  // ── Form Builder helpers (Feature 15) ────────────────────────────────────────
+
+  const fetchForms = async () => {
+    setFormsLoading(true);
+    try {
+      const res  = await fetch('/api/enterprise/forms', { credentials: 'include' });
+      const data = await res.json();
+      setForms(data.forms || []);
+      setFormsFetched(true);
+    } catch { /* silent */ } finally { setFormsLoading(false); }
+  };
+
+  const openFormDetail = async (form) => {
+    setFormDetail(form);
+    setFormDetailLoading(true);
+    setFormSubmissions([]);
+    setFormAnalytics(null);
+    try {
+      const [subRes, anaRes] = await Promise.all([
+        fetch(`/api/enterprise/forms/${form.id}/submissions?limit=50`, { credentials: 'include' }),
+        fetch(`/api/enterprise/forms/${form.id}/analytics?days=30`, { credentials: 'include' }),
+      ]);
+      const subData = await subRes.json();
+      const anaData = await anaRes.json();
+      setFormSubmissions(subData.submissions || []);
+      setFormAnalytics(anaData);
+    } catch { /* silent */ } finally { setFormDetailLoading(false); }
+  };
+
+  const saveForm = async (data) => {
+    setFormEditorSaving(true);
+    try {
+      const isNew = !formEditor?.id;
+      const url   = isNew ? '/api/enterprise/forms' : `/api/enterprise/forms/${formEditor.id}`;
+      const res   = await fetch(url, {
+        method: isNew ? 'POST' : 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(data),
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || 'Save failed');
+      setFormEditor(null);
+      fetchForms();
+    } catch (e) { alert(e.message); } finally { setFormEditorSaving(false); }
+  };
+
+  const publishForm = async (id) => {
+    try {
+      await fetch(`/api/enterprise/forms/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ status: 'published' }),
+      });
+      setForms(prev => prev.map(f => f.id === id ? { ...f, status: 'published' } : f));
+    } catch { /* silent */ }
+  };
+
+  const archiveForm = async (id) => {
+    if (!confirm('Archive this form? It will stop accepting submissions.')) return;
+    try {
+      await fetch(`/api/enterprise/forms/${id}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      setForms(prev => prev.filter(f => f.id !== id));
+      if (formDetail?.id === id) setFormDetail(null);
+    } catch { /* silent */ }
+  };
+
+  // Default form template for new forms
+  const newFormTemplate = () => ({
+    name: '',
+    description: '',
+    slug: '',
+    sections: [
+      {
+        id: `s-${Date.now()}`,
+        title: 'Your Information',
+        fields: [
+          { id: 'caller_name', label: 'Full Name', type: 'text', required: true, maps_to: 'caller_name', placeholder: 'Jane Smith' },
+          { id: 'caller_phone', label: 'Phone Number', type: 'tel', required: true, maps_to: 'caller_phone', placeholder: '(555) 000-0000' },
+          { id: 'caller_email', label: 'Email Address', type: 'email', required: false, maps_to: 'caller_email', placeholder: 'jane@email.com' },
+        ],
+      },
+      {
+        id: `s-${Date.now() + 1}`,
+        title: 'About Your Case',
+        fields: [
+          { id: 'case_type', label: 'Case Type', type: 'select', required: true, maps_to: 'case_type', options: ['Personal Injury','Family Law','Criminal Defense','Immigration','Estate Planning','Other'] },
+          { id: 'caller_state', label: 'State', type: 'select', required: false, maps_to: 'caller_state', options: ['AL','AK','AZ','AR','CA','CO','CT','DE','FL','GA','HI','ID','IL','IN','IA','KS','KY','LA','ME','MD','MA','MI','MN','MS','MO','MT','NE','NV','NH','NJ','NM','NY','NC','ND','OH','OK','OR','PA','RI','SC','SD','TN','TX','UT','VT','VA','WA','WV','WI','WY'] },
+          { id: 'notes', label: 'Brief Description', type: 'textarea', required: false, maps_to: 'notes', placeholder: 'Please describe your situation briefly…' },
+        ],
+      },
+    ],
+    settings: {
+      success_message: 'Thank you! Our team will contact you within 24 hours.',
+      default_case_type: 'General',
+    },
+  });
 
   // ── Attorney scorecard helpers ────────────────────────────────────────────────
 
@@ -7339,6 +7452,7 @@ export default function AttorneyDashboard() {
                   { id: 'workflows',     label: `⚡ Workflows${workflowRules.length > 0 ? ` (${workflowRules.length})` : ''}` },
                   { id: 'scorecards',    label: '📋 Scorecards' },
                   { id: 'tags',          label: `🏷️ Tags${tagStats.length > 0 ? ` (${tagStats.length})` : ''}` },
+                  { id: 'formbuilder',   label: `📝 Intake Forms${forms.length > 0 ? ` (${forms.length})` : ''}` },
                   ...(attorney?.is_firm_admin ? [
                     { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
                     { id: 'security', label: `🛡 Security${secEventsTotal > 0 && enterpriseView === 'security' ? ` (${secEventsTotal})` : ''}` },
@@ -7363,6 +7477,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'workflows'    && !workflowFetched)          fetchWorkflowRules();
                     if (v.id === 'scorecards'   && !scorecardsFetched)        fetchScorecards();
                     if (v.id === 'tags'         && !tagStatsFetched)          fetchTagStats();
+                    if (v.id === 'formbuilder'  && !formsFetched)             fetchForms();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
                   }}
@@ -11712,6 +11827,420 @@ export default function AttorneyDashboard() {
                               <p className="text-xs text-gray-400 pt-2 border-t border-gray-100">
                                 {pair.status === 'merged' ? `Merged by ${pair.resolved_by || 'admin'} on ${fmt(pair.resolved_at)}` : `Dismissed on ${fmt(pair.resolved_at)}`}
                               </p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* ── Intake Form Builder (Feature 15) ── */}
+              {enterpriseView === 'formbuilder' && (() => {
+                const FIELD_TYPES = ['text','tel','email','textarea','select','checkbox','date','number'];
+
+                // ── Form editor modal ──────────────────────────────────────────
+                const FormEditorModal = () => {
+                  if (!formEditor) return null;
+                  const isNew = !formEditor.id;
+                  const [draft, setDraft] = React.useState(
+                    formEditor.id ? { ...formEditor } : newFormTemplate()
+                  );
+
+                  const addSection = () => setDraft(d => ({
+                    ...d,
+                    sections: [...d.sections, { id: `s-${Date.now()}`, title: 'New Section', fields: [] }],
+                  }));
+
+                  const removeSection = (sid) => setDraft(d => ({
+                    ...d, sections: d.sections.filter(s => s.id !== sid),
+                  }));
+
+                  const updateSection = (sid, key, val) => setDraft(d => ({
+                    ...d, sections: d.sections.map(s => s.id === sid ? { ...s, [key]: val } : s),
+                  }));
+
+                  const addField = (sid) => {
+                    const fid = `f-${Date.now()}`;
+                    setDraft(d => ({
+                      ...d,
+                      sections: d.sections.map(s => s.id === sid ? {
+                        ...s, fields: [...s.fields, { id: fid, label: 'New Field', type: 'text', required: false, maps_to: '', placeholder: '' }],
+                      } : s),
+                    }));
+                  };
+
+                  const removeField = (sid, fid) => setDraft(d => ({
+                    ...d,
+                    sections: d.sections.map(s => s.id === sid ? {
+                      ...s, fields: s.fields.filter(f => f.id !== fid),
+                    } : s),
+                  }));
+
+                  const updateField = (sid, fid, key, val) => setDraft(d => ({
+                    ...d,
+                    sections: d.sections.map(s => s.id === sid ? {
+                      ...s, fields: s.fields.map(f => f.id === fid ? { ...f, [key]: val } : f),
+                    } : s),
+                  }));
+
+                  const moveField = (sid, fid, dir) => {
+                    setDraft(d => ({
+                      ...d,
+                      sections: d.sections.map(s => {
+                        if (s.id !== sid) return s;
+                        const idx   = s.fields.findIndex(f => f.id === fid);
+                        const next  = [...s.fields];
+                        const swap  = idx + dir;
+                        if (swap < 0 || swap >= next.length) return s;
+                        [next[idx], next[swap]] = [next[swap], next[idx]];
+                        return { ...s, fields: next };
+                      }),
+                    }));
+                  };
+
+                  return (
+                    <div className="fixed inset-0 bg-black/40 z-50 flex items-start justify-center overflow-y-auto py-8 px-4">
+                      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl">
+                        {/* Header */}
+                        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+                          <h2 className="text-lg font-bold text-gray-900">{isNew ? 'New Intake Form' : `Edit: ${draft.name}`}</h2>
+                          <button onClick={() => setFormEditor(null)} className="text-gray-400 hover:text-gray-700 text-xl leading-none">×</button>
+                        </div>
+
+                        <div className="p-6 space-y-6 max-h-[70vh] overflow-y-auto">
+                          {/* Meta */}
+                          <div className="grid grid-cols-2 gap-4">
+                            <div>
+                              <label className="block text-xs font-semibold text-gray-500 mb-1">Form Name *</label>
+                              <input value={draft.name} onChange={e => setDraft(d => ({ ...d, name: e.target.value }))}
+                                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm" placeholder="New Client Intake" />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-gray-500 mb-1">URL Slug</label>
+                              <input value={draft.slug} onChange={e => setDraft(d => ({ ...d, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-') }))}
+                                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm font-mono" placeholder="auto-generated" />
+                            </div>
+                            <div className="col-span-2">
+                              <label className="block text-xs font-semibold text-gray-500 mb-1">Description</label>
+                              <input value={draft.description || ''} onChange={e => setDraft(d => ({ ...d, description: e.target.value }))}
+                                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm" placeholder="Brief description shown to visitors" />
+                            </div>
+                          </div>
+
+                          {/* Sections */}
+                          <div className="space-y-4">
+                            {draft.sections.map((section, si) => (
+                              <div key={section.id} className="border border-gray-200 rounded-xl overflow-hidden">
+                                {/* Section header */}
+                                <div className="flex items-center gap-2 bg-gray-50 px-4 py-2.5 border-b border-gray-200">
+                                  <input value={section.title}
+                                    onChange={e => updateSection(section.id, 'title', e.target.value)}
+                                    className="flex-1 text-sm font-semibold bg-transparent border-none outline-none text-gray-800" />
+                                  <button onClick={() => removeSection(section.id)} className="text-xs text-red-400 hover:text-red-600">Remove section</button>
+                                </div>
+
+                                {/* Fields */}
+                                <div className="p-3 space-y-2">
+                                  {section.fields.map((field, fi) => (
+                                    <div key={field.id} className="bg-gray-50 rounded-lg p-3 border border-gray-100">
+                                      <div className="grid grid-cols-12 gap-2 items-start">
+                                        <div className="col-span-3">
+                                          <label className="block text-xs text-gray-400 mb-0.5">Label</label>
+                                          <input value={field.label} onChange={e => updateField(section.id, field.id, 'label', e.target.value)}
+                                            className="w-full text-xs border border-gray-200 rounded px-2 py-1 bg-white" />
+                                        </div>
+                                        <div className="col-span-2">
+                                          <label className="block text-xs text-gray-400 mb-0.5">Type</label>
+                                          <select value={field.type} onChange={e => updateField(section.id, field.id, 'type', e.target.value)}
+                                            className="w-full text-xs border border-gray-200 rounded px-2 py-1 bg-white">
+                                            {FIELD_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+                                          </select>
+                                        </div>
+                                        <div className="col-span-2">
+                                          <label className="block text-xs text-gray-400 mb-0.5">Maps to</label>
+                                          <select value={field.maps_to || ''} onChange={e => updateField(section.id, field.id, 'maps_to', e.target.value)}
+                                            className="w-full text-xs border border-gray-200 rounded px-2 py-1 bg-white">
+                                            <option value="">custom</option>
+                                            <option value="caller_name">caller_name</option>
+                                            <option value="caller_phone">caller_phone</option>
+                                            <option value="caller_email">caller_email</option>
+                                            <option value="case_type">case_type</option>
+                                            <option value="caller_state">caller_state</option>
+                                            <option value="notes">notes</option>
+                                          </select>
+                                        </div>
+                                        <div className="col-span-3">
+                                          <label className="block text-xs text-gray-400 mb-0.5">Placeholder</label>
+                                          <input value={field.placeholder || ''} onChange={e => updateField(section.id, field.id, 'placeholder', e.target.value)}
+                                            className="w-full text-xs border border-gray-200 rounded px-2 py-1 bg-white" />
+                                        </div>
+                                        <div className="col-span-2 flex items-end gap-1 pb-0.5">
+                                          <label className="flex items-center gap-1 text-xs text-gray-500 cursor-pointer">
+                                            <input type="checkbox" checked={field.required} onChange={e => updateField(section.id, field.id, 'required', e.target.checked)} className="accent-violet-600" />
+                                            Req'd
+                                          </label>
+                                          <button onClick={() => moveField(section.id, field.id, -1)} disabled={fi === 0} className="text-gray-300 hover:text-gray-600 disabled:opacity-30 text-xs leading-none">▲</button>
+                                          <button onClick={() => moveField(section.id, field.id, 1)} disabled={fi === section.fields.length - 1} className="text-gray-300 hover:text-gray-600 disabled:opacity-30 text-xs leading-none">▼</button>
+                                          <button onClick={() => removeField(section.id, field.id)} className="text-red-300 hover:text-red-500 text-xs leading-none ml-1">×</button>
+                                        </div>
+                                      </div>
+                                      {field.type === 'select' && (
+                                        <div className="mt-2">
+                                          <label className="block text-xs text-gray-400 mb-0.5">Options (one per line)</label>
+                                          <textarea
+                                            value={(field.options || []).join('\n')}
+                                            onChange={e => updateField(section.id, field.id, 'options', e.target.value.split('\n').map(s => s.trim()).filter(Boolean))}
+                                            rows={3}
+                                            className="w-full text-xs border border-gray-200 rounded px-2 py-1 bg-white resize-none font-mono"
+                                          />
+                                        </div>
+                                      )}
+                                    </div>
+                                  ))}
+                                  <button onClick={() => addField(section.id)}
+                                    className="w-full text-xs text-violet-600 hover:text-violet-800 border border-dashed border-violet-200 rounded-lg py-1.5 hover:bg-violet-50 transition">
+                                    + Add Field
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                            <button onClick={addSection}
+                              className="w-full text-xs text-gray-500 hover:text-gray-700 border border-dashed border-gray-200 rounded-xl py-2 hover:bg-gray-50 transition">
+                              + Add Section
+                            </button>
+                          </div>
+
+                          {/* Settings */}
+                          <div className="border border-gray-100 rounded-xl p-4 bg-gray-50/50">
+                            <p className="text-xs font-semibold text-gray-500 mb-3">Form Settings</p>
+                            <div className="space-y-2">
+                              <div>
+                                <label className="block text-xs text-gray-400 mb-0.5">Success Message</label>
+                                <input
+                                  value={draft.settings?.success_message || ''}
+                                  onChange={e => setDraft(d => ({ ...d, settings: { ...d.settings, success_message: e.target.value } }))}
+                                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white"
+                                  placeholder="Thank you! We'll be in touch soon."
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-xs text-gray-400 mb-0.5">Default Case Type</label>
+                                <input
+                                  value={draft.settings?.default_case_type || ''}
+                                  onChange={e => setDraft(d => ({ ...d, settings: { ...d.settings, default_case_type: e.target.value } }))}
+                                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white"
+                                  placeholder="General"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Footer */}
+                        <div className="flex items-center justify-between px-6 py-4 border-t border-gray-100">
+                          <button onClick={() => setFormEditor(null)} className="text-sm text-gray-500 hover:text-gray-700">Cancel</button>
+                          <div className="flex gap-3">
+                            <button
+                              onClick={() => saveForm({ ...draft, status: 'draft' })}
+                              disabled={!draft.name || formEditorSaving}
+                              className="px-4 py-2 text-sm font-semibold border border-gray-200 rounded-lg text-gray-700 hover:bg-gray-50 disabled:opacity-40 transition">
+                              {formEditorSaving ? 'Saving…' : 'Save Draft'}
+                            </button>
+                            <button
+                              onClick={() => saveForm({ ...draft, status: 'published' })}
+                              disabled={!draft.name || formEditorSaving}
+                              className="px-4 py-2 text-sm font-semibold bg-violet-600 text-white rounded-lg hover:bg-violet-700 disabled:opacity-40 transition">
+                              {formEditorSaving ? 'Publishing…' : 'Publish'}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                };
+
+                // ── Detail panel ───────────────────────────────────────────────
+                if (formDetail) {
+                  const sparkMax = Math.max(...(formAnalytics?.daily || []).map(d => parseInt(d.count) || 0), 1);
+                  return (
+                    <div>
+                      <div className="flex items-center gap-3 mb-5">
+                        <button onClick={() => { setFormDetail(null); setFormSubmissions([]); setFormAnalytics(null); }}
+                          className="text-sm text-violet-600 hover:text-violet-800 flex items-center gap-1">
+                          ← Back to Forms
+                        </button>
+                        <span className="text-gray-300">|</span>
+                        <h3 className="text-lg font-bold text-gray-900">{formDetail.name}</h3>
+                        <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${
+                          formDetail.status === 'published' ? 'bg-green-100 text-green-700' :
+                          formDetail.status === 'archived'  ? 'bg-gray-100 text-gray-500' : 'bg-amber-100 text-amber-700'
+                        }`}>{formDetail.status}</span>
+                      </div>
+
+                      {/* Stats row */}
+                      <div className="grid grid-cols-4 gap-4 mb-6">
+                        {[
+                          { label: 'Total Submissions', val: formAnalytics?.total || formDetail.submissions || 0 },
+                          { label: 'Leads Created', val: formAnalytics?.with_lead || '—' },
+                          { label: 'Sections', val: formDetail.section_count || 0 },
+                          { label: 'Fields', val: formDetail.field_count || 0 },
+                        ].map(({ label, val }) => (
+                          <div key={label} className="bg-white border border-gray-100 rounded-xl p-4">
+                            <p className="text-xs text-gray-400 mb-1">{label}</p>
+                            <p className="text-2xl font-bold text-gray-900">{val}</p>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Sparkline */}
+                      {formAnalytics?.daily?.length > 0 && (
+                        <div className="bg-white border border-gray-100 rounded-xl p-4 mb-5">
+                          <p className="text-xs font-semibold text-gray-500 mb-3">Submissions — last 30 days</p>
+                          <div className="flex items-end gap-0.5 h-16">
+                            {formAnalytics.daily.map(d => (
+                              <div key={d.day} title={`${d.day}: ${d.count}`}
+                                className="flex-1 bg-violet-400 rounded-sm hover:bg-violet-600 transition-all"
+                                style={{ height: `${Math.max(4, (parseInt(d.count) / sparkMax) * 100)}%` }} />
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Share URL */}
+                      {formDetail.status === 'published' && (
+                        <div className="bg-violet-50 border border-violet-100 rounded-xl p-4 mb-5 flex items-center gap-3">
+                          <span className="text-xs font-semibold text-violet-700">Public URL:</span>
+                          <code className="text-xs text-violet-800 flex-1 font-mono break-all">
+                            {window.location.origin}/intake/{attorney?.client_token}/{formDetail.slug}
+                          </code>
+                          <button onClick={() => navigator.clipboard.writeText(`${window.location.origin}/intake/${attorney?.client_token}/${formDetail.slug}`)}
+                            className="text-xs text-violet-600 hover:text-violet-800 font-semibold whitespace-nowrap">Copy</button>
+                        </div>
+                      )}
+
+                      {/* Submissions table */}
+                      {formDetailLoading ? (
+                        <div className="text-center py-10 text-gray-400 text-sm">Loading submissions…</div>
+                      ) : formSubmissions.length === 0 ? (
+                        <div className="text-center py-10 text-gray-400 text-sm">No submissions yet.</div>
+                      ) : (
+                        <div className="bg-white border border-gray-100 rounded-xl overflow-hidden">
+                          <table className="w-full text-sm">
+                            <thead>
+                              <tr className="bg-gray-50 border-b border-gray-100">
+                                <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Submitted</th>
+                                <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Name</th>
+                                <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Phone</th>
+                                <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Case Type</th>
+                                <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Lead</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {formSubmissions.map(sub => (
+                                <tr key={sub.id} className="border-b border-gray-50 hover:bg-gray-50">
+                                  <td className="px-4 py-3 text-xs text-gray-500">{new Date(sub.submitted_at).toLocaleString()}</td>
+                                  <td className="px-4 py-3 font-medium text-gray-800">{sub.caller_name || sub.answers?.caller_name || '—'}</td>
+                                  <td className="px-4 py-3 text-gray-600">{sub.caller_phone || sub.answers?.caller_phone || '—'}</td>
+                                  <td className="px-4 py-3 text-gray-600">{sub.case_type || sub.answers?.case_type || '—'}</td>
+                                  <td className="px-4 py-3">
+                                    {sub.lead_token
+                                      ? <span className="text-xs text-violet-600 font-mono">{sub.lead_token.slice(0, 8)}…</span>
+                                      : <span className="text-xs text-gray-300">—</span>}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
+
+                // ── Forms list ─────────────────────────────────────────────────
+                return (
+                  <div>
+                    <FormEditorModal />
+                    {/* Header */}
+                    <div className="flex items-center justify-between mb-5">
+                      <div>
+                        <h3 className="text-lg font-bold text-gray-900">Intake Forms</h3>
+                        <p className="text-sm text-gray-500 mt-0.5">Build embeddable intake forms that flow directly into your lead pipeline.</p>
+                      </div>
+                      <button
+                        onClick={() => setFormEditor('new')}
+                        className="flex items-center gap-2 px-4 py-2 bg-violet-600 text-white text-sm font-semibold rounded-lg hover:bg-violet-700 transition">
+                        + New Form
+                      </button>
+                    </div>
+
+                    {formsLoading ? (
+                      <div className="text-center py-16 text-gray-400 text-sm">Loading forms…</div>
+                    ) : forms.length === 0 ? (
+                      <div className="text-center py-16">
+                        <div className="text-5xl mb-4">📝</div>
+                        <p className="text-gray-600 font-medium mb-2">No intake forms yet</p>
+                        <p className="text-gray-400 text-sm mb-6">Create your first form to start capturing leads from your website.</p>
+                        <button onClick={() => setFormEditor('new')}
+                          className="px-5 py-2 bg-violet-600 text-white text-sm font-semibold rounded-lg hover:bg-violet-700 transition">
+                          Create First Form
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 gap-4">
+                        {forms.map(form => (
+                          <div key={form.id} className="bg-white border border-gray-100 rounded-xl p-5 hover:border-violet-200 transition">
+                            <div className="flex items-start justify-between gap-4">
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2 mb-1">
+                                  <h4 className="font-semibold text-gray-900 truncate">{form.name}</h4>
+                                  <span className={`text-xs px-2 py-0.5 rounded-full font-semibold shrink-0 ${
+                                    form.status === 'published' ? 'bg-green-100 text-green-700' :
+                                    form.status === 'archived'  ? 'bg-gray-100 text-gray-500' : 'bg-amber-100 text-amber-700'
+                                  }`}>{form.status}</span>
+                                </div>
+                                {form.description && <p className="text-sm text-gray-500 mb-2">{form.description}</p>}
+                                <div className="flex items-center gap-4 text-xs text-gray-400">
+                                  <span>{form.section_count || 0} sections</span>
+                                  <span>{form.field_count || 0} fields</span>
+                                  <span>{form.submissions || 0} submissions</span>
+                                  <span className="font-mono">/{form.slug}</span>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                {form.status === 'draft' && (
+                                  <button onClick={() => publishForm(form.id)}
+                                    className="text-xs px-3 py-1.5 bg-green-600 text-white font-semibold rounded-lg hover:bg-green-700 transition">
+                                    Publish
+                                  </button>
+                                )}
+                                <button onClick={() => openFormDetail(form)}
+                                  className="text-xs px-3 py-1.5 border border-gray-200 text-gray-700 font-semibold rounded-lg hover:bg-gray-50 transition">
+                                  Submissions
+                                </button>
+                                <button onClick={() => setFormEditor(form)}
+                                  className="text-xs px-3 py-1.5 border border-violet-200 text-violet-700 font-semibold rounded-lg hover:bg-violet-50 transition">
+                                  Edit
+                                </button>
+                                {form.status !== 'archived' && (
+                                  <button onClick={() => archiveForm(form.id)}
+                                    className="text-xs px-3 py-1.5 text-red-400 hover:text-red-600 transition">
+                                    Archive
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            {form.status === 'published' && (
+                              <div className="mt-3 pt-3 border-t border-gray-50 flex items-center gap-2">
+                                <span className="text-xs text-gray-400">Public URL:</span>
+                                <code className="text-xs text-violet-600 font-mono flex-1 truncate">
+                                  {window.location.origin}/intake/{attorney?.client_token}/{form.slug}
+                                </code>
+                                <button onClick={() => navigator.clipboard.writeText(`${window.location.origin}/intake/${attorney?.client_token}/${form.slug}`)}
+                                  className="text-xs text-violet-600 hover:text-violet-800 font-semibold">Copy</button>
+                              </div>
                             )}
                           </div>
                         ))}

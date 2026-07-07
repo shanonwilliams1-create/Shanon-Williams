@@ -19411,6 +19411,304 @@ app.get('/api/enterprise/tags/stats', requireAttorneyAuth, async (req, res) => {
 // GET /api/enterprise/leads with tag filter support is handled by adding ?tag= param
 // to the existing enterprise leads endpoint — handled inline below
 
+// ── Custom Intake Form Builder (Feature 15) ────────────────────────────────────
+
+async function ensureFormBuilderTables() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_intake_forms (
+      id            SERIAL PRIMARY KEY,
+      client_token  TEXT NOT NULL,
+      slug          TEXT NOT NULL,
+      name          TEXT NOT NULL,
+      description   TEXT,
+      sections      JSONB NOT NULL DEFAULT '[]',
+      settings      JSONB NOT NULL DEFAULT '{}',
+      status        TEXT NOT NULL DEFAULT 'draft',
+      version       INTEGER NOT NULL DEFAULT 1,
+      submissions   INTEGER NOT NULL DEFAULT 0,
+      created_by    TEXT,
+      published_at  TIMESTAMPTZ,
+      created_at    TIMESTAMPTZ DEFAULT NOW(),
+      updated_at    TIMESTAMPTZ DEFAULT NOW(),
+      UNIQUE(client_token, slug)
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_intake_forms_client
+    ON intakeai_intake_forms(client_token, status)`);
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_form_submissions (
+      id            SERIAL PRIMARY KEY,
+      form_id       INTEGER REFERENCES intakeai_intake_forms(id) ON DELETE SET NULL,
+      form_slug     TEXT NOT NULL,
+      client_token  TEXT NOT NULL,
+      lead_token    TEXT,
+      answers       JSONB NOT NULL DEFAULT '{}',
+      submitter_ip  TEXT,
+      submitted_at  TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_form_subs_client
+    ON intakeai_form_submissions(client_token, submitted_at DESC)`);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_form_subs_form
+    ON intakeai_form_submissions(form_id, submitted_at DESC)`);
+  console.log('[forms] Form builder tables ready');
+}
+
+// ── Form slug normalizer ──────────────────────────────────────────────────────
+function slugify(text) {
+  return String(text || '').toLowerCase().trim()
+    .replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-').slice(0, 60);
+}
+
+// ── CRUD — forms ─────────────────────────────────────────────────────────────
+
+// GET /api/enterprise/forms — list all forms for firm
+app.get('/api/enterprise/forms', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.json({ forms: [] });
+  const ct = req.attorney.client_token;
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT id, slug, name, description, status, version, submissions, published_at, created_at, updated_at,
+              jsonb_array_length(sections) AS section_count,
+              (SELECT SUM(jsonb_array_length(s->'fields')) FROM jsonb_array_elements(sections) s) AS field_count
+       FROM intakeai_intake_forms WHERE client_token=$1 ORDER BY updated_at DESC`,
+      [ct]
+    );
+    res.json({ forms: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/forms/:id — single form with full sections
+app.get('/api/enterprise/forms/:id', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.status(404).json({ error: 'Not found' });
+  const ct = req.attorney.client_token;
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_intake_forms WHERE id=$1 AND client_token=$2`,
+      [req.params.id, ct]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Form not found' });
+    res.json({ form: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/enterprise/forms — create form
+app.post('/api/enterprise/forms', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const ct   = req.attorney.client_token;
+  const at   = req.attorney.attorney_token;
+  const { name, description, sections = [], settings = {}, slug: rawSlug } = req.body || {};
+  if (!name) return res.status(400).json({ error: 'name required' });
+  const slug = slugify(rawSlug || name) || `form-${Date.now()}`;
+  try {
+    const { rows } = await dbPool.query(
+      `INSERT INTO intakeai_intake_forms
+         (client_token, slug, name, description, sections, settings, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)
+       RETURNING *`,
+      [ct, slug, name, description || null, JSON.stringify(sections), JSON.stringify(settings), at]
+    );
+    logAuditReq(req, 'form_created', 'intake_form', `${name} (${slug})`);
+    res.status(201).json({ form: rows[0] });
+  } catch (e) {
+    if (e.code === '23505') return res.status(409).json({ error: 'A form with that slug already exists' });
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// PATCH /api/enterprise/forms/:id — update form (name, sections, settings, status)
+app.patch('/api/enterprise/forms/:id', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const ct = req.attorney.client_token;
+  const sets = []; const vals = [req.params.id, ct];
+  const add = (col, v) => { sets.push(`${col}=$${vals.push(v)}`); };
+  const { name, description, sections, settings, status } = req.body || {};
+  if (name !== undefined)        add('name', name);
+  if (description !== undefined) add('description', description);
+  if (sections !== undefined)    add('sections', JSON.stringify(sections));
+  if (settings !== undefined)    add('settings', JSON.stringify(settings));
+  if (status !== undefined) {
+    if (!['draft','published','archived'].includes(status))
+      return res.status(400).json({ error: 'Invalid status' });
+    add('status', status);
+    if (status === 'published') add('published_at', new Date().toISOString());
+  }
+  if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
+  add('version', '(SELECT version+1 FROM intakeai_intake_forms WHERE id=$1 AND client_token=$2)');
+  sets.push(`updated_at=NOW()`);
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_intake_forms SET ${sets.join(',')}
+       WHERE id=$1 AND client_token=$2 RETURNING *`,
+      vals
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Form not found' });
+    logAuditReq(req, 'form_updated', 'intake_form', `id=${req.params.id}`);
+    res.json({ form: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// DELETE /api/enterprise/forms/:id — archive (soft delete)
+app.delete('/api/enterprise/forms/:id', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const ct = req.attorney.client_token;
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_intake_forms SET status='archived', updated_at=NOW()
+       WHERE id=$1 AND client_token=$2 RETURNING id`,
+      [req.params.id, ct]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Form not found' });
+    logAuditReq(req, 'form_archived', 'intake_form', `id=${req.params.id}`);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/forms/:id/submissions — paginated submission list
+app.get('/api/enterprise/forms/:id/submissions', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.json({ submissions: [], total: 0 });
+  const ct  = req.attorney.client_token;
+  const lim = Math.min(100, parseInt(req.query.limit) || 50);
+  const off = parseInt(req.query.offset) || 0;
+  try {
+    const { rows: subs } = await dbPool.query(
+      `SELECT fs.*, l.caller_name, l.caller_phone, l.case_type
+       FROM intakeai_form_submissions fs
+       LEFT JOIN intakeai_leads l ON l.lead_token = fs.lead_token
+       WHERE fs.form_id=$1 AND fs.client_token=$2
+       ORDER BY fs.submitted_at DESC LIMIT $3 OFFSET $4`,
+      [req.params.id, ct, lim, off]
+    );
+    const { rows: cnt } = await dbPool.query(
+      `SELECT COUNT(*) FROM intakeai_form_submissions WHERE form_id=$1 AND client_token=$2`,
+      [req.params.id, ct]
+    );
+    res.json({ submissions: subs, total: parseInt(cnt[0].count) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Public intake form endpoints (no auth required) ───────────────────────────
+
+// GET /api/intake/:clientToken/:slug — fetch published form definition
+app.get('/api/intake/:clientToken/:slug', async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'Service unavailable' });
+  const { clientToken, slug } = req.params;
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT id, name, description, sections, settings FROM intakeai_intake_forms
+       WHERE client_token=$1 AND slug=$2 AND status='published'`,
+      [clientToken, slug]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Form not found or not published' });
+    res.json({ form: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/intake/:clientToken/:slug/submit — submit public form → creates lead
+app.post('/api/intake/:clientToken/:slug/submit', async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'Service unavailable' });
+  const { clientToken, slug } = req.params;
+  const submitterIp = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket.remoteAddress;
+  try {
+    const { rows: forms } = await dbPool.query(
+      `SELECT * FROM intakeai_intake_forms WHERE client_token=$1 AND slug=$2 AND status='published'`,
+      [clientToken, slug]
+    );
+    if (!forms.length) return res.status(404).json({ error: 'Form not found or not published' });
+    const form   = forms[0];
+    const answers = req.body?.answers || {};
+
+    // Validate required fields
+    const sections = Array.isArray(form.sections) ? form.sections : [];
+    const errors   = [];
+    for (const section of sections) {
+      for (const field of (section.fields || [])) {
+        if (field.required && !answers[field.id]) {
+          errors.push({ field: field.id, message: `${field.label} is required` });
+        }
+      }
+    }
+    if (errors.length) return res.status(422).json({ errors });
+
+    // Map standard fields from answers to lead columns
+    const stdMap = { caller_name: null, caller_phone: null, caller_email: null, case_type: null, caller_state: null, notes: null };
+    for (const section of sections) {
+      for (const field of (section.fields || [])) {
+        if (field.maps_to && field.maps_to in stdMap) {
+          stdMap[field.maps_to] = answers[field.id] || null;
+        }
+      }
+    }
+
+    // Build lead
+    const leadData = {
+      client_token:  clientToken,
+      caller_name:   stdMap.caller_name   || answers.name  || 'Web Intake',
+      caller_phone:  stdMap.caller_phone  || answers.phone || null,
+      caller_email:  stdMap.caller_email  || answers.email || null,
+      case_type:     stdMap.case_type     || (form.settings?.default_case_type) || 'General',
+      caller_state:  stdMap.caller_state  || null,
+      notes:         stdMap.notes         || null,
+      source:        'web_form',
+      lead_metadata: { form_slug: slug, form_name: form.name, answers },
+    };
+
+    const leadToken = await saveLead(leadData);
+
+    // Record submission
+    await dbPool.query(
+      `INSERT INTO intakeai_form_submissions (form_id, form_slug, client_token, lead_token, answers, submitter_ip)
+       VALUES ($1,$2,$3,$4,$5,$6)`,
+      [form.id, slug, clientToken, leadToken || null, JSON.stringify(answers), submitterIp]
+    );
+    // Increment submission counter
+    await dbPool.query(`UPDATE intakeai_intake_forms SET submissions=submissions+1 WHERE id=$1`, [form.id]);
+
+    res.status(201).json({
+      ok: true,
+      message: form.settings?.success_message || 'Thank you! We will be in touch shortly.',
+      lead_token: leadToken,
+    });
+  } catch (e) {
+    console.error('[form-submit]', e.message);
+    res.status(500).json({ error: 'Submission failed. Please try again.' });
+  }
+});
+
+// GET /api/enterprise/forms/:id/analytics — submission trends
+app.get('/api/enterprise/forms/:id/analytics', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.json({ daily: [], total: 0 });
+  const ct   = req.attorney.client_token;
+  const days = Math.min(90, parseInt(req.query.days) || 30);
+  try {
+    const { rows: daily } = await dbPool.query(
+      `SELECT DATE(submitted_at)::TEXT AS day, COUNT(*) AS count
+       FROM intakeai_form_submissions
+       WHERE form_id=$1 AND client_token=$2
+         AND submitted_at > NOW() - ($3 || ' days')::INTERVAL
+       GROUP BY 1 ORDER BY 1`,
+      [req.params.id, ct, days]
+    );
+    const { rows: total } = await dbPool.query(
+      `SELECT COUNT(*) AS total,
+              COUNT(lead_token) AS with_lead,
+              MIN(submitted_at) AS first_sub,
+              MAX(submitted_at) AS last_sub
+       FROM intakeai_form_submissions WHERE form_id=$1 AND client_token=$2`,
+      [req.params.id, ct]
+    );
+    res.json({ daily, ...total[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Intake Workflow Automation ────────────────────────────────────────────────
 
 async function ensureWorkflowTables() {
@@ -20486,6 +20784,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureFollowupSequenceTables())
     .then(() => ensureConflictsTable())
     .then(() => ensureLeadTagsSupport())
+    .then(() => ensureFormBuilderTables())
     .then(() => ensureWorkflowTables())
     .then(() => ensureLeadActivityTable())
     .then(() => ensureDocTemplateTables())
