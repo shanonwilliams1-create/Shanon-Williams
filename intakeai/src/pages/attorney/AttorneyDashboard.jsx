@@ -582,6 +582,26 @@ export default function AttorneyDashboard() {
   const [distDraft, setDistDraft]               = useState({ rule_name:'', method:'round_robin', case_type_slug:'', office_id:'', priority:0 });
   const [distSlotDraft, setDistSlotDraft]       = useState({}); // rule_id → { attorney_token, weight, max_capacity }
 
+  // Conflict of interest
+  const [conflictParties, setConflictParties]       = useState([]);
+  const [conflictPartyTotal, setConflictPartyTotal] = useState(0);
+  const [conflictPartyPage, setConflictPartyPage]   = useState(0);
+  const [conflictFetched, setConflictFetched]       = useState(false);
+  const [conflictLoading, setConflictLoading]       = useState(false);
+  const [conflictHits, setConflictHits]             = useState([]);
+  const [conflictHitsFetched, setConflictHitsFetched] = useState(false);
+  const [conflictHitsLoading, setConflictHitsLoading] = useState(false);
+  const [conflictSaving, setConflictSaving]         = useState(false);
+  const [conflictTab, setConflictTab]               = useState('hits'); // 'hits' | 'parties' | 'search'
+  const [conflictSearch, setConflictSearch]         = useState({ name:'', phone:'', email:'' });
+  const [conflictSearchResult, setConflictSearchResult] = useState(null);
+  const [conflictSearching, setConflictSearching]   = useState(false);
+  const [conflictPartyFilter, setConflictPartyFilter] = useState({ q:'', party_type:'' });
+  const [conflictPartyForm, setConflictPartyForm]   = useState(false);
+  const [conflictPartyDraft, setConflictPartyDraft] = useState({ full_name:'', party_type:'client', phone:'', email:'', case_ref:'', case_type:'', notes:'', aliases:'' });
+  const [conflictResolvingId, setConflictResolvingId] = useState(null);
+  const [conflictResolution, setConflictResolution] = useState('');
+
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
   const [emailContactTotal, setEmailContactTotal] = useState(0);
@@ -1634,6 +1654,88 @@ export default function AttorneyDashboard() {
       setScriptExtraInput('');
       setScriptEditing(script.id);
     }
+  };
+
+  const fetchConflictParties = async (filter = conflictPartyFilter, page = conflictPartyPage) => {
+    setConflictLoading(true);
+    try {
+      const params = new URLSearchParams({ page });
+      if (filter.q)          params.set('q', filter.q);
+      if (filter.party_type) params.set('party_type', filter.party_type);
+      const res  = await fetch(`/api/enterprise/conflicts/parties?${params}`, { credentials: 'include' });
+      const data = await res.json();
+      setConflictParties(data.parties || []);
+      setConflictPartyTotal(data.total || 0);
+      setConflictFetched(true);
+    } catch { /* silent */ } finally { setConflictLoading(false); }
+  };
+
+  const fetchConflictHits = async () => {
+    setConflictHitsLoading(true);
+    try {
+      const res  = await fetch('/api/enterprise/conflicts/hits?resolved=false', { credentials: 'include' });
+      const data = await res.json();
+      setConflictHits(data.hits || []);
+      setConflictHitsFetched(true);
+    } catch { /* silent */ } finally { setConflictHitsLoading(false); }
+  };
+
+  const addConflictParty = async () => {
+    if (!conflictPartyDraft.full_name.trim()) return;
+    setConflictSaving(true);
+    try {
+      const body = { ...conflictPartyDraft,
+        aliases: conflictPartyDraft.aliases ? conflictPartyDraft.aliases.split(',').map(s => s.trim()).filter(Boolean) : [] };
+      const res  = await fetch('/api/enterprise/conflicts/parties', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (data.party) {
+        setConflictParties(prev => [data.party, ...prev]);
+        setConflictPartyForm(false);
+        setConflictPartyDraft({ full_name:'', party_type:'client', phone:'', email:'', case_ref:'', case_type:'', notes:'', aliases:'' });
+      }
+    } catch { /* silent */ } finally { setConflictSaving(false); }
+  };
+
+  const deleteConflictParty = async (id) => {
+    if (!window.confirm('Remove this party from the conflicts list?')) return;
+    try {
+      await fetch(`/api/enterprise/conflicts/parties/${id}`, { method: 'DELETE', credentials: 'include' });
+      setConflictParties(prev => prev.filter(p => p.id !== id));
+    } catch { /* silent */ }
+  };
+
+  const resolveConflictHit = async (hitId) => {
+    try {
+      const res  = await fetch(`/api/enterprise/conflicts/hits/${hitId}/resolve`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ resolution: conflictResolution }),
+      });
+      const data = await res.json();
+      if (data.hit) {
+        setConflictHits(prev => prev.filter(h => h.id !== hitId));
+        setConflictResolvingId(null);
+        setConflictResolution('');
+      }
+    } catch { /* silent */ }
+  };
+
+  const runConflictSearch = async () => {
+    if (!conflictSearch.name && !conflictSearch.phone && !conflictSearch.email) return;
+    setConflictSearching(true);
+    try {
+      const res  = await fetch('/api/enterprise/conflicts/search', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(conflictSearch),
+      });
+      const data = await res.json();
+      setConflictSearchResult(data);
+    } catch { /* silent */ } finally { setConflictSearching(false); }
   };
 
   const fetchDistribution = async () => {
@@ -6439,6 +6541,7 @@ export default function AttorneyDashboard() {
                   { id: 'escalation', label: `⚡ Escalation${escalationStale.length > 0 ? ` (${escalationStale.length})` : ''}` },
                   { id: 'scripts',       label: '📝 Intake Scripts' },
                   { id: 'distribution',  label: `🔄 Distribution${distRules.filter(r=>r.active).length > 0 ? ` (${distRules.filter(r=>r.active).length})` : ''}` },
+                  { id: 'conflicts',     label: `⚖️ Conflicts${conflictHits.length > 0 ? ` (${conflictHits.length})` : ''}` },
                   ...(attorney?.is_firm_admin ? [
                     { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
                     { id: 'security', label: `🛡 Security${secEventsTotal > 0 && enterpriseView === 'security' ? ` (${secEventsTotal})` : ''}` },
@@ -6451,6 +6554,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'escalation'   && !escalationFetched)       fetchEscalation();
                     if (v.id === 'scripts'      && !intakeScriptsFetched)    fetchIntakeScripts();
                     if (v.id === 'distribution' && !distFetched)             fetchDistribution();
+                    if (v.id === 'conflicts'   && !conflictHitsFetched)      { fetchConflictHits(); fetchConflictParties(); }
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
                   }}
@@ -7983,6 +8087,321 @@ export default function AttorneyDashboard() {
                         <p>• Rules with <strong>blank</strong> case type / office filters act as catch-alls and match every lead (lower priority prevents them from blocking specific rules).</p>
                       </div>
                     </div>
+                  </div>
+                );
+              })()}
+
+              {/* ── Conflict of Interest view ── */}
+              {enterpriseView === 'conflicts' && (() => {
+                const PARTY_TYPE_META = {
+                  client:   { label: 'Client',   color: 'bg-blue-100 text-blue-700' },
+                  opposing: { label: 'Opposing',  color: 'bg-red-100 text-red-700' },
+                  witness:  { label: 'Witness',   color: 'bg-amber-100 text-amber-700' },
+                  other:    { label: 'Other',     color: 'bg-gray-100 text-gray-500' },
+                };
+                return (
+                  <div className="space-y-4">
+                    {/* Header */}
+                    <div className="bg-gradient-to-r from-red-600 to-rose-600 rounded-2xl p-5 text-white">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <p className="text-lg font-bold">Conflict of Interest Screening</p>
+                          <p className="text-red-100 text-sm mt-0.5">Every incoming lead is automatically checked against your client and opposing-party database</p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-3xl font-black">{conflictHits.length}</p>
+                          <p className="text-red-200 text-xs">unresolved hits</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Sub-tabs */}
+                    <div className="flex gap-1 bg-gray-100 rounded-xl p-1 w-fit">
+                      {[['hits','🚨 Hits'],['parties','📋 Parties'],['search','🔍 Search']].map(([id, label]) => (
+                        <button key={id} onClick={() => setConflictTab(id)}
+                          className={`text-xs font-semibold px-4 py-2 rounded-lg transition-colors ${conflictTab === id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>
+                          {label}{id === 'hits' && conflictHits.length > 0 ? ` (${conflictHits.length})` : ''}{id === 'parties' ? ` (${conflictPartyTotal})` : ''}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* ── Hits tab ── */}
+                    {conflictTab === 'hits' && (
+                      <div className="space-y-3">
+                        {conflictHitsLoading && !conflictHitsFetched ? (
+                          <div className="flex justify-center py-12"><Loader size={20} className="animate-spin text-red-400" /></div>
+                        ) : conflictHits.length === 0 ? (
+                          <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center">
+                            <p className="text-3xl mb-2">✅</p>
+                            <p className="text-sm font-semibold text-gray-700">No unresolved conflict hits</p>
+                            <p className="text-xs text-gray-400 mt-1">New hits appear here automatically when an incoming lead matches a party in your database.</p>
+                          </div>
+                        ) : conflictHits.map(hit => {
+                          const ptMeta = PARTY_TYPE_META[hit.party_type] || PARTY_TYPE_META.other;
+                          const isResolving = conflictResolvingId === hit.id;
+                          return (
+                            <div key={hit.id} className="bg-white rounded-2xl border border-red-200 shadow-sm p-5">
+                              <div className="flex items-start gap-3">
+                                <div className="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center text-red-600 text-lg shrink-0">⚠️</div>
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <p className="text-sm font-bold text-gray-900">Conflict: <span className="text-red-700">{hit.lead_name || '—'}</span> matches <span className="text-red-700">{hit.party_full_name}</span></p>
+                                    <span className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${ptMeta.color}`}>{ptMeta.label}</span>
+                                  </div>
+                                  <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500">
+                                    <span>Match on <strong>{hit.match_field}</strong>: {hit.match_value}</span>
+                                    {hit.case_ref && <span>Case ref: {hit.case_ref}</span>}
+                                    {hit.party_case_type && <span>Case type: {hit.party_case_type}</span>}
+                                    <span>Lead phone: {hit.lead_phone || '—'}</span>
+                                    <span>Detected: {new Date(hit.created_at).toLocaleDateString()}</span>
+                                  </div>
+                                  {isResolving ? (
+                                    <div className="mt-3 space-y-2">
+                                      <textarea value={conflictResolution}
+                                        onChange={e => setConflictResolution(e.target.value)}
+                                        placeholder="Resolution notes (e.g. 'Different person — same name confirmed by DOB', 'Conflict confirmed — lead declined')"
+                                        rows={2}
+                                        className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-300 resize-none" />
+                                      <div className="flex gap-2">
+                                        <button onClick={() => resolveConflictHit(hit.id)}
+                                          className="text-xs bg-green-600 hover:bg-green-700 text-white font-semibold px-3 py-1.5 rounded-lg transition-colors">
+                                          Mark Resolved
+                                        </button>
+                                        <button onClick={() => { setConflictResolvingId(null); setConflictResolution(''); }}
+                                          className="text-xs text-gray-400 hover:text-gray-600 px-3 py-1.5 rounded-lg border border-gray-200">
+                                          Cancel
+                                        </button>
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <button onClick={() => { setConflictResolvingId(hit.id); setConflictResolution(''); }}
+                                      className="mt-2 text-xs text-green-600 hover:text-green-700 font-semibold underline">
+                                      Resolve →
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* ── Parties tab ── */}
+                    {conflictTab === 'parties' && (
+                      <div className="space-y-4">
+                        {/* Filter + add bar */}
+                        <div className="bg-white rounded-2xl border border-gray-200 p-4">
+                          <div className="flex flex-wrap items-end gap-3">
+                            <div className="flex-1 min-w-40">
+                              <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Search</label>
+                              <input value={conflictPartyFilter.q}
+                                onChange={e => setConflictPartyFilter(p => ({ ...p, q: e.target.value }))}
+                                onKeyDown={e => e.key === 'Enter' && fetchConflictParties()}
+                                placeholder="Name, phone, or email…"
+                                className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-300" />
+                            </div>
+                            <div>
+                              <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Type</label>
+                              <select value={conflictPartyFilter.party_type}
+                                onChange={e => setConflictPartyFilter(p => ({ ...p, party_type: e.target.value }))}
+                                className="border border-gray-200 rounded-xl px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-red-300">
+                                <option value="">All types</option>
+                                {Object.entries(PARTY_TYPE_META).map(([k, m]) => <option key={k} value={k}>{m.label}</option>)}
+                              </select>
+                            </div>
+                            <button onClick={() => fetchConflictParties(conflictPartyFilter, 0)} disabled={conflictLoading}
+                              className="flex items-center gap-1.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-sm font-semibold px-4 py-2 rounded-xl transition-colors">
+                              {conflictLoading ? <Loader size={12} className="animate-spin" /> : null} Search
+                            </button>
+                            <button onClick={() => setConflictPartyForm(f => !f)}
+                              className="flex items-center gap-1.5 border border-red-200 text-red-600 hover:bg-red-50 text-sm font-semibold px-4 py-2 rounded-xl transition-colors">
+                              + Add Party
+                            </button>
+                          </div>
+
+                          {/* Add party form */}
+                          {conflictPartyForm && (
+                            <div className="mt-4 pt-4 border-t border-gray-100">
+                              <p className="text-xs font-bold text-gray-700 mb-3">New Conflict Party</p>
+                              <div className="grid grid-cols-2 gap-3">
+                                <div className="col-span-2">
+                                  <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Full Name *</label>
+                                  <input value={conflictPartyDraft.full_name} onChange={e => setConflictPartyDraft(p => ({ ...p, full_name: e.target.value }))}
+                                    placeholder="Legal full name"
+                                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-300" />
+                                </div>
+                                <div>
+                                  <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Party Type</label>
+                                  <select value={conflictPartyDraft.party_type} onChange={e => setConflictPartyDraft(p => ({ ...p, party_type: e.target.value }))}
+                                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-red-300">
+                                    {Object.entries(PARTY_TYPE_META).map(([k, m]) => <option key={k} value={k}>{m.label}</option>)}
+                                  </select>
+                                </div>
+                                <div>
+                                  <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Case Reference</label>
+                                  <input value={conflictPartyDraft.case_ref} onChange={e => setConflictPartyDraft(p => ({ ...p, case_ref: e.target.value }))}
+                                    placeholder="e.g. 2024-CV-00123"
+                                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-300" />
+                                </div>
+                                <div>
+                                  <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Phone</label>
+                                  <input value={conflictPartyDraft.phone} onChange={e => setConflictPartyDraft(p => ({ ...p, phone: e.target.value }))}
+                                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-300" />
+                                </div>
+                                <div>
+                                  <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Email</label>
+                                  <input value={conflictPartyDraft.email} onChange={e => setConflictPartyDraft(p => ({ ...p, email: e.target.value }))}
+                                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-300" />
+                                </div>
+                                <div className="col-span-2">
+                                  <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Aliases (comma-separated)</label>
+                                  <input value={conflictPartyDraft.aliases} onChange={e => setConflictPartyDraft(p => ({ ...p, aliases: e.target.value }))}
+                                    placeholder="e.g. Bob Smith, Robert Smith Jr."
+                                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-300" />
+                                </div>
+                                <div className="col-span-2">
+                                  <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Notes</label>
+                                  <textarea value={conflictPartyDraft.notes} onChange={e => setConflictPartyDraft(p => ({ ...p, notes: e.target.value }))}
+                                    rows={2} placeholder="Internal notes about this party…"
+                                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-300 resize-none" />
+                                </div>
+                              </div>
+                              <div className="flex gap-2 mt-3">
+                                <button onClick={addConflictParty} disabled={!conflictPartyDraft.full_name.trim() || conflictSaving}
+                                  className="flex items-center gap-1.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-sm font-bold px-4 py-2 rounded-xl transition-colors">
+                                  {conflictSaving ? <Loader size={12} className="animate-spin" /> : null} Add Party
+                                </button>
+                                <button onClick={() => setConflictPartyForm(false)}
+                                  className="text-sm text-gray-400 hover:text-gray-600 px-4 py-2 rounded-xl border border-gray-200">
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Party list */}
+                        <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                          <div className="flex items-center justify-between px-5 py-3 border-b border-gray-100">
+                            <p className="text-sm font-bold text-gray-900">{conflictPartyTotal.toLocaleString()} parties</p>
+                          </div>
+                          {conflictLoading && !conflictFetched ? (
+                            <div className="flex justify-center py-12"><Loader size={18} className="animate-spin text-red-300" /></div>
+                          ) : conflictParties.length === 0 ? (
+                            <p className="text-sm text-gray-400 text-center py-10">No parties in the conflict database. Add clients and opposing parties above.</p>
+                          ) : (
+                            <div className="divide-y divide-gray-50">
+                              {conflictParties.map(p => {
+                                const meta = PARTY_TYPE_META[p.party_type] || PARTY_TYPE_META.other;
+                                return (
+                                  <div key={p.id} className="flex items-center gap-3 px-5 py-3 hover:bg-gray-50">
+                                    <div className="flex-1 min-w-0">
+                                      <div className="flex items-center gap-2 flex-wrap">
+                                        <p className="text-sm font-semibold text-gray-800">{p.full_name}</p>
+                                        <span className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${meta.color}`}>{meta.label}</span>
+                                        {!p.active && <span className="text-[11px] px-2 py-0.5 rounded-full bg-gray-100 text-gray-400">Inactive</span>}
+                                      </div>
+                                      <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5 text-xs text-gray-400">
+                                        {p.phone && <span>{p.phone}</span>}
+                                        {p.email && <span>{p.email}</span>}
+                                        {p.case_ref && <span>#{p.case_ref}</span>}
+                                        {p.aliases?.length > 0 && <span>aka: {p.aliases.join(', ')}</span>}
+                                      </div>
+                                    </div>
+                                    <button onClick={() => deleteConflictParty(p.id)}
+                                      className="text-red-300 hover:text-red-500 text-lg leading-none transition-colors shrink-0">×</button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                          {conflictPartyTotal > 50 && (
+                            <div className="flex items-center justify-center gap-3 px-5 py-3 border-t border-gray-100">
+                              <button onClick={() => { const p = Math.max(0, conflictPartyPage-1); setConflictPartyPage(p); fetchConflictParties(conflictPartyFilter, p); }}
+                                disabled={conflictPartyPage === 0}
+                                className="text-xs px-3 py-1.5 border border-gray-200 rounded-lg hover:border-red-300 disabled:opacity-40">← Prev</button>
+                              <span className="text-xs text-gray-400">Page {conflictPartyPage+1}</span>
+                              <button onClick={() => { const p = conflictPartyPage+1; setConflictPartyPage(p); fetchConflictParties(conflictPartyFilter, p); }}
+                                disabled={(conflictPartyPage+1)*50 >= conflictPartyTotal}
+                                className="text-xs px-3 py-1.5 border border-gray-200 rounded-lg hover:border-red-300 disabled:opacity-40">Next →</button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* ── Manual search tab ── */}
+                    {conflictTab === 'search' && (
+                      <div className="space-y-4">
+                        <div className="bg-white rounded-2xl border border-gray-200 p-5">
+                          <p className="text-sm font-bold text-gray-900 mb-4">Manual Conflict Search</p>
+                          <p className="text-xs text-gray-500 mb-4">Check a potential client before engagement — enter any combination of name, phone, or email.</p>
+                          <div className="grid grid-cols-3 gap-3">
+                            <div>
+                              <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Full Name</label>
+                              <input value={conflictSearch.name} onChange={e => setConflictSearch(p => ({ ...p, name: e.target.value }))}
+                                placeholder="John Smith"
+                                className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-300" />
+                            </div>
+                            <div>
+                              <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Phone</label>
+                              <input value={conflictSearch.phone} onChange={e => setConflictSearch(p => ({ ...p, phone: e.target.value }))}
+                                placeholder="555-000-1234"
+                                className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-300" />
+                            </div>
+                            <div>
+                              <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Email</label>
+                              <input value={conflictSearch.email} onChange={e => setConflictSearch(p => ({ ...p, email: e.target.value }))}
+                                placeholder="john@example.com"
+                                className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-300" />
+                            </div>
+                          </div>
+                          <button onClick={runConflictSearch} disabled={(!conflictSearch.name && !conflictSearch.phone && !conflictSearch.email) || conflictSearching}
+                            className="mt-4 flex items-center gap-1.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-sm font-bold px-5 py-2 rounded-xl transition-colors">
+                            {conflictSearching ? <Loader size={12} className="animate-spin" /> : '🔍'} Run Conflict Check
+                          </button>
+
+                          {conflictSearchResult && (
+                            <div className={`mt-4 rounded-xl p-4 ${conflictSearchResult.clear ? 'bg-green-50 border border-green-200' : 'bg-red-50 border border-red-200'}`}>
+                              {conflictSearchResult.clear ? (
+                                <div className="flex items-center gap-2 text-green-700">
+                                  <span className="text-lg">✅</span>
+                                  <p className="text-sm font-bold">Clear — no conflicts found</p>
+                                </div>
+                              ) : (
+                                <div>
+                                  <div className="flex items-center gap-2 text-red-700 mb-3">
+                                    <span className="text-lg">⚠️</span>
+                                    <p className="text-sm font-bold">{conflictSearchResult.hits.length} potential conflict{conflictSearchResult.hits.length !== 1 ? 's' : ''} found</p>
+                                  </div>
+                                  <div className="space-y-2">
+                                    {conflictSearchResult.hits.map((h, i) => (
+                                      <div key={i} className="bg-white rounded-lg px-3 py-2 border border-red-100">
+                                        <p className="text-xs font-semibold text-red-800">Match on {h.match_field}: <span className="font-mono">{h.match_value}</span></p>
+                                        <p className="text-xs text-gray-500 mt-0.5">Party: <strong>{h.party?.full_name}</strong> · Type: {h.match_type}{h.party?.case_ref ? ` · Case: ${h.party.case_ref}` : ''}</p>
+                                      </div>
+                                    ))}
+                                  </div>
+                                  <p className="text-xs text-red-600 mt-3 font-semibold">⚠ Review with supervising attorney before engagement per Model Rules 1.7–1.9.</p>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Ethics guidance */}
+                        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5">
+                          <p className="text-sm font-bold text-amber-900 mb-2">Ethical Obligations Reference</p>
+                          <div className="space-y-1.5 text-xs text-amber-800">
+                            <p><strong>ABA Model Rule 1.7</strong> — Current clients: a lawyer shall not represent a client if the representation creates a concurrent conflict.</p>
+                            <p><strong>ABA Model Rule 1.9</strong> — Former clients: a lawyer who has formerly represented a client shall not represent another adverse party in a substantially related matter.</p>
+                            <p><strong>ABA Model Rule 1.10</strong> — Imputed conflicts: conflict of one lawyer in a firm is generally imputed to all other lawyers in the firm.</p>
+                            <p className="pt-1 border-t border-amber-200 mt-1">This tool screens for potential conflicts only. A qualified attorney must review all flagged results. This does not constitute legal ethics advice.</p>
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })()}

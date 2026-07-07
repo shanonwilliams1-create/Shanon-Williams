@@ -7011,6 +7011,15 @@ async function saveLead(leadData) {
          leadData.preferred_contact||null, leadData.caller_phone||null,
          leadData.caller_state||null, resolvedOfficeId]
       );
+      // Conflict of interest check (parallel with distribution; never blocks)
+      checkConflicts(leadData.client_token, leadToken, leadData.name, leadData.phone, leadData.email)
+        .then(hits => {
+          if (hits.length) {
+            lead.conflict_hits = hits.length;
+            lead.conflict_flag = true;
+          }
+        }).catch(() => {});
+
       // Auto-assign via distribution rules (before alert loop; ignore errors)
       try {
         const distToken = await assignLeadByDistribution(leadData.client_token, leadData.case_type, resolvedOfficeId);
@@ -12634,6 +12643,294 @@ app.get('/api/attorney/pro-bono/export', requireAttorneyAuth, async (req, res) =
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
+// CONFLICT OF INTEREST CHECKING
+// ═══════════════════════════════════════════════════════════════════════════
+
+async function ensureConflictsTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_conflict_parties (
+      id             SERIAL PRIMARY KEY,
+      client_token   TEXT NOT NULL,
+      party_type     TEXT NOT NULL DEFAULT 'client'
+                       CHECK (party_type IN ('client','opposing','witness','other')),
+      full_name      TEXT NOT NULL,
+      aliases        TEXT[],
+      phone          TEXT,
+      email          TEXT,
+      case_ref       TEXT,
+      case_type      TEXT,
+      attorney_token TEXT,
+      notes          TEXT,
+      active         BOOLEAN NOT NULL DEFAULT TRUE,
+      added_by       TEXT,
+      created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS intakeai_conflict_hits (
+      id             SERIAL PRIMARY KEY,
+      client_token   TEXT NOT NULL,
+      lead_token     TEXT,
+      party_id       INTEGER REFERENCES intakeai_conflict_parties(id) ON DELETE SET NULL,
+      match_type     TEXT NOT NULL,
+      match_field    TEXT NOT NULL,
+      match_value    TEXT,
+      lead_name      TEXT,
+      lead_phone     TEXT,
+      lead_email     TEXT,
+      resolved       BOOLEAN NOT NULL DEFAULT FALSE,
+      resolved_by    TEXT,
+      resolved_at    TIMESTAMPTZ,
+      resolution     TEXT,
+      created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_conflict_parties_client ON intakeai_conflict_parties(client_token);
+    CREATE INDEX IF NOT EXISTS idx_conflict_hits_lead     ON intakeai_conflict_hits(lead_token);
+  `);
+}
+
+// Normalize a string for fuzzy matching (lowercase, strip punctuation + spaces)
+function normalizeConflict(s) {
+  return (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+// Check a new lead against the conflicts database.
+// Returns array of hit objects (empty = clear).
+async function checkConflicts(clientToken, leadToken, name, phone, email) {
+  if (!dbPool || !clientToken) return [];
+  try {
+    const { rows: parties } = await dbPool.query(
+      `SELECT * FROM intakeai_conflict_parties WHERE client_token=$1 AND active=TRUE`,
+      [clientToken]
+    );
+    if (!parties.length) return [];
+
+    const hits = [];
+    const normName  = normalizeConflict(name);
+    const normPhone = normalizeConflict(phone);
+    const normEmail = normalizeConflict(email);
+
+    for (const p of parties) {
+      // Name match: full name or any alias
+      const namesToCheck = [p.full_name, ...(p.aliases || [])];
+      for (const n of namesToCheck) {
+        const normP = normalizeConflict(n);
+        if (normP && normName && (normP === normName || normName.includes(normP) || normP.includes(normName))) {
+          hits.push({ party_id: p.id, match_type: p.party_type, match_field: 'name',
+            match_value: n, party: p, lead_name: name, lead_phone: phone, lead_email: email });
+          break;
+        }
+      }
+      // Phone match
+      if (normPhone && p.phone && normalizeConflict(p.phone) === normPhone) {
+        hits.push({ party_id: p.id, match_type: p.party_type, match_field: 'phone',
+          match_value: phone, party: p, lead_name: name, lead_phone: phone, lead_email: email });
+      }
+      // Email match
+      if (normEmail && p.email && normalizeConflict(p.email) === normEmail) {
+        hits.push({ party_id: p.id, match_type: p.party_type, match_field: 'email',
+          match_value: email, party: p, lead_name: name, lead_phone: phone, lead_email: email });
+      }
+    }
+
+    // Deduplicate by party_id+field
+    const seen = new Set();
+    const unique = hits.filter(h => {
+      const k = `${h.party_id}:${h.match_field}`;
+      if (seen.has(k)) return false;
+      seen.add(k); return true;
+    });
+
+    if (unique.length && dbPool) {
+      // Persist hits for review
+      const values = unique.map((h, i) => `($1,$2,$${i*7+3},$${i*7+4},$${i*7+5},$${i*7+6},$${i*7+7},$${i*7+8},$${i*7+9})`).join(',');
+      const params = [clientToken, leadToken];
+      for (const h of unique) {
+        params.push(h.party_id, h.match_type, h.match_field, h.match_value, name, phone, email);
+      }
+      await dbPool.query(
+        `INSERT INTO intakeai_conflict_hits
+           (client_token, lead_token, party_id, match_type, match_field, match_value, lead_name, lead_phone, lead_email)
+         VALUES ${values}`,
+        params
+      ).catch(() => {});
+    }
+
+    return unique;
+  } catch (e) {
+    console.error('[conflicts] check error:', e.message);
+    return [];
+  }
+}
+
+// ── Conflict parties CRUD ─────────────────────────────────────────────────────
+
+app.get('/api/enterprise/conflicts/parties', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.json({ parties: [] });
+  try {
+    const { q, party_type, page = 0 } = req.query;
+    const conditions = ['client_token=$1'];
+    const vals = [ct];
+    if (party_type) { conditions.push(`party_type=$${vals.length+1}`); vals.push(party_type); }
+    if (q) {
+      conditions.push(`(full_name ILIKE $${vals.length+1} OR phone ILIKE $${vals.length+1} OR email ILIKE $${vals.length+1} OR $${vals.length+1} ILIKE ANY(aliases::text[]))`);
+      vals.push(`%${q}%`);
+    }
+    const offset = parseInt(page) * 50;
+    const { rows, rowCount } = await dbPool.query(
+      `SELECT * FROM intakeai_conflict_parties WHERE ${conditions.join(' AND ')}
+       ORDER BY created_at DESC LIMIT 50 OFFSET $${vals.length+1}`,
+      [...vals, offset]
+    );
+    const { rows: tot } = await dbPool.query(
+      `SELECT COUNT(*) FROM intakeai_conflict_parties WHERE ${conditions.join(' AND ')}`, vals
+    );
+    res.json({ parties: rows, total: parseInt(tot[0].count, 10) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/enterprise/conflicts/parties', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  const { full_name, party_type, aliases, phone, email, case_ref, case_type, attorney_token, notes } = req.body || {};
+  if (!full_name?.trim()) return res.status(400).json({ error: 'full_name required' });
+  try {
+    const { rows } = await dbPool.query(
+      `INSERT INTO intakeai_conflict_parties
+         (client_token, full_name, party_type, aliases, phone, email, case_ref, case_type, attorney_token, notes, added_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+      [ct, full_name.trim(), party_type || 'client',
+       aliases?.length ? aliases : null,
+       phone || null, email || null, case_ref || null, case_type || null,
+       attorney_token || null, notes || null,
+       req.attorney.name || req.attorney.attorney_token]
+    );
+    logAuditReq(req, 'conflict_party_added', `party:${rows[0].id}`, full_name);
+    res.json({ party: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.patch('/api/enterprise/conflicts/parties/:id', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  const allowed = ['full_name','party_type','aliases','phone','email','case_ref','case_type','attorney_token','notes','active'];
+  const fields = []; const vals = [];
+  for (const k of allowed) {
+    if (req.body[k] !== undefined) { fields.push(`${k}=$${vals.length+1}`); vals.push(req.body[k]); }
+  }
+  if (!fields.length) return res.status(400).json({ error: 'Nothing to update' });
+  fields.push('updated_at=NOW()');
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_conflict_parties SET ${fields.join(',')}
+       WHERE id=$${vals.length+1} AND client_token=$${vals.length+2} RETURNING *`,
+      [...vals, req.params.id, ct]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Party not found' });
+    logAuditReq(req, 'conflict_party_updated', `party:${req.params.id}`, null);
+    res.json({ party: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.delete('/api/enterprise/conflicts/parties/:id', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  try {
+    const { rowCount } = await dbPool.query(
+      `DELETE FROM intakeai_conflict_parties WHERE id=$1 AND client_token=$2`, [req.params.id, ct]
+    );
+    if (!rowCount) return res.status(404).json({ error: 'Party not found' });
+    logAuditReq(req, 'conflict_party_deleted', `party:${req.params.id}`, null);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Bulk CSV import of conflict parties
+app.post('/api/enterprise/conflicts/parties/import', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  const { rows: parties } = req.body || {};  // [{full_name, party_type, phone, email, case_ref, ...}]
+  if (!Array.isArray(parties) || !parties.length) return res.status(400).json({ error: 'rows array required' });
+  if (parties.length > 5000) return res.status(400).json({ error: 'Max 5000 rows per import' });
+  try {
+    let imported = 0;
+    for (const p of parties) {
+      if (!p.full_name?.trim()) continue;
+      await dbPool.query(
+        `INSERT INTO intakeai_conflict_parties
+           (client_token, full_name, party_type, phone, email, case_ref, case_type, notes, added_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+         ON CONFLICT DO NOTHING`,
+        [ct, p.full_name.trim(), p.party_type || 'client',
+         p.phone || null, p.email || null, p.case_ref || null,
+         p.case_type || null, p.notes || null,
+         req.attorney.name || req.attorney.attorney_token]
+      );
+      imported++;
+    }
+    logAuditReq(req, 'conflict_parties_imported', `${imported} parties`, null);
+    res.json({ ok: true, imported });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Conflict hits ─────────────────────────────────────────────────────────────
+
+app.get('/api/enterprise/conflicts/hits', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.json({ hits: [] });
+  try {
+    const { resolved } = req.query;
+    const conditions = ['h.client_token=$1'];
+    const vals = [ct];
+    if (resolved !== undefined) { conditions.push(`h.resolved=$${vals.length+1}`); vals.push(resolved === 'true'); }
+    const { rows } = await dbPool.query(
+      `SELECT h.*,
+         p.full_name AS party_full_name, p.party_type, p.case_ref, p.case_type AS party_case_type,
+         p.attorney_token AS party_attorney_token
+       FROM intakeai_conflict_hits h
+       LEFT JOIN intakeai_conflict_parties p ON p.id=h.party_id
+       WHERE ${conditions.join(' AND ')}
+       ORDER BY h.created_at DESC LIMIT 100`,
+      vals
+    );
+    res.json({ hits: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.patch('/api/enterprise/conflicts/hits/:id/resolve', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  const { resolution } = req.body || {};
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_conflict_hits SET resolved=TRUE, resolved_by=$1, resolved_at=NOW(), resolution=$2
+       WHERE id=$3 AND client_token=$4 RETURNING *`,
+      [req.attorney.name || req.attorney.attorney_token, resolution || null, req.params.id, ct]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Hit not found' });
+    logAuditReq(req, 'conflict_hit_resolved', `hit:${req.params.id}`, resolution);
+    res.json({ hit: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Manual conflict search
+app.post('/api/enterprise/conflicts/search', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  const ct = req.attorney.client_token;
+  const { name, phone, email } = req.body || {};
+  const hits = await checkConflicts(ct, null, name, phone, email);
+  res.json({ hits, clear: hits.length === 0 });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
 // SMART LEAD DISTRIBUTION — auto-assign leads to attorneys on arrival
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -17949,6 +18246,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureIntakeScriptsTable())
     .then(() => ensureProBonoTables())
     .then(() => ensureEscalationTables())
+    .then(() => ensureConflictsTable())
     .then(() => ensureDistributionTables())
     .then(() => ensureQuoteLeadsTable())
     .then(() => startScheduler())
