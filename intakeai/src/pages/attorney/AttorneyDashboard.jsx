@@ -617,6 +617,20 @@ export default function AttorneyDashboard() {
   const [availView, setAvailView]              = useState('fleet'); // 'fleet' | 'mine'
   const WEEKDAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 
+  // Follow-up sequences (enterprise auto-drip)
+  const [followupSeqs, setFollowupSeqs]           = useState([]);
+  const [seqsFetched, setSeqsFetched]             = useState(false);
+  const [seqsLoading, setSeqsLoading]             = useState(false);
+  const [followupSaving, setFollowupSaving]       = useState(false);
+  const [myFollowupTasks, setMyFollowupTasks]     = useState([]);
+  const [followupTasksFetched, setFollowupTasksFetched] = useState(false);
+  const [showSeqForm, setShowSeqForm]             = useState(false);
+  const [seqDraft, setSeqDraft]                   = useState({ name:'', description:'', trigger_status:'new', auto_enroll:false, case_type_slug:'', steps:[] });
+  const [seqStepDraft, setSeqStepDraft]           = useState({ day_offset:'1', step_type:'task', title:'', body:'' });
+  const [followupView, setFollowupView]           = useState('tasks'); // 'tasks' | 'sequences'
+  const [enrollTarget, setEnrollTarget]           = useState({}); // seqId → lead_token
+  const [enrollSaving, setEnrollSaving]           = useState({});
+
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
   const [emailContactTotal, setEmailContactTotal] = useState(0);
@@ -1669,6 +1683,100 @@ export default function AttorneyDashboard() {
       setScriptExtraInput('');
       setScriptEditing(script.id);
     }
+  };
+
+  const fetchFollowupSequences = async () => {
+    setSeqsLoading(true);
+    try {
+      const res  = await fetch('/api/enterprise/followup-sequences', { credentials: 'include' });
+      const data = await res.json();
+      setFollowupSeqs(data.sequences || []);
+      setSeqsFetched(true);
+    } catch { /* silent */ } finally { setSeqsLoading(false); }
+  };
+
+  const fetchMyFollowupTasks = async () => {
+    try {
+      const res  = await fetch('/api/attorney/followup-tasks', { credentials: 'include' });
+      const data = await res.json();
+      setMyFollowupTasks(data.tasks || []);
+      setFollowupTasksFetched(true);
+    } catch { /* silent */ }
+  };
+
+  const createFollowupSequence = async () => {
+    if (!seqDraft.name.trim()) return;
+    setFollowupSaving(true);
+    try {
+      const res  = await fetch('/api/enterprise/followup-sequences', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(seqDraft),
+      });
+      const data = await res.json();
+      if (data.sequence) {
+        setFollowupSeqs(prev => [data.sequence, ...prev]);
+        setShowSeqForm(false);
+        setSeqDraft({ name:'', description:'', trigger_status:'new', auto_enroll:false, case_type_slug:'', steps:[] });
+      }
+    } catch { /* silent */ } finally { setFollowupSaving(false); }
+  };
+
+  const patchFollowupSequence = async (id, patch) => {
+    try {
+      const res  = await fetch(`/api/enterprise/followup-sequences/${id}`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      const data = await res.json();
+      if (data.sequence) setFollowupSeqs(prev => prev.map(s => s.id === id ? { ...s, ...data.sequence } : s));
+    } catch { /* silent */ }
+  };
+
+  const deleteFollowupSequence = async (id) => {
+    if (!window.confirm('Delete this sequence? Active enrollments will be cancelled.')) return;
+    try {
+      await fetch(`/api/enterprise/followup-sequences/${id}`, { method: 'DELETE', credentials: 'include' });
+      setFollowupSeqs(prev => prev.filter(s => s.id !== id));
+    } catch { /* silent */ }
+  };
+
+  const addSeqStep = () => {
+    if (!seqStepDraft.title.trim()) return;
+    setSeqDraft(prev => ({
+      ...prev,
+      steps: [...prev.steps, { ...seqStepDraft, day_offset: parseInt(seqStepDraft.day_offset) || 1 }],
+    }));
+    setSeqStepDraft({ day_offset: String((parseInt(seqStepDraft.day_offset)||1)+2), step_type:'task', title:'', body:'' });
+  };
+
+  const removeSeqStep = (i) => setSeqDraft(prev => ({ ...prev, steps: prev.steps.filter((_, idx) => idx !== i) }));
+
+  const enrollLead = async (seqId) => {
+    const lt = enrollTarget[seqId];
+    if (!lt) return;
+    setEnrollSaving(p => ({ ...p, [seqId]: true }));
+    try {
+      await fetch(`/api/enterprise/followup-sequences/${seqId}/enroll`, {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lead_token: lt }),
+      });
+      setEnrollTarget(p => ({ ...p, [seqId]: '' }));
+      fetchFollowupSequences();
+    } catch { /* silent */ } finally { setEnrollSaving(p => ({ ...p, [seqId]: false })); }
+  };
+
+  const completeFollowupTask = async (taskId, status) => {
+    try {
+      await fetch(`/api/attorney/followup-tasks/${taskId}`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      setMyFollowupTasks(prev => prev.filter(t => t.id !== taskId));
+    } catch { /* silent */ }
   };
 
   const fetchMyAvailability = async () => {
@@ -6644,6 +6752,7 @@ export default function AttorneyDashboard() {
                   { id: 'distribution',  label: `🔄 Distribution${distRules.filter(r=>r.active).length > 0 ? ` (${distRules.filter(r=>r.active).length})` : ''}` },
                   { id: 'conflicts',     label: `⚖️ Conflicts${conflictHits.length > 0 ? ` (${conflictHits.length})` : ''}` },
                   { id: 'availability', label: '🗓 Availability' },
+                  { id: 'followups',   label: `📬 Follow-ups${myFollowupTasks.length > 0 ? ` (${myFollowupTasks.length})` : ''}` },
                   ...(attorney?.is_firm_admin ? [
                     { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
                     { id: 'security', label: `🛡 Security${secEventsTotal > 0 && enterpriseView === 'security' ? ` (${secEventsTotal})` : ''}` },
@@ -6658,6 +6767,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'distribution' && !distFetched)             fetchDistribution();
                     if (v.id === 'conflicts'     && !conflictHitsFetched)    { fetchConflictHits(); fetchConflictParties(); }
                     if (v.id === 'availability' && !availFetched)            { fetchMyAvailability(); if (attorney?.is_firm_admin) fetchAvailFleet(); }
+                    if (v.id === 'followups'   && !followupTasksFetched)     { fetchMyFollowupTasks(); if (attorney?.is_firm_admin) fetchFollowupSequences(); }
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
                   }}
@@ -8190,6 +8300,259 @@ export default function AttorneyDashboard() {
                         <p>• Rules with <strong>blank</strong> case type / office filters act as catch-alls and match every lead (lower priority prevents them from blocking specific rules).</p>
                       </div>
                     </div>
+                  </div>
+                );
+              })()}
+
+              {/* ── Follow-up Sequences view ── */}
+              {enterpriseView === 'followups' && (() => {
+                const STEP_TYPE_META = {
+                  task:           { label: 'Task',           icon: '✅' },
+                  email_reminder: { label: 'Email Reminder', icon: '📧' },
+                  sms_reminder:   { label: 'SMS Reminder',   icon: '💬' },
+                  note:           { label: 'Note',           icon: '📝' },
+                };
+                const TRIGGER_STATUSES = ['new','contacted','qualified','booked'];
+                return (
+                  <div className="space-y-5">
+                    {/* Header */}
+                    <div className="bg-gradient-to-r from-orange-500 to-amber-500 rounded-2xl p-5 text-white">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <p className="text-lg font-bold">Automated Follow-up Sequences</p>
+                          <p className="text-orange-100 text-sm mt-0.5">Drip tasks fire automatically at configured intervals — day 1 call, day 3 email, day 7 final check-in</p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-3xl font-black">{myFollowupTasks.length}</p>
+                          <p className="text-orange-200 text-xs">tasks due</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* View toggle */}
+                    <div className="flex gap-1 bg-gray-100 rounded-xl p-1 w-fit">
+                      {[['tasks', `✅ My Tasks${myFollowupTasks.length > 0 ? ` (${myFollowupTasks.length})` : ''}`], ['sequences','⚙️ Sequences']].map(([id, label]) => (
+                        <button key={id} onClick={() => setFollowupView(id)}
+                          className={`text-xs font-semibold px-4 py-2 rounded-lg transition-colors ${followupView === id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* ── My Tasks ── */}
+                    {followupView === 'tasks' && (
+                      <div className="space-y-3">
+                        {!followupTasksFetched ? (
+                          <div className="flex justify-center py-12"><Loader size={18} className="animate-spin text-orange-400" /></div>
+                        ) : myFollowupTasks.length === 0 ? (
+                          <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center">
+                            <p className="text-3xl mb-2">📭</p>
+                            <p className="text-sm font-semibold text-gray-700">No follow-up tasks due</p>
+                            <p className="text-xs text-gray-400 mt-1">Tasks appear here when a sequence step fires for one of your leads.</p>
+                          </div>
+                        ) : myFollowupTasks.map(task => {
+                          const meta = STEP_TYPE_META[task.step_type] || STEP_TYPE_META.task;
+                          const overdue = new Date(task.due_at) < new Date();
+                          return (
+                            <div key={task.id} className={`bg-white rounded-2xl border shadow-sm p-5 ${overdue ? 'border-red-200' : 'border-gray-200'}`}>
+                              <div className="flex items-start gap-3">
+                                <span className="text-xl shrink-0">{meta.icon}</span>
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <p className="text-sm font-bold text-gray-900">{task.title}</p>
+                                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-orange-100 text-orange-700 font-semibold">{meta.label}</span>
+                                    {overdue && <span className="text-[11px] px-2 py-0.5 rounded-full bg-red-100 text-red-600 font-semibold">Overdue</span>}
+                                  </div>
+                                  <p className="text-xs text-gray-500 mt-1">
+                                    Lead: <strong className="text-gray-800">{task.lead_name || '—'}</strong>
+                                    {task.lead_phone && ` · ${task.lead_phone}`}
+                                    {task.case_type && ` · ${task.case_type}`}
+                                  </p>
+                                  {task.body && <p className="text-xs text-gray-400 mt-1">{task.body}</p>}
+                                  <p className="text-xs text-gray-300 mt-1">
+                                    Due {new Date(task.due_at).toLocaleDateString()} · Sequence: {task.sequence_name}
+                                  </p>
+                                  <div className="flex gap-2 mt-3">
+                                    <button onClick={() => completeFollowupTask(task.id, 'done')}
+                                      className="text-xs bg-green-600 hover:bg-green-700 text-white font-semibold px-3 py-1.5 rounded-lg transition-colors">
+                                      ✓ Done
+                                    </button>
+                                    <button onClick={() => completeFollowupTask(task.id, 'skipped')}
+                                      className="text-xs border border-gray-200 text-gray-400 hover:text-gray-600 px-3 py-1.5 rounded-lg transition-colors">
+                                      Skip
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* ── Sequences (admin) ── */}
+                    {followupView === 'sequences' && (
+                      <div className="space-y-4">
+                        {attorney?.is_firm_admin && (
+                          <div className="flex justify-end">
+                            <button onClick={() => setShowSeqForm(f => !f)}
+                              className="flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold px-4 py-2 rounded-xl transition-colors">
+                              + New Sequence
+                            </button>
+                          </div>
+                        )}
+
+                        {/* Create sequence form */}
+                        {showSeqForm && (
+                          <div className="bg-white rounded-2xl border border-orange-200 p-5 shadow-sm space-y-4">
+                            <p className="text-sm font-bold text-gray-900">New Follow-up Sequence</p>
+                            <div className="grid grid-cols-2 gap-3">
+                              <div className="col-span-2">
+                                <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Name *</label>
+                                <input value={seqDraft.name} onChange={e => setSeqDraft(p => ({ ...p, name: e.target.value }))}
+                                  placeholder="e.g. Personal Injury 7-Day Drip"
+                                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-300" />
+                              </div>
+                              <div>
+                                <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Trigger on status</label>
+                                <select value={seqDraft.trigger_status} onChange={e => setSeqDraft(p => ({ ...p, trigger_status: e.target.value }))}
+                                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-orange-300">
+                                  {TRIGGER_STATUSES.map(s => <option key={s} value={s}>{s.charAt(0).toUpperCase()+s.slice(1)}</option>)}
+                                </select>
+                              </div>
+                              <div>
+                                <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Case type filter (optional)</label>
+                                <input value={seqDraft.case_type_slug} onChange={e => setSeqDraft(p => ({ ...p, case_type_slug: e.target.value }))}
+                                  placeholder="blank = all"
+                                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-300" />
+                              </div>
+                              <div className="col-span-2 flex items-center gap-3">
+                                <button onClick={() => setSeqDraft(p => ({ ...p, auto_enroll: !p.auto_enroll }))}
+                                  className={`relative w-10 h-5 rounded-full transition-colors ${seqDraft.auto_enroll ? 'bg-orange-500' : 'bg-gray-300'}`}>
+                                  <span className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${seqDraft.auto_enroll ? 'translate-x-5' : ''}`} />
+                                </button>
+                                <span className="text-xs text-gray-600 font-semibold">Auto-enroll new leads matching this filter</span>
+                              </div>
+                            </div>
+
+                            {/* Steps builder */}
+                            <div>
+                              <p className="text-xs font-bold text-gray-700 mb-2">Steps</p>
+                              {seqDraft.steps.length === 0 && <p className="text-xs text-gray-400 mb-2">No steps yet — add at least one below.</p>}
+                              <div className="space-y-1.5 mb-3">
+                                {seqDraft.steps.map((step, i) => (
+                                  <div key={i} className="flex items-center gap-2 bg-orange-50 rounded-xl px-3 py-2">
+                                    <span className="text-base">{STEP_TYPE_META[step.step_type]?.icon}</span>
+                                    <span className="text-xs font-semibold text-gray-700 w-14 shrink-0">Day {step.day_offset}</span>
+                                    <span className="text-xs text-gray-600 flex-1 truncate">{step.title}</span>
+                                    <button onClick={() => removeSeqStep(i)} className="text-red-300 hover:text-red-500 text-lg leading-none">×</button>
+                                  </div>
+                                ))}
+                              </div>
+                              <div className="flex flex-wrap gap-2 items-end">
+                                <div>
+                                  <label className="text-[11px] font-semibold text-gray-400 uppercase mb-1 block">Day</label>
+                                  <input type="number" min="0" value={seqStepDraft.day_offset}
+                                    onChange={e => setSeqStepDraft(p => ({ ...p, day_offset: e.target.value }))}
+                                    className="w-16 border border-gray-200 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-300" />
+                                </div>
+                                <div>
+                                  <label className="text-[11px] font-semibold text-gray-400 uppercase mb-1 block">Type</label>
+                                  <select value={seqStepDraft.step_type} onChange={e => setSeqStepDraft(p => ({ ...p, step_type: e.target.value }))}
+                                    className="border border-gray-200 rounded-lg px-2 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-orange-300">
+                                    {Object.entries(STEP_TYPE_META).map(([k,m]) => <option key={k} value={k}>{m.icon} {m.label}</option>)}
+                                  </select>
+                                </div>
+                                <div className="flex-1 min-w-40">
+                                  <label className="text-[11px] font-semibold text-gray-400 uppercase mb-1 block">Title</label>
+                                  <input value={seqStepDraft.title} onChange={e => setSeqStepDraft(p => ({ ...p, title: e.target.value }))}
+                                    placeholder="e.g. Call to check in"
+                                    className="w-full border border-gray-200 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-300" />
+                                </div>
+                                <button onClick={addSeqStep} disabled={!seqStepDraft.title.trim()}
+                                  className="text-xs bg-orange-100 hover:bg-orange-200 text-orange-700 font-bold px-3 py-1.5 rounded-lg transition-colors disabled:opacity-40">
+                                  + Add Step
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="flex gap-2 pt-2 border-t border-gray-100">
+                              <button onClick={createFollowupSequence} disabled={!seqDraft.name.trim() || seqDraft.steps.length === 0 || followupSaving}
+                                className="flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white text-sm font-bold px-4 py-2 rounded-xl transition-colors">
+                                {followupSaving ? <Loader size={12} className="animate-spin" /> : null} Create Sequence
+                              </button>
+                              <button onClick={() => setShowSeqForm(false)}
+                                className="text-sm text-gray-400 hover:text-gray-600 px-4 py-2 rounded-xl border border-gray-200">Cancel</button>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Sequence list */}
+                        {seqsLoading && !seqsFetched ? (
+                          <div className="flex justify-center py-12"><Loader size={18} className="animate-spin text-orange-400" /></div>
+                        ) : followupSeqs.length === 0 ? (
+                          <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center">
+                            <p className="text-3xl mb-2">📬</p>
+                            <p className="text-sm font-semibold text-gray-700">No follow-up sequences yet</p>
+                            <p className="text-xs text-gray-400 mt-1">Create a sequence to automate your attorney follow-up pipeline.</p>
+                          </div>
+                        ) : followupSeqs.map(seq => (
+                          <div key={seq.id} className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                            <div className="flex items-center gap-3 px-5 py-4">
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <p className="text-sm font-bold text-gray-900">{seq.name}</p>
+                                  <span className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${seq.active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-400'}`}>
+                                    {seq.active ? 'Active' : 'Paused'}
+                                  </span>
+                                  {seq.auto_enroll && <span className="text-[11px] px-2 py-0.5 rounded-full bg-orange-100 text-orange-700 font-semibold">Auto-enroll</span>}
+                                  {seq.case_type_slug && <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-mono">{seq.case_type_slug}</span>}
+                                </div>
+                                <p className="text-xs text-gray-400 mt-0.5">
+                                  {(seq.steps||[]).length} step{(seq.steps||[]).length !== 1?'s':''} ·
+                                  Trigger: {seq.trigger_status} ·
+                                  {parseInt(seq.active_enrollments||0)} active enrollment{parseInt(seq.active_enrollments||0)!==1?'s':''}
+                                </p>
+                                {/* Step timeline */}
+                                {(seq.steps||[]).length > 0 && (
+                                  <div className="flex items-center gap-1.5 mt-2 flex-wrap">
+                                    {(seq.steps||[]).sort((a,b)=>a.day_offset-b.day_offset).map((step, i) => (
+                                      <div key={step.id || i} className="flex items-center gap-1">
+                                        <span className="text-[11px] bg-orange-50 border border-orange-100 text-orange-700 px-2 py-0.5 rounded-full font-semibold">
+                                          {STEP_TYPE_META[step.step_type]?.icon} Day {step.day_offset}
+                                        </span>
+                                        {i < (seq.steps||[]).length-1 && <span className="text-gray-200 text-xs">→</span>}
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <button onClick={() => patchFollowupSequence(seq.id, { active: !seq.active })}
+                                  className={`text-xs px-3 py-1.5 rounded-lg font-semibold border transition-colors ${seq.active ? 'border-amber-200 text-amber-600 hover:bg-amber-50' : 'border-green-200 text-green-600 hover:bg-green-50'}`}>
+                                  {seq.active ? 'Pause' : 'Resume'}
+                                </button>
+                                <button onClick={() => deleteFollowupSequence(seq.id)}
+                                  className="text-xs px-3 py-1.5 rounded-lg border border-red-100 text-red-400 hover:bg-red-50 transition-colors">
+                                  Delete
+                                </button>
+                              </div>
+                            </div>
+                            {/* Manual enroll */}
+                            <div className="border-t border-gray-50 px-5 py-3 flex items-center gap-2">
+                              <span className="text-xs text-gray-400 font-semibold">Enroll lead:</span>
+                              <input value={enrollTarget[seq.id]||''} onChange={e => setEnrollTarget(p => ({ ...p, [seq.id]: e.target.value }))}
+                                placeholder="Lead token…"
+                                className="flex-1 text-xs border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-orange-300 font-mono" />
+                              <button onClick={() => enrollLead(seq.id)} disabled={!enrollTarget[seq.id] || enrollSaving[seq.id]}
+                                className="text-xs bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white font-semibold px-3 py-1.5 rounded-lg transition-colors">
+                                {enrollSaving[seq.id] ? <Loader size={10} className="animate-spin inline" /> : 'Enroll'}
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 );
               })()}

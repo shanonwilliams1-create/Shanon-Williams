@@ -7011,6 +7011,20 @@ async function saveLead(leadData) {
          leadData.preferred_contact||null, leadData.caller_phone||null,
          leadData.caller_state||null, resolvedOfficeId]
       );
+      // Auto-enroll in matching follow-up sequences (fire-and-forget)
+      if (leadData.client_token) {
+        dbPool.query(`
+          SELECT id FROM intakeai_followup_sequences
+          WHERE client_token=$1 AND auto_enroll=TRUE AND active=TRUE
+            AND (case_type_slug IS NULL OR $2 ILIKE '%' || case_type_slug || '%')
+            AND (trigger_status='new' OR trigger_status IS NULL)
+        `, [leadData.client_token, leadData.case_type || '']).then(({ rows: autoSeqs }) => {
+          for (const seq of autoSeqs) {
+            enrollInSequence(seq.id, leadData.client_token, leadToken, null, 'auto').catch(() => {});
+          }
+        }).catch(() => {});
+      }
+
       // Conflict of interest check (parallel with distribution; never blocks)
       checkConflicts(leadData.client_token, leadToken, leadData.name, leadData.phone, leadData.email)
         .then(hits => {
@@ -10853,6 +10867,10 @@ function startScheduler() {
   setInterval(() => { runEscalationRules().catch(console.error); }, 30 * 60 * 1000);
   setTimeout(() => { runEscalationRules().catch(console.error); }, 90_000); // check 90s after startup
 
+  // Follow-up sequence scheduler — every hour
+  setInterval(() => { runFollowupScheduler().catch(console.error); }, 60 * 60 * 1000);
+  setTimeout(() => { runFollowupScheduler().catch(console.error); }, 120_000);
+
   console.log('Scheduler: worldwide outreach engine started');
 }
 
@@ -13146,6 +13164,389 @@ app.post('/api/enterprise/conflicts/search', requireAttorneyAuth, async (req, re
   const { name, phone, email } = req.body || {};
   const hits = await checkConflicts(ct, null, name, phone, email);
   res.json({ hits, clear: hits.length === 0 });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// AUTOMATED FOLLOW-UP SEQUENCES
+// ═══════════════════════════════════════════════════════════════════════════
+
+async function ensureFollowupSequenceTables() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_followup_sequences (
+      id             SERIAL PRIMARY KEY,
+      client_token   TEXT NOT NULL,
+      name           TEXT NOT NULL,
+      description    TEXT,
+      trigger_status TEXT NOT NULL DEFAULT 'new',
+      auto_enroll    BOOLEAN NOT NULL DEFAULT FALSE,
+      case_type_slug TEXT,
+      active         BOOLEAN NOT NULL DEFAULT TRUE,
+      created_by     TEXT,
+      created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS intakeai_followup_steps (
+      id           SERIAL PRIMARY KEY,
+      sequence_id  INTEGER NOT NULL REFERENCES intakeai_followup_sequences(id) ON DELETE CASCADE,
+      day_offset   INTEGER NOT NULL,
+      step_type    TEXT NOT NULL DEFAULT 'task'
+                     CHECK (step_type IN ('task','email_reminder','sms_reminder','note')),
+      title        TEXT NOT NULL,
+      body         TEXT,
+      sort_order   INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS intakeai_followup_enrollments (
+      id              SERIAL PRIMARY KEY,
+      sequence_id     INTEGER NOT NULL REFERENCES intakeai_followup_sequences(id) ON DELETE CASCADE,
+      client_token    TEXT NOT NULL,
+      lead_token      TEXT NOT NULL,
+      attorney_token  TEXT,
+      enrolled_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      enrolled_by     TEXT,
+      status          TEXT NOT NULL DEFAULT 'active'
+                        CHECK (status IN ('active','completed','cancelled')),
+      completed_at    TIMESTAMPTZ,
+      UNIQUE(sequence_id, lead_token)
+    );
+    CREATE TABLE IF NOT EXISTS intakeai_followup_tasks (
+      id              SERIAL PRIMARY KEY,
+      enrollment_id   INTEGER NOT NULL REFERENCES intakeai_followup_enrollments(id) ON DELETE CASCADE,
+      step_id         INTEGER NOT NULL REFERENCES intakeai_followup_steps(id) ON DELETE CASCADE,
+      client_token    TEXT NOT NULL,
+      lead_token      TEXT NOT NULL,
+      attorney_token  TEXT,
+      due_at          TIMESTAMPTZ NOT NULL,
+      step_type       TEXT NOT NULL,
+      title           TEXT NOT NULL,
+      body            TEXT,
+      status          TEXT NOT NULL DEFAULT 'pending'
+                        CHECK (status IN ('pending','done','skipped')),
+      completed_at    TIMESTAMPTZ,
+      completed_by    TEXT,
+      created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_followup_tasks_due
+      ON intakeai_followup_tasks(due_at) WHERE status='pending';
+    CREATE INDEX IF NOT EXISTS idx_followup_enrollments_lead
+      ON intakeai_followup_enrollments(lead_token, client_token);
+  `);
+}
+
+// Enroll a lead into a sequence, creating all future tasks at once
+async function enrollInSequence(sequenceId, clientToken, leadToken, attorneyToken, enrolledBy) {
+  if (!dbPool) return null;
+  try {
+    // Get sequence + steps
+    const { rows: seqs } = await dbPool.query(
+      `SELECT s.*, json_agg(st ORDER BY st.sort_order, st.day_offset) AS steps
+       FROM intakeai_followup_sequences s
+       JOIN intakeai_followup_steps st ON st.sequence_id=s.id
+       WHERE s.id=$1 AND s.client_token=$2 AND s.active=TRUE
+       GROUP BY s.id`, [sequenceId, clientToken]
+    );
+    if (!seqs.length || !seqs[0].steps) return null;
+    const seq = seqs[0];
+
+    // Upsert enrollment
+    const { rows: enroll } = await dbPool.query(
+      `INSERT INTO intakeai_followup_enrollments
+         (sequence_id, client_token, lead_token, attorney_token, enrolled_by)
+       VALUES ($1,$2,$3,$4,$5)
+       ON CONFLICT (sequence_id, lead_token) DO UPDATE SET
+         status='active', enrolled_at=NOW(), attorney_token=EXCLUDED.attorney_token
+       RETURNING *`,
+      [sequenceId, clientToken, leadToken, attorneyToken || null, enrolledBy || null]
+    );
+    const enrollment = enroll[0];
+
+    // Delete any existing pending tasks for this enrollment (re-enroll resets)
+    await dbPool.query(
+      `DELETE FROM intakeai_followup_tasks WHERE enrollment_id=$1 AND status='pending'`,
+      [enrollment.id]
+    );
+
+    // Create tasks for each step
+    const now = new Date();
+    for (const step of seq.steps) {
+      const dueAt = new Date(now);
+      dueAt.setDate(dueAt.getDate() + (step.day_offset || 0));
+      dueAt.setHours(9, 0, 0, 0); // 9am on the due day
+      await dbPool.query(
+        `INSERT INTO intakeai_followup_tasks
+           (enrollment_id, step_id, client_token, lead_token, attorney_token,
+            due_at, step_type, title, body)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [enrollment.id, step.id, clientToken, leadToken,
+         attorneyToken || null, dueAt.toISOString(),
+         step.step_type, step.title, step.body || null]
+      );
+    }
+    return enrollment;
+  } catch (e) {
+    console.error('[followup] enroll error:', e.message);
+    return null;
+  }
+}
+
+// Scheduler: fire due tasks (runs every hour)
+async function runFollowupScheduler() {
+  if (!dbPool) return;
+  try {
+    const { rows: dueTasks } = await dbPool.query(`
+      SELECT t.*, l.name AS lead_name, l.phone AS lead_phone, l.email AS lead_email,
+             a.email AS attorney_email, a.name AS attorney_name
+      FROM intakeai_followup_tasks t
+      JOIN intakeai_leads l ON l.lead_token=t.lead_token
+      LEFT JOIN intakeai_attorneys a ON a.attorney_token=t.attorney_token AND a.client_token=t.client_token
+      WHERE t.status='pending' AND t.due_at <= NOW()
+      LIMIT 200
+    `);
+
+    for (const task of dueTasks) {
+      // Mark as done first to prevent re-firing on error
+      await dbPool.query(
+        `UPDATE intakeai_followup_tasks SET status='done', completed_at=NOW() WHERE id=$1`,
+        [task.id]
+      );
+
+      // Send email reminder if attorney email available
+      if ((task.step_type === 'email_reminder' || task.step_type === 'task') && task.attorney_email) {
+        const subject = `Follow-up due: ${task.title} — ${task.lead_name || 'Lead'}`;
+        const html = `
+          <div style="font-family:sans-serif;max-width:600px;margin:0 auto">
+            <div style="background:#7c3aed;padding:20px;border-radius:12px 12px 0 0">
+              <h2 style="color:#fff;margin:0">📬 Follow-up Task Due</h2>
+            </div>
+            <div style="background:#fff;border:1px solid #e5e7eb;border-top:0;padding:24px;border-radius:0 0 12px 12px">
+              <p style="font-size:18px;font-weight:700;color:#111">${task.title}</p>
+              ${task.body ? `<p style="color:#555;margin-top:8px">${task.body}</p>` : ''}
+              <hr style="margin:20px 0;border:none;border-top:1px solid #f3f4f6"/>
+              <p style="color:#999;font-size:13px">Lead: <strong style="color:#111">${task.lead_name || '—'}</strong></p>
+              ${task.lead_phone ? `<p style="color:#999;font-size:13px">Phone: ${task.lead_phone}</p>` : ''}
+              <p style="color:#bbb;font-size:12px;margin-top:16px">This task was generated by an automated follow-up sequence in IntakeAI.</p>
+            </div>
+          </div>`;
+        await sendHtmlEmail(task.attorney_email, subject, html, task.title).catch(() => {});
+      }
+
+      // Check if all tasks for this enrollment are done
+      const { rows: remaining } = await dbPool.query(
+        `SELECT id FROM intakeai_followup_tasks WHERE enrollment_id=$1 AND status='pending'`,
+        [task.enrollment_id]
+      );
+      if (!remaining.length) {
+        await dbPool.query(
+          `UPDATE intakeai_followup_enrollments SET status='completed', completed_at=NOW() WHERE id=$1`,
+          [task.enrollment_id]
+        );
+      }
+    }
+  } catch (e) {
+    console.error('[followup-scheduler]', e.message);
+  }
+}
+
+// ── Sequence CRUD ─────────────────────────────────────────────────────────────
+
+app.get('/api/enterprise/followup-sequences', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.json({ sequences: [] });
+  try {
+    const { rows } = await dbPool.query(`
+      SELECT s.*,
+        (SELECT json_agg(st ORDER BY st.sort_order, st.day_offset)
+         FROM intakeai_followup_steps st WHERE st.sequence_id=s.id) AS steps,
+        (SELECT COUNT(*) FROM intakeai_followup_enrollments e
+         WHERE e.sequence_id=s.id AND e.status='active') AS active_enrollments
+      FROM intakeai_followup_sequences s
+      WHERE s.client_token=$1
+      ORDER BY s.created_at DESC`, [ct]
+    );
+    res.json({ sequences: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/enterprise/followup-sequences', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  const { name, description, trigger_status, auto_enroll, case_type_slug, steps } = req.body || {};
+  if (!name?.trim()) return res.status(400).json({ error: 'name required' });
+  try {
+    const { rows: seqRows } = await dbPool.query(
+      `INSERT INTO intakeai_followup_sequences
+         (client_token, name, description, trigger_status, auto_enroll, case_type_slug, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [ct, name.trim(), description || null, trigger_status || 'new',
+       auto_enroll || false, case_type_slug || null,
+       req.attorney.name || req.attorney.attorney_token]
+    );
+    const seq = seqRows[0];
+    // Insert steps
+    if (Array.isArray(steps) && steps.length) {
+      for (const [i, step] of steps.entries()) {
+        await dbPool.query(
+          `INSERT INTO intakeai_followup_steps
+             (sequence_id, day_offset, step_type, title, body, sort_order)
+           VALUES ($1,$2,$3,$4,$5,$6)`,
+          [seq.id, step.day_offset ?? i, step.step_type || 'task',
+           step.title || `Step ${i+1}`, step.body || null, i]
+        );
+      }
+    }
+    logAuditReq(req, 'followup_sequence_created', `seq:${seq.id}`, name);
+    res.json({ sequence: { ...seq, steps: steps || [] } });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.patch('/api/enterprise/followup-sequences/:id', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  const allowed = ['name','description','trigger_status','auto_enroll','case_type_slug','active'];
+  const fields = []; const vals = [];
+  for (const k of allowed) {
+    if (req.body[k] !== undefined) { fields.push(`${k}=$${vals.length+1}`); vals.push(req.body[k]); }
+  }
+  if (!fields.length) return res.status(400).json({ error: 'Nothing to update' });
+  fields.push('updated_at=NOW()');
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_followup_sequences SET ${fields.join(',')}
+       WHERE id=$${vals.length+1} AND client_token=$${vals.length+2} RETURNING *`,
+      [...vals, req.params.id, ct]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Sequence not found' });
+    res.json({ sequence: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.delete('/api/enterprise/followup-sequences/:id', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  try {
+    const { rowCount } = await dbPool.query(
+      `DELETE FROM intakeai_followup_sequences WHERE id=$1 AND client_token=$2`, [req.params.id, ct]
+    );
+    if (!rowCount) return res.status(404).json({ error: 'Sequence not found' });
+    logAuditReq(req, 'followup_sequence_deleted', `seq:${req.params.id}`, null);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Steps CRUD ────────────────────────────────────────────────────────────────
+
+app.post('/api/enterprise/followup-sequences/:id/steps', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  const { day_offset, step_type, title, body } = req.body || {};
+  if (title == null || day_offset == null) return res.status(400).json({ error: 'day_offset and title required' });
+  try {
+    const { rows: seq } = await dbPool.query(
+      `SELECT id FROM intakeai_followup_sequences WHERE id=$1 AND client_token=$2`, [req.params.id, ct]
+    );
+    if (!seq.length) return res.status(404).json({ error: 'Sequence not found' });
+    const { rows } = await dbPool.query(
+      `INSERT INTO intakeai_followup_steps (sequence_id, day_offset, step_type, title, body)
+       VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+      [req.params.id, parseInt(day_offset), step_type || 'task', title, body || null]
+    );
+    res.json({ step: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.delete('/api/enterprise/followup-sequences/:id/steps/:stepId', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  try {
+    await dbPool.query(`DELETE FROM intakeai_followup_steps WHERE id=$1 AND sequence_id=$2`,
+      [req.params.stepId, req.params.id]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Enrollments ───────────────────────────────────────────────────────────────
+
+app.post('/api/enterprise/followup-sequences/:id/enroll', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  const { lead_token, attorney_token } = req.body || {};
+  if (!lead_token) return res.status(400).json({ error: 'lead_token required' });
+  const enrollment = await enrollInSequence(
+    parseInt(req.params.id), ct, lead_token,
+    attorney_token || null,
+    req.attorney.name || req.attorney.attorney_token
+  );
+  if (!enrollment) return res.status(400).json({ error: 'Enrollment failed — sequence not found or has no steps' });
+  logAuditReq(req, 'followup_enrolled', `seq:${req.params.id}`, `lead:${lead_token}`);
+  res.json({ enrollment });
+});
+
+app.delete('/api/enterprise/followup-sequences/:id/enroll/:leadToken', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  try {
+    await dbPool.query(
+      `UPDATE intakeai_followup_enrollments SET status='cancelled'
+       WHERE sequence_id=$1 AND lead_token=$2 AND client_token=$3`,
+      [req.params.id, req.params.leadToken, ct]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Tasks view ────────────────────────────────────────────────────────────────
+
+// Attorney sees their own pending tasks
+app.get('/api/attorney/followup-tasks', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  const at = req.attorney.attorney_token;
+  if (!dbPool) return res.json({ tasks: [] });
+  try {
+    const { rows } = await dbPool.query(`
+      SELECT t.*, l.name AS lead_name, l.phone AS lead_phone, l.case_type,
+             s.name AS sequence_name
+      FROM intakeai_followup_tasks t
+      JOIN intakeai_leads l ON l.lead_token=t.lead_token
+      JOIN intakeai_followup_enrollments e ON e.id=t.enrollment_id
+      JOIN intakeai_followup_sequences s ON s.id=e.sequence_id
+      WHERE t.client_token=$1 AND t.attorney_token=$2 AND t.status='pending'
+      ORDER BY t.due_at ASC
+      LIMIT 100
+    `, [ct, at]);
+    res.json({ tasks: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.patch('/api/attorney/followup-tasks/:id', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  const at = req.attorney.attorney_token;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  const { status } = req.body || {};
+  if (!['done','skipped'].includes(status)) return res.status(400).json({ error: 'status must be done or skipped' });
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_followup_tasks SET status=$1, completed_at=NOW(), completed_by=$2
+       WHERE id=$3 AND client_token=$4 AND attorney_token=$5 RETURNING *`,
+      [status, req.attorney.name || at, req.params.id, ct, at]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Task not found' });
+    // Check if enrollment is complete
+    const { rows: rem } = await dbPool.query(
+      `SELECT id FROM intakeai_followup_tasks WHERE enrollment_id=$1 AND status='pending'`,
+      [rows[0].enrollment_id]
+    );
+    if (!rem.length) {
+      await dbPool.query(
+        `UPDATE intakeai_followup_enrollments SET status='completed', completed_at=NOW() WHERE id=$1`,
+        [rows[0].enrollment_id]
+      );
+    }
+    res.json({ task: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -18472,6 +18873,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureProBonoTables())
     .then(() => ensureEscalationTables())
     .then(() => ensureAvailabilityTables())
+    .then(() => ensureFollowupSequenceTables())
     .then(() => ensureConflictsTable())
     .then(() => ensureDistributionTables())
     .then(() => ensureQuoteLeadsTable())
