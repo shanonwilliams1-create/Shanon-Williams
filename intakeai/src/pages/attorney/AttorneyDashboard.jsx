@@ -493,6 +493,14 @@ export default function AttorneyDashboard() {
   const [capacityData, setCapacityData]                   = useState([]); // per-attorney load
   const [capacitySaving, setCapacitySaving]               = useState({}); // token → bool
   const [capacityEdits, setCapacityEdits]                 = useState({}); // token → string (draft value)
+  const [allLeads, setAllLeads]                           = useState([]);
+  const [allLeadsTotal, setAllLeadsTotal]                 = useState(0);
+  const [allLeadsLoading, setAllLeadsLoading]             = useState(false);
+  const [allLeadsOffset, setAllLeadsOffset]               = useState(0);
+  const [allLeadsFilters, setAllLeadsFilters]             = useState({ status: '', attorney_token: '', office_id: '', from: '', to: '' });
+  const [reassigning, setReassigning]                     = useState({}); // lead_token → bool
+  const [reassignTarget, setReassignTarget]               = useState({}); // lead_token → attorney_token
+  const [adminSaving, setAdminSaving]                     = useState({}); // attorney_token → bool
 
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
@@ -1200,6 +1208,57 @@ export default function AttorneyDashboard() {
         setCapacityEdits(p => { const n = { ...p }; delete n[token]; return n; });
       }
     } catch { /* silent */ } finally { setCapacitySaving(p => ({ ...p, [token]: false })); }
+  };
+
+  const fetchAllLeads = async (filters = allLeadsFilters, offset = 0) => {
+    setAllLeadsLoading(true);
+    try {
+      const params = new URLSearchParams({ limit: '50', offset: String(offset) });
+      Object.entries(filters).forEach(([k, v]) => { if (v) params.set(k, v); });
+      const res = await fetch(`/api/enterprise/all-leads?${params}`, { credentials: 'include' });
+      const d = await res.json();
+      setAllLeads(d.leads || []);
+      setAllLeadsTotal(d.total || 0);
+      setAllLeadsOffset(offset);
+    } catch { /* silent */ } finally { setAllLeadsLoading(false); }
+  };
+
+  const reassignLead = async (leadToken, attorneyToken) => {
+    setReassigning(p => ({ ...p, [leadToken]: true }));
+    try {
+      const res = await fetch(`/api/enterprise/leads/${leadToken}/reassign`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ attorney_token: attorneyToken || null }),
+      });
+      if (res.ok) {
+        setAllLeads(prev => prev.map(l => {
+          if (l.lead_token !== leadToken) return l;
+          const atty = enterpriseAttorneys.find(a => a.attorney_token === attorneyToken);
+          return { ...l, claimed_by: attorneyToken || null, attorney_name: atty?.name || null, attorney_status: attorneyToken ? 'new' : null };
+        }));
+        setReassignTarget(p => { const n = { ...p }; delete n[leadToken]; return n; });
+      }
+    } catch { /* silent */ } finally { setReassigning(p => ({ ...p, [leadToken]: false })); }
+  };
+
+  const toggleAdmin = async (token, makeAdmin) => {
+    setAdminSaving(p => ({ ...p, [token]: true }));
+    try {
+      const res = await fetch(`/api/enterprise/attorneys/${token}/admin`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_firm_admin: makeAdmin }),
+      });
+      if (res.ok) {
+        setEnterpriseAttorneys(prev => prev.map(a =>
+          a.attorney_token === token ? { ...a, is_firm_admin: makeAdmin } : a
+        ));
+        setCapacityData(prev => prev.map(a =>
+          a.attorney_token === token ? { ...a, is_firm_admin: makeAdmin } : a
+        ));
+      }
+    } catch { /* silent */ } finally { setAdminSaving(p => ({ ...p, [token]: false })); }
   };
 
   const saveOffice = async () => {
@@ -5484,9 +5543,13 @@ export default function AttorneyDashboard() {
                   { id: 'offices',   label: '🏢 Offices' },
                   { id: 'sla',       label: `⏱ SLA${totalBreached > 0 ? ` (${totalBreached})` : ''}` },
                   { id: 'attorneys', label: '👥 Attorneys' },
+                  { id: 'leads',     label: `📋 Lead Board${allLeadsTotal > 0 && enterpriseView === 'leads' ? ` (${allLeadsTotal})` : ''}` },
                   { id: 'report',    label: '📊 Report' },
                 ].map(v => (
-                  <button key={v.id} onClick={() => setEnterpriseView(v.id)}
+                  <button key={v.id} onClick={() => {
+                    setEnterpriseView(v.id);
+                    if (v.id === 'leads' && allLeads.length === 0) fetchAllLeads();
+                  }}
                     className={`px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${
                       enterpriseView === v.id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
                     }`}>
@@ -5859,6 +5922,7 @@ export default function AttorneyDashboard() {
                                 <div className="flex-1 min-w-0">
                                   <div className="flex items-center gap-2 flex-wrap">
                                     <p className="text-sm font-semibold text-gray-800">{atty.name}</p>
+                                    {atty.is_firm_admin && <span className="text-[10px] bg-violet-200 text-violet-800 px-1.5 py-0.5 rounded-full font-bold uppercase tracking-wide">Admin</span>}
                                     {full && <span className="text-[10px] bg-amber-200 text-amber-800 px-1.5 py-0.5 rounded-full font-bold uppercase tracking-wide">At Capacity</span>}
                                   </div>
                                   <p className="text-xs text-gray-400 truncate">{atty.email}</p>
@@ -5927,6 +5991,22 @@ export default function AttorneyDashboard() {
                                     )}
                                   </div>
                                 </div>
+                                {/* Admin toggle — only firm admins can promote/demote */}
+                                {attorney?.is_firm_admin && atty.attorney_token !== attorney?.attorney_token && (
+                                  <div className="mt-1.5 flex items-center justify-between">
+                                    <span className="text-[11px] text-gray-400">Firm admin access</span>
+                                    <button
+                                      onClick={() => toggleAdmin(atty.attorney_token, !atty.is_firm_admin)}
+                                      disabled={adminSaving[atty.attorney_token]}
+                                      className={`text-[11px] px-2.5 py-1 rounded-lg border font-semibold transition-colors disabled:opacity-50 ${
+                                        atty.is_firm_admin
+                                          ? 'border-violet-300 bg-violet-100 text-violet-700 hover:bg-violet-200'
+                                          : 'border-gray-200 bg-white text-gray-500 hover:border-violet-300 hover:text-violet-600'
+                                      }`}>
+                                      {adminSaving[atty.attorney_token] ? <Loader size={10} className="animate-spin inline" /> : (atty.is_firm_admin ? 'Revoke Admin' : 'Make Admin')}
+                                    </button>
+                                  </div>
+                                )}
                               </div>
                             </div>
                           );
@@ -5936,6 +6016,155 @@ export default function AttorneyDashboard() {
                   </div>
                 </div>
               )}
+
+              {/* ── Lead Board view ── */}
+              {enterpriseView === 'leads' && (() => {
+                const LEAD_STATUSES = ['new','contacted','qualified','booked','closed','not_interested','lost'];
+                const pageSize = 50;
+                const totalPages = Math.ceil(allLeadsTotal / pageSize);
+                const currentPage = Math.floor(allLeadsOffset / pageSize) + 1;
+                return (
+                  <div className="space-y-4">
+                    {/* Filter bar */}
+                    <div className="bg-white rounded-2xl border border-gray-200 p-4">
+                      <div className="flex flex-wrap items-end gap-3">
+                        <div>
+                          <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Status</label>
+                          <select value={allLeadsFilters.status}
+                            onChange={e => setAllLeadsFilters(p => ({ ...p, status: e.target.value }))}
+                            className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300 bg-white">
+                            <option value="">All statuses</option>
+                            {LEAD_STATUSES.map(s => <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1).replace('_',' ')}</option>)}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Attorney</label>
+                          <select value={allLeadsFilters.attorney_token}
+                            onChange={e => setAllLeadsFilters(p => ({ ...p, attorney_token: e.target.value }))}
+                            className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300 bg-white">
+                            <option value="">All attorneys</option>
+                            {enterpriseAttorneys.map(a => <option key={a.attorney_token} value={a.attorney_token}>{a.name}</option>)}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Office</label>
+                          <select value={allLeadsFilters.office_id}
+                            onChange={e => setAllLeadsFilters(p => ({ ...p, office_id: e.target.value }))}
+                            className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300 bg-white">
+                            <option value="">All offices</option>
+                            {enterpriseOffices.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">From</label>
+                          <input type="date" value={allLeadsFilters.from}
+                            onChange={e => setAllLeadsFilters(p => ({ ...p, from: e.target.value }))}
+                            className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                        </div>
+                        <div>
+                          <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">To</label>
+                          <input type="date" value={allLeadsFilters.to}
+                            onChange={e => setAllLeadsFilters(p => ({ ...p, to: e.target.value }))}
+                            className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                        </div>
+                        <button onClick={() => fetchAllLeads(allLeadsFilters, 0)}
+                          disabled={allLeadsLoading}
+                          className="flex items-center gap-1.5 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-sm font-semibold px-4 py-2 rounded-xl transition-colors">
+                          {allLeadsLoading ? <Loader size={13} className="animate-spin" /> : <RefreshCw size={13} />} Apply
+                        </button>
+                        <button onClick={() => { const f = { status:'',attorney_token:'',office_id:'',from:'',to:'' }; setAllLeadsFilters(f); fetchAllLeads(f, 0); }}
+                          className="text-sm text-gray-400 hover:text-gray-600 px-3 py-2 rounded-xl border border-gray-200 transition-colors">
+                          Clear
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Lead table */}
+                    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                      <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-100">
+                        <p className="text-sm font-bold text-gray-900">{allLeadsTotal.toLocaleString()} total leads</p>
+                        {totalPages > 1 && (
+                          <div className="flex items-center gap-2 text-xs text-gray-500">
+                            <button onClick={() => fetchAllLeads(allLeadsFilters, allLeadsOffset - pageSize)}
+                              disabled={allLeadsOffset === 0 || allLeadsLoading}
+                              className="px-2.5 py-1.5 border border-gray-200 rounded-lg hover:border-violet-300 disabled:opacity-40 transition-colors">
+                              ← Prev
+                            </button>
+                            <span>Page {currentPage} of {totalPages}</span>
+                            <button onClick={() => fetchAllLeads(allLeadsFilters, allLeadsOffset + pageSize)}
+                              disabled={allLeadsOffset + pageSize >= allLeadsTotal || allLeadsLoading}
+                              className="px-2.5 py-1.5 border border-gray-200 rounded-lg hover:border-violet-300 disabled:opacity-40 transition-colors">
+                              Next →
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      {allLeadsLoading && allLeads.length === 0 ? (
+                        <div className="flex justify-center py-12"><Loader size={20} className="animate-spin text-violet-400" /></div>
+                      ) : allLeads.length === 0 ? (
+                        <p className="text-sm text-gray-400 text-center py-12">No leads match the current filters.</p>
+                      ) : (
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-sm">
+                            <thead>
+                              <tr className="border-b border-gray-100 bg-gray-50">
+                                {['Lead', 'Case Type', 'Status', 'Score', 'Office', 'Attorney', 'Created', ...(attorney?.is_firm_admin ? ['Reassign'] : [])].map(h => (
+                                  <th key={h} className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wide px-4 py-2.5">{h}</th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-gray-50">
+                              {allLeads.map(lead => {
+                                const statusColors = { new:'bg-blue-100 text-blue-700', contacted:'bg-violet-100 text-violet-700', qualified:'bg-yellow-100 text-yellow-700', booked:'bg-green-100 text-green-700', closed:'bg-gray-100 text-gray-500', not_interested:'bg-red-100 text-red-400', lost:'bg-red-100 text-red-400' };
+                                const sc = statusColors[lead.attorney_status] || 'bg-gray-100 text-gray-500';
+                                const target = reassignTarget[lead.lead_token];
+                                const saving = reassigning[lead.lead_token];
+                                return (
+                                  <tr key={lead.lead_token} className="hover:bg-gray-50 transition-colors">
+                                    <td className="px-4 py-3">
+                                      <p className="font-semibold text-gray-800">{lead.name || '—'}</p>
+                                      <p className="text-xs text-gray-400">{lead.phone || ''}</p>
+                                    </td>
+                                    <td className="px-4 py-3 text-gray-600 text-xs">{lead.case_type || '—'}</td>
+                                    <td className="px-4 py-3">
+                                      {lead.attorney_status
+                                        ? <span className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${sc}`}>{lead.attorney_status.replace('_',' ')}</span>
+                                        : <span className="text-xs text-gray-300">Unclaimed</span>}
+                                    </td>
+                                    <td className="px-4 py-3 font-variant-numeric text-gray-700">{lead.score ?? '—'}</td>
+                                    <td className="px-4 py-3 text-xs text-gray-500">{lead.office_name || '—'}</td>
+                                    <td className="px-4 py-3 text-xs text-gray-600">{lead.attorney_name || <span className="text-gray-300">Unassigned</span>}</td>
+                                    <td className="px-4 py-3 text-xs text-gray-400">{lead.created_at ? new Date(lead.created_at).toLocaleDateString() : '—'}</td>
+                                    {attorney?.is_firm_admin && (
+                                      <td className="px-4 py-3">
+                                        <div className="flex items-center gap-1">
+                                          <select value={target ?? (lead.claimed_by || '')}
+                                            onChange={e => setReassignTarget(p => ({ ...p, [lead.lead_token]: e.target.value }))}
+                                            className="text-xs border border-gray-200 rounded-lg px-2 py-1 bg-white focus:outline-none focus:ring-2 focus:ring-violet-300">
+                                            <option value="">Unassigned</option>
+                                            {enterpriseAttorneys.map(a => <option key={a.attorney_token} value={a.attorney_token}>{a.name}</option>)}
+                                          </select>
+                                          {target !== undefined && target !== (lead.claimed_by || '') && (
+                                            <button onClick={() => reassignLead(lead.lead_token, target)}
+                                              disabled={saving}
+                                              className="text-[11px] bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white px-2 py-1 rounded-lg transition-colors">
+                                              {saving ? <Loader size={10} className="animate-spin inline" /> : 'Move'}
+                                            </button>
+                                          )}
+                                        </div>
+                                      </td>
+                                    )}
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* ── Report view ── */}
               {enterpriseView === 'report' && (() => {

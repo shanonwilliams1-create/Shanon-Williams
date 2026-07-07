@@ -7715,7 +7715,7 @@ async function requireAttorneyAuth(req, res, next) {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   try {
     const { rows } = await dbPool.query(
-      `SELECT s.attorney_token, a.name, a.email, a.phone, a.client_token, a.role
+      `SELECT s.attorney_token, a.name, a.email, a.phone, a.client_token, a.role, a.is_firm_admin
        FROM intakeai_sessions s
        JOIN intakeai_attorneys a ON a.attorney_token = s.attorney_token
        WHERE s.session_token=$1 AND s.expires_at > NOW()`,
@@ -8286,7 +8286,7 @@ app.get('/api/firm/attorneys', requireAttorneyAuth, async (req, res) => {
     const { rows } = await dbPool.query(
       `SELECT attorney_token, name, email, phone, role, status, specializations,
               bio, case_count, win_rate, languages,
-              max_daily_calls, office_id, states_licensed,
+              max_daily_calls, max_concurrent_leads, is_firm_admin, office_id, states_licensed,
               CASE WHEN daily_call_date::text=$2 THEN daily_call_count ELSE 0 END AS daily_call_count,
               rotation_order, calendar_url
        FROM intakeai_attorneys WHERE client_token=$1 ORDER BY rotation_order ASC, id ASC`,
@@ -10214,6 +10214,7 @@ async function initDb() {
     await dbPool.query(`ALTER TABLE intakeai_offices ADD COLUMN IF NOT EXISTS overflow_office_id INT`);
     await dbPool.query(`ALTER TABLE intakeai_offices ADD COLUMN IF NOT EXISTS overflow_after_hours BOOLEAN DEFAULT TRUE`);
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS max_concurrent_leads INT DEFAULT NULL`);
+    await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS is_firm_admin BOOLEAN DEFAULT FALSE`);
     console.log('DB: enterprise office tables ready');
 
     // ── Max companion tables ──────────────────────────────────────────────────
@@ -11262,7 +11263,7 @@ app.get('/api/enterprise/capacity', requireAttorneyAuth, async (req, res) => {
   try {
     const { rows } = await dbPool.query(
       `SELECT a.id, a.name, a.attorney_token, a.email, a.office_id, a.max_concurrent_leads,
-              a.status, COALESCE(lc.active_count, 0)::int AS active_lead_count
+              a.is_firm_admin, a.status, COALESCE(lc.active_count, 0)::int AS active_lead_count
        FROM intakeai_attorneys a
        LEFT JOIN (
          SELECT claimed_by, COUNT(*) AS active_count
@@ -11298,6 +11299,97 @@ app.patch('/api/enterprise/attorneys/:token/capacity', requireAttorneyAuth, asyn
       [val, req.params.token, ct]
     );
     res.json({ ok: true, max_concurrent_leads: val });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── All-firm lead board ────────────────────────────────────────────────────────
+// GET /api/enterprise/all-leads?status=&attorney_token=&office_id=&from=&to=&limit=50&offset=0
+app.get('/api/enterprise/all-leads', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.json({ leads: [], total: 0 });
+  try {
+    const { status, attorney_token, office_id, from, to } = req.query;
+    const limit  = Math.min(parseInt(req.query.limit  || '50', 10), 200);
+    const offset = Math.max(parseInt(req.query.offset || '0',  10), 0);
+
+    const conditions = [`l.client_token=$1`];
+    const params = [ct];
+
+    if (status)          { params.push(status);         conditions.push(`l.attorney_status=$${params.length}`); }
+    if (attorney_token)  { params.push(attorney_token); conditions.push(`l.claimed_by=$${params.length}`); }
+    if (office_id)       { params.push(String(office_id)); conditions.push(`l.office_id::text=$${params.length}`); }
+    if (from)            { params.push(from);           conditions.push(`l.created_at >= $${params.length}::date`); }
+    if (to)              { params.push(to);             conditions.push(`l.created_at <  ($${params.length}::date + interval '1 day')`); }
+
+    const where = conditions.join(' AND ');
+    const [dataRes, countRes] = await Promise.all([
+      dbPool.query(
+        `SELECT l.lead_token, l.name, l.phone, l.case_type, l.status, l.attorney_status,
+                l.score, l.created_at, l.claimed_by, l.office_id, l.first_contacted_at,
+                a.name AS attorney_name,
+                o.name AS office_name
+         FROM intakeai_leads l
+         LEFT JOIN intakeai_attorneys a ON a.attorney_token = l.claimed_by AND a.client_token = l.client_token
+         LEFT JOIN intakeai_offices o ON o.id::text = l.office_id::text AND o.client_token = l.client_token
+         WHERE ${where}
+         ORDER BY l.created_at DESC
+         LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+        [...params, limit, offset]
+      ),
+      dbPool.query(`SELECT COUNT(*) AS cnt FROM intakeai_leads l WHERE ${where}`, params),
+    ]);
+    res.json({ leads: dataRes.rows, total: parseInt(countRes.rows[0]?.cnt || '0', 10) });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── Reassign a lead to a different attorney (admin only) ──────────────────────
+// PATCH /api/enterprise/leads/:token/reassign
+// Body: { attorney_token: '...' }  (null = unassign)
+app.patch('/api/enterprise/leads/:token/reassign', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  try {
+    const newToken = req.body?.attorney_token || null;
+    // Verify target attorney belongs to firm if provided
+    if (newToken) {
+      const { rows } = await dbPool.query(
+        `SELECT attorney_token FROM intakeai_attorneys WHERE attorney_token=$1 AND client_token=$2`,
+        [newToken, ct]
+      );
+      if (!rows.length) return res.status(404).json({ error: 'Attorney not found in this firm' });
+    }
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_leads SET claimed_by=$1, attorney_status=CASE WHEN $1 IS NULL THEN NULL ELSE 'new' END
+       WHERE lead_token=$2 AND client_token=$3 RETURNING lead_token, claimed_by, attorney_status`,
+      [newToken, req.params.token, ct]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Lead not found' });
+    res.json({ ok: true, lead: rows[0] });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── Toggle firm admin role for an attorney (admin only) ───────────────────────
+// PATCH /api/enterprise/attorneys/:token/admin
+// Body: { is_firm_admin: true | false }
+app.patch('/api/enterprise/attorneys/:token/admin', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  try {
+    const val = req.body?.is_firm_admin === true;
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_attorneys SET is_firm_admin=$1 WHERE attorney_token=$2 AND client_token=$3 RETURNING attorney_token, name, is_firm_admin`,
+      [val, req.params.token, ct]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Attorney not found' });
+    res.json({ ok: true, attorney: rows[0] });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
