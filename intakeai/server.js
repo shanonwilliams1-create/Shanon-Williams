@@ -2375,8 +2375,33 @@ app.get('/api/tts', async (req, res) => {
 // ── Phone Intake (Twilio Voice) ───────────────────────────────────────────────
 const phoneSessions = new Map();
 
-// ── Media Streams — ElevenLabs ulaw_8000 + Deepgram STT (zero transcoding) ───
+// ── Media Streams — ElevenLabs pcm_16000 → mulaw 8kHz + Deepgram STT ────────
 const ulawTtsCache = new Map();
+
+// G.711 mu-law encoder (ITU-T)
+function linearToMulaw(sample) {
+  const BIAS = 0x84;
+  const CLIP = 32635;
+  let sign = 0;
+  if (sample < 0) { sign = 0x80; sample = -sample; }
+  if (sample > CLIP) sample = CLIP;
+  sample += BIAS;
+  let exp = 7;
+  for (let mask = 0x4000; (sample & mask) === 0 && exp > 0; mask >>= 1) exp--;
+  return (~(sign | (exp << 4) | ((sample >> (exp + 3)) & 0x0F))) & 0xFF;
+}
+
+// Convert raw 16-bit signed LE PCM at 16kHz → 8-bit mulaw at 8kHz
+function pcm16leToMulaw8(pcm) {
+  const out = Buffer.allocUnsafe(Math.floor(pcm.length / 4));
+  for (let i = 0; i < out.length; i++) {
+    const off = i * 4; // every other 16-bit sample = decimate 2:1
+    let s = (pcm[off + 1] << 8) | pcm[off];
+    if (s >= 0x8000) s -= 0x10000;
+    out[i] = linearToMulaw(s);
+  }
+  return out;
+}
 
 async function fetchUlawTts(text) {
   if (!ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) throw new Error('ElevenLabs not configured');
@@ -2387,20 +2412,11 @@ async function fetchUlawTts(text) {
       text,
       model_id: 'eleven_turbo_v2',
       voice_settings: { stability: 0.75, similarity_boost: 0.75, speed: 0.75 },
-      output_format: 'ulaw_8000',
+      output_format: 'pcm_16000',
     }),
   });
   if (!r.ok) { const e = await r.text().catch(() => ''); throw new Error(`ElevenLabs ${r.status}: ${e}`); }
-  const buf = Buffer.from(await r.arrayBuffer());
-  // ElevenLabs ulaw_8000 sometimes returns a WAV container — strip the RIFF header if present
-  if (buf.length > 4 && buf.slice(0, 4).toString('ascii') === 'RIFF') {
-    const dataIdx = buf.indexOf(Buffer.from([0x64,0x61,0x74,0x61])); // 'data'
-    if (dataIdx !== -1 && dataIdx + 8 <= buf.length) {
-      console.log(`[tts] stripped WAV header (${dataIdx + 8} bytes), raw mulaw: ${buf.length - dataIdx - 8} bytes`);
-      return buf.slice(dataIdx + 8);
-    }
-  }
-  return buf;
+  return pcm16leToMulaw8(Buffer.from(await r.arrayBuffer()));
 }
 
 async function getUlawTts(text) {
