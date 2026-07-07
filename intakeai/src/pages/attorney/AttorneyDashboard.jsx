@@ -6,8 +6,246 @@ import {
   Plug, Copy, Check, Zap, ToggleLeft, ToggleRight, FlaskConical,
   CreditCard, TrendingDown, Download, XCircle, ArrowUpCircle, Sparkles,
   BookOpen, Search, ExternalLink, Loader, Target, Filter, Send, MapPin,
-  Building2, UserCheck, Calendar, FileDown
+  Building2, UserCheck, Calendar, FileDown, ChevronRight, ChevronLeft,
+  PhoneCall, Code, PartyPopper, ArrowRight
 } from 'lucide-react';
+
+// ── Starter Onboarding Wizard ─────────────────────────────────────────────────
+function StarterOnboarding({ attorney, onDone }) {
+  const [step, setStep]             = useState(0);
+  const [webhookUrl, setWebhookUrl] = useState('');
+  const [forwardNum, setForwardNum] = useState('');
+  const [saving, setSaving]         = useState(false);
+  const [saved, setSaved]           = useState(false);
+  const [copied, setCopied]         = useState('');
+
+  const embedCode = attorney?.client_token
+    ? `<script src="https://www.myintakeai.com/widget.js" data-token="${attorney.client_token}"></script>`
+    : '';
+
+  useEffect(() => {
+    fetch('/api/attorney/phone-settings', { credentials: 'include' })
+      .then(r => r.json())
+      .then(d => { setWebhookUrl(d.webhook_url || ''); setForwardNum(d.forward_number || ''); })
+      .catch(() => {});
+  }, []);
+
+  const copy = (text, key) => {
+    navigator.clipboard.writeText(text).catch(() => {});
+    setCopied(key);
+    setTimeout(() => setCopied(''), 2000);
+  };
+
+  const saveForward = async () => {
+    setSaving(true);
+    try {
+      await fetch('/api/attorney/phone-settings', {
+        method: 'PUT', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ forward_number: forwardNum }),
+      });
+      setSaved(true);
+      setTimeout(() => setSaved(false), 3000);
+    } catch {} finally { setSaving(false); }
+  };
+
+  const STEPS = [
+    {
+      icon: <Scale size={36} className="text-violet-600" />,
+      title: `Welcome, ${attorney?.name?.split(' ')[0] || 'there'}!`,
+      subtitle: 'Rachel is your 24/7 AI intake specialist',
+      body: (
+        <div className="space-y-3 text-sm text-gray-600">
+          <p>She answers every call, qualifies leads, and sends you an instant email alert — so you never miss a potential client.</p>
+          <p>This takes about <strong>5 minutes</strong> to set up. Let's go through it step by step.</p>
+          <div className="grid grid-cols-3 gap-2 mt-4">
+            {[['📞','Answers calls 24/7'],['⚡','Instant email alerts'],['📋','Captures full intake']].map(([e,l]) => (
+              <div key={l} className="bg-violet-50 rounded-xl p-3 text-center">
+                <div className="text-2xl mb-1">{e}</div>
+                <p className="text-xs text-violet-700 font-medium">{l}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      ),
+    },
+    {
+      icon: <Phone size={36} className="text-violet-600" />,
+      title: 'Connect your phone line',
+      subtitle: 'Step 1 of 4 — Point your number at Rachel',
+      body: (
+        <div className="space-y-4 text-sm text-gray-600">
+          <p>Rachel answers calls through your Twilio phone number. Copy this webhook URL and paste it into your Twilio number's <strong>Voice Configuration</strong>.</p>
+          <div className="bg-gray-50 border border-gray-200 rounded-xl p-3">
+            <p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Your Rachel Webhook URL</p>
+            <div className="flex items-start gap-2">
+              <code className="flex-1 text-xs text-violet-800 break-all leading-relaxed">{webhookUrl || 'Loading…'}</code>
+              <button onClick={() => copy(webhookUrl, 'webhook')}
+                className="flex-shrink-0 flex items-center gap-1 text-xs px-2.5 py-1.5 bg-violet-600 text-white rounded-lg hover:bg-violet-700 transition-colors">
+                {copied === 'webhook' ? <><Check size={11}/>Copied!</> : <><Copy size={11}/>Copy</>}
+              </button>
+            </div>
+          </div>
+          <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 text-xs text-blue-800 space-y-1">
+            <p className="font-bold">In Twilio:</p>
+            <p>1. Go to <strong>Phone Numbers → Active Numbers</strong> → click your number</p>
+            <p>2. Under <strong>Voice Configuration</strong>, set Webhook to the URL above (POST)</p>
+            <p>3. Don't have a Twilio number? Get one at <strong>twilio.com</strong> (~$1/month)</p>
+          </div>
+        </div>
+      ),
+    },
+    {
+      icon: <PhoneCall size={36} className="text-violet-600" />,
+      title: 'Where should Rachel send callers?',
+      subtitle: 'Step 2 of 4 — Set your forwarding number',
+      body: (
+        <div className="space-y-4 text-sm text-gray-600">
+          <p>When Rachel qualifies a caller during business hours, she can transfer them directly to you. Enter your office or cell number below.</p>
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-gray-700">Your phone number</label>
+            <div className="flex gap-2">
+              <input
+                type="tel"
+                value={forwardNum}
+                onChange={e => { setForwardNum(e.target.value); setSaved(false); }}
+                placeholder="+1 555 000 0000"
+                className="flex-1 px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-violet-400"
+              />
+              <button onClick={saveForward} disabled={saving || !forwardNum}
+                className="px-4 py-2.5 bg-violet-600 text-white text-sm font-semibold rounded-xl hover:bg-violet-700 disabled:opacity-50 transition-colors flex items-center gap-1.5">
+                {saving ? <Loader size={14} className="animate-spin" /> : saved ? <><Check size={14}/>Saved</> : 'Save'}
+              </button>
+            </div>
+          </div>
+          <p className="text-xs text-gray-400">You can skip this — Rachel will take a message and email you the full intake instead of transferring the call.</p>
+        </div>
+      ),
+    },
+    {
+      icon: <Globe size={36} className="text-violet-600" />,
+      title: 'Add the intake form to your website',
+      subtitle: 'Step 3 of 4 — One line of code',
+      body: (
+        <div className="space-y-4 text-sm text-gray-600">
+          <p>Paste this snippet before the <code className="bg-gray-100 px-1 rounded text-xs">&lt;/body&gt;</code> tag on your website. It adds a <strong>"Get a Free Consultation"</strong> chat button that captures leads 24/7.</p>
+          <div className="bg-gray-900 rounded-xl p-4 relative">
+            <button onClick={() => copy(embedCode, 'embed')}
+              className="absolute top-3 right-3 flex items-center gap-1 text-xs px-2.5 py-1.5 bg-violet-600 text-white rounded-lg hover:bg-violet-700 transition-colors">
+              {copied === 'embed' ? <><Check size={11}/>Copied!</> : <><Copy size={11}/>Copy</>}
+            </button>
+            <code className="text-xs text-green-400 break-all leading-relaxed pr-16">{embedCode}</code>
+          </div>
+          <p className="text-xs text-gray-400">Using WordPress? Paste it in Appearance → Theme Editor → footer.php, or use the "Insert Headers and Footers" plugin.</p>
+        </div>
+      ),
+    },
+    {
+      icon: <PhoneCall size={36} className="text-green-600" />,
+      title: 'Test Rachel right now',
+      subtitle: 'Step 4 of 4 — Make sure everything works',
+      body: (
+        <div className="space-y-4 text-sm text-gray-600">
+          <p>Call your intake phone number as if you're a new client. Here's what should happen:</p>
+          <div className="space-y-2">
+            {[
+              'Rachel answers within 2 rings',
+              'She collects your name, email, and legal matter',
+              'You receive an email alert within 2 minutes',
+              'The lead appears in your dashboard',
+            ].map(item => (
+              <div key={item} className="flex items-center gap-2.5 bg-green-50 border border-green-200 rounded-lg px-3 py-2">
+                <Check size={14} className="text-green-600 flex-shrink-0" />
+                <span className="text-xs text-green-800">{item}</span>
+              </div>
+            ))}
+          </div>
+          <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-800">
+            <strong>Not working?</strong> Make sure the webhook URL from Step 1 is saved in your Twilio number settings with POST method selected.
+          </div>
+        </div>
+      ),
+    },
+    {
+      icon: <span className="text-4xl">🎉</span>,
+      title: "You're live!",
+      subtitle: 'Rachel is ready to answer calls',
+      body: (
+        <div className="space-y-4 text-sm text-gray-600">
+          <p>As calls come in, leads will appear in your dashboard and you'll get an email at <strong>{attorney?.email}</strong>.</p>
+          <div className="space-y-2">
+            {[
+              ['📵', 'In court or a meeting?', 'Hit the red DND button in the header — Rachel takes messages and auto-resets each morning.'],
+              ['📞', 'Change Rachel\'s voice or hours?', 'Go to the Rachel tab in your dashboard.'],
+              ['❓', 'Need help?', 'Email support@myintakeai.com anytime.'],
+            ].map(([icon, title, desc]) => (
+              <div key={title} className="flex gap-3 bg-gray-50 rounded-xl px-4 py-3">
+                <span className="text-lg flex-shrink-0">{icon}</span>
+                <div>
+                  <p className="font-semibold text-gray-800 text-xs">{title}</p>
+                  <p className="text-xs text-gray-500 mt-0.5">{desc}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ),
+    },
+  ];
+
+  const current = STEPS[step];
+  const isLast  = step === STEPS.length - 1;
+  const isFirst = step === 0;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg flex flex-col overflow-hidden" style={{ maxHeight: '90vh' }}>
+        {/* Progress bar */}
+        <div className="h-1 bg-gray-100">
+          <div className="h-1 bg-violet-600 transition-all duration-500"
+            style={{ width: `${((step) / (STEPS.length - 1)) * 100}%` }} />
+        </div>
+
+        {/* Step dots */}
+        <div className="flex justify-center gap-1.5 pt-4 pb-1">
+          {STEPS.map((_, i) => (
+            <div key={i} className={`rounded-full transition-all ${i === step ? 'w-5 h-2 bg-violet-600' : i < step ? 'w-2 h-2 bg-violet-300' : 'w-2 h-2 bg-gray-200'}`} />
+          ))}
+        </div>
+
+        {/* Content */}
+        <div className="flex-1 overflow-y-auto px-6 py-4">
+          <div className="flex flex-col items-center text-center mb-5">
+            <div className="mb-3">{current.icon}</div>
+            <h2 className="text-xl font-bold text-gray-900">{current.title}</h2>
+            <p className="text-xs text-gray-400 mt-1">{current.subtitle}</p>
+          </div>
+          <div className="text-left">{current.body}</div>
+        </div>
+
+        {/* Footer */}
+        <div className="border-t border-gray-100 px-6 py-4 flex items-center justify-between gap-3">
+          <button onClick={onDone} className="text-xs text-gray-400 hover:text-gray-600 transition-colors">
+            {isLast ? '' : 'Skip setup'}
+          </button>
+          <div className="flex gap-2">
+            {!isFirst && (
+              <button onClick={() => setStep(s => s - 1)}
+                className="flex items-center gap-1 px-4 py-2 rounded-xl border border-gray-200 text-sm text-gray-600 hover:bg-gray-50 transition-colors">
+                <ChevronLeft size={15} /> Back
+              </button>
+            )}
+            <button onClick={() => isLast ? onDone() : setStep(s => s + 1)}
+              className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition-colors">
+              {isLast ? 'Go to dashboard' : step === 0 ? "Let's go"  : 'Next'}
+              {!isLast && <ChevronRight size={15} />}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 const URGENCY_COLOR = {
   high:   { bg: '#fef2f2', border: '#fca5a5', text: '#dc2626', label: 'High' },
@@ -288,11 +526,8 @@ export default function AttorneyDashboard() {
   // Do Not Disturb — resets daily automatically
   const [dnd, setDnd]                   = useState(false);
   const [dndLoading, setDndLoading]     = useState(false);
-  // Onboarding checklist (starter tier, stored in localStorage)
-  const [onboardingOpen, setOnboardingOpen] = useState(() => !localStorage.getItem('onboarding_dismissed'));
-  const [onboardChecked, setOnboardChecked] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('onboarding_steps') || '{}'); } catch { return {}; }
-  });
+  // Onboarding wizard (starter tier only, shown on first login)
+  const [showWizard, setShowWizard]     = useState(false);
 
   const fetchMe = useCallback(async () => {
     try {
@@ -300,6 +535,10 @@ export default function AttorneyDashboard() {
       if (res.status === 401) { nav('/attorney/login'); return; }
       const data = await res.json();
       setAttorney(data);
+      // Show onboarding wizard for starter attorneys who haven't seen it yet
+      if (data.plan === 'starter' && !localStorage.getItem('onboarding_done')) {
+        setShowWizard(true);
+      }
     } catch {
       nav('/attorney/login');
     }
@@ -324,17 +563,9 @@ export default function AttorneyDashboard() {
     } catch {} finally { setDndLoading(false); }
   }, [dnd]);
 
-  const tickOnboard = useCallback((key) => {
-    setOnboardChecked(prev => {
-      const next = { ...prev, [key]: !prev[key] };
-      localStorage.setItem('onboarding_steps', JSON.stringify(next));
-      return next;
-    });
-  }, []);
-
-  const dismissOnboarding = useCallback(() => {
-    localStorage.setItem('onboarding_dismissed', '1');
-    setOnboardingOpen(false);
+  const dismissWizard = useCallback(() => {
+    localStorage.setItem('onboarding_done', '1');
+    setShowWizard(false);
   }, []);
 
   const fetchLeads = useCallback(async () => {
@@ -1154,6 +1385,11 @@ export default function AttorneyDashboard() {
 
   return (
     <div className="min-h-screen bg-gray-50">
+      {/* Step-by-step onboarding wizard — starter tier, first login only */}
+      {showWizard && attorney && (
+        <StarterOnboarding attorney={attorney} onDone={dismissWizard} />
+      )}
+
       {/* Header */}
       <header className="bg-white border-b border-gray-200 sticky top-0 z-10">
         <div className="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between">
@@ -1246,65 +1482,14 @@ export default function AttorneyDashboard() {
                 </div>
               ))}
             </div>
-            {attorney.plan === 'starter' && !onboardingOpen && (
-              <button onClick={() => { localStorage.removeItem('onboarding_dismissed'); setOnboardingOpen(true); }}
+            {attorney.plan === 'starter' && !showWizard && (
+              <button onClick={() => { localStorage.removeItem('onboarding_done'); setShowWizard(true); }}
                 className="mb-4 text-xs text-violet-500 hover:text-violet-700 flex items-center gap-1 transition-colors">
-                <BookOpen size={12} /> Show setup checklist
+                <BookOpen size={12} /> Setup guide
               </button>
             )}
           </>
         )}
-
-        {/* Onboarding checklist — starter tier only, shown until dismissed */}
-        {attorney?.plan === 'starter' && onboardingOpen && (() => {
-          const steps = [
-            { key: 'rachel',   icon: '📞', title: 'Connect Rachel to your phone line', desc: 'Go to the Rachel tab → copy your webhook URL → paste it as your Twilio number\'s voice webhook.', action: () => setTab('phone'), actionLabel: 'Open Rachel settings' },
-            { key: 'forward',  icon: '↗️', title: 'Enter your forwarding number',      desc: 'In Rachel settings, set your office number so Rachel can connect live callers to you.', action: () => setTab('phone'), actionLabel: 'Open Rachel settings' },
-            { key: 'embed',    icon: '🌐', title: 'Add the intake form to your website', desc: attorney.client_token ? `Paste this code before </body>: <script src="https://www.myintakeai.com/widget.js" data-token="${attorney.client_token}"></script>` : 'Copy your embed code from the Connectors tab.', action: () => setTab('connectors'), actionLabel: 'Open Connectors' },
-            { key: 'testcall', icon: '✅', title: 'Do a test call', desc: 'Call your intake phone number — Rachel should answer and collect your info as if you\'re a new client.', action: null, actionLabel: null },
-          ];
-          const allDone = steps.every(s => onboardChecked[s.key]);
-          return (
-            <div className="mb-6 bg-white border border-violet-200 rounded-xl overflow-hidden">
-              <div className="flex items-center justify-between px-5 py-3 bg-violet-50 border-b border-violet-200">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-bold text-violet-800">Getting started checklist</span>
-                  <span className="text-xs text-violet-600 bg-violet-100 px-2 py-0.5 rounded-full">{steps.filter(s => onboardChecked[s.key]).length}/{steps.length} done</span>
-                </div>
-                <button onClick={dismissOnboarding} className="text-xs text-violet-500 hover:text-violet-700 transition-colors">
-                  {allDone ? 'Dismiss ✓' : 'Dismiss'}
-                </button>
-              </div>
-              <div className="divide-y divide-gray-100">
-                {steps.map(s => (
-                  <div key={s.key} className={`flex items-start gap-3 px-5 py-4 transition-colors ${onboardChecked[s.key] ? 'bg-gray-50' : ''}`}>
-                    <button onClick={() => tickOnboard(s.key)} className="mt-0.5 flex-shrink-0">
-                      <div className={`w-5 h-5 rounded border-2 flex items-center justify-center transition-colors ${
-                        onboardChecked[s.key] ? 'bg-violet-600 border-violet-600' : 'border-gray-300 hover:border-violet-400'
-                      }`}>
-                        {onboardChecked[s.key] && <Check size={12} className="text-white" />}
-                      </div>
-                    </button>
-                    <div className="flex-1 min-w-0">
-                      <p className={`text-sm font-semibold ${onboardChecked[s.key] ? 'text-gray-400 line-through' : 'text-gray-800'}`}>
-                        {s.icon} {s.title}
-                      </p>
-                      <p className="text-xs text-gray-500 mt-0.5 break-words">{s.desc}</p>
-                      {!onboardChecked[s.key] && s.action && (
-                        <button onClick={s.action} className="mt-1.5 text-xs text-violet-600 font-semibold hover:underline">{s.actionLabel} →</button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-              {allDone && (
-                <div className="px-5 py-3 bg-green-50 border-t border-green-200 text-xs text-green-700 font-semibold">
-                  All set! Rachel is ready — leads will appear above as calls come in.
-                </div>
-              )}
-            </div>
-          );
-        })()}
 
         {/* Tabs + refresh */}
         <div className="flex items-center justify-between mb-4">
