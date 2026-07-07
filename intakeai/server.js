@@ -5411,10 +5411,36 @@ app.post('/api/phone/route', async (req, res) => {
           attyQuery  = `SELECT * FROM intakeai_attorneys WHERE client_token=$1 AND active=true ORDER BY rotation_order ASC, id ASC`;
           attyParams = [clientToken];
         }
-        const [{ rows: attorneys }, { rows: clientRows }] = await Promise.all([
+        let [{ rows: attorneys }, { rows: clientRows }] = await Promise.all([
           timedQuery(attyQuery, attyParams),
           timedQuery(`SELECT voice, firm_name, dnd_date FROM intakeai_clients WHERE client_token=$1`, [clientToken]),
         ]);
+
+        // ── Cross-office overflow routing ─────────────────────────────────────
+        // If a specific office was targeted but has no attorneys, check for overflow office
+        let effectiveOfficeId = routeOfficeId;
+        if (routeOfficeId && attorneys.length === 0) {
+          try {
+            const { rows: ovRows } = await dbPool.query(
+              `SELECT overflow_office_id, overflow_after_hours FROM intakeai_offices WHERE id=$1 AND client_token=$2`,
+              [routeOfficeId, clientToken]
+            );
+            const ovRow = ovRows[0];
+            if (ovRow?.overflow_office_id) {
+              // overflow_after_hours=true means overflow only when outside hours (or no attorneys); we already have no attorneys, so always proceed
+              const { rows: ovAttys } = await timedQuery(
+                `SELECT * FROM intakeai_attorneys WHERE client_token=$1 AND office_id=$2 AND active=true ORDER BY rotation_order ASC, id ASC`,
+                [clientToken, String(ovRow.overflow_office_id)]
+              );
+              if (ovAttys.length > 0) {
+                console.log(`Phone: overflow ${routeOfficeId}→${ovRow.overflow_office_id} (${ovAttys.length} attorneys available)`);
+                attorneys = ovAttys;
+                effectiveOfficeId = String(ovRow.overflow_office_id);
+              }
+            }
+          } catch (_oe) { console.error('Overflow routing error:', _oe.message); }
+        }
+
         const firmVoice = clientRows[0]?.voice || VOICE_FEMALE;
         const firmName  = clientRows[0]?.firm_name || '';
         const today     = new Date().toISOString().slice(0, 10);
@@ -5483,7 +5509,7 @@ app.post('/api/phone/route', async (req, res) => {
           }
 
           const greeting = lang === 'es' ? phoneGreetingEs(firmName) : phoneGreeting(firmName);
-          phoneSessions.set(callSid, { phase: 'intake', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, clientToken, firmName, attorneys, preferredAttyToken, planLimits, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice, duringHours, officeId: routeOfficeId, callerState: routeCallerState });
+          phoneSessions.set(callSid, { phase: 'intake', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, clientToken, firmName, attorneys, preferredAttyToken, planLimits, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice, duringHours, officeId: effectiveOfficeId, callerState: routeCallerState });
           return res.type('text/xml').send(twiml(gatherF({ lang, voice: firmVoice }, gSid, greeting)));
         }
       } catch (e) {
@@ -10159,6 +10185,8 @@ async function initDb() {
     await dbPool.query(`ALTER TABLE intakeai_offices ADD COLUMN IF NOT EXISTS escalation_email TEXT`);
     await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS first_contacted_at TIMESTAMPTZ`);
     await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS sla_escalated_at TIMESTAMPTZ`);
+    await dbPool.query(`ALTER TABLE intakeai_offices ADD COLUMN IF NOT EXISTS overflow_office_id INT`);
+    await dbPool.query(`ALTER TABLE intakeai_offices ADD COLUMN IF NOT EXISTS overflow_after_hours BOOLEAN DEFAULT TRUE`);
     console.log('DB: enterprise office tables ready');
 
     // ── Max companion tables ──────────────────────────────────────────────────
@@ -10997,7 +11025,8 @@ app.get('/api/enterprise/offices', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.json({ offices: [] });
   try {
     const { rows } = await dbPool.query(
-      `SELECT id, name, state, state_code, city, address, phone_number, timezone, active, created_at
+      `SELECT id, name, state, state_code, city, address, phone_number, timezone, active, created_at,
+              overflow_office_id, overflow_after_hours
        FROM intakeai_offices WHERE client_token=$1 ORDER BY state, city`,
       [ct]
     );
@@ -11022,14 +11051,15 @@ app.get('/api/enterprise/offices', requireAttorneyAuth, async (req, res) => {
 // ── Create a new office ───────────────────────────────────────────────────────
 app.post('/api/enterprise/offices', requireAttorneyAuth, async (req, res) => {
   const ct = req.attorney.client_token;
-  const { name, state, state_code, city, address, phone_number, twilio_number, timezone } = req.body || {};
+  const { name, state, state_code, city, address, phone_number, twilio_number, timezone, overflow_office_id, overflow_after_hours } = req.body || {};
   if (!name) return res.status(400).json({ error: 'name required' });
   if (!dbPool) return res.status(503).json({ error: 'no database' });
   try {
     const { rows } = await dbPool.query(
-      `INSERT INTO intakeai_offices (client_token, name, state, state_code, city, address, phone_number, twilio_number, timezone)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-      [ct, name, state || null, state_code || null, city || null, address || null, phone_number || null, twilio_number || null, timezone || 'America/New_York']
+      `INSERT INTO intakeai_offices (client_token, name, state, state_code, city, address, phone_number, twilio_number, timezone, overflow_office_id, overflow_after_hours)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+      [ct, name, state || null, state_code || null, city || null, address || null, phone_number || null, twilio_number || null, timezone || 'America/New_York',
+       overflow_office_id || null, overflow_after_hours !== undefined ? overflow_after_hours : true]
     );
     res.json({ ok: true, office: rows[0] });
   } catch (e) {
@@ -11041,7 +11071,7 @@ app.post('/api/enterprise/offices', requireAttorneyAuth, async (req, res) => {
 app.patch('/api/enterprise/offices/:id', requireAttorneyAuth, async (req, res) => {
   const ct = req.attorney.client_token;
   const { id } = req.params;
-  const fields = ['name', 'state', 'state_code', 'city', 'address', 'phone_number', 'twilio_number', 'timezone', 'active'];
+  const fields = ['name', 'state', 'state_code', 'city', 'address', 'phone_number', 'twilio_number', 'timezone', 'active', 'overflow_office_id', 'overflow_after_hours'];
   const sets = [], vals = [];
   fields.forEach(f => {
     if (req.body[f] !== undefined) { sets.push(`${f}=$${vals.length + 1}`); vals.push(req.body[f]); }

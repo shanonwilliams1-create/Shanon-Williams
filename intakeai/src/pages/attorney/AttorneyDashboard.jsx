@@ -472,7 +472,7 @@ export default function AttorneyDashboard() {
   const [enterpriseLoading, setEnterpriseLoading]         = useState(false);
   const [officeModalOpen, setOfficeModalOpen]             = useState(false);
   const [officeModalMode, setOfficeModalMode]             = useState('create'); // 'create' | 'edit'
-  const [officeModalData, setOfficeModalData]             = useState({ name:'', state:'', state_code:'', city:'', address:'', phone_number:'', timezone:'America/New_York' });
+  const [officeModalData, setOfficeModalData]             = useState({ name:'', state:'', state_code:'', city:'', address:'', phone_number:'', timezone:'America/New_York', overflow_office_id:'', overflow_after_hours:true });
   const [officeEditId, setOfficeEditId]                   = useState(null);
   const [officeSaving, setOfficeSaving]                   = useState(false);
   const [officeDeleteConfirm, setOfficeDeleteConfirm]     = useState(null); // office id
@@ -1196,7 +1196,7 @@ export default function AttorneyDashboard() {
           setEnterpriseOffices(prev => [{ ...saved, attorney_count: 0 }, ...prev]);
         }
         setOfficeModalOpen(false);
-        setOfficeModalData({ name:'', state:'', state_code:'', city:'', address:'', phone_number:'', timezone:'America/New_York' });
+        setOfficeModalData({ name:'', state:'', state_code:'', city:'', address:'', phone_number:'', timezone:'America/New_York', overflow_office_id:'', overflow_after_hours:true });
         setOfficeEditId(null);
       }
     } catch { /* silent */ } finally { setOfficeSaving(false); }
@@ -5431,7 +5431,7 @@ export default function AttorneyDashboard() {
 
           const openCreate = () => {
             setOfficeModalMode('create');
-            setOfficeModalData({ name:'', state:'', state_code:'', city:'', address:'', phone_number:'', timezone:'America/New_York' });
+            setOfficeModalData({ name:'', state:'', state_code:'', city:'', address:'', phone_number:'', timezone:'America/New_York', overflow_office_id:'', overflow_after_hours:true });
             setOfficeEditId(null);
             setOfficeModalOpen(true);
           };
@@ -5441,6 +5441,8 @@ export default function AttorneyDashboard() {
               name: office.name || '', state: office.state || '', state_code: office.state_code || '',
               city: office.city || '', address: office.address || '',
               phone_number: office.phone_number || '', timezone: office.timezone || 'America/New_York',
+              overflow_office_id: office.overflow_office_id ? String(office.overflow_office_id) : '',
+              overflow_after_hours: office.overflow_after_hours !== false,
             });
             setOfficeEditId(office.id);
             setOfficeModalOpen(true);
@@ -5600,6 +5602,16 @@ export default function AttorneyDashboard() {
                             </div>
                           </div>
                         );
+                      })()}
+                      {/* Overflow indicator */}
+                      {office.overflow_office_id && (() => {
+                        const ovOffice = enterpriseOffices.find(o => String(o.id) === String(office.overflow_office_id));
+                        return ovOffice ? (
+                          <div className="mt-2 flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-xl px-3 py-2">
+                            <ArrowRight size={11} className="flex-shrink-0" />
+                            <span>Overflows to <strong>{ovOffice.name}</strong>{ovOffice.state_code ? ` (${ovOffice.state_code})` : ''} when no attorneys available</span>
+                          </div>
+                        ) : null;
                       })()}
                     </div>
                   ))}
@@ -6105,6 +6117,20 @@ export default function AttorneyDashboard() {
                             ))}
                           </select>
                         </div>
+                      </div>
+                      {/* Overflow routing */}
+                      <div className="pt-1 border-t border-gray-100">
+                        <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Overflow Office</label>
+                        <p className="text-xs text-gray-400 mb-2">When this office has no available attorneys, calls overflow to the selected office.</p>
+                        <select
+                          value={officeModalData.overflow_office_id}
+                          onChange={e => setOfficeModalData(p => ({ ...p, overflow_office_id: e.target.value }))}
+                          className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300 bg-white">
+                          <option value="">— No overflow —</option>
+                          {enterpriseOffices
+                            .filter(o => String(o.id) !== String(officeEditId))
+                            .map(o => <option key={o.id} value={String(o.id)}>{o.name}{o.state_code ? ` (${o.state_code})` : ''}</option>)}
+                        </select>
                       </div>
                     </div>
                     <div className="flex items-center justify-end gap-3 mt-6">
