@@ -7037,6 +7037,9 @@ async function saveLead(leadData) {
       // AI lead scoring (fire-and-forget; never blocks lead creation)
       scoreLeadWithAI(leadToken, leadData.client_token, leadData).catch(() => {});
 
+      // Duplicate detection (fire-and-forget)
+      detectDuplicates(leadToken, leadData.client_token, leadData).catch(() => {});
+
       // Auto-assign via distribution rules (before alert loop; ignore errors)
       try {
         const distToken = await assignLeadByDistribution(leadData.client_token, leadData.case_type, resolvedOfficeId);
@@ -18410,6 +18413,227 @@ app.post('/api/custom-requests', requireAttorneyAuth, async (req, res) => {
   }
 });
 
+// ── Lead Deduplication ───────────────────────────────────────────────────────
+
+async function ensureDuplicatesTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_duplicate_pairs (
+      id            SERIAL PRIMARY KEY,
+      client_token  TEXT NOT NULL,
+      primary_token TEXT NOT NULL,
+      dupe_token    TEXT NOT NULL,
+      match_types   TEXT[],
+      match_score   NUMERIC(4,2),
+      status        TEXT CHECK(status IN ('pending','merged','dismissed')) DEFAULT 'pending',
+      detected_at   TIMESTAMPTZ DEFAULT NOW(),
+      resolved_by   TEXT,
+      resolved_at   TIMESTAMPTZ,
+      UNIQUE(client_token, primary_token, dupe_token)
+    );
+    CREATE INDEX IF NOT EXISTS idx_dupe_pairs_client_status ON intakeai_duplicate_pairs(client_token, status);
+  `);
+  console.log('[dedup] Table ready');
+}
+
+async function detectDuplicates(leadToken, clientToken, leadData) {
+  if (!dbPool || !clientToken || !leadToken) return;
+  try {
+    const phoneDigits = (leadData.phone || '').replace(/\D/g, '');
+    const emailNorm   = (leadData.email || '').toLowerCase().trim();
+    const conditions  = [];
+    const params      = [clientToken, leadToken];
+
+    if (phoneDigits.length >= 10) {
+      params.push(phoneDigits);
+      conditions.push(`REGEXP_REPLACE(COALESCE(phone,''), '[^0-9]', '', 'g') = $${params.length}`);
+    }
+    if (emailNorm) {
+      params.push(emailNorm);
+      conditions.push(`LOWER(TRIM(COALESCE(email,''))) = $${params.length}`);
+    }
+    if (!conditions.length) return;
+
+    const { rows: candidates } = await dbPool.query(`
+      SELECT lead_token, name, phone, email, state, case_type, created_at
+      FROM intakeai_leads
+      WHERE client_token=$1 AND lead_token!=$2
+        AND COALESCE(status,'') != 'archived'
+        AND created_at > NOW() - INTERVAL '90 days'
+        AND (${conditions.join(' OR ')})
+      ORDER BY created_at ASC LIMIT 20
+    `, params);
+
+    for (const cand of candidates) {
+      const matchTypes = [];
+      const candPhone = (cand.phone || '').replace(/\D/g, '');
+      if (phoneDigits.length >= 10 && candPhone === phoneDigits) matchTypes.push('phone');
+      if (emailNorm && (cand.email || '').toLowerCase().trim() === emailNorm) matchTypes.push('email');
+      if (!matchTypes.length) continue;
+
+      const score = matchTypes.length === 2 ? 98 : matchTypes[0] === 'phone' ? 90 : 85;
+      // Older lead becomes primary
+      const candDate = new Date(cand.created_at);
+      const newDate  = leadData.created_at ? new Date(leadData.created_at) : new Date();
+      const [primaryToken, dupeToken] = newDate >= candDate
+        ? [cand.lead_token, leadToken]
+        : [leadToken, cand.lead_token];
+
+      await dbPool.query(`
+        INSERT INTO intakeai_duplicate_pairs (client_token, primary_token, dupe_token, match_types, match_score)
+        VALUES ($1,$2,$3,$4,$5)
+        ON CONFLICT (client_token, primary_token, dupe_token) DO NOTHING
+      `, [clientToken, primaryToken, dupeToken, matchTypes, score]);
+    }
+  } catch (e) {
+    console.error('[dedup] detectDuplicates error:', e.message);
+  }
+}
+
+async function mergeLeads(primaryToken, dupeToken, clientToken, resolvedBy) {
+  const client = await dbPool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: [primary] } = await client.query(
+      `SELECT * FROM intakeai_leads WHERE lead_token=$1 AND client_token=$2`, [primaryToken, clientToken]
+    );
+    const { rows: [dupe] } = await client.query(
+      `SELECT * FROM intakeai_leads WHERE lead_token=$1 AND client_token=$2`, [dupeToken, clientToken]
+    );
+    if (!primary || !dupe) throw new Error('Lead(s) not found');
+
+    // Fill primary's empty fields from dupe
+    const fillFields = ['phone','email','address','city','state','zip','notes','description'];
+    const setClauses = fillFields
+      .filter(f => !primary[f] && dupe[f])
+      .map(f => `${f}=COALESCE(${f},$${fillFields.indexOf(f)+2})`);
+    if (setClauses.length) {
+      await client.query(
+        `UPDATE intakeai_leads SET ${setClauses.join(',')} WHERE lead_token=$1`,
+        [primaryToken, ...fillFields.map(f => dupe[f])]
+      );
+    }
+
+    // Archive the duplicate
+    await client.query(
+      `UPDATE intakeai_leads SET status='archived' WHERE lead_token=$1`, [dupeToken]
+    );
+
+    // Re-point related records to primary
+    for (const tbl of ['intakeai_followup_enrollments','intakeai_conflict_hits','intakeai_lead_scores','intakeai_lead_alerts']) {
+      await client.query(
+        `UPDATE ${tbl} SET lead_token=$1 WHERE lead_token=$2`, [primaryToken, dupeToken]
+      ).catch(() => {});
+    }
+
+    await client.query('COMMIT');
+  } catch (e) {
+    await client.query('ROLLBACK');
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+// GET /api/enterprise/duplicates/stats
+app.get('/api/enterprise/duplicates/stats', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT status, COUNT(*) AS count FROM intakeai_duplicate_pairs WHERE client_token=$1 GROUP BY status`,
+      [req.attorney.client_token]
+    );
+    const stats = { pending: 0, merged: 0, dismissed: 0 };
+    for (const r of rows) stats[r.status] = Number(r.count);
+    res.json({ stats });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/duplicates?status=pending&page=1
+app.get('/api/enterprise/duplicates', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct     = req.attorney.client_token;
+    const status = req.query.status || 'pending';
+    const page   = Math.max(1, parseInt(req.query.page) || 1);
+    const lim    = 30;
+    const off    = (page - 1) * lim;
+    const { rows } = await dbPool.query(`
+      SELECT dp.*,
+        p.name AS p_name, p.phone AS p_phone, p.email AS p_email,
+        p.case_type AS p_case_type, p.state AS p_state, p.created_at AS p_created,
+        p.status AS p_status, p.claimed_by AS p_claimed,
+        d.name AS d_name, d.phone AS d_phone, d.email AS d_email,
+        d.case_type AS d_case_type, d.state AS d_state, d.created_at AS d_created,
+        d.status AS d_status, d.claimed_by AS d_claimed
+      FROM intakeai_duplicate_pairs dp
+      LEFT JOIN intakeai_leads p ON p.lead_token=dp.primary_token
+      LEFT JOIN intakeai_leads d ON d.lead_token=dp.dupe_token
+      WHERE dp.client_token=$1 AND dp.status=$2
+      ORDER BY dp.detected_at DESC
+      LIMIT ${lim} OFFSET ${off}
+    `, [ct, status]);
+    const { rows: [{ count }] } = await dbPool.query(
+      `SELECT COUNT(*) AS count FROM intakeai_duplicate_pairs WHERE client_token=$1 AND status=$2`, [ct, status]
+    );
+    res.json({ pairs: rows, total: Number(count), page, limit: lim });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/enterprise/duplicates/:id/merge
+app.post('/api/enterprise/duplicates/:id/merge', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
+  try {
+    const ct = req.attorney.client_token;
+    const { rows: [pair] } = await dbPool.query(
+      `SELECT * FROM intakeai_duplicate_pairs WHERE id=$1 AND client_token=$2`, [req.params.id, ct]
+    );
+    if (!pair) return res.status(404).json({ error: 'Pair not found' });
+    await mergeLeads(pair.primary_token, pair.dupe_token, ct, req.attorney.attorney_token);
+    await dbPool.query(
+      `UPDATE intakeai_duplicate_pairs SET status='merged', resolved_by=$1, resolved_at=NOW()
+       WHERE id=$2`, [req.attorney.attorney_token, pair.id]
+    );
+    logAuditReq(req, 'lead_merge', 'lead', `${pair.primary_token}←${pair.dupe_token}`);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/enterprise/duplicates/:id/dismiss
+app.post('/api/enterprise/duplicates/:id/dismiss', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
+  try {
+    const ct = req.attorney.client_token;
+    const { rowCount } = await dbPool.query(
+      `UPDATE intakeai_duplicate_pairs SET status='dismissed', resolved_by=$1, resolved_at=NOW()
+       WHERE id=$2 AND client_token=$3`, [req.attorney.attorney_token, req.params.id, ct]
+    );
+    if (!rowCount) return res.status(404).json({ error: 'Pair not found' });
+    logAuditReq(req, 'lead_dupe_dismissed', 'lead', req.params.id);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/enterprise/duplicates/scan  (admin — background full scan)
+app.post('/api/enterprise/duplicates/scan', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
+  const ct = req.attorney.client_token;
+  res.json({ message: 'Duplicate scan started', note: 'Results appear in the Duplicates tab within a minute' });
+  (async () => {
+    try {
+      const { rows: leads } = await dbPool.query(
+        `SELECT lead_token, name, phone, email, state, case_type, created_at
+         FROM intakeai_leads WHERE client_token=$1 AND COALESCE(status,'') != 'archived'
+         AND created_at > NOW() - INTERVAL '90 days'
+         ORDER BY created_at DESC LIMIT 500`, [ct]
+      );
+      for (const lead of leads) {
+        await detectDuplicates(lead.lead_token, ct, lead);
+        await new Promise(r => setTimeout(r, 50));
+      }
+      logAuditReq(req, 'dedup_scan', 'leads', `${leads.length} leads scanned`);
+    } catch (e) { console.error('[dedup] scan error:', e.message); }
+  })();
+});
+
 // ── AI Lead Scoring ───────────────────────────────────────────────────────────
 
 async function ensureLeadScoringTable() {
@@ -19063,6 +19287,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureFollowupSequenceTables())
     .then(() => ensureConflictsTable())
     .then(() => ensureDistributionTables())
+    .then(() => ensureDuplicatesTable())
     .then(() => ensureLeadScoringTable())
     .then(() => ensureQuoteLeadsTable())
     .then(() => startScheduler())

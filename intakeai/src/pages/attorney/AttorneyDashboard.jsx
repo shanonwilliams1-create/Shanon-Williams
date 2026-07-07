@@ -641,6 +641,16 @@ export default function AttorneyDashboard() {
   const [rescoring, setRescoring]           = useState({});
   const [bulkRescoring, setBulkRescoring]   = useState(false);
 
+  // Lead deduplication
+  const [dupePairs, setDupePairs]         = useState([]);
+  const [dupeStats, setDupeStats]         = useState(null);
+  const [dupeFetched, setDupeFetched]     = useState(false);
+  const [dupeLoading, setDupeLoading]     = useState(false);
+  const [dupeStatus, setDupeStatus]       = useState('pending');
+  const [mergingId, setMergingId]         = useState(null);
+  const [dismissingId, setDismissingId]   = useState(null);
+  const [dupeScanning, setDupeScanning]   = useState(false);
+
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
   const [emailContactTotal, setEmailContactTotal] = useState(0);
@@ -1739,6 +1749,39 @@ export default function AttorneyDashboard() {
         setLeadScores(prev => prev.map(s => s.lead_token === token ? { ...s, ...data.score } : s));
       }
     } catch { /* silent */ } finally { setRescoring(p => ({ ...p, [token]: false })); }
+  };
+
+  const fetchDuplicates = async (status = dupeStatus) => {
+    setDupeLoading(true);
+    try {
+      const [pairsRes, statsRes] = await Promise.all([
+        fetch(`/api/enterprise/duplicates?status=${status}`, { credentials: 'include' }),
+        fetch('/api/enterprise/duplicates/stats', { credentials: 'include' }),
+      ]);
+      const pairsData = await pairsRes.json();
+      const statsData = await statsRes.json();
+      setDupePairs(pairsData.pairs || []);
+      setDupeStats(statsData.stats || null);
+      setDupeFetched(true);
+    } catch { /* silent */ } finally { setDupeLoading(false); }
+  };
+
+  const mergePair = async (id) => {
+    setMergingId(id);
+    try {
+      await fetch(`/api/enterprise/duplicates/${id}/merge`, { method: 'POST', credentials: 'include' });
+      setDupePairs(prev => prev.filter(p => p.id !== id));
+      setDupeStats(prev => prev ? { ...prev, pending: Math.max(0, prev.pending - 1), merged: prev.merged + 1 } : prev);
+    } catch { /* silent */ } finally { setMergingId(null); }
+  };
+
+  const dismissPair = async (id) => {
+    setDismissingId(id);
+    try {
+      await fetch(`/api/enterprise/duplicates/${id}/dismiss`, { method: 'POST', credentials: 'include' });
+      setDupePairs(prev => prev.filter(p => p.id !== id));
+      setDupeStats(prev => prev ? { ...prev, pending: Math.max(0, prev.pending - 1), dismissed: prev.dismissed + 1 } : prev);
+    } catch { /* silent */ } finally { setDismissingId(null); }
   };
 
   const createFollowupSequence = async () => {
@@ -6791,6 +6834,7 @@ export default function AttorneyDashboard() {
                   { id: 'availability', label: '🗓 Availability' },
                   { id: 'followups',   label: `📬 Follow-ups${myFollowupTasks.length > 0 ? ` (${myFollowupTasks.length})` : ''}` },
                   { id: 'scoring',     label: `🎯 AI Scoring${scoreDistrib ? ` (${scoreDistrib.total})` : ''}` },
+                  { id: 'duplicates',  label: `🔁 Duplicates${dupeStats?.pending > 0 ? ` (${dupeStats.pending})` : ''}` },
                   ...(attorney?.is_firm_admin ? [
                     { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
                     { id: 'security', label: `🛡 Security${secEventsTotal > 0 && enterpriseView === 'security' ? ` (${secEventsTotal})` : ''}` },
@@ -6807,6 +6851,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'availability' && !availFetched)            { fetchMyAvailability(); if (attorney?.is_firm_admin) fetchAvailFleet(); }
                     if (v.id === 'followups'   && !followupTasksFetched)     { fetchMyFollowupTasks(); if (attorney?.is_firm_admin) fetchFollowupSequences(); }
                     if (v.id === 'scoring'     && !scoresFetched)            fetchLeadScores();
+                    if (v.id === 'duplicates'  && !dupeFetched)              fetchDuplicates();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
                   }}
@@ -9566,6 +9611,125 @@ export default function AttorneyDashboard() {
                           </div>
                         )}
                       </>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* ── Duplicates view ── */}
+              {enterpriseView === 'duplicates' && (() => {
+                const STATUS_TABS = [
+                  { id: 'pending',   label: 'Pending',    count: dupeStats?.pending   },
+                  { id: 'merged',    label: 'Merged',     count: dupeStats?.merged    },
+                  { id: 'dismissed', label: 'Dismissed',  count: dupeStats?.dismissed },
+                ];
+                const MATCH_META = {
+                  phone: { label: '📞 Phone',  bg: 'bg-blue-100',   text: 'text-blue-700'   },
+                  email: { label: '✉️ Email',   bg: 'bg-purple-100', text: 'text-purple-700' },
+                };
+                const fmt = (d) => d ? new Date(d).toLocaleDateString() : '—';
+                return (
+                  <div className="space-y-5">
+                    {/* Header */}
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h3 className="text-lg font-bold text-gray-900">Lead Deduplication</h3>
+                        <p className="text-sm text-gray-500 mt-0.5">Duplicate leads detected by matching phone and email across the last 90 days</p>
+                      </div>
+                      {attorney?.is_firm_admin && (
+                        <button
+                          onClick={async () => {
+                            setDupeScanning(true);
+                            try {
+                              await fetch('/api/enterprise/duplicates/scan', { method: 'POST', credentials: 'include' });
+                              setTimeout(() => { setDupeFetched(false); fetchDuplicates(); }, 8000);
+                            } catch { /* silent */ } finally { setDupeScanning(false); }
+                          }}
+                          disabled={dupeScanning}
+                          className="flex items-center gap-2 px-4 py-2 bg-violet-600 text-white text-sm font-semibold rounded-xl hover:bg-violet-700 disabled:opacity-50">
+                          {dupeScanning ? <><Loader size={14} className="animate-spin" /> Scanning…</> : '🔍 Scan Existing Leads'}
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Stats + status filter */}
+                    <div className="flex items-center gap-2 bg-gray-100 rounded-xl p-1 w-fit">
+                      {STATUS_TABS.map(t => (
+                        <button key={t.id}
+                          onClick={() => { setDupeStatus(t.id); setDupeFetched(false); fetchDuplicates(t.id); }}
+                          className={`px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${dupeStatus === t.id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>
+                          {t.label}{t.count > 0 ? ` (${t.count})` : ''}
+                        </button>
+                      ))}
+                    </div>
+
+                    {dupeLoading && !dupeFetched ? (
+                      <div className="flex justify-center py-12"><Loader size={18} className="animate-spin text-violet-500" /></div>
+                    ) : dupePairs.length === 0 ? (
+                      <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center">
+                        <p className="text-3xl mb-2">🔁</p>
+                        <p className="text-gray-500 text-sm">
+                          {dupeStatus === 'pending' ? 'No pending duplicates — new leads are checked automatically on intake.' : `No ${dupeStatus} duplicates.`}
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {dupePairs.map(pair => (
+                          <div key={pair.id} className="bg-white rounded-2xl border border-gray-200 p-5">
+                            {/* Match badges + confidence */}
+                            <div className="flex items-center gap-2 mb-4">
+                              {(pair.match_types || []).map(mt => {
+                                const m = MATCH_META[mt] || {};
+                                return <span key={mt} className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${m.bg} ${m.text}`}>{m.label}</span>;
+                              })}
+                              <span className="text-xs text-gray-400 ml-1">{pair.match_score}% confidence</span>
+                              <span className="text-[10px] text-gray-300 ml-auto">Detected {fmt(pair.detected_at)}</span>
+                            </div>
+
+                            {/* Side-by-side comparison */}
+                            <div className="grid grid-cols-2 gap-4 mb-4">
+                              {[
+                                { label: 'Primary (older)', name: pair.p_name, phone: pair.p_phone, email: pair.p_email, caseType: pair.p_case_type, state: pair.p_state, created: pair.p_created, token: pair.primary_token, accent: 'border-green-200 bg-green-50/30' },
+                                { label: 'Duplicate (newer)', name: pair.d_name, phone: pair.d_phone, email: pair.d_email, caseType: pair.d_case_type, state: pair.d_state, created: pair.d_created, token: pair.dupe_token, accent: 'border-red-200 bg-red-50/20' },
+                              ].map(side => (
+                                <div key={side.label} className={`rounded-xl border p-4 ${side.accent}`}>
+                                  <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-2">{side.label}</p>
+                                  <p className="font-semibold text-gray-900 text-sm">{side.name || 'Unknown'}</p>
+                                  <p className="text-xs text-gray-500 mt-0.5">{side.phone || '—'}</p>
+                                  <p className="text-xs text-gray-500">{side.email || '—'}</p>
+                                  <p className="text-xs text-gray-400 mt-1">{side.caseType || '—'}{side.state ? ` · ${side.state}` : ''}</p>
+                                  <p className="text-[10px] text-gray-300 mt-1 font-mono">{side.token?.slice(-10)}</p>
+                                  <p className="text-[10px] text-gray-300">{fmt(side.created)}</p>
+                                </div>
+                              ))}
+                            </div>
+
+                            {/* Actions — admin only for pending */}
+                            {dupeStatus === 'pending' && attorney?.is_firm_admin && (
+                              <div className="flex items-center gap-3 pt-3 border-t border-gray-100">
+                                <button
+                                  onClick={() => mergePair(pair.id)}
+                                  disabled={mergingId === pair.id || dismissingId === pair.id}
+                                  className="px-4 py-2 bg-green-600 text-white text-xs font-bold rounded-lg hover:bg-green-700 disabled:opacity-50">
+                                  {mergingId === pair.id ? 'Merging…' : '✓ Merge into Primary'}
+                                </button>
+                                <button
+                                  onClick={() => dismissPair(pair.id)}
+                                  disabled={mergingId === pair.id || dismissingId === pair.id}
+                                  className="px-4 py-2 bg-gray-100 text-gray-600 text-xs font-semibold rounded-lg hover:bg-gray-200 disabled:opacity-50">
+                                  {dismissingId === pair.id ? 'Dismissing…' : '✕ Not a Duplicate'}
+                                </button>
+                                <p className="text-[11px] text-gray-400 ml-auto">Merging archives the duplicate and copies its data to the primary lead</p>
+                              </div>
+                            )}
+                            {dupeStatus !== 'pending' && (
+                              <p className="text-xs text-gray-400 pt-2 border-t border-gray-100">
+                                {pair.status === 'merged' ? `Merged by ${pair.resolved_by || 'admin'} on ${fmt(pair.resolved_at)}` : `Dismissed on ${fmt(pair.resolved_at)}`}
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
                     )}
                   </div>
                 );
