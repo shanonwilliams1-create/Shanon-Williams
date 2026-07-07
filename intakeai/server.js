@@ -18413,6 +18413,164 @@ app.post('/api/custom-requests', requireAttorneyAuth, async (req, res) => {
   }
 });
 
+// ── Firm Broadcasts ──────────────────────────────────────────────────────────
+
+async function ensureBroadcastsTables() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_broadcasts (
+      id               SERIAL PRIMARY KEY,
+      client_token     TEXT NOT NULL,
+      sender_token     TEXT NOT NULL,
+      sender_name      TEXT,
+      title            TEXT NOT NULL,
+      body             TEXT NOT NULL,
+      type             TEXT CHECK(type IN ('info','urgent','policy','training')) DEFAULT 'info',
+      target           TEXT CHECK(target IN ('all','office','case_type')) DEFAULT 'all',
+      target_value     TEXT,
+      send_email       BOOLEAN DEFAULT FALSE,
+      recipient_count  INTEGER DEFAULT 0,
+      created_at       TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_broadcasts_client ON intakeai_broadcasts(client_token, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS intakeai_broadcast_reads (
+      id             SERIAL PRIMARY KEY,
+      broadcast_id   INTEGER REFERENCES intakeai_broadcasts(id) ON DELETE CASCADE,
+      attorney_token TEXT NOT NULL,
+      read_at        TIMESTAMPTZ DEFAULT NOW(),
+      UNIQUE(broadcast_id, attorney_token)
+    );
+    CREATE INDEX IF NOT EXISTS idx_broadcast_reads_atty ON intakeai_broadcast_reads(attorney_token);
+  `);
+  console.log('[broadcasts] Tables ready');
+}
+
+async function sendBroadcastEmails(broadcastId, clientToken) {
+  if (!SENDGRID_KEY) return;
+  try {
+    const { rows: [bc] } = await dbPool.query(
+      `SELECT * FROM intakeai_broadcasts WHERE id=$1 AND client_token=$2`, [broadcastId, clientToken]
+    );
+    if (!bc) return;
+
+    let attyQuery = `SELECT name, email FROM intakeai_attorneys WHERE client_token=$1 AND active=TRUE AND email IS NOT NULL AND email != ''`;
+    const params = [clientToken];
+    if (bc.target === 'office' && bc.target_value) {
+      params.push(bc.target_value);
+      attyQuery += ` AND office_id=$2`;
+    }
+    const { rows: attorneys } = await dbPool.query(attyQuery, params);
+
+    const TYPE_LABEL = { info: 'Announcement', urgent: '⚠️ URGENT', policy: 'Policy Update', training: 'Training Notice' };
+    const TYPE_COLOR = { info: '#3b82f6', urgent: '#dc2626', policy: '#7c3aed', training: '#059669' };
+    const typeLabel = TYPE_LABEL[bc.type] || 'Announcement';
+    const typeColor = TYPE_COLOR[bc.type] || '#3b82f6';
+
+    for (const atty of attorneys) {
+      const html = `
+        <div style="font-family:system-ui,sans-serif;max-width:600px;margin:0 auto;padding:0">
+          <div style="background:${typeColor};border-radius:16px 16px 0 0;padding:28px 32px 20px">
+            <p style="color:rgba(255,255,255,0.75);font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;margin:0 0 6px">${typeLabel}</p>
+            <h1 style="color:#fff;margin:0;font-size:22px;font-weight:800">${bc.title}</h1>
+          </div>
+          <div style="background:#fff;border:1px solid #e5e7eb;border-top:none;border-radius:0 0 16px 16px;padding:32px">
+            <p style="color:#374151;font-size:15px;line-height:1.75;margin:0 0 24px;white-space:pre-wrap">${bc.body}</p>
+            <hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0">
+            <p style="color:#9ca3af;font-size:12px;margin:0">Sent by ${bc.sender_name || 'Firm Admin'} · IntakeAI</p>
+          </div>
+        </div>`;
+      await sendHtmlEmail(atty.email, `[${typeLabel}] ${bc.title}`, html,
+        `${typeLabel}: ${bc.title}\n\n${bc.body}\n\n— ${bc.sender_name || 'Firm Admin'}`
+      ).catch(() => {});
+      await new Promise(r => setTimeout(r, 100));
+    }
+
+    await dbPool.query(`UPDATE intakeai_broadcasts SET recipient_count=$1 WHERE id=$2`, [attorneys.length, broadcastId]);
+  } catch (e) {
+    console.error('[broadcasts] sendBroadcastEmails error:', e.message);
+  }
+}
+
+// POST /api/enterprise/broadcasts
+app.post('/api/enterprise/broadcasts', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
+  const { title, body, type, target, target_value, send_email } = req.body;
+  if (!title?.trim() || !body?.trim()) return res.status(400).json({ error: 'title and body required' });
+  try {
+    const ct = req.attorney.client_token;
+    const { rows: [bc] } = await dbPool.query(`
+      INSERT INTO intakeai_broadcasts (client_token, sender_token, sender_name, title, body, type, target, target_value, send_email)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *
+    `, [ct, req.attorney.attorney_token, req.attorney.name, title.trim(), body.trim(),
+        type || 'info', target || 'all', target_value || null, !!send_email]);
+    logAuditReq(req, 'broadcast_sent', 'broadcast', bc.id);
+    if (send_email) sendBroadcastEmails(bc.id, ct).catch(() => {});
+    res.json({ broadcast: bc });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/broadcasts
+app.get('/api/enterprise/broadcasts', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct   = req.attorney.client_token;
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const lim  = 30;
+    const off  = (page - 1) * lim;
+    const { rows } = await dbPool.query(`
+      SELECT b.*,
+        (SELECT COUNT(*) FROM intakeai_broadcast_reads r WHERE r.broadcast_id=b.id) AS read_count,
+        EXISTS(SELECT 1 FROM intakeai_broadcast_reads r WHERE r.broadcast_id=b.id AND r.attorney_token=$2) AS is_read
+      FROM intakeai_broadcasts b
+      WHERE b.client_token=$1
+      ORDER BY b.created_at DESC
+      LIMIT ${lim} OFFSET ${off}
+    `, [ct, req.attorney.attorney_token]);
+    const { rows: [{ count }] } = await dbPool.query(
+      `SELECT COUNT(*) AS count FROM intakeai_broadcasts WHERE client_token=$1`, [ct]
+    );
+    res.json({ broadcasts: rows, total: Number(count) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/attorney/broadcasts/unread-count
+app.get('/api/attorney/broadcasts/unread-count', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { rows: [{ count }] } = await dbPool.query(`
+      SELECT COUNT(*) AS count FROM intakeai_broadcasts b
+      WHERE b.client_token=$1
+        AND NOT EXISTS (SELECT 1 FROM intakeai_broadcast_reads r WHERE r.broadcast_id=b.id AND r.attorney_token=$2)
+    `, [req.attorney.client_token, req.attorney.attorney_token]);
+    res.json({ unread: Number(count) });
+  } catch (e) { res.json({ unread: 0 }); }
+});
+
+// POST /api/attorney/broadcasts/:id/read
+app.post('/api/attorney/broadcasts/:id/read', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query(`
+      INSERT INTO intakeai_broadcast_reads (broadcast_id, attorney_token)
+      VALUES ($1,$2) ON CONFLICT DO NOTHING
+    `, [req.params.id, req.attorney.attorney_token]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/broadcasts/:id/reads  (admin — read receipts)
+app.get('/api/enterprise/broadcasts/:id/reads', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
+  try {
+    const { rows } = await dbPool.query(`
+      SELECT r.attorney_token, r.read_at, a.name AS attorney_name, a.email AS attorney_email
+      FROM intakeai_broadcast_reads r
+      LEFT JOIN intakeai_attorneys a ON a.attorney_token=r.attorney_token
+      WHERE r.broadcast_id=$1
+      ORDER BY r.read_at ASC
+    `, [req.params.id]);
+    res.json({ reads: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Lead Deduplication ───────────────────────────────────────────────────────
 
 async function ensureDuplicatesTable() {
@@ -19286,6 +19444,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureAvailabilityTables())
     .then(() => ensureFollowupSequenceTables())
     .then(() => ensureConflictsTable())
+    .then(() => ensureBroadcastsTables())
     .then(() => ensureDistributionTables())
     .then(() => ensureDuplicatesTable())
     .then(() => ensureLeadScoringTable())

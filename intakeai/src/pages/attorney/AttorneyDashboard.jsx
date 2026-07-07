@@ -651,6 +651,18 @@ export default function AttorneyDashboard() {
   const [dismissingId, setDismissingId]   = useState(null);
   const [dupeScanning, setDupeScanning]   = useState(false);
 
+  // Firm broadcasts
+  const [broadcasts, setBroadcasts]                 = useState([]);
+  const [broadcastsFetched, setBroadcastsFetched]   = useState(false);
+  const [broadcastsLoading, setBroadcastsLoading]   = useState(false);
+  const [broadcastUnread, setBroadcastUnread]       = useState(0);
+  const [showBroadcastForm, setShowBroadcastForm]   = useState(false);
+  const [broadcastDraft, setBroadcastDraft]         = useState({ title: '', body: '', type: 'info', target: 'all', target_value: '', send_email: false });
+  const [broadcastSaving, setBroadcastSaving]       = useState(false);
+  const [expandedBroadcast, setExpandedBroadcast]   = useState(null);
+  const [broadcastReads, setBroadcastReads]         = useState({});
+  const [broadcastReadsLoading, setBroadcastReadsLoading] = useState({});
+
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
   const [emailContactTotal, setEmailContactTotal] = useState(0);
@@ -1784,6 +1796,55 @@ export default function AttorneyDashboard() {
     } catch { /* silent */ } finally { setDismissingId(null); }
   };
 
+  const fetchBroadcasts = async () => {
+    setBroadcastsLoading(true);
+    try {
+      const res  = await fetch('/api/enterprise/broadcasts', { credentials: 'include' });
+      const data = await res.json();
+      setBroadcasts(data.broadcasts || []);
+      const unread = (data.broadcasts || []).filter(b => !b.is_read).length;
+      setBroadcastUnread(unread);
+      setBroadcastsFetched(true);
+    } catch { /* silent */ } finally { setBroadcastsLoading(false); }
+  };
+
+  const markBroadcastRead = async (id) => {
+    try {
+      await fetch(`/api/attorney/broadcasts/${id}/read`, { method: 'POST', credentials: 'include' });
+      setBroadcasts(prev => prev.map(b => b.id === id ? { ...b, is_read: true } : b));
+      setBroadcastUnread(prev => Math.max(0, prev - 1));
+    } catch { /* silent */ }
+  };
+
+  const sendBroadcast = async () => {
+    if (!broadcastDraft.title.trim() || !broadcastDraft.body.trim()) return;
+    setBroadcastSaving(true);
+    try {
+      const res  = await fetch('/api/enterprise/broadcasts', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(broadcastDraft),
+      });
+      const data = await res.json();
+      if (data.broadcast) {
+        setBroadcasts(prev => [{ ...data.broadcast, read_count: 0, is_read: true }, ...prev]);
+        setShowBroadcastForm(false);
+        setBroadcastDraft({ title: '', body: '', type: 'info', target: 'all', target_value: '', send_email: false });
+      }
+    } catch { /* silent */ } finally { setBroadcastSaving(false); }
+  };
+
+  const fetchBroadcastReads = async (id) => {
+    setBroadcastReadsLoading(prev => ({ ...prev, [id]: true }));
+    try {
+      const res  = await fetch(`/api/enterprise/broadcasts/${id}/reads`, { credentials: 'include' });
+      const data = await res.json();
+      setBroadcastReads(prev => ({ ...prev, [id]: data.reads || [] }));
+    } catch { /* silent */ } finally {
+      setBroadcastReadsLoading(prev => ({ ...prev, [id]: false }));
+    }
+  };
+
   const createFollowupSequence = async () => {
     if (!seqDraft.name.trim()) return;
     setFollowupSaving(true);
@@ -2544,6 +2605,10 @@ export default function AttorneyDashboard() {
     if (tab === 'home'         && !statsFetched)     fetchStats();
     if (tab === 'probono'      && !proBonoFetched)   { fetchProBono(); fetchProBonoSummary(); }
     if (tab === 'enterprise'   && !enterpriseFetched) fetchEnterprise();
+    if (tab === 'enterprise')  {
+      fetch('/api/attorney/broadcasts/unread-count', { credentials: 'include' })
+        .then(r => r.json()).then(d => setBroadcastUnread(d.unread || 0)).catch(() => {});
+    }
   }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleLawResearch = async (e) => {
@@ -6835,6 +6900,7 @@ export default function AttorneyDashboard() {
                   { id: 'followups',   label: `📬 Follow-ups${myFollowupTasks.length > 0 ? ` (${myFollowupTasks.length})` : ''}` },
                   { id: 'scoring',     label: `🎯 AI Scoring${scoreDistrib ? ` (${scoreDistrib.total})` : ''}` },
                   { id: 'duplicates',  label: `🔁 Duplicates${dupeStats?.pending > 0 ? ` (${dupeStats.pending})` : ''}` },
+                  { id: 'broadcasts',  label: `📢 Broadcasts${broadcastUnread > 0 ? ` (${broadcastUnread})` : ''}` },
                   ...(attorney?.is_firm_admin ? [
                     { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
                     { id: 'security', label: `🛡 Security${secEventsTotal > 0 && enterpriseView === 'security' ? ` (${secEventsTotal})` : ''}` },
@@ -6852,6 +6918,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'followups'   && !followupTasksFetched)     { fetchMyFollowupTasks(); if (attorney?.is_firm_admin) fetchFollowupSequences(); }
                     if (v.id === 'scoring'     && !scoresFetched)            fetchLeadScores();
                     if (v.id === 'duplicates'  && !dupeFetched)              fetchDuplicates();
+                    if (v.id === 'broadcasts'  && !broadcastsFetched)        fetchBroadcasts();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
                   }}
@@ -9611,6 +9678,187 @@ export default function AttorneyDashboard() {
                           </div>
                         )}
                       </>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* ── Broadcasts view ── */}
+              {enterpriseView === 'broadcasts' && (() => {
+                const TYPE_META = {
+                  info:     { label: 'Announcement', bg: 'bg-blue-100',   text: 'text-blue-700',   border: 'border-blue-200',   accent: 'bg-blue-600'   },
+                  urgent:   { label: '⚠️ Urgent',    bg: 'bg-red-100',    text: 'text-red-700',    border: 'border-red-300',    accent: 'bg-red-600'    },
+                  policy:   { label: 'Policy Update', bg: 'bg-violet-100', text: 'text-violet-700', border: 'border-violet-200', accent: 'bg-violet-600' },
+                  training: { label: 'Training',      bg: 'bg-green-100',  text: 'text-green-700',  border: 'border-green-200',  accent: 'bg-green-600'  },
+                };
+                const offices = allAttorneys.length
+                  ? [...new Set(allAttorneys.map(a => a.office_id).filter(Boolean))]
+                  : [];
+                return (
+                  <div className="space-y-5">
+                    {/* Header */}
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h3 className="text-lg font-bold text-gray-900">Firm Broadcasts</h3>
+                        <p className="text-sm text-gray-500 mt-0.5">
+                          {attorney?.is_firm_admin ? 'Send announcements to all or targeted attorneys' : 'Firm-wide announcements from your administrators'}
+                        </p>
+                      </div>
+                      {attorney?.is_firm_admin && (
+                        <button
+                          onClick={() => setShowBroadcastForm(true)}
+                          className="px-4 py-2 bg-violet-600 text-white text-sm font-semibold rounded-xl hover:bg-violet-700">
+                          + New Broadcast
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Compose form (admin only) */}
+                    {showBroadcastForm && attorney?.is_firm_admin && (
+                      <div className="bg-white rounded-2xl border border-violet-200 p-6 space-y-4">
+                        <div className="flex items-center justify-between mb-1">
+                          <p className="font-semibold text-gray-900">New Broadcast</p>
+                          <button onClick={() => setShowBroadcastForm(false)} className="text-gray-400 hover:text-gray-600 text-xl leading-none">×</button>
+                        </div>
+
+                        {/* Type */}
+                        <div className="flex gap-2">
+                          {Object.entries(TYPE_META).map(([k, m]) => (
+                            <button key={k} onClick={() => setBroadcastDraft(d => ({ ...d, type: k }))}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${broadcastDraft.type === k ? `${m.bg} ${m.text} ${m.border}` : 'border-gray-200 text-gray-500 hover:bg-gray-50'}`}>
+                              {m.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        {/* Title */}
+                        <input
+                          value={broadcastDraft.title}
+                          onChange={e => setBroadcastDraft(d => ({ ...d, title: e.target.value }))}
+                          placeholder="Broadcast title…"
+                          className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
+
+                        {/* Body */}
+                        <textarea
+                          value={broadcastDraft.body}
+                          onChange={e => setBroadcastDraft(d => ({ ...d, body: e.target.value }))}
+                          placeholder="Write your message…"
+                          rows={5}
+                          className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300 resize-none" />
+
+                        {/* Targeting + email */}
+                        <div className="flex items-center gap-4">
+                          <div>
+                            <label className="text-xs text-gray-500 font-medium block mb-1">Send to</label>
+                            <select value={broadcastDraft.target}
+                              onChange={e => setBroadcastDraft(d => ({ ...d, target: e.target.value, target_value: '' }))}
+                              className="border border-gray-200 rounded-lg px-3 py-1.5 text-sm">
+                              <option value="all">All attorneys</option>
+                              <option value="office">By office</option>
+                            </select>
+                          </div>
+                          {broadcastDraft.target === 'office' && (
+                            <div>
+                              <label className="text-xs text-gray-500 font-medium block mb-1">Office</label>
+                              <input value={broadcastDraft.target_value}
+                                onChange={e => setBroadcastDraft(d => ({ ...d, target_value: e.target.value }))}
+                                placeholder="Office ID"
+                                className="border border-gray-200 rounded-lg px-3 py-1.5 text-sm w-36" />
+                            </div>
+                          )}
+                          <label className="flex items-center gap-2 text-sm text-gray-600 mt-4 cursor-pointer">
+                            <input type="checkbox" checked={broadcastDraft.send_email}
+                              onChange={e => setBroadcastDraft(d => ({ ...d, send_email: e.target.checked }))}
+                              className="rounded" />
+                            Also send by email
+                          </label>
+                        </div>
+
+                        <div className="flex gap-3 pt-1">
+                          <button
+                            onClick={sendBroadcast}
+                            disabled={broadcastSaving || !broadcastDraft.title.trim() || !broadcastDraft.body.trim()}
+                            className="px-5 py-2.5 bg-violet-600 text-white text-sm font-semibold rounded-xl hover:bg-violet-700 disabled:opacity-50">
+                            {broadcastSaving ? 'Sending…' : '📢 Send Broadcast'}
+                          </button>
+                          <button onClick={() => setShowBroadcastForm(false)}
+                            className="px-4 py-2.5 bg-gray-100 text-gray-600 text-sm rounded-xl hover:bg-gray-200">
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Broadcast list */}
+                    {broadcastsLoading && !broadcastsFetched ? (
+                      <div className="flex justify-center py-12"><Loader size={18} className="animate-spin text-violet-500" /></div>
+                    ) : broadcasts.length === 0 ? (
+                      <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center">
+                        <p className="text-3xl mb-2">📢</p>
+                        <p className="text-gray-500 text-sm">No broadcasts yet.</p>
+                        {attorney?.is_firm_admin && <p className="text-xs text-gray-400 mt-1">Use "New Broadcast" to send a firm-wide announcement.</p>}
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {broadcasts.map(bc => {
+                          const m   = TYPE_META[bc.type] || TYPE_META.info;
+                          const isExpanded = expandedBroadcast === bc.id;
+                          return (
+                            <div key={bc.id}
+                              className={`bg-white rounded-2xl border transition-all ${bc.type === 'urgent' ? 'border-red-200' : 'border-gray-200'} ${!bc.is_read ? 'shadow-sm ring-1 ring-violet-100' : ''}`}>
+                              <div
+                                className="p-5 cursor-pointer"
+                                onClick={() => {
+                                  setExpandedBroadcast(isExpanded ? null : bc.id);
+                                  if (!bc.is_read) markBroadcastRead(bc.id);
+                                  if (!isExpanded && attorney?.is_firm_admin && !broadcastReads[bc.id]) fetchBroadcastReads(bc.id);
+                                }}>
+                                <div className="flex items-start gap-3">
+                                  <div className={`w-2 h-2 rounded-full mt-1.5 flex-shrink-0 ${!bc.is_read ? m.accent : 'bg-gray-200'}`} />
+                                  <div className="flex-1 min-w-0">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${m.bg} ${m.text}`}>{m.label}</span>
+                                      <p className={`font-semibold text-sm ${!bc.is_read ? 'text-gray-900' : 'text-gray-700'}`}>{bc.title}</p>
+                                    </div>
+                                    <div className="flex items-center gap-3 mt-1">
+                                      <p className="text-xs text-gray-400">{bc.sender_name || 'Firm Admin'} · {new Date(bc.created_at).toLocaleDateString()}</p>
+                                      {attorney?.is_firm_admin && (
+                                        <p className="text-xs text-gray-400">{bc.read_count || 0} read · {bc.recipient_count > 0 ? `${bc.recipient_count} sent` : 'in-app only'}</p>
+                                      )}
+                                      {!bc.is_read && <span className="text-[10px] font-bold text-violet-600 bg-violet-50 px-2 py-0.5 rounded-full">NEW</span>}
+                                    </div>
+                                  </div>
+                                  <span className="text-gray-300 text-sm">{isExpanded ? '▲' : '▼'}</span>
+                                </div>
+                              </div>
+                              {isExpanded && (
+                                <div className="px-5 pb-5 border-t border-gray-100 pt-4">
+                                  <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap">{bc.body}</p>
+                                  {/* Read receipts (admin only) */}
+                                  {attorney?.is_firm_admin && (
+                                    <div className="mt-4 pt-3 border-t border-gray-100">
+                                      <p className="text-xs font-semibold text-gray-500 mb-2">Read receipts ({broadcastReads[bc.id]?.length ?? '…'})</p>
+                                      {broadcastReadsLoading[bc.id] ? (
+                                        <p className="text-xs text-gray-400">Loading…</p>
+                                      ) : broadcastReads[bc.id]?.length > 0 ? (
+                                        <div className="flex flex-wrap gap-1.5">
+                                          {broadcastReads[bc.id].map(r => (
+                                            <span key={r.attorney_token} className="text-[11px] bg-green-50 text-green-700 px-2 py-0.5 rounded-full">
+                                              {r.attorney_name || r.attorney_token?.slice(-6)}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      ) : (
+                                        <p className="text-xs text-gray-400">No reads yet</p>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
                     )}
                   </div>
                 );
