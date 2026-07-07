@@ -742,6 +742,14 @@ export default function AttorneyDashboard() {
   const [formSubmissions, setFormSubmissions]     = useState([]);
   const [formAnalytics, setFormAnalytics]         = useState(null);
 
+  // ── Client Portal (Feature 16) ────────────────────────────────────────────
+  const [portalLinks, setPortalLinks]             = useState([]);
+  const [portalLinksFetched, setPortalLinksFetched] = useState(false);
+  const [portalLinksLoading, setPortalLinksLoading] = useState(false);
+  const [portalLinksTotal, setPortalLinksTotal]   = useState(0);
+  const [leadPortalLinks, setLeadPortalLinks]     = useState({});   // leadToken → links[]
+  const [portalLinkCreating, setPortalLinkCreating] = useState({}); // leadToken → bool
+
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
   const [emailContactTotal, setEmailContactTotal] = useState(0);
@@ -2253,6 +2261,72 @@ export default function AttorneyDashboard() {
       default_case_type: 'General',
     },
   });
+
+  // ── Client Portal helpers (Feature 16) ───────────────────────────────────────
+
+  const fetchPortalLinks = async () => {
+    setPortalLinksLoading(true);
+    try {
+      const res  = await fetch('/api/enterprise/portal-links?limit=100', { credentials: 'include' });
+      const data = await res.json();
+      setPortalLinks(data.links || []);
+      setPortalLinksTotal(data.total || 0);
+      setPortalLinksFetched(true);
+    } catch { /* silent */ } finally { setPortalLinksLoading(false); }
+  };
+
+  const fetchLeadPortalLinks = async (leadToken) => {
+    try {
+      const res  = await fetch(`/api/leads/${leadToken}/portal-links`, { credentials: 'include' });
+      const data = await res.json();
+      setLeadPortalLinks(prev => ({ ...prev, [leadToken]: data.links || [] }));
+    } catch { /* silent */ }
+  };
+
+  const createPortalLink = async (leadToken, label = '') => {
+    setPortalLinkCreating(prev => ({ ...prev, [leadToken]: true }));
+    try {
+      const res = await fetch(`/api/leads/${leadToken}/portal-link`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ label: label || 'Client Portal Link', expires_days: 90 }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setLeadPortalLinks(prev => ({ ...prev, [leadToken]: [data.link, ...(prev[leadToken] || [])] }));
+        await navigator.clipboard.writeText(`${window.location.origin}${data.portal_url}`).catch(() => {});
+      }
+    } catch { /* silent */ } finally { setPortalLinkCreating(prev => ({ ...prev, [leadToken]: false })); }
+  };
+
+  const revokePortalLink = async (linkId, leadToken) => {
+    try {
+      await fetch(`/api/portal-links/${linkId}`, { method: 'DELETE', credentials: 'include' });
+      setLeadPortalLinks(prev => ({
+        ...prev,
+        [leadToken]: (prev[leadToken] || []).map(l => l.id === linkId ? { ...l, revoked: true } : l),
+      }));
+      setPortalLinks(prev => prev.map(l => l.id === linkId ? { ...l, revoked: true } : l));
+    } catch { /* silent */ }
+  };
+
+  const toggleActivityVisibility = async (activityId, leadToken, currentVisible) => {
+    try {
+      await fetch(`/api/leads/${leadToken}/activity/${activityId}/visibility`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ client_visible: !currentVisible }),
+      });
+      setLeadTimeline(prev => ({
+        ...prev,
+        [leadToken]: (prev[leadToken] || []).map(a =>
+          a.id === activityId ? { ...a, client_visible: !currentVisible } : a
+        ),
+      }));
+    } catch { /* silent */ }
+  };
 
   // ── Attorney scorecard helpers ────────────────────────────────────────────────
 
@@ -6891,6 +6965,25 @@ export default function AttorneyDashboard() {
                                 })}
                               </div>
                             )}
+                            {/* Add note + visibility toggle per event */}
+                            <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                              {/* Re-render events with visibility toggles for attorneys */}
+                              {leadTimeline[lead.lead_token]?.filter(ev => ev.note_type === 'note').map(ev => (
+                                <div key={`vis-${ev.id}`} className="flex items-center gap-1 mt-1">
+                                  <button
+                                    onClick={() => toggleActivityVisibility(ev.id, lead.lead_token, ev.client_visible)}
+                                    className={`text-xs px-1.5 py-0.5 rounded font-medium border transition ${
+                                      ev.client_visible
+                                        ? 'bg-green-50 text-green-700 border-green-200'
+                                        : 'bg-gray-50 text-gray-400 border-gray-200 hover:border-violet-200 hover:text-violet-600'
+                                    }`}
+                                    title={ev.client_visible ? 'Visible to client — click to hide' : 'Click to show to client'}>
+                                    {ev.client_visible ? '👁 Client can see' : '🙈 Hidden from client'}
+                                  </button>
+                                  <span className="text-xs text-gray-400 truncate flex-1">{ev.body?.slice(0, 40)}</span>
+                                </div>
+                              ))}
+                            </div>
                             {/* Add note */}
                             <div className="flex gap-2 mt-2">
                               <input
@@ -6908,6 +7001,51 @@ export default function AttorneyDashboard() {
                                 {timelineNoteSaving[lead.lead_token] ? '…' : 'Add'}
                               </button>
                             </div>
+                          </div>
+                        );
+                      })()}
+
+                      {/* ── Portal Link (Feature 16) ── */}
+                      {(() => {
+                        const links = leadPortalLinks[lead.lead_token];
+                        const creating = portalLinkCreating[lead.lead_token];
+                        return (
+                          <div className="border-t border-gray-100 pt-3">
+                            <div className="flex items-center justify-between mb-2">
+                              <p className="text-xs font-semibold text-gray-500">Client Portal</p>
+                              <button
+                                onClick={async () => {
+                                  if (!links) await fetchLeadPortalLinks(lead.lead_token);
+                                  await createPortalLink(lead.lead_token);
+                                }}
+                                disabled={creating}
+                                className="text-xs px-2.5 py-1 bg-violet-100 text-violet-700 font-semibold rounded-lg hover:bg-violet-200 disabled:opacity-40 transition">
+                                {creating ? 'Creating…' : '🔗 Create & Copy Link'}
+                              </button>
+                            </div>
+                            {links && links.length > 0 && (
+                              <div className="space-y-1">
+                                {links.slice(0, 3).map(l => (
+                                  <div key={l.id} className={`flex items-center gap-2 text-xs ${l.revoked ? 'opacity-40' : ''}`}>
+                                    <span className="flex-1 font-mono text-gray-500 truncate">
+                                      /portal/{l.access_token?.slice(0, 12)}…
+                                    </span>
+                                    <span className="text-gray-400">{l.access_count || 0} views</span>
+                                    {!l.revoked && (
+                                      <>
+                                        <button
+                                          onClick={() => navigator.clipboard.writeText(`${window.location.origin}/portal/${l.access_token}`)}
+                                          className="text-violet-600 hover:text-violet-800 font-medium">Copy</button>
+                                        <button
+                                          onClick={() => revokePortalLink(l.id, lead.lead_token)}
+                                          className="text-red-400 hover:text-red-600">Revoke</button>
+                                      </>
+                                    )}
+                                    {l.revoked && <span className="text-gray-300">Revoked</span>}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         );
                       })()}
@@ -7453,6 +7591,7 @@ export default function AttorneyDashboard() {
                   { id: 'scorecards',    label: '📋 Scorecards' },
                   { id: 'tags',          label: `🏷️ Tags${tagStats.length > 0 ? ` (${tagStats.length})` : ''}` },
                   { id: 'formbuilder',   label: `📝 Intake Forms${forms.length > 0 ? ` (${forms.length})` : ''}` },
+                  { id: 'portal',        label: `🔗 Client Portal${portalLinksTotal > 0 ? ` (${portalLinksTotal})` : ''}` },
                   ...(attorney?.is_firm_admin ? [
                     { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
                     { id: 'security', label: `🛡 Security${secEventsTotal > 0 && enterpriseView === 'security' ? ` (${secEventsTotal})` : ''}` },
@@ -7478,6 +7617,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'scorecards'   && !scorecardsFetched)        fetchScorecards();
                     if (v.id === 'tags'         && !tagStatsFetched)          fetchTagStats();
                     if (v.id === 'formbuilder'  && !formsFetched)             fetchForms();
+                    if (v.id === 'portal'       && !portalLinksFetched)       fetchPortalLinks();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
                   }}
@@ -12244,6 +12384,121 @@ export default function AttorneyDashboard() {
                             )}
                           </div>
                         ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* ── Client Portal (Feature 16) ── */}
+              {enterpriseView === 'portal' && (() => {
+                const STATUS_STEPS = ['new','read','contacted','qualified','booked'];
+                const STATUS_LABELS = {
+                  new: 'Intake Received', read: 'Under Review', contacted: 'Attorney Reached Out',
+                  qualified: 'Consultation Scheduled', booked: 'Client Engaged',
+                  closed: 'Matter Closed', not_interested: 'Not a Fit', lost: 'Case Declined',
+                };
+                const active  = portalLinks.filter(l => !l.revoked);
+                const revoked = portalLinks.filter(l => l.revoked);
+
+                return (
+                  <div>
+                    {/* Header */}
+                    <div className="flex items-center justify-between mb-5">
+                      <div>
+                        <h3 className="text-lg font-bold text-gray-900">Client Portal Links</h3>
+                        <p className="text-sm text-gray-500 mt-0.5">
+                          Share secure, no-login status pages with prospective clients so they can track their intake in real time.
+                        </p>
+                      </div>
+                      <div className="text-sm text-gray-500">
+                        <span className="font-semibold text-gray-900">{active.length}</span> active &nbsp;·&nbsp;
+                        <span className="font-semibold text-gray-900">{revoked.length}</span> revoked
+                      </div>
+                    </div>
+
+                    {/* How it works */}
+                    <div className="bg-violet-50 border border-violet-100 rounded-xl p-4 mb-6 flex gap-4 items-start">
+                      <div className="text-2xl">🔗</div>
+                      <div>
+                        <p className="text-sm font-semibold text-violet-800 mb-1">How it works</p>
+                        <p className="text-sm text-violet-700">
+                          Open any lead in the leads view and click <strong>Create Portal Link</strong>. The unique link is automatically copied to your clipboard.
+                          Text or email it to the client — they can open it anytime to see their case status, attorney name, and any updates you've marked as visible to them.
+                          Links expire after 90 days and can be revoked at any time.
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Links table */}
+                    {portalLinksLoading ? (
+                      <div className="text-center py-12 text-gray-400 text-sm">Loading portal links…</div>
+                    ) : portalLinks.length === 0 ? (
+                      <div className="text-center py-12">
+                        <div className="text-4xl mb-3">🔗</div>
+                        <p className="text-gray-500 text-sm">No portal links created yet. Open a lead and create one.</p>
+                      </div>
+                    ) : (
+                      <div className="bg-white border border-gray-100 rounded-xl overflow-hidden">
+                        <table className="w-full text-sm">
+                          <thead>
+                            <tr className="bg-gray-50 border-b border-gray-100">
+                              <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Client</th>
+                              <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Case Type</th>
+                              <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Status</th>
+                              <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Created By</th>
+                              <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Accesses</th>
+                              <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Expires</th>
+                              <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {portalLinks.map(link => (
+                              <tr key={link.id} className={`border-b border-gray-50 ${link.revoked ? 'opacity-50' : 'hover:bg-gray-50'}`}>
+                                <td className="px-4 py-3 font-medium text-gray-900">
+                                  {link.caller_name || '—'}
+                                  {link.label && <span className="block text-xs text-gray-400">{link.label}</span>}
+                                </td>
+                                <td className="px-4 py-3 text-gray-600">{link.case_type || '—'}</td>
+                                <td className="px-4 py-3">
+                                  <span className="text-xs px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 font-medium">
+                                    {STATUS_LABELS[link.attorney_status] || link.attorney_status || '—'}
+                                  </span>
+                                </td>
+                                <td className="px-4 py-3 text-gray-600 text-xs">{link.attorney_name || '—'}</td>
+                                <td className="px-4 py-3 text-center">
+                                  <span className="font-semibold text-gray-900">{link.access_count || 0}</span>
+                                  {link.last_accessed_at && (
+                                    <span className="block text-xs text-gray-400">
+                                      last {new Date(link.last_accessed_at).toLocaleDateString()}
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3 text-xs text-gray-500">
+                                  {link.expires_at ? new Date(link.expires_at).toLocaleDateString() : 'Never'}
+                                </td>
+                                <td className="px-4 py-3">
+                                  {link.revoked ? (
+                                    <span className="text-xs text-gray-400">Revoked</span>
+                                  ) : (
+                                    <div className="flex items-center gap-2">
+                                      <button
+                                        onClick={() => navigator.clipboard.writeText(`${window.location.origin}/portal/${link.access_token}`)}
+                                        className="text-xs text-violet-600 hover:text-violet-800 font-medium">
+                                        Copy
+                                      </button>
+                                      <button
+                                        onClick={() => revokePortalLink(link.id, link.lead_token)}
+                                        className="text-xs text-red-400 hover:text-red-600">
+                                        Revoke
+                                      </button>
+                                    </div>
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
                       </div>
                     )}
                   </div>

@@ -18,11 +18,13 @@ import SchedulePage from './pages/SchedulePage.jsx';
 import QuoteCalculator from './pages/QuoteCalculator.jsx';
 import WidgetSignupPage from './pages/WidgetSignupPage.jsx';
 import IntakeFormPage from './pages/IntakeFormPage.jsx';
+import ClientPortalPage from './pages/ClientPortalPage.jsx';
 
 export default function App() {
   return (
     <BrowserRouter>
       <Routes>
+        <Route path="/portal/:accessToken"       element={<ClientPortalPage />} />
         <Route path="/intake/:clientToken/:slug" element={<IntakeFormPage />} />
         <Route path="/pricing"        element={<PricingPage />} />
         <Route path="/why-we-win"     element={<WhyWeWinPage />} />

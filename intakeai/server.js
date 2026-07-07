@@ -19411,6 +19411,209 @@ app.get('/api/enterprise/tags/stats', requireAttorneyAuth, async (req, res) => {
 // GET /api/enterprise/leads with tag filter support is handled by adding ?tag= param
 // to the existing enterprise leads endpoint — handled inline below
 
+// ── Client Portal / Lead Status Self-Service (Feature 16) ─────────────────────
+
+async function ensureClientPortalTables() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_portal_links (
+      id              SERIAL PRIMARY KEY,
+      access_token    TEXT NOT NULL UNIQUE DEFAULT encode(gen_random_bytes(24), 'hex'),
+      lead_token      TEXT NOT NULL,
+      client_token    TEXT NOT NULL,
+      label           TEXT,
+      created_by      TEXT,
+      revoked         BOOLEAN NOT NULL DEFAULT FALSE,
+      last_accessed_at TIMESTAMPTZ,
+      access_count    INTEGER NOT NULL DEFAULT 0,
+      expires_at      TIMESTAMPTZ,
+      created_at      TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_portal_links_client
+    ON intakeai_portal_links(client_token, created_at DESC)`);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_portal_links_lead
+    ON intakeai_portal_links(lead_token)`);
+  // Add client_visible flag to lead activity
+  await dbPool.query(`ALTER TABLE intakeai_lead_activity ADD COLUMN IF NOT EXISTS client_visible BOOLEAN NOT NULL DEFAULT FALSE`).catch(() => {});
+  console.log('[portal] Client portal tables ready');
+}
+
+// ── Generate portal link ──────────────────────────────────────────────────────
+
+// POST /api/leads/:token/portal-link — attorney creates a shareable portal link
+app.post('/api/leads/:token/portal-link', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const ct = req.attorney.client_token;
+  const at = req.attorney.attorney_token;
+  const lt = req.params.token;
+  const { label, expires_days } = req.body || {};
+  const expiresAt = expires_days
+    ? new Date(Date.now() + parseInt(expires_days) * 86400000).toISOString()
+    : null;
+  try {
+    // Verify the lead belongs to this client
+    const { rows: leads } = await dbPool.query(
+      `SELECT lead_token FROM intakeai_leads WHERE lead_token=$1 AND client_token=$2`,
+      [lt, ct]
+    );
+    if (!leads.length) return res.status(404).json({ error: 'Lead not found' });
+
+    const { rows } = await dbPool.query(
+      `INSERT INTO intakeai_portal_links (lead_token, client_token, label, created_by, expires_at)
+       VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+      [lt, ct, label || null, at, expiresAt]
+    );
+    logAuditReq(req, 'portal_link_created', 'portal_link', `lead=${lt}`);
+    const link = rows[0];
+    res.status(201).json({ link, portal_url: `/portal/${link.access_token}` });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/leads/:token/portal-links — list portal links for a lead
+app.get('/api/leads/:token/portal-links', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.json({ links: [] });
+  const ct = req.attorney.client_token;
+  const lt = req.params.token;
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_portal_links WHERE lead_token=$1 AND client_token=$2 ORDER BY created_at DESC`,
+      [lt, ct]
+    );
+    res.json({ links: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// DELETE /api/portal-links/:id — revoke a portal link
+app.delete('/api/portal-links/:id', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const ct = req.attorney.client_token;
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_portal_links SET revoked=TRUE WHERE id=$1 AND client_token=$2 RETURNING id`,
+      [req.params.id, ct]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Link not found' });
+    logAuditReq(req, 'portal_link_revoked', 'portal_link', `id=${req.params.id}`);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/portal-links — admin list of all issued links
+app.get('/api/enterprise/portal-links', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.json({ links: [], total: 0 });
+  const ct  = req.attorney.client_token;
+  const lim = Math.min(100, parseInt(req.query.limit) || 50);
+  const off = parseInt(req.query.offset) || 0;
+  try {
+    const { rows: links } = await dbPool.query(
+      `SELECT pl.*, l.caller_name, l.case_type, l.attorney_status,
+              a.name AS attorney_name
+       FROM intakeai_portal_links pl
+       LEFT JOIN intakeai_leads l ON l.lead_token = pl.lead_token
+       LEFT JOIN intakeai_attorneys a ON a.attorney_token = pl.created_by
+       WHERE pl.client_token=$1
+       ORDER BY pl.created_at DESC LIMIT $2 OFFSET $3`,
+      [ct, lim, off]
+    );
+    const { rows: cnt } = await dbPool.query(
+      `SELECT COUNT(*) FROM intakeai_portal_links WHERE client_token=$1`, [ct]
+    );
+    res.json({ links, total: parseInt(cnt[0].count) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Public portal endpoint (no auth required) ─────────────────────────────────
+
+// GET /api/portal/:accessToken — fetch portal data for a prospective client
+app.get('/api/portal/:accessToken', async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'Service unavailable' });
+  const { accessToken } = req.params;
+  try {
+    const { rows: links } = await dbPool.query(
+      `SELECT pl.*, l.caller_name, l.caller_phone, l.case_type, l.caller_state,
+              l.attorney_status, l.created_at AS lead_created_at, l.tags,
+              a.name AS attorney_name, a.email AS attorney_email,
+              s.score AS ai_score, s.tier, s.urgency
+       FROM intakeai_portal_links pl
+       JOIN intakeai_leads l ON l.lead_token = pl.lead_token
+       LEFT JOIN intakeai_attorneys a ON a.attorney_token = l.claimed_by
+       LEFT JOIN intakeai_lead_scores s ON s.lead_token = pl.lead_token
+       WHERE pl.access_token=$1 AND pl.revoked=FALSE
+         AND (pl.expires_at IS NULL OR pl.expires_at > NOW())`,
+      [accessToken]
+    );
+    if (!links.length) return res.status(404).json({ error: 'This link is invalid, expired, or has been revoked.' });
+    const record = links[0];
+
+    // Fetch client-visible activity notes
+    const { rows: notes } = await dbPool.query(
+      `SELECT note_type, body, created_at, attorney_name
+       FROM intakeai_lead_activity
+       WHERE lead_token=$1 AND client_visible=TRUE
+       ORDER BY created_at ASC`,
+      [record.lead_token]
+    );
+
+    // Update access tracking
+    await dbPool.query(
+      `UPDATE intakeai_portal_links SET last_accessed_at=NOW(), access_count=access_count+1 WHERE access_token=$1`,
+      [accessToken]
+    ).catch(() => {});
+
+    const STATUS_LABELS = {
+      new:          { label: 'Intake Received',       step: 1, color: 'blue' },
+      read:         { label: 'Under Review',           step: 2, color: 'indigo' },
+      contacted:    { label: 'Attorney Reached Out',   step: 3, color: 'violet' },
+      qualified:    { label: 'Consultation Scheduled', step: 4, color: 'purple' },
+      booked:       { label: 'Client Engaged',         step: 5, color: 'green' },
+      closed:       { label: 'Matter Closed',          step: 6, color: 'gray' },
+      not_interested: { label: 'Not a Fit',            step: 0, color: 'gray' },
+      lost:         { label: 'Case Declined',          step: 0, color: 'gray' },
+    };
+    const statusInfo = STATUS_LABELS[record.attorney_status] || { label: 'Pending', step: 1, color: 'blue' };
+
+    res.json({
+      portal: {
+        lead_token:      record.lead_token,
+        caller_name:     record.caller_name,
+        case_type:       record.case_type,
+        caller_state:    record.caller_state,
+        status:          record.attorney_status,
+        status_label:    statusInfo.label,
+        status_step:     statusInfo.step,
+        status_color:    statusInfo.color,
+        attorney_name:   record.attorney_name || null,
+        lead_created_at: record.lead_created_at,
+        notes,
+        label:           record.label,
+      },
+    });
+  } catch (e) {
+    console.error('[portal]', e.message);
+    res.status(500).json({ error: 'Unable to load portal.' });
+  }
+});
+
+// ── Mark activity note as client-visible ─────────────────────────────────────
+
+// PATCH /api/leads/:token/activity/:activityId/visibility
+app.patch('/api/leads/:token/activity/:activityId/visibility', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const ct      = req.attorney.client_token;
+  const visible = req.body?.client_visible === true;
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_lead_activity SET client_visible=$1
+       WHERE id=$2 AND client_token=$3 RETURNING id`,
+      [visible, req.params.activityId, ct]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Note not found' });
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Custom Intake Form Builder (Feature 15) ────────────────────────────────────
 
 async function ensureFormBuilderTables() {
@@ -20784,6 +20987,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureFollowupSequenceTables())
     .then(() => ensureConflictsTable())
     .then(() => ensureLeadTagsSupport())
+    .then(() => ensureClientPortalTables())
     .then(() => ensureFormBuilderTables())
     .then(() => ensureWorkflowTables())
     .then(() => ensureLeadActivityTable())
