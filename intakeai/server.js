@@ -2954,11 +2954,13 @@ const VOICE_FEMALE_ES = 'Polly.Lupe';  // US Spanish female
 // Phone calls use Polly directly — zero hops, zero latency, zero dropped audio.
 // ElevenLabs is reserved for the web chat widget where latency isn't critical.
 function playOrSay(text, voice) {
+  const safeText = (text || '').trim();
+  if (!safeText) return ''; // never emit empty <Say> — causes Twilio error 13520
   const isSpanish = voice === VOICE_FEMALE_ES;
   if (ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID && !isSpanish) {
-    return `<Play>${APP_URL}/api/tts?text=${encodeURIComponent(text || '')}</Play>`;
+    return `<Play>${APP_URL}/api/tts?text=${encodeURIComponent(safeText)}</Play>`;
   }
-  const safe = (text || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const safe = safeText.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   return `<Say voice="${voice}">${safe}</Say>`;
 }
 
@@ -2966,14 +2968,18 @@ function playOrSay(text, voice) {
 // Polly requires a <speak> root element for SSML to be interpreted; without it
 // Polly reads the raw XML tags literally, producing garbled unintelligible audio.
 function saySSML(ssmlContent, voice = VOICE_FEMALE) {
-  return `<Say voice="${voice}"><speak>${ssmlContent}</speak></Say>`;
+  const safe = (ssmlContent || '').trim();
+  if (!safe) return '';
+  return `<Say voice="${voice}"><speak>${safe}</speak></Say>`;
 }
 
 function say(text, voice = VOICE_FEMALE) {
+  const safeText = (text || '').trim();
+  if (!safeText) return '';
   if (ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID && voice !== VOICE_FEMALE_ES) {
-    return `<Play>${APP_URL}/api/tts?text=${encodeURIComponent(text || '')}</Play>`;
+    return `<Play>${APP_URL}/api/tts?text=${encodeURIComponent(safeText)}</Play>`;
   }
-  return playOrSay(text, voice);
+  return playOrSay(safeText, voice);
 }
 
 function gather(action, text, voice = VOICE_FEMALE) {
