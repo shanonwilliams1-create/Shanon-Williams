@@ -12939,133 +12939,389 @@ app.get('/intake-form', async (req, res) => {
 <title>Contact ${firmName}</title>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
-  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f9fafb;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:16px}
-  .card{background:#fff;border-radius:16px;box-shadow:0 4px 24px rgba(0,0,0,.08);padding:32px;max-width:520px;width:100%}
-  .logo{width:40px;height:40px;background:${primaryColor};border-radius:10px;display:flex;align-items:center;justify-content:center;margin-bottom:16px}
-  .logo svg{stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-  h1{font-size:1.25rem;font-weight:700;color:#111827;margin-bottom:4px}
-  p.sub{font-size:.875rem;color:#6b7280;margin-bottom:24px}
-  label{display:block;font-size:.8rem;font-weight:600;color:#374151;margin-bottom:4px;margin-top:14px}
-  input,textarea,select{width:100%;padding:10px 14px;border:1.5px solid #e5e7eb;border-radius:8px;font-size:.875rem;color:#111827;outline:none;transition:border-color .15s}
-  input:focus,textarea:focus,select:focus{border-color:${primaryColor};box-shadow:0 0 0 3px ${primaryColor}22}
-  textarea{resize:vertical;min-height:80px}
-  .appt-wrap{margin-top:20px;border:1.5px solid #e5e7eb;border-radius:12px;overflow:hidden}
-  .appt-hdr{width:100%;background:#f9fafb;border:none;padding:12px 16px;text-align:left;cursor:pointer;font-size:.85rem;font-weight:600;color:#374151;display:flex;align-items:center;gap:8px;transition:background .15s}
-  .appt-hdr:hover{background:#f3f4f6}
-  .appt-hdr .chev{margin-left:auto;font-size:.7rem;color:#9ca3af;transition:transform .2s}
-  .appt-hdr.open .chev{transform:rotate(180deg)}
-  .appt-body{display:none;padding:16px;border-top:1.5px solid #e5e7eb}
-  .appt-body.show{display:block}
-  .appt-hint{font-size:.8rem;color:#6b7280;margin-bottom:12px}
-  .date-row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
-  .dbtn{padding:8px 11px;border:1.5px solid #e5e7eb;border-radius:8px;background:#fff;font-size:.78rem;font-weight:600;color:#374151;cursor:pointer;transition:all .15s;white-space:nowrap}
-  .dbtn:hover{border-color:${primaryColor};color:${primaryColor}}
-  .dbtn.sel{background:${primaryColor}18;border-color:${primaryColor};color:${primaryColor}}
-  .time-lbl{font-size:.78rem;font-weight:600;color:#374151;margin-bottom:8px}
-  .time-row{display:flex;flex-wrap:wrap;gap:6px}
-  .tbtn{padding:6px 11px;border:1.5px solid #e5e7eb;border-radius:8px;background:#fff;font-size:.78rem;color:#374151;cursor:pointer;transition:all .15s}
+  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f3f4f6;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:12px}
+  .card{background:#fff;border-radius:16px;box-shadow:0 4px 24px rgba(0,0,0,.10);max-width:480px;width:100%;overflow:hidden}
+  .hdr{background:${primaryColor};padding:18px 22px;display:flex;align-items:center;gap:12px}
+  .hdr-icon{width:36px;height:36px;background:rgba(255,255,255,.2);border-radius:9px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+  .hdr-icon svg{stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .hdr-name{font-size:.95rem;font-weight:700;color:#fff;line-height:1.2}
+  .hdr-sub{font-size:.72rem;color:rgba(255,255,255,.78);margin-top:2px}
+  .prog-wrap{padding:10px 22px 2px;background:#fff}
+  .prog-bar{height:3px;background:#e5e7eb;border-radius:2px;overflow:hidden}
+  .prog-fill{height:100%;background:${primaryColor};border-radius:2px;transition:width .4s ease}
+  .prog-label{font-size:.68rem;color:#9ca3af;text-align:right;margin-top:3px}
+  .body{padding:18px 22px 22px}
+  .step{display:none}
+  .step.active{display:block}
+  .q-bubble{background:${primaryColor}0e;border-left:3px solid ${primaryColor};border-radius:0 10px 10px 0;padding:11px 14px;margin-bottom:14px}
+  .q-bubble p{font-size:.88rem;font-weight:600;color:#111827;line-height:1.45}
+  .welcome-msg{font-size:.9rem;color:#374151;line-height:1.65;margin-bottom:14px}
+  .welcome-msg strong{color:#111827}
+  .chips{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:12px}
+  .chip{padding:7px 12px;border:1.5px solid #e5e7eb;border-radius:20px;background:#fff;font-size:.78rem;color:#374151;cursor:pointer;transition:all .15s;line-height:1.3}
+  .chip:hover{border-color:${primaryColor};color:${primaryColor};background:${primaryColor}0a}
+  .chip.sel{border-color:${primaryColor};background:${primaryColor};color:#fff}
+  .or-row{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+  .or-line{flex:1;height:1px;background:#e5e7eb}
+  .or-text{font-size:.7rem;color:#9ca3af;white-space:nowrap}
+  .field{margin-bottom:12px}
+  .field label{display:block;font-size:.76rem;font-weight:600;color:#374151;margin-bottom:4px}
+  .field input,.field textarea,.field select{width:100%;padding:9px 12px;border:1.5px solid #e5e7eb;border-radius:9px;font-size:.875rem;color:#111827;outline:none;transition:border-color .15s;font-family:inherit;background:#fafafa}
+  .field input:focus,.field textarea:focus,.field select:focus{border-color:${primaryColor};box-shadow:0 0 0 3px ${primaryColor}18;background:#fff}
+  .field textarea{resize:vertical;min-height:70px}
+  .field-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .appt-opts{display:flex;gap:8px;margin-bottom:14px}
+  .appt-opt{flex:1;padding:10px 8px;border:1.5px solid #e5e7eb;border-radius:10px;text-align:center;cursor:pointer;font-size:.8rem;font-weight:600;color:#374151;transition:all .15s;background:#fafafa}
+  .appt-opt:hover{border-color:${primaryColor};color:${primaryColor};background:${primaryColor}08}
+  .appt-opt.sel{border-color:${primaryColor};background:${primaryColor};color:#fff}
+  .date-row{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+  .dbtn{padding:7px 10px;border:1.5px solid #e5e7eb;border-radius:8px;background:#fff;font-size:.74rem;font-weight:600;color:#374151;cursor:pointer;transition:all .15s;white-space:nowrap}
+  .dbtn:hover,.dbtn.sel{border-color:${primaryColor};color:${primaryColor}}
+  .dbtn.sel{background:${primaryColor}10}
+  .time-lbl{font-size:.74rem;font-weight:600;color:#374151;margin-bottom:6px}
+  .time-row{display:flex;flex-wrap:wrap;gap:5px}
+  .tbtn{padding:6px 10px;border:1.5px solid #e5e7eb;border-radius:8px;background:#fff;font-size:.74rem;color:#374151;cursor:pointer;transition:all .15s}
   .tbtn:hover{border-color:${primaryColor};color:${primaryColor}}
-  .tbtn.sel{background:${primaryColor};border-color:${primaryColor};color:#fff}
-  .appt-summary{font-size:.8rem;font-weight:600;color:${primaryColor};margin-top:12px;padding:8px 12px;background:${primaryColor}11;border-radius:8px;display:none}
-  .appt-clear{font-size:.75rem;color:#9ca3af;cursor:pointer;text-decoration:underline;display:none;margin-top:8px;background:none;border:none;padding:0}
-  .submit-btn{width:100%;margin-top:20px;padding:12px;background:${primaryColor};color:#fff;font-size:.9rem;font-weight:700;border:none;border-radius:10px;cursor:pointer;transition:opacity .15s}
-  .submit-btn:hover{opacity:.9}
-  .submit-btn:disabled{opacity:.5;cursor:not-allowed}
-  .err{color:#dc2626;font-size:.8rem;margin-top:8px;display:none}
-  #ok{text-align:center;padding:32px 0;display:none}
-  #ok h2{color:#15803d;font-size:1.1rem;font-weight:700;margin:12px 0 6px}
-  #ok p{color:#6b7280;font-size:.875rem}
-  .ok-appt{color:${primaryColor};font-weight:600;font-size:.85rem;margin-top:10px;padding:8px 14px;background:${primaryColor}11;border-radius:8px;display:none}
-  .check{width:56px;height:56px;background:#dcfce7;border-radius:50%;display:flex;align-items:center;justify-content:center;margin:0 auto;font-size:1.5rem}
-  .pow{font-size:.7rem;color:#9ca3af;text-align:center;margin-top:20px}
-  .pow a{color:#7c3aed;text-decoration:none;font-weight:600}
+  .tbtn.sel{background:${primaryColor};color:#fff;border-color:${primaryColor}}
+  .appt-sum{font-size:.78rem;font-weight:600;color:${primaryColor};margin-top:10px;padding:8px 12px;background:${primaryColor}0e;border-radius:8px}
+  .nav{display:flex;gap:8px;margin-top:18px}
+  .btn-back{padding:9px 14px;border:1.5px solid #e5e7eb;border-radius:9px;background:#fff;font-size:.82rem;font-weight:600;color:#6b7280;cursor:pointer;transition:all .15s;flex-shrink:0}
+  .btn-back:hover{border-color:#9ca3af;color:#374151}
+  .btn-next{flex:1;padding:10px;background:${primaryColor};color:#fff;font-size:.88rem;font-weight:700;border:none;border-radius:9px;cursor:pointer;transition:opacity .15s}
+  .btn-next:hover{opacity:.88}
+  .btn-next:disabled{opacity:.45;cursor:not-allowed}
+  .btn-full{width:100%;padding:11px;background:${primaryColor};color:#fff;font-size:.9rem;font-weight:700;border:none;border-radius:9px;cursor:pointer;margin-top:16px;transition:opacity .15s}
+  .btn-full:hover{opacity:.88}
+  .btn-full:disabled{opacity:.45;cursor:not-allowed}
+  .field input.err{border-color:#dc2626}
+  #step-done{text-align:center;padding:10px 0}
+  .done-icon{width:56px;height:56px;background:#dcfce7;border-radius:50%;display:flex;align-items:center;justify-content:center;margin:0 auto 12px;font-size:1.5rem}
+  #step-done h2{font-size:1rem;font-weight:700;color:#111827;margin-bottom:6px}
+  #step-done p{font-size:.84rem;color:#6b7280;line-height:1.55}
+  .done-appt{margin-top:12px;padding:9px 14px;background:${primaryColor}0e;border-radius:10px;font-size:.8rem;font-weight:600;color:${primaryColor}}
+  .pow{font-size:.67rem;color:#9ca3af;text-align:center;padding:10px 22px;border-top:1px solid #f3f4f6}
+  .pow a{color:${primaryColor};text-decoration:none;font-weight:600}
 </style>
 </head>
 <body>
 <div class="card">
-  <div class="logo">
-    <svg width="20" height="20" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+  <div class="hdr">
+    <div class="hdr-icon">
+      <svg width="18" height="18" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+    </div>
+    <div>
+      <div class="hdr-name">${firmName}</div>
+      <div class="hdr-sub">We&rsquo;re here to help &mdash; usually respond within 1 hour</div>
+    </div>
   </div>
-  <h1>Contact ${firmName}</h1>
-  <p class="sub">Tell us about your ${subjectLabel} and we'll be in touch shortly.</p>
 
-  <div id="form-wrap">
-    <form id="f">
-      <label>Full Name *</label>
-      <input name="name" required placeholder="Jane Smith" autocomplete="name">
+  <div class="prog-wrap" id="prog-wrap">
+    <div class="prog-bar"><div class="prog-fill" id="prog-fill" style="width:0%"></div></div>
+    <div class="prog-label" id="prog-label"></div>
+  </div>
 
-      <label>Phone Number *</label>
-      <input name="phone" type="tel" required placeholder="+1 (555) 000-0000" autocomplete="tel">
+  <div class="body">
 
-      <label>Email Address</label>
-      <input name="email" type="email" placeholder="jane@example.com" autocomplete="email">
+    <!-- Step 0: Welcome -->
+    <div class="step active" id="step-0">
+      <p class="welcome-msg">Hi! &#128075; I&rsquo;m here to help connect you with <strong>${firmName}</strong>.</p>
+      <div class="q-bubble"><p>What brings you in today? Tell us a little about your ${subjectLabel}:</p></div>
+      <div class="field">
+        <textarea id="desc-input" placeholder="Describe how we can help you&hellip;" rows="3"></textarea>
+      </div>
+      <button class="btn-full" id="btn-start" onclick="startFlow()">Get Started &rarr;</button>
+    </div>
 
-      <label>Briefly describe your ${subjectLabel} *</label>
-      <textarea name="description" required placeholder="Please describe how we can help you&hellip;"></textarea>
+    <!-- Qualifying questions (single shared panel, re-rendered per question) -->
+    <div class="step" id="step-q">
+      <div class="q-bubble" id="q-text"><p></p></div>
+      <div class="chips" id="q-chips"></div>
+      <div class="or-row">
+        <div class="or-line"></div>
+        <div class="or-text">or type your own answer</div>
+        <div class="or-line"></div>
+      </div>
+      <div class="field">
+        <input type="text" id="q-custom" placeholder="Type your answer&hellip;">
+      </div>
+      <div class="nav">
+        <button class="btn-back" onclick="goBack()">&larr; Back</button>
+        <button class="btn-next" onclick="nextQ()">Continue &rarr;</button>
+      </div>
+    </div>
 
-      <label>How would you prefer to be contacted?</label>
-      <select name="preferred_contact">
-        <option value="phone">Phone call</option>
-        <option value="email">Email</option>
-        <option value="either">Either is fine</option>
-      </select>
-
-      ${calendarEnabled ? `<!-- Optional appointment booking -->
-      <div class="appt-wrap">
-        <button type="button" class="appt-hdr" id="appt-hdr">
-          <span>&#128197;</span>
-          <span>Schedule a free consultation <em style="font-weight:400;color:#9ca3af">(optional)</em></span>
-          <span class="chev">&#9660;</span>
-        </button>
-        <div class="appt-body" id="appt-body">
-          <p class="appt-hint">Pick a date and time &mdash; someone will call you at that time.</p>
-          <div class="date-row" id="date-row"></div>
-          <div id="time-section" style="display:none">
-            <div class="time-lbl">Available times:</div>
-            <div class="time-row" id="time-row"></div>
-          </div>
-          <div class="appt-summary" id="appt-summary"></div>
-          <button type="button" class="appt-clear" id="appt-clear" onclick="clearAppt()">Clear selection</button>
+    <!-- Contact info -->
+    <div class="step" id="step-contact">
+      <div class="q-bubble"><p>Almost done! How should we reach you?</p></div>
+      <div class="field">
+        <label>Your Full Name *</label>
+        <input type="text" id="c-name" placeholder="Jane Smith" autocomplete="name">
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label>Phone Number *</label>
+          <input type="tel" id="c-phone" placeholder="(555) 000-0000" autocomplete="tel">
+        </div>
+        <div class="field">
+          <label>Email Address</label>
+          <input type="email" id="c-email" placeholder="jane@example.com" autocomplete="email">
         </div>
       </div>
+      <div class="field">
+        <label>Preferred contact method</label>
+        <select id="c-pref">
+          <option value="either">Either is fine</option>
+          <option value="phone">Phone call</option>
+          <option value="email">Email</option>
+        </select>
+      </div>
+      <div class="nav">
+        <button class="btn-back" onclick="goBack()">&larr; Back</button>
+        <button class="btn-next" id="btn-contact-next" onclick="nextContact()">Continue &rarr;</button>
+      </div>
+    </div>
 
-      <input type="hidden" name="appointment_date" id="inp-date">
-      <input type="hidden" name="appointment_time" id="inp-time">` : ''}
+    ${calendarEnabled ? `<!-- Appointment picker -->
+    <div class="step" id="step-appt">
+      <div class="q-bubble"><p>Would you like to schedule a consultation? <em style="font-weight:400;color:#9ca3af">(optional)</em></p></div>
+      <div class="appt-opts">
+        <button class="appt-opt" id="opt-yes" type="button" onclick="setApptWant(true)">&#128197; Yes, pick a time</button>
+        <button class="appt-opt sel" id="opt-no" type="button" onclick="setApptWant(false)">&#10132; Just contact me</button>
+      </div>
+      <div id="cal-wrap" style="display:none">
+        <div class="date-row" id="date-row"></div>
+        <div id="time-section" style="display:none">
+          <div class="time-lbl">Available times:</div>
+          <div class="time-row" id="time-row"></div>
+        </div>
+        <div id="appt-sum" class="appt-sum" style="display:none"></div>
+      </div>
+      <div class="nav">
+        <button class="btn-back" onclick="goBack()">&larr; Back</button>
+        <button class="btn-next" id="btn-submit" onclick="doSubmit()">Submit &rarr;</button>
+      </div>
+    </div>` : ''}
 
-      <div class="err" id="err"></div>
-      <button type="submit" class="submit-btn" id="btn">Send My Request &#8594;</button>
-    </form>
+    <!-- Done -->
+    <div class="step" id="step-done">
+      <div class="done-icon">&#10003;</div>
+      <h2>Request received!</h2>
+      <p>Thank you. <strong>${firmName}</strong> will review your information and be in touch shortly.</p>
+      <div class="done-appt" id="done-appt" style="display:none"></div>
+    </div>
+
   </div>
-
-  <div id="ok">
-    <div class="check">&#10003;</div>
-    <h2>Request received!</h2>
-    <p>Thank you. An attorney from <strong>${firmName}</strong> will review your information and be in touch shortly.</p>
-    <div class="ok-appt" id="ok-appt"></div>
-  </div>
-
   <div class="pow">Powered by <a href="https://www.myintakeai.com" target="_blank">IntakeAI</a></div>
 </div>
-<script>
-${calendarEnabled ? `var SLOTS = ${slotsJson};
-var LABELS = ${labelsJson};
-var selDate = null, selTime = null;` : 'var selDate = null, selTime = null;'}
 
-${calendarEnabled ? `// Render date buttons
-var dateRow = document.getElementById('date-row');
-Object.keys(SLOTS).forEach(function(d) {
-  var b = document.createElement('button');
-  b.type = 'button'; b.className = 'dbtn'; b.textContent = LABELS[d] || d; b.dataset.d = d;
-  b.onclick = function() {
-    document.querySelectorAll('.dbtn').forEach(function(x){ x.classList.remove('sel'); });
-    b.classList.add('sel');
-    selDate = d; selTime = null;
-    document.getElementById('inp-date').value = d;
-    document.getElementById('inp-time').value = '';
-    renderTimes(d); refreshSummary();
-  };
-  dateRow.appendChild(b);
-});
+<script>
+var TOKEN   = '${token}';
+var SUBJECT = '${subjectLabel}';
+${calendarEnabled ? `var SLOTS  = ${slotsJson};
+var LABELS = ${labelsJson};` : 'var SLOTS = {}; var LABELS = {};'}
+
+// Qualifying questions lookup table
+var QQ = {
+  'legal matter': [
+    { q: 'What type of legal matter do you need help with?', opts: ['Personal Injury','Criminal Defense','Family Law / Divorce','Employment / Workplace','Real Estate','Estate / Probate','Business Law','Other'] },
+    { q: 'When did this happen?', opts: ['Today / Just happened','This week','This month','More than a month ago','Ongoing situation'] },
+    { q: 'Have you spoken with another attorney about this?', opts: ['No, first time reaching out','Yes, seeking a second opinion','Had one, need a new attorney'] }
+  ],
+  'project request': [
+    { q: 'What kind of work do you need?', opts: ['Repair / Fix something','New installation','Full renovation','Quote / Inspection only','Other'] },
+    { q: "What is your timeline?", opts: ['ASAP / Emergency','This week','This month','Planning ahead'] },
+    { q: 'Rough budget?', opts: ['Under $1,000','$1,000 to $5,000','$5,000 to $20,000','$20,000+','Not sure yet'] }
+  ],
+  'appointment request': [
+    { q: 'What type of visit is this?', opts: ['New patient, first visit','Follow-up appointment','Urgent concern','Routine check-up or consultation'] },
+    { q: 'How urgent is this?', opts: ['Very urgent, need to be seen soon','Moderate, within a week or two','No rush, routine visit'] },
+    { q: 'Do you have insurance?', opts: ['Yes','No / Self-pay','Not sure'] }
+  ],
+  'property inquiry': [
+    { q: 'What brings you in?', opts: ['Looking to buy','Looking to sell','Buying and selling','Just exploring options'] },
+    { q: "What is your timeline?", opts: ['Ready to move now','1 to 3 months','3 to 6 months','Just researching'] },
+    { q: 'Financing situation?', opts: ['Pre-approved','Need to get pre-approved','Paying cash','Not sure yet'] }
+  ],
+  'insurance inquiry': [
+    { q: 'What type of insurance?', opts: ['Auto','Home / Renters','Life','Health','Business / Commercial','Other'] },
+    { q: 'Are you currently insured?', opts: ['Yes, looking to switch or get better rates','No, need new coverage','Not sure what I need'] },
+    { q: 'Main priority?', opts: ['Lowest price','Best coverage','Both price and coverage'] }
+  ],
+  'financial inquiry': [
+    { q: 'What are you looking for help with?', opts: ['Investment / Wealth Management','Retirement Planning','Tax Strategy','Business Finance','Debt / Budgeting','Other'] },
+    { q: 'Primary financial goal?', opts: ['Grow savings or investments','Plan for retirement','Reduce debt','Start or grow a business'] },
+    { q: 'Have you worked with a financial advisor before?', opts: ['No, first time','Yes, looking to switch','Yes, have a specific question'] }
+  ]
+};
+var FALLBACK_Q = [
+  { q: 'What can we help you with today?', opts: ['General question','Request a quote','Schedule a meeting','Something else'] },
+  { q: "How soon do you need help?", opts: ['Very soon, urgent','Within a week','No rush, just exploring'] }
+];
+
+var questions = QQ[SUBJECT] || FALLBACK_Q;
+var TOTAL_STEPS = 1 + questions.length + 1 + ${calendarEnabled ? 1 : 0};
+
+// State
+var curStep   = 'welcome';
+var qIdx      = 0;
+var qAnswers  = [];
+var initDesc  = '';
+var apptWant  = false;
+var selDate   = null;
+var selTime   = null;
+
+function setProgress(n) {
+  var pct = Math.round(n / TOTAL_STEPS * 100);
+  document.getElementById('prog-fill').style.width = pct + '%';
+  document.getElementById('prog-label').textContent = 'Step ' + n + ' of ' + TOTAL_STEPS;
+}
+
+function showStep(id) {
+  document.querySelectorAll('.step').forEach(function(s) { s.classList.remove('active'); });
+  var el = document.getElementById(id);
+  if (el) el.classList.add('active');
+  document.getElementById('prog-wrap').style.display = id === 'step-done' ? 'none' : '';
+}
+
+// ── Step 0: Welcome ──
+function startFlow() {
+  initDesc = (document.getElementById('desc-input').value || '').trim();
+  if (!initDesc) {
+    document.getElementById('desc-input').style.borderColor = '#dc2626';
+    return;
+  }
+  document.getElementById('desc-input').style.borderColor = '';
+  qIdx = 0; qAnswers = [];
+  if (questions.length > 0) {
+    renderQ(0);
+    setProgress(2);
+    showStep('step-q');
+    curStep = 'q';
+  } else {
+    setProgress(2);
+    showStep('step-contact');
+    curStep = 'contact';
+  }
+}
+
+// ── Qualifying Questions ──
+function renderQ(i) {
+  var qobj = questions[i];
+  document.getElementById('q-text').innerHTML = '<p>' + qobj.q + '</p>';
+  var chipsEl = document.getElementById('q-chips');
+  chipsEl.innerHTML = '';
+  var saved = qAnswers[i] ? qAnswers[i].a : null;
+  qobj.opts.forEach(function(opt) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip' + (opt === saved ? ' sel' : '');
+    b.textContent = opt;
+    b.onclick = function() {
+      document.querySelectorAll('.chip').forEach(function(c) { c.classList.remove('sel'); });
+      b.classList.add('sel');
+      document.getElementById('q-custom').value = '';
+    };
+    chipsEl.appendChild(b);
+  });
+  var customSaved = saved && !qobj.opts.includes(saved) ? saved : '';
+  document.getElementById('q-custom').value = customSaved;
+  document.getElementById('q-custom').style.borderColor = '';
+}
+
+function nextQ() {
+  var selChip = document.querySelector('.chip.sel');
+  var custom  = (document.getElementById('q-custom').value || '').trim();
+  var answer  = selChip ? selChip.textContent : custom;
+  if (!answer) {
+    document.getElementById('q-custom').style.borderColor = '#dc2626';
+    document.getElementById('q-custom').placeholder = 'Please select an option or type your answer';
+    return;
+  }
+  document.getElementById('q-custom').style.borderColor = '';
+  qAnswers[qIdx] = { q: questions[qIdx].q, a: answer };
+  qIdx++;
+  if (qIdx < questions.length) {
+    setProgress(qIdx + 2);
+    renderQ(qIdx);
+  } else {
+    setProgress(questions.length + 2);
+    showStep('step-contact');
+    curStep = 'contact';
+  }
+}
+
+function goBack() {
+  if (curStep === 'q' && qIdx > 0) {
+    qIdx--;
+    setProgress(qIdx + 2);
+    renderQ(qIdx);
+    return;
+  }
+  if (curStep === 'q' && qIdx === 0) {
+    setProgress(1);
+    showStep('step-0');
+    curStep = 'welcome';
+    return;
+  }
+  if (curStep === 'contact') {
+    if (questions.length > 0) {
+      qIdx = questions.length - 1;
+      setProgress(qIdx + 2);
+      renderQ(qIdx);
+      showStep('step-q');
+      curStep = 'q';
+    } else {
+      setProgress(1);
+      showStep('step-0');
+      curStep = 'welcome';
+    }
+    return;
+  }
+  ${calendarEnabled ? `if (curStep === 'appt') {
+    setProgress(questions.length + 2);
+    showStep('step-contact');
+    curStep = 'contact';
+    return;
+  }` : ''}
+}
+
+// ── Contact ──
+function nextContact() {
+  var name  = (document.getElementById('c-name').value  || '').trim();
+  var phone = (document.getElementById('c-phone').value || '').trim();
+  document.getElementById('c-name').classList.remove('err');
+  document.getElementById('c-phone').classList.remove('err');
+  if (!name)  { document.getElementById('c-name').classList.add('err');  document.getElementById('c-name').focus();  return; }
+  if (!phone) { document.getElementById('c-phone').classList.add('err'); document.getElementById('c-phone').focus(); return; }
+  ${calendarEnabled ? `setProgress(TOTAL_STEPS);
+  showStep('step-appt');
+  curStep = 'appt';` : `doSubmit();`}
+}
+
+${calendarEnabled ? `// ── Appointment ──
+function setApptWant(want) {
+  apptWant = want;
+  document.getElementById('opt-yes').classList.toggle('sel', want);
+  document.getElementById('opt-no').classList.toggle('sel', !want);
+  document.getElementById('cal-wrap').style.display = want ? 'block' : 'none';
+  if (want && !document.getElementById('date-row').children.length) buildCal();
+}
+
+function buildCal() {
+  var dr = document.getElementById('date-row');
+  dr.innerHTML = '';
+  Object.keys(SLOTS).forEach(function(d) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'dbtn'; b.textContent = LABELS[d] || d; b.dataset.d = d;
+    b.onclick = function() {
+      document.querySelectorAll('.dbtn').forEach(function(x) { x.classList.remove('sel'); });
+      b.classList.add('sel');
+      selDate = d; selTime = null;
+      renderTimes(d); updateApptSum();
+    };
+    dr.appendChild(b);
+  });
+}
 
 function renderTimes(d) {
   var tr = document.getElementById('time-row');
@@ -13075,74 +13331,69 @@ function renderTimes(d) {
     var b = document.createElement('button');
     b.type = 'button'; b.className = 'tbtn'; b.textContent = t;
     b.onclick = function() {
-      document.querySelectorAll('.tbtn').forEach(function(x){ x.classList.remove('sel'); });
+      document.querySelectorAll('.tbtn').forEach(function(x) { x.classList.remove('sel'); });
       b.classList.add('sel');
-      selTime = t;
-      document.getElementById('inp-time').value = t;
-      refreshSummary();
+      selTime = t; updateApptSum();
     };
     tr.appendChild(b);
   });
   ts.style.display = (SLOTS[d] && SLOTS[d].length) ? 'block' : 'none';
 }
 
-function refreshSummary() {
-  var s = document.getElementById('appt-summary');
-  var c = document.getElementById('appt-clear');
+function updateApptSum() {
+  var s = document.getElementById('appt-sum');
   if (selDate && selTime) {
-    s.textContent = '\\u2713 Appointment: ' + (LABELS[selDate] || selDate) + ' at ' + selTime;
-    s.style.display = 'block'; c.style.display = 'block';
+    s.textContent = '✓ ' + (LABELS[selDate] || selDate) + ' at ' + selTime;
+    s.style.display = 'block';
   } else if (selDate) {
-    s.textContent = 'Please select a time above.';
-    s.style.display = 'block'; c.style.display = 'block';
+    s.textContent = 'Now pick a time above.';
+    s.style.display = 'block';
   } else {
-    s.style.display = 'none'; c.style.display = 'none';
+    s.style.display = 'none';
   }
-}
+}` : ''}
 
-function clearAppt() {
-  selDate = null; selTime = null;
-  document.getElementById('inp-date').value = '';
-  document.getElementById('inp-time').value = '';
-  document.querySelectorAll('.dbtn,.tbtn').forEach(function(b){ b.classList.remove('sel'); });
-  document.getElementById('time-section').style.display = 'none';
-  refreshSummary();
-}
+// ── Submit ──
+async function doSubmit() {
+  var btn = document.getElementById(${calendarEnabled ? "'btn-submit'" : "'btn-contact-next'"});
+  if (btn) { btn.textContent = 'Submitting…'; btn.disabled = true; }
 
-document.getElementById('appt-hdr').addEventListener('click', function() {
-  var body = document.getElementById('appt-body');
-  var hdr  = document.getElementById('appt-hdr');
-  var open = body.classList.toggle('show');
-  hdr.classList.toggle('open', open);
-});` : ''}
+  var fullDesc = initDesc;
+  qAnswers.forEach(function(qa) {
+    fullDesc += '\n\n' + qa.q + '\nAnswer: ' + qa.a;
+  });
 
-document.getElementById('f').addEventListener('submit', async function(e) {
-  e.preventDefault();
-  var btn = document.getElementById('btn');
-  var err = document.getElementById('err');
-  btn.textContent = 'Sending…'; btn.disabled = true; err.style.display = 'none';
-  var data = {};
-  new FormData(e.target).forEach(function(v, k){ data[k] = v; });
+  var payload = {
+    name: (document.getElementById('c-name').value  || '').trim(),
+    phone: (document.getElementById('c-phone').value || '').trim(),
+    email: (document.getElementById('c-email').value || '').trim(),
+    preferred_contact: document.getElementById('c-pref').value,
+    description: fullDesc,
+    appointment_date: ${calendarEnabled ? "(apptWant && selDate) ? selDate : ''" : "''"},
+    appointment_time: ${calendarEnabled ? "(apptWant && selTime) ? selTime : ''" : "''"}
+  };
+
   try {
-    var r = await fetch('/api/intake-form/${token}', {
+    var r = await fetch('/api/intake-form/' + TOKEN, {
       method: 'POST',
-      headers: {'Content-Type':'application/json'},
-      body: JSON.stringify(data),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
     });
     if (!r.ok) { var d = await r.json(); throw new Error(d.error || 'Server error'); }
-    document.getElementById('form-wrap').style.display = 'none';
-    document.getElementById('ok').style.display = 'block';
-    if (selDate && selTime) {
-      var oa = document.getElementById('ok-appt');
-      oa.textContent = 'Your consultation is scheduled for ' + (LABELS[selDate] || selDate) + ' at ' + selTime + '.';
-      oa.style.display = 'block';
-    }
+    showStep('step-done');
+    ${calendarEnabled ? `if (apptWant && selDate && selTime) {
+      var da = document.getElementById('done-appt');
+      da.textContent = '📅 Consultation scheduled: ' + (LABELS[selDate] || selDate) + ' at ' + selTime;
+      da.style.display = 'block';
+    }` : ''}
   } catch(ex) {
-    err.textContent = ex.message || 'Something went wrong. Please try again.';
-    err.style.display = 'block';
-    btn.textContent = 'Send My Request →'; btn.disabled = false;
+    if (btn) { btn.textContent = 'Submit →'; btn.disabled = false; }
+    alert((ex && ex.message) || 'Something went wrong. Please try again.');
   }
-});
+}
+
+// Init
+setProgress(1);
 </script>
 </body>
 </html>`);
