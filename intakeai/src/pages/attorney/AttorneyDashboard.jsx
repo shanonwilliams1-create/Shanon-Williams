@@ -522,6 +522,10 @@ export default function AttorneyDashboard() {
   const [perfLoading, setPerfLoading]                     = useState(false);
   const [perfFetched, setPerfFetched]                     = useState(false);
   const [perfFilters, setPerfFilters]                     = useState({ from: '', to: '', office_id: '', sort: 'leads_total' });
+  const [analyticsEnabled, setAnalyticsEnabled]           = useState(null); // null=unknown, true/false
+  const [analyticsEnabledAt, setAnalyticsEnabledAt]       = useState(null);
+  const [analyticsToggling, setAnalyticsToggling]         = useState(false);
+  const [analyticsAcknowledged, setAnalyticsAcknowledged] = useState(false);
 
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
@@ -1324,13 +1328,43 @@ export default function AttorneyDashboard() {
     setPerfLoading(true);
     const f = newFilters || perfFilters;
     try {
+      // First check firm settings if we don't know yet
+      if (analyticsEnabled === null) {
+        const sRes = await fetch('/api/enterprise/settings', { credentials: 'include' });
+        const s = await sRes.json();
+        setAnalyticsEnabled(!!s.performance_analytics_enabled);
+        setAnalyticsEnabledAt(s.performance_analytics_enabled_at || null);
+        if (!s.performance_analytics_enabled) { setPerfFetched(true); setPerfLoading(false); return; }
+      }
+      if (analyticsEnabled === false) { setPerfFetched(true); setPerfLoading(false); return; }
       const qs = new URLSearchParams(Object.fromEntries(Object.entries(f).filter(([, v]) => v))).toString();
       const res = await fetch(`/api/enterprise/analytics/attorneys?${qs}`, { credentials: 'include' });
       const d = await res.json();
+      if (d.analytics_enabled === false) { setAnalyticsEnabled(false); setPerfFetched(true); setPerfLoading(false); return; }
       setPerfData(d.attorneys || []);
       setPerfFirm(d.firm || {});
+      setAnalyticsEnabled(true);
+      setAnalyticsEnabledAt(d.enabled_at || null);
       setPerfFetched(true);
     } catch { /* silent */ } finally { setPerfLoading(false); }
+  };
+
+  const toggleAnalytics = async (enable) => {
+    setAnalyticsToggling(true);
+    try {
+      const res = await fetch('/api/enterprise/settings/analytics', {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: enable }),
+      });
+      const d = await res.json();
+      if (d.ok) {
+        setAnalyticsEnabled(enable);
+        setAnalyticsAcknowledged(false);
+        if (enable) fetchPerformance();
+        else { setPerfData([]); setPerfFirm({}); setPerfFetched(false); }
+      }
+    } catch { /* silent */ } finally { setAnalyticsToggling(false); }
   };
 
   const saveOffice = async () => {
@@ -6372,8 +6406,68 @@ export default function AttorneyDashboard() {
                   ? Math.round(100 * parseInt(perfFirm.total_converted || 0, 10) / firmTotal)
                   : 0;
 
+                // ── Consent gate ──
+                if (analyticsEnabled === false || (perfFetched && !analyticsEnabled)) {
+                  return (
+                    <div className="bg-white rounded-2xl border border-gray-200 p-8 max-w-2xl mx-auto">
+                      <div className="text-center mb-6">
+                        <p className="text-4xl mb-3">🔒</p>
+                        <p className="text-lg font-bold text-gray-900">Performance Analytics — Firm Consent Required</p>
+                        <p className="text-sm text-gray-500 mt-1">This feature is not active for your firm.</p>
+                      </div>
+                      <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-6 space-y-2">
+                        <p className="text-sm font-bold text-amber-800">What this feature collects:</p>
+                        <ul className="text-xs text-amber-700 space-y-1 list-none">
+                          <li>• Leads handled per attorney within this system</li>
+                          <li>• Response times from lead creation to first contact</li>
+                          <li>• Conversion rates (leads moved to booked or closed status)</li>
+                          <li>• SLA compliance rates per attorney</li>
+                          <li>• Current active lead workload</li>
+                        </ul>
+                        <p className="text-xs text-amber-700 mt-2 pt-2 border-t border-amber-200">
+                          <strong>Important:</strong> All data is limited to activity within IntakeAI. No external systems, communications, or client-privileged content are accessed. Attorneys should be informed this tracking is active.
+                        </p>
+                      </div>
+                      {attorney?.is_firm_admin ? (
+                        <div className="space-y-3">
+                          <label className="flex items-start gap-3 cursor-pointer">
+                            <input type="checkbox" checked={analyticsAcknowledged}
+                              onChange={e => setAnalyticsAcknowledged(e.target.checked)}
+                              className="mt-0.5 h-4 w-4 rounded border-gray-300 text-violet-600 focus:ring-violet-500" />
+                            <span className="text-xs text-gray-600">
+                              I acknowledge that enabling this feature will collect attorney performance data as described above, and I confirm that our firm has informed or will inform attorneys that their activity within IntakeAI is measured.
+                            </span>
+                          </label>
+                          <button
+                            onClick={() => analyticsAcknowledged && toggleAnalytics(true)}
+                            disabled={!analyticsAcknowledged || analyticsToggling}
+                            className="w-full bg-violet-600 hover:bg-violet-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-bold px-4 py-3 rounded-xl transition-colors">
+                            {analyticsToggling ? 'Enabling…' : 'Enable Performance Analytics for This Firm'}
+                          </button>
+                        </div>
+                      ) : (
+                        <p className="text-center text-sm text-gray-500">Contact a firm admin to enable performance analytics.</p>
+                      )}
+                    </div>
+                  );
+                }
+
                 return (
                   <div className="space-y-4">
+                    {/* Active notice + disable option */}
+                    <div className="flex items-center justify-between bg-violet-50 border border-violet-200 rounded-xl px-4 py-2.5">
+                      <div className="flex items-center gap-2">
+                        <span className="w-2 h-2 rounded-full bg-violet-500 inline-block"></span>
+                        <span className="text-xs font-semibold text-violet-700">Performance Analytics active</span>
+                        {analyticsEnabledAt && <span className="text-xs text-violet-400">· enabled {new Date(analyticsEnabledAt).toLocaleDateString()}</span>}
+                      </div>
+                      {attorney?.is_firm_admin && (
+                        <button onClick={() => toggleAnalytics(false)} disabled={analyticsToggling}
+                          className="text-xs text-gray-400 hover:text-red-500 transition-colors disabled:opacity-40">
+                          {analyticsToggling ? 'Disabling…' : 'Disable'}
+                        </button>
+                      )}
+                    </div>
                     {/* Filter bar */}
                     <div className="flex flex-wrap items-end gap-3">
                       <div>

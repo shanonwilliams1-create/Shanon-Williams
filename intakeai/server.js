@@ -10049,6 +10049,9 @@ async function initDb() {
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS calendar_url TEXT`);
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS role TEXT DEFAULT 'associate'`);
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS vip_phones TEXT DEFAULT '[]'`);
+    await dbPool.query(`ALTER TABLE intakeai_clients   ADD COLUMN IF NOT EXISTS performance_analytics_enabled BOOLEAN DEFAULT FALSE`);
+    await dbPool.query(`ALTER TABLE intakeai_clients   ADD COLUMN IF NOT EXISTS performance_analytics_enabled_at TIMESTAMPTZ`);
+    await dbPool.query(`ALTER TABLE intakeai_clients   ADD COLUMN IF NOT EXISTS performance_analytics_enabled_by TEXT`);
     await dbPool.query(`ALTER TABLE intakeai_clients   ADD COLUMN IF NOT EXISTS voice TEXT DEFAULT 'Polly.Joanna'`);
     await dbPool.query(`ALTER TABLE intakeai_clients   ADD COLUMN IF NOT EXISTS escalation_minutes INTEGER DEFAULT 5`);
     await dbPool.query(`ALTER TABLE intakeai_clients   ADD COLUMN IF NOT EXISTS dnd_date TEXT`).catch(() => {});
@@ -11878,10 +11881,51 @@ app.get('/api/enterprise/report', requireAttorneyAuth, async (req, res) => {
 });
 
 // ── Attorney Performance Analytics ────────────────────────────────────────────
+// ── Enterprise settings (analytics consent state) ────────────────────────────
+app.get('/api/enterprise/settings', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.json({ performance_analytics_enabled: false });
+  try {
+    const { rows: [r] } = await dbPool.query(
+      `SELECT performance_analytics_enabled, performance_analytics_enabled_at, performance_analytics_enabled_by
+       FROM intakeai_clients WHERE client_token=$1`, [req.attorney.client_token]
+    );
+    res.json(r || { performance_analytics_enabled: false });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Toggle performance analytics consent (admin only) ─────────────────────────
+app.patch('/api/enterprise/settings/analytics', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const ct  = req.attorney.client_token;
+  const val = req.body?.enabled === true;
+  try {
+    await dbPool.query(
+      `UPDATE intakeai_clients SET
+         performance_analytics_enabled=$1,
+         performance_analytics_enabled_at=CASE WHEN $1 THEN NOW() ELSE NULL END,
+         performance_analytics_enabled_by=CASE WHEN $1 THEN $2 ELSE NULL END
+       WHERE client_token=$3`,
+      [val, req.attorney.attorney_token, ct]
+    );
+    logAuditReq(req, val ? 'analytics_enabled' : 'analytics_disabled', null, null);
+    res.json({ ok: true, enabled: val });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // GET /api/enterprise/analytics/attorneys?from=&to=&office_id=&sort=leads_total|conversion_rate|avg_response_hrs
 app.get('/api/enterprise/analytics/attorneys', requireAttorneyAuth, async (req, res) => {
   const ct = req.attorney.client_token;
   if (!dbPool) return res.json({ attorneys: [], meta: {} });
+
+  // Gate: firm must have opted in to performance analytics
+  const { rows: [firmRow] } = await dbPool.query(
+    `SELECT performance_analytics_enabled, performance_analytics_enabled_at, performance_analytics_enabled_by
+     FROM intakeai_clients WHERE client_token=$1`, [ct]
+  ).catch(() => ({ rows: [{}] }));
+  if (!firmRow?.performance_analytics_enabled) {
+    return res.json({ attorneys: [], firm: {}, meta: {}, analytics_enabled: false });
+  }
 
   const from     = req.query.from      || new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
   const to       = req.query.to        || new Date().toISOString().slice(0, 10);
@@ -11972,6 +12016,8 @@ app.get('/api/enterprise/analytics/attorneys', requireAttorneyAuth, async (req, 
       attorneys: rows,
       firm:      firmTotals || {},
       meta:      { from, to, office_id: officeId, sort },
+      analytics_enabled: true,
+      enabled_at: firmRow?.performance_analytics_enabled_at || null,
     });
   } catch (e) {
     console.error('[perf] analytics error:', e.message);
