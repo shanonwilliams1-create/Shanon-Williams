@@ -20026,6 +20026,157 @@ app.get('/api/leads/:token/messages', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Appointment Scheduler (Feature 21) ────────────────────────────────────────
+
+async function ensureAppointmentSchedulerTables() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_appointments (
+      id               SERIAL PRIMARY KEY,
+      client_token     TEXT NOT NULL,
+      lead_token       TEXT,
+      attorney_token   TEXT,
+      attorney_name    TEXT,
+      title            TEXT NOT NULL DEFAULT 'Consultation',
+      start_at         TIMESTAMPTZ NOT NULL,
+      end_at           TIMESTAMPTZ NOT NULL,
+      timezone         TEXT NOT NULL DEFAULT 'America/New_York',
+      location         TEXT,
+      notes            TEXT,
+      status           TEXT NOT NULL DEFAULT 'scheduled',
+      confirmation_sent BOOLEAN NOT NULL DEFAULT FALSE,
+      reminder_sent    BOOLEAN NOT NULL DEFAULT FALSE,
+      caller_name      TEXT,
+      caller_phone     TEXT,
+      caller_email     TEXT,
+      created_by       TEXT,
+      created_at       TIMESTAMPTZ DEFAULT NOW(),
+      updated_at       TIMESTAMPTZ DEFAULT NOW()
+    );
+  `);
+}
+
+// GET /api/enterprise/appointments
+app.get('/api/enterprise/appointments', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct     = req.attorney.client_token;
+    const limit  = Math.min(parseInt(req.query.limit) || 50, 200);
+    const offset = parseInt(req.query.offset) || 0;
+    const status = req.query.status || null;
+    const atTok  = req.query.attorney_token || null;
+    const from   = req.query.from || null;
+    const to     = req.query.to   || null;
+
+    let where = 'WHERE client_token = $1';
+    const params = [ct];
+    let pi = 2;
+    if (status) { where += ` AND status = $${pi++}`; params.push(status); }
+    if (atTok)  { where += ` AND attorney_token = $${pi++}`; params.push(atTok); }
+    if (from)   { where += ` AND start_at >= $${pi++}`; params.push(from); }
+    if (to)     { where += ` AND start_at <= $${pi++}`; params.push(to); }
+
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_appointments ${where} ORDER BY start_at ASC LIMIT $${pi} OFFSET $${pi+1}`,
+      [...params, limit, offset]
+    );
+    const { rows: cnt } = await dbPool.query(
+      `SELECT COUNT(*) AS total FROM intakeai_appointments ${where}`,
+      params.slice(0, pi - 1)
+    );
+    res.json({ appointments: rows, total: parseInt(cnt[0]?.total || 0) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/enterprise/appointments
+app.post('/api/enterprise/appointments', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct = req.attorney.client_token;
+    const { lead_token, attorney_token, attorney_name, title, start_at, end_at, timezone, location, notes, caller_name, caller_phone, caller_email } = req.body;
+    if (!start_at || !end_at) return res.status(400).json({ error: 'start_at and end_at required' });
+    if (new Date(end_at) <= new Date(start_at)) return res.status(400).json({ error: 'end_at must be after start_at' });
+
+    const { rows } = await dbPool.query(
+      `INSERT INTO intakeai_appointments
+         (client_token, lead_token, attorney_token, attorney_name, title, start_at, end_at, timezone, location, notes, caller_name, caller_phone, caller_email, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+      [ct, lead_token || null, attorney_token || req.attorney.attorney_token,
+       attorney_name || req.attorney.name, title || 'Consultation',
+       start_at, end_at, timezone || 'America/New_York',
+       location || null, notes || null,
+       caller_name || null, caller_phone || null, caller_email || null,
+       req.attorney.attorney_token]
+    );
+    const appt = rows[0];
+
+    if (lead_token) {
+      logLeadActivity(lead_token, ct, 'note',
+        `📅 Appointment scheduled: "${appt.title}" on ${new Date(appt.start_at).toLocaleString()} with ${appt.attorney_name || 'attorney'}`,
+        { appointment_id: appt.id }, req.attorney.attorney_token, req.attorney.name
+      ).catch(() => {});
+      fireWebhooks(ct, 'appointment.created', { lead_token, appointment: appt }).catch(() => {});
+    }
+    logAuditReq(req, 'appointment_created', 'appointment', `${appt.title} at ${appt.start_at}`);
+    res.json({ appointment: appt });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// PATCH /api/enterprise/appointments/:id
+app.patch('/api/enterprise/appointments/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct = req.attorney.client_token;
+    const fields = ['title','start_at','end_at','timezone','location','notes','status','attorney_token','attorney_name','caller_name','caller_phone','caller_email'];
+    const updates = [];
+    const vals = [ct, req.params.id];
+    let pi = 3;
+    for (const f of fields) {
+      if (req.body[f] !== undefined) { updates.push(`${f}=$${pi++}`); vals.push(req.body[f]); }
+    }
+    if (!updates.length) return res.status(400).json({ error: 'No fields to update' });
+    updates.push(`updated_at=NOW()`);
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_appointments SET ${updates.join(',')} WHERE client_token=$1 AND id=$2 RETURNING *`,
+      vals
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Appointment not found' });
+    res.json({ appointment: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// DELETE /api/enterprise/appointments/:id
+app.delete('/api/enterprise/appointments/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct = req.attorney.client_token;
+    const { rows } = await dbPool.query(
+      `DELETE FROM intakeai_appointments WHERE id=$1 AND client_token=$2 RETURNING lead_token, title`,
+      [req.params.id, ct]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Not found' });
+    if (rows[0].lead_token) {
+      logLeadActivity(rows[0].lead_token, ct, 'note',
+        `❌ Appointment cancelled: "${rows[0].title}"`, {},
+        req.attorney.attorney_token, req.attorney.name
+      ).catch(() => {});
+    }
+    logAuditReq(req, 'appointment_deleted', 'appointment', rows[0].title);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/appointments/today — quick view of today's schedule
+app.get('/api/enterprise/appointments/today', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct = req.attorney.client_token;
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_appointments
+       WHERE client_token=$1 AND status='scheduled'
+         AND start_at >= NOW()::date AND start_at < NOW()::date + interval '1 day'
+       ORDER BY start_at ASC`,
+      [ct]
+    );
+    res.json({ appointments: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── CSV Lead Import (Feature 17) ──────────────────────────────────────────────
 
 async function ensureImportTables() {
@@ -21828,6 +21979,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureLeadTagsSupport())
     .then(() => ensureWebhookTables())
     .then(() => ensureOutreachTables())
+    .then(() => ensureAppointmentSchedulerTables())
     .then(() => ensureImportTables())
     .then(() => ensureClientPortalTables())
     .then(() => ensureFormBuilderTables())

@@ -773,6 +773,16 @@ export default function AttorneyDashboard() {
   const [reportDim, setReportDim]                 = useState('source');
   const [reportExporting, setReportExporting]     = useState(false);
 
+  // ── Appointment Scheduler (Feature 21) ────────────────────────────────────
+  const [appointments, setAppointments]           = useState([]);
+  const [apptTotal, setApptTotal]                 = useState(0);
+  const [apptFetched, setApptFetched]             = useState(false);
+  const [apptLoading, setApptLoading]             = useState(false);
+  const [apptStatusFilter, setApptStatusFilter]   = useState('scheduled');
+  const [apptCompose, setApptCompose]             = useState(false);
+  const [apptSaving, setApptSaving]               = useState(false);
+  const [apptEditing, setApptEditing]             = useState(null);
+
   // ── Outreach Hub (Feature 20) ─────────────────────────────────────────────
   const [outreachMsgs, setOutreachMsgs]             = useState([]);
   const [outreachTotal, setOutreachTotal]           = useState(0);
@@ -2495,6 +2505,47 @@ export default function AttorneyDashboard() {
       a.click();
       URL.revokeObjectURL(a.href);
     } catch { /* silent */ } finally { setReportExporting(false); }
+  };
+
+  // ── Appointment Scheduler helpers (Feature 21) ────────────────────────────────
+
+  const fetchAppointments = async (status) => {
+    setApptLoading(true);
+    try {
+      const st = status !== undefined ? status : apptStatusFilter;
+      const qs = st !== 'all' ? `?status=${st}&limit=100` : '?limit=100';
+      const res  = await fetch(`/api/enterprise/appointments${qs}`, { credentials: 'include' });
+      const data = await res.json();
+      setAppointments(data.appointments || []);
+      setApptTotal(data.total || 0);
+      setApptFetched(true);
+    } catch {} finally { setApptLoading(false); }
+  };
+
+  const saveAppointment = async (payload) => {
+    setApptSaving(true);
+    try {
+      const isEdit = payload.id;
+      const url    = isEdit ? `/api/enterprise/appointments/${payload.id}` : '/api/enterprise/appointments';
+      const res    = await fetch(url, {
+        method: isEdit ? 'PATCH' : 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Save failed');
+      setApptCompose(false);
+      setApptEditing(null);
+      fetchAppointments();
+    } catch (e) { alert(e.message); } finally { setApptSaving(false); }
+  };
+
+  const cancelAppointment = async (id) => {
+    if (!confirm('Cancel this appointment?')) return;
+    try {
+      await fetch(`/api/enterprise/appointments/${id}`, { method: 'DELETE', credentials: 'include' });
+      fetchAppointments();
+    } catch {}
   };
 
   // ── Outreach Hub helpers (Feature 20) ────────────────────────────────────────
@@ -7894,6 +7945,7 @@ export default function AttorneyDashboard() {
                   { id: 'import',        label: `📥 Import${importJobs.filter(j=>j.status==='running').length > 0 ? ' ⏳' : ''}` },
                   { id: 'reports',       label: '📊 Reports' },
                   { id: 'outreach',      label: `📨 Outreach${outreachTotal > 0 ? ` (${outreachTotal})` : ''}` },
+                  { id: 'scheduler',     label: `📅 Appointments${apptTotal > 0 ? ` (${apptTotal})` : ''}` },
                   { id: 'webhooks',      label: `🔌 Webhooks${webhooks.filter(w=>w.active).length > 0 ? ` (${webhooks.filter(w=>w.active).length})` : ''}` },
                   ...(attorney?.is_firm_admin ? [
                     { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
@@ -7924,6 +7976,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'import'       && !importJobsFetched)         fetchImportJobs();
                     if (v.id === 'reports'      && !reportsFetched)            fetchReports();
                     if (v.id === 'outreach'     && !outreachFetched)  { fetchOutreachMsgs(); fetchOutreachTemplates(); }
+                    if (v.id === 'scheduler'    && !apptFetched)              fetchAppointments();
                     if (v.id === 'webhooks'     && !webhooksFetched)           fetchWebhooks();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
@@ -13300,6 +13353,253 @@ export default function AttorneyDashboard() {
                         </div>
                       </>
                     )}
+                  </div>
+                );
+              })()}
+
+              {/* ── Appointment Scheduler (Feature 21) ── */}
+              {enterpriseView === 'scheduler' && (() => {
+                const STATUS_OPTS = [
+                  { val: 'all',       label: 'All' },
+                  { val: 'scheduled', label: '📅 Scheduled' },
+                  { val: 'completed', label: '✅ Completed' },
+                  { val: 'cancelled', label: '❌ Cancelled' },
+                  { val: 'no_show',   label: '👻 No Show' },
+                ];
+
+                const STATUS_COLORS = {
+                  scheduled: 'bg-blue-100 text-blue-700',
+                  completed: 'bg-green-100 text-green-700',
+                  cancelled: 'bg-gray-100 text-gray-500',
+                  no_show:   'bg-red-100 text-red-600',
+                };
+
+                const TIMEZONES = [
+                  'America/New_York', 'America/Chicago', 'America/Denver',
+                  'America/Los_Angeles', 'America/Phoenix', 'Pacific/Honolulu',
+                  'America/Anchorage',
+                ];
+
+                const ApptModal = ({ editing }) => {
+                  const init = editing || {};
+                  const toLocal = (iso) => {
+                    if (!iso) return '';
+                    const d = new Date(iso);
+                    const pad = n => String(n).padStart(2,'0');
+                    return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+                  };
+                  const [title, setTitle]   = useState(init.title || 'Consultation');
+                  const [start, setStart]   = useState(toLocal(init.start_at) || '');
+                  const [end,   setEnd]     = useState(toLocal(init.end_at) || '');
+                  const [tz,    setTz]      = useState(init.timezone || 'America/New_York');
+                  const [loc,   setLoc]     = useState(init.location || '');
+                  const [notes, setNotes]   = useState(init.notes || '');
+                  const [cName, setCName]   = useState(init.caller_name || '');
+                  const [cPhone,setCPhone]  = useState(init.caller_phone || '');
+                  const [cEmail,setCEmail]  = useState(init.caller_email || '');
+                  const [leadTok, setLeadTok] = useState(init.lead_token || '');
+                  const valid = title && start && end;
+
+                  return (
+                    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={() => { setApptCompose(false); setApptEditing(null); }}>
+                      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+                        <div className="flex items-center justify-between p-6 border-b border-gray-100 sticky top-0 bg-white rounded-t-2xl">
+                          <h3 className="text-lg font-bold text-gray-900">{editing ? 'Edit Appointment' : 'New Appointment'}</h3>
+                          <button onClick={() => { setApptCompose(false); setApptEditing(null); }} className="text-gray-400 hover:text-gray-600 text-xl leading-none">&times;</button>
+                        </div>
+                        <div className="p-6 space-y-4">
+                          <div>
+                            <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Title <span className="text-red-500">*</span></label>
+                            <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Consultation"
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                          </div>
+                          <div className="grid grid-cols-2 gap-3">
+                            <div>
+                              <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Start <span className="text-red-500">*</span></label>
+                              <input type="datetime-local" value={start} onChange={e => setStart(e.target.value)}
+                                className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">End <span className="text-red-500">*</span></label>
+                              <input type="datetime-local" value={end} onChange={e => setEnd(e.target.value)}
+                                className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                            </div>
+                          </div>
+                          <div>
+                            <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Timezone</label>
+                            <select value={tz} onChange={e => setTz(e.target.value)}
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400">
+                              {TIMEZONES.map(t => <option key={t} value={t}>{t}</option>)}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Location / Video Link</label>
+                            <input value={loc} onChange={e => setLoc(e.target.value)} placeholder="Office / Zoom / Phone"
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                          </div>
+                          <div className="pt-2 border-t border-gray-100">
+                            <p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Client Info</p>
+                            <div className="grid grid-cols-2 gap-3">
+                              <input value={cName} onChange={e => setCName(e.target.value)} placeholder="Client name"
+                                className="border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                              <input value={cPhone} onChange={e => setCPhone(e.target.value)} placeholder="Phone"
+                                className="border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                            </div>
+                            <input value={cEmail} onChange={e => setCEmail(e.target.value)} placeholder="Email" type="email"
+                              className="mt-2 w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                            <input value={leadTok} onChange={e => setLeadTok(e.target.value)} placeholder="Lead token (optional)"
+                              className="mt-2 w-full border border-gray-200 rounded-xl px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Notes</label>
+                            <textarea rows={3} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Internal notes…"
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                          </div>
+                        </div>
+                        <div className="flex justify-end gap-3 px-6 pb-6 sticky bottom-0 bg-white rounded-b-2xl border-t border-gray-100 pt-4">
+                          <button onClick={() => { setApptCompose(false); setApptEditing(null); }} className="px-4 py-2 text-sm text-gray-600 hover:text-gray-900 font-medium">Cancel</button>
+                          <button disabled={!valid || apptSaving}
+                            onClick={() => saveAppointment({
+                              id: editing?.id,
+                              title, start_at: start, end_at: end, timezone: tz,
+                              location: loc || undefined, notes: notes || undefined,
+                              caller_name: cName || undefined, caller_phone: cPhone || undefined,
+                              caller_email: cEmail || undefined, lead_token: leadTok || undefined,
+                            })}
+                            className="px-5 py-2 bg-violet-600 text-white text-sm font-bold rounded-xl hover:bg-violet-700 disabled:opacity-40 transition-all">
+                            {apptSaving ? 'Saving…' : editing ? 'Save Changes' : 'Book Appointment'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                };
+
+                const scheduledCount  = appointments.filter(a => a.status === 'scheduled').length;
+                const completedCount  = appointments.filter(a => a.status === 'completed').length;
+                const todayAppts      = appointments.filter(a => {
+                  const d = new Date(a.start_at);
+                  const now = new Date();
+                  return a.status === 'scheduled' && d.toDateString() === now.toDateString();
+                });
+
+                const groupByDate = (list) => {
+                  const groups = {};
+                  for (const a of list) {
+                    const key = new Date(a.start_at).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+                    if (!groups[key]) groups[key] = [];
+                    groups[key].push(a);
+                  }
+                  return groups;
+                };
+                const grouped = groupByDate(appointments);
+
+                return (
+                  <div className="space-y-6">
+                    {(apptCompose || apptEditing) && <ApptModal editing={apptEditing} />}
+
+                    {/* Header */}
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h2 className="text-xl font-bold text-gray-900">Appointments</h2>
+                        <p className="text-sm text-gray-500 mt-0.5">Schedule and manage client consultations.</p>
+                      </div>
+                      <button onClick={() => { setApptEditing(null); setApptCompose(true); }}
+                        className="flex items-center gap-2 px-4 py-2 bg-violet-600 text-white text-sm font-bold rounded-xl hover:bg-violet-700 transition-all">
+                        <Plus size={15} /> New Appointment
+                      </button>
+                    </div>
+
+                    {/* Stats */}
+                    <div className="grid grid-cols-3 gap-4">
+                      {[
+                        { label: "Today's Appointments", val: todayAppts.length, icon: '☀️' },
+                        { label: 'Upcoming',             val: scheduledCount,    icon: '📅' },
+                        { label: 'Completed',            val: completedCount,    icon: '✅' },
+                      ].map(s => (
+                        <div key={s.label} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 text-center">
+                          <div className="text-2xl mb-1">{s.icon}</div>
+                          <p className="text-2xl font-bold text-gray-900">{s.val}</p>
+                          <p className="text-xs text-gray-500 mt-0.5">{s.label}</p>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Status filter */}
+                    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm">
+                      <div className="flex items-center justify-between px-5 py-4 border-b border-gray-50">
+                        <h3 className="text-sm font-bold text-gray-700">Schedule</h3>
+                        <div className="flex gap-1 flex-wrap">
+                          {STATUS_OPTS.map(s => (
+                            <button key={s.val}
+                              onClick={() => { setApptStatusFilter(s.val); fetchAppointments(s.val); }}
+                              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${apptStatusFilter === s.val ? 'bg-violet-600 text-white' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-100'}`}>
+                              {s.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {apptLoading ? (
+                        <div className="flex justify-center py-12">
+                          <div className="w-6 h-6 border-2 border-violet-600 border-t-transparent rounded-full animate-spin" />
+                        </div>
+                      ) : appointments.length === 0 ? (
+                        <div className="text-center py-12">
+                          <div className="text-4xl mb-3">📆</div>
+                          <p className="text-sm text-gray-500">No appointments found.</p>
+                          <button onClick={() => setApptCompose(true)} className="mt-3 text-sm text-violet-600 font-semibold hover:underline">Book the first one</button>
+                        </div>
+                      ) : (
+                        <div className="divide-y divide-gray-50">
+                          {Object.entries(grouped).map(([date, appts]) => (
+                            <div key={date}>
+                              <div className="px-5 py-2 bg-gray-50/60">
+                                <p className="text-xs font-bold text-gray-500 uppercase tracking-wider">{date}</p>
+                              </div>
+                              {appts.map(a => {
+                                const startTime = new Date(a.start_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+                                const endTime   = new Date(a.end_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+                                return (
+                                  <div key={a.id} className="px-5 py-4 flex items-start gap-4 hover:bg-gray-50">
+                                    <div className="text-center min-w-[52px] shrink-0">
+                                      <p className="text-sm font-bold text-gray-900">{startTime}</p>
+                                      <p className="text-xs text-gray-400">{endTime}</p>
+                                    </div>
+                                    <div className="flex-1 min-w-0">
+                                      <div className="flex items-center gap-2 flex-wrap mb-0.5">
+                                        <p className="text-sm font-bold text-gray-900">{a.title}</p>
+                                        <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${STATUS_COLORS[a.status] || 'bg-gray-100 text-gray-500'}`}>{a.status}</span>
+                                      </div>
+                                      {(a.caller_name || a.caller_phone) && (
+                                        <p className="text-xs text-gray-600">{[a.caller_name, a.caller_phone].filter(Boolean).join(' · ')}</p>
+                                      )}
+                                      {a.attorney_name && <p className="text-xs text-gray-400">with {a.attorney_name}</p>}
+                                      {a.location && <p className="text-xs text-violet-600 mt-0.5">📍 {a.location}</p>}
+                                      {a.notes && <p className="text-xs text-gray-400 mt-0.5 line-clamp-1">{a.notes}</p>}
+                                    </div>
+                                    <div className="flex gap-2 shrink-0">
+                                      <button onClick={() => { setApptEditing(a); setApptCompose(false); }}
+                                        className="text-xs text-violet-600 hover:underline font-medium">Edit</button>
+                                      {a.status === 'scheduled' && (
+                                        <>
+                                          <button onClick={() => saveAppointment({ id: a.id, status: 'completed' })}
+                                            className="text-xs text-green-600 hover:underline font-medium">Done</button>
+                                          <button onClick={() => saveAppointment({ id: a.id, status: 'no_show' })}
+                                            className="text-xs text-yellow-600 hover:underline font-medium">No Show</button>
+                                        </>
+                                      )}
+                                      <button onClick={() => cancelAppointment(a.id)}
+                                        className="text-xs text-red-500 hover:underline font-medium">Delete</button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 );
               })()}
