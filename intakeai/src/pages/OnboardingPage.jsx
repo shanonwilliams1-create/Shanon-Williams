@@ -589,13 +589,13 @@ function DoneScreenStarter({ data, token, formUrl, webhookUrl }) {
 
           {/* What you get */}
           <div className="bg-white border border-gray-200 rounded-xl p-6">
-            <h3 className="font-semibold text-gray-900 mb-3">Your Starter plan includes</h3>
+            <h3 className="font-semibold text-gray-900 mb-3">Your Lead Capture Widget includes</h3>
             <div className="space-y-2 text-sm text-gray-600">
-              <p>✓ Up to <strong>50 leads / month</strong> through your intake form</p>
-              <p>✓ Rachel answers missed &amp; after-hours calls in <strong>English and Spanish</strong> — captures name, case details, contact info</p>
-              <p>✓ Email + SMS alert the moment a lead comes in</p>
+              <p>✓ Lead capture form — embed on any website</p>
+              <p>✓ Optional appointment scheduling built in</p>
+              <p>✓ Instant email + SMS alert on every submission</p>
               <p>✓ Full lead management dashboard</p>
-              <p>✓ First month free — then $149/mo</p>
+              <p>✓ <strong>$99 setup paid</strong> — $19.99/month billed monthly, cancel anytime</p>
             </div>
           </div>
 
@@ -716,7 +716,7 @@ function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl }) {
 
 // ── Step 4: Payment ───────────────────────────────────────────────────────────
 const PLAN_DISPLAY = {
-  starter: { name: 'Lead Capture Widget', price: '$149', trial: 'One-time payment — no monthly fee' },
+  starter: { name: 'Lead Capture Widget', price: '$99 setup', trial: '$19.99/month after setup — cancel anytime' },
   pro:     { name: 'Pro',                 price: '$299/mo', trial: 'First month free — no charge today' },
   elite:   { name: 'Elite',               price: '$499/mo', trial: 'First month free — no charge today' },
 };
@@ -930,7 +930,7 @@ export default function OnboardingPage() {
   }
 
   const planBadge = {
-    starter:    { label: 'Lead Capture Widget — $149 one-time', color: 'text-gray-500' },
+    starter:    { label: 'Lead Capture Widget — $99 setup + $19.99/mo', color: 'text-gray-500' },
     pro:        { label: 'Pro — Managed by IntakeAI', color: 'text-yellow-600' },
     elite:      { label: 'Elite — Managed by IntakeAI', color: 'text-indigo-600' },
     enterprise: { label: 'Enterprise — Managed by IntakeAI', color: 'text-violet-700' },

@@ -765,7 +765,7 @@ KEY FEATURES TO EXPLAIN:
 • Custom Implementation: Standard configs (routing rules, intake questions, bot persona) typically go live same business day. Submit from your dashboard.
 
 PLANS & PRICING:
-• Starter: $149/month. 1 attorney, self-serve, Rachel phone intake, appointment booking, up to 50 leads/month. No retainer. First month free.
+• Starter (Lead Capture Widget): $99 setup + $19.99/month. Website lead capture form with email/SMS alerts and optional appointment scheduling. Self-serve, no phone intake.
 • Pro: $299/month + $500 setup retainer. 1 attorney, fully managed. Rachel 24/7, Max chat, unlimited leads, bilingual. First month free.
 • Elite: $499/month + $1,500 setup retainer. Up to 5 attorneys. Smart routing by practice area, returning client recognition, workload balancing. First month free.
 • Custom Enterprise (6+ attorneys): $499 base + $150/seat over 5 monthly. $1,500 base + $250/seat over 5 retainer. Direct them to myintakeai.com/quote to build their exact quote.
@@ -881,9 +881,11 @@ const ONBOARD_STEPS = [
 
   // Step 5: Phone — last step before account creation
   (s) => {
-    const priceMap = { starter: '$149', pro: '$299', elite: '$499' };
+    const priceMap = { starter: '$99 setup then $19.99/month', pro: '$299', elite: '$499' };
     const price = priceMap[s.plan];
-    const priceNote = price ? ` The ${s.plan ? s.plan.charAt(0).toUpperCase() + s.plan.slice(1) : ''} plan is ${price}/month — first month is on us.` : '';
+    const priceNote = s.plan === 'starter'
+      ? ` The Widget is $99 to set up, then $19.99/month.`
+      : (price ? ` The ${s.plan ? s.plan.charAt(0).toUpperCase() + s.plan.slice(1) : ''} plan is ${price}/month — first month is on us.` : '');
     return `Last one — what number should I text when an urgent lead comes in?${priceNote}`;
   },
 ];
@@ -1313,10 +1315,11 @@ const ONBOARD_STEPS_ES = [
   (s) => `Entendido, ${s.attorneyName}. ¿A qué correo electrónico enviamos su enlace de acceso y las alertas de clientes potenciales?`,
 
   (s) => {
-    const priceMap = { starter: '$149', pro: '$299', elite: '$499' };
-    const price = priceMap[s.plan];
     const planName = s.plan ? s.plan.charAt(0).toUpperCase() + s.plan.slice(1) : '';
-    const priceNote = price ? ` El plan ${planName} cuesta ${price} al mes — el primer mes es gratis.` : '';
+    const priceNote = s.plan === 'starter'
+      ? ` El Widget tiene un costo de $99 de configuración, luego $19.99 al mes.`
+      : (s.plan === 'pro' ? ` El plan Pro es $299/mes — el primer mes es gratis.`
+      : s.plan === 'elite' ? ` El plan Elite es $499/mes — el primer mes es gratis.` : '');
     return `Última pregunta — ¿a qué número le enviamos un mensaje de texto cuando llegue un cliente urgente?${priceNote}`;
   },
 ];
@@ -8255,25 +8258,27 @@ const PLANS = {
   starter: {
     key:           'starter',
     name:          'Lead Capture Widget',
-    tagline:       'Capture leads from your website — one-time setup, no monthly fee.',
-    price:         149,
+    tagline:       'Capture leads from your website — $99 setup, then $19.99/month.',
+    price:         99,
+    monthly_price: 19.99,
     seat_price:    null,
     retainer:      null,
-    interval:      'one_time',
+    interval:      'setup_plus_monthly',
     trial_days:    0,
     square_plan_id: '',
     stripe_price:  process.env.STRIPE_PRICE_STARTER || process.env.STRIPE_PRICE_SELFSERVE || '',
-    badge:         'One-Time Purchase',
+    badge:         '$99 Setup + $19.99/mo',
     badge_style:   'gray',
     highlight:     false,
-    cta:           'Get the Widget — $149',
+    cta:           'Get the Widget — $99',
     contact_sales: false,
     features: [
       'Lead capture form for your website',
       'Instant email + SMS alert on every submission',
+      'Optional appointment scheduling',
       'Lead management dashboard',
       'Embed on any website — copy & paste',
-      'Unlimited leads, no monthly fee',
+      '$19.99/month after setup — cancel anytime',
     ],
     limits: {
       max_attorneys:             1,
@@ -8287,12 +8292,12 @@ const PLANS = {
       case_logging:              false,
       per_seat_bots:             false,
       law_library:               false,
-      appointment_booking:       false,
+      appointment_booking:       true,
     },
     model: {
-      firm_size:      'Any firm',
+      firm_size:      'Any business with a website',
       managed_by:     'Self-serve',
-      description:    'Lead capture form embed for your website. Every submission triggers an instant email and SMS alert to you. One-time $149 — no subscription.',
+      description:    'Lead capture form for any website. $99 one-time setup + $19.99/month. Every submission triggers instant email and SMS alerts.',
       demo_attorneys: 1,
     },
   },
@@ -8629,7 +8634,7 @@ app.get('/api/admin/square-plans', async (req, res) => {
       idempotency_key: `create-intakeai-plans-${Date.now()}`,
       batches: [{
         objects: [
-          buildSubPlan('#starter', 'IntakeAI Starter', 14900),
+          buildSubPlan('#starter', 'IntakeAI Starter Widget', 1999),
           buildSubPlan('#pro',     'IntakeAI Pro',     29900),
           buildSubPlan('#elite',   'IntakeAI Elite',   49900),
         ],
@@ -8777,7 +8782,7 @@ app.post('/api/checkout', async (req, res) => {
   if (!planCfg || planCfg.contact_sales) return res.status(400).json({ error: 'Invalid plan' });
 
   if (USE_SQUARE) {
-    const isOneTime = planCfg.interval === 'one_time';
+    const isOneTime = planCfg.interval === 'one_time' || planCfg.interval === 'setup_plus_monthly';
     try {
       let body;
       if (isOneTime) {
