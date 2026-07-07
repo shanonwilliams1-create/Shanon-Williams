@@ -11877,6 +11877,108 @@ app.get('/api/enterprise/report', requireAttorneyAuth, async (req, res) => {
   }
 });
 
+// ── Attorney Performance Analytics ────────────────────────────────────────────
+// GET /api/enterprise/analytics/attorneys?from=&to=&office_id=&sort=leads_total|conversion_rate|avg_response_hrs
+app.get('/api/enterprise/analytics/attorneys', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.json({ attorneys: [], meta: {} });
+
+  const from     = req.query.from      || new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+  const to       = req.query.to        || new Date().toISOString().slice(0, 10);
+  const officeId = req.query.office_id || '';
+  const sort     = ['leads_total','conversion_rate','avg_response_hrs','sla_pct','active_leads'].includes(req.query.sort)
+    ? req.query.sort : 'leads_total';
+  const toEnd = to + 'T23:59:59Z';
+
+  try {
+    const extraCond  = officeId ? ` AND l.office_id=$4` : '';
+    const baseParams = officeId ? [ct, from, toEnd, officeId] : [ct, from, toEnd];
+
+    const { rows } = await dbPool.query(`
+      SELECT
+        a.attorney_token,
+        a.name,
+        a.email,
+        COALESCE(o.name, 'Unassigned')                                              AS office_name,
+        a.office_id,
+
+        -- Leads in period
+        COUNT(l.lead_token)                                                         AS leads_total,
+        COUNT(l.lead_token) FILTER (WHERE l.first_contacted_at IS NOT NULL)        AS leads_contacted,
+        COUNT(l.lead_token) FILTER (WHERE l.status IN ('booked','closed'))         AS leads_converted,
+
+        -- Speed
+        ROUND(AVG(EXTRACT(EPOCH FROM (l.first_contacted_at - l.created_at))/3600)
+          FILTER (WHERE l.first_contacted_at IS NOT NULL)::NUMERIC, 1)             AS avg_response_hrs,
+
+        -- SLA compliance (leads contacted within office SLA window)
+        COUNT(l.lead_token) FILTER (
+          WHERE l.first_contacted_at IS NOT NULL
+            AND l.first_contacted_at - l.created_at
+              <= (COALESCE(o.sla_hours, 4) || ' hours')::INTERVAL
+        )                                                                           AS within_sla_count,
+
+        -- Conversion rate (booked+closed / total that were contacted)
+        ROUND(
+          100.0 * COUNT(l.lead_token) FILTER (WHERE l.status IN ('booked','closed'))
+          / NULLIF(COUNT(l.lead_token), 0)
+        , 1)                                                                        AS conversion_rate,
+
+        -- SLA compliance %
+        ROUND(
+          100.0 * COUNT(l.lead_token) FILTER (
+            WHERE l.first_contacted_at IS NOT NULL
+              AND l.first_contacted_at - l.created_at
+                <= (COALESCE(o.sla_hours, 4) || ' hours')::INTERVAL
+          ) / NULLIF(COUNT(l.lead_token) FILTER (WHERE l.first_contacted_at IS NOT NULL), 0)
+        , 1)                                                                        AS sla_pct,
+
+        -- Current active workload (all time, open leads)
+        (SELECT COUNT(*) FROM intakeai_leads al
+         WHERE al.claimed_by = a.attorney_token AND al.client_token = $1
+           AND COALESCE(al.attorney_status, '') NOT IN ('closed','not_interested','booked','lost')
+        )                                                                           AS active_leads,
+
+        -- Last action timestamp
+        MAX(l.updated_at)                                                           AS last_activity
+
+      FROM intakeai_attorneys a
+      LEFT JOIN intakeai_offices o ON o.id = a.office_id::int AND o.client_token = a.client_token
+      LEFT JOIN intakeai_leads l
+        ON  l.claimed_by   = a.attorney_token
+        AND l.client_token = $1
+        AND l.created_at  >= $2
+        AND l.created_at  <= $3
+        ${officeId ? 'AND l.office_id=$4' : ''}
+      WHERE a.client_token = $1 AND a.active = TRUE
+      GROUP BY a.attorney_token, a.name, a.email, o.name, a.office_id
+      ORDER BY ${sort} DESC NULLS LAST, a.name ASC
+    `, baseParams);
+
+    // Firm-wide totals for the period (summary row)
+    const { rows: [firmTotals] } = await dbPool.query(`
+      SELECT
+        COUNT(*)                                                          AS total_leads,
+        COUNT(*) FILTER (WHERE first_contacted_at IS NOT NULL)           AS total_contacted,
+        COUNT(*) FILTER (WHERE status IN ('booked','closed'))            AS total_converted,
+        ROUND(AVG(EXTRACT(EPOCH FROM (first_contacted_at - created_at))/3600)
+          FILTER (WHERE first_contacted_at IS NOT NULL)::NUMERIC, 1)     AS avg_response_hrs
+      FROM intakeai_leads
+      WHERE client_token=$1 AND created_at >= $2 AND created_at <= $3
+        ${officeId ? 'AND office_id=$4' : ''}
+    `, baseParams);
+
+    res.json({
+      attorneys: rows,
+      firm:      firmTotals || {},
+      meta:      { from, to, office_id: officeId, sort },
+    });
+  } catch (e) {
+    console.error('[perf] analytics error:', e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // ── Enterprise CSV Export ──────────────────────────────────────────────────────
 app.get('/api/enterprise/export', requireAttorneyAuth, async (req, res) => {
   const ct   = req.attorney.client_token;

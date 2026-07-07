@@ -517,6 +517,11 @@ export default function AttorneyDashboard() {
   const [auditLogOffset, setAuditLogOffset]               = useState(0);
   const [auditLogFilters, setAuditLogFilters]             = useState({ action: '', attorney_token: '', from: '', to: '' });
   const [auditLogActions, setAuditLogActions]             = useState([]);
+  const [perfData, setPerfData]                           = useState([]);
+  const [perfFirm, setPerfFirm]                           = useState({});
+  const [perfLoading, setPerfLoading]                     = useState(false);
+  const [perfFetched, setPerfFetched]                     = useState(false);
+  const [perfFilters, setPerfFilters]                     = useState({ from: '', to: '', office_id: '', sort: 'leads_total' });
 
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
@@ -1313,6 +1318,19 @@ export default function AttorneyDashboard() {
   const exportAuditCsv = () => {
     const qs = new URLSearchParams(Object.fromEntries(Object.entries(auditLogFilters).filter(([, v]) => v))).toString();
     window.open(`/api/enterprise/audit-log/export${qs ? `?${qs}` : ''}`, '_blank');
+  };
+
+  const fetchPerformance = async (newFilters) => {
+    setPerfLoading(true);
+    const f = newFilters || perfFilters;
+    try {
+      const qs = new URLSearchParams(Object.fromEntries(Object.entries(f).filter(([, v]) => v))).toString();
+      const res = await fetch(`/api/enterprise/analytics/attorneys?${qs}`, { credentials: 'include' });
+      const d = await res.json();
+      setPerfData(d.attorneys || []);
+      setPerfFirm(d.firm || {});
+      setPerfFetched(true);
+    } catch { /* silent */ } finally { setPerfLoading(false); }
   };
 
   const saveOffice = async () => {
@@ -5616,7 +5634,8 @@ export default function AttorneyDashboard() {
                   { id: 'sla',       label: `⏱ SLA${totalBreached > 0 ? ` (${totalBreached})` : ''}` },
                   { id: 'attorneys', label: '👥 Attorneys' },
                   { id: 'leads',     label: `📋 Lead Board${allLeadsTotal > 0 && enterpriseView === 'leads' ? ` (${allLeadsTotal})` : ''}` },
-                  { id: 'report',    label: '📊 Report' },
+                  { id: 'report',      label: '📊 Report' },
+                  { id: 'performance', label: '🏆 Performance' },
                   ...(attorney?.is_firm_admin ? [
                     { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
                     { id: 'security', label: `🛡 Security${secEventsTotal > 0 && enterpriseView === 'security' ? ` (${secEventsTotal})` : ''}` },
@@ -5625,8 +5644,9 @@ export default function AttorneyDashboard() {
                   <button key={v.id} onClick={() => {
                     setEnterpriseView(v.id);
                     if (v.id === 'leads'    && allLeads.length === 0)  fetchAllLeads();
-                    if (v.id === 'audit'    && !auditLogFetched)       fetchAuditLog(true);
-                    if (v.id === 'security' && !secEventsFetched)      fetchSecEvents();
+                    if (v.id === 'performance' && !perfFetched)        fetchPerformance();
+                    if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
+                    if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
                   }}
                     className={`px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${
                       enterpriseView === v.id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
@@ -6334,6 +6354,178 @@ export default function AttorneyDashboard() {
                         </div>
                       )}
                     </div>
+                  </div>
+                );
+              })()}
+
+              {/* ── Performance view ── */}
+              {enterpriseView === 'performance' && (() => {
+                const SORT_OPTS = [
+                  { value: 'leads_total',      label: 'Most Leads' },
+                  { value: 'conversion_rate',  label: 'Conversion Rate' },
+                  { value: 'avg_response_hrs', label: 'Fastest Response' },
+                  { value: 'sla_pct',          label: 'SLA Compliance' },
+                  { value: 'active_leads',     label: 'Active Workload' },
+                ];
+                const firmTotal = parseInt(perfFirm.total_leads || 0, 10);
+                const firmConv  = firmTotal > 0
+                  ? Math.round(100 * parseInt(perfFirm.total_converted || 0, 10) / firmTotal)
+                  : 0;
+
+                return (
+                  <div className="space-y-4">
+                    {/* Filter bar */}
+                    <div className="flex flex-wrap items-end gap-3">
+                      <div>
+                        <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">From</label>
+                        <input type="date" value={perfFilters.from}
+                          onChange={e => setPerfFilters(p => ({ ...p, from: e.target.value }))}
+                          className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                      </div>
+                      <div>
+                        <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">To</label>
+                        <input type="date" value={perfFilters.to}
+                          onChange={e => setPerfFilters(p => ({ ...p, to: e.target.value }))}
+                          className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                      </div>
+                      <div className="min-w-[160px]">
+                        <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Office</label>
+                        <select value={perfFilters.office_id}
+                          onChange={e => setPerfFilters(p => ({ ...p, office_id: e.target.value }))}
+                          className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300">
+                          <option value="">All offices</option>
+                          {enterpriseOffices.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+                        </select>
+                      </div>
+                      <div className="min-w-[160px]">
+                        <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Rank by</label>
+                        <select value={perfFilters.sort}
+                          onChange={e => setPerfFilters(p => ({ ...p, sort: e.target.value }))}
+                          className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300">
+                          {SORT_OPTS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                        </select>
+                      </div>
+                      <button onClick={() => { const f = perfFilters; setPerfFetched(false); fetchPerformance(f); }}
+                        disabled={perfLoading}
+                        className="flex items-center gap-1.5 bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-white text-sm font-bold px-4 py-2 rounded-lg transition-colors">
+                        {perfLoading ? <Loader size={13} className="animate-spin" /> : null} Run
+                      </button>
+                    </div>
+
+                    {/* Firm-wide summary cards */}
+                    {perfFetched && (
+                      <div className="grid grid-cols-4 gap-3">
+                        {[
+                          { label: 'Firm leads (period)',   value: firmTotal,                                    color: 'text-gray-900' },
+                          { label: 'Firm conversion rate',  value: `${firmConv}%`,                               color: firmConv >= 20 ? 'text-green-600' : 'text-orange-500' },
+                          { label: 'Avg response (firm)',   value: perfFirm.avg_response_hrs != null ? `${perfFirm.avg_response_hrs}h` : '—', color: 'text-gray-900' },
+                          { label: 'Active attorneys',      value: perfData.filter(a => parseInt(a.leads_total || 0) > 0).length, color: 'text-gray-900' },
+                        ].map(s => (
+                          <div key={s.label} className="bg-white rounded-2xl border border-gray-200 p-4 text-center">
+                            <p className={`text-2xl font-extrabold ${s.color}`}>{s.value}</p>
+                            <p className="text-xs text-gray-400 mt-0.5">{s.label}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Leaderboard */}
+                    {perfLoading && !perfFetched ? (
+                      <div className="text-center py-12 text-gray-400"><Loader size={24} className="animate-spin mx-auto mb-2" /><p className="text-sm">Calculating performance…</p></div>
+                    ) : !perfFetched ? (
+                      <div className="text-center py-12 bg-white rounded-2xl border border-gray-200 text-gray-400">
+                        <p className="text-4xl mb-3">🏆</p>
+                        <p className="text-sm font-medium">Set your date range and click Run.</p>
+                        <p className="text-xs mt-1">Defaults to the last 30 days.</p>
+                      </div>
+                    ) : perfData.length === 0 ? (
+                      <div className="text-center py-12 bg-white rounded-2xl border border-gray-200 text-gray-400">
+                        <p className="text-sm">No attorney data found for this period.</p>
+                      </div>
+                    ) : (
+                      <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-sm">
+                            <thead>
+                              <tr className="border-b border-gray-100 bg-gray-50">
+                                <th className="px-4 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wide w-8">#</th>
+                                <th className="px-4 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wide">Attorney</th>
+                                <th className="px-4 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wide">Office</th>
+                                <th className="px-4 py-3 text-right text-xs font-bold text-gray-500 uppercase tracking-wide">Leads</th>
+                                <th className="px-4 py-3 text-right text-xs font-bold text-gray-500 uppercase tracking-wide">Contacted</th>
+                                <th className="px-4 py-3 text-right text-xs font-bold text-gray-500 uppercase tracking-wide">Converted</th>
+                                <th className="px-4 py-3 text-right text-xs font-bold text-gray-500 uppercase tracking-wide">Conv %</th>
+                                <th className="px-4 py-3 text-right text-xs font-bold text-gray-500 uppercase tracking-wide">Avg Response</th>
+                                <th className="px-4 py-3 text-right text-xs font-bold text-gray-500 uppercase tracking-wide">SLA %</th>
+                                <th className="px-4 py-3 text-right text-xs font-bold text-gray-500 uppercase tracking-wide">Active Now</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-gray-50">
+                              {perfData.map((a, idx) => {
+                                const total      = parseInt(a.leads_total || 0, 10);
+                                const contacted  = parseInt(a.leads_contacted || 0, 10);
+                                const converted  = parseInt(a.leads_converted || 0, 10);
+                                const convRate   = parseFloat(a.conversion_rate || 0);
+                                const sla        = parseFloat(a.sla_pct || 0);
+                                const response   = a.avg_response_hrs != null ? `${parseFloat(a.avg_response_hrs).toFixed(1)}h` : '—';
+                                const active     = parseInt(a.active_leads || 0, 10);
+                                const isTop      = idx === 0 && total > 0;
+                                const isLow      = idx === perfData.length - 1 && total > 0 && perfData.length > 3;
+                                return (
+                                  <tr key={a.attorney_token} className={`hover:bg-gray-50 transition-colors ${isTop ? 'bg-violet-50/40' : ''}`}>
+                                    <td className="px-4 py-3 text-xs text-gray-400 font-bold">
+                                      {isTop ? '🥇' : isLow ? '⚠' : idx + 1}
+                                    </td>
+                                    <td className="px-4 py-3">
+                                      <p className="font-semibold text-gray-900 text-sm">{a.name || '—'}</p>
+                                      <p className="text-[10px] text-gray-400">{a.email || ''}</p>
+                                    </td>
+                                    <td className="px-4 py-3 text-xs text-gray-500">{a.office_name || '—'}</td>
+                                    <td className="px-4 py-3 text-right">
+                                      <span className="text-sm font-bold text-gray-900 tabular-nums">{total}</span>
+                                    </td>
+                                    <td className="px-4 py-3 text-right">
+                                      <span className="text-sm text-gray-700 tabular-nums">{contacted}</span>
+                                      {total > 0 && <span className="text-[10px] text-gray-400 ml-1">{Math.round(100*contacted/total)}%</span>}
+                                    </td>
+                                    <td className="px-4 py-3 text-right">
+                                      <span className="text-sm text-gray-700 tabular-nums">{converted}</span>
+                                    </td>
+                                    <td className="px-4 py-3 text-right">
+                                      <span className={`text-sm font-bold tabular-nums ${convRate >= 30 ? 'text-green-600' : convRate >= 15 ? 'text-orange-500' : 'text-red-500'}`}>
+                                        {convRate > 0 ? `${convRate}%` : '—'}
+                                      </span>
+                                    </td>
+                                    <td className="px-4 py-3 text-right">
+                                      <span className={`text-sm tabular-nums ${a.avg_response_hrs != null && parseFloat(a.avg_response_hrs) <= 2 ? 'text-green-600 font-bold' : a.avg_response_hrs != null && parseFloat(a.avg_response_hrs) > 8 ? 'text-red-500' : 'text-gray-700'}`}>
+                                        {response}
+                                      </span>
+                                    </td>
+                                    <td className="px-4 py-3 text-right">
+                                      <span className={`text-sm tabular-nums ${sla >= 90 ? 'text-green-600 font-bold' : sla >= 70 ? 'text-orange-500' : sla > 0 ? 'text-red-500' : 'text-gray-400'}`}>
+                                        {sla > 0 ? `${sla}%` : '—'}
+                                      </span>
+                                    </td>
+                                    <td className="px-4 py-3 text-right">
+                                      <span className={`text-sm font-bold tabular-nums ${active > 20 ? 'text-red-500' : active > 10 ? 'text-orange-500' : 'text-gray-700'}`}>
+                                        {active}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                        <div className="px-4 py-3 bg-gray-50 border-t border-gray-100 flex items-center justify-between">
+                          <p className="text-xs text-gray-400">{perfData.length} attorneys · 30-day window by default</p>
+                          <div className="flex items-center gap-3 text-[10px] text-gray-400">
+                            <span className="flex items-center gap-1"><span className="text-green-600 font-bold">Green</span> = above target</span>
+                            <span className="flex items-center gap-1"><span className="text-red-500 font-bold">Red</span> = needs attention</span>
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })()}
