@@ -5504,11 +5504,30 @@ export default function AttorneyDashboard() {
                         </div>
                       )}
                       {office.phone_number && (
-                        <div className="flex items-center gap-1.5 text-xs text-gray-400">
+                        <div className="flex items-center gap-1.5 text-xs text-gray-400 mb-3">
                           <Phone size={11} className="flex-shrink-0" />
                           <span>{office.phone_number}</span>
                         </div>
                       )}
+                      {/* Office-specific Twilio webhook URL */}
+                      {(() => {
+                        const officeWebhook = `https://www.myintakeai.com/api/phone/inbound?token=${attorney?.client_token || ''}&office=${office.id}`;
+                        const copyKey = `webhook-${office.id}`;
+                        return (
+                          <div className="mt-2 bg-violet-50 border border-violet-100 rounded-xl p-3">
+                            <p className="text-xs font-semibold text-violet-700 mb-1.5">Office Webhook URL</p>
+                            <p className="text-xs text-gray-400 mb-2 leading-relaxed">Paste into this office's Twilio number Voice webhook — calls will route only to this office's attorneys.</p>
+                            <div className="flex items-center gap-2">
+                              <code className="flex-1 text-[10px] text-violet-800 break-all leading-relaxed bg-white border border-violet-100 rounded-lg px-2 py-1.5">{officeWebhook}</code>
+                              <button
+                                onClick={() => { navigator.clipboard.writeText(officeWebhook).catch(()=>{}); }}
+                                className="flex-shrink-0 flex items-center gap-1 text-xs px-2.5 py-1.5 bg-violet-600 text-white rounded-lg hover:bg-violet-700 transition-colors">
+                                <Copy size={10} /> Copy
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   ))}
                 </div>

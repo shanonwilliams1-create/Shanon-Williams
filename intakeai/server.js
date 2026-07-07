@@ -4835,6 +4835,7 @@ app.post('/api/phone/inbound', async (req, res) => {
   const open        = req.query.open    || '09:00';
   const close       = req.query.close   || '17:00';
   const mode        = req.query.mode    || 'afterhours';
+  const officeId    = req.query.office  || ''; // per-office routing
   const duringHours = mode !== 'always' && isBusinessHours(tz, open, close);
   const lang        = (req.query.lang || 'en') === 'es' ? 'es' : 'en';
 
@@ -4893,10 +4894,12 @@ app.post('/api/phone/inbound', async (req, res) => {
   // ── Token + lang present: respond INSTANTLY, push all DB routing to /api/phone/route ──
   // This guarantees Twilio gets a response in <200ms regardless of DB speed.
   if (clientToken && req.query.lang) {
-    const qs = new URLSearchParams({ token: clientToken, forward: forwardTo, tz, open, close, mode, lang }).toString();
+    const qsParams = { token: clientToken, forward: forwardTo, tz, open, close, mode, lang };
+    if (officeId) qsParams.office = officeId;
+    const qs = new URLSearchParams(qsParams).toString();
     phoneSessions.set(callSid, {
       phase: 'routing_pending', phone: from, lang, duringHours,
-      clientToken, firmTz: tz, firmOpen: open, firmClose: close,
+      clientToken, officeId, firmTz: tz, firmOpen: open, firmClose: close,
     });
     const holdMsg = lang === 'es' ? 'Por favor espere un momento.' : 'Please hold for just a moment.';
     return res.type('text/xml').send(twiml(
@@ -5393,8 +5396,23 @@ app.post('/api/phone/route', async (req, res) => {
     // Multi-attorney routing
     if (clientToken && dbPool) {
       try {
+        const routeOfficeId   = req.query.office || phoneSessions.get(callSid)?.officeId || '';
+        const routeCallerState = phoneSessions.get(callSid)?.callerState || req.body?.FromState || req.body?.CallerState || '';
+        let attyQuery, attyParams;
+        if (routeOfficeId) {
+          // Direct office routing: only attorneys in that specific office
+          attyQuery  = `SELECT * FROM intakeai_attorneys WHERE client_token=$1 AND office_id=$2 AND active=true ORDER BY rotation_order ASC, id ASC`;
+          attyParams = [clientToken, routeOfficeId];
+        } else if (routeCallerState) {
+          // State-based prioritization: same-state office attorneys first
+          attyQuery  = `SELECT a.* FROM intakeai_attorneys a LEFT JOIN intakeai_offices o ON o.id=a.office_id AND o.client_token=a.client_token WHERE a.client_token=$1 AND a.active=true ORDER BY CASE WHEN $2 != '' AND o.state_code=$2 THEN 0 ELSE 1 END, a.rotation_order, a.id`;
+          attyParams = [clientToken, routeCallerState];
+        } else {
+          attyQuery  = `SELECT * FROM intakeai_attorneys WHERE client_token=$1 AND active=true ORDER BY rotation_order ASC, id ASC`;
+          attyParams = [clientToken];
+        }
         const [{ rows: attorneys }, { rows: clientRows }] = await Promise.all([
-          timedQuery(`SELECT * FROM intakeai_attorneys WHERE client_token=$1 ORDER BY rotation_order ASC, id ASC`, [clientToken]),
+          timedQuery(attyQuery, attyParams),
           timedQuery(`SELECT voice, firm_name, dnd_date FROM intakeai_clients WHERE client_token=$1`, [clientToken]),
         ]);
         const firmVoice = clientRows[0]?.voice || VOICE_FEMALE;
@@ -5465,7 +5483,7 @@ app.post('/api/phone/route', async (req, res) => {
           }
 
           const greeting = lang === 'es' ? phoneGreetingEs(firmName) : phoneGreeting(firmName);
-          phoneSessions.set(callSid, { phase: 'intake', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, clientToken, firmName, attorneys, preferredAttyToken, planLimits, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice, duringHours });
+          phoneSessions.set(callSid, { phase: 'intake', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, clientToken, firmName, attorneys, preferredAttyToken, planLimits, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice, duringHours, officeId: routeOfficeId, callerState: routeCallerState });
           return res.type('text/xml').send(twiml(gatherF({ lang, voice: firmVoice }, gSid, greeting)));
         }
       } catch (e) {
@@ -6352,7 +6370,7 @@ app.post('/api/phone/gather', async (req, res) => {
         urgency: session.urgency, score, source: session.source || 'phone',
         preferred_attorney: session.preferredAttorney || null, attorneys: session.attorneys || [],
         preferred_contact: session.preferredContact || null,
-        caller_state: session.callerState || null,
+        caller_state: session.callerState || null, office_id: session.officeId || null,
       });
       phoneSessions.delete(callSid);
       sendPostCallSms(session.phone, session.name, session.email, session.firmName, session).catch(console.error);
@@ -6407,6 +6425,7 @@ app.post('/api/phone/gather', async (req, res) => {
           urgency: session.urgency, score, source: session.source || 'phone',
           preferred_attorney: session.preferredAttorney || null, attorneys: session.attorneys || [],
           preferred_contact: session.preferredContact || null,
+          caller_state: session.callerState || null, office_id: session.officeId || null,
         });
         phoneSessions.delete(callSid);
         sendPostCallSms(session.phone, fullName(session), session.email, session.firmName, session).catch(console.error);
@@ -6834,19 +6853,34 @@ async function saveLead(leadData) {
       // Normalize score to 0-100 scale (phone/chat leads arrive on 0-10)
       const rawScore = leadData.score || 5;
       const normalizedScore = rawScore <= 10 ? rawScore * 10 : rawScore;
+
+      // Resolve office_id: explicit > first attorney's office > state lookup
+      let resolvedOfficeId = leadData.office_id || null;
+      if (!resolvedOfficeId && leadData.attorneys?.length) {
+        resolvedOfficeId = leadData.attorneys.find(a => a.office_id)?.office_id || null;
+      }
+      if (!resolvedOfficeId && leadData.caller_state && leadData.client_token) {
+        const { rows: offRows } = await dbPool.query(
+          `SELECT id FROM intakeai_offices WHERE client_token=$1 AND state_code=$2 AND active=TRUE LIMIT 1`,
+          [leadData.client_token, leadData.caller_state]
+        ).catch(() => ({ rows: [] }));
+        resolvedOfficeId = offRows[0]?.id || null;
+      }
+
       await dbPool.query(
         `INSERT INTO intakeai_leads
          (lead_token, client_token, name, phone, email, case_type, description,
           urgency, appt_day, appt_time, appt_matter, appt_slot, score, source, preferred_attorney,
-          preferred_contact, caller_phone)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+          preferred_contact, caller_phone, caller_state, office_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
         [leadToken, leadData.client_token||null, leadData.name||null, leadData.phone||null,
          leadData.email||null, leadData.case_type||null, leadData.description||null,
          leadData.urgency||null, leadData.appt_day||null, leadData.appt_time||null,
          leadData.appt_matter||null, leadData.appt_slot||null,
          normalizedScore, leadData.source||'phone',
          leadData.preferred_attorney||null,
-         leadData.preferred_contact||null, leadData.caller_phone||null]
+         leadData.preferred_contact||null, leadData.caller_phone||null,
+         leadData.caller_state||null, resolvedOfficeId]
       );
       // Fire all outbound connectors (webhooks, Zapier, Clio, etc.)
       fireConnectors(leadData.client_token, lead).catch(() => {});
@@ -10115,6 +10149,7 @@ async function initDb() {
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS states_licensed TEXT[] DEFAULT '{}'`);
     await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS office_id TEXT`);
     await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS caller_state TEXT`);
+    await dbPool.query(`ALTER TABLE intakeai_offices ADD COLUMN IF NOT EXISTS twilio_number TEXT`);
     console.log('DB: enterprise office tables ready');
 
     // ── Max companion tables ──────────────────────────────────────────────────
@@ -10893,14 +10928,14 @@ app.get('/api/enterprise/offices', requireAttorneyAuth, async (req, res) => {
 // ── Create a new office ───────────────────────────────────────────────────────
 app.post('/api/enterprise/offices', requireAttorneyAuth, async (req, res) => {
   const ct = req.attorney.client_token;
-  const { name, state, state_code, city, address, phone_number, timezone } = req.body || {};
+  const { name, state, state_code, city, address, phone_number, twilio_number, timezone } = req.body || {};
   if (!name) return res.status(400).json({ error: 'name required' });
   if (!dbPool) return res.status(503).json({ error: 'no database' });
   try {
     const { rows } = await dbPool.query(
-      `INSERT INTO intakeai_offices (client_token, name, state, state_code, city, address, phone_number, timezone)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-      [ct, name, state || null, state_code || null, city || null, address || null, phone_number || null, timezone || 'America/New_York']
+      `INSERT INTO intakeai_offices (client_token, name, state, state_code, city, address, phone_number, twilio_number, timezone)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [ct, name, state || null, state_code || null, city || null, address || null, phone_number || null, twilio_number || null, timezone || 'America/New_York']
     );
     res.json({ ok: true, office: rows[0] });
   } catch (e) {
@@ -10912,7 +10947,7 @@ app.post('/api/enterprise/offices', requireAttorneyAuth, async (req, res) => {
 app.patch('/api/enterprise/offices/:id', requireAttorneyAuth, async (req, res) => {
   const ct = req.attorney.client_token;
   const { id } = req.params;
-  const fields = ['name', 'state', 'state_code', 'city', 'address', 'phone_number', 'timezone', 'active'];
+  const fields = ['name', 'state', 'state_code', 'city', 'address', 'phone_number', 'twilio_number', 'timezone', 'active'];
   const sets = [], vals = [];
   fields.forEach(f => {
     if (req.body[f] !== undefined) { sets.push(`${f}=$${vals.length + 1}`); vals.push(req.body[f]); }
