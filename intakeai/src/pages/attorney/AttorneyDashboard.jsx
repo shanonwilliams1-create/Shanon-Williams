@@ -285,6 +285,15 @@ export default function AttorneyDashboard() {
   const [vipSaving, setVipSaving]       = useState(false);
   const [vipError, setVipError]         = useState('');
 
+  // Do Not Disturb — resets daily automatically
+  const [dnd, setDnd]                   = useState(false);
+  const [dndLoading, setDndLoading]     = useState(false);
+  // Onboarding checklist (starter tier, stored in localStorage)
+  const [onboardingOpen, setOnboardingOpen] = useState(() => !localStorage.getItem('onboarding_dismissed'));
+  const [onboardChecked, setOnboardChecked] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('onboarding_steps') || '{}'); } catch { return {}; }
+  });
+
   const fetchMe = useCallback(async () => {
     try {
       const res = await fetch('/api/attorney/me', { credentials: 'include' });
@@ -295,6 +304,38 @@ export default function AttorneyDashboard() {
       nav('/attorney/login');
     }
   }, [nav]);
+
+  const fetchDnd = useCallback(async () => {
+    try {
+      const res = await fetch('/api/attorney/dnd', { credentials: 'include' });
+      if (res.ok) { const d = await res.json(); setDnd(d.dnd); }
+    } catch {}
+  }, []);
+
+  const toggleDnd = useCallback(async () => {
+    setDndLoading(true);
+    try {
+      const res = await fetch('/api/attorney/dnd', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: !dnd }),
+      });
+      if (res.ok) { const d = await res.json(); setDnd(d.dnd); }
+    } catch {} finally { setDndLoading(false); }
+  }, [dnd]);
+
+  const tickOnboard = useCallback((key) => {
+    setOnboardChecked(prev => {
+      const next = { ...prev, [key]: !prev[key] };
+      localStorage.setItem('onboarding_steps', JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  const dismissOnboarding = useCallback(() => {
+    localStorage.setItem('onboarding_dismissed', '1');
+    setOnboardingOpen(false);
+  }, []);
 
   const fetchLeads = useCallback(async () => {
     try {
@@ -1000,7 +1041,8 @@ export default function AttorneyDashboard() {
     fetchVoicemails();
     fetchVips();
     fetchConnectors();
-  }, [fetchMe, fetchLeads, fetchVoicemails, fetchVips, fetchConnectors]);
+    fetchDnd();
+  }, [fetchMe, fetchLeads, fetchVoicemails, fetchVips, fetchConnectors, fetchDnd]);
 
   // Auto-refresh every 30 seconds
   useEffect(() => {
@@ -1123,12 +1165,26 @@ export default function AttorneyDashboard() {
             <span className="text-xs text-gray-400 ml-1">Attorney Portal</span>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             {attorney && (
-              <span className="text-sm text-gray-600 hidden sm:block">
+              <span className="text-sm text-gray-600 hidden sm:block mr-1">
                 {attorney.name}
               </span>
             )}
+            {/* DND Toggle — shown for all tiers, accessible on mobile */}
+            <button
+              onClick={toggleDnd}
+              disabled={dndLoading}
+              title={dnd ? 'Do Not Disturb ON — tap to turn off' : 'Rachel is answering calls — tap to enable Do Not Disturb'}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all select-none ${
+                dnd
+                  ? 'bg-red-500 text-white hover:bg-red-600'
+                  : 'bg-green-100 text-green-700 hover:bg-green-200'
+              } ${dndLoading ? 'opacity-60 cursor-wait' : ''}`}
+            >
+              <span className={`w-2 h-2 rounded-full ${dnd ? 'bg-red-200' : 'bg-green-500'}`} />
+              {dnd ? 'DND' : 'Rachel ON'}
+            </button>
             <button
               onClick={() => { setShowDevices(d => !d); if (!showDevices) fetchDevices(); }}
               className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
@@ -1141,7 +1197,7 @@ export default function AttorneyDashboard() {
               className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-700 px-2.5 py-1.5 rounded-lg hover:bg-gray-100 transition-colors"
             >
               <LogOut size={14} />
-              Sign out
+              <span className="hidden sm:inline">Sign out</span>
             </button>
           </div>
         </div>
@@ -1176,20 +1232,79 @@ export default function AttorneyDashboard() {
       <main className="max-w-5xl mx-auto px-4 py-6">
         {/* Stats row */}
         {attorney && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
-            {[
-              { label: 'New leads',    value: leads.length,         color: 'text-violet-600' },
-              { label: 'My leads',     value: myLeads.length,       color: 'text-blue-600' },
-              { label: 'Firm',         value: attorney.firmName,    color: 'text-gray-700', small: true },
-              { label: 'Your role',    value: attorney.role || 'Attorney', color: 'text-gray-700', small: true },
-            ].map(s => (
-              <div key={s.label} className="bg-white rounded-xl border border-gray-200 p-4">
-                <p className="text-xs text-gray-500 mb-1">{s.label}</p>
-                <p className={`font-bold ${s.small ? 'text-sm' : 'text-2xl'} ${s.color} truncate`}>{s.value}</p>
-              </div>
-            ))}
-          </div>
+          <>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-3">
+              {[
+                { label: 'New leads',    value: leads.length,         color: 'text-violet-600' },
+                { label: 'My leads',     value: myLeads.length,       color: 'text-blue-600' },
+                { label: 'Firm',         value: attorney.firmName,    color: 'text-gray-700', small: true },
+                { label: 'Your role',    value: attorney.role || 'Attorney', color: 'text-gray-700', small: true },
+              ].map(s => (
+                <div key={s.label} className="bg-white rounded-xl border border-gray-200 p-4">
+                  <p className="text-xs text-gray-500 mb-1">{s.label}</p>
+                  <p className={`font-bold ${s.small ? 'text-sm' : 'text-2xl'} ${s.color} truncate`}>{s.value}</p>
+                </div>
+              ))}
+            </div>
+            {attorney.plan === 'starter' && !onboardingOpen && (
+              <button onClick={() => { localStorage.removeItem('onboarding_dismissed'); setOnboardingOpen(true); }}
+                className="mb-4 text-xs text-violet-500 hover:text-violet-700 flex items-center gap-1 transition-colors">
+                <BookOpen size={12} /> Show setup checklist
+              </button>
+            )}
+          </>
         )}
+
+        {/* Onboarding checklist — starter tier only, shown until dismissed */}
+        {attorney?.plan === 'starter' && onboardingOpen && (() => {
+          const steps = [
+            { key: 'rachel',   icon: '📞', title: 'Connect Rachel to your phone line', desc: 'Go to the Rachel tab → copy your webhook URL → paste it as your Twilio number\'s voice webhook.', action: () => setTab('phone'), actionLabel: 'Open Rachel settings' },
+            { key: 'forward',  icon: '↗️', title: 'Enter your forwarding number',      desc: 'In Rachel settings, set your office number so Rachel can connect live callers to you.', action: () => setTab('phone'), actionLabel: 'Open Rachel settings' },
+            { key: 'embed',    icon: '🌐', title: 'Add the intake form to your website', desc: attorney.client_token ? `Paste this code before </body>: <script src="https://www.myintakeai.com/widget.js" data-token="${attorney.client_token}"></script>` : 'Copy your embed code from the Connectors tab.', action: () => setTab('connectors'), actionLabel: 'Open Connectors' },
+            { key: 'testcall', icon: '✅', title: 'Do a test call', desc: 'Call your intake phone number — Rachel should answer and collect your info as if you\'re a new client.', action: null, actionLabel: null },
+          ];
+          const allDone = steps.every(s => onboardChecked[s.key]);
+          return (
+            <div className="mb-6 bg-white border border-violet-200 rounded-xl overflow-hidden">
+              <div className="flex items-center justify-between px-5 py-3 bg-violet-50 border-b border-violet-200">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-bold text-violet-800">Getting started checklist</span>
+                  <span className="text-xs text-violet-600 bg-violet-100 px-2 py-0.5 rounded-full">{steps.filter(s => onboardChecked[s.key]).length}/{steps.length} done</span>
+                </div>
+                <button onClick={dismissOnboarding} className="text-xs text-violet-500 hover:text-violet-700 transition-colors">
+                  {allDone ? 'Dismiss ✓' : 'Dismiss'}
+                </button>
+              </div>
+              <div className="divide-y divide-gray-100">
+                {steps.map(s => (
+                  <div key={s.key} className={`flex items-start gap-3 px-5 py-4 transition-colors ${onboardChecked[s.key] ? 'bg-gray-50' : ''}`}>
+                    <button onClick={() => tickOnboard(s.key)} className="mt-0.5 flex-shrink-0">
+                      <div className={`w-5 h-5 rounded border-2 flex items-center justify-center transition-colors ${
+                        onboardChecked[s.key] ? 'bg-violet-600 border-violet-600' : 'border-gray-300 hover:border-violet-400'
+                      }`}>
+                        {onboardChecked[s.key] && <Check size={12} className="text-white" />}
+                      </div>
+                    </button>
+                    <div className="flex-1 min-w-0">
+                      <p className={`text-sm font-semibold ${onboardChecked[s.key] ? 'text-gray-400 line-through' : 'text-gray-800'}`}>
+                        {s.icon} {s.title}
+                      </p>
+                      <p className="text-xs text-gray-500 mt-0.5 break-words">{s.desc}</p>
+                      {!onboardChecked[s.key] && s.action && (
+                        <button onClick={s.action} className="mt-1.5 text-xs text-violet-600 font-semibold hover:underline">{s.actionLabel} →</button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {allDone && (
+                <div className="px-5 py-3 bg-green-50 border-t border-green-200 text-xs text-green-700 font-semibold">
+                  All set! Rachel is ready — leads will appear above as calls come in.
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Tabs + refresh */}
         <div className="flex items-center justify-between mb-4">

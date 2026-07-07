@@ -5368,10 +5368,12 @@ app.post('/api/phone/route', async (req, res) => {
       try {
         const [{ rows: attorneys }, { rows: clientRows }] = await Promise.all([
           timedQuery(`SELECT * FROM intakeai_attorneys WHERE client_token=$1 ORDER BY rotation_order ASC, id ASC`, [clientToken]),
-          timedQuery(`SELECT voice, firm_name FROM intakeai_clients WHERE client_token=$1`, [clientToken]),
+          timedQuery(`SELECT voice, firm_name, dnd_date FROM intakeai_clients WHERE client_token=$1`, [clientToken]),
         ]);
         const firmVoice = clientRows[0]?.voice || VOICE_FEMALE;
         const firmName  = clientRows[0]?.firm_name || '';
+        const today     = new Date().toISOString().slice(0, 10);
+        const firmDnd   = clientRows[0]?.dnd_date === today;
 
         if (attorneys.length > 0) {
           const planLimits = await getClientPlanLimits(clientToken).catch(() => PLANS.starter.limits);
@@ -5390,8 +5392,10 @@ app.post('/api/phone/route', async (req, res) => {
           }));
 
           const inRotation = attorneys.filter(a => INTAKE_ROLES.has(a.role || 'associate'));
-          const available  = inRotation.filter(a => a.status === 'available' && a.phone);
-          const allUnavailable = inRotation.length === 0 || inRotation.every(a => a.status !== 'available');
+          // DND mode: treat all attorneys as unavailable so Rachel handles the call without forwarding
+          const available  = firmDnd ? [] : inRotation.filter(a => a.status === 'available' && a.phone);
+          if (firmDnd) console.log(`Phone: firm ${clientToken} is in DND mode — skipping live transfer`);
+          const allUnavailable = inRotation.length === 0 || inRotation.every(a => a.status !== 'available') || firmDnd;
 
           if (duringHours && available.length > 0) {
             // Smart pre-routing: if multiple attorneys with specializations are available,
@@ -7801,6 +7805,30 @@ app.put('/api/attorney/phone-settings', requireAttorneyAuth, async (req, res) =>
   res.json({ ok: true, webhook_url: `${base}/api/phone/inbound?${qs}`, status_url: `${base}/api/phone/call-status` });
 });
 
+// GET /api/attorney/dnd — Do Not Disturb status for this firm (resets daily)
+app.get('/api/attorney/dnd', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.json({ dnd: false, date: null });
+  const { rows } = await dbPool.query(
+    `SELECT dnd_date FROM intakeai_clients WHERE client_token=$1`, [req.attorney.client_token]
+  ).catch(() => ({ rows: [] }));
+  const today = new Date().toISOString().slice(0, 10);
+  const dnd   = rows[0]?.dnd_date === today;
+  res.json({ dnd, date: rows[0]?.dnd_date || null });
+});
+
+// POST /api/attorney/dnd — toggle Do Not Disturb for this firm
+app.post('/api/attorney/dnd', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const { enabled } = req.body || {};
+  const today = new Date().toISOString().slice(0, 10);
+  const dndDate = enabled ? today : null;
+  await dbPool.query(
+    `UPDATE intakeai_clients SET dnd_date=$1 WHERE client_token=$2`, [dndDate, req.attorney.client_token]
+  ).catch(() => {});
+  await auditLog(req.attorney.attorney_token, enabled ? 'dnd_on' : 'dnd_off', null, req.ip);
+  res.json({ ok: true, dnd: !!enabled, date: dndDate });
+});
+
 // POST /api/attorney/set-password — use reset token from welcome email
 app.post('/api/attorney/set-password', async (req, res) => {
   const { resetToken, password } = req.body || {};
@@ -9551,6 +9579,7 @@ async function initDb() {
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS vip_phones TEXT DEFAULT '[]'`);
     await dbPool.query(`ALTER TABLE intakeai_clients   ADD COLUMN IF NOT EXISTS voice TEXT DEFAULT 'Polly.Joanna'`);
     await dbPool.query(`ALTER TABLE intakeai_clients   ADD COLUMN IF NOT EXISTS escalation_minutes INTEGER DEFAULT 5`);
+    await dbPool.query(`ALTER TABLE intakeai_clients   ADD COLUMN IF NOT EXISTS dnd_date TEXT`).catch(() => {});
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS specializations TEXT DEFAULT '[]'`);
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS bio TEXT`);
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS case_count INTEGER DEFAULT 0`);
