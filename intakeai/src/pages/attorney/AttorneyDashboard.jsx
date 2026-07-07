@@ -527,6 +527,18 @@ export default function AttorneyDashboard() {
   const [analyticsToggling, setAnalyticsToggling]         = useState(false);
   const [analyticsAcknowledged, setAnalyticsAcknowledged] = useState(false);
 
+  // Intake scripts
+  const [intakeScripts, setIntakeScripts]                 = useState([]);
+  const [intakeScriptsFetched, setIntakeScriptsFetched]   = useState(false);
+  const [intakeScriptsLoading, setIntakeScriptsLoading]   = useState(false);
+  const [scriptSaving, setScriptSaving]                   = useState(false);
+  const [scriptEditing, setScriptEditing]                 = useState(null); // null | 'new' | id
+  const [scriptDraft, setScriptDraft]                     = useState({
+    case_type_slug: '', script_name: '', empathy_line: '', description_prompt: '',
+    extra_questions: [], urgency_keywords: '', active: true,
+  });
+  const [scriptExtraInput, setScriptExtraInput]           = useState('');
+
   // Escalation workflows
   const [escalationRules, setEscalationRules]             = useState([]);
   const [escalationFetched, setEscalationFetched]         = useState(false);
@@ -1376,6 +1388,62 @@ export default function AttorneyDashboard() {
         else { setPerfData([]); setPerfFirm({}); setPerfFetched(false); }
       }
     } catch { /* silent */ } finally { setAnalyticsToggling(false); }
+  };
+
+  const fetchIntakeScripts = async () => {
+    setIntakeScriptsLoading(true);
+    try {
+      const res  = await fetch('/api/enterprise/intake-scripts', { credentials: 'include' });
+      const data = await res.json();
+      setIntakeScripts(data.scripts || []);
+      setIntakeScriptsFetched(true);
+    } catch { /* silent */ } finally { setIntakeScriptsLoading(false); }
+  };
+
+  const saveIntakeScript = async () => {
+    if (!scriptDraft.case_type_slug.trim() || !scriptDraft.script_name.trim()) return;
+    setScriptSaving(true);
+    try {
+      const isNew = scriptEditing === 'new';
+      const url    = isNew ? '/api/enterprise/intake-scripts' : `/api/enterprise/intake-scripts/${scriptEditing}`;
+      const method = isNew ? 'POST' : 'PATCH';
+      const res    = await fetch(url, {
+        method, credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(scriptDraft),
+      });
+      const data = await res.json();
+      if (data.script) {
+        setIntakeScripts(prev => isNew
+          ? [...prev, data.script]
+          : prev.map(s => s.id === scriptEditing ? data.script : s)
+        );
+        setScriptEditing(null);
+        setScriptDraft({ case_type_slug:'', script_name:'', empathy_line:'', description_prompt:'', extra_questions:[], urgency_keywords:'', active:true });
+        setScriptExtraInput('');
+      }
+    } catch { /* silent */ } finally { setScriptSaving(false); }
+  };
+
+  const deleteIntakeScript = async (id) => {
+    try {
+      await fetch(`/api/enterprise/intake-scripts/${id}`, { method: 'DELETE', credentials: 'include' });
+      setIntakeScripts(prev => prev.filter(s => s.id !== id));
+      if (scriptEditing === id) setScriptEditing(null);
+    } catch { /* silent */ }
+  };
+
+  const openScriptEditor = (script) => {
+    if (script === 'new') {
+      setScriptDraft({ case_type_slug:'', script_name:'', empathy_line:'', description_prompt:'', extra_questions:[], urgency_keywords:'', active:true });
+      setScriptExtraInput('');
+      setScriptEditing('new');
+    } else {
+      const eq = (() => { try { return Array.isArray(script.extra_questions) ? script.extra_questions : JSON.parse(script.extra_questions || '[]'); } catch { return []; } })();
+      setScriptDraft({ ...script, extra_questions: eq });
+      setScriptExtraInput('');
+      setScriptEditing(script.id);
+    }
   };
 
   const fetchEscalation = async () => {
@@ -5744,6 +5812,7 @@ export default function AttorneyDashboard() {
                   { id: 'report',      label: '📊 Report' },
                   { id: 'performance', label: '🏆 Performance' },
                   { id: 'escalation', label: `⚡ Escalation${escalationStale.length > 0 ? ` (${escalationStale.length})` : ''}` },
+                  { id: 'scripts',    label: '📝 Intake Scripts' },
                   ...(attorney?.is_firm_admin ? [
                     { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
                     { id: 'security', label: `🛡 Security${secEventsTotal > 0 && enterpriseView === 'security' ? ` (${secEventsTotal})` : ''}` },
@@ -5752,8 +5821,9 @@ export default function AttorneyDashboard() {
                   <button key={v.id} onClick={() => {
                     setEnterpriseView(v.id);
                     if (v.id === 'leads'    && allLeads.length === 0)  fetchAllLeads();
-                    if (v.id === 'performance' && !perfFetched)        fetchPerformance();
-                    if (v.id === 'escalation'  && !escalationFetched)  fetchEscalation();
+                    if (v.id === 'performance' && !perfFetched)              fetchPerformance();
+                    if (v.id === 'escalation'  && !escalationFetched)        fetchEscalation();
+                    if (v.id === 'scripts'     && !intakeScriptsFetched)     fetchIntakeScripts();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
                   }}
@@ -6695,6 +6765,265 @@ export default function AttorneyDashboard() {
                         </div>
                       </div>
                     )}
+                  </div>
+                );
+              })()}
+
+              {/* ── Intake Scripts view ── */}
+              {enterpriseView === 'scripts' && (() => {
+                const isAdmin = attorney?.is_firm_admin;
+                const PRESET_CASE_TYPES = [
+                  { slug: 'personal_injury', label: 'Personal Injury' },
+                  { slug: 'criminal',        label: 'Criminal Defense' },
+                  { slug: 'family',          label: 'Family Law' },
+                  { slug: 'workers_comp',    label: "Workers' Comp" },
+                  { slug: 'immigration',     label: 'Immigration' },
+                  { slug: 'bankruptcy',      label: 'Bankruptcy' },
+                  { slug: 'real_estate',     label: 'Real Estate' },
+                  { slug: 'estate',          label: 'Estate Planning' },
+                  { slug: 'business',        label: 'Business Law' },
+                  { slug: 'employment',      label: 'Employment' },
+                  { slug: 'social_security', label: 'Social Security' },
+                  { slug: 'medical_malpractice', label: 'Medical Malpractice' },
+                ];
+                const editingScript = scriptEditing && scriptEditing !== 'new'
+                  ? intakeScripts.find(s => s.id === scriptEditing)
+                  : null;
+
+                const addExtraQuestion = () => {
+                  const q = scriptExtraInput.trim();
+                  if (!q) return;
+                  setScriptDraft(p => ({ ...p, extra_questions: [...(p.extra_questions || []), q] }));
+                  setScriptExtraInput('');
+                };
+
+                return (
+                  <div className="space-y-5">
+                    {/* Info banner */}
+                    <div className="bg-violet-50 border border-violet-100 rounded-2xl p-4 flex gap-3">
+                      <span className="text-2xl flex-shrink-0">📝</span>
+                      <div>
+                        <p className="text-sm font-bold text-violet-900">Custom Intake Scripts — per Practice Area</p>
+                        <p className="text-xs text-violet-600 mt-0.5 leading-relaxed">
+                          Customize what Alex says when a caller describes a specific type of case.
+                          Set a personalized empathy line, a tailored description prompt, and optional
+                          follow-up questions specific to that practice area. Scripts activate automatically
+                          based on what the caller says in the first message.
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Script editor / form */}
+                    {scriptEditing && isAdmin && (
+                      <div className="bg-white rounded-2xl border border-violet-200 shadow-sm p-5 space-y-4">
+                        <p className="text-sm font-bold text-gray-900">
+                          {scriptEditing === 'new' ? 'New Intake Script' : `Edit: ${editingScript?.script_name || 'Script'}`}
+                        </p>
+
+                        <div className="grid sm:grid-cols-2 gap-4">
+                          <div>
+                            <label className="text-xs font-semibold text-gray-600 block mb-1">Practice Area (slug)</label>
+                            <div className="flex gap-2">
+                              <select
+                                value={PRESET_CASE_TYPES.find(p => p.slug === scriptDraft.case_type_slug) ? scriptDraft.case_type_slug : '_custom'}
+                                onChange={e => { if (e.target.value !== '_custom') setScriptDraft(p => ({ ...p, case_type_slug: e.target.value })); }}
+                                className="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300">
+                                <option value="_custom">Custom…</option>
+                                {PRESET_CASE_TYPES.map(pt => <option key={pt.slug} value={pt.slug}>{pt.label}</option>)}
+                              </select>
+                              <input type="text" value={scriptDraft.case_type_slug}
+                                onChange={e => setScriptDraft(p => ({ ...p, case_type_slug: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g,'_') }))}
+                                placeholder="or type slug"
+                                className="w-32 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                            </div>
+                            <p className="text-[11px] text-gray-400 mt-1">Matches caller's first message keywords</p>
+                          </div>
+                          <div>
+                            <label className="text-xs font-semibold text-gray-600 block mb-1">Script Name</label>
+                            <input type="text" value={scriptDraft.script_name}
+                              onChange={e => setScriptDraft(p => ({ ...p, script_name: e.target.value }))}
+                              placeholder="e.g. Personal Injury Intake"
+                              className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="text-xs font-semibold text-gray-600 block mb-1">
+                            Empathy Line <span className="font-normal text-gray-400">— shown after caller describes their case type. Use {'{name}'} for caller's first name.</span>
+                          </label>
+                          <textarea rows={2} value={scriptDraft.empathy_line}
+                            onChange={e => setScriptDraft(p => ({ ...p, empathy_line: e.target.value }))}
+                            placeholder="e.g. {name}, I'm so sorry — car accidents turn lives upside down in an instant. Our injury attorneys fight to make it right."
+                            className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300 resize-none" />
+                        </div>
+
+                        <div>
+                          <label className="text-xs font-semibold text-gray-600 block mb-1">
+                            Description Prompt <span className="font-normal text-gray-400">— what Alex asks to gather case details</span>
+                          </label>
+                          <textarea rows={2} value={scriptDraft.description_prompt}
+                            onChange={e => setScriptDraft(p => ({ ...p, description_prompt: e.target.value }))}
+                            placeholder="e.g. Can you tell me: what happened, when it occurred, were you treated at a hospital, and who was at fault? A few sentences is fine."
+                            className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300 resize-none" />
+                        </div>
+
+                        <div>
+                          <label className="text-xs font-semibold text-gray-600 block mb-1">
+                            Additional Questions <span className="font-normal text-gray-400">— asked one at a time after the description</span>
+                          </label>
+                          {(scriptDraft.extra_questions || []).map((q, i) => (
+                            <div key={i} className="flex items-start gap-2 mb-2">
+                              <span className="text-xs text-gray-400 font-mono mt-2.5 w-5 flex-shrink-0">{i+1}.</span>
+                              <p className="flex-1 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-700">{q}</p>
+                              <button onClick={() => setScriptDraft(p => ({ ...p, extra_questions: p.extra_questions.filter((_,j)=>j!==i) }))}
+                                className="text-red-400 hover:text-red-600 text-xs mt-2.5 font-semibold flex-shrink-0">×</button>
+                            </div>
+                          ))}
+                          <div className="flex gap-2 mt-1">
+                            <input type="text" value={scriptExtraInput}
+                              onChange={e => setScriptExtraInput(e.target.value)}
+                              onKeyDown={e => e.key === 'Enter' && (e.preventDefault(), addExtraQuestion())}
+                              placeholder="Type a question and press Enter or Add"
+                              className="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                            <button onClick={addExtraQuestion}
+                              className="text-xs font-bold text-violet-600 border border-violet-200 hover:bg-violet-50 px-3 py-2 rounded-lg transition-colors">
+                              Add
+                            </button>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="text-xs font-semibold text-gray-600 block mb-1">
+                            Urgency Keywords <span className="font-normal text-gray-400">— comma-separated words that flag this case as urgent</span>
+                          </label>
+                          <input type="text" value={scriptDraft.urgency_keywords}
+                            onChange={e => setScriptDraft(p => ({ ...p, urgency_keywords: e.target.value }))}
+                            placeholder="e.g. hospitalized, surgery, ICU, death, fatality, ambulance"
+                            className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                        </div>
+
+                        <div className="flex items-center justify-between pt-2 border-t border-gray-100">
+                          <label className="flex items-center gap-2 cursor-pointer">
+                            <div onClick={() => setScriptDraft(p => ({ ...p, active: !p.active }))}
+                              className={`w-9 h-5 rounded-full transition-colors ${scriptDraft.active ? 'bg-violet-600' : 'bg-gray-200'}`}>
+                              <div className={`w-4 h-4 bg-white rounded-full shadow mt-0.5 transition-transform ${scriptDraft.active ? 'translate-x-4' : 'translate-x-0.5'}`} />
+                            </div>
+                            <span className="text-xs text-gray-600 font-semibold">Active</span>
+                          </label>
+                          <div className="flex items-center gap-2">
+                            <button onClick={() => setScriptEditing(null)}
+                              className="text-sm text-gray-500 hover:text-gray-700 font-semibold px-4 py-2">Cancel</button>
+                            <button onClick={saveIntakeScript}
+                              disabled={scriptSaving || !scriptDraft.case_type_slug.trim() || !scriptDraft.script_name.trim()}
+                              className="bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-white text-sm font-bold px-5 py-2 rounded-xl transition-colors">
+                              {scriptSaving ? 'Saving…' : 'Save Script'}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Scripts list */}
+                    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                      <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-100">
+                        <div>
+                          <p className="text-sm font-bold text-gray-900">Intake Scripts</p>
+                          <p className="text-xs text-gray-400 mt-0.5">{intakeScripts.length} script{intakeScripts.length !== 1 ? 's' : ''} configured</p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button onClick={fetchIntakeScripts} disabled={intakeScriptsLoading}
+                            className="flex items-center gap-1.5 text-xs text-violet-600 hover:text-violet-800 font-semibold transition-colors disabled:opacity-50">
+                            <RefreshCw size={12} className={intakeScriptsLoading ? 'animate-spin' : ''} /> Refresh
+                          </button>
+                          {isAdmin && !scriptEditing && (
+                            <button onClick={() => openScriptEditor('new')}
+                              className="flex items-center gap-1.5 bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition-colors">
+                              <Plus size={13} /> New Script
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {intakeScriptsLoading && intakeScripts.length === 0 ? (
+                        <div className="flex justify-center py-12"><Loader size={20} className="animate-spin text-violet-400" /></div>
+                      ) : intakeScripts.length === 0 ? (
+                        <div className="flex flex-col items-center py-12 gap-2">
+                          <span className="text-4xl">📝</span>
+                          <p className="text-sm text-gray-600 font-semibold">No intake scripts yet</p>
+                          <p className="text-xs text-gray-400 text-center max-w-xs">
+                            Create scripts to customize how Alex handles each practice area — personalized empathy lines, targeted questions, and urgency detection.
+                          </p>
+                          {isAdmin && (
+                            <button onClick={() => openScriptEditor('new')}
+                              className="mt-2 text-xs font-semibold text-violet-600 hover:text-violet-800">
+                              + Create first script
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="divide-y divide-gray-50">
+                          {intakeScripts.map(script => {
+                            const eq = (() => { try { return Array.isArray(script.extra_questions) ? script.extra_questions : JSON.parse(script.extra_questions || '[]'); } catch { return []; } })();
+                            return (
+                              <div key={script.id} className={`p-5 ${!script.active ? 'opacity-60' : ''}`}>
+                                <div className="flex items-start justify-between gap-3">
+                                  <div className="flex-1 min-w-0">
+                                    <div className="flex items-center gap-2 mb-1">
+                                      <span className="text-[11px] font-bold bg-violet-100 text-violet-700 px-2 py-0.5 rounded-full uppercase tracking-wide">
+                                        {script.case_type_slug}
+                                      </span>
+                                      <span className="text-sm font-bold text-gray-900">{script.script_name}</span>
+                                      {!script.active && (
+                                        <span className="text-[11px] bg-gray-100 text-gray-400 font-semibold px-2 py-0.5 rounded-full">Inactive</span>
+                                      )}
+                                    </div>
+                                    {script.empathy_line && (
+                                      <p className="text-xs text-gray-500 italic mb-1 truncate">"{script.empathy_line.slice(0, 100)}{script.empathy_line.length > 100 ? '…' : ''}"</p>
+                                    )}
+                                    {script.description_prompt && (
+                                      <p className="text-xs text-gray-400 mb-1 truncate">Prompt: {script.description_prompt.slice(0, 80)}{script.description_prompt.length > 80 ? '…' : ''}</p>
+                                    )}
+                                    <div className="flex items-center gap-3 mt-1">
+                                      {eq.length > 0 && <span className="text-[11px] text-blue-500 font-semibold">{eq.length} extra question{eq.length !== 1 ? 's' : ''}</span>}
+                                      {script.urgency_keywords && <span className="text-[11px] text-orange-500 font-semibold">Urgency keywords set</span>}
+                                    </div>
+                                  </div>
+                                  {isAdmin && (
+                                    <div className="flex items-center gap-2 flex-shrink-0">
+                                      <button onClick={() => openScriptEditor(script)}
+                                        className="text-xs font-bold text-violet-600 hover:text-violet-800 border border-violet-200 hover:border-violet-400 px-3 py-1.5 rounded-lg transition-colors">
+                                        Edit
+                                      </button>
+                                      <button onClick={() => { if (window.confirm(`Delete "${script.script_name}"?`)) deleteIntakeScript(script.id); }}
+                                        className="text-xs text-red-400 hover:text-red-600 font-semibold transition-colors px-2 py-1.5">
+                                        Delete
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* How it works */}
+                    <div className="bg-gray-50 border border-gray-100 rounded-2xl p-4">
+                      <p className="text-xs font-bold text-gray-700 mb-2">How intake scripts work</p>
+                      <div className="grid sm:grid-cols-3 gap-3">
+                        {[
+                          ['1. Caller describes their issue', 'Alex asks "what\'s going on?" — the caller\'s answer is matched against your script slugs.'],
+                          ['2. Script activates', 'If their message contains a matching keyword, your custom empathy line and description prompt replace the defaults.'],
+                          ['3. Extra questions run', 'Any additional questions you define are asked one at a time after the description, before urgency and contact info.'],
+                        ].map(([title, desc]) => (
+                          <div key={title} className="bg-white rounded-xl border border-gray-100 p-3">
+                            <p className="text-xs font-bold text-gray-800 mb-1">{title}</p>
+                            <p className="text-[11px] text-gray-400 leading-relaxed">{desc}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   </div>
                 );
               })()}

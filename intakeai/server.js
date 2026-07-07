@@ -1380,7 +1380,43 @@ function getLegalDeflection(lang, currentStepQuestion) {
 }
 
 function getIntakeSteps(session) {
-  return session.lang === 'es' ? INTAKE_STEPS_ES : INTAKE_STEPS;
+  const baseSteps = session.lang === 'es' ? INTAKE_STEPS_ES : INTAKE_STEPS;
+  const script = session.activeScript;
+  if (!script) return baseSteps;
+
+  // Build custom step array: splice in custom empathy/description and optional extra questions
+  const extraQs = (() => {
+    try { return Array.isArray(script.extra_questions) ? script.extra_questions : JSON.parse(script.extra_questions || '[]'); } catch { return []; }
+  })();
+
+  const customSteps = [...baseSteps];
+
+  // Step 2: replace empathy + description prompt with custom versions
+  customSteps[2] = (s) => {
+    const empathy = script.empathy_line
+      ? script.empathy_line.replace('{name}', s.name || '').trim()
+      : baseSteps[2](s).split('\n\n')[0]; // fall back to default empathy line
+    const descPrompt = script.description_prompt
+      ? script.description_prompt.replace('{name}', s.name || '')
+      : (session.lang === 'es' ? '¿Puede describir brevemente qué pasó y cuándo?' : 'Tell me a little more about what happened and when. Just a few sentences is fine.');
+    return `${empathy}\n\n${descPrompt}`;
+  };
+
+  // Insert extra questions after step 2 (description), before step 3 (urgency)
+  if (extraQs.length > 0) {
+    const extraStepFns = extraQs.map((q, i) => (s) => {
+      // Store answers in session.extraAnswers
+      if (s._lastExtraIdx !== undefined) {
+        if (!s.extraAnswers) s.extraAnswers = [];
+        s.extraAnswers[s._lastExtraIdx] = s._pendingExtraAnswer || '';
+      }
+      s._lastExtraIdx = i;
+      return typeof q === 'string' ? q : (q.question || q.text || String(q));
+    });
+    customSteps.splice(3, 0, ...extraStepFns);
+  }
+
+  return customSteps;
 }
 function getOnboardSteps(session) {
   if (session.plan === 'enterprise') return session.lang === 'es' ? ENTERPRISE_STEPS_ES : ENTERPRISE_STEPS;
@@ -1894,8 +1930,13 @@ async function sendEmailCaptureSms(to, name) {
 
 function parseIntakeInput(step, input, session) {
   const txt = input.trim();
-  if (step === 0) session.caseType = txt;
-  else if (step === 1) session.name = txt.split(' ')[0];
+  if (step === 0) {
+    session.caseType = txt;
+    // Resolve custom script now that we know the case type
+    if (session.customScripts?.length) {
+      session.activeScript = matchIntakeScript(session.customScripts, txt) || null;
+    }
+  } else if (step === 1) session.name = txt.split(' ')[0];
   else if (step === 2) session.description = txt;
   else if (step === 3) session.urgency = txt;
   else if (step === 4) session.phone = txt;
@@ -2278,6 +2319,9 @@ app.post('/api/intake/chat/start', widgetCors, async (req, res) => {
   }
 
   const lang = (req.body?.lang || 'en') === 'es' ? 'es' : 'en';
+  // Load firm's custom intake scripts (non-blocking, cached)
+  const customScripts = clientToken ? await loadIntakeScripts(clientToken).catch(() => []) : [];
+
   const session = {
     step: 0,
     lang,
@@ -2295,6 +2339,7 @@ app.post('/api/intake/chat/start', widgetCors, async (req, res) => {
     emailPermission: false,  // must be explicitly granted before MAX sends email
     pendingEmail:    null,   // stores email waiting for permission confirmation
     createdAt:      Date.now(),
+    customScripts,            // firm-specific intake scripts per practice area
   };
   intakeSessions.set(id, session);
 
@@ -12032,6 +12077,137 @@ app.get('/api/enterprise/analytics/attorneys', requireAttorneyAuth, async (req, 
 // ── Escalation Workflows ──────────────────────────────────────────────────────
 // Tables: intakeai_escalation_rules, intakeai_escalation_events
 
+// ── Custom Intake Scripts ─────────────────────────────────────────────────────
+async function ensureIntakeScriptsTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_intake_scripts (
+      id               SERIAL PRIMARY KEY,
+      client_token     TEXT NOT NULL,
+      case_type_slug   TEXT NOT NULL,
+      script_name      TEXT NOT NULL,
+      empathy_line     TEXT,
+      description_prompt TEXT,
+      extra_questions  JSONB DEFAULT '[]',
+      urgency_keywords TEXT,
+      active           BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at       TIMESTAMPTZ DEFAULT NOW(),
+      updated_at       TIMESTAMPTZ DEFAULT NOW(),
+      UNIQUE(client_token, case_type_slug)
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_intake_scripts_client ON intakeai_intake_scripts(client_token)`);
+  console.log('[intake-scripts] Table ready');
+}
+
+// In-memory cache: client_token → [scripts]
+const intakeScriptCache = new Map();
+const SCRIPT_CACHE_TTL  = 5 * 60 * 1000; // 5 min
+
+async function loadIntakeScripts(clientToken) {
+  if (!dbPool || !clientToken) return [];
+  const cached = intakeScriptCache.get(clientToken);
+  if (cached && Date.now() - cached.ts < SCRIPT_CACHE_TTL) return cached.scripts;
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_intake_scripts WHERE client_token=$1 AND active=TRUE ORDER BY id ASC`,
+      [clientToken]
+    );
+    intakeScriptCache.set(clientToken, { scripts: rows, ts: Date.now() });
+    return rows;
+  } catch { return []; }
+}
+
+function matchIntakeScript(scripts, caseTypeRaw) {
+  if (!scripts?.length || !caseTypeRaw) return null;
+  const ct = caseTypeRaw.toLowerCase();
+  // First try exact slug match
+  let match = scripts.find(s => s.case_type_slug && ct.includes(s.case_type_slug.toLowerCase()));
+  if (!match) {
+    // Then try script_name keyword match
+    match = scripts.find(s => s.script_name && ct.includes(s.script_name.toLowerCase().split(' ')[0]));
+  }
+  return match || null;
+}
+
+// GET /api/enterprise/intake-scripts
+app.get('/api/enterprise/intake-scripts', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.json({ scripts: [] });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_intake_scripts WHERE client_token=$1 ORDER BY created_at ASC`, [ct]
+    );
+    res.json({ scripts: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/enterprise/intake-scripts
+app.post('/api/enterprise/intake-scripts', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
+  const ct = req.attorney.client_token;
+  const { case_type_slug, script_name, empathy_line, description_prompt, extra_questions, urgency_keywords, active } = req.body || {};
+  if (!case_type_slug || !script_name) return res.status(400).json({ error: 'case_type_slug and script_name required' });
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  try {
+    const { rows: [script] } = await dbPool.query(`
+      INSERT INTO intakeai_intake_scripts
+        (client_token, case_type_slug, script_name, empathy_line, description_prompt, extra_questions, urgency_keywords, active)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+      ON CONFLICT (client_token, case_type_slug) DO UPDATE SET
+        script_name=$3, empathy_line=$4, description_prompt=$5,
+        extra_questions=$6, urgency_keywords=$7, active=$8, updated_at=NOW()
+      RETURNING *
+    `, [ct, case_type_slug.toLowerCase().trim(), script_name.trim(), empathy_line||null,
+        description_prompt||null, JSON.stringify(extra_questions||[]), urgency_keywords||null, active!==false]);
+    intakeScriptCache.delete(ct); // bust cache
+    logAuditReq(req, 'intake_script_saved', `script:${script.id}`, JSON.stringify({ case_type_slug, script_name }));
+    res.json({ script });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// PATCH /api/enterprise/intake-scripts/:id
+app.patch('/api/enterprise/intake-scripts/:id', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
+  const ct = req.attorney.client_token;
+  const { id } = req.params;
+  const { case_type_slug, script_name, empathy_line, description_prompt, extra_questions, urgency_keywords, active } = req.body || {};
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  try {
+    const sets = []; const vals = [ct, id];
+    if (case_type_slug     !== undefined){ sets.push(`case_type_slug=$${vals.length+1}`);     vals.push(case_type_slug.toLowerCase().trim()); }
+    if (script_name        !== undefined){ sets.push(`script_name=$${vals.length+1}`);        vals.push(script_name.trim()); }
+    if (empathy_line       !== undefined){ sets.push(`empathy_line=$${vals.length+1}`);       vals.push(empathy_line||null); }
+    if (description_prompt !== undefined){ sets.push(`description_prompt=$${vals.length+1}`); vals.push(description_prompt||null); }
+    if (extra_questions    !== undefined){ sets.push(`extra_questions=$${vals.length+1}`);    vals.push(JSON.stringify(extra_questions||[])); }
+    if (urgency_keywords   !== undefined){ sets.push(`urgency_keywords=$${vals.length+1}`);   vals.push(urgency_keywords||null); }
+    if (active             !== undefined){ sets.push(`active=$${vals.length+1}`);             vals.push(Boolean(active)); }
+    if (!sets.length) return res.json({ ok: true });
+    sets.push(`updated_at=NOW()`);
+    const { rows: [script] } = await dbPool.query(
+      `UPDATE intakeai_intake_scripts SET ${sets.join(',')} WHERE client_token=$1 AND id=$2 RETURNING *`, vals
+    );
+    if (!script) return res.status(404).json({ error: 'Not found' });
+    intakeScriptCache.delete(ct);
+    logAuditReq(req, 'intake_script_updated', `script:${id}`, JSON.stringify(req.body));
+    res.json({ script });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// DELETE /api/enterprise/intake-scripts/:id
+app.delete('/api/enterprise/intake-scripts/:id', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
+  const ct = req.attorney.client_token;
+  const { id } = req.params;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  try {
+    await dbPool.query(`DELETE FROM intakeai_intake_scripts WHERE client_token=$1 AND id=$2`, [ct, id]);
+    intakeScriptCache.delete(ct);
+    logAuditReq(req, 'intake_script_deleted', `script:${id}`, null);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 async function ensureEscalationTables() {
   if (!dbPool) return;
   await dbPool.query(`
@@ -17040,6 +17216,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureReasoningColumns())
     .then(() => ensureCustomRequestsTable())
     .then(() => ensureEvidenceTable())
+    .then(() => ensureIntakeScriptsTable())
     .then(() => ensureEscalationTables())
     .then(() => ensureQuoteLeadsTable())
     .then(() => startScheduler())
