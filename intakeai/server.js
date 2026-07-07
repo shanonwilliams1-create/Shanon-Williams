@@ -343,11 +343,12 @@ function generateClientId(name = '') {
 
 // ── Email: Resend → SMTP → SendGrid ──────────────────────────────────────────
 async function sendViaResend(to, subject, html, text) {
+  const fromAddress = SMTP_USER ? `IntakeAI <${SMTP_USER}>` : `IntakeAI <hello@myintakeai.com>`;
   const r = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${RESEND_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      from: 'IntakeAI <onboarding@resend.dev>',
+      from: fromAddress,
       to: [to],
       subject,
       html: html || `<p>${text}</p>`,
@@ -3872,7 +3873,7 @@ app.get('/api/send-test-email', async (req, res) => {
         method: 'POST',
         headers: { Authorization: `Bearer ${RESEND_KEY}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          from: 'IntakeAI <onboarding@resend.dev>',
+          from: 'IntakeAI <hello@myintakeai.com>',
           to: [NOTIFY_EMAIL],
           subject: 'IntakeAI Test Email',
           html: '<h2>It works!</h2><p>Your IntakeAI email alerts are working. Attorneys will now receive lead notifications.</p>',
@@ -3881,7 +3882,7 @@ app.get('/api/send-test-email', async (req, res) => {
       });
       const data = await r.json().catch(() => ({}));
       if (!r.ok) return res.status(500).json({ ok: false, resend_status: r.status, error: data });
-      return res.json({ ok: true, sent_to: NOTIFY_EMAIL, from: 'onboarding@resend.dev', resend_id: data.id });
+      return res.json({ ok: true, sent_to: NOTIFY_EMAIL, from: 'hello@myintakeai.com', resend_id: data.id });
     } catch (e) {
       return res.status(500).json({ ok: false, error: e.message });
     }
