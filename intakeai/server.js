@@ -7069,6 +7069,12 @@ async function saveLead(leadData) {
 
       // Fire all outbound connectors (webhooks, Zapier, Clio, etc.)
       fireConnectors(leadData.client_token, lead).catch(() => {});
+      // Fire outbound webhooks — lead.created
+      fireWebhooks(leadData.client_token, 'lead.created', {
+        lead_token: leadToken, caller_name: lead.caller_name, caller_phone: lead.caller_phone,
+        caller_email: lead.caller_email, case_type: lead.case_type, caller_state: lead.caller_state,
+        source: lead.source, status: lead.attorney_status || 'new', created_at: lead.created_at,
+      }).catch(() => {});
     } catch (e) {
       console.error('saveLead DB error:', e.message);
     }
@@ -8432,6 +8438,12 @@ app.patch('/api/attorney/leads/:token', requireAttorneyAuth, async (req, res) =>
       evaluateWorkflowRules(req.params.token, req.attorney.client_token, 'status_changed',
         { attorney_status: req.body.attorney_status }
       ).catch(() => {});
+      // Fire outbound webhooks — lead.status_changed
+      fireWebhooks(req.attorney.client_token, 'lead.status_changed', {
+        lead_token: req.params.token,
+        new_status: req.body.attorney_status,
+        changed_by: req.attorney.attorney_token,
+      }).catch(() => {});
     }
     res.json({ ok: true, lead: rows[0] });
   } catch (e) {
@@ -19591,6 +19603,429 @@ app.get('/api/enterprise/reports/export', requireAttorneyAuth, async (req, res) 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Outbound Webhooks (Feature 19) ────────────────────────────────────────────
+
+async function ensureWebhookTables() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_webhooks (
+      id             SERIAL PRIMARY KEY,
+      client_token   TEXT NOT NULL,
+      url            TEXT NOT NULL,
+      secret         TEXT NOT NULL,
+      events         TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+      active         BOOLEAN NOT NULL DEFAULT TRUE,
+      fired_count    INTEGER NOT NULL DEFAULT 0,
+      last_fired_at  TIMESTAMPTZ,
+      last_status    INTEGER,
+      created_by     TEXT,
+      created_at     TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_webhooks_client
+    ON intakeai_webhooks(client_token, active)`);
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_webhook_deliveries (
+      id           SERIAL PRIMARY KEY,
+      webhook_id   INTEGER REFERENCES intakeai_webhooks(id) ON DELETE CASCADE,
+      client_token TEXT NOT NULL,
+      event        TEXT NOT NULL,
+      payload      JSONB,
+      status       INTEGER,
+      response     TEXT,
+      duration_ms  INTEGER,
+      error        TEXT,
+      delivered_at TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_wh
+    ON intakeai_webhook_deliveries(webhook_id, delivered_at DESC)`);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_client
+    ON intakeai_webhook_deliveries(client_token, delivered_at DESC)`);
+  console.log('[webhooks] Webhook tables ready');
+}
+
+// ── Webhook fire engine ───────────────────────────────────────────────────────
+
+async function fireWebhooks(clientToken, event, payload) {
+  if (!dbPool || !clientToken) return;
+  try {
+    const { rows: hooks } = await dbPool.query(
+      `SELECT * FROM intakeai_webhooks WHERE client_token=$1 AND active=TRUE AND $2=ANY(events)`,
+      [clientToken, event]
+    );
+    if (!hooks.length) return;
+
+    const body = JSON.stringify({ event, fired_at: new Date().toISOString(), data: payload });
+
+    for (const hook of hooks) {
+      const start = Date.now();
+      let status = null, response = null, error = null;
+      try {
+        // HMAC-SHA256 signature so receivers can verify authenticity
+        const sig = createHmac('sha256', hook.secret).update(body).digest('hex');
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 10000);
+        const r = await fetch(hook.url, {
+          method:  'POST',
+          headers: {
+            'Content-Type':           'application/json',
+            'X-IntakeAI-Event':       event,
+            'X-IntakeAI-Signature':   `sha256=${sig}`,
+            'X-IntakeAI-Delivery-Id': `${hook.id}-${Date.now()}`,
+          },
+          body,
+          signal: ctrl.signal,
+        }).finally(() => clearTimeout(timer));
+        status   = r.status;
+        response = (await r.text()).slice(0, 500);
+        // Retry once on server error
+        if (r.status >= 500) {
+          await new Promise(r2 => setTimeout(r2, 1500));
+          const r2 = await fetch(hook.url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-IntakeAI-Event': event, 'X-IntakeAI-Signature': `sha256=${sig}` },
+            body,
+            signal: AbortSignal.timeout(10000),
+          }).catch(() => null);
+          if (r2) { status = r2.status; response = (await r2.text().catch(() => '')).slice(0, 500); }
+        }
+      } catch (e) { error = e.message?.slice(0, 200); }
+
+      const ms = Date.now() - start;
+      // Log delivery + update hook stats (fire and forget)
+      dbPool.query(
+        `INSERT INTO intakeai_webhook_deliveries (webhook_id, client_token, event, payload, status, response, duration_ms, error)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [hook.id, clientToken, event, JSON.stringify(payload), status, response, ms, error || null]
+      ).catch(() => {});
+      dbPool.query(
+        `UPDATE intakeai_webhooks SET fired_count=fired_count+1, last_fired_at=NOW(), last_status=$1 WHERE id=$2`,
+        [status, hook.id]
+      ).catch(() => {});
+    }
+  } catch { /* never block callers */ }
+}
+
+// ── CRUD endpoints ────────────────────────────────────────────────────────────
+
+const VALID_WEBHOOK_EVENTS = ['lead.created','lead.scored','lead.assigned','lead.status_changed','lead.tagged','workflow.fired'];
+
+// GET /api/enterprise/webhooks
+app.get('/api/enterprise/webhooks', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.json({ webhooks: [] });
+  const ct = req.attorney.client_token;
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT w.*,
+              (SELECT COUNT(*) FROM intakeai_webhook_deliveries d WHERE d.webhook_id=w.id) AS delivery_count,
+              (SELECT COUNT(*) FROM intakeai_webhook_deliveries d WHERE d.webhook_id=w.id AND d.status >= 400) AS error_count
+       FROM intakeai_webhooks w WHERE w.client_token=$1 ORDER BY w.created_at DESC`,
+      [ct]
+    );
+    res.json({ webhooks: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/enterprise/webhooks
+app.post('/api/enterprise/webhooks', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const ct = req.attorney.client_token;
+  const at = req.attorney.attorney_token;
+  const { url, events = [], secret: customSecret } = req.body || {};
+  if (!url) return res.status(400).json({ error: 'url required' });
+  try { new URL(url); } catch { return res.status(400).json({ error: 'Invalid URL' }); }
+  const filteredEvents = events.filter(e => VALID_WEBHOOK_EVENTS.includes(e));
+  if (!filteredEvents.length) return res.status(400).json({ error: 'At least one valid event required' });
+  const secret = customSecret || randomBytes(24).toString('hex');
+  try {
+    const { rows } = await dbPool.query(
+      `INSERT INTO intakeai_webhooks (client_token, url, secret, events, created_by)
+       VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+      [ct, url, secret, filteredEvents, at]
+    );
+    logAuditReq(req, 'webhook_created', 'webhook', url);
+    res.status(201).json({ webhook: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// PATCH /api/enterprise/webhooks/:id
+app.patch('/api/enterprise/webhooks/:id', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const ct = req.attorney.client_token;
+  const sets = []; const vals = [req.params.id, ct];
+  const add = (col, v) => { sets.push(`${col}=$${vals.push(v)}`); };
+  const { url, events, active, secret } = req.body || {};
+  if (url !== undefined) {
+    try { new URL(url); } catch { return res.status(400).json({ error: 'Invalid URL' }); }
+    add('url', url);
+  }
+  if (events !== undefined) {
+    const filtered = events.filter(e => VALID_WEBHOOK_EVENTS.includes(e));
+    add('events', filtered);
+  }
+  if (active !== undefined) add('active', !!active);
+  if (secret !== undefined) add('secret', secret);
+  if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_webhooks SET ${sets.join(',')} WHERE id=$1 AND client_token=$2 RETURNING *`,
+      vals
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Webhook not found' });
+    logAuditReq(req, 'webhook_updated', 'webhook', `id=${req.params.id}`);
+    res.json({ webhook: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// DELETE /api/enterprise/webhooks/:id
+app.delete('/api/enterprise/webhooks/:id', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const ct = req.attorney.client_token;
+  try {
+    const { rows } = await dbPool.query(
+      `DELETE FROM intakeai_webhooks WHERE id=$1 AND client_token=$2 RETURNING id`,
+      [req.params.id, ct]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Webhook not found' });
+    logAuditReq(req, 'webhook_deleted', 'webhook', `id=${req.params.id}`);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/webhooks/:id/deliveries
+app.get('/api/enterprise/webhooks/:id/deliveries', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.json({ deliveries: [] });
+  const ct  = req.attorney.client_token;
+  const lim = Math.min(100, parseInt(req.query.limit) || 50);
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT d.* FROM intakeai_webhook_deliveries d
+       JOIN intakeai_webhooks w ON w.id = d.webhook_id
+       WHERE d.webhook_id=$1 AND w.client_token=$2
+       ORDER BY d.delivered_at DESC LIMIT $3`,
+      [req.params.id, ct, lim]
+    );
+    res.json({ deliveries: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/enterprise/webhooks/:id/test — fire a synthetic test event
+app.post('/api/enterprise/webhooks/:id/test', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const ct = req.attorney.client_token;
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_webhooks WHERE id=$1 AND client_token=$2`,
+      [req.params.id, ct]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Webhook not found' });
+    const hook = rows[0];
+    const testPayload = {
+      lead_token: 'test-lead-token',
+      caller_name: 'Test Lead',
+      case_type: 'Personal Injury',
+      caller_state: 'TX',
+      source: 'web_form',
+      status: 'new',
+      note: 'This is a test delivery from IntakeAI',
+    };
+    // Fire without waiting
+    fireWebhooks(ct, 'lead.created', testPayload).catch(() => {});
+    res.json({ ok: true, message: 'Test event queued. Check deliveries in a few seconds.' });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Wire fireWebhooks into lead lifecycle events ──────────────────────────────
+// Called from saveLead(), scoreLeadWithAI(), status PATCH, and distribution
+// (these are fire-and-forget — never block the main flow)
+
+// ── SMS/Email Outreach Hub (Feature 20) ───────────────────────────────────────
+
+async function ensureOutreachTables() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_outreach_messages (
+      id              SERIAL PRIMARY KEY,
+      client_token    TEXT NOT NULL,
+      lead_token      TEXT,
+      direction       TEXT NOT NULL DEFAULT 'outbound',
+      channel         TEXT NOT NULL DEFAULT 'sms',
+      to_address      TEXT NOT NULL,
+      from_address    TEXT,
+      subject         TEXT,
+      body            TEXT NOT NULL,
+      status          TEXT NOT NULL DEFAULT 'queued',
+      external_id     TEXT,
+      attorney_token  TEXT,
+      attorney_name   TEXT,
+      error_message   TEXT,
+      sent_at         TIMESTAMPTZ,
+      created_at      TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS intakeai_outreach_templates (
+      id              SERIAL PRIMARY KEY,
+      client_token    TEXT NOT NULL,
+      name            TEXT NOT NULL,
+      channel         TEXT NOT NULL DEFAULT 'sms',
+      subject         TEXT,
+      body            TEXT NOT NULL,
+      category        TEXT,
+      created_by      TEXT,
+      created_at      TIMESTAMPTZ DEFAULT NOW(),
+      updated_at      TIMESTAMPTZ DEFAULT NOW()
+    );
+  `);
+}
+
+// Stub send — logs the message and marks it sent (real Twilio/SendGrid would go here)
+async function sendOutreachMessage({ clientToken, leadToken, channel, toAddress, fromAddress, subject, body, attorneyToken, attorneyName }) {
+  if (!dbPool) return;
+  const { rows } = await dbPool.query(
+    `INSERT INTO intakeai_outreach_messages
+       (client_token, lead_token, direction, channel, to_address, from_address, subject, body, status, attorney_token, attorney_name, sent_at)
+     VALUES ($1,$2,'outbound',$3,$4,$5,$6,$7,'sent',$8,$9,NOW())
+     RETURNING id`,
+    [clientToken, leadToken || null, channel, toAddress, fromAddress || null, subject || null, body, attorneyToken || null, attorneyName || null]
+  );
+  // Log activity on the lead
+  if (leadToken) {
+    const icon = channel === 'email' ? '📧' : '📱';
+    logLeadActivity(leadToken, clientToken, 'outreach', `${icon} ${channel === 'email' ? 'Email' : 'SMS'} sent to ${toAddress}: ${body.slice(0, 120)}${body.length > 120 ? '…' : ''}`, {}, attorneyToken, attorneyName).catch(() => {});
+    fireWebhooks(clientToken, 'lead.outreach_sent', { lead_token: leadToken, channel, to: toAddress }).catch(() => {});
+  }
+  return rows[0]?.id;
+}
+
+// GET /api/enterprise/outreach/messages
+app.get('/api/enterprise/outreach/messages', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct     = req.attorney.client_token;
+    const limit  = Math.min(parseInt(req.query.limit) || 50, 200);
+    const offset = parseInt(req.query.offset) || 0;
+    const lt     = req.query.lead_token || null;
+    const ch     = req.query.channel || null;
+
+    let where = 'WHERE m.client_token = $1';
+    const params = [ct];
+    let pi = 2;
+    if (lt) { where += ` AND m.lead_token = $${pi++}`; params.push(lt); }
+    if (ch) { where += ` AND m.channel = $${pi++}`; params.push(ch); }
+
+    const { rows } = await dbPool.query(
+      `SELECT m.*, l.caller_name, l.caller_phone, l.caller_email
+       FROM intakeai_outreach_messages m
+       LEFT JOIN leads l ON l.lead_token = m.lead_token
+       ${where}
+       ORDER BY m.created_at DESC
+       LIMIT $${pi} OFFSET $${pi+1}`,
+      [...params, limit, offset]
+    );
+    const { rows: cnt } = await dbPool.query(
+      `SELECT COUNT(*) AS total FROM intakeai_outreach_messages m ${where}`,
+      params.slice(0, pi - 1)
+    );
+    res.json({ messages: rows, total: parseInt(cnt[0]?.total || 0) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/enterprise/outreach/send
+app.post('/api/enterprise/outreach/send', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct = req.attorney.client_token;
+    const { lead_token, channel, to_address, subject, body } = req.body;
+    if (!channel || !['sms','email'].includes(channel)) return res.status(400).json({ error: 'channel must be sms or email' });
+    if (!to_address) return res.status(400).json({ error: 'to_address required' });
+    if (!body)       return res.status(400).json({ error: 'body required' });
+    if (channel === 'email' && !subject) return res.status(400).json({ error: 'subject required for email' });
+
+    const id = await sendOutreachMessage({
+      clientToken: ct,
+      leadToken: lead_token,
+      channel,
+      toAddress: to_address,
+      subject,
+      body,
+      attorneyToken: req.attorney.attorney_token,
+      attorneyName:  req.attorney.name,
+    });
+    logAuditReq(req, 'outreach_sent', 'outreach_message', `${channel} to ${to_address}`);
+    res.json({ ok: true, id });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/outreach/templates
+app.get('/api/enterprise/outreach/templates', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct = req.attorney.client_token;
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_outreach_templates WHERE client_token = $1 ORDER BY channel, name`,
+      [ct]
+    );
+    res.json({ templates: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/enterprise/outreach/templates
+app.post('/api/enterprise/outreach/templates', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct = req.attorney.client_token;
+    const { name, channel, subject, body, category } = req.body;
+    if (!name || !channel || !body) return res.status(400).json({ error: 'name, channel, body required' });
+    const { rows } = await dbPool.query(
+      `INSERT INTO intakeai_outreach_templates (client_token, name, channel, subject, body, category, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [ct, name, channel, subject || null, body, category || null, req.attorney.attorney_token]
+    );
+    res.json({ template: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// PATCH /api/enterprise/outreach/templates/:id
+app.patch('/api/enterprise/outreach/templates/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct = req.attorney.client_token;
+    const { name, channel, subject, body, category } = req.body;
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_outreach_templates
+       SET name=$1, channel=$2, subject=$3, body=$4, category=$5, updated_at=NOW()
+       WHERE id=$6 AND client_token=$7 RETURNING *`,
+      [name, channel, subject || null, body, category || null, req.params.id, ct]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Template not found' });
+    res.json({ template: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// DELETE /api/enterprise/outreach/templates/:id
+app.delete('/api/enterprise/outreach/templates/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct = req.attorney.client_token;
+    await dbPool.query(`DELETE FROM intakeai_outreach_templates WHERE id=$1 AND client_token=$2`, [req.params.id, ct]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/leads/:token/messages — thread for a specific lead
+app.get('/api/leads/:token/messages', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct = req.attorney.client_token;
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_outreach_messages
+       WHERE client_token=$1 AND lead_token=$2
+       ORDER BY created_at ASC`,
+      [ct, req.params.token]
+    );
+    res.json({ messages: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── CSV Lead Import (Feature 17) ──────────────────────────────────────────────
 
 async function ensureImportTables() {
@@ -20816,6 +21251,10 @@ Scoring tiers:
       evaluateWorkflowRules(leadToken, clientToken, 'score_set',
         { ai_score: scoreVal, tier, urgency }
       ).catch(() => {});
+      // Fire outbound webhooks — lead.scored
+      fireWebhooks(clientToken, 'lead.scored', {
+        lead_token: leadToken, score: scoreVal, tier, urgency,
+      }).catch(() => {});
     }
   } catch (e) {
     console.error('[scoring] scoreLeadWithAI error:', e.message);
@@ -21387,6 +21826,8 @@ httpServer.listen(PORT, () => {
     .then(() => ensureFollowupSequenceTables())
     .then(() => ensureConflictsTable())
     .then(() => ensureLeadTagsSupport())
+    .then(() => ensureWebhookTables())
+    .then(() => ensureOutreachTables())
     .then(() => ensureImportTables())
     .then(() => ensureClientPortalTables())
     .then(() => ensureFormBuilderTables())

@@ -773,6 +773,19 @@ export default function AttorneyDashboard() {
   const [reportDim, setReportDim]                 = useState('source');
   const [reportExporting, setReportExporting]     = useState(false);
 
+  // ── Outreach Hub (Feature 20) ─────────────────────────────────────────────
+  const [outreachMsgs, setOutreachMsgs]             = useState([]);
+  const [outreachTotal, setOutreachTotal]           = useState(0);
+  const [outreachFetched, setOutreachFetched]       = useState(false);
+  const [outreachLoading, setOutreachLoading]       = useState(false);
+  const [outreachChannel, setOutreachChannel]       = useState('all');
+  const [outreachTemplates, setOutreachTemplates]   = useState([]);
+  const [outreachTplFetched, setOutreachTplFetched] = useState(false);
+  const [outreachCompose, setOutreachCompose]       = useState(false);
+  const [outreachTplEditor, setOutreachTplEditor]   = useState(null);
+  const [outreachSending, setOutreachSending]       = useState(false);
+  const [outreachTplSaving, setOutreachTplSaving]   = useState(false);
+
   // ── Webhooks (Feature 19) ─────────────────────────────────────────────────
   const [webhooks, setWebhooks]                   = useState([]);
   const [webhooksFetched, setWebhooksFetched]     = useState(false);
@@ -2482,6 +2495,69 @@ export default function AttorneyDashboard() {
       a.click();
       URL.revokeObjectURL(a.href);
     } catch { /* silent */ } finally { setReportExporting(false); }
+  };
+
+  // ── Outreach Hub helpers (Feature 20) ────────────────────────────────────────
+
+  const fetchOutreachMsgs = async (channel) => {
+    setOutreachLoading(true);
+    try {
+      const ch = channel || outreachChannel;
+      const qs = ch !== 'all' ? `?channel=${ch}&limit=100` : '?limit=100';
+      const res  = await fetch(`/api/enterprise/outreach/messages${qs}`, { credentials: 'include' });
+      const data = await res.json();
+      setOutreachMsgs(data.messages || []);
+      setOutreachTotal(data.total || 0);
+      setOutreachFetched(true);
+    } catch {} finally { setOutreachLoading(false); }
+  };
+
+  const fetchOutreachTemplates = async () => {
+    try {
+      const res  = await fetch('/api/enterprise/outreach/templates', { credentials: 'include' });
+      const data = await res.json();
+      setOutreachTemplates(data.templates || []);
+      setOutreachTplFetched(true);
+    } catch {}
+  };
+
+  const sendOutreach = async (payload) => {
+    setOutreachSending(true);
+    try {
+      const res = await fetch('/api/enterprise/outreach/send', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Send failed');
+      setOutreachCompose(false);
+      fetchOutreachMsgs(outreachChannel);
+    } catch (e) { alert(e.message); } finally { setOutreachSending(false); }
+  };
+
+  const saveOutreachTemplate = async (data) => {
+    setOutreachTplSaving(true);
+    try {
+      const isNew = !data.id;
+      const url = isNew ? '/api/enterprise/outreach/templates' : `/api/enterprise/outreach/templates/${data.id}`;
+      const res = await fetch(url, {
+        method: isNew ? 'POST' : 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      if (!res.ok) { const d = await res.json(); throw new Error(d.error || 'Save failed'); }
+      setOutreachTplEditor(null);
+      fetchOutreachTemplates();
+    } catch (e) { alert(e.message); } finally { setOutreachTplSaving(false); }
+  };
+
+  const deleteOutreachTemplate = async (id) => {
+    if (!confirm('Delete this template?')) return;
+    try {
+      await fetch(`/api/enterprise/outreach/templates/${id}`, { method: 'DELETE', credentials: 'include' });
+      fetchOutreachTemplates();
+    } catch {}
   };
 
   // ── Webhook helpers (Feature 19) ─────────────────────────────────────────────
@@ -7817,6 +7893,7 @@ export default function AttorneyDashboard() {
                   { id: 'portal',        label: `🔗 Client Portal${portalLinksTotal > 0 ? ` (${portalLinksTotal})` : ''}` },
                   { id: 'import',        label: `📥 Import${importJobs.filter(j=>j.status==='running').length > 0 ? ' ⏳' : ''}` },
                   { id: 'reports',       label: '📊 Reports' },
+                  { id: 'outreach',      label: `📨 Outreach${outreachTotal > 0 ? ` (${outreachTotal})` : ''}` },
                   { id: 'webhooks',      label: `🔌 Webhooks${webhooks.filter(w=>w.active).length > 0 ? ` (${webhooks.filter(w=>w.active).length})` : ''}` },
                   ...(attorney?.is_firm_admin ? [
                     { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
@@ -7846,6 +7923,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'portal'       && !portalLinksFetched)       fetchPortalLinks();
                     if (v.id === 'import'       && !importJobsFetched)         fetchImportJobs();
                     if (v.id === 'reports'      && !reportsFetched)            fetchReports();
+                    if (v.id === 'outreach'     && !outreachFetched)  { fetchOutreachMsgs(); fetchOutreachTemplates(); }
                     if (v.id === 'webhooks'     && !webhooksFetched)           fetchWebhooks();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
@@ -13222,6 +13300,302 @@ export default function AttorneyDashboard() {
                         </div>
                       </>
                     )}
+                  </div>
+                );
+              })()}
+
+              {/* ── SMS/Email Outreach Hub (Feature 20) ── */}
+              {enterpriseView === 'outreach' && (() => {
+                const CHANNELS = [
+                  { val: 'all',   label: 'All' },
+                  { val: 'sms',   label: '📱 SMS' },
+                  { val: 'email', label: '📧 Email' },
+                ];
+
+                const STATUS_COLORS = {
+                  sent:      'bg-green-100 text-green-700',
+                  queued:    'bg-yellow-100 text-yellow-700',
+                  delivered: 'bg-blue-100 text-blue-700',
+                  failed:    'bg-red-100 text-red-700',
+                };
+
+                // Compose modal
+                const ComposeModal = () => {
+                  const [ch, setCh]       = useState('sms');
+                  const [to, setTo]       = useState('');
+                  const [subj, setSubj]   = useState('');
+                  const [body, setBody]   = useState('');
+                  const [tplId, setTplId] = useState('');
+                  const [leadTok, setLeadTok] = useState('');
+
+                  const applyTemplate = (id) => {
+                    const t = outreachTemplates.find(x => String(x.id) === String(id));
+                    if (!t) return;
+                    setCh(t.channel);
+                    if (t.subject) setSubj(t.subject);
+                    setBody(t.body);
+                    setTplId(id);
+                  };
+
+                  const canSend = to && body && (ch !== 'email' || subj);
+
+                  return (
+                    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={() => setOutreachCompose(false)}>
+                      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg" onClick={e => e.stopPropagation()}>
+                        <div className="flex items-center justify-between p-6 border-b border-gray-100">
+                          <h3 className="text-lg font-bold text-gray-900">New Message</h3>
+                          <button onClick={() => setOutreachCompose(false)} className="text-gray-400 hover:text-gray-600 text-xl leading-none">&times;</button>
+                        </div>
+                        <div className="p-6 space-y-4">
+                          {/* Channel toggle */}
+                          <div className="flex gap-2">
+                            {[['sms','📱 SMS'],['email','📧 Email']].map(([v,l]) => (
+                              <button key={v} onClick={() => setCh(v)}
+                                className={`flex-1 py-2 text-sm font-semibold rounded-xl border transition-all ${ch === v ? 'bg-violet-600 text-white border-violet-600' : 'text-gray-600 border-gray-200 hover:border-violet-400'}`}>
+                                {l}
+                              </button>
+                            ))}
+                          </div>
+
+                          {/* Template picker */}
+                          {outreachTemplates.filter(t => t.channel === ch).length > 0 && (
+                            <div>
+                              <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Use Template</label>
+                              <select value={tplId} onChange={e => applyTemplate(e.target.value)}
+                                className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400">
+                                <option value="">— select a template —</option>
+                                {outreachTemplates.filter(t => t.channel === ch).map(t => (
+                                  <option key={t.id} value={t.id}>{t.name}</option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+
+                          {/* To field */}
+                          <div>
+                            <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">
+                              {ch === 'sms' ? 'Phone Number' : 'Email Address'} <span className="text-red-500">*</span>
+                            </label>
+                            <input type={ch === 'email' ? 'email' : 'tel'} value={to} onChange={e => setTo(e.target.value)}
+                              placeholder={ch === 'sms' ? '+1 (555) 000-0000' : 'client@example.com'}
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                          </div>
+
+                          {/* Subject (email only) */}
+                          {ch === 'email' && (
+                            <div>
+                              <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Subject <span className="text-red-500">*</span></label>
+                              <input type="text" value={subj} onChange={e => setSubj(e.target.value)}
+                                placeholder="Re: Your inquiry"
+                                className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                            </div>
+                          )}
+
+                          {/* Lead token (optional linkage) */}
+                          <div>
+                            <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Lead Token <span className="text-gray-400 font-normal">(optional, links to lead activity)</span></label>
+                            <input type="text" value={leadTok} onChange={e => setLeadTok(e.target.value)}
+                              placeholder="lead_tok_…"
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                          </div>
+
+                          {/* Body */}
+                          <div>
+                            <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Message <span className="text-red-500">*</span></label>
+                            <textarea rows={5} value={body} onChange={e => setBody(e.target.value)}
+                              placeholder={ch === 'sms' ? 'Hi, this is [Firm Name]…' : 'Dear [Name],\n\nThank you for reaching out…'}
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                            {ch === 'sms' && body.length > 0 && (
+                              <p className="text-xs text-gray-400 mt-1">{body.length} chars · ~{Math.ceil(body.length / 160)} segment{Math.ceil(body.length / 160) !== 1 ? 's' : ''}</p>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-end gap-3 px-6 pb-6">
+                          <button onClick={() => setOutreachCompose(false)} className="px-4 py-2 text-sm text-gray-600 hover:text-gray-900 font-medium">Cancel</button>
+                          <button disabled={!canSend || outreachSending}
+                            onClick={() => sendOutreach({ channel: ch, to_address: to, subject: subj || undefined, body, lead_token: leadTok || undefined })}
+                            className="px-5 py-2 bg-violet-600 text-white text-sm font-bold rounded-xl hover:bg-violet-700 disabled:opacity-40 transition-all">
+                            {outreachSending ? 'Sending…' : `Send ${ch === 'sms' ? 'SMS' : 'Email'}`}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                };
+
+                // Template editor modal
+                const TplEditorModal = () => {
+                  const isNew = outreachTplEditor === 'new';
+                  const init  = isNew ? { name: '', channel: 'sms', subject: '', body: '', category: '' } : { ...outreachTplEditor };
+                  const [name, setName]     = useState(init.name);
+                  const [ch, setCh]         = useState(init.channel);
+                  const [subj, setSubj]     = useState(init.subject || '');
+                  const [body, setBody]     = useState(init.body);
+                  const [cat, setCat]       = useState(init.category || '');
+                  const valid = name && ch && body && (ch !== 'email' || subj);
+
+                  return (
+                    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={() => setOutreachTplEditor(null)}>
+                      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md" onClick={e => e.stopPropagation()}>
+                        <div className="flex items-center justify-between p-5 border-b border-gray-100">
+                          <h3 className="text-base font-bold text-gray-900">{isNew ? 'New Template' : 'Edit Template'}</h3>
+                          <button onClick={() => setOutreachTplEditor(null)} className="text-gray-400 hover:text-gray-600 text-xl leading-none">&times;</button>
+                        </div>
+                        <div className="p-5 space-y-3">
+                          <div className="flex gap-2">
+                            {[['sms','📱 SMS'],['email','📧 Email']].map(([v,l]) => (
+                              <button key={v} onClick={() => setCh(v)}
+                                className={`flex-1 py-1.5 text-sm font-semibold rounded-lg border transition-all ${ch === v ? 'bg-violet-600 text-white border-violet-600' : 'text-gray-600 border-gray-200'}`}>
+                                {l}
+                              </button>
+                            ))}
+                          </div>
+                          <input type="text" value={name} onChange={e => setName(e.target.value)} placeholder="Template name *"
+                            className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                          <input type="text" value={cat} onChange={e => setCat(e.target.value)} placeholder="Category (e.g. Follow-up, Welcome)"
+                            className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                          {ch === 'email' && (
+                            <input type="text" value={subj} onChange={e => setSubj(e.target.value)} placeholder="Subject line *"
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                          )}
+                          <textarea rows={5} value={body} onChange={e => setBody(e.target.value)} placeholder="Message body *"
+                            className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                        </div>
+                        <div className="flex justify-end gap-3 px-5 pb-5">
+                          <button onClick={() => setOutreachTplEditor(null)} className="text-sm text-gray-500 hover:text-gray-800 font-medium px-4 py-2">Cancel</button>
+                          <button disabled={!valid || outreachTplSaving}
+                            onClick={() => saveOutreachTemplate(isNew ? { name, channel: ch, subject: subj || undefined, body, category: cat || undefined } : { id: outreachTplEditor.id, name, channel: ch, subject: subj || undefined, body, category: cat || undefined })}
+                            className="px-4 py-2 bg-violet-600 text-white text-sm font-bold rounded-xl hover:bg-violet-700 disabled:opacity-40 transition-all">
+                            {outreachTplSaving ? 'Saving…' : 'Save'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                };
+
+                const smsCount   = outreachMsgs.filter(m => m.channel === 'sms').length;
+                const emailCount = outreachMsgs.filter(m => m.channel === 'email').length;
+                const sentCount  = outreachMsgs.filter(m => ['sent','delivered'].includes(m.status)).length;
+
+                return (
+                  <div className="space-y-6">
+                    {outreachCompose   && <ComposeModal />}
+                    {outreachTplEditor && <TplEditorModal />}
+
+                    {/* Header */}
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h2 className="text-xl font-bold text-gray-900">Outreach Hub</h2>
+                        <p className="text-sm text-gray-500 mt-0.5">Send SMS and email messages directly to leads from the dashboard.</p>
+                      </div>
+                      <button onClick={() => setOutreachCompose(true)}
+                        className="flex items-center gap-2 px-4 py-2 bg-violet-600 text-white text-sm font-bold rounded-xl hover:bg-violet-700 transition-all">
+                        <Plus size={15} /> Compose
+                      </button>
+                    </div>
+
+                    {/* Stats row */}
+                    <div className="grid grid-cols-3 gap-4">
+                      {[
+                        { label: 'Total Sent',    val: sentCount,   icon: '📤' },
+                        { label: 'SMS Messages',  val: smsCount,    icon: '📱' },
+                        { label: 'Emails Sent',   val: emailCount,  icon: '📧' },
+                      ].map(s => (
+                        <div key={s.label} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 text-center">
+                          <div className="text-2xl mb-1">{s.icon}</div>
+                          <p className="text-2xl font-bold text-gray-900">{s.val}</p>
+                          <p className="text-xs text-gray-500 mt-0.5">{s.label}</p>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Templates section */}
+                    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm">
+                      <div className="flex items-center justify-between px-5 py-4 border-b border-gray-50">
+                        <h3 className="text-sm font-bold text-gray-700">Message Templates</h3>
+                        <button onClick={() => setOutreachTplEditor('new')}
+                          className="text-xs px-3 py-1.5 bg-violet-100 text-violet-700 font-semibold rounded-lg hover:bg-violet-200 transition-all flex items-center gap-1">
+                          <Plus size={12} /> New Template
+                        </button>
+                      </div>
+                      {outreachTemplates.length === 0 ? (
+                        <p className="text-sm text-gray-400 text-center py-8">No templates yet. Create reusable SMS and email templates to speed up outreach.</p>
+                      ) : (
+                        <div className="divide-y divide-gray-50">
+                          {outreachTemplates.map(t => (
+                            <div key={t.id} className="flex items-center gap-4 px-5 py-3 hover:bg-gray-50">
+                              <span className="text-lg">{t.channel === 'sms' ? '📱' : '📧'}</span>
+                              <div className="flex-1 min-w-0">
+                                <p className="text-sm font-semibold text-gray-900">{t.name}</p>
+                                {t.subject && <p className="text-xs text-gray-500 truncate">{t.subject}</p>}
+                                <p className="text-xs text-gray-400 truncate mt-0.5">{t.body}</p>
+                              </div>
+                              {t.category && <span className="text-xs px-2 py-0.5 bg-gray-100 text-gray-500 rounded-full">{t.category}</span>}
+                              <div className="flex gap-2 shrink-0">
+                                <button onClick={() => setOutreachTplEditor(t)} className="text-xs text-violet-600 hover:underline font-medium">Edit</button>
+                                <button onClick={() => deleteOutreachTemplate(t.id)} className="text-xs text-red-500 hover:underline font-medium">Delete</button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Message history */}
+                    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm">
+                      <div className="flex items-center justify-between px-5 py-4 border-b border-gray-50">
+                        <h3 className="text-sm font-bold text-gray-700">Message History</h3>
+                        <div className="flex gap-1">
+                          {CHANNELS.map(c => (
+                            <button key={c.val}
+                              onClick={() => { setOutreachChannel(c.val); fetchOutreachMsgs(c.val); }}
+                              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${outreachChannel === c.val ? 'bg-violet-600 text-white' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-100'}`}>
+                              {c.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {outreachLoading ? (
+                        <div className="flex justify-center py-12">
+                          <div className="w-6 h-6 border-2 border-violet-600 border-t-transparent rounded-full animate-spin" />
+                        </div>
+                      ) : outreachMsgs.length === 0 ? (
+                        <div className="text-center py-12">
+                          <div className="text-4xl mb-3">📭</div>
+                          <p className="text-sm text-gray-500">No messages sent yet.</p>
+                          <button onClick={() => setOutreachCompose(true)} className="mt-3 text-sm text-violet-600 font-semibold hover:underline">Compose your first message</button>
+                        </div>
+                      ) : (
+                        <div className="divide-y divide-gray-50">
+                          {outreachMsgs.map(m => (
+                            <div key={m.id} className="px-5 py-4 hover:bg-gray-50">
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="flex items-start gap-3 flex-1 min-w-0">
+                                  <span className="text-xl shrink-0 mt-0.5">{m.channel === 'sms' ? '📱' : '📧'}</span>
+                                  <div className="flex-1 min-w-0">
+                                    <div className="flex items-center gap-2 mb-0.5 flex-wrap">
+                                      <span className="text-sm font-semibold text-gray-900 truncate">{m.to_address}</span>
+                                      {m.caller_name && <span className="text-xs text-gray-400">({m.caller_name})</span>}
+                                      {m.subject && <span className="text-xs text-gray-500 truncate">· {m.subject}</span>}
+                                    </div>
+                                    <p className="text-sm text-gray-600 line-clamp-2">{m.body}</p>
+                                    <p className="text-xs text-gray-400 mt-1">
+                                      {m.attorney_name ? `${m.attorney_name} · ` : ''}
+                                      {new Date(m.created_at).toLocaleString()}
+                                    </p>
+                                  </div>
+                                </div>
+                                <span className={`shrink-0 text-xs font-semibold px-2.5 py-1 rounded-full ${STATUS_COLORS[m.status] || 'bg-gray-100 text-gray-600'}`}>
+                                  {m.status}
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 );
               })()}
