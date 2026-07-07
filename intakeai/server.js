@@ -4011,11 +4011,12 @@ app.put('/api/firm/attorneys/:token/win-rate', requireAttorneyAuth, async (req, 
 
 // ── Attorney capacity & language settings ─────────────────────────────────────
 // PUT /api/firm/attorneys/:token/settings
-// Body: { max_daily_calls: 8, languages: ["en","es"] }
+// Body: { max_daily_calls: 8, max_concurrent_leads: 20, languages: ["en","es"] }
 // max_daily_calls: integer or null (unlimited). languages: array of IETF language tags.
+// max_concurrent_leads: integer or null (unlimited).
 app.put('/api/firm/attorneys/:token/settings', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
-  const { max_daily_calls, languages } = req.body || {};
+  const { max_daily_calls, languages, max_concurrent_leads } = req.body || {};
   const updates = [];
   const params  = [];
 
@@ -4039,12 +4040,23 @@ app.put('/api/firm/attorneys/:token/settings', requireAttorneyAuth, async (req, 
     updates.push(`languages=$${params.length}`);
   }
 
+  if (max_concurrent_leads !== undefined) {
+    if (max_concurrent_leads === null || max_concurrent_leads === '') {
+      updates.push(`max_concurrent_leads=NULL`);
+    } else {
+      const cap = parseInt(max_concurrent_leads, 10);
+      if (isNaN(cap) || cap < 1) return res.status(400).json({ error: 'max_concurrent_leads must be a positive integer or null' });
+      params.push(cap);
+      updates.push(`max_concurrent_leads=$${params.length}`);
+    }
+  }
+
   if (!updates.length) return res.status(400).json({ error: 'No valid fields provided' });
 
   params.push(req.params.token, req.attorney.client_token);
   try {
     const { rows } = await dbPool.query(
-      `UPDATE intakeai_attorneys SET ${updates.join(',')} WHERE attorney_token=$${params.length - 1} AND client_token=$${params.length} RETURNING name, max_daily_calls, languages`,
+      `UPDATE intakeai_attorneys SET ${updates.join(',')} WHERE attorney_token=$${params.length - 1} AND client_token=$${params.length} RETURNING name, max_daily_calls, max_concurrent_leads, languages`,
       params
     );
     if (!rows.length) return res.status(404).json({ error: 'Attorney not found' });
@@ -4052,6 +4064,7 @@ app.put('/api/firm/attorneys/:token/settings', requireAttorneyAuth, async (req, 
       ok: true,
       name: rows[0].name,
       max_daily_calls: rows[0].max_daily_calls,
+      max_concurrent_leads: rows[0].max_concurrent_leads,
       languages: JSON.parse(rows[0].languages || '["en"]'),
     });
   } catch (e) {
@@ -5411,10 +5424,19 @@ app.post('/api/phone/route', async (req, res) => {
           attyQuery  = `SELECT * FROM intakeai_attorneys WHERE client_token=$1 AND active=true ORDER BY rotation_order ASC, id ASC`;
           attyParams = [clientToken];
         }
-        let [{ rows: attorneys }, { rows: clientRows }] = await Promise.all([
+        let [{ rows: attorneys }, { rows: clientRows }, { rows: capRows }] = await Promise.all([
           timedQuery(attyQuery, attyParams),
           timedQuery(`SELECT voice, firm_name, dnd_date FROM intakeai_clients WHERE client_token=$1`, [clientToken]),
+          dbPool.query(
+            `SELECT claimed_by, COUNT(*) AS cnt FROM intakeai_leads
+             WHERE client_token=$1 AND claimed_by IS NOT NULL
+               AND COALESCE(attorney_status,'') NOT IN ('closed','not_interested','booked','lost')
+             GROUP BY claimed_by`,
+            [clientToken]
+          ).catch(() => ({ rows: [] })),
         ]);
+        const capacityMap = {};
+        capRows.forEach(r => { capacityMap[r.claimed_by] = parseInt(r.cnt, 10); });
 
         // ── Cross-office overflow routing ─────────────────────────────────────
         // If a specific office was targeted but has no attorneys, check for overflow office
@@ -5464,8 +5486,12 @@ app.post('/api/phone/route', async (req, res) => {
 
           const inRotation = attorneys.filter(a => INTAKE_ROLES.has(a.role || 'associate'));
           // DND mode: treat all attorneys as unavailable so Rachel handles the call without forwarding
-          const available  = firmDnd ? [] : inRotation.filter(a => a.status === 'available' && a.phone);
+          const atCapacity = (a) => a.max_concurrent_leads != null &&
+            (capacityMap[a.attorney_token] || 0) >= parseInt(a.max_concurrent_leads, 10);
+          const available  = firmDnd ? [] : inRotation.filter(a => a.status === 'available' && a.phone && !atCapacity(a));
           if (firmDnd) console.log(`Phone: firm ${clientToken} is in DND mode — skipping live transfer`);
+          const skippedCapacity = inRotation.filter(a => a.status === 'available' && a.phone && atCapacity(a));
+          if (skippedCapacity.length) console.log(`Phone: ${skippedCapacity.length} attorney(s) skipped — at capacity`);
           const allUnavailable = inRotation.length === 0 || inRotation.every(a => a.status !== 'available') || firmDnd;
 
           if (duringHours && available.length > 0) {
@@ -10187,6 +10213,7 @@ async function initDb() {
     await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS sla_escalated_at TIMESTAMPTZ`);
     await dbPool.query(`ALTER TABLE intakeai_offices ADD COLUMN IF NOT EXISTS overflow_office_id INT`);
     await dbPool.query(`ALTER TABLE intakeai_offices ADD COLUMN IF NOT EXISTS overflow_after_hours BOOLEAN DEFAULT TRUE`);
+    await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS max_concurrent_leads INT DEFAULT NULL`);
     console.log('DB: enterprise office tables ready');
 
     // ── Max companion tables ──────────────────────────────────────────────────
@@ -11222,6 +11249,55 @@ app.patch('/api/enterprise/offices/:id/sla', requireAttorneyAuth, async (req, re
       vals
     );
     res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── Attorney capacity overview ─────────────────────────────────────────────────
+// GET /api/enterprise/capacity — per-attorney active lead count vs configured max
+app.get('/api/enterprise/capacity', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.json({ attorneys: [] });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT a.id, a.name, a.attorney_token, a.email, a.office_id, a.max_concurrent_leads,
+              a.status, COALESCE(lc.active_count, 0)::int AS active_lead_count
+       FROM intakeai_attorneys a
+       LEFT JOIN (
+         SELECT claimed_by, COUNT(*) AS active_count
+         FROM intakeai_leads
+         WHERE client_token=$1
+           AND COALESCE(attorney_status,'') NOT IN ('closed','not_interested','booked','lost')
+           AND claimed_by IS NOT NULL
+         GROUP BY claimed_by
+       ) lc ON lc.claimed_by = a.attorney_token
+       WHERE a.client_token=$1 AND a.active=true
+       ORDER BY a.rotation_order ASC, a.id ASC`,
+      [ct]
+    );
+    res.json({ attorneys: rows });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── Set attorney max concurrent leads ─────────────────────────────────────────
+// PATCH /api/enterprise/attorneys/:token/capacity
+// Body: { max_concurrent_leads: 20 }  (null = unlimited)
+app.patch('/api/enterprise/attorneys/:token/capacity', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  try {
+    const raw = req.body?.max_concurrent_leads;
+    const val = (raw === null || raw === '' || raw === undefined) ? null : parseInt(raw, 10);
+    if (val !== null && isNaN(val)) return res.status(400).json({ error: 'max_concurrent_leads must be a number or null' });
+    if (val !== null && val < 1)   return res.status(400).json({ error: 'max_concurrent_leads must be >= 1' });
+    await dbPool.query(
+      `UPDATE intakeai_attorneys SET max_concurrent_leads=$1 WHERE attorney_token=$2 AND client_token=$3`,
+      [val, req.params.token, ct]
+    );
+    res.json({ ok: true, max_concurrent_leads: val });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }

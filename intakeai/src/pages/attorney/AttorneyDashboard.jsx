@@ -490,6 +490,9 @@ export default function AttorneyDashboard() {
   const [slaEditing, setSlaEditing]                       = useState(null); // office id
   const [slaForm, setSlaForm]                             = useState({ sla_hours: 4, escalation_email: '' });
   const [slaSaving, setSlaSaving]                         = useState(false);
+  const [capacityData, setCapacityData]                   = useState([]); // per-attorney load
+  const [capacitySaving, setCapacitySaving]               = useState({}); // token → bool
+  const [capacityEdits, setCapacityEdits]                 = useState({}); // token → string (draft value)
 
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
@@ -1153,16 +1156,18 @@ export default function AttorneyDashboard() {
   const fetchEnterprise = async () => {
     setEnterpriseLoading(true);
     try {
-      const [offRes, ovRes, attyRes, slaRes] = await Promise.all([
+      const [offRes, ovRes, attyRes, slaRes, capRes] = await Promise.all([
         fetch('/api/enterprise/offices', { credentials: 'include' }),
         fetch('/api/enterprise/overview', { credentials: 'include' }),
         fetch('/api/firm/attorneys', { credentials: 'include' }),
         fetch('/api/enterprise/sla', { credentials: 'include' }),
+        fetch('/api/enterprise/capacity', { credentials: 'include' }),
       ]);
       const offData  = await offRes.json();
       const ovData   = await ovRes.json();
       const attyData = await attyRes.json();
       const slaData  = await slaRes.json();
+      const capData  = await capRes.json();
       setEnterpriseOffices(offData.offices || []);
       setEnterpriseOverview(ovData);
       const attyList = attyData.attorneys || [];
@@ -1173,8 +1178,28 @@ export default function AttorneyDashboard() {
       setAssignAttorneyOffice(seed);
       setSlaStats(slaData.offices || []);
       setSlaFetched(true);
+      setCapacityData(capData.attorneys || []);
       setEnterpriseFetched(true);
     } catch { /* silent */ } finally { setEnterpriseLoading(false); }
+  };
+
+  const saveCapacity = async (token, maxVal) => {
+    setCapacitySaving(p => ({ ...p, [token]: true }));
+    try {
+      const val = maxVal === '' ? null : (parseInt(maxVal, 10) || null);
+      const res = await fetch(`/api/enterprise/attorneys/${token}/capacity`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ max_concurrent_leads: val }),
+      });
+      if (res.ok) {
+        setCapacityData(prev => prev.map(a => a.attorney_token === token
+          ? { ...a, max_concurrent_leads: val }
+          : a
+        ));
+        setCapacityEdits(p => { const n = { ...p }; delete n[token]; return n; });
+      }
+    } catch { /* silent */ } finally { setCapacitySaving(p => ({ ...p, [token]: false })); }
   };
 
   const saveOffice = async () => {
@@ -5779,54 +5804,136 @@ export default function AttorneyDashboard() {
 
               {/* ── Attorneys view ── */}
               {enterpriseView === 'attorneys' && enterpriseFetched && (
-                <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
-                  <div className="flex items-center justify-between mb-4">
-                    <div>
-                      <p className="text-sm font-bold text-gray-900">All Attorneys</p>
-                      <p className="text-xs text-gray-400">{enterpriseAttorneys.length} total · assign to offices below</p>
-                    </div>
-                  </div>
-                  {enterpriseAttorneys.length === 0 ? (
-                    <p className="text-sm text-gray-400 text-center py-8">No attorneys configured yet.</p>
-                  ) : (
-                    <div className="space-y-2">
-                      {enterpriseAttorneys.map(atty => {
-                        const currentOfficeId = assignAttorneyOffice[atty.attorney_token] ?? (atty.office_id || '');
-                        const currentOffice   = enterpriseOffices.find(o => o.id === currentOfficeId);
-                        const saving = assignSaving[atty.attorney_token];
-                        return (
-                          <div key={atty.attorney_token}
-                            className="flex items-center gap-3 py-3 px-3 rounded-xl bg-gray-50 border border-gray-100">
-                            <div className="w-8 h-8 rounded-full bg-violet-100 flex items-center justify-center flex-shrink-0">
-                              <User size={14} className="text-violet-600" />
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <p className="text-sm font-semibold text-gray-800 truncate">{atty.name}</p>
-                              <p className="text-xs text-gray-400 truncate">{atty.email}</p>
-                            </div>
-                            {currentOffice && (
-                              <span className="text-xs bg-violet-100 text-violet-700 px-2 py-0.5 rounded-full font-medium flex-shrink-0">
-                                {currentOffice.state_code || currentOffice.name}
-                              </span>
-                            )}
-                            <div className="flex items-center gap-2 flex-shrink-0">
-                              <select
-                                value={currentOfficeId}
-                                onChange={e => assignAttorneyToOffice(atty.attorney_token, e.target.value)}
-                                disabled={saving}
-                                className="text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-violet-300 disabled:opacity-60">
-                                <option value="">No office</option>
-                                {enterpriseOffices.map(o => (
-                                  <option key={o.id} value={o.id}>{o.name} {o.state_code ? `(${o.state_code})` : ''}</option>
-                                ))}
-                              </select>
-                              {saving && <Loader size={12} className="animate-spin text-violet-500" />}
-                            </div>
+                <div className="space-y-4">
+                  {/* Capacity summary bar */}
+                  {capacityData.length > 0 && (() => {
+                    const atCap = capacityData.filter(a => a.max_concurrent_leads != null && a.active_lead_count >= a.max_concurrent_leads).length;
+                    const withLimit = capacityData.filter(a => a.max_concurrent_leads != null).length;
+                    const totalActive = capacityData.reduce((s, a) => s + (a.active_lead_count || 0), 0);
+                    return (
+                      <div className="grid grid-cols-3 gap-3">
+                        {[
+                          { label: 'Total Active Leads', value: totalActive, sub: 'across all attorneys' },
+                          { label: 'At Capacity', value: atCap, sub: `of ${withLimit} with limits set`, warn: atCap > 0 },
+                          { label: 'Unlimited Attorneys', value: capacityData.length - withLimit, sub: 'no limit configured' },
+                        ].map(s => (
+                          <div key={s.label} className={`rounded-2xl border p-4 text-center ${s.warn ? 'bg-amber-50 border-amber-200' : 'bg-white border-gray-200'}`}>
+                            <p className={`text-2xl font-bold ${s.warn ? 'text-amber-700' : 'text-gray-900'}`}>{s.value}</p>
+                            <p className="text-xs font-semibold text-gray-600 mt-0.5">{s.label}</p>
+                            <p className="text-[11px] text-gray-400">{s.sub}</p>
                           </div>
-                        );
-                      })}
+                        ))}
+                      </div>
+                    );
+                  })()}
+
+                  <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+                    <div className="flex items-center justify-between mb-4">
+                      <div>
+                        <p className="text-sm font-bold text-gray-900">All Attorneys</p>
+                        <p className="text-xs text-gray-400">{enterpriseAttorneys.length} total · assign offices and set capacity limits</p>
+                      </div>
                     </div>
-                  )}
+                    {enterpriseAttorneys.length === 0 ? (
+                      <p className="text-sm text-gray-400 text-center py-8">No attorneys configured yet.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {enterpriseAttorneys.map(atty => {
+                          const currentOfficeId = assignAttorneyOffice[atty.attorney_token] ?? (atty.office_id || '');
+                          const currentOffice   = enterpriseOffices.find(o => o.id === currentOfficeId);
+                          const saving = assignSaving[atty.attorney_token];
+                          const cap = capacityData.find(c => c.attorney_token === atty.attorney_token);
+                          const activeCount = cap?.active_lead_count ?? 0;
+                          const maxLeads = cap?.max_concurrent_leads ?? null;
+                          const pct = maxLeads ? Math.min(100, Math.round((activeCount / maxLeads) * 100)) : 0;
+                          const full = maxLeads != null && activeCount >= maxLeads;
+                          const draftVal = capacityEdits[atty.attorney_token];
+                          const isSavingCap = capacitySaving[atty.attorney_token];
+                          return (
+                            <div key={atty.attorney_token}
+                              className={`rounded-xl border p-3 ${full ? 'bg-amber-50 border-amber-200' : 'bg-gray-50 border-gray-100'}`}>
+                              <div className="flex items-center gap-3">
+                                <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${full ? 'bg-amber-100' : 'bg-violet-100'}`}>
+                                  <User size={14} className={full ? 'text-amber-600' : 'text-violet-600'} />
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <p className="text-sm font-semibold text-gray-800">{atty.name}</p>
+                                    {full && <span className="text-[10px] bg-amber-200 text-amber-800 px-1.5 py-0.5 rounded-full font-bold uppercase tracking-wide">At Capacity</span>}
+                                  </div>
+                                  <p className="text-xs text-gray-400 truncate">{atty.email}</p>
+                                </div>
+                                {currentOffice && (
+                                  <span className="text-xs bg-violet-100 text-violet-700 px-2 py-0.5 rounded-full font-medium flex-shrink-0">
+                                    {currentOffice.state_code || currentOffice.name}
+                                  </span>
+                                )}
+                                <div className="flex items-center gap-2 flex-shrink-0">
+                                  <select
+                                    value={currentOfficeId}
+                                    onChange={e => assignAttorneyToOffice(atty.attorney_token, e.target.value)}
+                                    disabled={saving}
+                                    className="text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-violet-300 disabled:opacity-60">
+                                    <option value="">No office</option>
+                                    {enterpriseOffices.map(o => (
+                                      <option key={o.id} value={o.id}>{o.name} {o.state_code ? `(${o.state_code})` : ''}</option>
+                                    ))}
+                                  </select>
+                                  {saving && <Loader size={12} className="animate-spin text-violet-500" />}
+                                </div>
+                              </div>
+
+                              {/* Capacity row */}
+                              <div className="mt-2.5 pl-11">
+                                <div className="flex items-center gap-2">
+                                  <div className="flex-1">
+                                    <div className="flex items-center justify-between mb-1">
+                                      <span className="text-[11px] text-gray-500">Active leads</span>
+                                      <span className={`text-[11px] font-semibold ${full ? 'text-amber-700' : 'text-gray-700'}`}>
+                                        {activeCount}{maxLeads != null ? ` / ${maxLeads}` : ''}
+                                      </span>
+                                    </div>
+                                    {maxLeads != null && (
+                                      <div className="h-1.5 bg-gray-200 rounded-full overflow-hidden">
+                                        <div
+                                          className={`h-full rounded-full transition-all ${pct >= 100 ? 'bg-amber-500' : pct >= 80 ? 'bg-yellow-400' : 'bg-violet-500'}`}
+                                          style={{ width: `${pct}%` }} />
+                                      </div>
+                                    )}
+                                  </div>
+                                  {/* Inline max setting */}
+                                  <div className="flex items-center gap-1 flex-shrink-0">
+                                    <input
+                                      type="number"
+                                      min="1"
+                                      placeholder="Max"
+                                      value={draftVal !== undefined ? draftVal : (maxLeads ?? '')}
+                                      onChange={e => setCapacityEdits(p => ({ ...p, [atty.attorney_token]: e.target.value }))}
+                                      className="w-16 text-xs border border-gray-200 rounded-lg px-2 py-1 text-center focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                                    {draftVal !== undefined && (
+                                      <button
+                                        onClick={() => saveCapacity(atty.attorney_token, draftVal)}
+                                        disabled={isSavingCap}
+                                        className="text-[11px] bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white px-2 py-1 rounded-lg transition-colors">
+                                        {isSavingCap ? <Loader size={10} className="animate-spin" /> : 'Set'}
+                                      </button>
+                                    )}
+                                    {draftVal !== undefined && (
+                                      <button
+                                        onClick={() => setCapacityEdits(p => { const n = { ...p }; delete n[atty.attorney_token]; return n; })}
+                                        className="text-[11px] text-gray-400 hover:text-gray-600 px-1 py-1">
+                                        ✕
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 
