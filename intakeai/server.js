@@ -6818,17 +6818,22 @@ async function saveLead(leadData) {
 
   if (dbPool) {
     try {
+      // Normalize score to 0-100 scale (phone/chat leads arrive on 0-10)
+      const rawScore = leadData.score || 5;
+      const normalizedScore = rawScore <= 10 ? rawScore * 10 : rawScore;
       await dbPool.query(
         `INSERT INTO intakeai_leads
          (lead_token, client_token, name, phone, email, case_type, description,
-          urgency, appt_day, appt_time, appt_matter, appt_slot, score, source, preferred_attorney)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+          urgency, appt_day, appt_time, appt_matter, appt_slot, score, source, preferred_attorney,
+          preferred_contact, caller_phone)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
         [leadToken, leadData.client_token||null, leadData.name||null, leadData.phone||null,
          leadData.email||null, leadData.case_type||null, leadData.description||null,
          leadData.urgency||null, leadData.appt_day||null, leadData.appt_time||null,
          leadData.appt_matter||null, leadData.appt_slot||null,
-         leadData.score||5, leadData.source||'phone',
-         leadData.preferred_attorney||null]
+         normalizedScore, leadData.source||'phone',
+         leadData.preferred_attorney||null,
+         leadData.preferred_contact||null, leadData.caller_phone||null]
       );
       // Fire all outbound connectors (webhooks, Zapier, Clio, etc.)
       fireConnectors(leadData.client_token, lead).catch(() => {});
@@ -9809,6 +9814,7 @@ async function initDb() {
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS years_experience INTEGER`);
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS court_admissions TEXT DEFAULT '[]'`);
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS import_meta JSONB DEFAULT '{}'`);
+    await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS active BOOLEAN DEFAULT TRUE`);
 
     await dbPool.query(`
       CREATE TABLE IF NOT EXISTS intakeai_attorney_cases (
