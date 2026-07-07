@@ -721,55 +721,15 @@ const PLAN_DISPLAY = {
   elite:   { name: 'Elite',   price: '$499/mo', trial: 'First month free — no charge today' },
 };
 
-function StepPayment({ plan, sqConfig, cardRef, cardError, setCardError }) {
-  const [sdkReady, setSdkReady] = useState(false);
-  const containerRef = useRef(null);
+function StepPayment({ plan }) {
   const planInfo = PLAN_DISPLAY[plan] || { name: plan, price: '', trial: '' };
-  const { appId, locationId, environment, enabled } = sqConfig || {};
-
-  // Load Square Web Payments SDK script
-  useEffect(() => {
-    if (!enabled) return;
-    if (window.Square) { setSdkReady(true); return; }
-    const src = environment === 'sandbox'
-      ? 'https://sandbox.web.squarecdn.com/v1/square.js'
-      : 'https://web.squarecdn.com/v1/square.js';
-    const s = document.createElement('script');
-    s.src = src;
-    s.onload = () => setSdkReady(true);
-    s.onerror = () => setCardError('Failed to load payment form. Please refresh the page.');
-    document.head.appendChild(s);
-    return () => { if (!window.Square) s.remove(); };
-  }, [enabled, environment]);
-
-  // Mount the card form once SDK + config are ready
-  useEffect(() => {
-    if (!sdkReady || !appId || !locationId || !containerRef.current) return;
-    let card = null;
-    (async () => {
-      try {
-        const payments = window.Square.payments(appId, locationId);
-        card = await payments.card({ style: {
-          '.input-container': { borderColor: '#e5e7eb', borderRadius: '8px' },
-          '.input-container.is-focus': { borderColor: '#7c3aed' },
-          '.message-text.is-error': { color: '#dc2626' },
-        }});
-        await card.attach(containerRef.current);
-        cardRef.current = card;
-      } catch (e) {
-        setCardError('Payment form failed to initialize. Please refresh.');
-        console.error('[square]', e.message);
-      }
-    })();
-    return () => { if (card) { card.destroy(); cardRef.current = null; } };
-  }, [sdkReady, appId, locationId]);
 
   return (
     <div className="space-y-6">
       <div>
         <h2 className="text-xl font-bold text-gray-900">Payment</h2>
         <p className="text-sm text-gray-500 mt-1">
-          Your card is saved securely. {planInfo.trial ? 'You won\'t be charged until your trial ends.' : 'Billing starts today.'}
+          Click "Sign up" below and you'll be taken to Square's secure checkout.
         </p>
       </div>
 
@@ -786,25 +746,15 @@ function StepPayment({ plan, sqConfig, cardRef, cardError, setCardError }) {
         </div>
       </div>
 
-      {!enabled ? (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-1">
-          <p className="text-sm font-semibold text-amber-800">Payment setup in progress</p>
-          <p className="text-sm text-amber-700">
-            Our billing system is being configured. We'll reach out within 1 business day to collect payment details and activate your account.
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          <label className="block text-sm font-semibold text-gray-700">Card details</label>
-          <div
-            ref={containerRef}
-            className="border border-gray-200 rounded-xl p-4 min-h-[56px] bg-white"
-          />
-          {cardError && (
-            <p className="text-xs text-red-600">{cardError}</p>
-          )}
-        </div>
-      )}
+      <div className="bg-gray-50 border border-gray-200 rounded-xl p-4 space-y-2">
+        <p className="text-sm text-gray-700 font-medium">What happens next:</p>
+        <ul className="text-sm text-gray-500 space-y-1">
+          <li>✓ Your account is created</li>
+          <li>✓ You're redirected to Square's secure checkout</li>
+          <li>✓ Enter your card — no charge for 30 days</li>
+          <li>✓ You're brought back to your dashboard, fully active</li>
+        </ul>
+      </div>
 
       <div className="flex items-center gap-2 text-xs text-gray-400">
         <Lock size={12} />
@@ -903,34 +853,38 @@ export default function OnboardingPage() {
 
   const handleSubmit = async () => {
     setLoading(true);
-    setCardError('');
     try {
-      // Tokenize the Square card form if it's mounted
-      let cardToken = null;
-      if (cardRef.current && sqConfig?.enabled) {
-        const result = await cardRef.current.tokenize();
-        if (result.status === 'OK') {
-          cardToken = result.token;
-        } else {
-          const msg = result.errors?.[0]?.message || 'Please check your card details and try again.';
-          setCardError(msg);
-          setLoading(false);
-          return;
-        }
-      }
-
+      // Save the account first (no card token — payment handled by Square hosted checkout)
       const res = await fetch('/api/onboarding/save', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ plan, ...data, cardToken }),
+        body: JSON.stringify({ plan, ...data }),
       });
       const json = await res.json();
       if (!res.ok) {
         alert(json.error || 'Something went wrong. Please try again.');
+        setLoading(false);
         return;
       }
-      setToken(json.token || 'ok');
+      const clientToken = json.token || 'ok';
+      setToken(clientToken);
       if (json.statusPageUrl) setStatusPageUrl(json.statusPageUrl);
+
+      // Redirect to Square hosted checkout if payment is required
+      if (showPayment && plan !== 'enterprise') {
+        const checkoutRes = await fetch('/api/checkout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ plan, client_token: clientToken }),
+        });
+        const checkoutJson = await checkoutRes.json();
+        if (checkoutJson.url) {
+          window.location.href = checkoutJson.url;
+          return;
+        }
+        // If checkout URL unavailable, fall through to done screen
+      }
+
       setStep(lastStep + 1); // done screen
     } catch {
       alert('Something went wrong. Please try again.');
@@ -1018,13 +972,7 @@ export default function OnboardingPage() {
           )}
 
           {step === 4 && showPayment && (
-            <StepPayment
-              plan={plan}
-              sqConfig={sqConfig}
-              cardRef={cardRef}
-              cardError={cardError}
-              setCardError={setCardError}
-            />
+            <StepPayment plan={plan} />
           )}
 
           {/* Navigation */}
