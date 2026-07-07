@@ -464,6 +464,21 @@ export default function AttorneyDashboard() {
   const [requestSubmitting, setRequestSubmitting] = useState(false);
   const [requestSubmitMsg, setRequestSubmitMsg]   = useState('');
 
+  // Enterprise multi-office
+  const [enterpriseOffices, setEnterpriseOffices]         = useState([]);
+  const [enterpriseAttorneys, setEnterpriseAttorneys]     = useState([]);
+  const [enterpriseOverview, setEnterpriseOverview]       = useState(null);
+  const [enterpriseFetched, setEnterpriseFetched]         = useState(false);
+  const [enterpriseLoading, setEnterpriseLoading]         = useState(false);
+  const [officeModalOpen, setOfficeModalOpen]             = useState(false);
+  const [officeModalMode, setOfficeModalMode]             = useState('create'); // 'create' | 'edit'
+  const [officeModalData, setOfficeModalData]             = useState({ name:'', state:'', state_code:'', city:'', address:'', phone_number:'', timezone:'America/New_York' });
+  const [officeEditId, setOfficeEditId]                   = useState(null);
+  const [officeSaving, setOfficeSaving]                   = useState(false);
+  const [officeDeleteConfirm, setOfficeDeleteConfirm]     = useState(null); // office id
+  const [assignAttorneyOffice, setAssignAttorneyOffice]   = useState({}); // token → officeId
+  const [assignSaving, setAssignSaving]                   = useState({}); // token → bool
+
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
   const [emailContactTotal, setEmailContactTotal] = useState(0);
@@ -1123,6 +1138,74 @@ export default function AttorneyDashboard() {
     } catch { /* silent */ }
   };
 
+  const fetchEnterprise = async () => {
+    setEnterpriseLoading(true);
+    try {
+      const [offRes, ovRes, attyRes] = await Promise.all([
+        fetch('/api/enterprise/offices', { credentials: 'include' }),
+        fetch('/api/enterprise/overview', { credentials: 'include' }),
+        fetch('/api/firm/attorneys', { credentials: 'include' }),
+      ]);
+      const offData  = await offRes.json();
+      const ovData   = await ovRes.json();
+      const attyData = await attyRes.json();
+      setEnterpriseOffices(offData.offices || []);
+      setEnterpriseOverview(ovData);
+      const attyList = attyData.attorneys || [];
+      setEnterpriseAttorneys(attyList);
+      // Seed assignment map from current office_id values
+      const seed = {};
+      attyList.forEach(a => { seed[a.attorney_token] = a.office_id || ''; });
+      setAssignAttorneyOffice(seed);
+      setEnterpriseFetched(true);
+    } catch { /* silent */ } finally { setEnterpriseLoading(false); }
+  };
+
+  const saveOffice = async () => {
+    setOfficeSaving(true);
+    try {
+      const url    = officeModalMode === 'edit' ? `/api/enterprise/offices/${officeEditId}` : '/api/enterprise/offices';
+      const method = officeModalMode === 'edit' ? 'PATCH' : 'POST';
+      const res    = await fetch(url, {
+        method, credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(officeModalData),
+      });
+      const d = await res.json();
+      const saved = d.office;
+      if (saved) {
+        if (officeModalMode === 'edit') {
+          setEnterpriseOffices(prev => prev.map(o => o.id === saved.id ? { ...o, ...saved } : o));
+        } else {
+          setEnterpriseOffices(prev => [{ ...saved, attorney_count: 0 }, ...prev]);
+        }
+        setOfficeModalOpen(false);
+        setOfficeModalData({ name:'', state:'', state_code:'', city:'', address:'', phone_number:'', timezone:'America/New_York' });
+        setOfficeEditId(null);
+      }
+    } catch { /* silent */ } finally { setOfficeSaving(false); }
+  };
+
+  const deleteOffice = async (id) => {
+    try {
+      await fetch(`/api/enterprise/offices/${id}`, { method: 'DELETE', credentials: 'include' });
+      setEnterpriseOffices(prev => prev.filter(o => o.id !== id));
+      setOfficeDeleteConfirm(null);
+    } catch { /* silent */ }
+  };
+
+  const assignAttorneyToOffice = async (token, officeId) => {
+    setAssignSaving(prev => ({ ...prev, [token]: true }));
+    try {
+      await fetch(`/api/enterprise/attorneys/${token}/office`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ office_id: officeId || null }),
+      });
+      setAssignAttorneyOffice(prev => ({ ...prev, [token]: officeId }));
+    } catch { /* silent */ } finally { setAssignSaving(prev => ({ ...prev, [token]: false })); }
+  };
+
   const submitCustomRequest = async () => {
     if (!newRequestText.trim() || requestSubmitting) return;
     setRequestSubmitting(true);
@@ -1370,6 +1453,7 @@ export default function AttorneyDashboard() {
     if (tab === 'custom'       && !requestsFetched)  fetchCustomRequests();
     if (tab === 'widget'       && !widgetFetched)    fetchWidgetSettings();
     if (tab === 'home'         && !statsFetched)     fetchStats();
+    if (tab === 'enterprise'   && !enterpriseFetched) fetchEnterprise();
   }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleLawResearch = async (e) => {
@@ -1588,6 +1672,7 @@ export default function AttorneyDashboard() {
                 { id: 'fleet',        label: '🤖 Bot Fleet' },
                 { id: 'billing',    label: 'Billing' },
                 { id: 'custom',     label: '💬 Custom' },
+                ...(attorney?.plan === 'enterprise' || attorney?.plan === 'custom' ? [{ id: 'enterprise', label: '🏢 Enterprise' }] : []),
               ].map(t => (
                 <button key={t.id} onClick={() => setTab(t.id)}
                   className={`relative flex-shrink-0 px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${
@@ -5259,6 +5344,341 @@ export default function AttorneyDashboard() {
                   </div>
                 )}
               </div>
+            </div>
+          );
+        })()}
+
+        {/* ── Enterprise Multi-Office ── */}
+        {tab === 'enterprise' && (() => {
+          const US_STATES = [
+            ['AL','Alabama'],['AK','Alaska'],['AZ','Arizona'],['AR','Arkansas'],['CA','California'],
+            ['CO','Colorado'],['CT','Connecticut'],['DE','Delaware'],['FL','Florida'],['GA','Georgia'],
+            ['HI','Hawaii'],['ID','Idaho'],['IL','Illinois'],['IN','Indiana'],['IA','Iowa'],
+            ['KS','Kansas'],['KY','Kentucky'],['LA','Louisiana'],['ME','Maine'],['MD','Maryland'],
+            ['MA','Massachusetts'],['MI','Michigan'],['MN','Minnesota'],['MS','Mississippi'],['MO','Missouri'],
+            ['MT','Montana'],['NE','Nebraska'],['NV','Nevada'],['NH','New Hampshire'],['NJ','New Jersey'],
+            ['NM','New Mexico'],['NY','New York'],['NC','North Carolina'],['ND','North Dakota'],['OH','Ohio'],
+            ['OK','Oklahoma'],['OR','Oregon'],['PA','Pennsylvania'],['RI','Rhode Island'],['SC','South Carolina'],
+            ['SD','South Dakota'],['TN','Tennessee'],['TX','Texas'],['UT','Utah'],['VT','Vermont'],
+            ['VA','Virginia'],['WA','Washington'],['WV','West Virginia'],['WI','Wisconsin'],['WY','Wyoming'],
+            ['DC','Washington D.C.'],
+          ];
+          const TZ_OPTIONS = [
+            'America/New_York','America/Chicago','America/Denver','America/Los_Angeles',
+            'America/Anchorage','Pacific/Honolulu',
+          ];
+          const tzLabel = tz => ({
+            'America/New_York':'Eastern','America/Chicago':'Central',
+            'America/Denver':'Mountain','America/Los_Angeles':'Pacific',
+            'America/Anchorage':'Alaska','Pacific/Honolulu':'Hawaii',
+          }[tz] || tz);
+
+          const ov = enterpriseOverview || {};
+          const statesArr = ov.states || [];
+
+          const openCreate = () => {
+            setOfficeModalMode('create');
+            setOfficeModalData({ name:'', state:'', state_code:'', city:'', address:'', phone_number:'', timezone:'America/New_York' });
+            setOfficeEditId(null);
+            setOfficeModalOpen(true);
+          };
+          const openEdit = (office) => {
+            setOfficeModalMode('edit');
+            setOfficeModalData({
+              name: office.name || '', state: office.state || '', state_code: office.state_code || '',
+              city: office.city || '', address: office.address || '',
+              phone_number: office.phone_number || '', timezone: office.timezone || 'America/New_York',
+            });
+            setOfficeEditId(office.id);
+            setOfficeModalOpen(true);
+          };
+
+          return (
+            <div className="space-y-6">
+              {/* Overview bar */}
+              <div className="bg-gradient-to-r from-violet-600 to-violet-800 rounded-2xl p-6 text-white">
+                <div className="flex items-start justify-between gap-4 mb-5">
+                  <div>
+                    <h2 className="text-xl font-bold mb-1">Enterprise Command Center</h2>
+                    <p className="text-violet-200 text-sm">Multi-office management, state routing &amp; attorney assignment</p>
+                  </div>
+                  <button onClick={openCreate}
+                    className="flex-shrink-0 flex items-center gap-2 bg-white text-violet-700 font-bold text-sm px-4 py-2 rounded-xl hover:bg-violet-50 transition-colors">
+                    <Plus size={15} /> Add Office
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {[
+                    { label: 'Offices', value: ov.offices ?? enterpriseOffices.length },
+                    { label: 'Attorneys', value: ov.attorneys ?? '—' },
+                    { label: 'Leads (30d)', value: ov.leads_30d ?? '—' },
+                    { label: 'States', value: statesArr.length || '—' },
+                  ].map(({ label, value }) => (
+                    <div key={label} className="bg-white/15 rounded-xl p-3 text-center">
+                      <p className="text-2xl font-extrabold">{value}</p>
+                      <p className="text-violet-200 text-xs font-medium mt-0.5">{label}</p>
+                    </div>
+                  ))}
+                </div>
+                {statesArr.length > 0 && (
+                  <div className="mt-4 flex flex-wrap gap-1.5">
+                    {statesArr.map(s => (
+                      <span key={s} className="text-xs bg-white/20 text-white px-2 py-0.5 rounded-full font-medium">{s}</span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Office cards */}
+              {enterpriseLoading && !enterpriseFetched ? (
+                <div className="text-center py-16 text-gray-400">
+                  <Loader size={28} className="mx-auto animate-spin mb-3" />
+                  <p className="text-sm">Loading offices…</p>
+                </div>
+              ) : enterpriseOffices.length === 0 ? (
+                <div className="text-center py-16 bg-white rounded-2xl border border-gray-200">
+                  <Building2 size={40} className="mx-auto text-gray-200 mb-4" />
+                  <p className="text-gray-500 font-semibold mb-1">No offices yet</p>
+                  <p className="text-gray-400 text-sm mb-5">Add your first office to enable state-based call routing.</p>
+                  <button onClick={openCreate}
+                    className="inline-flex items-center gap-2 bg-violet-600 text-white font-bold text-sm px-5 py-2.5 rounded-xl hover:bg-violet-700 transition-colors">
+                    <Plus size={15} /> Add First Office
+                  </button>
+                </div>
+              ) : (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {enterpriseOffices.map(office => (
+                    <div key={office.id} className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+                      <div className="flex items-start justify-between gap-3 mb-3">
+                        <div>
+                          <p className="font-bold text-gray-900">{office.name}</p>
+                          <p className="text-sm text-gray-500">
+                            {[office.city, office.state].filter(Boolean).join(', ')}
+                            {office.state_code && <span className="ml-2 text-xs bg-violet-100 text-violet-700 px-2 py-0.5 rounded-full font-semibold">{office.state_code}</span>}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 flex-shrink-0">
+                          <button onClick={() => openEdit(office)}
+                            className="text-xs text-gray-400 hover:text-violet-600 px-2.5 py-1.5 rounded-lg border border-gray-200 hover:border-violet-300 transition-colors">
+                            Edit
+                          </button>
+                          {officeDeleteConfirm === office.id ? (
+                            <div className="flex items-center gap-1">
+                              <button onClick={() => deleteOffice(office.id)}
+                                className="text-xs text-white bg-red-500 hover:bg-red-600 px-2.5 py-1.5 rounded-lg transition-colors">
+                                Confirm
+                              </button>
+                              <button onClick={() => setOfficeDeleteConfirm(null)}
+                                className="text-xs text-gray-400 hover:text-gray-600 px-2 py-1.5 rounded-lg transition-colors">
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button onClick={() => setOfficeDeleteConfirm(office.id)}
+                              className="text-xs text-gray-400 hover:text-red-500 px-2.5 py-1.5 rounded-lg border border-gray-200 hover:border-red-200 transition-colors">
+                              <Trash2 size={12} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 mb-3 text-center">
+                        <div className="bg-gray-50 rounded-xl py-2">
+                          <p className="text-lg font-bold text-gray-900">{office.attorney_count ?? 0}</p>
+                          <p className="text-xs text-gray-400">Attorneys</p>
+                        </div>
+                        <div className="bg-gray-50 rounded-xl py-2">
+                          <p className="text-lg font-bold text-gray-900">{office.leads_30d ?? '—'}</p>
+                          <p className="text-xs text-gray-400">Leads 30d</p>
+                        </div>
+                        <div className="bg-gray-50 rounded-xl py-2">
+                          <p className="text-sm font-semibold text-gray-700">{tzLabel(office.timezone)}</p>
+                          <p className="text-xs text-gray-400">Timezone</p>
+                        </div>
+                      </div>
+
+                      {office.address && (
+                        <div className="flex items-start gap-1.5 text-xs text-gray-400 mb-2">
+                          <MapPin size={11} className="mt-0.5 flex-shrink-0" />
+                          <span>{office.address}</span>
+                        </div>
+                      )}
+                      {office.phone_number && (
+                        <div className="flex items-center gap-1.5 text-xs text-gray-400">
+                          <Phone size={11} className="flex-shrink-0" />
+                          <span>{office.phone_number}</span>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Attorney office assignment */}
+              {enterpriseFetched && (
+                <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+                  <p className="text-sm font-bold text-gray-900 mb-1">Attorney Office Assignment</p>
+                  <p className="text-xs text-gray-400 mb-4">Assign each attorney to an office to enable state-based call routing.</p>
+                  {enterpriseAttorneys.length === 0 ? (
+                    <p className="text-sm text-gray-400 text-center py-6">No attorneys configured yet.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {enterpriseAttorneys.map(atty => {
+                        const currentOfficeId = assignAttorneyOffice[atty.attorney_token] ?? (atty.office_id || '');
+                        const saving = assignSaving[atty.attorney_token];
+                        return (
+                          <div key={atty.attorney_token}
+                            className="flex items-center gap-3 py-2.5 px-3 rounded-xl bg-gray-50 border border-gray-100">
+                            <div className="w-8 h-8 rounded-full bg-violet-100 flex items-center justify-center flex-shrink-0">
+                              <User size={14} className="text-violet-600" />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <p className="text-sm font-semibold text-gray-800 truncate">{atty.name}</p>
+                              <p className="text-xs text-gray-400 truncate">{atty.email}</p>
+                            </div>
+                            <div className="flex items-center gap-2 flex-shrink-0">
+                              <select
+                                value={currentOfficeId}
+                                onChange={e => assignAttorneyToOffice(atty.attorney_token, e.target.value)}
+                                disabled={saving}
+                                className="text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-violet-300 disabled:opacity-60">
+                                <option value="">No office</option>
+                                {enterpriseOffices.map(o => (
+                                  <option key={o.id} value={o.id}>{o.name} {o.state_code ? `(${o.state_code})` : ''}</option>
+                                ))}
+                              </select>
+                              {saving && <Loader size={12} className="animate-spin text-violet-500" />}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Office breakdown from overview */}
+              {ov.breakdown && ov.breakdown.length > 0 && (
+                <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+                  <p className="text-sm font-bold text-gray-900 mb-4">Office Performance (30 days)</p>
+                  <div className="space-y-2">
+                    {ov.breakdown.map(row => (
+                      <div key={row.id || row.name} className="flex items-center gap-3 py-2 px-3 rounded-xl bg-gray-50">
+                        <Building2 size={14} className="text-violet-400 flex-shrink-0" />
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-semibold text-gray-800">{row.name}</p>
+                          {row.state_code && <p className="text-xs text-gray-400">{row.state_code}</p>}
+                        </div>
+                        <div className="flex items-center gap-4 text-right flex-shrink-0">
+                          <div>
+                            <p className="text-sm font-bold text-gray-900">{row.attorneys ?? 0}</p>
+                            <p className="text-xs text-gray-400">Attorneys</p>
+                          </div>
+                          <div>
+                            <p className="text-sm font-bold text-gray-900">{row.leads_30d ?? 0}</p>
+                            <p className="text-xs text-gray-400">Leads</p>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Add / Edit Office Modal */}
+              {officeModalOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4"
+                  onClick={e => { if (e.target === e.currentTarget) setOfficeModalOpen(false); }}>
+                  <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6">
+                    <div className="flex items-center justify-between mb-5">
+                      <p className="font-bold text-gray-900 text-lg">
+                        {officeModalMode === 'edit' ? 'Edit Office' : 'Add New Office'}
+                      </p>
+                      <button onClick={() => setOfficeModalOpen(false)}
+                        className="text-gray-400 hover:text-gray-600 transition-colors">
+                        <XCircle size={20} />
+                      </button>
+                    </div>
+                    <div className="space-y-3">
+                      <div>
+                        <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Office Name *</label>
+                        <input
+                          value={officeModalData.name}
+                          onChange={e => setOfficeModalData(p => ({ ...p, name: e.target.value }))}
+                          placeholder="e.g. New York — Downtown"
+                          className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                      </div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">State</label>
+                          <select
+                            value={officeModalData.state_code}
+                            onChange={e => {
+                              const code = e.target.value;
+                              const fullName = US_STATES.find(([c]) => c === code)?.[1] || '';
+                              setOfficeModalData(p => ({ ...p, state_code: code, state: fullName }));
+                            }}
+                            className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300 bg-white">
+                            <option value="">— Select —</option>
+                            {US_STATES.map(([code, name]) => (
+                              <option key={code} value={code}>{code} — {name}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">City</label>
+                          <input
+                            value={officeModalData.city}
+                            onChange={e => setOfficeModalData(p => ({ ...p, city: e.target.value }))}
+                            placeholder="New York"
+                            className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Street Address</label>
+                        <input
+                          value={officeModalData.address}
+                          onChange={e => setOfficeModalData(p => ({ ...p, address: e.target.value }))}
+                          placeholder="123 Main St, Suite 100"
+                          className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                      </div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Office Phone</label>
+                          <input
+                            value={officeModalData.phone_number}
+                            onChange={e => setOfficeModalData(p => ({ ...p, phone_number: e.target.value }))}
+                            placeholder="+12125550000"
+                            className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                        </div>
+                        <div>
+                          <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Timezone</label>
+                          <select
+                            value={officeModalData.timezone}
+                            onChange={e => setOfficeModalData(p => ({ ...p, timezone: e.target.value }))}
+                            className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300 bg-white">
+                            {TZ_OPTIONS.map(tz => (
+                              <option key={tz} value={tz}>{tzLabel(tz)}</option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-end gap-3 mt-6">
+                      <button onClick={() => setOfficeModalOpen(false)}
+                        className="text-sm text-gray-500 hover:text-gray-700 px-4 py-2 rounded-xl border border-gray-200 transition-colors">
+                        Cancel
+                      </button>
+                      <button
+                        disabled={!officeModalData.name.trim() || officeSaving}
+                        onClick={saveOffice}
+                        className="flex items-center gap-2 bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-white text-sm font-bold px-5 py-2 rounded-xl transition-colors">
+                        {officeSaving ? <><Loader size={13} className="animate-spin" /> Saving…</> : (officeModalMode === 'edit' ? 'Save Changes' : 'Create Office')}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           );
         })()}

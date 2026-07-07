@@ -2920,12 +2920,23 @@ function setupStreamWss(wss) {
           if (token && dbPool) {
             (async () => {
               try {
+                const callerEntry = callerRegistry.get(session.callSid || '');
+                const callerStateCode = callerEntry?.callerState || '';
                 const [{ rows: cr }, { rows: ar }] = await Promise.all([
                   dbPool.query(`SELECT firm_name FROM intakeai_clients WHERE client_token=$1`, [token]),
-                  dbPool.query(`SELECT * FROM intakeai_attorneys WHERE client_token=$1 AND active=true ORDER BY rotation_order, id`, [token]),
+                  dbPool.query(
+                    `SELECT a.* FROM intakeai_attorneys a
+                     LEFT JOIN intakeai_offices o ON o.id=a.office_id AND o.client_token=a.client_token
+                     WHERE a.client_token=$1 AND a.active=true
+                     ORDER BY
+                       CASE WHEN $2 != '' AND o.state_code=$2 THEN 0 ELSE 1 END,
+                       a.rotation_order, a.id`,
+                    [token, callerStateCode]
+                  ),
                 ]);
                 session.firmName  = cr[0]?.firm_name || '';
                 session.attorneys = ar || [];
+                if (callerStateCode) log(`State routing: caller from ${callerStateCode}, prioritized ${ar.filter(a => a.office_id).length} office attorneys`);
               } catch (e) { log(`db err: ${e.message}`); }
             })();
           }
@@ -4828,10 +4839,11 @@ app.post('/api/phone/inbound', async (req, res) => {
   const lang        = (req.query.lang || 'en') === 'es' ? 'es' : 'en';
 
   // Register caller for post-call SMS (fire and forget)
+  const callerState = req.body?.FromState || req.body?.CallerState || '';
   if (from && !isRestrictedLine(from)) {
-    callerRegistry.set(callSid, { phone: from, firmName: '', clientToken, calledAt: new Date() });
+    callerRegistry.set(callSid, { phone: from, firmName: '', clientToken, callerState, calledAt: new Date() });
     setTimeout(() => callerRegistry.delete(callSid), 4 * 60 * 60 * 1000);
-    console.log(`Phone: registered caller ...${from.slice(-4)} sid=...${callSid.slice(-6)}`);
+    console.log(`Phone: registered caller ...${from.slice(-4)} state=${callerState||'?'} sid=...${callSid.slice(-6)}`);
     // Async DB lookup for firmName — don't await, we already responded
     if (clientToken && dbPool) {
       dbPool.query(`SELECT firm_name FROM intakeai_clients WHERE client_token=$1`, [clientToken])
@@ -4978,12 +4990,12 @@ app.post('/api/phone/inbound', async (req, res) => {
         const gSid = `/api/phone/gather?sid=${encodeURIComponent(callSid)}`;
 
         if (duringHours && allUnavailable) {
-          phoneSessions.set(callSid, { phase: 'intake', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, clientToken, firmName, attorneys, preferredAttyToken, planLimits, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice, duringHours });
+          phoneSessions.set(callSid, { phase: 'intake', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, clientToken, firmName, attorneys, preferredAttyToken, planLimits, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice, duringHours, callerState });
           return res.type('text/xml').send(twiml(gatherF({ lang, voice: firmVoice }, gSid, greeting)));
         }
 
         // After hours or always-on mode
-        phoneSessions.set(callSid, { phase: 'intake', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, clientToken, firmName, attorneys, preferredAttyToken, planLimits, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice, duringHours });
+        phoneSessions.set(callSid, { phase: 'intake', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, clientToken, firmName, attorneys, preferredAttyToken, planLimits, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice, duringHours, callerState });
         return res.type('text/xml').send(twiml(gatherF({ lang, voice: firmVoice }, gSid, greeting)));
       }
     } catch (e) {
@@ -6340,6 +6352,7 @@ app.post('/api/phone/gather', async (req, res) => {
         urgency: session.urgency, score, source: session.source || 'phone',
         preferred_attorney: session.preferredAttorney || null, attorneys: session.attorneys || [],
         preferred_contact: session.preferredContact || null,
+        caller_state: session.callerState || null,
       });
       phoneSessions.delete(callSid);
       sendPostCallSms(session.phone, session.name, session.email, session.firmName, session).catch(console.error);
@@ -8182,7 +8195,7 @@ app.get('/api/firm/attorneys', requireAttorneyAuth, async (req, res) => {
     const { rows } = await dbPool.query(
       `SELECT attorney_token, name, email, phone, role, status, specializations,
               bio, case_count, win_rate, languages,
-              max_daily_calls,
+              max_daily_calls, office_id, states_licensed,
               CASE WHEN daily_call_date::text=$2 THEN daily_call_count ELSE 0 END AS daily_call_count,
               rotation_order, calendar_url
        FROM intakeai_attorneys WHERE client_token=$1 ORDER BY rotation_order ASC, id ASC`,
@@ -10082,6 +10095,28 @@ async function initDb() {
     `);
     console.log('DB: fleet tables ready');
 
+    // ── Enterprise multi-office tables ───────────────────────────────────────
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS intakeai_offices (
+        id            TEXT PRIMARY KEY DEFAULT gen_random_uuid()::TEXT,
+        client_token  TEXT NOT NULL,
+        name          TEXT NOT NULL,
+        state         TEXT,
+        state_code    TEXT,
+        city          TEXT,
+        address       TEXT,
+        phone_number  TEXT,
+        timezone      TEXT DEFAULT 'America/New_York',
+        active        BOOLEAN DEFAULT TRUE,
+        created_at    TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS office_id TEXT`);
+    await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS states_licensed TEXT[] DEFAULT '{}'`);
+    await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS office_id TEXT`);
+    await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS caller_state TEXT`);
+    console.log('DB: enterprise office tables ready');
+
     // ── Max companion tables ──────────────────────────────────────────────────
     await dbPool.query(`
       CREATE TABLE IF NOT EXISTS max_companions (
@@ -10821,6 +10856,152 @@ app.post('/api/fleet/create', async (req, res) => {
   }
 
   res.json({ ok: true, clientId, embedCode });
+});
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ENTERPRISE MULTI-OFFICE API
+// ══════════════════════════════════════════════════════════════════════════════
+
+// ── List offices for this firm ────────────────────────────────────────────────
+app.get('/api/enterprise/offices', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.json({ offices: [] });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT id, name, state, state_code, city, address, phone_number, timezone, active, created_at
+       FROM intakeai_offices WHERE client_token=$1 ORDER BY state, city`,
+      [ct]
+    );
+    // For each office, count attorneys assigned
+    const ids = rows.map(r => r.id);
+    let attyMap = {};
+    if (ids.length) {
+      const { rows: ar } = await dbPool.query(
+        `SELECT office_id, COUNT(*) AS cnt FROM intakeai_attorneys
+         WHERE client_token=$1 AND office_id = ANY($2) GROUP BY office_id`,
+        [ct, ids]
+      ).catch(() => ({ rows: [] }));
+      ar.forEach(r => { attyMap[r.office_id] = parseInt(r.cnt, 10); });
+    }
+    const offices = rows.map(r => ({ ...r, attorney_count: attyMap[r.id] || 0 }));
+    res.json({ offices });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── Create a new office ───────────────────────────────────────────────────────
+app.post('/api/enterprise/offices', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  const { name, state, state_code, city, address, phone_number, timezone } = req.body || {};
+  if (!name) return res.status(400).json({ error: 'name required' });
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  try {
+    const { rows } = await dbPool.query(
+      `INSERT INTO intakeai_offices (client_token, name, state, state_code, city, address, phone_number, timezone)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [ct, name, state || null, state_code || null, city || null, address || null, phone_number || null, timezone || 'America/New_York']
+    );
+    res.json({ ok: true, office: rows[0] });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── Update an office ──────────────────────────────────────────────────────────
+app.patch('/api/enterprise/offices/:id', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  const { id } = req.params;
+  const fields = ['name', 'state', 'state_code', 'city', 'address', 'phone_number', 'timezone', 'active'];
+  const sets = [], vals = [];
+  fields.forEach(f => {
+    if (req.body[f] !== undefined) { sets.push(`${f}=$${vals.length + 1}`); vals.push(req.body[f]); }
+  });
+  if (!sets.length) return res.status(400).json({ error: 'no fields to update' });
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  try {
+    vals.push(id, ct);
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_offices SET ${sets.join(',')} WHERE id=$${vals.length - 1} AND client_token=$${vals.length} RETURNING *`,
+      vals
+    );
+    if (!rows.length) return res.status(404).json({ error: 'office not found' });
+    res.json({ ok: true, office: rows[0] });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── Delete an office ──────────────────────────────────────────────────────────
+app.delete('/api/enterprise/offices/:id', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  try {
+    await dbPool.query(
+      `DELETE FROM intakeai_offices WHERE id=$1 AND client_token=$2`,
+      [req.params.id, ct]
+    );
+    // Unassign attorneys from this office
+    await dbPool.query(
+      `UPDATE intakeai_attorneys SET office_id=NULL WHERE office_id=$1 AND client_token=$2`,
+      [req.params.id, ct]
+    );
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── Assign attorney to office ─────────────────────────────────────────────────
+app.patch('/api/enterprise/attorneys/:token/office', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  const { office_id } = req.body || {};
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  try {
+    await dbPool.query(
+      `UPDATE intakeai_attorneys SET office_id=$1 WHERE attorney_token=$2 AND client_token=$3`,
+      [office_id || null, req.params.token, ct]
+    );
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── Enterprise overview — consolidated stats across all offices ───────────────
+app.get('/api/enterprise/overview', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.json({ offices: 0, attorneys: 0, leads_30d: 0, states: [] });
+  try {
+    const [officeRes, attyRes, leadRes, stateRes] = await Promise.all([
+      dbPool.query(`SELECT COUNT(*) AS cnt FROM intakeai_offices WHERE client_token=$1 AND active=TRUE`, [ct]),
+      dbPool.query(`SELECT COUNT(*) AS cnt FROM intakeai_attorneys WHERE client_token=$1 AND active=TRUE`, [ct]),
+      dbPool.query(`SELECT COUNT(*) AS cnt FROM intakeai_leads WHERE client_token=$1 AND created_at > NOW() - INTERVAL '30 days'`, [ct]),
+      dbPool.query(`SELECT DISTINCT state_code FROM intakeai_offices WHERE client_token=$1 AND state_code IS NOT NULL AND active=TRUE ORDER BY state_code`, [ct]),
+    ]);
+    // Per-office breakdown
+    const { rows: officeBreakdown } = await dbPool.query(
+      `SELECT o.id, o.name, o.state, o.state_code, o.city, o.phone_number,
+              COUNT(DISTINCT a.attorney_token) AS attorneys,
+              COUNT(DISTINCT l.id) FILTER (WHERE l.created_at > NOW() - INTERVAL '30 days') AS leads_30d
+       FROM intakeai_offices o
+       LEFT JOIN intakeai_attorneys a ON a.office_id=o.id AND a.client_token=o.client_token
+       LEFT JOIN intakeai_leads l ON l.office_id=o.id AND l.client_token=o.client_token
+       WHERE o.client_token=$1 AND o.active=TRUE
+       GROUP BY o.id, o.name, o.state, o.state_code, o.city, o.phone_number
+       ORDER BY leads_30d DESC`,
+      [ct]
+    ).catch(() => ({ rows: [] }));
+    res.json({
+      offices:    parseInt(officeRes.rows[0]?.cnt || 0, 10),
+      attorneys:  parseInt(attyRes.rows[0]?.cnt || 0, 10),
+      leads_30d:  parseInt(leadRes.rows[0]?.cnt || 0, 10),
+      states:     stateRes.rows.map(r => r.state_code),
+      breakdown:  officeBreakdown,
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
 });
 
 // ── Car Mode — full-screen hands-free AI + GPS interface ─────────────────────
