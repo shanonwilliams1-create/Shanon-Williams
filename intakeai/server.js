@@ -7011,6 +7011,12 @@ async function saveLead(leadData) {
          leadData.preferred_contact||null, leadData.caller_phone||null,
          leadData.caller_state||null, resolvedOfficeId]
       );
+      // Log lead creation to activity timeline
+      logLeadActivity(leadToken, leadData.client_token, 'created',
+        `Lead received via ${leadData.source || 'phone'}${leadData.case_type ? ` · ${leadData.case_type}` : ''}`,
+        { source: leadData.source, case_type: leadData.case_type }
+      ).catch(() => {});
+
       // Auto-enroll in matching follow-up sequences (fire-and-forget)
       if (leadData.client_token) {
         dbPool.query(`
@@ -7050,6 +7056,11 @@ async function saveLead(leadData) {
             [distToken, leadToken]
           );
           lead.auto_assigned_to = distToken;
+          // Log auto-assignment
+          logLeadActivity(leadToken, leadData.client_token, 'assignment',
+            `Auto-assigned to attorney via distribution rules`,
+            { attorney_token: distToken }
+          ).catch(() => {});
         }
       } catch { /* distribution failure never blocks the lead */ }
 
@@ -8407,6 +8418,14 @@ app.patch('/api/attorney/leads/:token', requireAttorneyAuth, async (req, res) =>
     );
     if (!rows.length) return res.status(404).json({ error: 'Lead not found or not yours' });
     await auditLog(req.attorney.attorney_token, 'lead_updated', req.params.token, req.ip, JSON.stringify(req.body));
+    // Log status/notes changes to activity timeline (fire-and-forget)
+    if (req.body.attorney_status) {
+      logLeadActivity(req.params.token, req.attorney.client_token, 'status_change',
+        `Status updated to "${req.body.attorney_status}"`,
+        { new_status: req.body.attorney_status },
+        req.attorney.attorney_token, req.attorney.name
+      ).catch(() => {});
+    }
     res.json({ ok: true, lead: rows[0] });
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -11701,6 +11720,12 @@ app.patch('/api/enterprise/leads/:token/reassign', requireAttorneyAuth, async (r
     );
     if (!rows.length) return res.status(404).json({ error: 'Lead not found' });
     logAuditReq(req, 'lead_reassigned', `lead:${req.params.token}`, `assigned_to:${newToken || 'unassigned'}`);
+    // Log reassignment to activity timeline
+    logLeadActivity(req.params.token, ct, 'assignment',
+      newToken ? `Reassigned by ${req.attorney.name || 'admin'}` : `Unassigned by ${req.attorney.name || 'admin'}`,
+      { attorney_token: newToken || null },
+      req.attorney.attorney_token, req.attorney.name
+    ).catch(() => {});
     res.json({ ok: true, lead: rows[0] });
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -19103,6 +19128,119 @@ app.post('/api/enterprise/duplicates/scan', requireAttorneyAuth, async (req, res
   })();
 });
 
+// ── Lead Activity Timeline ────────────────────────────────────────────────────
+
+async function ensureLeadActivityTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_lead_activity (
+      id             SERIAL PRIMARY KEY,
+      lead_token     TEXT NOT NULL,
+      client_token   TEXT NOT NULL,
+      attorney_token TEXT,
+      attorney_name  TEXT,
+      note_type      TEXT NOT NULL DEFAULT 'note',
+      body           TEXT NOT NULL,
+      metadata       JSONB,
+      created_at     TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_lead_activity_lead
+    ON intakeai_lead_activity(lead_token, created_at DESC)`);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_lead_activity_client
+    ON intakeai_lead_activity(client_token, created_at DESC)`);
+}
+
+// Log a single activity entry — fire-and-forget safe (never throws)
+async function logLeadActivity(leadToken, clientToken, noteType, body, metadata = null, attorneyToken = null, attorneyName = null) {
+  if (!dbPool || !leadToken || !clientToken) return;
+  try {
+    await dbPool.query(
+      `INSERT INTO intakeai_lead_activity
+         (lead_token, client_token, attorney_token, attorney_name, note_type, body, metadata)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [leadToken, clientToken, attorneyToken || null, attorneyName || null,
+       noteType, body, metadata ? JSON.stringify(metadata) : null]
+    );
+  } catch { /* never block callers */ }
+}
+
+// GET /api/leads/:token/timeline — fetch activity log for a lead
+app.get('/api/leads/:token/timeline', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.json({ events: [] });
+  const ct = req.attorney.client_token;
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT id, lead_token, attorney_token, attorney_name, note_type, body, metadata, created_at
+       FROM intakeai_lead_activity
+       WHERE lead_token=$1 AND client_token=$2
+       ORDER BY created_at DESC
+       LIMIT 200`,
+      [req.params.token, ct]
+    );
+    res.json({ events: rows });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// POST /api/leads/:token/notes — add a manual note to a lead's timeline
+app.post('/api/leads/:token/notes', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const { body } = req.body || {};
+  if (!body || !body.trim()) return res.status(400).json({ error: 'Note body required' });
+  const ct = req.attorney.client_token;
+  const at = req.attorney.attorney_token;
+  try {
+    // Verify lead belongs to this firm
+    const { rows: leadRows } = await dbPool.query(
+      `SELECT lead_token FROM intakeai_leads WHERE lead_token=$1 AND client_token=$2`,
+      [req.params.token, ct]
+    );
+    if (!leadRows.length) return res.status(404).json({ error: 'Lead not found' });
+    await logLeadActivity(req.params.token, ct, 'note', body.trim(), null, at, req.attorney.name);
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// GET /api/enterprise/activity-feed — recent activity across all firm leads (admin)
+app.get('/api/enterprise/activity-feed', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.json({ events: [] });
+  const ct  = req.attorney.client_token;
+  const limit = Math.min(parseInt(req.query.limit) || 50, 200);
+  const offset = parseInt(req.query.offset) || 0;
+  const noteType = req.query.type || '';
+  const leadToken = req.query.lead_token || '';
+  try {
+    const conditions = ['a.client_token=$1'];
+    const vals = [ct];
+    if (noteType) { vals.push(noteType); conditions.push(`a.note_type=$${vals.length}`); }
+    if (leadToken) { vals.push(leadToken); conditions.push(`a.lead_token=$${vals.length}`); }
+    vals.push(limit); vals.push(offset);
+    const { rows } = await dbPool.query(
+      `SELECT a.id, a.lead_token, a.attorney_token, a.attorney_name, a.note_type,
+              a.body, a.metadata, a.created_at,
+              l.name AS lead_name, l.case_type, l.attorney_status
+       FROM intakeai_lead_activity a
+       LEFT JOIN intakeai_leads l ON l.lead_token = a.lead_token
+       WHERE ${conditions.join(' AND ')}
+       ORDER BY a.created_at DESC
+       LIMIT $${vals.length - 1} OFFSET $${vals.length}`,
+      vals
+    );
+    const { rows: totalRow } = await dbPool.query(
+      `SELECT COUNT(*) AS total FROM intakeai_lead_activity a WHERE a.client_token=$1`,
+      [ct]
+    );
+    res.json({ events: rows, total: parseInt(totalRow[0]?.total || 0) });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // ── AI Lead Scoring ───────────────────────────────────────────────────────────
 
 async function ensureLeadScoringTable() {
@@ -19186,6 +19324,14 @@ Scoring tiers:
         typeof score === 'number' ? Math.min(100, Math.max(0, score)) : null,
         tier || null, urgency || null, estimated_value || null,
         Array.isArray(key_factors) ? key_factors : [], reasoning || null, CLAUDE_MODEL]);
+    // Log AI score to activity timeline
+    const scoreVal = typeof score === 'number' ? Math.min(100, Math.max(0, score)) : null;
+    if (scoreVal !== null) {
+      logLeadActivity(leadToken, clientToken, 'score',
+        `AI scored ${scoreVal}/100 — ${tier || 'untiered'}${urgency ? `, urgency: ${urgency}` : ''}`,
+        { score: scoreVal, tier, urgency }
+      ).catch(() => {});
+    }
   } catch (e) {
     console.error('[scoring] scoreLeadWithAI error:', e.message);
   }
@@ -19755,6 +19901,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureAvailabilityTables())
     .then(() => ensureFollowupSequenceTables())
     .then(() => ensureConflictsTable())
+    .then(() => ensureLeadActivityTable())
     .then(() => ensureDocTemplateTables())
     .then(() => ensureBroadcastsTables())
     .then(() => ensureDistributionTables())

@@ -685,6 +685,18 @@ export default function AttorneyDashboard() {
   const [docGenLeadToken, setDocGenLeadToken]     = useState('');
   const [docCopied, setDocCopied]                 = useState(false);
 
+  // Lead activity timeline
+  const [leadTimeline, setLeadTimeline]             = useState({});  // token → events[]
+  const [timelineFetching, setTimelineFetching]     = useState({});  // token → bool
+  const [timelineNoteText, setTimelineNoteText]     = useState({});  // token → string
+  const [timelineNoteSaving, setTimelineNoteSaving] = useState({});  // token → bool
+  const [activityFeed, setActivityFeed]             = useState([]);
+  const [activityFeedTotal, setActivityFeedTotal]   = useState(0);
+  const [activityFeedFetched, setActivityFeedFetched] = useState(false);
+  const [activityFeedLoading, setActivityFeedLoading] = useState(false);
+  const [activityFeedType, setActivityFeedType]     = useState('');
+  const [activityFeedOffset, setActivityFeedOffset] = useState(0);
+
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
   const [emailContactTotal, setEmailContactTotal] = useState(0);
@@ -1936,6 +1948,55 @@ export default function AttorneyDashboard() {
       const data = await res.json();
       if (data.body) setDocGenResult(data.body);
     } catch { /* silent */ } finally { setDocGenerating(false); }
+  };
+
+  // ── Lead activity timeline helpers ───────────────────────────────────────────
+
+  const fetchLeadTimeline = async (token) => {
+    if (!token || timelineFetching[token]) return;
+    setTimelineFetching(p => ({ ...p, [token]: true }));
+    try {
+      const res  = await fetch(`/api/leads/${token}/timeline`, { credentials: 'include' });
+      const data = await res.json();
+      setLeadTimeline(p => ({ ...p, [token]: data.events || [] }));
+    } catch { /* silent */ } finally {
+      setTimelineFetching(p => ({ ...p, [token]: false }));
+    }
+  };
+
+  const postLeadNote = async (token) => {
+    const text = (timelineNoteText[token] || '').trim();
+    if (!text) return;
+    setTimelineNoteSaving(p => ({ ...p, [token]: true }));
+    try {
+      await fetch(`/api/leads/${token}/notes`, {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ body: text }),
+      });
+      setTimelineNoteText(p => ({ ...p, [token]: '' }));
+      // Refresh timeline
+      setLeadTimeline(p => ({ ...p, [token]: undefined }));
+      fetchLeadTimeline(token);
+    } catch { /* silent */ } finally {
+      setTimelineNoteSaving(p => ({ ...p, [token]: false }));
+    }
+  };
+
+  const fetchActivityFeed = async (reset = true) => {
+    setActivityFeedLoading(true);
+    const offset = reset ? 0 : activityFeedOffset;
+    try {
+      const params = new URLSearchParams({ limit: 50, offset });
+      if (activityFeedType) params.set('type', activityFeedType);
+      const res  = await fetch(`/api/enterprise/activity-feed?${params}`, { credentials: 'include' });
+      const data = await res.json();
+      const events = data.events || [];
+      setActivityFeed(reset ? events : prev => [...prev, ...events]);
+      setActivityFeedTotal(data.total || 0);
+      setActivityFeedFetched(true);
+      setActivityFeedOffset(offset + events.length);
+    } catch { /* silent */ } finally { setActivityFeedLoading(false); }
   };
 
   const createFollowupSequence = async () => {
@@ -6080,7 +6141,11 @@ export default function AttorneyDashboard() {
                         </button>
                       )}
                       <button
-                        onClick={() => setExpanded(isOpen ? null : lead.lead_token)}
+                        onClick={() => {
+                          const next = isOpen ? null : lead.lead_token;
+                          setExpanded(next);
+                          if (next && !leadTimeline[next]) fetchLeadTimeline(next);
+                        }}
                         className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-50 rounded-lg transition-colors">
                         <ChevronDown size={16} className={`transition-transform ${isOpen ? 'rotate-180' : ''}`} />
                       </button>
@@ -6459,6 +6524,75 @@ export default function AttorneyDashboard() {
                           </div>
                         </div>
                       )}
+
+                      {/* ── Activity Timeline (always visible when expanded) ── */}
+                      {(() => {
+                        const TOKEN_META = {
+                          created:       { icon: '🟢', label: 'Received',   color: 'text-green-600' },
+                          status_change: { icon: '🔄', label: 'Status',     color: 'text-blue-600'  },
+                          assignment:    { icon: '👤', label: 'Assigned',   color: 'text-violet-600'},
+                          score:         { icon: '🎯', label: 'Scored',     color: 'text-amber-600' },
+                          note:          { icon: '📝', label: 'Note',       color: 'text-gray-600'  },
+                          outreach:      { icon: '📤', label: 'Outreach',   color: 'text-indigo-600'},
+                          followup:      { icon: '🔔', label: 'Follow-up',  color: 'text-orange-600'},
+                          conflict:      { icon: '⚠️', label: 'Conflict',   color: 'text-red-600'   },
+                        };
+                        const events = leadTimeline[lead.lead_token] || [];
+                        const loading = timelineFetching[lead.lead_token];
+                        return (
+                          <div className="border-t border-gray-100 pt-3">
+                            <p className="text-xs font-semibold text-gray-500 mb-2">Activity Timeline</p>
+                            {loading && !events.length ? (
+                              <div className="flex items-center gap-2 text-xs text-gray-400 py-2">
+                                <Loader size={11} className="animate-spin" /> Loading…
+                              </div>
+                            ) : (
+                              <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                                {events.length === 0 && (
+                                  <p className="text-xs text-gray-400 italic">No activity yet.</p>
+                                )}
+                                {events.map(ev => {
+                                  const meta = TOKEN_META[ev.note_type] || { icon: '•', label: ev.note_type, color: 'text-gray-500' };
+                                  const evDate = new Date(ev.created_at);
+                                  return (
+                                    <div key={ev.id} className="flex items-start gap-2 text-xs">
+                                      <span className="flex-shrink-0 w-5 text-center mt-0.5">{meta.icon}</span>
+                                      <div className="min-w-0 flex-1">
+                                        <span className={`font-medium ${meta.color}`}>{meta.label}</span>
+                                        {' · '}
+                                        <span className="text-gray-700">{ev.body}</span>
+                                        {ev.attorney_name && (
+                                          <span className="text-gray-400"> — {ev.attorney_name}</span>
+                                        )}
+                                      </div>
+                                      <span className="flex-shrink-0 text-gray-300 whitespace-nowrap">
+                                        {evDate.toLocaleDateString()} {evDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                      </span>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                            {/* Add note */}
+                            <div className="flex gap-2 mt-2">
+                              <input
+                                type="text"
+                                value={timelineNoteText[lead.lead_token] || ''}
+                                onChange={e => setTimelineNoteText(p => ({ ...p, [lead.lead_token]: e.target.value }))}
+                                onKeyDown={e => { if (e.key === 'Enter') postLeadNote(lead.lead_token); }}
+                                placeholder="Add a note…"
+                                className="flex-1 text-xs border border-gray-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-300 bg-gray-50 placeholder-gray-300"
+                              />
+                              <button
+                                onClick={() => postLeadNote(lead.lead_token)}
+                                disabled={!timelineNoteText[lead.lead_token]?.trim() || timelineNoteSaving[lead.lead_token]}
+                                className="px-3 py-1.5 text-xs bg-violet-600 text-white font-semibold rounded-lg hover:bg-violet-700 disabled:opacity-40 transition-colors">
+                                {timelineNoteSaving[lead.lead_token] ? '…' : 'Add'}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
                 </div>
@@ -6994,8 +7128,9 @@ export default function AttorneyDashboard() {
                   { id: 'scoring',     label: `🎯 AI Scoring${scoreDistrib ? ` (${scoreDistrib.total})` : ''}` },
                   { id: 'duplicates',  label: `🔁 Duplicates${dupeStats?.pending > 0 ? ` (${dupeStats.pending})` : ''}` },
                   { id: 'broadcasts',  label: `📢 Broadcasts${broadcastUnread > 0 ? ` (${broadcastUnread})` : ''}` },
-                  { id: 'analytics',   label: '📊 Source ROI' },
-                  { id: 'doctemplates', label: '📄 Doc Templates' },
+                  { id: 'analytics',     label: '📊 Source ROI' },
+                  { id: 'doctemplates',  label: '📄 Doc Templates' },
+                  { id: 'activityfeed',  label: `🕐 Activity Feed${activityFeedTotal > 0 ? ` (${activityFeedTotal})` : ''}` },
                   ...(attorney?.is_firm_admin ? [
                     { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
                     { id: 'security', label: `🛡 Security${secEventsTotal > 0 && enterpriseView === 'security' ? ` (${secEventsTotal})` : ''}` },
@@ -7016,6 +7151,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'broadcasts'  && !broadcastsFetched)        fetchBroadcasts();
                     if (v.id === 'analytics'   && !analyticsFetched)         fetchAnalytics();
                     if (v.id === 'doctemplates' && !docTemplatesFetched)     fetchDocTemplates();
+                    if (v.id === 'activityfeed' && !activityFeedFetched)     fetchActivityFeed();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
                   }}
@@ -9993,6 +10129,133 @@ export default function AttorneyDashboard() {
                             )}
                           </div>
                         </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* ── Activity Feed view ── */}
+              {enterpriseView === 'activityfeed' && (() => {
+                const TYPE_OPTS = [
+                  { value: '',              label: 'All activity' },
+                  { value: 'created',       label: '🟢 Received' },
+                  { value: 'status_change', label: '🔄 Status changes' },
+                  { value: 'assignment',    label: '👤 Assignments' },
+                  { value: 'score',         label: '🎯 AI Scores' },
+                  { value: 'note',          label: '📝 Notes' },
+                  { value: 'outreach',      label: '📤 Outreach' },
+                  { value: 'followup',      label: '🔔 Follow-ups' },
+                  { value: 'conflict',      label: '⚠️ Conflicts' },
+                ];
+                const TYPE_META = {
+                  created:       { icon: '🟢', color: 'bg-green-50 border-green-200'   },
+                  status_change: { icon: '🔄', color: 'bg-blue-50 border-blue-200'     },
+                  assignment:    { icon: '👤', color: 'bg-violet-50 border-violet-200' },
+                  score:         { icon: '🎯', color: 'bg-amber-50 border-amber-200'   },
+                  note:          { icon: '📝', color: 'bg-gray-50 border-gray-200'     },
+                  outreach:      { icon: '📤', color: 'bg-indigo-50 border-indigo-200' },
+                  followup:      { icon: '🔔', color: 'bg-orange-50 border-orange-200' },
+                  conflict:      { icon: '⚠️', color: 'bg-red-50 border-red-200'       },
+                };
+                const fmtTime = ts => {
+                  const d = new Date(ts);
+                  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+                    + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                };
+                return (
+                  <div className="space-y-5">
+                    {/* Header */}
+                    <div className="flex items-center justify-between flex-wrap gap-3">
+                      <div>
+                        <h3 className="text-lg font-bold text-gray-900">Activity Feed</h3>
+                        <p className="text-sm text-gray-500 mt-0.5">Every event across all firm leads — status changes, notes, assignments, AI scores</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={activityFeedType}
+                          onChange={e => { setActivityFeedType(e.target.value); setActivityFeedFetched(false); setActivityFeedOffset(0); }}
+                          className="text-sm border border-gray-200 rounded-lg px-3 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-violet-300">
+                          {TYPE_OPTS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                        </select>
+                        <button
+                          onClick={() => { setActivityFeedFetched(false); setActivityFeedOffset(0); fetchActivityFeed(true); }}
+                          disabled={activityFeedLoading}
+                          className="px-3 py-1.5 text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded-lg transition-colors disabled:opacity-50">
+                          {activityFeedLoading ? <Loader size={14} className="animate-spin" /> : '↻ Refresh'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Stats row */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      {[
+                        { label: 'Total Events', val: activityFeedTotal, icon: '📊' },
+                        { label: 'Showing',      val: activityFeed.length, icon: '📋' },
+                        { label: 'Status Changes', val: activityFeed.filter(e => e.note_type === 'status_change').length, icon: '🔄' },
+                        { label: 'Notes Added',  val: activityFeed.filter(e => e.note_type === 'note').length, icon: '📝' },
+                      ].map(s => (
+                        <div key={s.label} className="bg-white rounded-xl border border-gray-200 p-3 text-center">
+                          <p className="text-xl">{s.icon}</p>
+                          <p className="text-xl font-bold text-gray-900 tabular-nums mt-1">{s.val}</p>
+                          <p className="text-xs text-gray-500">{s.label}</p>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Event list */}
+                    {activityFeedLoading && !activityFeedFetched ? (
+                      <div className="flex items-center justify-center gap-2 py-12 text-gray-400">
+                        <Loader size={18} className="animate-spin" /> Loading activity…
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {activityFeed.length === 0 && (
+                          <div className="text-center py-12 text-gray-400">
+                            <p className="text-3xl mb-2">🕐</p>
+                            <p className="font-medium">No activity recorded yet</p>
+                            <p className="text-sm mt-1">Events appear here as leads are received, scored, and worked</p>
+                          </div>
+                        )}
+                        {activityFeed.map(ev => {
+                          const meta = TYPE_META[ev.note_type] || { icon: '•', color: 'bg-gray-50 border-gray-200' };
+                          return (
+                            <div key={ev.id} className={`flex items-start gap-3 p-3 rounded-xl border ${meta.color} transition-all`}>
+                              <span className="text-lg leading-none mt-0.5 flex-shrink-0">{meta.icon}</span>
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-start justify-between gap-2 flex-wrap">
+                                  <div className="min-w-0">
+                                    {ev.lead_name && (
+                                      <span className="text-sm font-semibold text-gray-900">{ev.lead_name}</span>
+                                    )}
+                                    {ev.case_type && (
+                                      <span className="ml-1.5 text-xs text-gray-500">{ev.case_type}</span>
+                                    )}
+                                    <p className="text-sm text-gray-700 mt-0.5">{ev.body}</p>
+                                    {ev.attorney_name && (
+                                      <p className="text-xs text-gray-400 mt-0.5">by {ev.attorney_name}</p>
+                                    )}
+                                  </div>
+                                  <span className="text-xs text-gray-400 flex-shrink-0 whitespace-nowrap">{fmtTime(ev.created_at)}</span>
+                                </div>
+                                {ev.lead_token && (
+                                  <p className="text-xs text-gray-300 mt-1 font-mono">{ev.lead_token}</p>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                        {/* Load more */}
+                        {activityFeedFetched && activityFeed.length < activityFeedTotal && (
+                          <div className="text-center pt-2">
+                            <button
+                              onClick={() => fetchActivityFeed(false)}
+                              disabled={activityFeedLoading}
+                              className="px-5 py-2 text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded-xl transition-colors disabled:opacity-50">
+                              {activityFeedLoading ? 'Loading…' : `Load more (${activityFeedTotal - activityFeed.length} remaining)`}
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
