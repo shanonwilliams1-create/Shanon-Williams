@@ -431,20 +431,30 @@ function clearCookie(res, name) {
   res.setHeader('Set-Cookie', `${name}=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict`);
 }
 
+function toE164(raw) {
+  if (!raw) return '';
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length === 10) return `+1${digits}`;
+  if (digits.length === 11 && digits[0] === '1') return `+${digits}`;
+  if (raw.startsWith('+') && digits.length >= 7) return `+${digits}`;
+  return raw; // unknown format — pass through and let Twilio reject with a clear error
+}
+
 async function sendSMS(to, body) {
   if (!TWILIO_SID || !TWILIO_TOKEN) { console.error('SMS: missing TWILIO_ACCOUNT_SID or TWILIO_AUTH_TOKEN'); return false; }
   if (!TWILIO_FROM) { console.error('SMS: missing TWILIO_FROM_NUMBER env var'); return false; }
   if (!to) { console.error('SMS: no recipient number'); return false; }
+  const normalized = toE164(to);
   try {
     const auth = Buffer.from(`${TWILIO_SID}:${TWILIO_TOKEN}`).toString('base64');
     const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Messages.json`, {
       method: 'POST',
       headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ To: to, From: TWILIO_FROM, Body: body }).toString(),
+      body: new URLSearchParams({ To: normalized, From: TWILIO_FROM, Body: body }).toString(),
     });
     if (!r.ok) {
       const errBody = await r.text().catch(() => '');
-      console.error(`SMS: Twilio ${r.status} — ${errBody}`);
+      console.error(`SMS: Twilio ${r.status} to ${normalized} — ${errBody}`);
     }
     return r.ok;
   } catch (e) {
@@ -7347,6 +7357,7 @@ app.post('/api/onboarding/save', async (req, res) => {
       // Create attorney records for each person
       for (const [i, atty] of attorneys.entries()) {
         if (!atty.email && !atty.name) continue;
+        if (atty.phone) atty.phone = toE164(atty.phone); // normalize before storing
         const attyToken = i === 0 ? primaryToken : generateToken(16);
         const role = atty.role || 'associate';
         await dbPool.query(
