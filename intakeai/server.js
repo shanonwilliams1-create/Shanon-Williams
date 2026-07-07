@@ -9559,6 +9559,16 @@ async function initDb() {
       `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS trial_ends_at TIMESTAMPTZ`,
       `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS plan_activated_at TIMESTAMPTZ`,
     ]) { await dbPool.query(col).catch(() => {}); }
+
+    // Key-value store for caching Square plan IDs and other runtime config
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS intakeai_settings (
+        key        TEXT PRIMARY KEY,
+        value      TEXT,
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+
     await dbPool.query(`
       CREATE TABLE IF NOT EXISTS intakeai_attorneys (
         id              SERIAL PRIMARY KEY,

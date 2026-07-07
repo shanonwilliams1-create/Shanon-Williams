@@ -361,14 +361,18 @@ export default function AttorneyDashboard() {
   const [lawHistory, setLawHistory]         = useState([]);
   const [showCleanup, setShowCleanup]       = useState(() => !localStorage.getItem('cleanup_dismissed'));
   const [cleanupExpanded, setCleanupExpanded] = useState(false);
-  const [billingLoading, setBillingLoading] = useState(false);
-  const [billingStatus, setBillingStatus]   = useState(null);
+  const [billingLoading, setBillingLoading]   = useState(false);
+  const [billingStatus, setBillingStatus]     = useState(null);
   const [billingInvoices, setBillingInvoices] = useState([]);
-  const [billingFetched, setBillingFetched] = useState(false);
-  const [upgrading, setUpgrading]           = useState(null);
-  const [cancelling, setCancelling]         = useState(false);
-  const [cancelConfirm, setCancelConfirm]   = useState(false);
-  const [plans, setPlans]                   = useState([]);
+  const [billingFetched, setBillingFetched]   = useState(false);
+  const [upgrading, setUpgrading]             = useState(null);
+  const [cancelling, setCancelling]           = useState(false);
+  const [cancelConfirm, setCancelConfirm]     = useState(false);
+  const [plans, setPlans]                     = useState([]);
+  const [billingSaved, setBillingSaved]       = useState(() => {
+    const p = new URLSearchParams(window.location.search);
+    return p.get('billing') === 'success' ? (p.get('plan') || 'pro') : null;
+  });
   const [lastRefresh, setLastRefresh]   = useState(Date.now());
   const [fleetBots, setFleetBots]         = useState([]);
   const [fleetLoading, setFleetLoading]   = useState(false);
@@ -1273,7 +1277,14 @@ export default function AttorneyDashboard() {
     fetchVips();
     fetchConnectors();
     fetchDnd();
-  }, [fetchMe, fetchLeads, fetchVoicemails, fetchVips, fetchConnectors, fetchDnd]);
+    // If returning from Square checkout, switch to billing tab and refresh
+    const p = new URLSearchParams(window.location.search);
+    if (p.get('billing') === 'success') {
+      setTab('billing');
+      fetchBillingStatus();
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, [fetchMe, fetchLeads, fetchVoicemails, fetchVips, fetchConnectors, fetchDnd]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-refresh every 30 seconds
   useEffect(() => {
@@ -3311,6 +3322,20 @@ export default function AttorneyDashboard() {
 
         {tab === 'billing' && (
           <div className="space-y-5">
+            {billingSaved && (
+              <div className="flex items-center gap-3 p-4 bg-green-50 border border-green-200 rounded-2xl">
+                <div className="w-8 h-8 rounded-full bg-green-100 flex items-center justify-center flex-shrink-0">
+                  <Check size={16} className="text-green-600" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="font-semibold text-green-800 text-sm">Payment confirmed — welcome to IntakeAI {billingSaved.charAt(0).toUpperCase() + billingSaved.slice(1)}!</p>
+                  <p className="text-xs text-green-600">Your account is now active. Rachel is live and your dashboard is fully unlocked.</p>
+                </div>
+                <button onClick={() => setBillingSaved(null)} className="text-green-400 hover:text-green-600 flex-shrink-0">
+                  <XCircle size={16} />
+                </button>
+              </div>
+            )}
             {!billingFetched ? (
               <div className="text-center py-16 text-gray-400 text-sm">Loading billing info…</div>
             ) : (
@@ -3411,7 +3436,7 @@ export default function AttorneyDashboard() {
                       <p className="font-semibold text-gray-900 text-sm">Change Plan</p>
                     </div>
                     <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(200px,1fr))' }}>
-                      {plans.filter(p => p.key !== 'enterprise').map(p => {
+                      {plans.filter(p => p.key !== 'enterprise' && p.key !== 'custom').map(p => {
                         const isCurrent = (billingStatus?.plan || attorney?.plan || 'starter') === p.key;
                         return (
                           <div key={p.key} className={`rounded-xl border p-4 transition-all ${isCurrent ? 'border-violet-400 bg-violet-50' : 'border-gray-200 hover:border-violet-300'}`}>
