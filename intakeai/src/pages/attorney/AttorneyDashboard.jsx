@@ -631,6 +631,16 @@ export default function AttorneyDashboard() {
   const [enrollTarget, setEnrollTarget]           = useState({}); // seqId → lead_token
   const [enrollSaving, setEnrollSaving]           = useState({});
 
+  // AI Lead Scoring
+  const [leadScores, setLeadScores]         = useState([]);
+  const [scoreTotal, setScoreTotal]         = useState(0);
+  const [scoreDistrib, setScoreDistrib]     = useState(null);
+  const [scoresFetched, setScoresFetched]   = useState(false);
+  const [scoresLoading, setScoresLoading]   = useState(false);
+  const [scoresTier, setScoresTier]         = useState('all');
+  const [rescoring, setRescoring]           = useState({});
+  const [bulkRescoring, setBulkRescoring]   = useState(false);
+
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
   const [emailContactTotal, setEmailContactTotal] = useState(0);
@@ -1702,6 +1712,33 @@ export default function AttorneyDashboard() {
       setMyFollowupTasks(data.tasks || []);
       setFollowupTasksFetched(true);
     } catch { /* silent */ }
+  };
+
+  const fetchLeadScores = async (tier = scoresTier) => {
+    setScoresLoading(true);
+    try {
+      const [scoresRes, distribRes] = await Promise.all([
+        fetch(`/api/enterprise/lead-scores?tier=${tier}&limit=100`, { credentials: 'include' }),
+        fetch('/api/enterprise/lead-scores/distribution', { credentials: 'include' }),
+      ]);
+      const scoresData  = await scoresRes.json();
+      const distribData = await distribRes.json();
+      setLeadScores(scoresData.scores || []);
+      setScoreTotal(scoresData.total || 0);
+      setScoreDistrib(distribData);
+      setScoresFetched(true);
+    } catch { /* silent */ } finally { setScoresLoading(false); }
+  };
+
+  const rescoreLead = async (token) => {
+    setRescoring(p => ({ ...p, [token]: true }));
+    try {
+      const res  = await fetch(`/api/enterprise/lead-scores/rescore/${token}`, { method: 'POST', credentials: 'include' });
+      const data = await res.json();
+      if (data.score) {
+        setLeadScores(prev => prev.map(s => s.lead_token === token ? { ...s, ...data.score } : s));
+      }
+    } catch { /* silent */ } finally { setRescoring(p => ({ ...p, [token]: false })); }
   };
 
   const createFollowupSequence = async () => {
@@ -6753,6 +6790,7 @@ export default function AttorneyDashboard() {
                   { id: 'conflicts',     label: `⚖️ Conflicts${conflictHits.length > 0 ? ` (${conflictHits.length})` : ''}` },
                   { id: 'availability', label: '🗓 Availability' },
                   { id: 'followups',   label: `📬 Follow-ups${myFollowupTasks.length > 0 ? ` (${myFollowupTasks.length})` : ''}` },
+                  { id: 'scoring',     label: `🎯 AI Scoring${scoreDistrib ? ` (${scoreDistrib.total})` : ''}` },
                   ...(attorney?.is_firm_admin ? [
                     { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
                     { id: 'security', label: `🛡 Security${secEventsTotal > 0 && enterpriseView === 'security' ? ` (${secEventsTotal})` : ''}` },
@@ -6768,6 +6806,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'conflicts'     && !conflictHitsFetched)    { fetchConflictHits(); fetchConflictParties(); }
                     if (v.id === 'availability' && !availFetched)            { fetchMyAvailability(); if (attorney?.is_firm_admin) fetchAvailFleet(); }
                     if (v.id === 'followups'   && !followupTasksFetched)     { fetchMyFollowupTasks(); if (attorney?.is_firm_admin) fetchFollowupSequences(); }
+                    if (v.id === 'scoring'     && !scoresFetched)            fetchLeadScores();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
                   }}
@@ -9353,6 +9392,181 @@ export default function AttorneyDashboard() {
                         </div>
                       )}
                     </div>
+                  </div>
+                );
+              })()}
+
+              {/* ── AI Scoring view ── */}
+              {enterpriseView === 'scoring' && (() => {
+                const TIER_META = {
+                  hot:          { label: '🔥 Hot',          bg: 'bg-red-100',    text: 'text-red-700',    bar: 'bg-red-500'    },
+                  warm:         { label: '🌡️ Warm',         bg: 'bg-orange-100', text: 'text-orange-700', bar: 'bg-orange-400' },
+                  cold:         { label: '❄️ Cold',          bg: 'bg-blue-100',   text: 'text-blue-700',   bar: 'bg-blue-400'   },
+                  disqualified: { label: '✗ Disqualified',  bg: 'bg-gray-100',   text: 'text-gray-500',   bar: 'bg-gray-300'   },
+                };
+                const URGENCY_META = {
+                  immediate: { label: 'Immediate', color: 'text-red-600 font-bold' },
+                  high:      { label: 'High',      color: 'text-orange-600 font-semibold' },
+                  medium:    { label: 'Medium',    color: 'text-yellow-600' },
+                  low:       { label: 'Low',       color: 'text-gray-400' },
+                };
+                const totalScored = scoreDistrib?.total || 0;
+                const distRows = scoreDistrib?.distribution || [];
+                return (
+                  <div className="space-y-6">
+                    {/* Header */}
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h3 className="text-lg font-bold text-gray-900">AI Lead Scoring</h3>
+                        <p className="text-sm text-gray-500 mt-0.5">Every new lead is automatically evaluated by Claude and ranked 0–100</p>
+                      </div>
+                      {attorney?.is_firm_admin && (
+                        <button
+                          onClick={async () => {
+                            setBulkRescoring(true);
+                            try {
+                              await fetch('/api/enterprise/lead-scores/bulk-rescore', { method: 'POST', credentials: 'include' });
+                              setTimeout(() => { setScoresFetched(false); fetchLeadScores(); }, 5000);
+                            } catch { /* silent */ } finally { setBulkRescoring(false); }
+                          }}
+                          disabled={bulkRescoring}
+                          className="flex items-center gap-2 px-4 py-2 bg-violet-600 text-white text-sm font-semibold rounded-xl hover:bg-violet-700 disabled:opacity-50">
+                          {bulkRescoring ? <><Loader size={14} className="animate-spin" /> Scoring…</> : '⚡ Score Unscored Leads'}
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Distribution summary */}
+                    {scoresLoading && !scoresFetched ? (
+                      <div className="flex justify-center py-12"><Loader size={18} className="animate-spin text-violet-500" /></div>
+                    ) : (
+                      <>
+                        {/* Stats bar */}
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                          {['hot','warm','cold','disqualified'].map(tier => {
+                            const m = TIER_META[tier];
+                            const row = distRows.find(r => r.tier === tier);
+                            const count = row ? Number(row.count) : 0;
+                            const pct = totalScored ? Math.round(count / totalScored * 100) : 0;
+                            return (
+                              <button
+                                key={tier}
+                                onClick={() => { setScoresTier(tier === scoresTier ? 'all' : tier); fetchLeadScores(tier === scoresTier ? 'all' : tier); }}
+                                className={`rounded-2xl border p-4 text-left transition-all ${scoresTier === tier ? 'ring-2 ring-violet-500' : 'hover:shadow-sm'} ${m.bg} border-transparent`}>
+                                <p className={`text-xs font-bold ${m.text} mb-1`}>{m.label}</p>
+                                <p className={`text-2xl font-black ${m.text}`}>{count}</p>
+                                <div className="mt-2 h-1 rounded bg-white/50">
+                                  <div className={`h-1 rounded ${m.bar}`} style={{ width: `${pct}%` }} />
+                                </div>
+                                <p className="text-[10px] text-gray-400 mt-1">{pct}% of scored</p>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {/* Overall avg */}
+                        {scoreDistrib?.overall_avg != null && (
+                          <div className="flex items-center gap-3 bg-violet-50 border border-violet-100 rounded-2xl px-5 py-3">
+                            <span className="text-3xl font-black text-violet-700">{scoreDistrib.overall_avg}</span>
+                            <div>
+                              <p className="text-sm font-semibold text-violet-900">Firm average score</p>
+                              <p className="text-xs text-violet-500">Across {totalScored} scored lead{totalScored !== 1 ? 's' : ''}</p>
+                            </div>
+                            {scoresTier !== 'all' && (
+                              <button onClick={() => { setScoresTier('all'); fetchLeadScores('all'); }}
+                                className="ml-auto text-xs text-violet-600 hover:underline">Clear filter</button>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Lead table */}
+                        {leadScores.length === 0 ? (
+                          <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center">
+                            <p className="text-3xl mb-2">🎯</p>
+                            <p className="text-gray-500 text-sm">No scored leads yet. New leads are scored automatically within seconds of intake.</p>
+                            {attorney?.is_firm_admin && (
+                              <p className="text-xs text-gray-400 mt-2">Use "Score Unscored Leads" to backfill existing leads.</p>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+                            <div className="px-5 py-3 border-b border-gray-100 flex items-center justify-between">
+                              <p className="text-sm font-semibold text-gray-700">
+                                {scoresTier !== 'all' ? `${TIER_META[scoresTier]?.label} leads` : 'All scored leads'}
+                                <span className="text-gray-400 font-normal ml-1">({scoreTotal})</span>
+                              </p>
+                            </div>
+                            <div className="overflow-x-auto">
+                              <table className="w-full text-sm">
+                                <thead>
+                                  <tr className="border-b border-gray-100 bg-gray-50">
+                                    <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500">Score</th>
+                                    <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500">Lead</th>
+                                    <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500">Case type</th>
+                                    <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500">Tier</th>
+                                    <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500">Urgency</th>
+                                    <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500">Est. value</th>
+                                    <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500">Key factors</th>
+                                    <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500">Scored</th>
+                                    {attorney?.is_firm_admin && <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500"></th>}
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-50">
+                                  {leadScores.map(s => {
+                                    const tm = TIER_META[s.tier] || {};
+                                    const um = URGENCY_META[s.urgency] || {};
+                                    const scoreColor = s.score >= 75 ? 'text-red-600' : s.score >= 45 ? 'text-orange-500' : s.score >= 20 ? 'text-blue-500' : 'text-gray-400';
+                                    return (
+                                      <tr key={s.lead_token} className="hover:bg-gray-50/50 transition-colors">
+                                        <td className="px-4 py-3">
+                                          <span className={`text-xl font-black tabular-nums ${scoreColor}`}>{s.score ?? '—'}</span>
+                                          <div className="mt-1 h-1 w-10 rounded bg-gray-100">
+                                            <div className={`h-1 rounded ${tm.bar || 'bg-gray-300'}`} style={{ width: `${s.score ?? 0}%` }} />
+                                          </div>
+                                        </td>
+                                        <td className="px-4 py-3">
+                                          <p className="font-semibold text-gray-900 text-xs">{s.lead_name || s.lead_token?.slice(-8)}</p>
+                                          <p className="text-[10px] text-gray-400 font-mono mt-0.5">{s.lead_token?.slice(-8)}</p>
+                                        </td>
+                                        <td className="px-4 py-3 text-xs text-gray-600">{s.case_type || '—'}</td>
+                                        <td className="px-4 py-3">
+                                          {s.tier ? (
+                                            <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${tm.bg} ${tm.text}`}>{tm.label}</span>
+                                          ) : <span className="text-gray-300">—</span>}
+                                        </td>
+                                        <td className={`px-4 py-3 text-xs ${um.color || 'text-gray-400'}`}>{um.label || s.urgency || '—'}</td>
+                                        <td className="px-4 py-3 text-xs text-gray-600">{s.estimated_value || '—'}</td>
+                                        <td className="px-4 py-3 max-w-[200px]">
+                                          {s.key_factors?.length > 0 ? (
+                                            <ul className="space-y-0.5">
+                                              {s.key_factors.slice(0, 2).map((f, i) => (
+                                                <li key={i} className="text-[11px] text-gray-600 truncate">• {f}</li>
+                                              ))}
+                                              {s.key_factors.length > 2 && <li className="text-[10px] text-gray-400">+{s.key_factors.length - 2} more</li>}
+                                            </ul>
+                                          ) : <span className="text-gray-300 text-xs">—</span>}
+                                        </td>
+                                        <td className="px-4 py-3 text-[10px] text-gray-400">{s.scored_at ? new Date(s.scored_at).toLocaleDateString() : '—'}</td>
+                                        {attorney?.is_firm_admin && (
+                                          <td className="px-4 py-3">
+                                            <button
+                                              onClick={() => rescoreLead(s.lead_token)}
+                                              disabled={rescoring[s.lead_token]}
+                                              className="text-[11px] text-violet-600 hover:underline disabled:opacity-40">
+                                              {rescoring[s.lead_token] ? 'Scoring…' : 'Rescore'}
+                                            </button>
+                                          </td>
+                                        )}
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    )}
                   </div>
                 );
               })()}

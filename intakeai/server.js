@@ -7034,6 +7034,9 @@ async function saveLead(leadData) {
           }
         }).catch(() => {});
 
+      // AI lead scoring (fire-and-forget; never blocks lead creation)
+      scoreLeadWithAI(leadToken, leadData.client_token, leadData).catch(() => {});
+
       // Auto-assign via distribution rules (before alert loop; ignore errors)
       try {
         const distToken = await assignLeadByDistribution(leadData.client_token, leadData.case_type, resolvedOfficeId);
@@ -18407,6 +18410,190 @@ app.post('/api/custom-requests', requireAttorneyAuth, async (req, res) => {
   }
 });
 
+// ── AI Lead Scoring ───────────────────────────────────────────────────────────
+
+async function ensureLeadScoringTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_lead_scores (
+      id              SERIAL PRIMARY KEY,
+      lead_token      TEXT NOT NULL UNIQUE,
+      client_token    TEXT NOT NULL,
+      score           INTEGER CHECK(score >= 0 AND score <= 100),
+      tier            TEXT CHECK(tier IN ('hot','warm','cold','disqualified')),
+      urgency         TEXT CHECK(urgency IN ('immediate','high','medium','low')),
+      estimated_value TEXT,
+      key_factors     TEXT[],
+      reasoning       TEXT,
+      scored_at       TIMESTAMPTZ DEFAULT NOW(),
+      model_used      TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_lead_scores_client_tier  ON intakeai_lead_scores(client_token, tier);
+    CREATE INDEX IF NOT EXISTS idx_lead_scores_client_score ON intakeai_lead_scores(client_token, score DESC);
+  `);
+  console.log('[scoring] Table ready');
+}
+
+async function scoreLeadWithAI(leadToken, clientToken, leadData) {
+  if (!ANTHROPIC_KEY || !dbPool || !leadToken || !clientToken) return;
+  try {
+    const descText = (leadData.message || leadData.description || leadData.notes || '').slice(0, 800);
+    const prompt = `You are an expert legal intake analyst for a high-volume personal injury and civil litigation firm. Evaluate this intake lead and return a JSON object ONLY — no prose before or after the JSON.
+
+Lead details:
+- Name: ${leadData.name || 'Unknown'}
+- Case type: ${leadData.case_type || 'Not specified'}
+- Description: ${descText || 'None provided'}
+- Location: ${[leadData.city, leadData.state].filter(Boolean).join(', ') || 'Unknown'}
+- Urgency stated by caller: ${leadData.urgency || 'Not specified'}
+- Preferred contact: ${leadData.preferred_contact || 'Not specified'}
+- Source: ${leadData.source || 'Unknown'}
+
+Return ONLY valid JSON matching this schema exactly:
+{
+  "score": <integer 0-100>,
+  "tier": <"hot"|"warm"|"cold"|"disqualified">,
+  "urgency": <"immediate"|"high"|"medium"|"low">,
+  "estimated_value": <short string like "$50k-$250k" or "High" or "Unknown">,
+  "key_factors": [<up to 4 short strings, each under 60 chars>],
+  "reasoning": <1-2 sentence plain English explanation>
+}
+
+Scoring tiers:
+- hot (75-100): Clear liability, serious injury or major damages, statute deadline within 60 days, or high settlement value
+- warm (45-74): Viable claim, moderate damages, standard timeline, needs more info
+- cold (20-44): Weak or unclear facts, low damages, significant gaps in information
+- disqualified (0-19): No jurisdiction, obvious conflict, no viable claim, or abusive/spam submission`;
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({
+        model: CLAUDE_MODEL,
+        max_tokens: 512,
+        messages: [{ role: 'user', content: prompt }],
+      }),
+    });
+    if (!r.ok) return;
+    const d = await r.json();
+    const rawText = d.content?.[0]?.text || '';
+    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) return;
+    const parsed = JSON.parse(jsonMatch[0]);
+    const { score, tier, urgency, estimated_value, key_factors, reasoning } = parsed;
+    await dbPool.query(`
+      INSERT INTO intakeai_lead_scores
+        (lead_token, client_token, score, tier, urgency, estimated_value, key_factors, reasoning, scored_at, model_used)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW(),$9)
+      ON CONFLICT (lead_token) DO UPDATE SET
+        score=EXCLUDED.score, tier=EXCLUDED.tier, urgency=EXCLUDED.urgency,
+        estimated_value=EXCLUDED.estimated_value, key_factors=EXCLUDED.key_factors,
+        reasoning=EXCLUDED.reasoning, scored_at=NOW(), model_used=EXCLUDED.model_used
+    `, [leadToken, clientToken,
+        typeof score === 'number' ? Math.min(100, Math.max(0, score)) : null,
+        tier || null, urgency || null, estimated_value || null,
+        Array.isArray(key_factors) ? key_factors : [], reasoning || null, CLAUDE_MODEL]);
+  } catch (e) {
+    console.error('[scoring] scoreLeadWithAI error:', e.message);
+  }
+}
+
+// GET /api/enterprise/lead-scores/distribution
+app.get('/api/enterprise/lead-scores/distribution', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct = req.attorney.client_token;
+    const { rows } = await dbPool.query(`
+      SELECT tier, COUNT(*) AS count, ROUND(AVG(score)) AS avg_score
+      FROM intakeai_lead_scores WHERE client_token=$1 AND tier IS NOT NULL
+      GROUP BY tier
+    `, [ct]);
+    const total = rows.reduce((s, r) => s + Number(r.count), 0);
+    const { rows: [{ avg }] } = await dbPool.query(
+      `SELECT ROUND(AVG(score)) AS avg FROM intakeai_lead_scores WHERE client_token=$1 AND score IS NOT NULL`, [ct]
+    ).catch(() => ({ rows: [{ avg: null }] }));
+    res.json({ distribution: rows, total, overall_avg: avg });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/lead-scores  ?tier=hot&page=1&limit=50
+app.get('/api/enterprise/lead-scores', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct   = req.attorney.client_token;
+    const tier = req.query.tier;
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const lim  = Math.min(100, parseInt(req.query.limit) || 50);
+    const off  = (page - 1) * lim;
+    const params = [ct];
+    let where = 'WHERE s.client_token=$1';
+    if (tier && tier !== 'all') { params.push(tier); where += ` AND s.tier=$${params.length}`; }
+    const { rows } = await dbPool.query(`
+      SELECT s.*, l.name AS lead_name, l.case_type, l.created_at AS lead_created_at,
+             l.claimed_by, l.status AS lead_status
+      FROM intakeai_lead_scores s
+      LEFT JOIN intakeai_leads l ON l.lead_token=s.lead_token
+      ${where}
+      ORDER BY s.score DESC NULLS LAST, s.scored_at DESC
+      LIMIT ${lim} OFFSET ${off}
+    `, params);
+    const { rows: [{ count }] } = await dbPool.query(
+      `SELECT COUNT(*) AS count FROM intakeai_lead_scores s ${where}`, params
+    );
+    res.json({ scores: rows, total: Number(count), page, limit: lim });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/leads/:token/score  (attorney can check score on any lead they can access)
+app.get('/api/leads/:token/score', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_lead_scores WHERE lead_token=$1 AND client_token=$2`,
+      [req.params.token, req.attorney.client_token]
+    );
+    res.json({ score: rows[0] || null });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/enterprise/lead-scores/rescore/:token  (admin only — manual rescore)
+app.post('/api/enterprise/lead-scores/rescore/:token', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
+  try {
+    const ct = req.attorney.client_token;
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_leads WHERE lead_token=$1 AND client_token=$2`, [req.params.token, ct]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Lead not found' });
+    await scoreLeadWithAI(req.params.token, ct, rows[0]);
+    logAuditReq(req, 'lead_rescore', 'lead', req.params.token);
+    const { rows: [s] } = await dbPool.query(
+      `SELECT * FROM intakeai_lead_scores WHERE lead_token=$1`, [req.params.token]
+    );
+    res.json({ score: s || null });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/enterprise/lead-scores/bulk-rescore  (admin — rescores unscored leads in background)
+app.post('/api/enterprise/lead-scores/bulk-rescore', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
+  const ct = req.attorney.client_token;
+  // Respond immediately; scoring runs in background
+  res.json({ message: 'Bulk rescore started', note: 'Scores will appear as they complete' });
+  (async () => {
+    try {
+      const { rows } = await dbPool.query(`
+        SELECT l.* FROM intakeai_leads l
+        LEFT JOIN intakeai_lead_scores s ON s.lead_token=l.lead_token
+        WHERE l.client_token=$1 AND s.id IS NULL
+        ORDER BY l.created_at DESC LIMIT 200
+      `, [ct]);
+      for (const lead of rows) {
+        await scoreLeadWithAI(lead.lead_token, ct, lead);
+        await new Promise(r => setTimeout(r, 300)); // rate-limit: ~3 calls/sec
+      }
+      logAuditReq(req, 'bulk_rescore', 'leads', `${rows.length} leads`);
+    } catch (e) { console.error('[scoring] bulk rescore error:', e.message); }
+  })();
+});
+
 // ── Custom Quote Calculator ───────────────────────────────────────────────────
 
 async function ensureQuoteLeadsTable() {
@@ -18876,6 +19063,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureFollowupSequenceTables())
     .then(() => ensureConflictsTable())
     .then(() => ensureDistributionTables())
+    .then(() => ensureLeadScoringTable())
     .then(() => ensureQuoteLeadsTable())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))
