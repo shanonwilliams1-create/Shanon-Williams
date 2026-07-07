@@ -527,6 +527,17 @@ export default function AttorneyDashboard() {
   const [analyticsToggling, setAnalyticsToggling]         = useState(false);
   const [analyticsAcknowledged, setAnalyticsAcknowledged] = useState(false);
 
+  // Escalation workflows
+  const [escalationRules, setEscalationRules]             = useState([]);
+  const [escalationFetched, setEscalationFetched]         = useState(false);
+  const [escalationLoading, setEscalationLoading]         = useState(false);
+  const [escalationStale, setEscalationStale]             = useState([]);
+  const [escalationEvents, setEscalationEvents]           = useState([]);
+  const [escalationEventsLoading, setEscalationEventsLoading] = useState(false);
+  const [escalationSaving, setEscalationSaving]           = useState(false);
+  const [showNewRuleForm, setShowNewRuleForm]             = useState(false);
+  const [newRule, setNewRule]                             = useState({ rule_name:'', trigger_type:'unclaimed', threshold_hours:2, notify_target:'firm_admin', notify_email:'', office_id:'' });
+
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
   const [emailContactTotal, setEmailContactTotal] = useState(0);
@@ -1365,6 +1376,68 @@ export default function AttorneyDashboard() {
         else { setPerfData([]); setPerfFirm({}); setPerfFetched(false); }
       }
     } catch { /* silent */ } finally { setAnalyticsToggling(false); }
+  };
+
+  const fetchEscalation = async () => {
+    setEscalationLoading(true);
+    try {
+      const [rulesRes, staleRes] = await Promise.all([
+        fetch('/api/enterprise/escalation-rules', { credentials: 'include' }),
+        fetch('/api/enterprise/escalation-rules/stale-leads', { credentials: 'include' }),
+      ]);
+      const [rData, sData] = await Promise.all([rulesRes.json(), staleRes.json()]);
+      setEscalationRules(rData.rules || []);
+      setEscalationStale(sData.leads || []);
+      setEscalationFetched(true);
+    } catch { /* silent */ } finally { setEscalationLoading(false); }
+  };
+
+  const fetchEscalationEvents = async () => {
+    setEscalationEventsLoading(true);
+    try {
+      const res  = await fetch('/api/enterprise/escalation-rules/events', { credentials: 'include' });
+      const data = await res.json();
+      setEscalationEvents(data.events || []);
+    } catch { /* silent */ } finally { setEscalationEventsLoading(false); }
+  };
+
+  const createEscalationRule = async () => {
+    if (!newRule.rule_name.trim() || !newRule.trigger_type || !newRule.threshold_hours) return;
+    setEscalationSaving(true);
+    try {
+      const res  = await fetch('/api/enterprise/escalation-rules', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...newRule, threshold_hours: parseFloat(newRule.threshold_hours) }),
+      });
+      const data = await res.json();
+      if (data.rule) {
+        setEscalationRules(prev => [...prev, data.rule]);
+        setShowNewRuleForm(false);
+        setNewRule({ rule_name:'', trigger_type:'unclaimed', threshold_hours:2, notify_target:'firm_admin', notify_email:'', office_id:'' });
+        fetchEscalation();
+      }
+    } catch { /* silent */ } finally { setEscalationSaving(false); }
+  };
+
+  const toggleEscalationRule = async (id, active) => {
+    try {
+      const res  = await fetch(`/api/enterprise/escalation-rules/${id}`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ active }),
+      });
+      const data = await res.json();
+      if (data.rule) setEscalationRules(prev => prev.map(r => r.id === id ? { ...r, active } : r));
+    } catch { /* silent */ }
+  };
+
+  const deleteEscalationRule = async (id) => {
+    try {
+      await fetch(`/api/enterprise/escalation-rules/${id}`, { method: 'DELETE', credentials: 'include' });
+      setEscalationRules(prev => prev.filter(r => r.id !== id));
+      setEscalationStale(prev => prev.filter(l => l.rule_id !== id));
+    } catch { /* silent */ }
   };
 
   const saveOffice = async () => {
@@ -5670,6 +5743,7 @@ export default function AttorneyDashboard() {
                   { id: 'leads',     label: `📋 Lead Board${allLeadsTotal > 0 && enterpriseView === 'leads' ? ` (${allLeadsTotal})` : ''}` },
                   { id: 'report',      label: '📊 Report' },
                   { id: 'performance', label: '🏆 Performance' },
+                  { id: 'escalation', label: `⚡ Escalation${escalationStale.length > 0 ? ` (${escalationStale.length})` : ''}` },
                   ...(attorney?.is_firm_admin ? [
                     { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
                     { id: 'security', label: `🛡 Security${secEventsTotal > 0 && enterpriseView === 'security' ? ` (${secEventsTotal})` : ''}` },
@@ -5679,6 +5753,7 @@ export default function AttorneyDashboard() {
                     setEnterpriseView(v.id);
                     if (v.id === 'leads'    && allLeads.length === 0)  fetchAllLeads();
                     if (v.id === 'performance' && !perfFetched)        fetchPerformance();
+                    if (v.id === 'escalation'  && !escalationFetched)  fetchEscalation();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
                   }}
@@ -6620,6 +6695,263 @@ export default function AttorneyDashboard() {
                         </div>
                       </div>
                     )}
+                  </div>
+                );
+              })()}
+
+              {/* ── Escalation Workflows view ── */}
+              {enterpriseView === 'escalation' && (() => {
+                const TRIGGER_LABELS = {
+                  unclaimed:              'Lead Unclaimed',
+                  no_contact_after_claim: 'No Contact After Claim',
+                  no_update:              'No Update',
+                };
+                const NOTIFY_LABELS = {
+                  firm_admin:       'Firm Admin',
+                  next_in_rotation: 'Next in Rotation',
+                  custom_email:     'Custom Email',
+                };
+                const TRIGGER_DESC = {
+                  unclaimed:              'Lead has not been claimed by any attorney',
+                  no_contact_after_claim: 'Lead was claimed but first contact never made',
+                  no_update:              'Claimed lead has had no status change',
+                };
+                const isAdmin = attorney?.is_firm_admin;
+
+                return (
+                  <div className="space-y-4">
+                    {/* Stale leads alert */}
+                    {escalationStale.length > 0 && (
+                      <div className="bg-red-50 border border-red-200 rounded-2xl p-4">
+                        <p className="text-sm font-bold text-red-800 mb-3">
+                          {escalationStale.length} lead{escalationStale.length !== 1 ? 's' : ''} currently matching escalation rules
+                        </p>
+                        <div className="space-y-2">
+                          {escalationStale.slice(0, 8).map(l => (
+                            <div key={l.lead_token} className="flex items-center justify-between bg-white rounded-xl border border-red-100 px-4 py-2.5">
+                              <div className="flex items-center gap-3">
+                                <span className="text-red-500 text-lg">⚡</span>
+                                <div>
+                                  <p className="text-sm font-semibold text-gray-900">{l.name || 'Unknown caller'}</p>
+                                  <p className="text-xs text-gray-400">{l.case_type || 'Unknown type'} · {l.office_name || 'Unassigned office'}</p>
+                                </div>
+                              </div>
+                              <div className="text-right">
+                                <p className="text-xs font-bold text-red-600">{l.hours_elapsed}h elapsed</p>
+                                <p className="text-[11px] text-gray-400">{TRIGGER_LABELS[l.trigger_type] || l.trigger_type} · rule: {l.rule_name}</p>
+                                {l.attorney_name && <p className="text-[11px] text-gray-400">Assigned: {l.attorney_name}</p>}
+                              </div>
+                            </div>
+                          ))}
+                          {escalationStale.length > 8 && (
+                            <p className="text-xs text-red-500 text-center pt-1">+{escalationStale.length - 8} more</p>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Rules list */}
+                    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                      <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-100">
+                        <div>
+                          <p className="text-sm font-bold text-gray-900">Escalation Rules</p>
+                          <p className="text-xs text-gray-400 mt-0.5">Auto-alert when leads stall — runs every 30 minutes</p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button onClick={fetchEscalation} disabled={escalationLoading}
+                            className="flex items-center gap-1.5 text-xs text-violet-600 hover:text-violet-800 font-semibold transition-colors disabled:opacity-50">
+                            <RefreshCw size={12} className={escalationLoading ? 'animate-spin' : ''} /> Refresh
+                          </button>
+                          {isAdmin && (
+                            <button onClick={() => setShowNewRuleForm(v => !v)}
+                              className="flex items-center gap-1.5 bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition-colors">
+                              <Plus size={13} /> Add Rule
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* New rule form */}
+                      {showNewRuleForm && isAdmin && (
+                        <div className="border-b border-gray-100 bg-violet-50 p-5 space-y-4">
+                          <p className="text-xs font-bold text-violet-800 uppercase tracking-wide">New Escalation Rule</p>
+                          <div className="grid sm:grid-cols-2 gap-4">
+                            <div>
+                              <label className="text-xs font-semibold text-gray-600 block mb-1">Rule Name</label>
+                              <input type="text" value={newRule.rule_name}
+                                onChange={e => setNewRule(p => ({ ...p, rule_name: e.target.value }))}
+                                placeholder="e.g. Unclaimed after 2 hours"
+                                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                            </div>
+                            <div>
+                              <label className="text-xs font-semibold text-gray-600 block mb-1">Trigger</label>
+                              <select value={newRule.trigger_type}
+                                onChange={e => setNewRule(p => ({ ...p, trigger_type: e.target.value }))}
+                                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300">
+                                {Object.entries(TRIGGER_LABELS).map(([k,v]) => <option key={k} value={k}>{v}</option>)}
+                              </select>
+                              <p className="text-[11px] text-gray-400 mt-1">{TRIGGER_DESC[newRule.trigger_type]}</p>
+                            </div>
+                            <div>
+                              <label className="text-xs font-semibold text-gray-600 block mb-1">Threshold (hours)</label>
+                              <input type="number" min="0.5" step="0.5" value={newRule.threshold_hours}
+                                onChange={e => setNewRule(p => ({ ...p, threshold_hours: e.target.value }))}
+                                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                            </div>
+                            <div>
+                              <label className="text-xs font-semibold text-gray-600 block mb-1">Notify</label>
+                              <select value={newRule.notify_target}
+                                onChange={e => setNewRule(p => ({ ...p, notify_target: e.target.value }))}
+                                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300">
+                                {Object.entries(NOTIFY_LABELS).map(([k,v]) => <option key={k} value={k}>{v}</option>)}
+                              </select>
+                            </div>
+                            {newRule.notify_target === 'custom_email' && (
+                              <div className="sm:col-span-2">
+                                <label className="text-xs font-semibold text-gray-600 block mb-1">Custom Email Address</label>
+                                <input type="email" value={newRule.notify_email}
+                                  onChange={e => setNewRule(p => ({ ...p, notify_email: e.target.value }))}
+                                  placeholder="escalation@yourfirm.com"
+                                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                              </div>
+                            )}
+                            <div>
+                              <label className="text-xs font-semibold text-gray-600 block mb-1">Office (optional)</label>
+                              <select value={newRule.office_id}
+                                onChange={e => setNewRule(p => ({ ...p, office_id: e.target.value }))}
+                                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300">
+                                <option value="">All offices</option>
+                                {enterpriseOffices.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+                              </select>
+                            </div>
+                          </div>
+                          <div className="flex gap-2 justify-end">
+                            <button onClick={() => setShowNewRuleForm(false)}
+                              className="text-sm text-gray-500 hover:text-gray-700 font-semibold px-4 py-2">
+                              Cancel
+                            </button>
+                            <button onClick={createEscalationRule} disabled={escalationSaving || !newRule.rule_name.trim()}
+                              className="bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-white text-sm font-bold px-5 py-2 rounded-xl transition-colors">
+                              {escalationSaving ? 'Saving…' : 'Create Rule'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {escalationLoading && escalationRules.length === 0 ? (
+                        <div className="flex justify-center py-12"><Loader size={20} className="animate-spin text-violet-400" /></div>
+                      ) : escalationRules.length === 0 ? (
+                        <div className="flex flex-col items-center py-12 gap-2">
+                          <span className="text-4xl">⚡</span>
+                          <p className="text-sm text-gray-600 font-semibold">No escalation rules yet</p>
+                          <p className="text-xs text-gray-400">Rules alert you when leads go stale — unclaimed, uncontacted, or inactive.</p>
+                          {isAdmin && (
+                            <button onClick={() => setShowNewRuleForm(true)}
+                              className="mt-2 text-xs font-semibold text-violet-600 hover:text-violet-800">
+                              + Create your first rule
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="divide-y divide-gray-50">
+                          {escalationRules.map(rule => {
+                            const staleCount = escalationStale.filter(l => l.rule_id === rule.id).length;
+                            return (
+                              <div key={rule.id} className={`flex items-center gap-4 px-5 py-4 ${!rule.active ? 'opacity-50' : ''}`}>
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex items-center gap-2 mb-0.5">
+                                    <p className="text-sm font-bold text-gray-900 truncate">{rule.rule_name}</p>
+                                    {staleCount > 0 && (
+                                      <span className="text-[11px] bg-red-100 text-red-600 font-bold px-2 py-0.5 rounded-full">
+                                        {staleCount} stale now
+                                      </span>
+                                    )}
+                                    {!rule.active && (
+                                      <span className="text-[11px] bg-gray-100 text-gray-400 font-semibold px-2 py-0.5 rounded-full">Paused</span>
+                                    )}
+                                  </div>
+                                  <p className="text-xs text-gray-500">
+                                    <span className="font-semibold text-gray-700">{TRIGGER_LABELS[rule.trigger_type] || rule.trigger_type}</span>
+                                    {' · '}{rule.threshold_hours}h threshold
+                                    {' · '}Notify: {NOTIFY_LABELS[rule.notify_target] || rule.notify_target}
+                                    {rule.notify_target === 'custom_email' && rule.notify_email ? ` (${rule.notify_email})` : ''}
+                                    {rule.office_name ? ` · ${rule.office_name}` : ' · All offices'}
+                                  </p>
+                                  {parseInt(rule.events_24h) > 0 && (
+                                    <p className="text-[11px] text-orange-500 mt-0.5">{rule.events_24h} escalation{rule.events_24h !== 1 ? 's' : ''} in last 24h</p>
+                                  )}
+                                </div>
+                                {isAdmin && (
+                                  <div className="flex items-center gap-2 flex-shrink-0">
+                                    <button
+                                      onClick={() => toggleEscalationRule(rule.id, !rule.active)}
+                                      className={`text-xs font-bold px-3 py-1.5 rounded-lg transition-colors ${
+                                        rule.active
+                                          ? 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                                          : 'bg-green-100 text-green-700 hover:bg-green-200'
+                                      }`}>
+                                      {rule.active ? 'Pause' : 'Resume'}
+                                    </button>
+                                    <button onClick={() => { if (window.confirm(`Delete rule "${rule.rule_name}"?`)) deleteEscalationRule(rule.id); }}
+                                      className="text-xs text-red-400 hover:text-red-600 font-semibold transition-colors px-2 py-1.5">
+                                      Delete
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Recent escalation events */}
+                    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                      <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-100">
+                        <p className="text-sm font-bold text-gray-900">Recent Escalation Events</p>
+                        <button onClick={fetchEscalationEvents} disabled={escalationEventsLoading}
+                          className="flex items-center gap-1.5 text-xs text-violet-600 hover:text-violet-800 font-semibold transition-colors disabled:opacity-50">
+                          <RefreshCw size={12} className={escalationEventsLoading ? 'animate-spin' : ''} />
+                          {escalationEvents.length === 0 ? 'Load events' : 'Refresh'}
+                        </button>
+                      </div>
+                      {escalationEventsLoading ? (
+                        <div className="flex justify-center py-8"><Loader size={18} className="animate-spin text-violet-400" /></div>
+                      ) : escalationEvents.length === 0 ? (
+                        <div className="flex flex-col items-center py-8 gap-1">
+                          <p className="text-sm text-gray-400">No escalation events yet</p>
+                          <p className="text-xs text-gray-300">Events appear here when rules fire</p>
+                        </div>
+                      ) : (
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-sm">
+                            <thead>
+                              <tr className="border-b border-gray-100 bg-gray-50">
+                                {['Rule', 'Trigger', 'Lead', 'Hours Elapsed', 'Notified', 'Time'].map(h => (
+                                  <th key={h} className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wide px-4 py-2.5">{h}</th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-gray-50">
+                              {escalationEvents.slice(0, 50).map(ev => (
+                                <tr key={ev.id} className="hover:bg-gray-50 transition-colors">
+                                  <td className="px-4 py-3 text-xs font-semibold text-gray-700 truncate max-w-[120px]">{ev.rule_name || '—'}</td>
+                                  <td className="px-4 py-3">
+                                    <span className="text-[11px] bg-orange-100 text-orange-700 font-semibold px-2 py-0.5 rounded-full">
+                                      {TRIGGER_LABELS[ev.trigger_type] || ev.trigger_type || '—'}
+                                    </span>
+                                  </td>
+                                  <td className="px-4 py-3 text-xs font-mono text-gray-400">{ev.lead_token?.slice(-8) || '—'}</td>
+                                  <td className="px-4 py-3 text-xs font-bold text-red-500">{ev.hours_elapsed != null ? `${ev.hours_elapsed}h` : '—'}</td>
+                                  <td className="px-4 py-3 text-xs text-gray-400 truncate max-w-[140px]">{ev.notified_email || '—'}</td>
+                                  <td className="px-4 py-3 text-xs text-gray-400">{ev.created_at ? new Date(ev.created_at).toLocaleString() : '—'}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 );
               })()}

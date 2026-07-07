@@ -10771,6 +10771,10 @@ function startScheduler() {
   setInterval(() => { runSlaEscalations().catch(console.error); }, 10 * 60 * 1000);
   setTimeout(() => { runSlaEscalations().catch(console.error); }, 60_000); // check 1 min after startup
 
+  // Custom escalation rules — every 30 min
+  setInterval(() => { runEscalationRules().catch(console.error); }, 30 * 60 * 1000);
+  setTimeout(() => { runEscalationRules().catch(console.error); }, 90_000); // check 90s after startup
+
   console.log('Scheduler: worldwide outreach engine started');
 }
 
@@ -12021,6 +12025,347 @@ app.get('/api/enterprise/analytics/attorneys', requireAttorneyAuth, async (req, 
     });
   } catch (e) {
     console.error('[perf] analytics error:', e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── Escalation Workflows ──────────────────────────────────────────────────────
+// Tables: intakeai_escalation_rules, intakeai_escalation_events
+
+async function ensureEscalationTables() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_escalation_rules (
+      id             SERIAL PRIMARY KEY,
+      client_token   TEXT NOT NULL,
+      office_id      INTEGER,
+      rule_name      TEXT NOT NULL,
+      trigger_type   TEXT NOT NULL CHECK (trigger_type IN ('unclaimed','no_update','no_contact_after_claim')),
+      threshold_hours NUMERIC(6,2) NOT NULL DEFAULT 2,
+      notify_target  TEXT NOT NULL DEFAULT 'firm_admin' CHECK (notify_target IN ('firm_admin','next_in_rotation','custom_email')),
+      notify_email   TEXT,
+      active         BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at     TIMESTAMPTZ DEFAULT NOW(),
+      updated_at     TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_esc_rules_client ON intakeai_escalation_rules(client_token)`);
+
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_escalation_events (
+      id             SERIAL PRIMARY KEY,
+      rule_id        INTEGER REFERENCES intakeai_escalation_rules(id) ON DELETE SET NULL,
+      client_token   TEXT NOT NULL,
+      lead_token     TEXT NOT NULL,
+      attorney_token TEXT,
+      trigger_type   TEXT,
+      hours_elapsed  NUMERIC(6,2),
+      notified_email TEXT,
+      created_at     TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_esc_events_client ON intakeai_escalation_events(client_token, created_at DESC)`);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_esc_events_lead   ON intakeai_escalation_events(lead_token)`);
+  console.log('[escalation] Tables ready');
+}
+
+// Scheduler: run escalation rules every 30 min
+async function runEscalationRules() {
+  if (!dbPool) return;
+  try {
+    const { rows: rules } = await dbPool.query(`
+      SELECT r.*, c.notify_email AS fallback_email
+      FROM intakeai_escalation_rules r
+      JOIN intakeai_clients c ON c.client_token = r.client_token
+      WHERE r.active = TRUE
+    `);
+    if (!rules.length) return;
+
+    for (const rule of rules) {
+      let leads = [];
+
+      if (rule.trigger_type === 'unclaimed') {
+        // Leads that have never been claimed, older than threshold
+        const { rows } = await dbPool.query(`
+          SELECT l.lead_token, l.name, l.case_type, l.client_token,
+                 EXTRACT(EPOCH FROM (NOW() - l.created_at))/3600 AS hours_elapsed,
+                 o.name AS office_name
+          FROM intakeai_leads l
+          LEFT JOIN intakeai_offices o ON o.id = l.office_id
+          LEFT JOIN intakeai_escalation_events ev
+            ON ev.lead_token = l.lead_token AND ev.rule_id = $1
+            AND ev.created_at > NOW() - INTERVAL '1 hour'
+          WHERE l.client_token = $2
+            AND l.claimed_by IS NULL
+            AND l.status = 'new'
+            AND ($3::INTEGER IS NULL OR l.office_id = $3)
+            AND l.created_at < NOW() - ($4 || ' hours')::INTERVAL
+            AND ev.id IS NULL
+        `, [rule.id, rule.client_token, rule.office_id || null, rule.threshold_hours]);
+        leads = rows;
+
+      } else if (rule.trigger_type === 'no_contact_after_claim') {
+        // Leads claimed but first_contacted_at still null, older than threshold since claim
+        const { rows } = await dbPool.query(`
+          SELECT l.lead_token, l.name, l.case_type, l.client_token,
+                 l.claimed_by AS attorney_token,
+                 EXTRACT(EPOCH FROM (NOW() - l.updated_at))/3600 AS hours_elapsed,
+                 o.name AS office_name,
+                 a.name AS attorney_name, a.email AS attorney_email
+          FROM intakeai_leads l
+          LEFT JOIN intakeai_offices o ON o.id = l.office_id
+          LEFT JOIN intakeai_attorneys a ON a.attorney_token = l.claimed_by
+          LEFT JOIN intakeai_escalation_events ev
+            ON ev.lead_token = l.lead_token AND ev.rule_id = $1
+            AND ev.created_at > NOW() - INTERVAL '1 hour'
+          WHERE l.client_token = $2
+            AND l.claimed_by IS NOT NULL
+            AND l.first_contacted_at IS NULL
+            AND ($3::INTEGER IS NULL OR l.office_id = $3)
+            AND l.updated_at < NOW() - ($4 || ' hours')::INTERVAL
+            AND ev.id IS NULL
+        `, [rule.id, rule.client_token, rule.office_id || null, rule.threshold_hours]);
+        leads = rows;
+
+      } else if (rule.trigger_type === 'no_update') {
+        // Claimed leads with no status update for threshold hours
+        const { rows } = await dbPool.query(`
+          SELECT l.lead_token, l.name, l.case_type, l.client_token,
+                 l.claimed_by AS attorney_token,
+                 EXTRACT(EPOCH FROM (NOW() - l.updated_at))/3600 AS hours_elapsed,
+                 o.name AS office_name,
+                 a.name AS attorney_name, a.email AS attorney_email
+          FROM intakeai_leads l
+          LEFT JOIN intakeai_offices o ON o.id = l.office_id
+          LEFT JOIN intakeai_attorneys a ON a.attorney_token = l.claimed_by
+          LEFT JOIN intakeai_escalation_events ev
+            ON ev.lead_token = l.lead_token AND ev.rule_id = $1
+            AND ev.created_at > NOW() - INTERVAL '1 hour'
+          WHERE l.client_token = $2
+            AND l.claimed_by IS NOT NULL
+            AND COALESCE(l.status,'new') NOT IN ('booked','closed','not_interested','lost')
+            AND ($3::INTEGER IS NULL OR l.office_id = $3)
+            AND l.updated_at < NOW() - ($4 || ' hours')::INTERVAL
+            AND ev.id IS NULL
+        `, [rule.id, rule.client_token, rule.office_id || null, rule.threshold_hours]);
+        leads = rows;
+      }
+
+      if (!leads.length) continue;
+
+      // Determine notify email
+      let toEmail = rule.notify_target === 'custom_email' ? rule.notify_email : (rule.fallback_email || null);
+      // For firm_admin, also check firm's admin email
+      if (rule.notify_target === 'firm_admin' && !toEmail) {
+        const { rows: [adminRow] } = await dbPool.query(
+          `SELECT email FROM intakeai_attorneys WHERE client_token=$1 AND is_firm_admin=TRUE LIMIT 1`,
+          [rule.client_token]
+        ).catch(() => ({ rows: [{}] }));
+        toEmail = adminRow?.email || null;
+      }
+
+      for (const lead of leads) {
+        // Log event (dedup — only once per hour per lead per rule)
+        await dbPool.query(`
+          INSERT INTO intakeai_escalation_events (rule_id, client_token, lead_token, attorney_token, trigger_type, hours_elapsed, notified_email)
+          VALUES ($1,$2,$3,$4,$5,$6,$7)
+        `, [rule.id, rule.client_token, lead.lead_token, lead.attorney_token || null, rule.trigger_type, Math.round(lead.hours_elapsed * 10) / 10, toEmail || null]);
+
+        // Send email notification (non-blocking)
+        if (toEmail && SENDGRID_API_KEY) {
+          const triggerLabel = { unclaimed:'Unclaimed Lead', no_contact_after_claim:'No Contact After Claim', no_update:'No Update' }[rule.trigger_type] || rule.trigger_type;
+          sendEmail(toEmail, `🚨 Escalation: ${triggerLabel} — ${lead.name || 'New Lead'}`,
+            `<p>Escalation rule <strong>${rule.rule_name}</strong> was triggered.</p>
+             <p>Lead: <strong>${lead.name || 'Unknown'}</strong> — ${lead.case_type || 'Unknown case type'}</p>
+             <p>Office: ${lead.office_name || 'Unassigned'}</p>
+             <p>Hours elapsed: <strong>${Math.round(lead.hours_elapsed * 10) / 10}h</strong> (threshold: ${rule.threshold_hours}h)</p>
+             ${lead.attorney_name ? `<p>Assigned attorney: ${lead.attorney_name} (${lead.attorney_email || ''})</p>` : ''}
+             <p><a href="${APP}/attorney/dashboard">View Dashboard →</a></p>`
+          ).catch(() => {});
+        }
+      }
+      console.log(`[escalation] Rule "${rule.rule_name}" (${rule.trigger_type}): ${leads.length} lead(s) escalated`);
+    }
+  } catch (e) {
+    console.error('[escalation] scheduler error:', e.message);
+  }
+}
+
+// GET /api/enterprise/escalation-rules
+app.get('/api/enterprise/escalation-rules', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.json({ rules: [] });
+  try {
+    const { rows } = await dbPool.query(`
+      SELECT r.*, o.name AS office_name,
+        (SELECT COUNT(*) FROM intakeai_escalation_events e WHERE e.rule_id = r.id AND e.created_at > NOW() - INTERVAL '24 hours') AS events_24h
+      FROM intakeai_escalation_rules r
+      LEFT JOIN intakeai_offices o ON o.id = r.office_id
+      WHERE r.client_token = $1
+      ORDER BY r.created_at ASC
+    `, [ct]);
+    res.json({ rules: rows });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// POST /api/enterprise/escalation-rules
+app.post('/api/enterprise/escalation-rules', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
+  const ct = req.attorney.client_token;
+  const { rule_name, trigger_type, threshold_hours, notify_target, notify_email, office_id, active } = req.body || {};
+  if (!rule_name || !trigger_type || !threshold_hours) return res.status(400).json({ error: 'rule_name, trigger_type, threshold_hours required' });
+  const validTriggers = ['unclaimed','no_update','no_contact_after_claim'];
+  if (!validTriggers.includes(trigger_type)) return res.status(400).json({ error: 'Invalid trigger_type' });
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  try {
+    const { rows: [rule] } = await dbPool.query(`
+      INSERT INTO intakeai_escalation_rules (client_token, office_id, rule_name, trigger_type, threshold_hours, notify_target, notify_email, active)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *
+    `, [ct, office_id || null, rule_name.trim(), trigger_type, parseFloat(threshold_hours), notify_target || 'firm_admin', notify_email || null, active !== false]);
+    logAuditReq(req, 'escalation_rule_created', `rule:${rule.id}`, JSON.stringify({ rule_name, trigger_type, threshold_hours }));
+    res.json({ rule });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// PATCH /api/enterprise/escalation-rules/:id
+app.patch('/api/enterprise/escalation-rules/:id', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
+  const ct = req.attorney.client_token;
+  const { id } = req.params;
+  const { rule_name, trigger_type, threshold_hours, notify_target, notify_email, office_id, active } = req.body || {};
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  try {
+    const sets = []; const vals = [ct, id];
+    if (rule_name        !== undefined){ sets.push(`rule_name=$${vals.length+1}`);        vals.push(rule_name.trim()); }
+    if (trigger_type     !== undefined){ sets.push(`trigger_type=$${vals.length+1}`);     vals.push(trigger_type); }
+    if (threshold_hours  !== undefined){ sets.push(`threshold_hours=$${vals.length+1}`);  vals.push(parseFloat(threshold_hours)); }
+    if (notify_target    !== undefined){ sets.push(`notify_target=$${vals.length+1}`);    vals.push(notify_target); }
+    if (notify_email     !== undefined){ sets.push(`notify_email=$${vals.length+1}`);     vals.push(notify_email || null); }
+    if (office_id        !== undefined){ sets.push(`office_id=$${vals.length+1}`);        vals.push(office_id || null); }
+    if (active           !== undefined){ sets.push(`active=$${vals.length+1}`);           vals.push(Boolean(active)); }
+    if (!sets.length) return res.json({ ok: true });
+    sets.push(`updated_at=NOW()`);
+    const { rows: [rule] } = await dbPool.query(
+      `UPDATE intakeai_escalation_rules SET ${sets.join(',')} WHERE client_token=$1 AND id=$2 RETURNING *`,
+      vals
+    );
+    if (!rule) return res.status(404).json({ error: 'Not found' });
+    logAuditReq(req, 'escalation_rule_updated', `rule:${id}`, JSON.stringify(req.body));
+    res.json({ rule });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// DELETE /api/enterprise/escalation-rules/:id
+app.delete('/api/enterprise/escalation-rules/:id', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
+  const ct = req.attorney.client_token;
+  const { id } = req.params;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
+  try {
+    await dbPool.query(`DELETE FROM intakeai_escalation_rules WHERE client_token=$1 AND id=$2`, [ct, id]);
+    logAuditReq(req, 'escalation_rule_deleted', `rule:${id}`, null);
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// GET /api/enterprise/escalation-rules/stale-leads — current leads matching any active rule
+app.get('/api/enterprise/escalation-rules/stale-leads', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.json({ leads: [] });
+  try {
+    const { rows: rules } = await dbPool.query(
+      `SELECT * FROM intakeai_escalation_rules WHERE client_token=$1 AND active=TRUE`, [ct]
+    );
+    if (!rules.length) return res.json({ leads: [] });
+
+    const allLeads = [];
+    for (const rule of rules) {
+      let q = '', params = [ct, rule.office_id || null, rule.threshold_hours];
+      if (rule.trigger_type === 'unclaimed') {
+        q = `SELECT l.lead_token, l.name, l.case_type, l.created_at, l.updated_at,
+                    NULL::TEXT AS attorney_name, NULL::TEXT AS attorney_email,
+                    o.name AS office_name, l.office_id,
+                    ROUND(EXTRACT(EPOCH FROM (NOW()-l.created_at))/3600, 1) AS hours_elapsed,
+                    $4 AS trigger_type, $5 AS rule_name, $6::INT AS rule_id
+             FROM intakeai_leads l
+             LEFT JOIN intakeai_offices o ON o.id=l.office_id
+             WHERE l.client_token=$1 AND l.claimed_by IS NULL AND l.status='new'
+               AND ($2::INT IS NULL OR l.office_id=$2)
+               AND l.created_at < NOW()-($3||' hours')::INTERVAL
+             LIMIT 20`;
+        params.push(rule.trigger_type, rule.rule_name, rule.id);
+      } else if (rule.trigger_type === 'no_contact_after_claim') {
+        q = `SELECT l.lead_token, l.name, l.case_type, l.created_at, l.updated_at,
+                    a.name AS attorney_name, a.email AS attorney_email,
+                    o.name AS office_name, l.office_id,
+                    ROUND(EXTRACT(EPOCH FROM (NOW()-l.updated_at))/3600, 1) AS hours_elapsed,
+                    $4 AS trigger_type, $5 AS rule_name, $6::INT AS rule_id
+             FROM intakeai_leads l
+             LEFT JOIN intakeai_offices o ON o.id=l.office_id
+             LEFT JOIN intakeai_attorneys a ON a.attorney_token=l.claimed_by
+             WHERE l.client_token=$1 AND l.claimed_by IS NOT NULL AND l.first_contacted_at IS NULL
+               AND ($2::INT IS NULL OR l.office_id=$2)
+               AND l.updated_at < NOW()-($3||' hours')::INTERVAL
+             LIMIT 20`;
+        params.push(rule.trigger_type, rule.rule_name, rule.id);
+      } else if (rule.trigger_type === 'no_update') {
+        q = `SELECT l.lead_token, l.name, l.case_type, l.created_at, l.updated_at,
+                    a.name AS attorney_name, a.email AS attorney_email,
+                    o.name AS office_name, l.office_id,
+                    ROUND(EXTRACT(EPOCH FROM (NOW()-l.updated_at))/3600, 1) AS hours_elapsed,
+                    $4 AS trigger_type, $5 AS rule_name, $6::INT AS rule_id
+             FROM intakeai_leads l
+             LEFT JOIN intakeai_offices o ON o.id=l.office_id
+             LEFT JOIN intakeai_attorneys a ON a.attorney_token=l.claimed_by
+             WHERE l.client_token=$1 AND l.claimed_by IS NOT NULL
+               AND COALESCE(l.status,'new') NOT IN ('booked','closed','not_interested','lost')
+               AND ($2::INT IS NULL OR l.office_id=$2)
+               AND l.updated_at < NOW()-($3||' hours')::INTERVAL
+             LIMIT 20`;
+        params.push(rule.trigger_type, rule.rule_name, rule.id);
+      }
+      if (q) {
+        const { rows } = await dbPool.query(q, params).catch(() => ({ rows: [] }));
+        allLeads.push(...rows);
+      }
+    }
+
+    // Deduplicate by lead_token (keep worst trigger)
+    const seen = new Map();
+    for (const l of allLeads) {
+      if (!seen.has(l.lead_token) || l.hours_elapsed > seen.get(l.lead_token).hours_elapsed) {
+        seen.set(l.lead_token, l);
+      }
+    }
+    res.json({ leads: [...seen.values()].sort((a, b) => b.hours_elapsed - a.hours_elapsed) });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// GET /api/enterprise/escalation-rules/events — recent escalation events
+app.get('/api/enterprise/escalation-rules/events', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.json({ events: [] });
+  try {
+    const { rows } = await dbPool.query(`
+      SELECT e.*, r.rule_name, r.trigger_type AS rule_trigger
+      FROM intakeai_escalation_events e
+      LEFT JOIN intakeai_escalation_rules r ON r.id = e.rule_id
+      WHERE e.client_token = $1
+      ORDER BY e.created_at DESC
+      LIMIT 100
+    `, [ct]);
+    res.json({ events: rows });
+  } catch (e) {
     res.status(500).json({ error: e.message });
   }
 });
@@ -16695,6 +17040,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureReasoningColumns())
     .then(() => ensureCustomRequestsTable())
     .then(() => ensureEvidenceTable())
+    .then(() => ensureEscalationTables())
     .then(() => ensureQuoteLeadsTable())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))
