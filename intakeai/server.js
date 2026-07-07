@@ -12757,15 +12757,60 @@ app.get('/intake-form', async (req, res) => {
   if (!token) return res.status(400).send('Missing token');
 
   let firmName = 'Our Law Firm';
-  let primaryColor = '#7c3aed';
+  const primaryColor = '#7c3aed';
+  let businessOpen = '09:00';
+  let businessClose = '17:00';
+  let tz = 'America/New_York';
+
   if (dbPool) {
     try {
       const { rows } = await dbPool.query(
-        `SELECT firm_name FROM intakeai_clients WHERE client_token=$1 LIMIT 1`, [token]
+        `SELECT firm_name, business_open, business_close, timezone FROM intakeai_clients WHERE client_token=$1 LIMIT 1`,
+        [token]
       );
-      if (rows[0]?.firm_name) firmName = rows[0].firm_name;
+      if (rows[0]) {
+        if (rows[0].firm_name)     firmName     = rows[0].firm_name;
+        if (rows[0].business_open)  businessOpen  = rows[0].business_open;
+        if (rows[0].business_close) businessClose = rows[0].business_close;
+        if (rows[0].timezone)       tz            = rows[0].timezone;
+      }
     } catch (_e) { /* use defaults */ }
   }
+
+  // Parse "HH:MM" or plain number → integer hour
+  const parseHour = s => { const m = String(s || '').match(/^(\d+)/); return m ? parseInt(m[1], 10) : null; };
+  const openH  = parseHour(businessOpen)  ?? 9;
+  const closeH = parseHour(businessClose) ?? 17;
+
+  // Current date/time in firm's timezone
+  let nowInTz;
+  try { nowInTz = new Date(new Date().toLocaleString('en-US', { timeZone: tz })); }
+  catch (_) { nowInTz = new Date(); }
+
+  // Build next-5-business-day slots server-side
+  const slots  = {};
+  const labels = {};
+  const cursor = new Date(nowInTz); cursor.setHours(0, 0, 0, 0);
+  if (nowInTz.getHours() >= 12) cursor.setDate(cursor.getDate() + 1);
+
+  while (Object.keys(slots).length < 5) {
+    const dow = cursor.getDay();
+    if (dow !== 0 && dow !== 6) {
+      const key = `${cursor.getFullYear()}-${String(cursor.getMonth()+1).padStart(2,'0')}-${String(cursor.getDate()).padStart(2,'0')}`;
+      const times = [];
+      for (let h = openH; h < closeH; h++) {
+        const ap  = h < 12 ? 'AM' : 'PM';
+        const h12 = h === 0 ? 12 : h > 12 ? h - 12 : h;
+        times.push(`${h12}:00 ${ap}`);
+      }
+      slots[key]  = times;
+      labels[key] = cursor.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+    }
+    cursor.setDate(cursor.getDate() + 1);
+  }
+
+  const slotsJson  = JSON.stringify(slots);
+  const labelsJson = JSON.stringify(labels);
 
   res.type('text/html').send(`<!DOCTYPE html>
 <html lang="en">
@@ -12776,7 +12821,7 @@ app.get('/intake-form', async (req, res) => {
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f9fafb;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:16px}
-  .card{background:#fff;border-radius:16px;box-shadow:0 4px 24px rgba(0,0,0,.08);padding:32px;max-width:480px;width:100%}
+  .card{background:#fff;border-radius:16px;box-shadow:0 4px 24px rgba(0,0,0,.08);padding:32px;max-width:520px;width:100%}
   .logo{width:40px;height:40px;background:${primaryColor};border-radius:10px;display:flex;align-items:center;justify-content:center;margin-bottom:16px}
   .logo svg{stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
   h1{font-size:1.25rem;font-weight:700;color:#111827;margin-bottom:4px}
@@ -12785,14 +12830,34 @@ app.get('/intake-form', async (req, res) => {
   input,textarea,select{width:100%;padding:10px 14px;border:1.5px solid #e5e7eb;border-radius:8px;font-size:.875rem;color:#111827;outline:none;transition:border-color .15s}
   input:focus,textarea:focus,select:focus{border-color:${primaryColor};box-shadow:0 0 0 3px ${primaryColor}22}
   textarea{resize:vertical;min-height:80px}
-  button{width:100%;margin-top:20px;padding:12px;background:${primaryColor};color:#fff;font-size:.9rem;font-weight:700;border:none;border-radius:10px;cursor:pointer;transition:opacity .15s}
-  button:hover{opacity:.9}
-  button:disabled{opacity:.5;cursor:not-allowed}
+  .appt-wrap{margin-top:20px;border:1.5px solid #e5e7eb;border-radius:12px;overflow:hidden}
+  .appt-hdr{width:100%;background:#f9fafb;border:none;padding:12px 16px;text-align:left;cursor:pointer;font-size:.85rem;font-weight:600;color:#374151;display:flex;align-items:center;gap:8px;transition:background .15s}
+  .appt-hdr:hover{background:#f3f4f6}
+  .appt-hdr .chev{margin-left:auto;font-size:.7rem;color:#9ca3af;transition:transform .2s}
+  .appt-hdr.open .chev{transform:rotate(180deg)}
+  .appt-body{display:none;padding:16px;border-top:1.5px solid #e5e7eb}
+  .appt-body.show{display:block}
+  .appt-hint{font-size:.8rem;color:#6b7280;margin-bottom:12px}
+  .date-row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+  .dbtn{padding:8px 11px;border:1.5px solid #e5e7eb;border-radius:8px;background:#fff;font-size:.78rem;font-weight:600;color:#374151;cursor:pointer;transition:all .15s;white-space:nowrap}
+  .dbtn:hover{border-color:${primaryColor};color:${primaryColor}}
+  .dbtn.sel{background:${primaryColor}18;border-color:${primaryColor};color:${primaryColor}}
+  .time-lbl{font-size:.78rem;font-weight:600;color:#374151;margin-bottom:8px}
+  .time-row{display:flex;flex-wrap:wrap;gap:6px}
+  .tbtn{padding:6px 11px;border:1.5px solid #e5e7eb;border-radius:8px;background:#fff;font-size:.78rem;color:#374151;cursor:pointer;transition:all .15s}
+  .tbtn:hover{border-color:${primaryColor};color:${primaryColor}}
+  .tbtn.sel{background:${primaryColor};border-color:${primaryColor};color:#fff}
+  .appt-summary{font-size:.8rem;font-weight:600;color:${primaryColor};margin-top:12px;padding:8px 12px;background:${primaryColor}11;border-radius:8px;display:none}
+  .appt-clear{font-size:.75rem;color:#9ca3af;cursor:pointer;text-decoration:underline;display:none;margin-top:8px;background:none;border:none;padding:0}
+  .submit-btn{width:100%;margin-top:20px;padding:12px;background:${primaryColor};color:#fff;font-size:.9rem;font-weight:700;border:none;border-radius:10px;cursor:pointer;transition:opacity .15s}
+  .submit-btn:hover{opacity:.9}
+  .submit-btn:disabled{opacity:.5;cursor:not-allowed}
   .err{color:#dc2626;font-size:.8rem;margin-top:8px;display:none}
-  .success{text-align:center;padding:32px 0}
-  .success h2{color:#15803d;font-size:1.1rem;font-weight:700;margin:12px 0 6px}
-  .success p{color:#6b7280;font-size:.875rem}
-  .check{width:56px;height:56px;background:#dcfce7;border-radius:50%;display:flex;align-items:center;justify-content:center;margin:0 auto}
+  #ok{text-align:center;padding:32px 0;display:none}
+  #ok h2{color:#15803d;font-size:1.1rem;font-weight:700;margin:12px 0 6px}
+  #ok p{color:#6b7280;font-size:.875rem}
+  .ok-appt{color:${primaryColor};font-weight:600;font-size:.85rem;margin-top:10px;padding:8px 14px;background:${primaryColor}11;border-radius:8px;display:none}
+  .check{width:56px;height:56px;background:#dcfce7;border-radius:50%;display:flex;align-items:center;justify-content:center;margin:0 auto;font-size:1.5rem}
   .pow{font-size:.7rem;color:#9ca3af;text-align:center;margin-top:20px}
   .pow a{color:#7c3aed;text-decoration:none;font-weight:600}
 </style>
@@ -12803,7 +12868,7 @@ app.get('/intake-form', async (req, res) => {
     <svg width="20" height="20" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
   </div>
   <h1>Contact ${firmName}</h1>
-  <p class="sub">Tell us about your legal matter and we'll get back to you within one business day.</p>
+  <p class="sub">Tell us about your legal matter and we'll be in touch shortly.</p>
 
   <div id="form-wrap">
     <form id="f">
@@ -12817,7 +12882,7 @@ app.get('/intake-form', async (req, res) => {
       <input name="email" type="email" placeholder="jane@example.com" autocomplete="email">
 
       <label>Briefly describe your legal matter *</label>
-      <textarea name="description" required placeholder="e.g. I was in a car accident last week and need to know my options…"></textarea>
+      <textarea name="description" required placeholder="e.g. I was in a car accident last week and need to know my options&hellip;"></textarea>
 
       <label>How would you prefer to be contacted?</label>
       <select name="preferred_contact">
@@ -12826,36 +12891,133 @@ app.get('/intake-form', async (req, res) => {
         <option value="either">Either is fine</option>
       </select>
 
+      <!-- Optional appointment booking -->
+      <div class="appt-wrap">
+        <button type="button" class="appt-hdr" id="appt-hdr">
+          <span>&#128197;</span>
+          <span>Schedule a free consultation <em style="font-weight:400;color:#9ca3af">(optional)</em></span>
+          <span class="chev">&#9660;</span>
+        </button>
+        <div class="appt-body" id="appt-body">
+          <p class="appt-hint">Pick a date and time &mdash; an attorney will call you at that time.</p>
+          <div class="date-row" id="date-row"></div>
+          <div id="time-section" style="display:none">
+            <div class="time-lbl">Available times:</div>
+            <div class="time-row" id="time-row"></div>
+          </div>
+          <div class="appt-summary" id="appt-summary"></div>
+          <button type="button" class="appt-clear" id="appt-clear" onclick="clearAppt()">Clear selection</button>
+        </div>
+      </div>
+
+      <input type="hidden" name="appointment_date" id="inp-date">
+      <input type="hidden" name="appointment_time" id="inp-time">
+
       <div class="err" id="err"></div>
-      <button type="submit" id="btn">Send My Request →</button>
+      <button type="submit" class="submit-btn" id="btn">Send My Request &#8594;</button>
     </form>
   </div>
 
-  <div class="success" id="ok" style="display:none">
-    <div class="check">✓</div>
+  <div id="ok">
+    <div class="check">&#10003;</div>
     <h2>Request received!</h2>
-    <p>Thank you. An attorney from <strong>${firmName}</strong> will review your information and be in touch within one business day.</p>
+    <p>Thank you. An attorney from <strong>${firmName}</strong> will review your information and be in touch shortly.</p>
+    <div class="ok-appt" id="ok-appt"></div>
   </div>
 
   <div class="pow">Powered by <a href="https://www.myintakeai.com" target="_blank">IntakeAI</a></div>
 </div>
 <script>
-document.getElementById('f').addEventListener('submit', async e => {
+var SLOTS = ${slotsJson};
+var LABELS = ${labelsJson};
+var selDate = null, selTime = null;
+
+// Render date buttons
+var dateRow = document.getElementById('date-row');
+Object.keys(SLOTS).forEach(function(d) {
+  var b = document.createElement('button');
+  b.type = 'button'; b.className = 'dbtn'; b.textContent = LABELS[d] || d; b.dataset.d = d;
+  b.onclick = function() {
+    document.querySelectorAll('.dbtn').forEach(function(x){ x.classList.remove('sel'); });
+    b.classList.add('sel');
+    selDate = d; selTime = null;
+    document.getElementById('inp-date').value = d;
+    document.getElementById('inp-time').value = '';
+    renderTimes(d); refreshSummary();
+  };
+  dateRow.appendChild(b);
+});
+
+function renderTimes(d) {
+  var tr = document.getElementById('time-row');
+  var ts = document.getElementById('time-section');
+  tr.innerHTML = '';
+  (SLOTS[d] || []).forEach(function(t) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'tbtn'; b.textContent = t;
+    b.onclick = function() {
+      document.querySelectorAll('.tbtn').forEach(function(x){ x.classList.remove('sel'); });
+      b.classList.add('sel');
+      selTime = t;
+      document.getElementById('inp-time').value = t;
+      refreshSummary();
+    };
+    tr.appendChild(b);
+  });
+  ts.style.display = (SLOTS[d] && SLOTS[d].length) ? 'block' : 'none';
+}
+
+function refreshSummary() {
+  var s = document.getElementById('appt-summary');
+  var c = document.getElementById('appt-clear');
+  if (selDate && selTime) {
+    s.textContent = '✓ Consultation: ' + (LABELS[selDate] || selDate) + ' at ' + selTime;
+    s.style.display = 'block'; c.style.display = 'block';
+  } else if (selDate) {
+    s.textContent = 'Please select a time above.';
+    s.style.display = 'block'; c.style.display = 'block';
+  } else {
+    s.style.display = 'none'; c.style.display = 'none';
+  }
+}
+
+function clearAppt() {
+  selDate = null; selTime = null;
+  document.getElementById('inp-date').value = '';
+  document.getElementById('inp-time').value = '';
+  document.querySelectorAll('.dbtn,.tbtn').forEach(function(b){ b.classList.remove('sel'); });
+  document.getElementById('time-section').style.display = 'none';
+  refreshSummary();
+}
+
+document.getElementById('appt-hdr').addEventListener('click', function() {
+  var body = document.getElementById('appt-body');
+  var hdr  = document.getElementById('appt-hdr');
+  var open = body.classList.toggle('show');
+  hdr.classList.toggle('open', open);
+});
+
+document.getElementById('f').addEventListener('submit', async function(e) {
   e.preventDefault();
-  const btn = document.getElementById('btn');
-  const err = document.getElementById('err');
+  var btn = document.getElementById('btn');
+  var err = document.getElementById('err');
   btn.textContent = 'Sending…'; btn.disabled = true; err.style.display = 'none';
-  const fd = new FormData(e.target);
-  const body = Object.fromEntries(fd.entries());
+  var data = {};
+  new FormData(e.target).forEach(function(v, k){ data[k] = v; });
   try {
-    const r = await fetch('/api/intake-form/${token}', {
+    var r = await fetch('/api/intake-form/${token}', {
       method: 'POST',
       headers: {'Content-Type':'application/json'},
-      body: JSON.stringify(body),
+      body: JSON.stringify(data),
     });
-    if (!r.ok) { const d = await r.json(); throw new Error(d.error || 'Server error'); }
+    if (!r.ok) { var d = await r.json(); throw new Error(d.error || 'Server error'); }
     document.getElementById('form-wrap').style.display = 'none';
     document.getElementById('ok').style.display = 'block';
+    if (selDate && selTime) {
+      var oa = document.getElementById('ok-appt');
+      oa.textContent = 'Your consultation is scheduled for ' + (LABELS[selDate] || selDate) + ' at ' + selTime + '.';
+      oa.style.display = 'block';
+    }
   } catch(ex) {
     err.textContent = ex.message || 'Something went wrong. Please try again.';
     err.style.display = 'block';
@@ -12869,7 +13031,11 @@ document.getElementById('f').addEventListener('submit', async e => {
 
 app.post('/api/intake-form/:token', async (req, res) => {
   const clientToken = req.params.token;
-  const { name = '', phone = '', email = '', description = '', preferred_contact = 'either' } = req.body || {};
+  const {
+    name = '', phone = '', email = '', description = '',
+    preferred_contact = 'either',
+    appointment_date = '', appointment_time = '',
+  } = req.body || {};
   if (!name || !phone) return res.status(400).json({ error: 'Name and phone are required' });
 
   // Enforce Starter lead limit (50/month)
@@ -12891,16 +13057,15 @@ app.post('/api/intake-form/:token', async (req, res) => {
     } catch (_e) { /* non-fatal, continue */ }
   }
 
-  // Build and store the lead
-  const leadId = Math.random().toString(36).slice(2, 10).toUpperCase();
-  const leadData = { id: leadId, client_token: clientToken, name, phone, email, description, preferred_contact, source: 'form', score: 50, created_at: new Date().toISOString() };
+  const apptDay  = appointment_date  || null;
+  const apptTime = appointment_time  || null;
 
   if (dbPool) {
     try {
       await dbPool.query(
-        `INSERT INTO intakeai_leads (client_token, name, phone, email, appt_matter, source, score, preferred_contact, created_at)
-         VALUES ($1,$2,$3,$4,$5,'form',50,$6,NOW())`,
-        [clientToken, name, phone, email, description, preferred_contact]
+        `INSERT INTO intakeai_leads (client_token, name, phone, email, appt_matter, source, score, preferred_contact, appt_day, appt_time, created_at)
+         VALUES ($1,$2,$3,$4,$5,'form',50,$6,$7,$8,NOW())`,
+        [clientToken, name, phone, email, description, preferred_contact, apptDay, apptTime]
       );
     } catch (_e) { /* log and continue so the user gets a response */ }
   }
@@ -12914,6 +13079,9 @@ app.post('/api/intake-form/:token', async (req, res) => {
       );
       const firm = rows[0];
       if (firm?.attorney_email) {
+        const apptRow = apptDay && apptTime
+          ? `<tr><td style="padding:6px 0;color:#6b7280;width:140px">Appointment</td><td style="padding:6px 0;font-weight:600;color:#7c3aed">${apptDay} at ${apptTime}</td></tr>`
+          : '';
         const subject = `New Lead — ${name} | ${firm.firm_name || 'Your Firm'}`;
         const html = `<div style="font-family:-apple-system,sans-serif;max-width:520px">
           <h2 style="color:#7c3aed">New Lead</h2>
@@ -12922,12 +13090,13 @@ app.post('/api/intake-form/:token', async (req, res) => {
             <tr><td style="padding:6px 0;color:#6b7280">Phone</td><td style="padding:6px 0">${phone}</td></tr>
             <tr><td style="padding:6px 0;color:#6b7280">Email</td><td style="padding:6px 0">${email || '—'}</td></tr>
             <tr><td style="padding:6px 0;color:#6b7280">Preferred contact</td><td style="padding:6px 0">${preferred_contact}</td></tr>
+            ${apptRow}
           </table>
           <p style="margin-top:16px;color:#374151"><strong>Legal matter:</strong><br>${description}</p>
         </div>`;
-        const text = `New Lead: ${name}\nPhone: ${phone}\nEmail: ${email || '—'}\nPreferred: ${preferred_contact}\n\n${description}`;
-        await sendHtmlEmail(firm.attorney_email, subject, html, text);
-        if (firm.attorney_phone) await sendSMS(firm.attorney_phone, `📋 New lead: ${name}\n${phone}\n${description.slice(0, 80)}`).catch(() => {});
+        const apptTxt = apptDay && apptTime ? `\nAppointment: ${apptDay} at ${apptTime}` : '';
+        const text = `New Lead: ${name}\nPhone: ${phone}\nEmail: ${email || '—'}\nPreferred: ${preferred_contact}${apptTxt}\n\n${description}`;
+        sendHtmlEmail(firm.attorney_email, subject, html, text).catch(() => {});
       }
     } catch (_e) { /* non-fatal */ }
   }
