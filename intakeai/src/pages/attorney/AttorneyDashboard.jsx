@@ -671,6 +671,20 @@ export default function AttorneyDashboard() {
   const [analyticsBreakBy, setAnalyticsBreakBy]   = useState('case_type'); // 'case_type' | 'office'
   const [analyticsView, setAnalyticsView]         = useState('sources');   // 'sources' | 'funnel' | 'trends' | 'breakdown'
 
+  // Document templates
+  const [docTemplates, setDocTemplates]           = useState([]);
+  const [docTemplatesFetched, setDocTemplatesFetched] = useState(false);
+  const [docTemplatesLoading, setDocTemplatesLoading] = useState(false);
+  const [showDocForm, setShowDocForm]             = useState(false);
+  const [docDraft, setDocDraft]                   = useState({ name: '', category: 'general', description: '', template_body: '' });
+  const [docSaving, setDocSaving]                 = useState(false);
+  const [docEditId, setDocEditId]                 = useState(null);
+  const [docGenModal, setDocGenModal]             = useState(null);  // { template, leadToken }
+  const [docGenerating, setDocGenerating]         = useState(false);
+  const [docGenResult, setDocGenResult]           = useState(null);  // generated body text
+  const [docGenLeadToken, setDocGenLeadToken]     = useState('');
+  const [docCopied, setDocCopied]                 = useState(false);
+
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
   const [emailContactTotal, setEmailContactTotal] = useState(0);
@@ -1866,6 +1880,62 @@ export default function AttorneyDashboard() {
       setAnalyticsData({ sources: src.sources || [], funnel: funnel.funnel || [], funnelTotal: funnel.total || 0, trends: trends.trends || [], breakdown: breakdown.rows || [] });
       setAnalyticsFetched(true);
     } catch { /* silent */ } finally { setAnalyticsLoading(false); }
+  };
+
+  const fetchDocTemplates = async () => {
+    setDocTemplatesLoading(true);
+    try {
+      const res  = await fetch('/api/enterprise/doc-templates', { credentials: 'include' });
+      const data = await res.json();
+      setDocTemplates(data.templates || []);
+      setDocTemplatesFetched(true);
+    } catch { /* silent */ } finally { setDocTemplatesLoading(false); }
+  };
+
+  const saveDocTemplate = async () => {
+    if (!docDraft.name.trim() || !docDraft.template_body.trim()) return;
+    setDocSaving(true);
+    try {
+      const url    = docEditId ? `/api/enterprise/doc-templates/${docEditId}` : '/api/enterprise/doc-templates';
+      const method = docEditId ? 'PATCH' : 'POST';
+      const res    = await fetch(url, {
+        method, credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(docDraft),
+      });
+      const data = await res.json();
+      if (data.template) {
+        setDocTemplates(prev =>
+          docEditId ? prev.map(t => t.id === docEditId ? data.template : t) : [data.template, ...prev]
+        );
+        setShowDocForm(false);
+        setDocEditId(null);
+        setDocDraft({ name: '', category: 'general', description: '', template_body: '' });
+      }
+    } catch { /* silent */ } finally { setDocSaving(false); }
+  };
+
+  const deleteDocTemplate = async (id) => {
+    if (!confirm('Delete this template?')) return;
+    try {
+      await fetch(`/api/enterprise/doc-templates/${id}`, { method: 'DELETE', credentials: 'include' });
+      setDocTemplates(prev => prev.filter(t => t.id !== id));
+    } catch { /* silent */ }
+  };
+
+  const generateDocument = async () => {
+    if (!docGenModal) return;
+    setDocGenerating(true);
+    setDocGenResult(null);
+    try {
+      const res  = await fetch(`/api/enterprise/doc-templates/${docGenModal.id}/generate`, {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lead_token: docGenLeadToken || null }),
+      });
+      const data = await res.json();
+      if (data.body) setDocGenResult(data.body);
+    } catch { /* silent */ } finally { setDocGenerating(false); }
   };
 
   const createFollowupSequence = async () => {
@@ -6925,6 +6995,7 @@ export default function AttorneyDashboard() {
                   { id: 'duplicates',  label: `🔁 Duplicates${dupeStats?.pending > 0 ? ` (${dupeStats.pending})` : ''}` },
                   { id: 'broadcasts',  label: `📢 Broadcasts${broadcastUnread > 0 ? ` (${broadcastUnread})` : ''}` },
                   { id: 'analytics',   label: '📊 Source ROI' },
+                  { id: 'doctemplates', label: '📄 Doc Templates' },
                   ...(attorney?.is_firm_admin ? [
                     { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
                     { id: 'security', label: `🛡 Security${secEventsTotal > 0 && enterpriseView === 'security' ? ` (${secEventsTotal})` : ''}` },
@@ -6944,6 +7015,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'duplicates'  && !dupeFetched)              fetchDuplicates();
                     if (v.id === 'broadcasts'  && !broadcastsFetched)        fetchBroadcasts();
                     if (v.id === 'analytics'   && !analyticsFetched)         fetchAnalytics();
+                    if (v.id === 'doctemplates' && !docTemplatesFetched)     fetchDocTemplates();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
                   }}
@@ -9703,6 +9775,225 @@ export default function AttorneyDashboard() {
                           </div>
                         )}
                       </>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* ── Doc Templates view ── */}
+              {enterpriseView === 'doctemplates' && (() => {
+                const CAT_META = {
+                  general:    { label: 'General',          color: 'bg-gray-100 text-gray-600' },
+                  retainer:   { label: 'Retainer Agmt',    color: 'bg-violet-100 text-violet-700' },
+                  engagement: { label: 'Engagement Letter', color: 'bg-blue-100 text-blue-700' },
+                  intake:     { label: 'Intake Packet',     color: 'bg-green-100 text-green-700' },
+                  custom:     { label: 'Custom',            color: 'bg-orange-100 text-orange-700' },
+                };
+                const MERGE_TAGS = [
+                  '{{lead.name}}','{{lead.phone}}','{{lead.email}}','{{lead.case_type}}',
+                  '{{lead.state}}','{{lead.city}}','{{lead.description}}',
+                  '{{attorney.name}}','{{attorney.email}}','{{firm.name}}','{{today}}',
+                  '{{ai: write a brief summary of the case}}',
+                ];
+                return (
+                  <div className="space-y-5">
+                    {/* Header */}
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h3 className="text-lg font-bold text-gray-900">Document Templates</h3>
+                        <p className="text-sm text-gray-500 mt-0.5">Retainer agreements, intake packets, and engagement letters — filled from lead data with AI</p>
+                      </div>
+                      {attorney?.is_firm_admin && (
+                        <button onClick={() => { setDocEditId(null); setDocDraft({ name: '', category: 'general', description: '', template_body: '' }); setShowDocForm(true); }}
+                          className="px-4 py-2 bg-violet-600 text-white text-sm font-semibold rounded-xl hover:bg-violet-700">
+                          + New Template
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Create / Edit form */}
+                    {showDocForm && attorney?.is_firm_admin && (
+                      <div className="bg-white rounded-2xl border border-violet-200 p-6 space-y-4">
+                        <div className="flex items-center justify-between">
+                          <p className="font-semibold text-gray-900">{docEditId ? 'Edit Template' : 'New Template'}</p>
+                          <button onClick={() => { setShowDocForm(false); setDocEditId(null); }} className="text-gray-400 hover:text-gray-600 text-xl">×</button>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <label className="text-xs font-medium text-gray-500 block mb-1">Template name</label>
+                            <input value={docDraft.name} onChange={e => setDocDraft(d => ({ ...d, name: e.target.value }))}
+                              placeholder="e.g. Standard Retainer Agreement"
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                          </div>
+                          <div>
+                            <label className="text-xs font-medium text-gray-500 block mb-1">Category</label>
+                            <select value={docDraft.category} onChange={e => setDocDraft(d => ({ ...d, category: e.target.value }))}
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm">
+                              {Object.entries(CAT_META).map(([k, m]) => <option key={k} value={k}>{m.label}</option>)}
+                            </select>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="text-xs font-medium text-gray-500 block mb-1">Description (optional)</label>
+                          <input value={docDraft.description} onChange={e => setDocDraft(d => ({ ...d, description: e.target.value }))}
+                            placeholder="When to use this template…"
+                            className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                        </div>
+
+                        {/* Merge tag helper */}
+                        <div>
+                          <p className="text-xs font-medium text-gray-500 mb-1.5">Available merge tags <span className="text-gray-400 font-normal">(click to copy)</span></p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {MERGE_TAGS.map(tag => (
+                              <button key={tag} onClick={() => navigator.clipboard?.writeText(tag)}
+                                className="text-[10px] font-mono bg-gray-100 hover:bg-violet-100 text-gray-600 hover:text-violet-700 px-2 py-0.5 rounded transition-colors">
+                                {tag}
+                              </button>
+                            ))}
+                          </div>
+                          <p className="text-[10px] text-gray-400 mt-1">Use <span className="font-mono">{'{{ai: your instruction}}'}</span> for Claude-generated sections</p>
+                        </div>
+
+                        <div>
+                          <label className="text-xs font-medium text-gray-500 block mb-1">Template body</label>
+                          <textarea value={docDraft.template_body}
+                            onChange={e => setDocDraft(d => ({ ...d, template_body: e.target.value }))}
+                            rows={14}
+                            placeholder={`RETAINER AGREEMENT\n\nThis agreement is entered into on {{today}} between {{firm.name}} ("Firm") and {{lead.name}} ("Client").\n\nMatter: {{lead.case_type}}\nState: {{lead.state}}\n\n{{ai: Write a 2-sentence description of the legal matter based on the case type and description provided}}\n\n...`}
+                            className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-violet-300 resize-y" />
+                        </div>
+
+                        <div className="flex gap-3">
+                          <button onClick={saveDocTemplate} disabled={docSaving || !docDraft.name.trim() || !docDraft.template_body.trim()}
+                            className="px-5 py-2.5 bg-violet-600 text-white text-sm font-semibold rounded-xl hover:bg-violet-700 disabled:opacity-50">
+                            {docSaving ? 'Saving…' : docEditId ? 'Save Changes' : 'Create Template'}
+                          </button>
+                          <button onClick={() => { setShowDocForm(false); setDocEditId(null); }}
+                            className="px-4 py-2.5 bg-gray-100 text-gray-600 text-sm rounded-xl hover:bg-gray-200">
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Template list */}
+                    {docTemplatesLoading && !docTemplatesFetched ? (
+                      <div className="flex justify-center py-12"><Loader size={18} className="animate-spin text-violet-500" /></div>
+                    ) : docTemplates.length === 0 ? (
+                      <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center">
+                        <p className="text-3xl mb-2">📄</p>
+                        <p className="text-gray-500 text-sm">No templates yet.</p>
+                        {attorney?.is_firm_admin && <p className="text-xs text-gray-400 mt-1">Create your first template to start generating documents from lead data.</p>}
+                      </div>
+                    ) : (
+                      <div className="grid gap-3">
+                        {docTemplates.map(tmpl => {
+                          const cm = CAT_META[tmpl.category] || CAT_META.general;
+                          const aiCount = (tmpl.template_body.match(/\{\{ai:/gi) || []).length;
+                          return (
+                            <div key={tmpl.id} className="bg-white rounded-2xl border border-gray-200 p-5">
+                              <div className="flex items-start gap-3">
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${cm.color}`}>{cm.label}</span>
+                                    <p className="font-semibold text-gray-900">{tmpl.name}</p>
+                                    {!tmpl.active && <span className="text-[11px] bg-red-100 text-red-600 px-2 py-0.5 rounded-full">Inactive</span>}
+                                    {aiCount > 0 && <span className="text-[11px] bg-amber-50 text-amber-600 px-2 py-0.5 rounded-full">✨ {aiCount} AI section{aiCount > 1 ? 's' : ''}</span>}
+                                  </div>
+                                  {tmpl.description && <p className="text-xs text-gray-500 mt-1">{tmpl.description}</p>}
+                                  <p className="text-[10px] text-gray-300 mt-1.5 font-mono">{tmpl.template_body.slice(0, 80).replace(/\n/g, ' ')}…</p>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <button
+                                    onClick={() => { setDocGenModal(tmpl); setDocGenLeadToken(''); setDocGenResult(null); }}
+                                    className="px-3 py-1.5 bg-violet-600 text-white text-xs font-semibold rounded-lg hover:bg-violet-700">
+                                    Generate
+                                  </button>
+                                  {attorney?.is_firm_admin && (
+                                    <>
+                                      <button
+                                        onClick={() => { setDocDraft({ name: tmpl.name, category: tmpl.category, description: tmpl.description || '', template_body: tmpl.template_body }); setDocEditId(tmpl.id); setShowDocForm(true); }}
+                                        className="px-3 py-1.5 bg-gray-100 text-gray-600 text-xs font-semibold rounded-lg hover:bg-gray-200">
+                                        Edit
+                                      </button>
+                                      <button onClick={() => deleteDocTemplate(tmpl.id)}
+                                        className="px-3 py-1.5 bg-red-50 text-red-500 text-xs font-semibold rounded-lg hover:bg-red-100">
+                                        Delete
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Generate modal */}
+                    {docGenModal && (
+                      <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={e => { if (e.target === e.currentTarget) { setDocGenModal(null); setDocGenResult(null); } }}>
+                        <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col">
+                          <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+                            <p className="font-semibold text-gray-900">Generate: {docGenModal.name}</p>
+                            <button onClick={() => { setDocGenModal(null); setDocGenResult(null); }} className="text-gray-400 hover:text-gray-600 text-xl">×</button>
+                          </div>
+                          <div className="p-6 space-y-4 overflow-y-auto flex-1">
+                            {!docGenResult ? (
+                              <>
+                                <div>
+                                  <label className="text-xs font-medium text-gray-500 block mb-1.5">Lead token (optional — paste lead ID to fill lead data)</label>
+                                  <input value={docGenLeadToken}
+                                    onChange={e => setDocGenLeadToken(e.target.value.trim())}
+                                    placeholder="e.g. ld_abc123… or leave blank for a template preview"
+                                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                                </div>
+                                <p className="text-xs text-gray-400">
+                                  {(docGenModal.template_body.match(/\{\{ai:/gi) || []).length > 0
+                                    ? `This template has ${(docGenModal.template_body.match(/\{\{ai:/gi) || []).length} AI-generated section(s). Claude will fill them from the lead context.`
+                                    : 'Simple merge template — no AI generation needed.'}
+                                </p>
+                                <button onClick={generateDocument} disabled={docGenerating}
+                                  className="w-full py-3 bg-violet-600 text-white font-semibold rounded-xl hover:bg-violet-700 disabled:opacity-50">
+                                  {docGenerating ? 'Generating with AI…' : '✨ Generate Document'}
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <div className="bg-gray-50 rounded-xl p-4 font-mono text-xs text-gray-700 whitespace-pre-wrap leading-relaxed max-h-96 overflow-y-auto border border-gray-200">
+                                  {docGenResult}
+                                </div>
+                                <div className="flex gap-3">
+                                  <button
+                                    onClick={() => {
+                                      navigator.clipboard?.writeText(docGenResult);
+                                      setDocCopied(true);
+                                      setTimeout(() => setDocCopied(false), 2000);
+                                    }}
+                                    className="flex-1 py-2.5 bg-violet-600 text-white text-sm font-semibold rounded-xl hover:bg-violet-700">
+                                    {docCopied ? '✓ Copied!' : 'Copy to Clipboard'}
+                                  </button>
+                                  <button
+                                    onClick={() => {
+                                      const blob = new Blob([docGenResult], { type: 'text/plain' });
+                                      const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+                                      a.download = `${docGenModal.name.replace(/\s+/g,'-')}.txt`; a.click();
+                                    }}
+                                    className="px-4 py-2.5 bg-gray-100 text-gray-700 text-sm font-semibold rounded-xl hover:bg-gray-200">
+                                    Download .txt
+                                  </button>
+                                  <button onClick={() => setDocGenResult(null)}
+                                    className="px-4 py-2.5 bg-gray-100 text-gray-600 text-sm rounded-xl hover:bg-gray-200">
+                                    Re-generate
+                                  </button>
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </div>
                     )}
                   </div>
                 );

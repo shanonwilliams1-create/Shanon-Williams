@@ -18517,6 +18517,213 @@ app.get('/api/enterprise/analytics/breakdown', requireAttorneyAuth, async (req, 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Document Template Generator ──────────────────────────────────────────────
+
+async function ensureDocTemplateTables() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_doc_templates (
+      id            SERIAL PRIMARY KEY,
+      client_token  TEXT NOT NULL,
+      name          TEXT NOT NULL,
+      category      TEXT DEFAULT 'general',
+      description   TEXT,
+      template_body TEXT NOT NULL,
+      active        BOOLEAN DEFAULT TRUE,
+      created_by    TEXT,
+      created_at    TIMESTAMPTZ DEFAULT NOW(),
+      updated_at    TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_doc_templates_client ON intakeai_doc_templates(client_token, active);
+
+    CREATE TABLE IF NOT EXISTS intakeai_doc_generations (
+      id             SERIAL PRIMARY KEY,
+      template_id    INTEGER REFERENCES intakeai_doc_templates(id) ON DELETE SET NULL,
+      template_name  TEXT,
+      lead_token     TEXT,
+      client_token   TEXT NOT NULL,
+      attorney_token TEXT,
+      generated_body TEXT NOT NULL,
+      created_at     TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_doc_gen_lead ON intakeai_doc_generations(lead_token);
+    CREATE INDEX IF NOT EXISTS idx_doc_gen_client ON intakeai_doc_generations(client_token, created_at DESC);
+  `);
+  console.log('[doc-templates] Tables ready');
+}
+
+async function generateDocumentFromTemplate(templateId, leadToken, clientToken, attorneyToken) {
+  const { rows: [tmpl] } = await dbPool.query(
+    `SELECT * FROM intakeai_doc_templates WHERE id=$1 AND client_token=$2 AND active=TRUE`,
+    [templateId, clientToken]
+  );
+  if (!tmpl) throw new Error('Template not found');
+
+  const [{ rows: [lead] }, { rows: [atty] }, { rows: [client] }] = await Promise.all([
+    leadToken
+      ? dbPool.query(`SELECT * FROM intakeai_leads WHERE lead_token=$1`, [leadToken])
+      : { rows: [{}] },
+    attorneyToken
+      ? dbPool.query(`SELECT * FROM intakeai_attorneys WHERE attorney_token=$1`, [attorneyToken])
+      : { rows: [{}] },
+    dbPool.query(`SELECT firm_name FROM intakeai_clients WHERE client_token=$1`, [clientToken]),
+  ]);
+
+  const today = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+  const simple = {
+    '{{lead.name}}':        lead?.name || '[Client Name]',
+    '{{lead.phone}}':       lead?.phone || '[Phone]',
+    '{{lead.email}}':       lead?.email || '[Email]',
+    '{{lead.case_type}}':   lead?.case_type || '[Case Type]',
+    '{{lead.state}}':       lead?.state || '[State]',
+    '{{lead.city}}':        lead?.city || '[City]',
+    '{{lead.description}}': lead?.description || lead?.notes || '[Case Description]',
+    '{{lead.source}}':      lead?.source || '[Source]',
+    '{{attorney.name}}':    atty?.name || '[Attorney Name]',
+    '{{attorney.email}}':   atty?.email || '[Attorney Email]',
+    '{{attorney.phone}}':   atty?.phone || '[Attorney Phone]',
+    '{{firm.name}}':        client?.firm_name || '[Firm Name]',
+    '{{today}}':            today,
+    '{{lead.token}}':       leadToken || '[Lead ID]',
+  };
+
+  let body = tmpl.template_body;
+  for (const [tag, val] of Object.entries(simple)) {
+    body = body.split(tag).join(val);
+  }
+
+  // Replace {{ai: ...}} sections using Claude
+  const aiRegex = /\{\{ai:\s*(.*?)\}\}/gis;
+  const aiMatches = [...body.matchAll(aiRegex)];
+  if (aiMatches.length > 0 && ANTHROPIC_KEY) {
+    const leadContext = `Client: ${lead?.name || 'Unknown'} | Case: ${lead?.case_type || 'Unknown'} | State: ${lead?.state || 'Unknown'} | Description: ${(lead?.description || lead?.notes || 'Not provided').slice(0, 500)} | Urgency: ${lead?.urgency || 'Unknown'}`;
+    for (const match of aiMatches) {
+      const instruction = match[1].trim();
+      try {
+        const r = await fetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+          body: JSON.stringify({
+            model: CLAUDE_MODEL,
+            max_tokens: 300,
+            messages: [{
+              role: 'user',
+              content: `You are drafting a legal document for ${client?.firm_name || 'a law firm'}.\n\nLead context: ${leadContext}\n\nTask: ${instruction}\n\nWrite ONLY the requested text, nothing else. Be professional and precise.`,
+            }],
+          }),
+        });
+        if (r.ok) {
+          const d = await r.json();
+          const aiText = d.content?.[0]?.text?.trim() || `[${instruction}]`;
+          body = body.replace(match[0], aiText);
+        } else {
+          body = body.replace(match[0], `[${instruction}]`);
+        }
+      } catch {
+        body = body.replace(match[0], `[${instruction}]`);
+      }
+    }
+  } else {
+    // No AI key — replace with placeholders
+    body = body.replace(aiRegex, (_, instr) => `[${instr.trim()}]`);
+  }
+
+  const { rows: [gen] } = await dbPool.query(`
+    INSERT INTO intakeai_doc_generations
+      (template_id, template_name, lead_token, client_token, attorney_token, generated_body)
+    VALUES ($1,$2,$3,$4,$5,$6) RETURNING *
+  `, [templateId, tmpl.name, leadToken || null, clientToken, attorneyToken || null, body]);
+
+  return { generation: gen, body };
+}
+
+// GET /api/enterprise/doc-templates
+app.get('/api/enterprise/doc-templates', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_doc_templates WHERE client_token=$1 ORDER BY category, name`,
+      [req.attorney.client_token]
+    );
+    res.json({ templates: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/enterprise/doc-templates
+app.post('/api/enterprise/doc-templates', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
+  const { name, category, description, template_body } = req.body;
+  if (!name?.trim() || !template_body?.trim()) return res.status(400).json({ error: 'name and template_body required' });
+  try {
+    const { rows: [t] } = await dbPool.query(`
+      INSERT INTO intakeai_doc_templates (client_token, name, category, description, template_body, created_by)
+      VALUES ($1,$2,$3,$4,$5,$6) RETURNING *
+    `, [req.attorney.client_token, name.trim(), category || 'general', description || null, template_body.trim(), req.attorney.attorney_token]);
+    logAuditReq(req, 'doc_template_created', 'doc_template', t.id);
+    res.json({ template: t });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// PATCH /api/enterprise/doc-templates/:id
+app.patch('/api/enterprise/doc-templates/:id', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
+  const { name, category, description, template_body, active } = req.body;
+  try {
+    const sets = []; const vals = [req.params.id, req.attorney.client_token];
+    if (name        !== undefined) { vals.push(name);          sets.push(`name=$${vals.length}`); }
+    if (category    !== undefined) { vals.push(category);      sets.push(`category=$${vals.length}`); }
+    if (description !== undefined) { vals.push(description);   sets.push(`description=$${vals.length}`); }
+    if (template_body !== undefined) { vals.push(template_body); sets.push(`template_body=$${vals.length}`); }
+    if (active      !== undefined) { vals.push(active);        sets.push(`active=$${vals.length}`); }
+    if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
+    sets.push(`updated_at=NOW()`);
+    const { rows: [t] } = await dbPool.query(
+      `UPDATE intakeai_doc_templates SET ${sets.join(',')} WHERE id=$1 AND client_token=$2 RETURNING *`, vals
+    );
+    if (!t) return res.status(404).json({ error: 'Not found' });
+    logAuditReq(req, 'doc_template_updated', 'doc_template', req.params.id);
+    res.json({ template: t });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// DELETE /api/enterprise/doc-templates/:id
+app.delete('/api/enterprise/doc-templates/:id', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
+  try {
+    await dbPool.query(`DELETE FROM intakeai_doc_templates WHERE id=$1 AND client_token=$2`, [req.params.id, req.attorney.client_token]);
+    logAuditReq(req, 'doc_template_deleted', 'doc_template', req.params.id);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/enterprise/doc-templates/:id/generate
+app.post('/api/enterprise/doc-templates/:id/generate', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { lead_token } = req.body;
+    const result = await generateDocumentFromTemplate(
+      parseInt(req.params.id), lead_token || null,
+      req.attorney.client_token, req.attorney.attorney_token
+    );
+    logAuditReq(req, 'doc_generated', 'doc_template', `${req.params.id}→${lead_token || 'no-lead'}`);
+    res.json(result);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/doc-generations  (history for a lead or all)
+app.get('/api/enterprise/doc-generations', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct        = req.attorney.client_token;
+    const leadToken = req.query.lead_token;
+    const params    = [ct];
+    let where = 'WHERE client_token=$1';
+    if (leadToken) { params.push(leadToken); where += ` AND lead_token=$${params.length}`; }
+    const { rows } = await dbPool.query(
+      `SELECT id, template_id, template_name, lead_token, attorney_token, created_at FROM intakeai_doc_generations ${where} ORDER BY created_at DESC LIMIT 50`,
+      params
+    );
+    res.json({ generations: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Firm Broadcasts ──────────────────────────────────────────────────────────
 
 async function ensureBroadcastsTables() {
@@ -19548,6 +19755,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureAvailabilityTables())
     .then(() => ensureFollowupSequenceTables())
     .then(() => ensureConflictsTable())
+    .then(() => ensureDocTemplateTables())
     .then(() => ensureBroadcastsTables())
     .then(() => ensureDistributionTables())
     .then(() => ensureDuplicatesTable())
