@@ -11364,7 +11364,9 @@ app.get('/api/enterprise/sla', requireAttorneyAuth, async (req, res) => {
         COUNT(l.lead_token) FILTER (WHERE l.sla_escalated_at IS NOT NULL) AS escalated,
         COUNT(l.lead_token) FILTER (WHERE l.first_contacted_at IS NULL
           AND l.sla_escalated_at IS NULL
-          AND l.created_at > NOW() - INTERVAL '7 days') AS pending_contact
+          AND l.created_at > NOW() - INTERVAL '7 days') AS pending_contact,
+        ROUND(AVG(EXTRACT(EPOCH FROM (l.first_contacted_at - l.created_at))/3600)
+          FILTER (WHERE l.first_contacted_at IS NOT NULL), 1) AS avg_response_hours
       FROM intakeai_offices o
       LEFT JOIN intakeai_leads l ON l.office_id = o.id AND l.client_token = o.client_token
         AND l.created_at > NOW() - INTERVAL '30 days'
@@ -11410,6 +11412,57 @@ app.patch('/api/enterprise/offices/:id/sla', requireAttorneyAuth, async (req, re
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
+});
+
+// ── SLA at-risk leads ─────────────────────────────────────────────────────────
+// GET /api/enterprise/sla/at-risk — leads within 1 hour of breaching their SLA
+app.get('/api/enterprise/sla/at-risk', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  if (!dbPool) return res.json({ leads: [] });
+  try {
+    const { rows } = await dbPool.query(`
+      SELECT l.lead_token, l.caller_name, l.case_type, l.score, l.created_at,
+             l.office_id, o.name AS office_name, COALESCE(o.sla_hours, 4) AS sla_hours,
+             EXTRACT(EPOCH FROM (NOW() - l.created_at))/3600 AS age_hours,
+             COALESCE(o.sla_hours, 4) - EXTRACT(EPOCH FROM (NOW() - l.created_at))/3600 AS hours_remaining
+      FROM intakeai_leads l
+      LEFT JOIN intakeai_offices o ON o.id = l.office_id::int AND o.client_token = l.client_token
+      WHERE l.client_token = $1
+        AND l.first_contacted_at IS NULL
+        AND l.sla_escalated_at IS NULL
+        AND l.created_at > NOW() - (COALESCE(o.sla_hours, 4) || ' hours')::INTERVAL
+        AND NOW() > l.created_at + ((COALESCE(o.sla_hours, 4) - 1) || ' hours')::INTERVAL
+      ORDER BY hours_remaining ASC
+      LIMIT 25
+    `, [ct]);
+    res.json({ leads: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── SLA breached leads drill-down ─────────────────────────────────────────────
+// GET /api/enterprise/sla/breached?office_id=X — leads past SLA for an office
+app.get('/api/enterprise/sla/breached', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  const { office_id } = req.query;
+  if (!dbPool) return res.json({ leads: [] });
+  try {
+    let q = `
+      SELECT l.lead_token, l.caller_name, l.case_type, l.score, l.created_at,
+             l.sla_escalated_at, l.office_id, o.name AS office_name,
+             COALESCE(o.sla_hours, 4) AS sla_hours,
+             ROUND(EXTRACT(EPOCH FROM (NOW() - l.created_at))/3600, 1) AS age_hours,
+             l.claimed_by, a.name AS attorney_name
+      FROM intakeai_leads l
+      LEFT JOIN intakeai_offices o ON o.id = l.office_id::int AND o.client_token = l.client_token
+      LEFT JOIN intakeai_attorneys a ON a.attorney_token = l.claimed_by AND a.client_token = l.client_token
+      WHERE l.client_token = $1 AND l.sla_escalated_at IS NOT NULL
+    `;
+    const params = [ct];
+    if (office_id) { q += ` AND l.office_id = $${params.length + 1}`; params.push(office_id); }
+    q += ' ORDER BY l.sla_escalated_at DESC LIMIT 50';
+    const { rows } = await dbPool.query(q, params);
+    res.json({ leads: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 // ── Attorney capacity overview ─────────────────────────────────────────────────

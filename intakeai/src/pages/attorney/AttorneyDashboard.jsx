@@ -490,6 +490,11 @@ export default function AttorneyDashboard() {
   const [slaEditing, setSlaEditing]                       = useState(null); // office id
   const [slaForm, setSlaForm]                             = useState({ sla_hours: 4, escalation_email: '' });
   const [slaSaving, setSlaSaving]                         = useState(false);
+  const [slaUnassigned, setSlaUnassigned]                 = useState({});
+  const [slaAtRisk, setSlaAtRisk]                         = useState([]);
+  const [slaBreached, setSlaBreached]                     = useState([]);
+  const [slaBreachedOffice, setSlaBreachedOffice]         = useState(null); // office id being drilled into
+  const [slaBreachedLoading, setSlaBreachedLoading]       = useState(false);
   const [capacityData, setCapacityData]                   = useState([]); // per-attorney load
   const [capacitySaving, setCapacitySaving]               = useState({}); // token → bool
   const [capacityEdits, setCapacityEdits]                 = useState({}); // token → string (draft value)
@@ -1168,18 +1173,20 @@ export default function AttorneyDashboard() {
   const fetchEnterprise = async () => {
     setEnterpriseLoading(true);
     try {
-      const [offRes, ovRes, attyRes, slaRes, capRes] = await Promise.all([
+      const [offRes, ovRes, attyRes, slaRes, capRes, atRiskRes] = await Promise.all([
         fetch('/api/enterprise/offices', { credentials: 'include' }),
         fetch('/api/enterprise/overview', { credentials: 'include' }),
         fetch('/api/firm/attorneys', { credentials: 'include' }),
         fetch('/api/enterprise/sla', { credentials: 'include' }),
         fetch('/api/enterprise/capacity', { credentials: 'include' }),
+        fetch('/api/enterprise/sla/at-risk', { credentials: 'include' }),
       ]);
-      const offData  = await offRes.json();
-      const ovData   = await ovRes.json();
-      const attyData = await attyRes.json();
-      const slaData  = await slaRes.json();
-      const capData  = await capRes.json();
+      const offData    = await offRes.json();
+      const ovData     = await ovRes.json();
+      const attyData   = await attyRes.json();
+      const slaData    = await slaRes.json();
+      const capData    = await capRes.json();
+      const atRiskData = await atRiskRes.json();
       setEnterpriseOffices(offData.offices || []);
       setEnterpriseOverview(ovData);
       const attyList = attyData.attorneys || [];
@@ -1189,7 +1196,9 @@ export default function AttorneyDashboard() {
       attyList.forEach(a => { seed[a.attorney_token] = a.office_id || ''; });
       setAssignAttorneyOffice(seed);
       setSlaStats(slaData.offices || []);
+      setSlaUnassigned(slaData.unassigned || {});
       setSlaFetched(true);
+      setSlaAtRisk(atRiskData.leads || []);
       setCapacityData(capData.attorneys || []);
       setEnterpriseFetched(true);
     } catch { /* silent */ } finally { setEnterpriseLoading(false); }
@@ -1326,9 +1335,15 @@ export default function AttorneyDashboard() {
 
   const fetchSlaStats = async () => {
     try {
-      const res = await fetch('/api/enterprise/sla', { credentials: 'include' });
-      const d = await res.json();
+      const [slaRes, atRiskRes] = await Promise.all([
+        fetch('/api/enterprise/sla', { credentials: 'include' }),
+        fetch('/api/enterprise/sla/at-risk', { credentials: 'include' }),
+      ]);
+      const d = await slaRes.json();
+      const ar = await atRiskRes.json();
       setSlaStats(d.offices || []);
+      setSlaUnassigned(d.unassigned || {});
+      setSlaAtRisk(ar.leads || []);
       setSlaFetched(true);
     } catch { /* silent */ }
   };
@@ -1344,6 +1359,18 @@ export default function AttorneyDashboard() {
       setSlaStats(prev => prev.map(o => o.id === officeId ? { ...o, ...slaForm } : o));
       setSlaEditing(null);
     } catch { /* silent */ } finally { setSlaSaving(false); }
+  };
+
+  const fetchSlaBreached = async (officeId) => {
+    if (slaBreachedOffice === officeId) { setSlaBreachedOffice(null); setSlaBreached([]); return; }
+    setSlaBreachedOffice(officeId);
+    setSlaBreachedLoading(true);
+    try {
+      const qs = officeId ? `?office_id=${officeId}` : '';
+      const res = await fetch(`/api/enterprise/sla/breached${qs}`, { credentials: 'include' });
+      const d = await res.json();
+      setSlaBreached(d.leads || []);
+    } catch { /* silent */ } finally { setSlaBreachedLoading(false); }
   };
 
   const assignAttorneyToOffice = async (token, officeId) => {
@@ -5765,12 +5792,41 @@ export default function AttorneyDashboard() {
               {/* ── SLA view ── */}
               {enterpriseView === 'sla' && (
                 <div className="space-y-4">
+                  {/* At-risk alert banner */}
+                  {slaAtRisk.length > 0 && (
+                    <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4">
+                      <div className="flex items-center gap-2 mb-3">
+                        <span className="text-amber-600 font-bold text-sm">⚠ {slaAtRisk.length} lead{slaAtRisk.length > 1 ? 's' : ''} approaching SLA breach</span>
+                        <span className="text-xs text-amber-500">— contact now to avoid escalation</span>
+                      </div>
+                      <div className="space-y-1.5">
+                        {slaAtRisk.map((lead, i) => {
+                          const minsLeft = Math.round((parseFloat(lead.hours_remaining) || 0) * 60);
+                          const urgent   = minsLeft <= 30;
+                          return (
+                            <div key={i} className={`flex items-center justify-between gap-3 rounded-xl px-3 py-2 ${urgent ? 'bg-red-100' : 'bg-amber-100'}`}>
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className={`text-xs font-bold ${urgent ? 'text-red-600' : 'text-amber-700'}`}>
+                                  {minsLeft <= 0 ? 'OVERDUE' : `${minsLeft}m left`}
+                                </span>
+                                <span className="text-xs text-gray-700 truncate">{lead.caller_name || 'Unknown'}</span>
+                                {lead.case_type && <span className="text-[10px] bg-white/70 text-gray-500 px-1.5 py-0.5 rounded-full capitalize hidden sm:inline">{lead.case_type}</span>}
+                              </div>
+                              <span className="text-[10px] text-gray-500 flex-shrink-0">{lead.office_name || 'No office'} · {lead.sla_hours}h SLA</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Summary row */}
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-4 gap-3">
                     {[
-                      { label: 'Offices tracked', value: slaStats.length, color: 'text-gray-900' },
-                      { label: 'SLA breaches (escalated)', value: totalBreached, color: totalBreached > 0 ? 'text-red-600' : 'text-gray-900' },
-                      { label: 'Awaiting contact (7d)', value: totalPending, color: totalPending > 0 ? 'text-orange-500' : 'text-gray-900' },
+                      { label: 'Offices tracked',        value: slaStats.length,   color: 'text-gray-900' },
+                      { label: 'SLA breaches (30d)',      value: totalBreached,      color: totalBreached > 0 ? 'text-red-600' : 'text-gray-900' },
+                      { label: 'Awaiting contact (7d)',   value: totalPending,       color: totalPending > 0 ? 'text-orange-500' : 'text-gray-900' },
+                      { label: 'At risk now',             value: slaAtRisk.length,   color: slaAtRisk.length > 0 ? 'text-amber-600' : 'text-gray-900' },
                     ].map(({ label, value, color }) => (
                       <div key={label} className="bg-white rounded-2xl border border-gray-200 p-4 text-center">
                         <p className={`text-2xl font-extrabold ${color}`}>{value}</p>
@@ -5795,16 +5851,23 @@ export default function AttorneyDashboard() {
                         const withinSla  = parseInt(office.within_sla  || 0, 10);
                         const escalated  = parseInt(office.escalated    || 0, 10);
                         const pending    = parseInt(office.pending_contact || 0, 10);
-                        const contacted  = total > 0 ? Math.round((withinSla / total) * 100) : null;
+                        const compliance = total > 0 ? Math.round((withinSla / total) * 100) : null;
+                        const avgHrs     = office.avg_response_hours != null ? parseFloat(office.avg_response_hours) : null;
                         const isEditing  = slaEditing === office.id;
+                        const showBreached = slaBreachedOffice === office.id;
                         return (
                           <div key={office.id} className={`bg-white rounded-2xl border p-5 ${escalated > 0 ? 'border-red-200' : 'border-gray-200'}`}>
                             <div className="flex items-start justify-between gap-3 mb-4">
                               <div>
-                                <div className="flex items-center gap-2">
+                                <div className="flex items-center gap-2 flex-wrap">
                                   <p className="font-bold text-gray-900">{office.name}</p>
                                   {office.state_code && <span className="text-xs bg-violet-100 text-violet-700 px-2 py-0.5 rounded-full font-semibold">{office.state_code}</span>}
-                                  {escalated > 0 && <span className="text-xs bg-red-100 text-red-600 px-2 py-0.5 rounded-full font-semibold">{escalated} escalated</span>}
+                                  {escalated > 0 && (
+                                    <button onClick={() => fetchSlaBreached(office.id)}
+                                      className="text-xs bg-red-100 text-red-600 px-2 py-0.5 rounded-full font-semibold hover:bg-red-200 transition-colors">
+                                      {escalated} escalated {showBreached ? '▲' : '▼'}
+                                    </button>
+                                  )}
                                   {pending > 0 && escalated === 0 && <span className="text-xs bg-orange-100 text-orange-600 px-2 py-0.5 rounded-full font-semibold">{pending} pending</span>}
                                 </div>
                                 <p className="text-xs text-gray-400 mt-0.5">SLA: {office.sla_hours || 4}h response window</p>
@@ -5819,31 +5882,60 @@ export default function AttorneyDashboard() {
                             </div>
 
                             {/* Stats row */}
-                            <div className="grid grid-cols-4 gap-2 mb-3">
+                            <div className="grid grid-cols-5 gap-2 mb-3">
                               {[
-                                { label: 'Total leads', value: total },
-                                { label: 'Within SLA', value: withinSla, good: true },
-                                { label: 'Escalated', value: escalated, bad: escalated > 0 },
-                                { label: 'Pending', value: pending, warn: pending > 0 },
-                              ].map(({ label, value, good, bad, warn }) => (
+                                { label: 'Total (30d)',  value: total },
+                                { label: 'Within SLA',   value: withinSla,  good: true },
+                                { label: 'Escalated',    value: escalated,  bad: escalated > 0 },
+                                { label: 'Pending',      value: pending,    warn: pending > 0 },
+                                { label: 'Avg response', value: avgHrs != null ? `${avgHrs}h` : '—', neutral: true },
+                              ].map(({ label, value, good, bad, warn, neutral }) => (
                                 <div key={label} className={`rounded-xl p-2.5 text-center ${bad ? 'bg-red-50' : warn ? 'bg-orange-50' : good ? 'bg-green-50' : 'bg-gray-50'}`}>
                                   <p className={`text-lg font-bold ${bad ? 'text-red-600' : warn ? 'text-orange-500' : good ? 'text-green-600' : 'text-gray-900'}`}>{value}</p>
-                                  <p className="text-xs text-gray-400">{label}</p>
+                                  <p className="text-[10px] text-gray-400 leading-tight">{label}</p>
                                 </div>
                               ))}
                             </div>
 
                             {/* SLA compliance bar */}
-                            {contacted !== null && (
+                            {compliance !== null && (
                               <div className="mb-3">
                                 <div className="flex items-center justify-between mb-1">
                                   <span className="text-xs text-gray-400">SLA compliance</span>
-                                  <span className={`text-xs font-bold ${contacted >= 90 ? 'text-green-600' : contacted >= 70 ? 'text-orange-500' : 'text-red-500'}`}>{contacted}%</span>
+                                  <span className={`text-xs font-bold ${compliance >= 90 ? 'text-green-600' : compliance >= 70 ? 'text-orange-500' : 'text-red-500'}`}>{compliance}%</span>
                                 </div>
                                 <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
-                                  <div className={`h-full rounded-full transition-all ${contacted >= 90 ? 'bg-green-500' : contacted >= 70 ? 'bg-orange-400' : 'bg-red-500'}`}
-                                    style={{ width: `${contacted}%` }} />
+                                  <div className={`h-full rounded-full transition-all ${compliance >= 90 ? 'bg-green-500' : compliance >= 70 ? 'bg-orange-400' : 'bg-red-500'}`}
+                                    style={{ width: `${compliance}%` }} />
                                 </div>
+                              </div>
+                            )}
+
+                            {/* Breached leads drill-down */}
+                            {showBreached && (
+                              <div className="border-t border-red-100 pt-3 mt-1">
+                                {slaBreachedLoading ? (
+                                  <div className="flex items-center gap-2 py-2 text-gray-400 text-xs"><Loader size={12} className="animate-spin" /> Loading breached leads…</div>
+                                ) : slaBreached.length === 0 ? (
+                                  <p className="text-xs text-gray-400 py-2">No breached leads found.</p>
+                                ) : (
+                                  <div className="space-y-1.5">
+                                    <p className="text-xs font-bold text-red-600 uppercase tracking-wide mb-2">Escalated Leads</p>
+                                    {slaBreached.map((bl, bi) => (
+                                      <div key={bi} className="flex items-center justify-between gap-2 bg-red-50 rounded-lg px-3 py-2">
+                                        <div className="min-w-0">
+                                          <span className="text-xs font-semibold text-gray-800">{bl.caller_name || 'Unknown'}</span>
+                                          {bl.case_type && <span className="text-[10px] text-gray-500 ml-1.5 capitalize">{bl.case_type}</span>}
+                                          {bl.attorney_name && <span className="text-[10px] text-violet-600 ml-1.5">→ {bl.attorney_name}</span>}
+                                        </div>
+                                        <div className="text-right flex-shrink-0">
+                                          <p className="text-xs text-red-600 font-bold">{parseFloat(bl.age_hours || 0).toFixed(1)}h old</p>
+                                          <p className="text-[10px] text-gray-400">{bl.sla_hours}h SLA</p>
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
                               </div>
                             )}
 
@@ -5877,6 +5969,35 @@ export default function AttorneyDashboard() {
                           </div>
                         );
                       })}
+
+                      {/* Unassigned / no-office leads row */}
+                      {slaUnassigned && parseInt(slaUnassigned.total_leads || 0, 10) > 0 && (() => {
+                        const uTotal     = parseInt(slaUnassigned.total_leads   || 0, 10);
+                        const uContacted = parseInt(slaUnassigned.contacted     || 0, 10);
+                        const uEscalated = parseInt(slaUnassigned.escalated     || 0, 10);
+                        const uPending   = parseInt(slaUnassigned.pending_contact || 0, 10);
+                        return (
+                          <div className="bg-gray-50 rounded-2xl border border-dashed border-gray-300 p-5">
+                            <div className="flex items-center gap-2 mb-3">
+                              <p className="font-semibold text-gray-600 text-sm">Unassigned leads (no office)</p>
+                              <span className="text-[10px] bg-gray-200 text-gray-500 px-2 py-0.5 rounded-full">30d</span>
+                            </div>
+                            <div className="grid grid-cols-4 gap-2">
+                              {[
+                                { label: 'Total',     value: uTotal },
+                                { label: 'Contacted', value: uContacted, good: true },
+                                { label: 'Escalated', value: uEscalated, bad: uEscalated > 0 },
+                                { label: 'Pending',   value: uPending,   warn: uPending > 0 },
+                              ].map(({ label, value, good, bad, warn }) => (
+                                <div key={label} className={`rounded-xl p-2.5 text-center ${bad ? 'bg-red-50' : warn ? 'bg-orange-50' : good ? 'bg-green-50' : 'bg-white'}`}>
+                                  <p className={`text-lg font-bold ${bad ? 'text-red-600' : warn ? 'text-orange-500' : good ? 'text-green-600' : 'text-gray-700'}`}>{value}</p>
+                                  <p className="text-[10px] text-gray-400">{label}</p>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
                 </div>
