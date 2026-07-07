@@ -690,15 +690,15 @@ function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl }) {
             {isEnterprise ? (
               <div className="space-y-2 text-sm text-gray-600">
                 <p>✓ Confirmation email sent to <strong>{data.attorneys[0]?.email}</strong>.</p>
-                <p>✓ A member of our team will reach out within <strong>1 business day</strong> to schedule your custom onboarding call.</p>
+                <p>✓ A member of our team will reach out within <strong>2 weeks</strong> to schedule your custom onboarding call.</p>
                 <p>✓ We'll build your intake flow, configure per-seat bots for each attorney, and test end-to-end before go-live.</p>
                 <p className="text-xs text-gray-400 mt-2">Questions? Email <a href="mailto:sales@myintakeai.com" className="text-violet-600">sales@myintakeai.com</a> — we're here.</p>
               </div>
             ) : (
               <div className="space-y-2 text-sm text-gray-600">
-                <p>1. Set up a Twilio number and paste the webhook URL above.</p>
-                <p>2. Add the IntakeAI chat widget to your website — instructions are in your confirmation email.</p>
-                <p>3. Test by calling your Twilio number or chatting on your site.</p>
+                <p>✓ Our team will provision your dedicated phone number and configure everything within <strong>2 weeks</strong>.</p>
+                <p>✓ You'll receive an email with your IntakeAI phone number and instructions for forwarding your office line.</p>
+                <p>✓ No technical setup required on your end — we handle it all.</p>
               </div>
             )}
           </div>

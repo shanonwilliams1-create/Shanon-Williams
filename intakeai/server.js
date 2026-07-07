@@ -7493,26 +7493,21 @@ app.post('/api/onboarding/save', async (req, res) => {
         `Thank you for your interest in IntakeAI Enterprise, ${primaryAtty.name || 'there'}. A member of our team will reach out to ${primaryAtty.email} within 1 business day.`,
       ).catch(e => console.error('Enterprise email error:', e.message));
     } else {
-      const body = `IntakeAI setup complete for ${firmName}!
+      const body = `Welcome to IntakeAI, ${firmName}!
 
-PLAN: ${plan}
-ATTORNEYS: ${attorneys.length} (individual welcome emails sent to each)
+Your ${plan.charAt(0).toUpperCase() + plan.slice(1)} plan is confirmed.
 
-TWILIO VOICE WEBHOOK URL (set this first):
-${webhookUrl}
+WHAT HAPPENS NEXT:
+Our team will provision your dedicated IntakeAI phone number and configure everything within 2 weeks. You don't need to set up anything — we handle it all.
 
-TWILIO STATUS CALLBACK URL (enables auto text-back to every caller):
-${statusCallbackUrl}
+Once ready, we'll email you with:
+- Your dedicated IntakeAI phone number
+- Simple instructions to forward your existing office line
 
-HOW TO ACTIVATE PHONE INTAKE:
-1. Sign up at twilio.com and get a phone number
-2. Go to Phone Numbers > Manage > Active Numbers
-3. Click your number > Voice Configuration
-4. Set "A CALL COMES IN" webhook → ${webhookUrl} (POST)
-5. Set "CALL STATUS CHANGES" → ${statusCallbackUrl} (POST)
-6. Test by calling your Twilio number — you'll get a text back within seconds
+PASSWORD SETUP:
+Each attorney on your account has received a separate email with a link to set their dashboard password.
 
-Reply to this email with any questions.
+Questions? Reply to this email anytime.
 
 The IntakeAI Team`;
       sendNotification(primaryAtty.email, `IntakeAI Setup Complete — ${firmName}`, body).catch(e => console.error('Confirmation email error:', e.message));
