@@ -2391,7 +2391,16 @@ async function fetchUlawTts(text) {
     }),
   });
   if (!r.ok) { const e = await r.text().catch(() => ''); throw new Error(`ElevenLabs ${r.status}: ${e}`); }
-  return Buffer.from(await r.arrayBuffer());
+  const buf = Buffer.from(await r.arrayBuffer());
+  // ElevenLabs ulaw_8000 sometimes returns a WAV container — strip the RIFF header if present
+  if (buf.length > 4 && buf.slice(0, 4).toString('ascii') === 'RIFF') {
+    const dataIdx = buf.indexOf(Buffer.from([0x64,0x61,0x74,0x61])); // 'data'
+    if (dataIdx !== -1 && dataIdx + 8 <= buf.length) {
+      console.log(`[tts] stripped WAV header (${dataIdx + 8} bytes), raw mulaw: ${buf.length - dataIdx - 8} bytes`);
+      return buf.slice(dataIdx + 8);
+    }
+  }
+  return buf;
 }
 
 async function getUlawTts(text) {
