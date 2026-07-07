@@ -2334,20 +2334,40 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
 
 // ── ElevenLabs TTS proxy — Twilio <Play> fetches audio from here ─────────────
 
+// Build a mulaw WAV file from raw 8kHz mulaw bytes — Twilio plays this natively, zero transcoding
+function buildMulawWav(mulaw) {
+  const hdr = Buffer.allocUnsafe(46);
+  hdr.write('RIFF', 0, 'ascii');
+  hdr.writeUInt32LE(38 + mulaw.length, 4);
+  hdr.write('WAVE', 8, 'ascii');
+  hdr.write('fmt ', 12, 'ascii');
+  hdr.writeUInt32LE(18, 16);
+  hdr.writeUInt16LE(7, 20);       // WAVE_FORMAT_MULAW
+  hdr.writeUInt16LE(1, 22);       // mono
+  hdr.writeUInt32LE(8000, 24);    // sample rate
+  hdr.writeUInt32LE(8000, 28);    // byte rate
+  hdr.writeUInt16LE(1, 32);       // block align
+  hdr.writeUInt16LE(8, 34);       // bits per sample
+  hdr.writeUInt16LE(0, 36);       // cbSize
+  hdr.write('data', 38, 'ascii');
+  hdr.writeUInt32LE(mulaw.length, 42);
+  return Buffer.concat([hdr, mulaw]);
+}
+
 app.get('/api/tts', async (req, res) => {
   const text = (req.query.text || '').slice(0, 2000);
   if (!text) return res.status(404).end();
   if (!ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) return res.status(503).end();
 
-  const sendMp3 = (buf) => {
-    res.setHeader('Content-Type', 'audio/mpeg');
+  const sendWav = (buf) => {
+    res.setHeader('Content-Type', 'audio/wav');
     res.setHeader('Content-Length', buf.length);
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Accept-Ranges', 'none');
     res.send(buf);
   };
 
-  if (ttsCache.has(text)) return sendMp3(ttsCache.get(text));
+  if (ttsCache.has(text)) return sendWav(ttsCache.get(text));
 
   try {
     const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}`, {
@@ -2357,15 +2377,16 @@ app.get('/api/tts', async (req, res) => {
         text,
         model_id: 'eleven_turbo_v2',
         voice_settings: { stability: 0.75, similarity_boost: 0.75, speed: 0.75 },
-        output_format: 'mp3_44100_128',
+        output_format: 'pcm_16000',
       }),
     });
     if (!r.ok) throw new Error(`ElevenLabs ${r.status}: ${await r.text()}`);
 
-    const buf = Buffer.from(await r.arrayBuffer());
+    const pcm = Buffer.from(await r.arrayBuffer());
+    const wav = buildMulawWav(pcm16leToMulaw8(pcm));
     if (ttsCache.size > 200) ttsCache.delete(ttsCache.keys().next().value);
-    ttsCache.set(text, buf);
-    sendMp3(buf);
+    ttsCache.set(text, wav);
+    sendWav(wav);
   } catch (e) {
     console.error('[tts]', e.message);
     if (!res.headersSent) res.status(500).end();
@@ -4676,8 +4697,8 @@ app.post('/api/phone/inbound', async (req, res) => {
     }
   }
 
-  // ── Media Streams path: Deepgram STT + ElevenLabs ulaw_8000 — no transcoding ──
-  if (DEEPGRAM_API_KEY && ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID) {
+  // ── Media Streams path: disabled — using mulaw WAV via <Play> instead ──
+  if (false && DEEPGRAM_API_KEY && ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID) {
     const wsBase = APP_URL.startsWith('https://') ? APP_URL.replace('https://', 'wss://') : APP_URL.replace('http://', 'ws://');
     const streamQs = new URLSearchParams({ token: clientToken, forward: forwardTo, tz, open, close, mode, lang, from }).toString();
     const streamUrl = `${wsBase}/api/phone/stream?${streamQs}`.replace(/&/g, '&amp;');
