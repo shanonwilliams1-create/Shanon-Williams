@@ -11662,12 +11662,12 @@ app.patch('/api/enterprise/attorneys/:token/capacity', requireAttorneyAuth, asyn
 });
 
 // ── All-firm lead board ────────────────────────────────────────────────────────
-// GET /api/enterprise/all-leads?status=&attorney_token=&office_id=&from=&to=&limit=50&offset=0
+// GET /api/enterprise/all-leads?status=&attorney_token=&office_id=&from=&to=&tag=&limit=50&offset=0
 app.get('/api/enterprise/all-leads', requireAttorneyAuth, async (req, res) => {
   const ct = req.attorney.client_token;
   if (!dbPool) return res.json({ leads: [], total: 0 });
   try {
-    const { status, attorney_token, office_id, from, to } = req.query;
+    const { status, attorney_token, office_id, from, to, tag } = req.query;
     const limit  = Math.min(parseInt(req.query.limit  || '50', 10), 200);
     const offset = Math.max(parseInt(req.query.offset || '0',  10), 0);
 
@@ -11679,12 +11679,14 @@ app.get('/api/enterprise/all-leads', requireAttorneyAuth, async (req, res) => {
     if (office_id)       { params.push(String(office_id)); conditions.push(`l.office_id::text=$${params.length}`); }
     if (from)            { params.push(from);           conditions.push(`l.created_at >= $${params.length}::date`); }
     if (to)              { params.push(to);             conditions.push(`l.created_at <  ($${params.length}::date + interval '1 day')`); }
+    if (tag)             { params.push(tag.toLowerCase().trim()); conditions.push(`$${params.length}=ANY(l.tags)`); }
 
     const where = conditions.join(' AND ');
     const [dataRes, countRes] = await Promise.all([
       dbPool.query(
         `SELECT l.lead_token, l.name, l.phone, l.case_type, l.status, l.attorney_status,
                 l.score, l.created_at, l.claimed_by, l.office_id, l.first_contacted_at,
+                l.tags,
                 a.name AS attorney_name,
                 o.name AS office_name
          FROM intakeai_leads l
@@ -19327,6 +19329,88 @@ app.post('/api/enterprise/duplicates/scan', requireAttorneyAuth, async (req, res
   })();
 });
 
+// ── Lead Tags ─────────────────────────────────────────────────────────────────
+
+async function ensureLeadTagsSupport() {
+  if (!dbPool) return;
+  // Add tags column to leads table if not already present
+  await dbPool.query(`
+    ALTER TABLE intakeai_leads
+    ADD COLUMN IF NOT EXISTS tags TEXT[] DEFAULT ARRAY[]::TEXT[]
+  `).catch(() => {}); // safe if already exists
+  await dbPool.query(`
+    CREATE INDEX IF NOT EXISTS idx_leads_tags ON intakeai_leads USING GIN(tags)
+  `).catch(() => {});
+  console.log('[tags] Column ready');
+}
+
+// Normalize a tag: lowercase, trim, max 32 chars, alphanumeric + dash/space
+function normalizeTag(t) {
+  return String(t || '').toLowerCase().trim().replace(/[^a-z0-9\-\s]/g, '').slice(0, 32);
+}
+
+// POST /api/leads/:token/tags — attorney sets tags on their lead
+app.post('/api/leads/:token/tags', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const ct = req.attorney.client_token;
+  const at = req.attorney.attorney_token;
+  const raw = req.body?.tags;
+  if (!Array.isArray(raw)) return res.status(400).json({ error: 'tags must be an array' });
+  const tags = [...new Set(raw.map(normalizeTag).filter(Boolean))].slice(0, 20);
+  try {
+    // Attorney can tag their own lead; admin can tag any
+    const ownerCond = req.attorney.is_firm_admin
+      ? `AND client_token=$3`
+      : `AND claimed_by=$3 AND client_token=$4`;
+    const params = req.attorney.is_firm_admin
+      ? [tags, req.params.token, ct]
+      : [tags, req.params.token, at, ct];
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_leads SET tags=$1
+       WHERE lead_token=$2 ${ownerCond}
+       RETURNING lead_token, tags`,
+      params
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Lead not found or not yours' });
+    res.json({ ok: true, tags: rows[0].tags });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/tags/stats — tag analytics (admin)
+app.get('/api/enterprise/tags/stats', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  if (!dbPool) return res.json({ tags: [] });
+  const ct   = req.attorney.client_token;
+  const days = Math.min(365, parseInt(req.query.days) || 90);
+  try {
+    const { rows } = await dbPool.query(`
+      SELECT
+        tag,
+        COUNT(l.lead_token)                                                              AS total,
+        ROUND(AVG(s.score)::NUMERIC, 0)                                                  AS avg_score,
+        COUNT(l.lead_token) FILTER (WHERE l.attorney_status IN ('booked','closed'))     AS converted,
+        ROUND(100.0 *
+          COUNT(l.lead_token) FILTER (WHERE l.attorney_status IN ('booked','closed'))
+          / NULLIF(COUNT(l.lead_token), 0), 1)                                           AS conversion_rate,
+        COUNT(l.lead_token) FILTER (WHERE l.first_contacted_at IS NOT NULL)             AS contacted,
+        MODE() WITHIN GROUP (ORDER BY COALESCE(l.case_type, 'Unknown'))                 AS top_case_type
+      FROM intakeai_leads l,
+           UNNEST(l.tags) AS tag
+      LEFT JOIN intakeai_lead_scores s ON s.lead_token = l.lead_token
+      WHERE l.client_token = $1
+        AND l.created_at > NOW() - ($2 || ' days')::INTERVAL
+        AND tag <> ''
+      GROUP BY tag
+      ORDER BY total DESC
+      LIMIT 50
+    `, [ct, days]);
+    res.json({ tags: rows, days });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/leads with tag filter support is handled by adding ?tag= param
+// to the existing enterprise leads endpoint — handled inline below
+
 // ── Intake Workflow Automation ────────────────────────────────────────────────
 
 async function ensureWorkflowTables() {
@@ -20401,6 +20485,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureAvailabilityTables())
     .then(() => ensureFollowupSequenceTables())
     .then(() => ensureConflictsTable())
+    .then(() => ensureLeadTagsSupport())
     .then(() => ensureWorkflowTables())
     .then(() => ensureLeadActivityTable())
     .then(() => ensureDocTemplateTables())

@@ -721,6 +721,16 @@ export default function AttorneyDashboard() {
   const [scorecardDetail, setScorecardDetail]     = useState(null);
   const [scorecardDetailLoading, setScorecardDetailLoading] = useState(false);
 
+  // Lead tags
+  const [tagStats, setTagStats]               = useState([]);
+  const [tagStatsFetched, setTagStatsFetched] = useState(false);
+  const [tagStatsLoading, setTagStatsLoading] = useState(false);
+  const [tagStatsDays, setTagStatsDays]       = useState(90);
+  const [leadTags, setLeadTags]               = useState({});     // token → string[]
+  const [tagInputs, setTagInputs]             = useState({});     // token → current input string
+  const [tagSaving, setTagSaving]             = useState({});     // token → bool
+  const [allLeadsTagFilter, setAllLeadsTagFilter] = useState('');
+
   // Email outreach
   const [emailContacts, setEmailContacts]   = useState([]);
   const [emailContactTotal, setEmailContactTotal] = useState(0);
@@ -2089,6 +2099,46 @@ export default function AttorneyDashboard() {
       const data = await res.json();
       if (data.rule) setWorkflowRules(p => p.map(r => r.id === id ? data.rule : r));
     } catch { /* silent */ } finally { setWorkflowToggles(p => ({ ...p, [id]: false })); }
+  };
+
+  // ── Lead tag helpers ─────────────────────────────────────────────────────────
+
+  const fetchTagStats = async (days = tagStatsDays) => {
+    setTagStatsLoading(true);
+    try {
+      const res  = await fetch(`/api/enterprise/tags/stats?days=${days}`, { credentials: 'include' });
+      const data = await res.json();
+      setTagStats(data.tags || []);
+      setTagStatsFetched(true);
+    } catch { /* silent */ } finally { setTagStatsLoading(false); }
+  };
+
+  const saveLeadTags = async (token, tags) => {
+    setTagSaving(p => ({ ...p, [token]: true }));
+    try {
+      const res  = await fetch(`/api/leads/${token}/tags`, {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tags }),
+      });
+      const data = await res.json();
+      if (data.tags) setLeadTags(p => ({ ...p, [token]: data.tags }));
+    } catch { /* silent */ } finally { setTagSaving(p => ({ ...p, [token]: false })); }
+  };
+
+  const addTag = (token, currentTags, newTag) => {
+    const t = newTag.toLowerCase().trim().replace(/[^a-z0-9\-\s]/g, '').slice(0, 32);
+    if (!t || currentTags.includes(t)) return;
+    const next = [...currentTags, t];
+    setLeadTags(p => ({ ...p, [token]: next }));
+    setTagInputs(p => ({ ...p, [token]: '' }));
+    saveLeadTags(token, next);
+  };
+
+  const removeTag = (token, currentTags, tag) => {
+    const next = currentTags.filter(t => t !== tag);
+    setLeadTags(p => ({ ...p, [token]: next }));
+    saveLeadTags(token, next);
   };
 
   // ── Attorney scorecard helpers ────────────────────────────────────────────────
@@ -6648,6 +6698,38 @@ export default function AttorneyDashboard() {
                         </div>
                       )}
 
+                      {/* ── Tags ── */}
+                      {(() => {
+                        const token   = lead.lead_token;
+                        const current = leadTags[token] ?? (lead.tags || []);
+                        const input   = tagInputs[token] || '';
+                        return (
+                          <div className="border-t border-gray-100 pt-3">
+                            <p className="text-xs font-semibold text-gray-500 mb-1.5">Tags</p>
+                            <div className="flex flex-wrap gap-1.5 items-center">
+                              {current.map(t => (
+                                <span key={t} className="inline-flex items-center gap-1 text-xs px-2 py-0.5 bg-violet-50 text-violet-700 border border-violet-200 rounded-full">
+                                  {t}
+                                  <button onClick={() => removeTag(token, current, t)}
+                                    className="text-violet-400 hover:text-violet-700 leading-none ml-0.5">×</button>
+                                </span>
+                              ))}
+                              <input
+                                type="text"
+                                value={input}
+                                onChange={e => setTagInputs(p => ({ ...p, [token]: e.target.value }))}
+                                onKeyDown={e => {
+                                  if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag(token, current, input); }
+                                }}
+                                placeholder={current.length ? '+ tag' : 'Add tag…'}
+                                className="text-xs border-none outline-none bg-transparent placeholder-gray-300 w-20 min-w-0"
+                              />
+                              {tagSaving[token] && <span className="text-xs text-gray-300">saving…</span>}
+                            </div>
+                          </div>
+                        );
+                      })()}
+
                       {/* ── Activity Timeline (always visible when expanded) ── */}
                       {(() => {
                         const TOKEN_META = {
@@ -7256,6 +7338,7 @@ export default function AttorneyDashboard() {
                   { id: 'activityfeed',  label: `🕐 Activity Feed${activityFeedTotal > 0 ? ` (${activityFeedTotal})` : ''}` },
                   { id: 'workflows',     label: `⚡ Workflows${workflowRules.length > 0 ? ` (${workflowRules.length})` : ''}` },
                   { id: 'scorecards',    label: '📋 Scorecards' },
+                  { id: 'tags',          label: `🏷️ Tags${tagStats.length > 0 ? ` (${tagStats.length})` : ''}` },
                   ...(attorney?.is_firm_admin ? [
                     { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
                     { id: 'security', label: `🛡 Security${secEventsTotal > 0 && enterpriseView === 'security' ? ` (${secEventsTotal})` : ''}` },
@@ -7279,6 +7362,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'activityfeed' && !activityFeedFetched)     fetchActivityFeed();
                     if (v.id === 'workflows'    && !workflowFetched)          fetchWorkflowRules();
                     if (v.id === 'scorecards'   && !scorecardsFetched)        fetchScorecards();
+                    if (v.id === 'tags'         && !tagStatsFetched)          fetchTagStats();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
                   }}
@@ -7893,12 +7977,19 @@ export default function AttorneyDashboard() {
                             onChange={e => setAllLeadsFilters(p => ({ ...p, to: e.target.value }))}
                             className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
                         </div>
-                        <button onClick={() => fetchAllLeads(allLeadsFilters, 0)}
+                        <div>
+                          <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Tag</label>
+                          <input type="text" value={allLeadsTagFilter}
+                            onChange={e => setAllLeadsTagFilter(e.target.value.toLowerCase())}
+                            placeholder="Filter by tag…"
+                            className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300 w-32" />
+                        </div>
+                        <button onClick={() => fetchAllLeads({ ...allLeadsFilters, tag: allLeadsTagFilter }, 0)}
                           disabled={allLeadsLoading}
                           className="flex items-center gap-1.5 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-sm font-semibold px-4 py-2 rounded-xl transition-colors">
                           {allLeadsLoading ? <Loader size={13} className="animate-spin" /> : <RefreshCw size={13} />} Apply
                         </button>
-                        <button onClick={() => { const f = { status:'',attorney_token:'',office_id:'',from:'',to:'' }; setAllLeadsFilters(f); fetchAllLeads(f, 0); }}
+                        <button onClick={() => { setAllLeadsTagFilter(''); const f = { status:'',attorney_token:'',office_id:'',from:'',to:'' }; setAllLeadsFilters(f); fetchAllLeads(f, 0); }}
                           className="text-sm text-gray-400 hover:text-gray-600 px-3 py-2 rounded-xl border border-gray-200 transition-colors">
                           Clear
                         </button>
@@ -8034,6 +8125,16 @@ export default function AttorneyDashboard() {
                                     <td className="px-4 py-3 text-xs text-gray-500">{lead.office_name || '—'}</td>
                                     <td className="px-4 py-3 text-xs text-gray-600">{lead.attorney_name || <span className="text-gray-300">Unassigned</span>}</td>
                                     <td className="px-4 py-3 text-xs text-gray-400">{lead.created_at ? new Date(lead.created_at).toLocaleDateString() : '—'}</td>
+                                    <td className="px-4 py-3">
+                                      <div className="flex flex-wrap gap-1">
+                                        {(lead.tags || []).map(t => (
+                                          <span key={t} onClick={() => { setAllLeadsTagFilter(t); fetchAllLeads({ ...allLeadsFilters, tag: t }, 0); }}
+                                            className="text-[10px] px-1.5 py-0.5 bg-violet-50 text-violet-600 border border-violet-200 rounded-full cursor-pointer hover:bg-violet-100">
+                                            {t}
+                                          </span>
+                                        ))}
+                                      </div>
+                                    </td>
                                     {attorney?.is_firm_admin && (
                                       <td className="px-4 py-3">
                                         <div className="flex items-center gap-1">
@@ -10257,6 +10358,122 @@ export default function AttorneyDashboard() {
                           </div>
                         </div>
                       </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* ── Tag Analytics view ── */}
+              {enterpriseView === 'tags' && (() => {
+                const DAYS_OPTS = [30, 60, 90, 180, 365];
+                const maxTotal  = Math.max(...tagStats.map(t => parseInt(t.total) || 0), 1);
+                return (
+                  <div className="space-y-5">
+                    {/* Header */}
+                    <div className="flex items-center justify-between flex-wrap gap-3">
+                      <div>
+                        <h3 className="text-lg font-bold text-gray-900">Tag Analytics</h3>
+                        <p className="text-sm text-gray-500 mt-0.5">Usage, conversion rates, and AI scores per tag across all firm leads</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <select value={tagStatsDays}
+                          onChange={e => { setTagStatsDays(+e.target.value); setTagStatsFetched(false); fetchTagStats(+e.target.value); }}
+                          className="text-sm border border-gray-200 rounded-lg px-3 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-violet-300">
+                          {DAYS_OPTS.map(d => <option key={d} value={d}>Last {d} days</option>)}
+                        </select>
+                        <button onClick={() => fetchTagStats(tagStatsDays)} disabled={tagStatsLoading}
+                          className="px-3 py-1.5 text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded-lg disabled:opacity-50">
+                          {tagStatsLoading ? <Loader size={14} className="animate-spin" /> : '↻'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {tagStatsLoading && !tagStatsFetched ? (
+                      <div className="flex items-center gap-2 py-10 justify-center text-gray-400">
+                        <Loader size={18} className="animate-spin" /> Loading tag data…
+                      </div>
+                    ) : tagStats.length === 0 ? (
+                      <div className="text-center py-12 text-gray-400">
+                        <p className="text-4xl mb-2">🏷️</p>
+                        <p className="font-medium">No tags yet</p>
+                        <p className="text-sm mt-1">Add tags to leads by expanding a lead card in the Leads view</p>
+                      </div>
+                    ) : (
+                      <>
+                        {/* Tag cloud */}
+                        <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+                          <p className="text-sm font-bold text-gray-900 mb-3">Tag Cloud</p>
+                          <div className="flex flex-wrap gap-2">
+                            {tagStats.map(t => {
+                              const size = 12 + Math.round((parseInt(t.total) / maxTotal) * 14);
+                              return (
+                                <button key={t.tag}
+                                  onClick={() => { setAllLeadsTagFilter(t.tag); setEnterpriseView('leads'); fetchAllLeads({ ...allLeadsFilters, tag: t.tag }, 0); }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 rounded-full transition-colors cursor-pointer"
+                                  style={{ fontSize: `${size}px` }}>
+                                  <span>{t.tag}</span>
+                                  <span className="text-violet-400 text-xs">({t.total})</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Stats table */}
+                        <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                          <div className="px-5 py-4 border-b border-gray-100">
+                            <p className="text-sm font-bold text-gray-900">Tag Performance</p>
+                          </div>
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-sm">
+                              <thead>
+                                <tr className="text-xs text-gray-400 text-left bg-gray-50">
+                                  <th className="px-5 py-3 font-semibold">Tag</th>
+                                  <th className="px-4 py-3 font-semibold text-right">Leads</th>
+                                  <th className="px-4 py-3 font-semibold text-right">Contacted</th>
+                                  <th className="px-4 py-3 font-semibold text-right">Converted</th>
+                                  <th className="px-4 py-3 font-semibold text-right">Conv Rate</th>
+                                  <th className="px-4 py-3 font-semibold text-right">Avg AI Score</th>
+                                  <th className="px-4 py-3 font-semibold">Top Case Type</th>
+                                  <th className="px-4 py-3 font-semibold">Volume</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-gray-50">
+                                {tagStats.map(t => {
+                                  const convPct = parseFloat(t.conversion_rate || 0);
+                                  const barW    = Math.round((parseInt(t.total) / maxTotal) * 100);
+                                  return (
+                                    <tr key={t.tag} className="hover:bg-gray-50 transition-colors">
+                                      <td className="px-5 py-3">
+                                        <button
+                                          onClick={() => { setAllLeadsTagFilter(t.tag); setEnterpriseView('leads'); fetchAllLeads({ ...allLeadsFilters, tag: t.tag }, 0); }}
+                                          className="text-xs px-2.5 py-0.5 bg-violet-50 text-violet-700 border border-violet-200 rounded-full hover:bg-violet-100 transition-colors">
+                                          {t.tag}
+                                        </button>
+                                      </td>
+                                      <td className="px-4 py-3 text-right tabular-nums font-medium text-gray-900">{t.total}</td>
+                                      <td className="px-4 py-3 text-right tabular-nums text-gray-600">{t.contacted || 0}</td>
+                                      <td className="px-4 py-3 text-right tabular-nums text-gray-600">{t.converted || 0}</td>
+                                      <td className="px-4 py-3 text-right tabular-nums">
+                                        <span className={`font-semibold ${convPct >= 20 ? 'text-green-600' : convPct >= 10 ? 'text-amber-600' : 'text-gray-400'}`}>
+                                          {convPct}%
+                                        </span>
+                                      </td>
+                                      <td className="px-4 py-3 text-right tabular-nums text-gray-600">{t.avg_score ?? '—'}</td>
+                                      <td className="px-4 py-3 text-xs text-gray-500">{t.top_case_type || '—'}</td>
+                                      <td className="px-4 py-3 w-24">
+                                        <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                                          <div className="h-full bg-violet-500 rounded-full" style={{ width: `${barW}%` }} />
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      </>
                     )}
                   </div>
                 );
