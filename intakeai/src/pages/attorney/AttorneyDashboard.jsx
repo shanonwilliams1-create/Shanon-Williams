@@ -342,7 +342,7 @@ export default function AttorneyDashboard() {
   const [loading, setLoading]           = useState(true);
   const [claiming, setClaiming]         = useState(null);
   const [error, setError]               = useState('');
-  const [tab, setTab]                   = useState('new');
+  const [tab, setTab]                   = useState('home');
   const [connectors, setConnectors]     = useState([]);
   const [inboundUrl, setInboundUrl]     = useState('');
   const [newConn, setNewConn]           = useState({ label:'', platform:'webhook', url:'', secret:'' });
@@ -445,6 +445,16 @@ export default function AttorneyDashboard() {
   const [widgetFetched, setWidgetFetched]         = useState(false);
   const [widgetSaving, setWidgetSaving]           = useState(false);
   const [widgetSaved, setWidgetSaved]             = useState(false);
+
+  // Stats overview (home tab)
+  const [stats, setStats]                         = useState(null);
+  const [statsFetched, setStatsFetched]           = useState(false);
+
+  // Lead status/notes inline editing
+  const [leadStatus, setLeadStatus]               = useState({}); // token → attorney_status
+  const [leadNotes, setLeadNotes]                 = useState({}); // token → notes text
+  const [leadNotesDirty, setLeadNotesDirty]       = useState({}); // token → bool
+  const [leadSaving, setLeadSaving]               = useState({}); // token → bool
 
   // Custom implementation requests
   const [customRequests, setCustomRequests]       = useState([]);
@@ -655,6 +665,30 @@ export default function AttorneyDashboard() {
         setTimeout(() => setWidgetSaved(false), 3000);
       }
     } finally { setWidgetSaving(false); }
+  };
+
+  const fetchStats = useCallback(async () => {
+    try {
+      const res = await fetch('/api/attorney/stats', { credentials: 'include' });
+      if (res.ok) { setStats(await res.json()); setStatsFetched(true); }
+    } catch {}
+  }, []);
+
+  const updateLead = async (token, updates) => {
+    setLeadSaving(p => ({ ...p, [token]: true }));
+    try {
+      const res = await fetch(`/api/attorney/leads/${token}`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updates),
+      });
+      if (res.ok) {
+        const { lead } = await res.json();
+        setMyLeads(prev => prev.map(l => l.lead_token === token ? { ...l, ...lead } : l));
+        if ('attorney_status' in updates) setLeadStatus(p => ({ ...p, [token]: updates.attorney_status }));
+        if ('notes' in updates) setLeadNotesDirty(p => ({ ...p, [token]: false }));
+      }
+    } finally { setLeadSaving(p => ({ ...p, [token]: false })); }
   };
 
   const fetchDevices = useCallback(async () => {
@@ -1335,6 +1369,7 @@ export default function AttorneyDashboard() {
     if (tab === 'intelligence' && !logFetched)       fetchDecisionLog();
     if (tab === 'custom'       && !requestsFetched)  fetchCustomRequests();
     if (tab === 'widget'       && !widgetFetched)    fetchWidgetSettings();
+    if (tab === 'home'         && !statsFetched)     fetchStats();
   }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleLawResearch = async (e) => {
@@ -1533,40 +1568,43 @@ export default function AttorneyDashboard() {
         )}
 
         {/* Tabs + refresh */}
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex gap-1 bg-gray-100 p-1 rounded-xl">
-            {[
-              { id: 'new',        label: `New (${leads.length})` },
-              { id: 'mine',       label: `My Leads (${myLeads.length})` },
-              { id: 'voicemail',  label: 'Voicemail', badge: unheardCount },
-              { id: 'phone',      label: '📞 Rachel' },
-              { id: 'vip',        label: 'VIP' },
-              { id: 'connectors', label: 'Connectors' },
-              { id: 'lawbot',     label: '⚖️ Law Research' },
-              { id: 'outreach',   label: '📧 Outreach' },
-              { id: 'audit',      label: '🔍 Case Audit', badge: auditCounts.high },
-              { id: 'prospect',     label: '🎯 Prospect' },
-              { id: 'intelligence', label: '⚡ Intelligence', badge: pendingCount },
-              { id: 'fleet',        label: '🤖 Bot Fleet' },
-              { id: 'widget',     label: '🟣 Widget' },
-              { id: 'billing',    label: 'Billing' },
-              { id: 'custom',     label: '💬 Custom' },
-            ].map(t => (
-              <button key={t.id} onClick={() => setTab(t.id)}
-                className={`relative px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${
-                  tab === t.id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
-                }`}>
-                {t.label}
-                {t.badge > 0 && (
-                  <span className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center">
-                    {t.badge}
-                  </span>
-                )}
-              </button>
-            ))}
+        <div className="flex items-center gap-2 mb-4">
+          <div className="flex-1 overflow-x-auto">
+            <div className="flex gap-1 bg-gray-100 p-1 rounded-xl w-max min-w-full">
+              {[
+                { id: 'home',       label: '🏠 Home' },
+                { id: 'new',        label: `New (${leads.length})` },
+                { id: 'mine',       label: `My Leads (${myLeads.length})` },
+                { id: 'voicemail',  label: 'Voicemail', badge: unheardCount },
+                { id: 'phone',      label: '📞 Rachel' },
+                { id: 'widget',     label: '🟣 Widget' },
+                { id: 'vip',        label: 'VIP' },
+                { id: 'connectors', label: 'Connectors' },
+                { id: 'lawbot',     label: '⚖️ Law Research' },
+                { id: 'outreach',   label: '📧 Outreach' },
+                { id: 'audit',      label: '🔍 Case Audit', badge: auditCounts.high },
+                { id: 'prospect',     label: '🎯 Prospect' },
+                { id: 'intelligence', label: '⚡ Intelligence', badge: pendingCount },
+                { id: 'fleet',        label: '🤖 Bot Fleet' },
+                { id: 'billing',    label: 'Billing' },
+                { id: 'custom',     label: '💬 Custom' },
+              ].map(t => (
+                <button key={t.id} onClick={() => setTab(t.id)}
+                  className={`relative flex-shrink-0 px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${
+                    tab === t.id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
+                  }`}>
+                  {t.label}
+                  {t.badge > 0 && (
+                    <span className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center">
+                      {t.badge}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
           </div>
-          <button onClick={() => { fetchLeads(); fetchVoicemails(); }}
-            className="flex items-center gap-1.5 text-xs text-gray-400 hover:text-gray-600 transition-colors">
+          <button onClick={() => { fetchLeads(); fetchVoicemails(); if (tab === 'home') { setStatsFetched(false); fetchStats(); } }}
+            className="flex-shrink-0 flex items-center gap-1.5 text-xs text-gray-400 hover:text-gray-600 transition-colors">
             <RefreshCw size={12} />
             {timeAgo(lastRefresh)}
           </button>
@@ -4539,8 +4577,116 @@ export default function AttorneyDashboard() {
           );
         })()}
 
+        {/* ── Home Overview Tab ── */}
+        {tab === 'home' && (
+          <div className="space-y-4">
+            {/* Stat cards */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {[
+                { label: 'New leads', value: stats?.new_count ?? '—', sub: 'unclaimed', color: 'violet' },
+                { label: 'My leads', value: stats?.my_claimed ?? '—', sub: 'claimed by me', color: 'blue' },
+                { label: 'This week', value: stats?.this_week ?? '—', sub: 'all new leads', color: 'green' },
+                { label: 'My week', value: stats?.my_week ?? '—', sub: 'I claimed', color: 'orange' },
+              ].map(card => (
+                <div key={card.label} className={`bg-white rounded-2xl border border-gray-200 shadow-sm p-4 flex flex-col gap-1`}>
+                  <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">{card.label}</p>
+                  <p className={`text-3xl font-bold ${
+                    card.color === 'violet' ? 'text-violet-600' :
+                    card.color === 'blue'   ? 'text-blue-600'   :
+                    card.color === 'green'  ? 'text-green-600'  : 'text-orange-500'
+                  }`}>{stats ? card.value : <span className="inline-block w-8 h-7 bg-gray-100 rounded animate-pulse" />}</p>
+                  <p className="text-xs text-gray-400">{card.sub}</p>
+                </div>
+              ))}
+            </div>
+
+            {/* Pipeline + Upcoming row */}
+            <div className="grid sm:grid-cols-2 gap-3">
+              {/* Pipeline by status */}
+              <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4">
+                <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-3">My pipeline</p>
+                {!stats ? (
+                  <div className="space-y-2">
+                    {[...Array(4)].map((_, i) => <div key={i} className="h-4 bg-gray-100 rounded animate-pulse" />)}
+                  </div>
+                ) : (stats.pipeline && Object.keys(stats.pipeline).length > 0) ? (
+                  <div className="space-y-2">
+                    {Object.entries(stats.pipeline).map(([status, count]) => {
+                      const total = Object.values(stats.pipeline).reduce((a, b) => a + b, 0);
+                      const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+                      const STATUS_BAR = {
+                        contacted:    { bar: 'bg-blue-400',   label: 'Contacted'    },
+                        qualified:    { bar: 'bg-green-400',  label: 'Qualified'    },
+                        not_interested:{ bar: 'bg-gray-300',  label: 'Not interested'},
+                        booked:       { bar: 'bg-violet-500', label: 'Booked'       },
+                        closed:       { bar: 'bg-gray-400',   label: 'Closed'       },
+                      };
+                      const meta = STATUS_BAR[status] || { bar: 'bg-gray-300', label: status };
+                      return (
+                        <div key={status}>
+                          <div className="flex justify-between text-xs mb-1">
+                            <span className="text-gray-600 font-medium">{meta.label}</span>
+                            <span className="text-gray-400">{count}</span>
+                          </div>
+                          <div className="w-full bg-gray-100 rounded-full h-1.5">
+                            <div className={`h-1.5 rounded-full ${meta.bar}`} style={{ width: `${pct}%` }} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-sm text-gray-400">No claimed leads yet.</p>
+                )}
+              </div>
+
+              {/* Upcoming appointments */}
+              <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4">
+                <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-3">Upcoming appointments</p>
+                {!stats ? (
+                  <div className="space-y-2">{[...Array(3)].map((_, i) => <div key={i} className="h-10 bg-gray-100 rounded-xl animate-pulse" />)}</div>
+                ) : (stats.upcoming_appts && stats.upcoming_appts.length > 0) ? (
+                  <div className="space-y-2">
+                    {stats.upcoming_appts.map((appt, i) => (
+                      <div key={i} className="flex items-center gap-3 p-2 bg-violet-50 rounded-xl">
+                        <div className="w-8 h-8 rounded-lg bg-violet-100 flex items-center justify-center flex-shrink-0">
+                          <Calendar size={14} className="text-violet-600" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-gray-800 truncate">{appt.name || 'Client'}</p>
+                          <p className="text-xs text-violet-600">{appt.appt_day}{appt.appt_time ? ` · ${appt.appt_time}` : ''}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-sm text-gray-400">No upcoming appointments.</p>
+                )}
+              </div>
+            </div>
+
+            {/* Quick actions */}
+            <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4">
+              <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-3">Quick actions</p>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { label: 'View new leads', tab: 'new', icon: <Zap size={13} /> },
+                  { label: 'My claimed leads', tab: 'mine', icon: <UserCheck size={13} /> },
+                  { label: 'Voicemail', tab: 'voicemail', icon: <Mic size={13} /> },
+                  { label: 'Widget settings', tab: 'widget', icon: <Code size={13} /> },
+                ].map(a => (
+                  <button key={a.tab} onClick={() => setTab(a.tab)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-50 hover:bg-violet-50 border border-gray-200 hover:border-violet-200 text-gray-700 hover:text-violet-700 text-sm font-medium rounded-lg transition-colors">
+                    {a.icon}{a.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Lead list */}
-        {tab !== 'voicemail' && tab !== 'phone' && tab !== 'vip' && tab !== 'connectors' && tab !== 'lawbot' && tab !== 'billing' && tab !== 'audit' && tab !== 'fleet' && tab !== 'outreach' && tab !== 'prospect' && tab !== 'intelligence' && tab !== 'custom' && (loading ? (
+        {tab !== 'home' && tab !== 'voicemail' && tab !== 'phone' && tab !== 'vip' && tab !== 'connectors' && tab !== 'lawbot' && tab !== 'billing' && tab !== 'audit' && tab !== 'fleet' && tab !== 'outreach' && tab !== 'prospect' && tab !== 'intelligence' && tab !== 'custom' && tab !== 'widget' && (loading ? (
           <div className="text-center py-16 text-gray-400 text-sm">Loading leads…</div>
         ) : displayLeads.length === 0 ? (
           <div className="text-center py-16">
@@ -4922,6 +5068,61 @@ export default function AttorneyDashboard() {
                             <Globe size={13} />
                             View intake form
                           </a>
+                        </div>
+                      )}
+
+                      {/* ── Mine-tab: Status + Notes ── */}
+                      {isMine && (
+                        <div className="border-t border-gray-100 pt-3 space-y-3">
+                          {/* Status chips */}
+                          <div>
+                            <p className="text-xs font-semibold text-gray-500 mb-2">My status</p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {[
+                                { key: 'contacted',     label: 'Contacted',      active: 'bg-blue-100 text-blue-700 border-blue-300'    },
+                                { key: 'qualified',     label: 'Qualified',      active: 'bg-green-100 text-green-700 border-green-300'  },
+                                { key: 'not_interested',label: 'Not interested', active: 'bg-gray-200 text-gray-600 border-gray-300'    },
+                                { key: 'booked',        label: 'Booked',         active: 'bg-violet-100 text-violet-700 border-violet-300'},
+                                { key: 'closed',        label: 'Closed',         active: 'bg-gray-100 text-gray-500 border-gray-300'    },
+                              ].map(s => {
+                                const current = leadStatus[lead.lead_token] ?? lead.attorney_status;
+                                const isActive = current === s.key;
+                                return (
+                                  <button key={s.key}
+                                    disabled={leadSaving[lead.lead_token]}
+                                    onClick={() => updateLead(lead.lead_token, { attorney_status: s.key })}
+                                    className={`text-xs px-3 py-1 rounded-lg border font-medium transition-colors ${
+                                      isActive ? s.active : 'bg-white text-gray-500 border-gray-200 hover:border-gray-300'
+                                    } disabled:opacity-50`}>
+                                    {s.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                          {/* Notes */}
+                          <div>
+                            <p className="text-xs font-semibold text-gray-500 mb-1.5">My notes</p>
+                            <textarea
+                              rows={3}
+                              value={leadNotes[lead.lead_token] ?? (lead.notes || '')}
+                              onChange={e => {
+                                setLeadNotes(p => ({ ...p, [lead.lead_token]: e.target.value }));
+                                setLeadNotesDirty(p => ({ ...p, [lead.lead_token]: true }));
+                              }}
+                              placeholder="Add private notes about this lead…"
+                              className="w-full text-sm border border-gray-200 rounded-xl px-3 py-2 resize-none focus:outline-none focus:ring-2 focus:ring-violet-300 bg-gray-50 placeholder-gray-300"
+                            />
+                            {leadNotesDirty[lead.lead_token] && (
+                              <button
+                                disabled={leadSaving[lead.lead_token]}
+                                onClick={() => updateLead(lead.lead_token, { notes: leadNotes[lead.lead_token] })}
+                                className="mt-1.5 flex items-center gap-1.5 text-xs px-3 py-1.5 bg-violet-600 hover:bg-violet-700 text-white font-semibold rounded-lg transition-colors disabled:opacity-50">
+                                {leadSaving[lead.lead_token] ? <Loader size={11} className="animate-spin" /> : <Check size={11} />}
+                                Save notes
+                              </button>
+                            )}
+                          </div>
                         </div>
                       )}
                     </div>
