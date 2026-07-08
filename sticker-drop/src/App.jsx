@@ -934,7 +934,7 @@ function StorePage() {
     </div>
   );
 
-  const TABS = [['packs','🎨'],['post','🖼️'],['create','✨'],['memory','📸'],['saved',`💖${favorites.size ? ` ${favorites.size}` : ''}`]];
+  const TABS = [['packs','🎨'],['post','🖼️'],['create','✨'],['memory','📸'],['biz','💼'],['saved',`💖${favorites.size ? ` ${favorites.size}` : ''}`]];
 
   return (
     <div style={{ minHeight:'100vh' }}>
@@ -1103,6 +1103,9 @@ function StorePage() {
       {/* MEMORY TAB */}
       {tab === 'memory' && <MemoryMaker onDrop={setDropModal} onDownload={download} />}
 
+      {/* BIZ CARD TAB */}
+      {tab === 'biz' && <BizCardBuilder packs={packs} />}
+
       {/* CREATE TAB */}
       {tab === 'create' && (
         <main style={{ maxWidth:'680px', margin:'0 auto', padding:'2.5rem 1.25rem 6rem' }}>
@@ -1269,6 +1272,365 @@ function StorePage() {
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
+   BIZ CARD VIEW PAGE  (/card/:id)
+════════════════════════════════════════════════════════════════════════════ */
+function BizCardViewPage({ cardId }) {
+  const [card, setCard] = useState(null);
+  const [status, setStatus] = useState('loading');
+  const [vcardDone, setVcardDone] = useState(false);
+
+  useEffect(() => {
+    fetch(`/api/biz-card/${cardId}`)
+      .then(r => r.ok ? r.json() : Promise.reject())
+      .then(d => { setCard(d); setStatus('loaded'); })
+      .catch(() => setStatus('error'));
+  }, [cardId]);
+
+  const bg = 'linear-gradient(145deg,#08080f 0%,#12042a 50%,#020c1b 100%)';
+  const cardUrl = typeof window !== 'undefined' ? window.location.href : '';
+  const qr = `https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=${encodeURIComponent(cardUrl)}`;
+
+  const shareCard = () => {
+    const name = card?.name || 'Business Card';
+    if (navigator.share) {
+      navigator.share({ title:`${name} — Digital Business Card`, text:`Check out ${name}'s digital business card!`, url: cardUrl }).catch(()=>{});
+    } else {
+      navigator.clipboard?.writeText(cardUrl);
+    }
+  };
+
+  const downloadVCard = () => {
+    if (!card) return;
+    const lines = [
+      'BEGIN:VCARD', 'VERSION:3.0',
+      `FN:${card.name || ''}`,
+      card.title ? `TITLE:${card.title}` : '',
+      card.company ? `ORG:${card.company}` : '',
+      card.phone ? `TEL:${card.phone}` : '',
+      card.email ? `EMAIL:${card.email}` : '',
+      card.website ? `URL:${card.website}` : '',
+      `URL;type=pref:${cardUrl}`,
+      'END:VCARD',
+    ].filter(Boolean).join('\r\n');
+    const blob = new Blob([lines], { type:'text/vcard' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${(card.name||'card').replace(/\s+/g,'_')}.vcf`;
+    a.click();
+    setVcardDone(true);
+    setTimeout(() => setVcardDone(false), 3000);
+  };
+
+  if (status === 'loading') return (
+    <div style={{ minHeight:'100vh', background:bg, display:'flex', alignItems:'center', justifyContent:'center' }}>
+      <div className="animate-spin" style={{ fontSize:'3rem' }}>✨</div>
+    </div>
+  );
+  if (status === 'error') return (
+    <div style={{ minHeight:'100vh', background:bg, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', textAlign:'center', padding:'2rem' }}>
+      <div style={{ fontSize:'4rem', marginBottom:'1rem' }}>💼</div>
+      <h1 style={{ color:'#fff', fontWeight:900, fontSize:'1.5rem' }}>Card not found</h1>
+      <p style={{ color:'#64748b', marginTop:'0.5rem' }}>This card may have expired. Ask for a new link.</p>
+      <a href="/" style={{ marginTop:'1.5rem', padding:'0.7rem 1.8rem', background:'linear-gradient(135deg,#8b5cf6,#ec4899)', color:'#fff', borderRadius:'999px', fontWeight:800, fontSize:'0.9rem', textDecoration:'none' }}>Make Your Own Card →</a>
+    </div>
+  );
+
+  const c = card.color || '#7c3aed';
+  const paymentIcons = { cashapp:'💚', venmo:'💙', paypal:'💛', zelle:'🟣', stripe:'🔵' };
+  const paymentLabels = { cashapp:'Cash App', venmo:'Venmo', paypal:'PayPal', zelle:'Zelle', stripe:'Stripe' };
+  const socialIcons = { instagram:'📷', tiktok:'🎵', linkedin:'💼', twitter:'🐦', website:'🌐', youtube:'▶️' };
+
+  return (
+    <div style={{ minHeight:'100vh', background:bg, display:'flex', flexDirection:'column', alignItems:'center', padding:'2rem 1rem 4rem' }}>
+      <a href="/" style={{ alignSelf:'flex-start', marginBottom:'1.5rem', fontWeight:900, fontSize:'0.9rem', background:'linear-gradient(90deg,#a78bfa,#f472b6)', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent', textDecoration:'none' }}>🎨 StickerDrop</a>
+
+      <div style={{ width:'100%', maxWidth:'400px', background:'#0d0d1a', border:`1px solid ${c}44`, borderRadius:'2rem', overflow:'hidden', boxShadow:`0 0 80px ${c}44` }}>
+        {/* Header band */}
+        <div style={{ background:`linear-gradient(135deg,${c},${c}88)`, padding:'2rem 1.5rem 1.5rem', textAlign:'center', position:'relative' }}>
+          {card.sticker_url && (
+            <div style={{ width:'90px', height:'90px', borderRadius:'50%', overflow:'hidden', background:'#fff', margin:'0 auto 0.9rem', border:'3px solid rgba(255,255,255,0.4)', boxShadow:'0 4px 20px rgba(0,0,0,0.3)' }}>
+              <img src={card.sticker_url} alt="brand" style={{ width:'100%', height:'100%', objectFit:'cover' }} />
+            </div>
+          )}
+          <h1 style={{ fontWeight:900, fontSize:'1.6rem', color:'#fff', marginBottom:'0.25rem' }}>{card.name}</h1>
+          {card.title && <p style={{ color:'rgba(255,255,255,0.85)', fontSize:'0.9rem', fontWeight:600 }}>{card.title}</p>}
+          {card.company && <p style={{ color:'rgba(255,255,255,0.65)', fontSize:'0.8rem', marginTop:'0.2rem' }}>{card.company}</p>}
+        </div>
+
+        <div style={{ padding:'1.5rem' }}>
+          {card.bio && <p style={{ color:'#94a3b8', fontSize:'0.85rem', lineHeight:1.55, marginBottom:'1.25rem', textAlign:'center' }}>{card.bio}</p>}
+
+          {/* Contact */}
+          {(card.email || card.phone || card.website) && (
+            <div style={{ display:'flex', flexDirection:'column', gap:'0.5rem', marginBottom:'1.25rem' }}>
+              {card.email && <a href={`mailto:${card.email}`} style={{ display:'flex', alignItems:'center', gap:'0.6rem', color:'#c4b5fd', fontSize:'0.85rem', fontWeight:600, textDecoration:'none' }}>📧 {card.email}</a>}
+              {card.phone && <a href={`tel:${card.phone}`} style={{ display:'flex', alignItems:'center', gap:'0.6rem', color:'#c4b5fd', fontSize:'0.85rem', fontWeight:600, textDecoration:'none' }}>📞 {card.phone}</a>}
+              {card.website && <a href={card.website.startsWith('http') ? card.website : `https://${card.website}`} target="_blank" rel="noreferrer" style={{ display:'flex', alignItems:'center', gap:'0.6rem', color:'#c4b5fd', fontSize:'0.85rem', fontWeight:600, textDecoration:'none' }}>🌐 {card.website}</a>}
+            </div>
+          )}
+
+          {/* Payment links */}
+          {card.payment && Object.entries(card.payment).filter(([,v]) => v).length > 0 && (
+            <div style={{ marginBottom:'1.25rem' }}>
+              <p style={{ fontSize:'0.65rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'0.6rem' }}>Pay Me</p>
+              <div style={{ display:'flex', flexWrap:'wrap', gap:'0.5rem' }}>
+                {Object.entries(card.payment).filter(([,v]) => v).map(([key, val]) => (
+                  <a key={key} href={val.startsWith('http') ? val : `https://${val}`} target="_blank" rel="noreferrer"
+                    style={{ display:'flex', alignItems:'center', gap:'0.4rem', padding:'0.5rem 1rem', background:`${c}22`, border:`1px solid ${c}44`, borderRadius:'999px', color:'#fff', fontSize:'0.8rem', fontWeight:700, textDecoration:'none' }}>
+                    {paymentIcons[key] || '💳'} {paymentLabels[key] || key}
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Social */}
+          {card.social && Object.entries(card.social).filter(([,v]) => v).length > 0 && (
+            <div style={{ marginBottom:'1.5rem' }}>
+              <p style={{ fontSize:'0.65rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'0.6rem' }}>Find Me</p>
+              <div style={{ display:'flex', flexWrap:'wrap', gap:'0.5rem' }}>
+                {Object.entries(card.social).filter(([,v]) => v).map(([key, val]) => (
+                  <a key={key} href={val.startsWith('http') ? val : `https://${val}`} target="_blank" rel="noreferrer"
+                    style={{ display:'flex', alignItems:'center', gap:'0.35rem', padding:'0.45rem 0.9rem', background:'rgba(255,255,255,0.06)', border:'1px solid rgba(255,255,255,0.1)', borderRadius:'999px', color:'#94a3b8', fontSize:'0.78rem', fontWeight:600, textDecoration:'none' }}>
+                    {socialIcons[key] || '🔗'} {val.replace(/^https?:\/\//, '')}
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Share buttons */}
+          <div style={{ display:'flex', flexDirection:'column', gap:'0.5rem', marginBottom:'1.25rem' }}>
+            <button onClick={shareCard}
+              style={{ width:'100%', padding:'0.8rem', borderRadius:'0.9rem', border:'none', cursor:'pointer', fontWeight:900, fontSize:'0.95rem', background:`linear-gradient(135deg,${c},${c}cc)`, color:'#fff', boxShadow:`0 4px 20px ${c}55` }}>
+              📱 Share This Card
+            </button>
+            <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'0.5rem' }}>
+              <a href={`sms:?&body=Check out my card: ${cardUrl}`}
+                style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:'0.4rem', padding:'0.6rem', borderRadius:'0.75rem', background:'rgba(16,185,129,0.12)', border:'1px solid rgba(16,185,129,0.25)', color:'#34d399', fontWeight:800, fontSize:'0.78rem', textDecoration:'none' }}>
+                💬 Text Me
+              </a>
+              <a href={`https://m.me/`} target="_blank" rel="noreferrer"
+                onClick={e => { e.preventDefault(); navigator.clipboard?.writeText(cardUrl); alert('Link copied — paste it in Messenger!'); }}
+                style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:'0.4rem', padding:'0.6rem', borderRadius:'0.75rem', background:'rgba(0,132,255,0.12)', border:'1px solid rgba(0,132,255,0.25)', color:'#60a5fa', fontWeight:800, fontSize:'0.78rem', textDecoration:'none', cursor:'pointer' }}>
+                💬 Messenger
+              </a>
+              <a href={`https://wa.me/?text=${encodeURIComponent(`Check out my digital business card! ${cardUrl}`)}`} target="_blank" rel="noreferrer"
+                style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:'0.4rem', padding:'0.6rem', borderRadius:'0.75rem', background:'rgba(37,211,102,0.1)', border:'1px solid rgba(37,211,102,0.25)', color:'#4ade80', fontWeight:800, fontSize:'0.78rem', textDecoration:'none' }}>
+                💚 WhatsApp
+              </a>
+              <button onClick={downloadVCard}
+                style={{ padding:'0.6rem', borderRadius:'0.75rem', border:'1px solid rgba(255,255,255,0.1)', background:'rgba(255,255,255,0.05)', color:'#94a3b8', fontWeight:800, fontSize:'0.78rem', cursor:'pointer' }}>
+                {vcardDone ? '✅ Saved!' : '📇 Save Contact'}
+              </button>
+            </div>
+          </div>
+
+          {/* QR code */}
+          <div style={{ textAlign:'center', padding:'1rem', background:'rgba(255,255,255,0.03)', borderRadius:'1rem', border:'1px solid rgba(255,255,255,0.06)' }}>
+            <img src={qr} alt="QR code" style={{ width:'100px', height:'100px', borderRadius:'0.5rem', background:'#fff', padding:'6px' }} />
+            <p style={{ fontSize:'0.65rem', color:'#475569', marginTop:'0.5rem' }}>Scan to save this card</p>
+            <button onClick={() => { navigator.clipboard?.writeText(cardUrl); }}
+              style={{ marginTop:'0.5rem', padding:'0.4rem 1.2rem', background:`${c}22`, border:`1px solid ${c}44`, color:'#c4b5fd', borderRadius:'999px', cursor:'pointer', fontSize:'0.72rem', fontWeight:700 }}>
+              📋 Copy Card Link
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <p style={{ marginTop:'1.5rem', fontSize:'0.72rem', color:'#334155' }}>Powered by <a href="/" style={{ color:'#7c3aed', fontWeight:700, textDecoration:'none' }}>StickerDrop.com</a></p>
+    </div>
+  );
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
+   BIZ CARD BUILDER  (tab inside store)
+════════════════════════════════════════════════════════════════════════════ */
+const BRAND_COLORS = ['#7c3aed','#ec4899','#f97316','#10b981','#0ea5e9','#f59e0b','#ef4444','#8b5cf6','#06b6d4','#84cc16'];
+
+function BizCardBuilder({ packs }) {
+  const [form, setForm] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('sd_bizcard') || 'null') || {}; } catch { return {}; }
+  });
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(null); // { id, url }
+  const [copied, setCopied] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+
+  const set = (key, val) => setForm(f => ({ ...f, [key]: val }));
+  const setPayment = (key, val) => setForm(f => ({ ...f, payment: { ...(f.payment||{}), [key]: val } }));
+  const setSocial = (key, val) => setForm(f => ({ ...f, social: { ...(f.social||{}), [key]: val } }));
+
+  const save = async () => {
+    if (!form.name?.trim()) { alert('Add your name first.'); return; }
+    setSaving(true);
+    try {
+      const r = await fetch('/api/biz-card', {
+        method:'POST', headers:{ 'Content-Type':'application/json' },
+        body: JSON.stringify(form),
+      });
+      const d = await r.json();
+      const full = { ...d, link: `${window.location.origin}/card/${d.id}` };
+      setSaved(full);
+      localStorage.setItem('sd_bizcard', JSON.stringify(form));
+    } catch { alert('Could not save card. Try again.'); }
+    setSaving(false);
+  };
+
+  const copy = (text) => {
+    navigator.clipboard?.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2500);
+  };
+
+  const invoiceFooter = saved
+    ? `---\n${form.name || ''}${form.title ? ` · ${form.title}` : ''}${form.company ? ` · ${form.company}` : ''}\n${form.email || ''}${form.phone ? ` · ${form.phone}` : ''}\nDigital Business Card: ${saved.link}`
+    : '';
+
+  const inputStyle = { width:'100%', padding:'0.65rem 0.85rem', borderRadius:'0.7rem', border:'1px solid rgba(255,255,255,0.1)', background:'rgba(255,255,255,0.05)', color:'#fff', fontSize:'0.88rem', outline:'none', boxSizing:'border-box' };
+  const labelStyle = { fontSize:'0.68rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', display:'block', marginBottom:'0.35rem' };
+
+  return (
+    <main style={{ maxWidth:'680px', margin:'0 auto', padding:'2.5rem 1.25rem 6rem' }}>
+      <div style={{ textAlign:'center', marginBottom:'2rem' }}>
+        <div style={{ fontSize:'3rem', marginBottom:'0.5rem' }}>💼</div>
+        <h1 style={{ fontWeight:900, fontSize:'clamp(1.75rem,5vw,2.5rem)', marginBottom:'0.5rem', background:'linear-gradient(90deg,#a78bfa,#10b981)', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent' }}>Digital Business Card</h1>
+        <p style={{ color:'#64748b', fontSize:'0.88rem' }}>Create once — share with every invoice, text, and DM.</p>
+      </div>
+
+      <div style={{ display:'flex', flexDirection:'column', gap:'1rem' }}>
+        {/* Basic info */}
+        <div style={{ background:'rgba(255,255,255,0.03)', border:'1px solid rgba(255,255,255,0.08)', borderRadius:'1.25rem', padding:'1.25rem', display:'flex', flexDirection:'column', gap:'0.75rem' }}>
+          <p style={{ fontWeight:800, color:'#fff', fontSize:'0.9rem', marginBottom:'0.25rem' }}>Your Info</p>
+          <div><label style={labelStyle}>Full Name *</label><input value={form.name||''} onChange={e=>set('name',e.target.value)} placeholder="Shanon Williams" style={inputStyle}/></div>
+          <div><label style={labelStyle}>Title / Role</label><input value={form.title||''} onChange={e=>set('title',e.target.value)} placeholder="Licensed Electrician · Contractor · Realtor…" style={inputStyle}/></div>
+          <div><label style={labelStyle}>Company</label><input value={form.company||''} onChange={e=>set('company',e.target.value)} placeholder="SW Electric LLC" style={inputStyle}/></div>
+          <div><label style={labelStyle}>Bio / Tagline</label><input value={form.bio||''} onChange={e=>set('bio',e.target.value)} placeholder="Serving Dallas · Licensed & Insured · Free estimates" style={inputStyle}/></div>
+        </div>
+
+        {/* Contact */}
+        <div style={{ background:'rgba(255,255,255,0.03)', border:'1px solid rgba(255,255,255,0.08)', borderRadius:'1.25rem', padding:'1.25rem', display:'flex', flexDirection:'column', gap:'0.75rem' }}>
+          <p style={{ fontWeight:800, color:'#fff', fontSize:'0.9rem', marginBottom:'0.25rem' }}>Contact</p>
+          <div><label style={labelStyle}>Email</label><input value={form.email||''} onChange={e=>set('email',e.target.value)} placeholder="you@email.com" style={inputStyle}/></div>
+          <div><label style={labelStyle}>Phone</label><input value={form.phone||''} onChange={e=>set('phone',e.target.value)} placeholder="(555) 000-0000" style={inputStyle}/></div>
+          <div><label style={labelStyle}>Website</label><input value={form.website||''} onChange={e=>set('website',e.target.value)} placeholder="mysite.com" style={inputStyle}/></div>
+        </div>
+
+        {/* Payment links */}
+        <div style={{ background:'rgba(16,185,129,0.06)', border:'1px solid rgba(16,185,129,0.2)', borderRadius:'1.25rem', padding:'1.25rem', display:'flex', flexDirection:'column', gap:'0.75rem' }}>
+          <p style={{ fontWeight:800, color:'#fff', fontSize:'0.9rem', marginBottom:'0.25rem' }}>💳 Payment Links <span style={{ fontSize:'0.72rem', color:'#10b981', fontWeight:600 }}>(goes on your invoice)</span></p>
+          {[['cashapp','Cash App tag (e.g. $yourname)'],['venmo','Venmo handle (@yourname)'],['paypal','PayPal.me link'],['zelle','Zelle email or phone'],['stripe','Stripe payment link']].map(([k,ph]) => (
+            <div key={k}><label style={labelStyle}>{k.charAt(0).toUpperCase()+k.slice(1)}</label><input value={(form.payment||{})[k]||''} onChange={e=>setPayment(k,e.target.value)} placeholder={ph} style={inputStyle}/></div>
+          ))}
+        </div>
+
+        {/* Social */}
+        <div style={{ background:'rgba(255,255,255,0.03)', border:'1px solid rgba(255,255,255,0.08)', borderRadius:'1.25rem', padding:'1.25rem', display:'flex', flexDirection:'column', gap:'0.75rem' }}>
+          <p style={{ fontWeight:800, color:'#fff', fontSize:'0.9rem', marginBottom:'0.25rem' }}>Social</p>
+          {[['instagram','Instagram URL or @handle'],['tiktok','TikTok URL or @handle'],['linkedin','LinkedIn URL'],['youtube','YouTube channel URL']].map(([k,ph]) => (
+            <div key={k}><label style={labelStyle}>{k.charAt(0).toUpperCase()+k.slice(1)}</label><input value={(form.social||{})[k]||''} onChange={e=>setSocial(k,e.target.value)} placeholder={ph} style={inputStyle}/></div>
+          ))}
+        </div>
+
+        {/* Brand */}
+        <div style={{ background:'rgba(255,255,255,0.03)', border:'1px solid rgba(255,255,255,0.08)', borderRadius:'1.25rem', padding:'1.25rem' }}>
+          <p style={{ fontWeight:800, color:'#fff', fontSize:'0.9rem', marginBottom:'0.9rem' }}>Brand Color & Sticker</p>
+          <div style={{ display:'flex', gap:'0.5rem', flexWrap:'wrap', marginBottom:'1rem' }}>
+            {BRAND_COLORS.map(c => (
+              <button key={c} onClick={() => set('color',c)} style={{ width:'32px', height:'32px', borderRadius:'50%', background:c, border:`3px solid ${(form.color||'#7c3aed')===c ? '#fff' : 'transparent'}`, cursor:'pointer' }} />
+            ))}
+          </div>
+          <p style={{ fontSize:'0.72rem', color:'#64748b', marginBottom:'0.6rem' }}>Pick a sticker as your brand icon (optional)</p>
+          <button onClick={() => setPickerOpen(o=>!o)} style={{ padding:'0.5rem 1.2rem', background:'rgba(255,255,255,0.06)', border:'1px solid rgba(255,255,255,0.1)', color:'#94a3b8', borderRadius:'0.7rem', cursor:'pointer', fontSize:'0.82rem', fontWeight:700 }}>
+            {form.sticker_url ? '✅ Sticker chosen — change' : '🎨 Pick a sticker'}
+          </button>
+          {pickerOpen && (
+            <div style={{ marginTop:'0.75rem', maxHeight:'200px', overflowY:'auto', display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(60px,1fr))', gap:'0.4rem' }}>
+              {packs.flatMap(p=>p.stickers).map(s => (
+                <button key={s.id} onClick={() => { set('sticker_url', s.image_url); setPickerOpen(false); }}
+                  style={{ background:'#fff', border:`2px solid ${form.sticker_url===s.image_url ? (form.color||'#7c3aed') : 'transparent'}`, borderRadius:'0.5rem', overflow:'hidden', cursor:'pointer', padding:0 }}>
+                  <img src={s.image_url} alt={s.name} style={{ width:'100%', aspectRatio:'1', objectFit:'cover', display:'block' }} />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Generate */}
+        <button onClick={save} disabled={saving} style={{ padding:'1rem', borderRadius:'1rem', border:'none', cursor:saving?'not-allowed':'pointer', fontWeight:900, fontSize:'1.05rem', background:saving?'#1e1e30':'linear-gradient(135deg,#8b5cf6,#10b981)', color:saving?'#475569':'#fff' }}>
+          {saving ? '⏳ Saving…' : '✨ Generate My Business Card'}
+        </button>
+
+        {/* Result */}
+        {saved && (
+          <div className="animate-in" style={{ background:'rgba(16,185,129,0.08)', border:'1px solid rgba(16,185,129,0.3)', borderRadius:'1.25rem', padding:'1.5rem', display:'flex', flexDirection:'column', gap:'1rem' }}>
+            <p style={{ fontWeight:900, color:'#34d399', fontSize:'0.9rem' }}>✅ Your card is live!</p>
+            <div style={{ background:'rgba(255,255,255,0.05)', borderRadius:'0.75rem', padding:'0.8rem', wordBreak:'break-all', fontSize:'0.82rem', color:'#a78bfa', fontFamily:'monospace' }}>{saved.link}</div>
+
+            {/* Copy + Preview */}
+            <div style={{ display:'flex', gap:'0.5rem' }}>
+              <button onClick={() => copy(saved.link)} style={{ flex:1, padding:'0.65rem', borderRadius:'0.75rem', border:'none', cursor:'pointer', fontWeight:800, fontSize:'0.85rem', background:copied?'#10b981':'#8b5cf6', color:'#fff' }}>
+                {copied ? '✅ Copied!' : '📋 Copy Link'}
+              </button>
+              <a href={saved.link} target="_blank" rel="noreferrer" style={{ padding:'0.65rem 1rem', borderRadius:'0.75rem', background:'rgba(255,255,255,0.07)', color:'#fff', fontWeight:700, fontSize:'0.85rem', textDecoration:'none' }}>👁 Preview</a>
+            </div>
+
+            {/* Delivery methods */}
+            <div style={{ background:'rgba(139,92,246,0.08)', border:'1px solid rgba(139,92,246,0.2)', borderRadius:'1rem', padding:'1rem' }}>
+              <p style={{ fontSize:'0.72rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'0.75rem' }}>📤 Send Your Card</p>
+              <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'0.5rem' }}>
+                {/* Native share — opens SMS, iMessage, IG DM, WhatsApp, etc. */}
+                {typeof navigator !== 'undefined' && navigator.share && (
+                  <button onClick={() => navigator.share({ title:`${form.name || ''} — Digital Business Card`, text:`Check out my digital business card:`, url: saved.link }).catch(()=>{})}
+                    style={{ padding:'0.65rem 0.5rem', borderRadius:'0.75rem', border:'none', cursor:'pointer', fontWeight:800, fontSize:'0.82rem', background:'linear-gradient(135deg,#8b5cf6,#ec4899)', color:'#fff', gridColumn:'1/-1' }}>
+                    📱 Share via Text / DM / Any App
+                  </button>
+                )}
+                {/* SMS */}
+                <a href={`sms:?&body=Hey! Here's my digital business card — ${saved.link}`}
+                  style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:'0.4rem', padding:'0.6rem 0.4rem', borderRadius:'0.75rem', background:'rgba(16,185,129,0.15)', border:'1px solid rgba(16,185,129,0.3)', color:'#34d399', fontWeight:800, fontSize:'0.8rem', textDecoration:'none' }}>
+                  💬 Text Message
+                </a>
+                {/* Email */}
+                <a href={`mailto:?subject=${encodeURIComponent(`${form.name||'My'} Digital Business Card`)}&body=${encodeURIComponent(`Hey,\n\nCheck out my digital business card:\n${saved.link}\n\n${invoiceFooter}`)}`}
+                  style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:'0.4rem', padding:'0.6rem 0.4rem', borderRadius:'0.75rem', background:'rgba(99,102,241,0.15)', border:'1px solid rgba(99,102,241,0.3)', color:'#a5b4fc', fontWeight:800, fontSize:'0.8rem', textDecoration:'none' }}>
+                  📧 Email
+                </a>
+                {/* WhatsApp */}
+                <a href={`https://wa.me/?text=${encodeURIComponent(`Hey! Here's my digital business card 👇\n${saved.link}`)}`} target="_blank" rel="noreferrer"
+                  style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:'0.4rem', padding:'0.6rem 0.4rem', borderRadius:'0.75rem', background:'rgba(37,211,102,0.12)', border:'1px solid rgba(37,211,102,0.3)', color:'#4ade80', fontWeight:800, fontSize:'0.8rem', textDecoration:'none' }}>
+                  💚 WhatsApp
+                </a>
+                {/* Messenger */}
+                <a href={`https://m.me/`} target="_blank" rel="noreferrer"
+                  onClick={e => { e.preventDefault(); copy(`Hey! Here's my digital business card:\n${saved.link}`); alert('Link copied — paste it in Messenger!'); }}
+                  style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:'0.4rem', padding:'0.6rem 0.4rem', borderRadius:'0.75rem', background:'rgba(0,132,255,0.12)', border:'1px solid rgba(0,132,255,0.3)', color:'#60a5fa', fontWeight:800, fontSize:'0.8rem', textDecoration:'none', cursor:'pointer' }}>
+                  💬 Messenger
+                </a>
+                {/* Copy message */}
+                <button onClick={() => copy(`Hey! Check out my digital business card:\n${saved.link}`)}
+                  style={{ padding:'0.6rem 0.4rem', borderRadius:'0.75rem', border:'1px solid rgba(255,255,255,0.1)', background:'rgba(255,255,255,0.05)', color:'#94a3b8', fontWeight:700, fontSize:'0.8rem', cursor:'pointer' }}>
+                  📋 Copy Message
+                </button>
+              </div>
+            </div>
+
+            {/* Invoice Footer */}
+            <div>
+              <p style={{ fontSize:'0.72rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'0.5rem' }}>Invoice Footer — paste into every invoice</p>
+              <div style={{ background:'rgba(0,0,0,0.4)', borderRadius:'0.7rem', padding:'0.85rem', fontFamily:'monospace', fontSize:'0.78rem', color:'#94a3b8', whiteSpace:'pre-wrap', marginBottom:'0.5rem' }}>{invoiceFooter}</div>
+              <button onClick={() => copy(invoiceFooter)} style={{ padding:'0.45rem 1.2rem', background:'rgba(255,255,255,0.06)', border:'1px solid rgba(255,255,255,0.1)', color:'#94a3b8', borderRadius:'0.65rem', cursor:'pointer', fontSize:'0.75rem', fontWeight:700 }}>
+                📋 Copy Invoice Footer
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </main>
+  );
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
    ROOT — route between views
 ════════════════════════════════════════════════════════════════════════════ */
 export default function App() {
@@ -1276,6 +1638,10 @@ export default function App() {
   if (path.startsWith('/drop/')) {
     const dropId = path.split('/')[2];
     return <DropViewPage dropId={dropId} />;
+  }
+  if (path.startsWith('/card/')) {
+    const cardId = path.split('/')[2];
+    return <BizCardViewPage cardId={cardId} />;
   }
   if (path.startsWith('/success')) return <SuccessPage />;
   return <StorePage />;

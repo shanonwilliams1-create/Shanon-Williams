@@ -662,6 +662,30 @@ app.get('/api/img', async (req, res) => {
   }
 });
 
+// ── Digital business cards ────────────────────────────────────────────────────
+const bizCards = new Map();
+
+app.post('/api/biz-card', (req, res) => {
+  const { name, title, company, bio, email, phone, website, color, sticker_url, payment, social } = req.body;
+  if (!name?.trim()) return res.status(400).json({ error: 'name required' });
+  const id = randomId(12);
+  bizCards.set(id, {
+    id, name, title, company, bio, email, phone, website,
+    color: color || '#7c3aed',
+    sticker_url: sticker_url || null,
+    payment: payment || {},
+    social: social || {},
+    created_at: Date.now(),
+  });
+  res.json({ id, url: `/card/${id}` });
+});
+
+app.get('/api/biz-card/:id', (req, res) => {
+  const card = bizCards.get(req.params.id);
+  if (!card) return res.status(404).json({ error: 'Card not found' });
+  res.json(card);
+});
+
 // ── Health + static ───────────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'sticker-drop' }));
 app.use(express.static(join(__dirname, 'dist')));
