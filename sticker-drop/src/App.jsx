@@ -1852,7 +1852,9 @@ function StorePage() {
         <main style={{ maxWidth:'1100px', margin:'0 auto', padding:'0 1.25rem 6rem' }}>
           {loading ? <div style={{ textAlign:'center', padding:'4rem', color:'#334155' }}>Loading sticker packs…</div> : (
             <>
-              {packs.map(pack => (
+              {packs.map(pack => {
+                const packNeedsAge = pack.badge?.includes('ADULTS') && !ageVerified;
+                return (
                 <section key={pack.id} style={{ marginBottom:'2.5rem' }}>
                   <div style={{ display:'flex', alignItems:'center', gap:'0.6rem', marginBottom:'0.9rem', paddingBottom:'0.6rem', borderBottom:`1px solid ${pack.color}33` }}>
                     <span style={{ fontSize:'1.4rem' }}>{pack.emoji}</span>
@@ -1860,8 +1862,31 @@ function StorePage() {
                       <h2 style={{ fontWeight:900, fontSize:'1.05rem', color:'#fff', lineHeight:1 }}>{pack.name}</h2>
                       <p style={{ fontSize:'0.7rem', color:'#64748b', marginTop:'0.15rem' }}>{pack.tagline}</p>
                     </div>
-                    <span style={{ marginLeft:'auto', fontSize:'0.65rem', fontWeight:800, color:pack.color, background:`${pack.color}1a`, padding:'3px 9px', borderRadius:'999px', whiteSpace:'nowrap' }}>{pack.stickers.length} stickers</span>
+                    {pack.badge
+                      ? <span style={{ marginLeft:'auto', fontSize:'0.6rem', fontWeight:800, color:pack.color, background:`${pack.color}1a`, padding:'3px 9px', borderRadius:'999px', whiteSpace:'nowrap' }}>{pack.badge}</span>
+                      : <span style={{ marginLeft:'auto', fontSize:'0.65rem', fontWeight:800, color:pack.color, background:`${pack.color}1a`, padding:'3px 9px', borderRadius:'999px', whiteSpace:'nowrap' }}>{pack.stickers.length} stickers</span>
+                    }
                   </div>
+
+                  {/* Age gate for adult packs */}
+                  {packNeedsAge ? (
+                    <div style={{ position:'relative', borderRadius:'0.85rem', overflow:'hidden', minHeight:'140px' }}>
+                      <div style={{ filter:'blur(10px)', opacity:0.18, display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(90px, 1fr))', gap:'0.5rem', pointerEvents:'none' }}>
+                        {pack.stickers.slice(0, 8).map(s => (
+                          <div key={s.id} style={{ background:'#fff', borderRadius:'0.65rem', aspectRatio:'1', overflow:'hidden' }}>
+                            <StickerImage src={s.image_url} alt={s.name} emoji={s.emoji} style={{ width:'100%', aspectRatio:'1' }} />
+                          </div>
+                        ))}
+                      </div>
+                      <div style={{ position:'absolute', inset:0, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:'0.65rem', background:'rgba(0,0,0,0.55)' }}>
+                        <div style={{ fontSize:'2.25rem' }}>🔞</div>
+                        <p style={{ color:'#fff', fontWeight:800, fontSize:'0.88rem' }}>Adults Only (18+)</p>
+                        <button onClick={() => setShowAgeGate(true)} style={{ padding:'0.5rem 1.4rem', background:`linear-gradient(135deg,${pack.color},${pack.color}99)`, border:'none', borderRadius:'999px', color:'#fff', fontWeight:800, fontSize:'0.82rem', cursor:'pointer' }}>
+                          Verify Age to Unlock
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
                   <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(110px, 1fr))', gap:'0.55rem' }}>
                     {pack.stickers.map(s => {
                       const isHovered = hoveredCard === s.id;
@@ -1926,8 +1951,10 @@ function StorePage() {
                       );
                     })}
                   </div>
+                  )} {/* end age gate conditional */}
                 </section>
-              ))}
+                );
+              })}
 
               {/* Paid packs (sports + adults only) */}
               {sportsPacks.length > 0 && (
