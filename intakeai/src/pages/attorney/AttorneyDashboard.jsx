@@ -921,6 +921,33 @@ export default function AttorneyDashboard() {
   const [callScriptGoal, setCallScriptGoal]   = useState('');
   const [callScriptLoading, setCallScriptLoading] = useState(false);
   const [callScriptResult, setCallScriptResult]   = useState(null);
+  // Write & Proofread
+  const [writeOpen, setWriteOpen]         = useState(false);
+  const [writeMode, setWriteMode]         = useState('write'); // 'write' | 'proofread'
+  const [writeType, setWriteType]         = useState('email');
+  const [writeTopic, setWriteTopic]       = useState('');
+  const [writeText, setWriteText]         = useState('');
+  const [writeLoading, setWriteLoading]   = useState(false);
+  const [writeResult, setWriteResult]     = useState(null);
+  // School Tutor (all subjects)
+  const [tutorOpen, setTutorOpen]         = useState(false);
+  const [tutorSubject, setTutorSubject]   = useState('math');
+  const [tutorQuestion, setTutorQuestion] = useState('');
+  const [tutorLoading, setTutorLoading]   = useState(false);
+  const [tutorResult, setTutorResult]     = useState(null);
+  // Business Builder
+  const [bizOpen, setBizOpen]             = useState(false);
+  const [bizQuestion, setBizQuestion]     = useState('');
+  const [bizLoading, setBizLoading]       = useState(false);
+  const [bizResult, setBizResult]         = useState(null);
+  // Study Mode
+  const [studyMode, setStudyMode]         = useState(false);
+  const [studyGrade, setStudyGrade]       = useState('5');
+  const [studyQ, setStudyQ]               = useState(null);  // current question object
+  const [studyAnswer, setStudyAnswer]     = useState('');
+  const [studyFeedback, setStudyFeedback] = useState(null);
+  const [studyLoading, setStudyLoading]   = useState(false);
+  const [studyScore, setStudyScore]       = useState({ correct: 0, total: 0 });
 
   // ── Quick Outreach from Lead Card (Feature 32) ────────────────────────────
   const [leadOutreach, setLeadOutreach]             = useState({}); // token → messages[]
@@ -11075,6 +11102,365 @@ export default function AttorneyDashboard() {
                 )}
               </div>
 
+              {/* ── Write & Proofread ── */}
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-bold text-gray-800">✍️ Write & Proofread</p>
+                    <p className="text-xs text-gray-400 mt-0.5">Max writes emails, letters, and notes — or fixes your writing</p>
+                  </div>
+                  <button onClick={() => { setWriteOpen(p => !p); setWriteResult(null); }}
+                    className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all ${writeOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-teal-500 text-white border-teal-500 hover:bg-teal-600'}`}>
+                    {writeOpen ? 'Close' : 'Open'}
+                  </button>
+                </div>
+                {writeOpen && (
+                  <div className="space-y-3">
+                    {/* Mode toggle */}
+                    <div className="flex rounded-xl overflow-hidden border border-gray-200">
+                      {[['write','✍️ Write For Me'],['proofread','🔍 Fix My Writing']].map(([m,label]) => (
+                        <button key={m} onClick={() => { setWriteMode(m); setWriteResult(null); }}
+                          className={`flex-1 py-2 text-xs font-bold transition-all ${writeMode === m ? 'bg-violet-600 text-white' : 'bg-white text-gray-500 hover:bg-gray-50'}`}>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    {writeMode === 'write' && (
+                      <>
+                        <div className="grid grid-cols-3 gap-2">
+                          {[['email','Email'],['letter','Letter'],['text','Text Msg'],['note','Note'],['summary','Summary']].map(([v,l]) => (
+                            <button key={v} onClick={() => setWriteType(v)}
+                              className={`py-1.5 text-xs font-semibold rounded-lg border transition-all ${writeType===v ? 'bg-violet-100 border-violet-400 text-violet-700' : 'bg-gray-50 border-gray-200 text-gray-600 hover:border-gray-300'}`}>
+                              {l}
+                            </button>
+                          ))}
+                        </div>
+                        <textarea rows={2} value={writeTopic} onChange={e => setWriteTopic(e.target.value)}
+                          placeholder={`What should the ${writeType} be about? (e.g. "following up on a settlement offer")`}
+                          className="w-full text-sm border border-gray-200 rounded-xl p-3 resize-none focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                      </>
+                    )}
+                    {writeMode === 'proofread' && (
+                      <textarea rows={4} value={writeText} onChange={e => setWriteText(e.target.value)}
+                        placeholder="Paste or type the text you want Max to fix..."
+                        className="w-full text-sm border border-gray-200 rounded-xl p-3 resize-none focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                    )}
+                    <button disabled={writeLoading || (writeMode==='write' ? !writeTopic.trim() : !writeText.trim())}
+                      onClick={async () => {
+                        setWriteLoading(true); setWriteResult(null);
+                        try {
+                          const body = writeMode === 'proofread'
+                            ? { mode: 'proofread', text: writeText }
+                            : { mode: 'write', type: writeType, topic: writeTopic };
+                          const r = await fetch('/api/teacher/write', { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include', body: JSON.stringify(body) });
+                          const d = await r.json();
+                          setWriteResult(d);
+                          if (d.body || d.corrected) speakInstruction(d.tip || 'Here is your result. Tap to copy it.');
+                        } catch(e) { setWriteResult({ error: e.message }); }
+                        finally { setWriteLoading(false); }
+                      }}
+                      className="w-full py-2.5 bg-teal-500 hover:bg-teal-600 text-white text-sm font-bold rounded-xl disabled:opacity-40 transition-all">
+                      {writeLoading ? 'Working…' : writeMode==='proofread' ? 'Fix My Writing' : `Write the ${writeType}`}
+                    </button>
+                    {writeResult?.error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">{writeResult.error}</p>}
+                    {writeResult && !writeResult.error && (
+                      <div className="bg-gray-50 border border-gray-200 rounded-xl p-4 space-y-3">
+                        {writeResult.subject && <p className="text-xs font-bold text-gray-600">Subject: {writeResult.subject}</p>}
+                        <div className="text-sm text-gray-800 whitespace-pre-wrap leading-relaxed border-b border-gray-100 pb-3">{writeResult.body || writeResult.corrected}</div>
+                        {writeResult.changes?.length > 0 && (
+                          <div className="space-y-1">
+                            <p className="text-xs font-bold text-gray-500">Changes made:</p>
+                            {writeResult.changes.map((c,i) => <p key={i} className="text-xs text-gray-600">• {c}</p>)}
+                          </div>
+                        )}
+                        {writeResult.tip && <p className="text-xs text-violet-600 italic">{writeResult.tip}</p>}
+                        <button onClick={() => navigator.clipboard?.writeText(writeResult.body || writeResult.corrected || '')}
+                          className="w-full py-2 bg-white border border-gray-300 text-gray-700 text-xs font-semibold rounded-lg hover:bg-gray-50 transition-all">
+                          📋 Copy to Clipboard
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* ── School Tutor ── */}
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-bold text-gray-800">📚 School Tutor</p>
+                    <p className="text-xs text-gray-400 mt-0.5">Ask questions OR let Max quiz you — every subject covered</p>
+                  </div>
+                  <button onClick={() => { setTutorOpen(p => !p); setTutorResult(null); setStudyQ(null); setStudyFeedback(null); }}
+                    className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all ${tutorOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-indigo-500 text-white border-indigo-500 hover:bg-indigo-600'}`}>
+                    {tutorOpen ? 'Close' : 'Open'}
+                  </button>
+                </div>
+                {tutorOpen && (
+                  <div className="space-y-3">
+                    {/* Mode toggle */}
+                    <div className="flex rounded-xl overflow-hidden border border-gray-200">
+                      <button onClick={() => { setStudyMode(false); setStudyQ(null); setStudyFeedback(null); }}
+                        className={`flex-1 py-2 text-xs font-bold transition-all ${!studyMode ? 'bg-indigo-600 text-white' : 'bg-white text-gray-500 hover:bg-gray-50'}`}>
+                        ❓ Ask Max a Question
+                      </button>
+                      <button onClick={() => { setStudyMode(true); setTutorResult(null); setStudyQ(null); setStudyFeedback(null); setStudyScore({correct:0,total:0}); }}
+                        className={`flex-1 py-2 text-xs font-bold transition-all ${studyMode ? 'bg-indigo-600 text-white' : 'bg-white text-gray-500 hover:bg-gray-50'}`}>
+                        🎓 Study Mode (Quiz Me!)
+                      </button>
+                    </div>
+
+                    {/* Subject selector */}
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[
+                        ['math','🔢 Math'],['reading','📖 Reading'],['writing_school','✏️ Writing'],
+                        ['science','🔬 Science'],['history','🏛️ History'],['spelling','🔤 Spelling'],
+                        ['geography','🌍 Geography'],['english','📝 English'],['other','💡 Other'],
+                      ].map(([v,l]) => (
+                        <button key={v} onClick={() => { setTutorSubject(v); setStudyQ(null); setStudyFeedback(null); setTutorResult(null); }}
+                          className={`py-1.5 text-xs font-semibold rounded-lg border transition-all ${tutorSubject===v ? 'bg-indigo-100 border-indigo-400 text-indigo-700' : 'bg-gray-50 border-gray-200 text-gray-600 hover:border-gray-300'}`}>
+                          {l}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* ── Ask mode ── */}
+                    {!studyMode && (
+                      <>
+                        <textarea rows={2} value={tutorQuestion} onChange={e => setTutorQuestion(e.target.value)}
+                          placeholder={tutorSubject === 'math' ? 'e.g. "What is 33% of $450,000?"' : tutorSubject === 'spelling' ? 'e.g. "How do you spell necessary?"' : `Ask your ${tutorSubject.replace('_',' ')} question here…`}
+                          className="w-full text-sm border border-gray-200 rounded-xl p-3 resize-none focus:outline-none focus:ring-2 focus:ring-indigo-300" />
+                        <button disabled={tutorLoading || !tutorQuestion.trim()}
+                          onClick={async () => {
+                            setTutorLoading(true); setTutorResult(null);
+                            try {
+                              const endpoint = tutorSubject === 'math' ? '/api/teacher/math' : '/api/teacher/ask';
+                              const body = tutorSubject === 'math'
+                                ? { problem: tutorQuestion }
+                                : { question: `[${tutorSubject.replace('_',' ')} question] ${tutorQuestion}` };
+                              const r = await fetch(endpoint, { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include', body: JSON.stringify(body) });
+                              const d = await r.json();
+                              setTutorResult(d);
+                              if (d.spoken || d.answer || d.response) speakInstruction(d.spoken || d.answer || d.response || 'Here is the answer.');
+                            } catch(e) { setTutorResult({ error: e.message }); }
+                            finally { setTutorLoading(false); }
+                          }}
+                          className="w-full py-2.5 bg-indigo-500 hover:bg-indigo-600 text-white text-sm font-bold rounded-xl disabled:opacity-40 transition-all">
+                          {tutorLoading ? 'Thinking…' : 'Ask Max'}
+                        </button>
+                        {tutorResult?.error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">{tutorResult.error}</p>}
+                        {tutorResult && !tutorResult.error && (
+                          <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-4 space-y-2">
+                            {tutorResult.answer && <p className="text-sm font-bold text-indigo-800">Answer: {tutorResult.answer}</p>}
+                            {tutorResult.steps?.length > 0 && (
+                              <div className="space-y-1 border-t border-indigo-100 pt-2">
+                                <p className="text-xs font-bold text-indigo-600">Step by step:</p>
+                                {tutorResult.steps.map((s,i) => <p key={i} className="text-xs text-indigo-700">{i+1}. {s}</p>)}
+                              </div>
+                            )}
+                            {tutorResult.explanation && <p className="text-xs text-indigo-600 italic border-t border-indigo-100 pt-2">{tutorResult.explanation}</p>}
+                            {tutorResult.response && <p className="text-sm text-gray-800 leading-relaxed">{tutorResult.response}</p>}
+                            {tutorResult.spoken && (
+                              <button onClick={() => speakInstruction(tutorResult.spoken)}
+                                className="w-full py-2 bg-indigo-600 text-white text-xs font-bold rounded-lg hover:bg-indigo-700 transition-all mt-1">
+                                🔊 Hear the Answer
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </>
+                    )}
+
+                    {/* ── Study Mode (quiz) ── */}
+                    {studyMode && (
+                      <div className="space-y-3">
+                        {/* Grade picker */}
+                        <div className="flex items-center gap-2">
+                          <p className="text-xs text-gray-500 font-semibold flex-shrink-0">Grade level:</p>
+                          <div className="flex gap-1 flex-wrap">
+                            {['K','1','2','3','4','5','6','7','8','9','10','11','12'].map(g => (
+                              <button key={g} onClick={() => setStudyGrade(g)}
+                                className={`w-7 h-7 text-xs font-bold rounded-lg border transition-all ${studyGrade===g ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-gray-50 border-gray-200 text-gray-600 hover:border-indigo-300'}`}>
+                                {g}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Score tracker */}
+                        {studyScore.total > 0 && (
+                          <div className="flex items-center gap-3 bg-indigo-50 rounded-xl px-4 py-2">
+                            <span className="text-2xl">{studyScore.correct === studyScore.total ? '🌟' : studyScore.correct / studyScore.total >= 0.7 ? '⭐' : '💪'}</span>
+                            <div>
+                              <p className="text-xs font-bold text-indigo-800">{studyScore.correct} out of {studyScore.total} correct</p>
+                              <p className="text-xs text-indigo-600">{Math.round((studyScore.correct/studyScore.total)*100)}% — {studyScore.correct/studyScore.total >= 0.8 ? 'Great job!' : studyScore.correct/studyScore.total >= 0.5 ? 'Keep going!' : 'Practice makes perfect!'}</p>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Current question */}
+                        {!studyQ && (
+                          <button disabled={studyLoading}
+                            onClick={async () => {
+                              setStudyLoading(true); setStudyQ(null); setStudyFeedback(null); setStudyAnswer('');
+                              try {
+                                const r = await fetch('/api/teacher/study-question', { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include', body: JSON.stringify({ subject: tutorSubject, grade: studyGrade }) });
+                                const d = await r.json();
+                                setStudyQ(d);
+                                if (d.spoken) speakInstruction(d.spoken);
+                              } catch(e) { console.error(e); }
+                              finally { setStudyLoading(false); }
+                            }}
+                            className="w-full py-3 bg-indigo-500 hover:bg-indigo-600 text-white text-sm font-bold rounded-xl disabled:opacity-40 transition-all">
+                            {studyLoading ? 'Getting question…' : studyScore.total === 0 ? '🎓 Start Quiz' : '➡️ Next Question'}
+                          </button>
+                        )}
+
+                        {studyQ && !studyFeedback && (
+                          <div className="space-y-3">
+                            <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-4">
+                              <p className="text-xs font-bold text-indigo-600 mb-1">QUESTION {studyScore.total + 1}</p>
+                              <p className="text-sm font-semibold text-gray-800">{studyQ.question}</p>
+                              {studyQ.hint && <p className="text-xs text-indigo-400 mt-2">💡 Hint available if you need it</p>}
+                            </div>
+                            <textarea rows={2} value={studyAnswer} onChange={e => setStudyAnswer(e.target.value)}
+                              placeholder="Type your answer here…"
+                              className="w-full text-sm border border-gray-200 rounded-xl p-3 resize-none focus:outline-none focus:ring-2 focus:ring-indigo-300" />
+                            <div className="flex gap-2">
+                              <button onClick={() => speakInstruction(studyQ.question)}
+                                className="flex-shrink-0 py-2 px-3 bg-gray-100 text-gray-600 text-xs font-bold rounded-xl hover:bg-gray-200 transition-all">
+                                🔊 Repeat
+                              </button>
+                              {studyQ.hint && (
+                                <button onClick={() => speakInstruction(studyQ.hint)}
+                                  className="flex-shrink-0 py-2 px-3 bg-amber-50 border border-amber-200 text-amber-700 text-xs font-bold rounded-xl hover:bg-amber-100 transition-all">
+                                  💡 Hint
+                                </button>
+                              )}
+                              <button disabled={studyLoading || !studyAnswer.trim()}
+                                onClick={async () => {
+                                  setStudyLoading(true);
+                                  try {
+                                    const r = await fetch('/api/teacher/study-check', { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include', body: JSON.stringify({ question: studyQ.question, correct_answer: studyQ.correct_answer, student_answer: studyAnswer }) });
+                                    const d = await r.json();
+                                    setStudyFeedback(d);
+                                    setStudyScore(s => ({ correct: s.correct + (d.correct ? 1 : 0), total: s.total + 1 }));
+                                    if (d.spoken) speakInstruction(d.spoken);
+                                  } catch(e) { console.error(e); }
+                                  finally { setStudyLoading(false); }
+                                }}
+                                className="flex-1 py-2 bg-indigo-600 text-white text-xs font-bold rounded-xl disabled:opacity-40 transition-all">
+                                {studyLoading ? 'Checking…' : 'Submit Answer'}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {studyFeedback && (
+                          <div className={`rounded-xl p-4 space-y-2 border ${studyFeedback.correct ? 'bg-green-50 border-green-200' : 'bg-amber-50 border-amber-200'}`}>
+                            <div className="flex items-center gap-2">
+                              <span className="text-2xl">{studyFeedback.correct ? '✅' : '❌'}</span>
+                              <p className={`text-sm font-bold ${studyFeedback.correct ? 'text-green-800' : 'text-amber-800'}`}>{studyFeedback.feedback}</p>
+                            </div>
+                            {studyFeedback.explanation && <p className="text-xs text-gray-700 border-t border-amber-100 pt-2">{studyFeedback.explanation}</p>}
+                            <button disabled={studyLoading}
+                              onClick={async () => {
+                                setStudyLoading(true); setStudyQ(null); setStudyFeedback(null); setStudyAnswer('');
+                                try {
+                                  const r = await fetch('/api/teacher/study-question', { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include', body: JSON.stringify({ subject: tutorSubject, grade: studyGrade }) });
+                                  const d = await r.json();
+                                  setStudyQ(d);
+                                  if (d.spoken) speakInstruction(d.spoken);
+                                } catch(e) { console.error(e); }
+                                finally { setStudyLoading(false); }
+                              }}
+                              className={`w-full py-2 text-white text-xs font-bold rounded-lg transition-all ${studyFeedback.correct ? 'bg-green-600 hover:bg-green-700' : 'bg-amber-600 hover:bg-amber-700'}`}>
+                              {studyLoading ? 'Loading…' : '➡️ Next Question'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* ── Business Builder ── */}
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-bold text-gray-800">🏗️ Business Builder</p>
+                    <p className="text-xs text-gray-400 mt-0.5">Max helps you start, grow, and manage your business online</p>
+                  </div>
+                  <button onClick={() => { setBizOpen(p => !p); setBizResult(null); }}
+                    className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all ${bizOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-emerald-500 text-white border-emerald-500 hover:bg-emerald-600'}`}>
+                    {bizOpen ? 'Close' : 'Open'}
+                  </button>
+                </div>
+                {bizOpen && (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-2 gap-2">
+                      {[
+                        '🌐 How do I get a website?',
+                        '📲 How do I get on Google Maps?',
+                        '⭐ How do I get more reviews?',
+                        '📣 How do I advertise online?',
+                        '📧 How do I build an email list?',
+                        '📊 How do I track my leads?',
+                      ].map(q => (
+                        <button key={q} onClick={() => setBizQuestion(q.replace(/^[^\s]+\s/,''))}
+                          className="text-left text-xs bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl px-3 py-2 hover:bg-emerald-100 transition-all font-medium">
+                          {q}
+                        </button>
+                      ))}
+                    </div>
+                    <textarea rows={2} value={bizQuestion} onChange={e => setBizQuestion(e.target.value)}
+                      placeholder="Ask Max anything about growing your business online…"
+                      className="w-full text-sm border border-gray-200 rounded-xl p-3 resize-none focus:outline-none focus:ring-2 focus:ring-emerald-300" />
+                    <button disabled={bizLoading || !bizQuestion.trim()}
+                      onClick={async () => {
+                        setBizLoading(true); setBizResult(null);
+                        try {
+                          const r = await fetch('/api/teacher/business', { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include', body: JSON.stringify({ question: bizQuestion }) });
+                          const d = await r.json();
+                          setBizResult(d);
+                          if (d.spoken) speakInstruction(d.spoken);
+                        } catch(e) { setBizResult({ error: e.message }); }
+                        finally { setBizLoading(false); }
+                      }}
+                      className="w-full py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-bold rounded-xl disabled:opacity-40 transition-all">
+                      {bizLoading ? 'Max is thinking…' : 'Get Max\'s Advice'}
+                    </button>
+                    {bizResult?.error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">{bizResult.error}</p>}
+                    {bizResult && !bizResult.error && (
+                      <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-3">
+                        <p className="text-sm text-gray-800 leading-relaxed">{bizResult.answer}</p>
+                        {bizResult.action_steps?.length > 0 && (
+                          <div className="border-t border-emerald-100 pt-3 space-y-1">
+                            <p className="text-xs font-bold text-emerald-700">Do this now:</p>
+                            {bizResult.action_steps.map((s,i) => <p key={i} className="text-xs text-emerald-800">✓ {s}</p>)}
+                          </div>
+                        )}
+                        {bizResult.tools?.length > 0 && (
+                          <div className="border-t border-emerald-100 pt-3">
+                            <p className="text-xs font-bold text-emerald-700 mb-1">Helpful tools:</p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {bizResult.tools.map((t,i) => <span key={i} className="text-xs bg-white border border-emerald-300 text-emerald-700 rounded-full px-2.5 py-1 font-medium">{t}</span>)}
+                            </div>
+                          </div>
+                        )}
+                        {bizResult.spoken && (
+                          <button onClick={() => speakInstruction(bizResult.spoken)}
+                            className="w-full py-2 bg-emerald-600 text-white text-xs font-bold rounded-lg hover:bg-emerald-700 transition-all">
+                            🔊 Hear Max's Advice
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {/* Max's Toolbox */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
                 <p className="text-sm font-bold text-gray-800 mb-3">🧰 Max's Toolbox — What He Can Help With</p>
@@ -11084,10 +11470,14 @@ export default function AttorneyDashboard() {
                     ['🔑','Log in to any account'],
                     ['📝','Fill out forms & apps'],
                     ['🛒','Buy things online'],
-                    ['📤','Send emails & messages'],
+                    ['📤','Write emails & messages'],
+                    ['🔍','Proofread your writing'],
+                    ['🔢','Solve math problems'],
+                    ['📚','Tutor any school subject'],
+                    ['🎓','Quiz / Study Mode'],
+                    ['🏗️','Build a business online'],
                     ['📱','Learn new software'],
                     ['🖨️','Print & save documents'],
-                    ['🔍','Find things on a page'],
                   ].map(([icon, label]) => (
                     <div key={label} className="flex items-center gap-2 bg-gray-50 rounded-xl px-3 py-2.5">
                       <span className="text-base flex-shrink-0">{icon}</span>

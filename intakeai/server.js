@@ -8281,6 +8281,60 @@ app.post('/api/attorney/set-password', async (req, res) => {
   }
 });
 
+// POST /api/attorney/request-reset — generate a reset link (always returned in response; also emails if SendGrid available)
+app.post('/api/attorney/request-reset', async (req, res) => {
+  const { email } = req.body || {};
+  if (!email) return res.status(400).json({ error: 'Email required' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows: attyRows } = await dbPool.query(
+      `SELECT * FROM intakeai_attorneys WHERE LOWER(email)=LOWER($1)`, [email]
+    );
+    if (!attyRows.length) {
+      // Don't reveal whether email exists — return generic success
+      return res.json({ ok: true, message: 'If that email is in our system, a reset link was sent.' });
+    }
+    const atty = attyRows[0];
+    const resetToken   = generateToken();
+    const resetExpires = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+    await dbPool.query(
+      `INSERT INTO intakeai_attorney_accounts (attorney_token, reset_token, reset_expires)
+       VALUES ($1,$2,$3)
+       ON CONFLICT (attorney_token) DO UPDATE SET reset_token=$2, reset_expires=$3`,
+      [atty.attorney_token, resetToken, resetExpires]
+    );
+    const APP = process.env.APP_URL || `https://${process.env.RAILWAY_PUBLIC_DOMAIN || 'localhost:3000'}`;
+    const resetUrl = `${APP}/attorney/set-password?token=${resetToken}`;
+
+    // Try to send email — but always return the URL so the owner can access it directly
+    if (SENDGRID_KEY) {
+      sendHtmlEmail(
+        email,
+        'IntakeAI — Reset your password',
+        `<div style="font-family:-apple-system,sans-serif;max-width:500px;margin:32px auto">
+          <div style="background:#7c3aed;padding:24px 28px;border-radius:12px 12px 0 0">
+            <p style="color:#fff;font-size:16px;font-weight:700;margin:0">⚖️ IntakeAI — Password Reset</p>
+          </div>
+          <div style="padding:28px;border:1px solid #e5e7eb;border-top:none;border-radius:0 0 12px 12px">
+            <p style="color:#111827;font-size:15px">Hi ${atty.name || 'there'},</p>
+            <p style="color:#374151;font-size:14px">Click below to reset your password. This link expires in 24 hours.</p>
+            <div style="margin:24px 0;text-align:center">
+              <a href="${resetUrl}" style="background:#7c3aed;color:#fff;padding:14px 28px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px">Reset My Password →</a>
+            </div>
+            <p style="color:#9ca3af;font-size:12px">If you didn't request this, ignore this email.</p>
+          </div>
+        </div>`,
+        `Reset your IntakeAI password: ${resetUrl}`
+      ).catch(e => console.error('Reset email error:', e.message));
+    }
+
+    // Always return the URL — useful when email isn't configured
+    res.json({ ok: true, resetUrl, message: 'Reset link generated. If email is configured, check your inbox too.' });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // GET /api/attorney/trusted-devices
 app.get('/api/attorney/trusted-devices', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.json({ devices: [] });
@@ -24747,6 +24801,212 @@ Return ONLY valid JSON: {"spoken": "the full briefing text to be read aloud", "u
     catch { parsed = { spoken: raw, urgent_count: 0 }; }
 
     res.json({ ...parsed, new_leads: newLeads.length, sol_urgent: solItems.length, milestones_due: milestones.length });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Max Teacher: write and proofread ────────────────────────────────────────
+app.post('/api/teacher/write', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { mode = 'write', text = '', topic = '', type = 'email', audience = 'client' } = req.body;
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    let prompt;
+    if (mode === 'proofread') {
+      if (!text?.trim()) return res.status(400).json({ error: 'Text to proofread required' });
+      prompt = `You are Max, a helpful assistant for a law firm. Proofread the following text.
+Use very simple, plain language to explain your corrections — assume the user may have difficulty reading.
+
+Text to proofread:
+"""
+${text}
+"""
+
+Return ONLY valid JSON (no markdown):
+{
+  "corrected": "The corrected version of the text",
+  "changes": ["Short description of each change made, one per item, in plain simple words"],
+  "tip": "One friendly sentence of writing advice in very simple plain words"
+}`;
+    } else {
+      if (!topic?.trim()) return res.status(400).json({ error: 'Topic required' });
+      const typeLabel = { email: 'professional email', letter: 'formal letter', text: 'text message', note: 'short note', summary: 'summary' }[type] || type;
+      const audienceLabel = { client: 'a client', attorney: 'another attorney', court: 'the court', general: 'a business contact' }[audience] || audience;
+      prompt = `You are Max, a helpful assistant for a law firm. Write a ${typeLabel} to ${audienceLabel} about:
+
+Topic: ${topic}
+
+Use clear, professional but friendly language. Keep it concise.
+
+Return ONLY valid JSON (no markdown):
+{
+  "subject": "Subject line if applicable, otherwise empty string",
+  "body": "The full text of the ${typeLabel}",
+  "tip": "One short tip about this type of message in very plain words"
+}`;
+    }
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 800, messages: [{ role: 'user', content: prompt }] }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch { parsed = { body: raw, subject: '', tip: '' }; }
+    res.json(parsed);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Max Teacher: math problem solver ──────────────────────────────────────────
+app.post('/api/teacher/math', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { problem = '' } = req.body;
+    if (!problem?.trim()) return res.status(400).json({ error: 'Math problem required' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const prompt = `You are Max, a patient and friendly teacher. Solve this math problem step by step.
+Use very simple, plain words — assume the person finds math difficult.
+Show every step clearly. Use plain numbers and short sentences.
+
+Problem: ${problem}
+
+Return ONLY valid JSON (no markdown):
+{
+  "answer": "The final answer in plain words",
+  "steps": ["Each step as a short plain sentence, one per array item"],
+  "explanation": "A short 1-2 sentence plain English explanation of what the math means in real life, if helpful",
+  "spoken": "Read this answer out loud in 2-3 simple sentences for someone who can't read the screen"
+}`;
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 600, messages: [{ role: 'user', content: prompt }] }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch { parsed = { answer: raw, steps: [], explanation: '', spoken: raw }; }
+    res.json(parsed);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Max Teacher: business builder / online business advisor ──────────────────
+app.post('/api/teacher/business', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { question = '', business_type = 'law firm', goal = '' } = req.body;
+    if (!question?.trim() && !goal?.trim()) return res.status(400).json({ error: 'Question or goal required' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const q = question?.trim() || goal?.trim();
+    const prompt = `You are Max, a friendly business advisor and online marketing expert.
+The user runs a ${business_type}. They want help with their online presence and business growth.
+
+Question / Goal: ${q}
+
+Give practical, actionable advice in very simple plain words. No jargon.
+Think like a personal business coach who makes things easy to understand.
+
+Return ONLY valid JSON (no markdown):
+{
+  "answer": "Direct answer to their question in simple plain words, 2-4 sentences",
+  "action_steps": ["3-5 specific things they can do right now, each as a short plain sentence"],
+  "tools": ["2-3 free or low-cost online tools that would help, with a one-word description each"],
+  "spoken": "A short encouraging 2-sentence summary Max can say out loud to the user"
+}`;
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 700, messages: [{ role: 'user', content: prompt }] }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch { parsed = { answer: raw, action_steps: [], tools: [], spoken: raw }; }
+    res.json(parsed);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Max Teacher: study mode — generate quiz question ─────────────────────────
+app.post('/api/teacher/study-question', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { subject = 'math', grade = '5', topic = '' } = req.body;
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const topicLine = topic ? `Topic focus: ${topic}.` : '';
+    const prompt = `You are Max, a friendly patient tutor. Generate ONE quiz question for a grade ${grade} student studying ${subject}. ${topicLine}
+
+The question should be:
+- Clear and easy to understand (use very simple plain words)
+- Appropriate for grade ${grade} difficulty
+- Something a student can answer in 1-3 sentences or a number/word
+
+Return ONLY valid JSON (no markdown):
+{
+  "question": "The quiz question",
+  "hint": "A gentle hint if they get stuck (don't give away the answer)",
+  "correct_answer": "The correct answer",
+  "spoken": "Say this question out loud in a friendly teacher voice — just the question, no extras"
+}`;
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch { parsed = { question: raw, hint: '', correct_answer: '', spoken: raw }; }
+    res.json(parsed);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Max Teacher: study mode — check answer ────────────────────────────────────
+app.post('/api/teacher/study-check', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { question = '', correct_answer = '', student_answer = '' } = req.body;
+    if (!student_answer?.trim()) return res.status(400).json({ error: 'Answer required' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const prompt = `You are Max, a friendly encouraging tutor. A student answered a quiz question.
+
+Question: ${question}
+Correct answer: ${correct_answer}
+Student's answer: ${student_answer}
+
+Grade the answer. Be encouraging and kind — not harsh. Use very simple plain words.
+
+Return ONLY valid JSON (no markdown):
+{
+  "correct": true or false,
+  "feedback": "Friendly 1-2 sentence response — praise if right, gently explain if wrong",
+  "explanation": "If wrong: a simple plain explanation of the correct answer. If right: empty string.",
+  "spoken": "Say this feedback out loud in an encouraging teacher voice — 1-2 sentences max"
+}`;
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 300, messages: [{ role: 'user', content: prompt }] }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch { parsed = { correct: false, feedback: raw, explanation: '', spoken: raw }; }
+    res.json(parsed);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
