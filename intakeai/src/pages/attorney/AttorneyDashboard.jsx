@@ -883,6 +883,9 @@ export default function AttorneyDashboard() {
   const [pwaPrompt, setPwaPrompt]             = useState(null);
   const [teacherQuietMode, setTeacherQuietMode] = useState(false);
   const [teacherFlash, setTeacherFlash]       = useState(false);
+  const [maxAudioDevice, setMaxAudioDevice]   = useState('');    // deviceId of selected speaker
+  const [maxAudioDevices, setMaxAudioDevices] = useState([]);    // list of audiooutput devices
+  const maxAudioRef = React.useRef(null);                        // hidden <audio> for routed TTS
   const [teacherCompose, setTeacherCompose]   = useState({ open: false, type: 'email', to: '', topic: '', result: null, loading: false, error: '' });
   const [maxMemories, setMaxMemories]         = useState([]);
   const [maxMemInput, setMaxMemInput]         = useState('');
@@ -2987,7 +2990,17 @@ export default function AttorneyDashboard() {
     ctx.restore();
   };
 
-  const speakInstruction = (text, forceQuiet = false) => {
+  const loadAudioDevices = async () => {
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      // Request mic permission first so device labels are populated
+      await navigator.mediaDevices.getUserMedia({ audio: true }).then(s => s.getTracks().forEach(t => t.stop())).catch(() => {});
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      setMaxAudioDevices(devices.filter(d => d.kind === 'audiooutput'));
+    } catch { /* permission denied — list stays empty */ }
+  };
+
+  const speakInstruction = async (text, forceQuiet = false) => {
     if (!text) return;
     // Always flash + vibrate to get attention
     setTeacherFlash(true);
@@ -2995,6 +3008,20 @@ export default function AttorneyDashboard() {
     if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
     // Voice — skip if quiet mode
     if (forceQuiet || teacherQuietMode) return;
+
+    // Preferred path: ElevenLabs TTS routed to selected speaker
+    if (maxAudioRef.current) {
+      try {
+        window.speechSynthesis?.cancel();
+        const audio = maxAudioRef.current;
+        if (maxAudioDevice && audio.setSinkId) await audio.setSinkId(maxAudioDevice);
+        audio.src = `/api/tts?text=${encodeURIComponent(text)}`;
+        await audio.play();
+        return;
+      } catch { /* fall through */ }
+    }
+
+    // Fallback: browser speechSynthesis
     if (!window.speechSynthesis) return;
     window.speechSynthesis.cancel();
     const utt = new SpeechSynthesisUtterance(text);
@@ -4536,7 +4563,7 @@ export default function AttorneyDashboard() {
     if (tab === 'home'         && !briefingFetched)  fetchBriefing();
     if (tab === 'probono'      && !proBonoFetched)   { fetchProBono(); fetchProBonoSummary(); }
     if (tab === 'enterprise'   && !enterpriseFetched) fetchEnterprise();
-    if (tab === 'teacher') fetchMaxMemories();
+    if (tab === 'teacher') { fetchMaxMemories(); loadAudioDevices(); }
     if (tab === 'enterprise')  {
       fetch('/api/attorney/broadcasts/unread-count', { credentials: 'include' })
         .then(r => r.json()).then(d => setBroadcastUnread(d.unread || 0)).catch(() => {});
@@ -9935,6 +9962,9 @@ export default function AttorneyDashboard() {
 
           return (
             <div className="max-w-2xl mx-auto space-y-5 pb-10">
+              {/* Hidden audio element for routed TTS output */}
+              <audio ref={maxAudioRef} style={{ display: 'none' }} />
+
               {/* Header */}
               <div className="bg-gradient-to-br from-violet-600 to-violet-800 rounded-2xl p-6 text-white shadow-lg">
                 <div className="flex items-center gap-4">
@@ -9968,6 +9998,41 @@ export default function AttorneyDashboard() {
                   <div className="mt-3 flex items-center gap-2 bg-gray-800/50 rounded-xl px-3 py-2 text-sm text-gray-300">
                     <span>🔇</span>
                     <span>Quiet mode is on — Max will <strong className="text-white">flash the screen</strong> and <strong className="text-white">vibrate your phone</strong> when he has something to say. Check the instruction card.</span>
+                  </div>
+                )}
+
+                {/* Bluetooth / speaker selector */}
+                {!teacherQuietMode && (
+                  <div className="mt-3 flex items-center gap-3 bg-white/10 rounded-xl px-3 py-2.5">
+                    <span className="text-lg flex-shrink-0">🔊</span>
+                    <div className="flex-1 min-w-0">
+                      {maxAudioDevices.length === 0 ? (
+                        <button
+                          onClick={loadAudioDevices}
+                          className="text-xs text-violet-200 hover:text-white font-medium underline underline-offset-2">
+                          Scan for Bluetooth speakers
+                        </button>
+                      ) : (
+                        <select
+                          value={maxAudioDevice}
+                          onChange={e => setMaxAudioDevice(e.target.value)}
+                          className="w-full bg-transparent text-white text-xs font-medium focus:outline-none cursor-pointer">
+                          <option value="" className="text-gray-900">System speaker (default)</option>
+                          {maxAudioDevices.map((d, i) => (
+                            <option key={d.deviceId} value={d.deviceId} className="text-gray-900">
+                              {d.label || `Speaker ${i + 1}`}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                    {maxAudioDevices.length > 0 && (
+                      <button
+                        onClick={() => speakInstruction("Max is now connected and ready to guide you.", false)}
+                        className="text-xs text-violet-200 hover:text-white font-bold px-2 py-1 bg-white/10 rounded-lg flex-shrink-0">
+                        Test
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
