@@ -4927,8 +4927,8 @@ app.post('/api/phone/inbound', async (req, res) => {
     }
   }
 
-  // ── Media Streams path: Deepgram STT + ElevenLabs mulaw TTS over WebSocket ──
-  if (DEEPGRAM_API_KEY && ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID) {
+  // ── Media Streams path: disabled — Railway proxy doesn't pass WS upgrades ──
+  if (false && DEEPGRAM_API_KEY && ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID) {
     const wsBase = APP_URL.startsWith('https://') ? APP_URL.replace('https://', 'wss://') : APP_URL.replace('http://', 'ws://');
     const streamQs = new URLSearchParams({ token: clientToken, forward: forwardTo, tz, open, close, mode, lang, from }).toString();
     const streamUrl = `${wsBase}/api/phone/stream?${streamQs}`.replace(/&/g, '&amp;');
