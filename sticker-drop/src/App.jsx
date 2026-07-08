@@ -1370,7 +1370,9 @@ function AgeGateModal({ onVerified, onClose }) {
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
-   QR SCANNER MODAL  — uses BarcodeDetector API, no external library
+   QR SCANNER MODAL  — camera mode + screenshot/photo mode
+   Solves: can't scan a QR code that's ON your own phone screen.
+   Screenshot it → come here → tap "From Screenshot" → done.
 ════════════════════════════════════════════════════════════════════════════ */
 function QRScannerModal({ onClose }) {
   const videoRef    = useRef(null);
@@ -1378,9 +1380,16 @@ function QRScannerModal({ onClose }) {
   const rafRef      = useRef(null);
   const pausedRef   = useRef(false);
   const detectorRef = useRef(null);
-  const [status, setStatus] = useState('starting'); // starting|scanning|result|error|unsupported
-  const [result, setResult] = useState(null);
+  const fileRef     = useRef(null);
 
+  const [mode, setMode]     = useState('choose');  // choose | camera | photo
+  const [status, setStatus] = useState('idle');     // idle|starting|scanning|reading|result|noresult|error|unsupported
+  const [result, setResult] = useState(null);
+  const [previewSrc, setPreviewSrc] = useState(null);
+
+  const supported = 'BarcodeDetector' in window;
+
+  // ── camera scanning loop ──────────────────────────────────────────────────
   const runLoop = useCallback(() => {
     const loop = async () => {
       if (pausedRef.current) return;
@@ -1401,10 +1410,14 @@ function QRScannerModal({ onClose }) {
     rafRef.current = requestAnimationFrame(loop);
   }, []);
 
+  // ── start camera ─────────────────────────────────────────────────────────
   useEffect(() => {
-    if (!('BarcodeDetector' in window)) { setStatus('unsupported'); return; }
+    if (mode !== 'camera') return;
+    if (!supported) { setStatus('unsupported'); return; }
 
     detectorRef.current = new BarcodeDetector({ formats: ['qr_code'] });
+    setStatus('starting');
+    pausedRef.current = false;
 
     navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false })
       .then(stream => {
@@ -1413,7 +1426,9 @@ function QRScannerModal({ onClose }) {
         if (!v) return;
         v.srcObject = stream;
         v.onloadedmetadata = () => {
-          v.play().then(() => { setStatus('scanning'); runLoop(); }).catch(() => setStatus('error'));
+          v.play()
+            .then(() => { setStatus('scanning'); runLoop(); })
+            .catch(() => setStatus('error'));
         };
       })
       .catch(() => setStatus('error'));
@@ -1423,7 +1438,32 @@ function QRScannerModal({ onClose }) {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       streamRef.current?.getTracks().forEach(t => t.stop());
     };
-  }, [runLoop]);
+  }, [mode, runLoop, supported]);
+
+  // ── scan from image file ──────────────────────────────────────────────────
+  const handleFile = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setPreviewSrc(URL.createObjectURL(file));
+    setStatus('reading');
+    setResult(null);
+
+    if (!supported) { setStatus('unsupported'); return; }
+    if (!detectorRef.current) detectorRef.current = new BarcodeDetector({ formats: ['qr_code'] });
+
+    try {
+      const bitmap = await createImageBitmap(file);
+      const codes  = await detectorRef.current.detect(bitmap);
+      if (codes.length > 0) {
+        setResult(codes[0].rawValue);
+        setStatus('result');
+      } else {
+        setStatus('noresult');
+      }
+    } catch {
+      setStatus('noresult');
+    }
+  };
 
   const close = () => {
     pausedRef.current = true;
@@ -1432,11 +1472,15 @@ function QRScannerModal({ onClose }) {
     onClose();
   };
 
-  const scanAgain = () => {
+  const reset = () => {
+    pausedRef.current = true;
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    streamRef.current?.getTracks().forEach(t => t.stop());
+    setMode('choose');
+    setStatus('idle');
     setResult(null);
-    setStatus('scanning');
-    pausedRef.current = false;
-    runLoop();
+    setPreviewSrc(null);
+    if (fileRef.current) fileRef.current.value = '';
   };
 
   const isStickerDrop = result && (result.includes('sticker-drop.onrender.com') || result.includes('stickerdrop.com') || result.includes('localhost'));
@@ -1451,41 +1495,96 @@ function QRScannerModal({ onClose }) {
   };
 
   return (
-    <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.92)', backdropFilter:'blur(14px)', zIndex:400, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', padding:'1.25rem' }}>
+    <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.94)', backdropFilter:'blur(14px)', zIndex:400, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', padding:'1.25rem' }}>
       <div style={{ width:'100%', maxWidth:'380px' }}>
-        <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'1rem' }}>
+
+        {/* Header */}
+        <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'1.1rem' }}>
           <div>
             <h2 style={{ fontWeight:900, color:'#fff', fontSize:'1.15rem', margin:0 }}>📷 QR Scanner</h2>
-            <p style={{ color:'#475569', fontSize:'0.72rem', margin:0 }}>Scan any QR code — stays in this page</p>
+            <p style={{ color:'#475569', fontSize:'0.7rem', margin:0 }}>No app. Never leaves this page.</p>
           </div>
           <button onClick={close} style={{ background:'rgba(255,255,255,0.08)', border:'none', color:'#fff', width:'2.1rem', height:'2.1rem', borderRadius:'50%', cursor:'pointer', fontSize:'1.1rem', display:'flex', alignItems:'center', justifyContent:'center' }}>×</button>
         </div>
 
-        {status === 'unsupported' && (
-          <div style={{ background:'rgba(244,63,94,0.1)', border:'1px solid rgba(244,63,94,0.3)', borderRadius:'1.25rem', padding:'1.75rem', textAlign:'center' }}>
-            <div style={{ fontSize:'3rem', marginBottom:'0.75rem' }}>😔</div>
-            <p style={{ color:'#fb7185', fontWeight:800, fontSize:'0.92rem', marginBottom:'0.4rem' }}>Not supported on this browser</p>
-            <p style={{ color:'#64748b', fontSize:'0.78rem', lineHeight:1.5 }}>Try Chrome or Safari 17+ on your phone. Edge works too.</p>
+        {/* ── Mode chooser ── */}
+        {mode === 'choose' && (
+          <div style={{ display:'flex', flexDirection:'column', gap:'0.75rem' }}>
+            {/* Screenshot / photo mode — the big feature */}
+            <button onClick={() => { setMode('photo'); setStatus('idle'); }} style={{ padding:'1.25rem', borderRadius:'1.25rem', border:'2px solid rgba(124,58,237,0.5)', background:'rgba(124,58,237,0.12)', cursor:'pointer', textAlign:'left', display:'flex', gap:'1rem', alignItems:'center' }}>
+              <span style={{ fontSize:'2.25rem', flexShrink:0 }}>🖼️</span>
+              <div>
+                <div style={{ fontWeight:900, color:'#fff', fontSize:'0.97rem', marginBottom:'0.2rem' }}>From Screenshot</div>
+                <div style={{ color:'#94a3b8', fontSize:'0.76rem', lineHeight:1.45 }}>
+                  See a QR code on your screen but can't scan it?<br />
+                  <strong style={{ color:'#c4b5fd' }}>Screenshot it → come back here → tap this.</strong>
+                </div>
+              </div>
+            </button>
+
+            {/* Camera mode */}
+            <button onClick={() => setMode('camera')} style={{ padding:'1rem', borderRadius:'1.25rem', border:'1px solid rgba(255,255,255,0.1)', background:'rgba(255,255,255,0.04)', cursor:'pointer', textAlign:'left', display:'flex', gap:'1rem', alignItems:'center' }}>
+              <span style={{ fontSize:'2rem', flexShrink:0 }}>📷</span>
+              <div>
+                <div style={{ fontWeight:800, color:'#fff', fontSize:'0.9rem', marginBottom:'0.15rem' }}>Point Camera at QR Code</div>
+                <div style={{ color:'#64748b', fontSize:'0.74rem' }}>For physical QR codes — signs, flyers, business cards, menus</div>
+              </div>
+            </button>
+
+            <p style={{ textAlign:'center', fontSize:'0.68rem', color:'#334155', marginTop:'0.25rem' }}>
+              Works in Chrome &amp; Safari 17+ · No install · Stays in this page
+            </p>
           </div>
         )}
 
-        {status === 'error' && (
-          <div style={{ background:'rgba(244,63,94,0.1)', border:'1px solid rgba(244,63,94,0.3)', borderRadius:'1.25rem', padding:'1.75rem', textAlign:'center' }}>
-            <div style={{ fontSize:'3rem', marginBottom:'0.75rem' }}>🚫</div>
-            <p style={{ color:'#fb7185', fontWeight:800, fontSize:'0.92rem', marginBottom:'0.4rem' }}>Camera access denied</p>
-            <p style={{ color:'#64748b', fontSize:'0.78rem', lineHeight:1.5 }}>Allow camera access in your browser settings, then try again.</p>
+        {/* ── Photo / screenshot mode ── */}
+        {mode === 'photo' && status === 'idle' && (
+          <div style={{ textAlign:'center' }}>
+            <div style={{ background:'rgba(124,58,237,0.08)', border:'2px dashed rgba(124,58,237,0.4)', borderRadius:'1.25rem', padding:'2rem 1rem', marginBottom:'1rem', cursor:'pointer' }}
+              onClick={() => fileRef.current?.click()}>
+              <div style={{ fontSize:'3rem', marginBottom:'0.6rem' }}>🖼️</div>
+              <p style={{ color:'#c4b5fd', fontWeight:800, fontSize:'0.92rem', marginBottom:'0.3rem' }}>Tap to choose your screenshot</p>
+              <p style={{ color:'#475569', fontSize:'0.75rem', lineHeight:1.5 }}>
+                Take a screenshot of the QR code first,<br />then pick it from your camera roll here.
+              </p>
+            </div>
+            <input ref={fileRef} type="file" accept="image/*" onChange={handleFile} style={{ display:'none' }} />
+            <button onClick={() => fileRef.current?.click()} style={{ width:'100%', padding:'0.8rem', borderRadius:'0.9rem', border:'none', background:'linear-gradient(135deg,#7c3aed,#ec4899)', color:'#fff', fontWeight:900, fontSize:'0.92rem', cursor:'pointer', marginBottom:'0.6rem' }}>
+              📂 Choose Screenshot
+            </button>
+            <button onClick={reset} style={{ width:'100%', padding:'0.6rem', borderRadius:'0.75rem', background:'transparent', border:'1px solid rgba(255,255,255,0.08)', color:'#475569', fontWeight:700, fontSize:'0.8rem', cursor:'pointer' }}>← Back</button>
           </div>
         )}
 
-        {(status === 'starting' || status === 'scanning') && (
+        {mode === 'photo' && status === 'reading' && (
+          <div style={{ textAlign:'center', padding:'2rem 0' }}>
+            {previewSrc && <img src={previewSrc} alt="screenshot" style={{ maxWidth:'100%', maxHeight:'220px', objectFit:'contain', borderRadius:'0.75rem', marginBottom:'1rem' }} />}
+            <div className="animate-spin" style={{ fontSize:'2.5rem', marginBottom:'0.75rem' }}>🔍</div>
+            <p style={{ color:'#c4b5fd', fontWeight:700 }}>Reading QR code…</p>
+          </div>
+        )}
+
+        {mode === 'photo' && status === 'noresult' && (
+          <div style={{ background:'rgba(245,158,11,0.1)', border:'1px solid rgba(245,158,11,0.3)', borderRadius:'1.25rem', padding:'1.5rem', textAlign:'center' }}>
+            {previewSrc && <img src={previewSrc} alt="screenshot" style={{ maxWidth:'100%', maxHeight:'160px', objectFit:'contain', borderRadius:'0.75rem', marginBottom:'0.75rem', opacity:0.6 }} />}
+            <div style={{ fontSize:'2.5rem', marginBottom:'0.5rem' }}>🤔</div>
+            <p style={{ color:'#fbbf24', fontWeight:800, fontSize:'0.9rem', marginBottom:'0.4rem' }}>No QR code found in that image</p>
+            <p style={{ color:'#64748b', fontSize:'0.76rem', marginBottom:'1rem', lineHeight:1.5 }}>Make sure the QR code is clear and fully visible in the screenshot. Try cropping closer to just the QR code.</p>
+            <button onClick={() => { setStatus('idle'); setPreviewSrc(null); if (fileRef.current) fileRef.current.value = ''; }} style={{ width:'100%', padding:'0.7rem', borderRadius:'0.85rem', border:'none', background:'linear-gradient(135deg,#7c3aed,#ec4899)', color:'#fff', fontWeight:900, fontSize:'0.88rem', cursor:'pointer', marginBottom:'0.5rem' }}>
+              Try Another Screenshot
+            </button>
+            <button onClick={reset} style={{ width:'100%', padding:'0.55rem', borderRadius:'0.75rem', background:'transparent', border:'1px solid rgba(255,255,255,0.08)', color:'#475569', fontWeight:700, fontSize:'0.78rem', cursor:'pointer' }}>← Back</button>
+          </div>
+        )}
+
+        {/* ── Camera mode ── */}
+        {mode === 'camera' && (status === 'starting' || status === 'scanning') && (
           <div>
             <div style={{ position:'relative', borderRadius:'1.25rem', overflow:'hidden', background:'#000', aspectRatio:'1', marginBottom:'0.75rem' }}>
               <video ref={videoRef} autoPlay playsInline muted style={{ width:'100%', height:'100%', objectFit:'cover', display:'block' }} />
               <div style={{ position:'absolute', inset:0, pointerEvents:'none' }}>
-                <div style={cornerStyle('tl')} />
-                <div style={cornerStyle('tr')} />
-                <div style={cornerStyle('bl')} />
-                <div style={cornerStyle('br')} />
+                <div style={cornerStyle('tl')} /><div style={cornerStyle('tr')} />
+                <div style={cornerStyle('bl')} /><div style={cornerStyle('br')} />
                 <div style={{ position:'absolute', top:'50%', left:'10%', right:'10%', height:'2px', background:'linear-gradient(90deg,transparent,#7c3aed,transparent)', transform:'translateY(-50%)', animation:'qrScanLine 2s ease-in-out infinite' }} />
               </div>
               {status === 'starting' && (
@@ -1494,22 +1593,43 @@ function QRScannerModal({ onClose }) {
                 </div>
               )}
             </div>
-            <p style={{ textAlign:'center', color:'#475569', fontSize:'0.78rem' }}>
+            <p style={{ textAlign:'center', color:'#475569', fontSize:'0.75rem', marginBottom:'0.75rem' }}>
               {status === 'scanning' ? 'Hold a QR code steady in frame' : 'Requesting camera…'}
             </p>
+            <button onClick={reset} style={{ width:'100%', padding:'0.55rem', borderRadius:'0.75rem', background:'transparent', border:'1px solid rgba(255,255,255,0.08)', color:'#475569', fontWeight:700, fontSize:'0.78rem', cursor:'pointer' }}>← Back</button>
           </div>
         )}
 
+        {/* ── Error states ── */}
+        {status === 'unsupported' && (
+          <div style={{ background:'rgba(244,63,94,0.1)', border:'1px solid rgba(244,63,94,0.3)', borderRadius:'1.25rem', padding:'1.75rem', textAlign:'center' }}>
+            <div style={{ fontSize:'3rem', marginBottom:'0.75rem' }}>😔</div>
+            <p style={{ color:'#fb7185', fontWeight:800, fontSize:'0.92rem', marginBottom:'0.4rem' }}>Not supported on this browser</p>
+            <p style={{ color:'#64748b', fontSize:'0.78rem', lineHeight:1.5 }}>Try Chrome or Safari 17+ on your phone.</p>
+            <button onClick={reset} style={{ marginTop:'1rem', width:'100%', padding:'0.55rem', borderRadius:'0.75rem', background:'transparent', border:'1px solid rgba(255,255,255,0.08)', color:'#475569', fontWeight:700, fontSize:'0.78rem', cursor:'pointer' }}>← Back</button>
+          </div>
+        )}
+
+        {status === 'error' && (
+          <div style={{ background:'rgba(244,63,94,0.1)', border:'1px solid rgba(244,63,94,0.3)', borderRadius:'1.25rem', padding:'1.75rem', textAlign:'center' }}>
+            <div style={{ fontSize:'3rem', marginBottom:'0.75rem' }}>🚫</div>
+            <p style={{ color:'#fb7185', fontWeight:800, fontSize:'0.92rem', marginBottom:'0.4rem' }}>Camera access denied</p>
+            <p style={{ color:'#64748b', fontSize:'0.78rem', lineHeight:1.5 }}>Allow camera access in your browser settings, then try again.</p>
+            <button onClick={reset} style={{ marginTop:'1rem', width:'100%', padding:'0.55rem', borderRadius:'0.75rem', background:'transparent', border:'1px solid rgba(255,255,255,0.08)', color:'#475569', fontWeight:700, fontSize:'0.78rem', cursor:'pointer' }}>← Back</button>
+          </div>
+        )}
+
+        {/* ── Result ── */}
         {status === 'result' && (
           <div style={{ background:'rgba(16,185,129,0.08)', border:'1px solid rgba(16,185,129,0.35)', borderRadius:'1.25rem', padding:'1.25rem', textAlign:'center' }}>
-            <div style={{ fontSize:'2.75rem', marginBottom:'0.6rem' }}>{isStickerDrop ? '🎨' : '✅'}</div>
+            {previewSrc && <img src={previewSrc} alt="screenshot" style={{ maxWidth:'100%', maxHeight:'140px', objectFit:'contain', borderRadius:'0.75rem', marginBottom:'0.75rem', border:'1px solid rgba(16,185,129,0.3)' }} />}
+            <div style={{ fontSize:'2.5rem', marginBottom:'0.5rem' }}>{isStickerDrop ? '🎨' : '✅'}</div>
             <p style={{ color:'#34d399', fontWeight:900, fontSize:'0.92rem', marginBottom:'0.6rem' }}>
-              {isStickerDrop ? 'StickerDrop link found!' : 'QR Code scanned!'}
+              {isStickerDrop ? 'StickerDrop link found!' : 'QR Code read!'}
             </p>
             <div style={{ background:'rgba(0,0,0,0.35)', borderRadius:'0.65rem', padding:'0.6rem 0.75rem', marginBottom:'1rem', wordBreak:'break-all', fontSize:'0.72rem', color:'#94a3b8', fontFamily:'monospace', textAlign:'left' }}>
               {result}
             </div>
-
             {isStickerDrop ? (
               <a href={result} onClick={close} style={{ display:'block', padding:'0.75rem', borderRadius:'0.85rem', background:'linear-gradient(135deg,#7c3aed,#ec4899)', color:'#fff', fontWeight:900, fontSize:'0.92rem', textDecoration:'none', marginBottom:'0.5rem' }}>
                 🎨 Open in StickerDrop
@@ -1523,12 +1643,12 @@ function QRScannerModal({ onClose }) {
                 📋 Copy Text
               </button>
             )}
-
-            <button onClick={scanAgain} style={{ width:'100%', padding:'0.6rem', borderRadius:'0.75rem', background:'transparent', border:'1px solid rgba(255,255,255,0.1)', color:'#64748b', fontWeight:700, fontSize:'0.82rem', cursor:'pointer' }}>
-              📷 Scan Another
+            <button onClick={reset} style={{ width:'100%', padding:'0.6rem', borderRadius:'0.75rem', background:'transparent', border:'1px solid rgba(255,255,255,0.1)', color:'#64748b', fontWeight:700, fontSize:'0.82rem', cursor:'pointer' }}>
+              🔄 Scan Another
             </button>
           </div>
         )}
+
       </div>
     </div>
   );
