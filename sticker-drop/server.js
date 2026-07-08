@@ -412,6 +412,25 @@ const SPORTS_PACKS = [
       { id: 'prk-10', name: 'Update Loop',     emoji: '🔄', prompt: 'computer screen stuck in update loop installing 0% cartoon, pixel art sticker, thick black outline, flat design, white background' },
     ],
   },
+  {
+    id: 'no-filter', name: 'No Filter 🔞', emoji: '🖕',
+    tagline: 'Say exactly what you mean — no censors, no apologies',
+    color: '#dc2626', glow: 'rgba(220,38,38,0.4)',
+    stickers: [
+      { id: 'nf-1',  name: 'Middle Finger',   emoji: '🖕', prompt: 'bold middle finger hand gesture, cartoon sticker art, thick black outline, flat design, white background, rude gesture' },
+      { id: 'nf-2',  name: 'Fuck Off',        emoji: '😤', prompt: 'angry cartoon face blowing steam furious expression with bold angry energy, sticker art, thick black outline, red face, flat design, white background' },
+      { id: 'nf-3',  name: 'You Suck',        emoji: '👎', prompt: 'big thumbs down hand gesture with attitude, cartoon sticker art, thick black outline, bold red, flat design, white background' },
+      { id: 'nf-4',  name: 'Kiss My Ass',     emoji: '🍑', prompt: 'cheeky cartoon peach butt with attitude winking, funny sticker art, thick black outline, peach color, flat design, white background' },
+      { id: 'nf-5',  name: 'Go To Hell',      emoji: '🔥', prompt: 'cartoon devil flames hell fire angry demon face, sticker art, thick black outline, red orange, flat design, white background' },
+      { id: 'nf-6',  name: 'Not My Problem',  emoji: '🤷', prompt: 'cartoon character shrugging shoulders dramatically dont care expression, sticker art, thick black outline, flat design, white background' },
+      { id: 'nf-7',  name: 'Shut Up',         emoji: '🤐', prompt: 'cartoon face with zipper mouth shut up expression, sticker art, thick black outline, flat design, white background' },
+      { id: 'nf-8',  name: 'Bite Me',         emoji: '😬', prompt: 'cartoon mouth with sharp teeth biting aggressively snarling, sticker art, thick black outline, flat design, white background' },
+      { id: 'nf-9',  name: 'Eye Roll',        emoji: '🙄', prompt: 'dramatic cartoon face rolling eyes hard sassy annoyed, sticker art, thick black outline, flat design, white background' },
+      { id: 'nf-10', name: 'Piss Off',        emoji: '😠', prompt: 'furious cartoon face steam coming from ears rage mode, sticker art, thick black outline, red, flat design, white background' },
+      { id: 'nf-11', name: 'Whatever',        emoji: '✌️', prompt: 'cartoon hand making W shape whatever gesture dismissive, sticker art, thick black outline, flat design, white background' },
+      { id: 'nf-12', name: 'Eat Shit',        emoji: '💩', prompt: 'angry cartoon poop pile with devil horns evil grin, sticker art, thick black outline, brown, flat design, white background' },
+    ],
+  },
 ];
 
 function stickerUrl(s) {
