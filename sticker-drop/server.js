@@ -12,14 +12,18 @@ const CLAUDE_MODEL   = process.env.CLAUDE_MODEL  || 'claude-opus-4-5';
 const OPENAI_KEY     = process.env.OPENAI_API_KEY || '';
 const SITE_URL       = process.env.SITE_URL      || `http://localhost:${PORT}`;
 
-// ── Stripe ────────────────────────────────────────────────────────────────────
-let stripe = null;
+// ── Square ────────────────────────────────────────────────────────────────────
+let squareClient = null;
 try {
-  if (process.env.STRIPE_SECRET_KEY) {
-    const { default: Stripe } = await import('stripe');
-    stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
+  if (process.env.SQUARE_ACCESS_TOKEN) {
+    const { Client, Environment } = await import('square');
+    squareClient = new Client({
+      accessToken: process.env.SQUARE_ACCESS_TOKEN,
+      environment: process.env.NODE_ENV === 'production' ? Environment.Production : Environment.Sandbox,
+    });
+    console.log('✅ Square connected — payments ready');
   }
-} catch { /* stripe not installed or no key */ }
+} catch { /* square not installed or no key */ }
 
 // ── Supabase — persistent storage ─────────────────────────────────────────────
 const SUPABASE_URL = process.env.SUPABASE_URL || '';
@@ -33,22 +37,25 @@ else console.log('⚠️  No Supabase — using in-memory storage (data lost on 
 // In-memory purchase store: sessionId → { pack_id, pack_name, paid_at }
 const purchases = new Map();
 
-// ── Webhook — MUST be before express.json() ───────────────────────────────────
+// ── Square Webhook — MUST be before express.json() ───────────────────────────
+import crypto from 'crypto';
 app.post('/api/webhook', express.raw({ type: 'application/json' }), (req, res) => {
-  if (!stripe) return res.status(503).json({ error: 'Payments not configured' });
-  const sig     = req.headers['stripe-signature'];
-  const secret  = process.env.STRIPE_WEBHOOK_SECRET;
-  let event;
-  if (secret) {
-    try { event = stripe.webhooks.constructEvent(req.body, sig, secret); }
-    catch (err) { return res.status(400).send(`Webhook Error: ${err.message}`); }
-  } else {
-    try { event = JSON.parse(req.body.toString()); } catch { return res.status(400).send('Bad payload'); }
+  const sigKey = process.env.SQUARE_WEBHOOK_SIGNATURE_KEY;
+  if (sigKey) {
+    const body = req.body.toString();
+    const fullUrl = `${SITE_URL}/api/webhook`;
+    const expected = crypto.createHmac('sha256', sigKey).update(fullUrl + body).digest('base64');
+    if (req.headers['x-square-hmacsha256-signature'] !== expected) {
+      return res.status(403).send('Invalid signature');
+    }
   }
-  if (event.type === 'checkout.session.completed') {
-    const s = event.data.object;
-    if (s.payment_status === 'paid') {
-      purchases.set(s.id, { pack_id: s.metadata.pack_id, paid: true, paid_at: new Date().toISOString() });
+  let event;
+  try { event = JSON.parse(req.body.toString()); } catch { return res.status(400).send('Bad payload'); }
+  if (event.type === 'payment.completed') {
+    const payment = event.data?.object?.payment;
+    if (payment?.order_id) {
+      const ref = payment.reference_id || '';
+      purchases.set(payment.order_id, { pack_id: ref, paid: true, paid_at: new Date().toISOString() });
     }
   }
   res.json({ received: true });
@@ -430,9 +437,9 @@ app.get('/api/sports-packs', (_req, res) => {
   res.json({ packs });
 });
 
-// ── API: Create Stripe checkout session ───────────────────────────────────────
+// ── API: Create Square checkout ───────────────────────────────────────────────
 app.post('/api/checkout', async (req, res) => {
-  if (!stripe) {
+  if (!squareClient) {
     return res.status(503).json({ error: 'Payments launching soon — everything is free during beta!' });
   }
   const { pack_id } = req.body;
@@ -440,52 +447,52 @@ app.post('/api/checkout', async (req, res) => {
   if (!pack) return res.status(404).json({ error: 'Pack not found' });
 
   try {
-    const session = await stripe.checkout.sessions.create({
-      payment_method_types: ['card'],
-      line_items: [{
-        price_data: {
-          currency: 'usd',
-          product_data: {
-            name: `StickerDrop ${pack.name}`,
-            description: pack.tagline,
-          },
-          unit_amount: Math.round(pack.price * 100),
-        },
-        quantity: 1,
-      }],
-      mode: 'payment',
-      success_url: `${SITE_URL}/success?session_id={CHECKOUT_SESSION_ID}&pack=${pack_id}`,
-      cancel_url: SITE_URL,
-      metadata: { pack_id },
+    const { result } = await squareClient.checkoutApi.createPaymentLink({
+      idempotencyKey: `${pack_id}-${Date.now()}`,
+      order: {
+        locationId: process.env.SQUARE_LOCATION_ID,
+        lineItems: [{
+          name: `StickerDrop — ${pack.name}`,
+          quantity: '1',
+          note: pack.tagline,
+          basePriceMoney: { amount: BigInt(Math.round(pack.price * 100)), currency: 'USD' },
+        }],
+        referenceId: pack_id,
+      },
+      checkoutOptions: {
+        redirectUrl: `${SITE_URL}/success?pack=${pack_id}`,
+        merchantSupportEmail: process.env.SUPPORT_EMAIL || '',
+      },
     });
-    res.json({ url: session.url });
+    res.json({ url: result.paymentLink.url });
   } catch (err) {
     console.error('Checkout error:', err);
-    res.status(500).json({ error: 'Could not create checkout session' });
+    res.status(500).json({ error: 'Could not create checkout — please try again.' });
   }
 });
 
 // ── API: Verify purchase ──────────────────────────────────────────────────────
 app.get('/api/verify-purchase', async (req, res) => {
-  if (!stripe) return res.status(503).json({ error: 'Payments not configured' });
-  const { session_id } = req.query;
-  if (!session_id) return res.status(400).json({ error: 'Missing session_id' });
+  if (!squareClient) return res.status(503).json({ error: 'Payments not configured' });
+  const { order_id } = req.query;
+  if (!order_id) return res.status(400).json({ error: 'Missing order_id' });
 
-  if (purchases.has(session_id)) return res.json(purchases.get(session_id));
+  if (purchases.has(order_id)) return res.json(purchases.get(order_id));
 
   try {
-    const session = await stripe.checkout.sessions.retrieve(session_id);
-    if (session.payment_status === 'paid') {
-      const pack_id = session.metadata.pack_id;
+    const { result } = await squareClient.ordersApi.retrieveOrder(order_id);
+    const order = result.order;
+    if (order?.state === 'COMPLETED') {
+      const pack_id = order.referenceId || '';
       const pack    = SPORTS_PACKS.find(p => p.id === pack_id);
-      const result  = {
+      const result2 = {
         paid: true, pack_id,
         pack_name: pack?.name || pack_id,
         paid_at: new Date().toISOString(),
         stickers: (pack?.stickers || []).map(s => ({ ...s, image_url: stickerUrl(s) })),
       };
-      purchases.set(session_id, result);
-      return res.json(result);
+      purchases.set(order_id, result2);
+      return res.json(result2);
     }
     res.json({ paid: false });
   } catch (err) {

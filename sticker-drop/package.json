@@ -11,7 +11,7 @@
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",
     "express": "^4.18.2",
-    "stripe": "^14.21.0"
+    "square": "^42.0.0"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.2.1",

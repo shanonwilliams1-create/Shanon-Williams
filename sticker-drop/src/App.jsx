@@ -170,18 +170,19 @@ function DropViewPage({ dropId }) {
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
-   SUCCESS PAGE  (/success?session_id=xxx&pack=xxx)
+   SUCCESS PAGE  (/success?orderId=xxx&pack=xxx)
 ════════════════════════════════════════════════════════════════════════════ */
 function SuccessPage() {
   const params = new URLSearchParams(window.location.search);
-  const sessionId = params.get('session_id');
-  const packId    = params.get('pack');
+  // Square appends orderId to the redirect URL
+  const orderId = params.get('orderId') || params.get('order_id');
+  const packId  = params.get('pack');
   const [status, setStatus] = useState('verifying');
   const [packName, setPackName] = useState('');
 
   useEffect(() => {
-    if (!sessionId) { setStatus('error'); return; }
-    fetch(`/api/verify-purchase?session_id=${encodeURIComponent(sessionId)}`)
+    if (!orderId) { setStatus('error'); return; }
+    fetch(`/api/verify-purchase?order_id=${encodeURIComponent(orderId)}`)
       .then(r => r.json())
       .then(d => {
         if (d.paid) {
@@ -195,7 +196,7 @@ function SuccessPage() {
         }
       })
       .catch(() => setStatus('error'));
-  }, [sessionId]);
+  }, [orderId]);
 
   const bg = 'linear-gradient(145deg, #08080f 0%, #12042a 50%, #020c1b 100%)';
 
@@ -1739,8 +1740,8 @@ function BizCardViewPage({ cardId }) {
   );
 
   const c = card.color || '#7c3aed';
-  const paymentIcons = { cashapp:'💚', venmo:'💙', paypal:'💛', zelle:'🟣', stripe:'🔵' };
-  const paymentLabels = { cashapp:'Cash App', venmo:'Venmo', paypal:'PayPal', zelle:'Zelle', stripe:'Stripe' };
+  const paymentIcons = { cashapp:'💚', venmo:'💙', paypal:'💛', zelle:'🟣', square:'🟦' };
+  const paymentLabels = { cashapp:'Cash App', venmo:'Venmo', paypal:'PayPal', zelle:'Zelle', square:'Square' };
   const socialIcons = { instagram:'📷', tiktok:'🎵', linkedin:'💼', twitter:'🐦', website:'🌐', youtube:'▶️' };
 
   return (
@@ -1963,7 +1964,7 @@ function BizCardBuilder({ packs }) {
         {/* Payment links */}
         <div style={{ background:'rgba(16,185,129,0.06)', border:'1px solid rgba(16,185,129,0.2)', borderRadius:'1.25rem', padding:'1.25rem', display:'flex', flexDirection:'column', gap:'0.75rem' }}>
           <p style={{ fontWeight:800, color:'#fff', fontSize:'0.9rem', marginBottom:'0.25rem' }}>💳 Payment Links <span style={{ fontSize:'0.72rem', color:'#10b981', fontWeight:600 }}>(goes on your invoice)</span></p>
-          {[['cashapp','Cash App tag (e.g. $yourname)'],['venmo','Venmo handle (@yourname)'],['paypal','PayPal.me link'],['zelle','Zelle email or phone'],['stripe','Stripe payment link']].map(([k,ph]) => (
+          {[['cashapp','Cash App tag (e.g. $yourname)'],['venmo','Venmo handle (@yourname)'],['paypal','PayPal.me link'],['zelle','Zelle email or phone'],['square','Square payment link']].map(([k,ph]) => (
             <div key={k}><label style={labelStyle}>{k.charAt(0).toUpperCase()+k.slice(1)}</label><input value={(form.payment||{})[k]||''} onChange={e=>setPayment(k,e.target.value)} placeholder={ph} style={inputStyle}/></div>
           ))}
         </div>
