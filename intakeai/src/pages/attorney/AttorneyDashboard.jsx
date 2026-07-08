@@ -891,6 +891,14 @@ export default function AttorneyDashboard() {
   const [maxMemInput, setMaxMemInput]         = useState('');
   const [maxMemSaving, setMaxMemSaving]       = useState(false);
   const [maxMemOpen, setMaxMemOpen]           = useState(false);
+  // Document reader
+  const [docReading, setDocReading]           = useState(false);
+  const [docResult, setDocResult]             = useState(null);
+  const [docError, setDocError]               = useState('');
+  const [docOpen, setDocOpen]                 = useState(false);
+  // Morning briefing (Max Teacher)
+  const [maxBriefingLoading, setMaxBriefingLoading] = useState(false);
+  const [maxBriefingResult, setMaxBriefingResult]   = useState(null);
 
   // ── Quick Outreach from Lead Card (Feature 32) ────────────────────────────
   const [leadOutreach, setLeadOutreach]             = useState({}); // token → messages[]
@@ -3160,6 +3168,60 @@ export default function AttorneyDashboard() {
       await fetch(`/api/teacher/memory/${id}`, { method: 'DELETE', credentials: 'include' });
       setMaxMemories(prev => prev.filter(m => m.id !== id));
     } catch { /* silent */ }
+  };
+
+  const readDocument = async (file) => {
+    if (!file) return;
+    setDocReading(true);
+    setDocError('');
+    setDocResult(null);
+    try {
+      const reader = new FileReader();
+      reader.readAsDataURL(file);
+      reader.onload = async (ev) => {
+        try {
+          const fullData = ev.target.result;
+          const b64 = fullData.split(',')[1];
+          const mediaType = file.type || 'image/jpeg';
+          const res = await fetch('/api/teacher/read-doc', {
+            method: 'POST', credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ image_b64: b64, media_type: mediaType }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Could not read document');
+          setDocResult(data);
+          setDocOpen(true);
+          // Flash + speak summary
+          setTeacherFlash(true);
+          setTimeout(() => setTeacherFlash(false), 600);
+          if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+          const spoken = [
+            data.doc_type ? `This is a ${data.doc_type}.` : '',
+            data.summary || '',
+            data.action_needed ? `You need to: ${data.action_needed}` : '',
+          ].filter(Boolean).join(' ');
+          if (spoken) speakInstruction(spoken, false);
+        } catch (e) { setDocError(e.message); }
+        finally { setDocReading(false); }
+      };
+    } catch (e) { setDocError(e.message); setDocReading(false); }
+  };
+
+  const runMorningBriefing = async () => {
+    setMaxBriefingLoading(true);
+    setMaxBriefingResult(null);
+    try {
+      const res = await fetch('/api/teacher/morning-briefing', { credentials: 'include' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not load briefing');
+      setMaxBriefingResult(data);
+      if (data.spoken) speakInstruction(data.spoken, false);
+      setTeacherFlash(true);
+      setTimeout(() => setTeacherFlash(false), 600);
+      if (navigator.vibrate) navigator.vibrate([80, 40, 80]);
+    } catch (e) { setMaxBriefingResult({ spoken: 'Could not load briefing right now. Try again in a moment.' }); }
+    finally { setMaxBriefingLoading(false); }
   };
 
   const analyzeScreen = async (autoMode = false) => {
@@ -10051,6 +10113,138 @@ export default function AttorneyDashboard() {
                   </button>
                 </div>
               )}
+
+              {/* Morning Briefing */}
+              <div className={`rounded-2xl p-5 space-y-3 transition-all ${maxBriefingResult ? 'bg-amber-50 border border-amber-200' : 'bg-white border border-gray-100 shadow-sm'}`}>
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center text-xl flex-shrink-0">🌅</div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-bold text-gray-800">Good Morning Briefing</p>
+                    <p className="text-xs text-gray-400">Max speaks your whole day — new leads, urgent deadlines, what needs attention</p>
+                  </div>
+                  <button
+                    onClick={runMorningBriefing}
+                    disabled={maxBriefingLoading}
+                    className="flex-shrink-0 flex items-center gap-2 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white font-bold px-4 py-2 rounded-xl text-sm transition-all">
+                    {maxBriefingLoading
+                      ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      : '▶️'}
+                    {maxBriefingLoading ? '' : 'Play'}
+                  </button>
+                </div>
+
+                {maxBriefingResult && (
+                  <div className="space-y-3">
+                    <div className="bg-white rounded-xl border border-amber-200 p-4">
+                      <p className="text-base font-semibold text-gray-900 leading-relaxed">{maxBriefingResult.spoken}</p>
+                    </div>
+                    <div className="flex gap-2 flex-wrap">
+                      {maxBriefingResult.new_leads > 0 && (
+                        <span className="text-xs bg-violet-100 text-violet-700 font-bold px-3 py-1.5 rounded-full">{maxBriefingResult.new_leads} new lead{maxBriefingResult.new_leads !== 1 ? 's' : ''}</span>
+                      )}
+                      {maxBriefingResult.sol_urgent > 0 && (
+                        <span className="text-xs bg-red-100 text-red-700 font-bold px-3 py-1.5 rounded-full">⚠️ {maxBriefingResult.sol_urgent} urgent SOL</span>
+                      )}
+                      {maxBriefingResult.milestones_due > 0 && (
+                        <span className="text-xs bg-orange-100 text-orange-700 font-bold px-3 py-1.5 rounded-full">📅 {maxBriefingResult.milestones_due} deadline{maxBriefingResult.milestones_due !== 1 ? 's' : ''}</span>
+                      )}
+                    </div>
+                    <button
+                      onClick={() => maxBriefingResult?.spoken && speakInstruction(maxBriefingResult.spoken, false)}
+                      className="flex items-center gap-2 text-amber-700 text-xs font-bold bg-amber-100 hover:bg-amber-200 px-4 py-2 rounded-xl w-full justify-center transition-all">
+                      🔊 Play Again
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Document Reader */}
+              <div className={`rounded-2xl p-5 space-y-4 transition-all ${docOpen ? 'bg-blue-50 border border-blue-200' : 'bg-white border border-gray-100 shadow-sm'}`}>
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-blue-100 flex items-center justify-center text-xl flex-shrink-0">📄</div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-bold text-gray-800">Read Any Document to Me</p>
+                    <p className="text-xs text-gray-400">Point your camera at any paper — letter, court notice, contract — Max reads it out loud</p>
+                  </div>
+                  {docResult && (
+                    <button onClick={() => { setDocResult(null); setDocOpen(false); setDocError(''); }}
+                      className="text-xs text-gray-400 hover:text-gray-600 flex-shrink-0">Clear</button>
+                  )}
+                </div>
+
+                {!docResult && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="flex flex-col items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 rounded-2xl cursor-pointer transition-all text-center">
+                      {docReading
+                        ? <div className="w-6 h-6 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                        : <><span className="text-2xl">📷</span><span className="text-sm">Photograph It</span></>
+                      }
+                      <input type="file" accept="image/*" capture="environment" className="hidden"
+                        onChange={e => readDocument(e.target.files?.[0])} disabled={docReading} />
+                    </label>
+                    <label className="flex flex-col items-center justify-center gap-2 bg-white border-2 border-blue-200 text-blue-700 font-bold py-4 rounded-2xl cursor-pointer hover:bg-blue-50 transition-all text-center">
+                      <span className="text-2xl">📤</span>
+                      <span className="text-sm">Upload Image</span>
+                      <input type="file" accept="image/*" className="hidden"
+                        onChange={e => readDocument(e.target.files?.[0])} disabled={docReading} />
+                    </label>
+                  </div>
+                )}
+
+                {docError && (
+                  <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-xl px-4 py-3">{docError}</div>
+                )}
+
+                {docResult && (
+                  <div className="space-y-3">
+                    {/* Summary — big and clear */}
+                    <div className="bg-white rounded-xl border border-blue-200 p-4 space-y-2">
+                      <p className="text-xs font-bold text-blue-500 uppercase tracking-wider">{docResult.doc_type || 'Document'}</p>
+                      <p className="text-base font-semibold text-gray-900 leading-relaxed">{docResult.summary}</p>
+                    </div>
+
+                    {docResult.action_needed && (
+                      <div className="bg-red-50 border border-red-200 rounded-xl p-4">
+                        <p className="text-xs font-bold text-red-500 uppercase tracking-wide mb-1">Action Needed</p>
+                        <p className="text-sm font-bold text-red-800">{docResult.action_needed}</p>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        onClick={() => {
+                          const spoken = [docResult.doc_type ? `This is a ${docResult.doc_type}.` : '', docResult.summary, docResult.action_needed ? `You need to: ${docResult.action_needed}` : ''].filter(Boolean).join(' ');
+                          speakInstruction(spoken, false);
+                        }}
+                        className="flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-2xl text-sm transition-all">
+                        🔊 Read Summary
+                      </button>
+                      <button
+                        onClick={() => docResult.full_text && speakInstruction(docResult.full_text, false)}
+                        className="flex items-center justify-center gap-2 bg-white border-2 border-blue-200 text-blue-700 font-bold py-3 rounded-2xl text-sm hover:bg-blue-50 transition-all">
+                        📖 Read All
+                      </button>
+                    </div>
+
+                    {/* Full text expandable */}
+                    {docResult.full_text && (
+                      <details className="group">
+                        <summary className="text-xs text-blue-600 font-semibold cursor-pointer select-none py-1">Show full document text ▾</summary>
+                        <div className="mt-2 bg-gray-50 rounded-xl p-3 text-xs text-gray-700 leading-relaxed whitespace-pre-wrap max-h-48 overflow-y-auto">
+                          {docResult.full_text}
+                        </div>
+                      </details>
+                    )}
+
+                    {/* Photograph again */}
+                    <label className="flex items-center justify-center gap-2 text-xs text-blue-600 font-semibold cursor-pointer hover:text-blue-800 py-1">
+                      📷 Read a different document
+                      <input type="file" accept="image/*" capture="environment" className="hidden"
+                        onChange={e => readDocument(e.target.files?.[0])} />
+                    </label>
+                  </div>
+                )}
+              </div>
 
               {/* What are you trying to do? */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">

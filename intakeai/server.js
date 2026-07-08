@@ -24436,6 +24436,138 @@ Return ONLY valid JSON (no markdown): {"to":"${to}","body":"the text message —
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Max Teacher: read a document aloud ───────────────────────────────────────
+app.post('/api/teacher/read-doc', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { image_b64, media_type = 'image/jpeg' } = req.body;
+    if (!image_b64) return res.status(400).json({ error: 'No image provided' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const b64 = image_b64.replace(/^data:image\/\w+;base64,/, '');
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({
+        model: CLAUDE_MODEL,
+        max_tokens: 1500,
+        messages: [{
+          role: 'user',
+          content: [
+            { type: 'image', source: { type: 'base64', media_type, data: b64 } },
+            { type: 'text', text: `Read everything written on this document or image.
+Return ONLY valid JSON (no markdown):
+{
+  "full_text": "Everything written on the document, word for word",
+  "summary": "2-3 simple friendly sentences explaining what this document is about and what the person needs to know or do — use very simple plain words",
+  "action_needed": "If the document requires the person to do something, say what it is in one short simple sentence. If nothing is needed, leave this empty.",
+  "doc_type": "What kind of document this is (e.g. court notice, bill, letter, contract, etc.)"
+}` }
+          ]
+        }]
+      }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); }
+    catch { parsed = { full_text: raw, summary: raw, action_needed: '', doc_type: 'Document' }; }
+
+    res.json(parsed);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Max Teacher: morning briefing ────────────────────────────────────────────
+app.get('/api/teacher/morning-briefing', requireAttorneyAuth, async (req, res) => {
+  try {
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+    const attyToken = req.attorney.attorney_token;
+    const clientToken = req.attorney.client_token;
+    const now = new Date();
+    const todayStr = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+
+    // Gather data in parallel
+    const [leadsRes, solRes, milestonesRes] = await Promise.allSettled([
+      dbPool ? dbPool.query(
+        `SELECT caller_name, case_type, ai_score, status, created_at
+         FROM intakeai_leads
+         WHERE client_token = $1 AND created_at > NOW() - INTERVAL '24 hours'
+         ORDER BY ai_score DESC NULLS LAST LIMIT 10`,
+        [clientToken]
+      ) : null,
+      dbPool ? dbPool.query(
+        `SELECT s.case_description, s.deadline_date, s.days_remaining,
+                l.caller_name, l.case_type
+         FROM intakeai_sol_tracker s
+         JOIN intakeai_leads l ON l.lead_token = s.lead_token
+         WHERE s.client_token = $1 AND s.days_remaining <= 30 AND s.days_remaining >= 0
+         ORDER BY s.days_remaining ASC LIMIT 5`,
+        [clientToken]
+      ) : null,
+      dbPool ? dbPool.query(
+        `SELECT m.title, m.due_date, m.status, l.caller_name
+         FROM intakeai_case_milestones m
+         JOIN intakeai_leads l ON l.lead_token = m.lead_token
+         WHERE m.client_token = $1 AND m.due_date <= NOW() + INTERVAL '7 days'
+           AND m.status != 'completed'
+         ORDER BY m.due_date ASC LIMIT 5`,
+        [clientToken]
+      ) : null,
+    ]);
+
+    const newLeads    = leadsRes.status === 'fulfilled' && leadsRes.value ? leadsRes.value.rows : [];
+    const solItems    = solRes.status === 'fulfilled' && solRes.value ? solRes.value.rows : [];
+    const milestones  = milestonesRes.status === 'fulfilled' && milestonesRes.value ? milestonesRes.value.rows : [];
+
+    // Build briefing context
+    const context = [
+      `Today is ${todayStr}.`,
+      `Attorney: ${req.attorney.name || 'Counselor'}.`,
+      newLeads.length > 0
+        ? `New leads in the last 24 hours (${newLeads.length}): ${newLeads.map(l => `${l.caller_name || 'Unknown'} (${l.case_type || 'Unknown type'}, score ${l.ai_score || '?'})`).join('; ')}.`
+        : 'No new leads in the last 24 hours.',
+      solItems.length > 0
+        ? `URGENT — Statute of limitations deadlines coming up: ${solItems.map(s => `${s.caller_name || 'Case'} — ${s.days_remaining} days left (${new Date(s.deadline_date).toLocaleDateString()})`).join('; ')}.`
+        : 'No urgent SOL deadlines in the next 30 days.',
+      milestones.length > 0
+        ? `Case milestones due soon: ${milestones.map(m => `${m.caller_name || 'Case'} — ${m.title} due ${new Date(m.due_date).toLocaleDateString()}`).join('; ')}.`
+        : 'No case milestones due this week.',
+    ].join(' ');
+
+    const prompt = `You are Max, a friendly assistant for attorney ${req.attorney.name || 'Counselor'}.
+Give them a short friendly spoken morning briefing based on this information:
+
+${context}
+
+Rules:
+- Use very simple, clear words — like talking to a friend
+- Mention the most urgent things first (SOL deadlines are most important)
+- Be warm and encouraging
+- Keep it under 6 sentences total
+- Speak like you're talking, not writing — short sentences
+- End with one encouraging word
+
+Return ONLY valid JSON: {"spoken": "the full briefing text to be read aloud", "urgent_count": number_of_urgent_items}`;
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); }
+    catch { parsed = { spoken: raw, urgent_count: 0 }; }
+
+    res.json({ ...parsed, new_leads: newLeads.length, sol_urgent: solItems.length, milestones_due: milestones.length });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Health check (Railway) ────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
