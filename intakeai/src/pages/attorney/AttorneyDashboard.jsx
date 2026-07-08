@@ -956,6 +956,40 @@ export default function AttorneyDashboard() {
   const [studyFeedback, setStudyFeedback] = useState(null);
   const [studyLoading, setStudyLoading]   = useState(false);
   const [studyScore, setStudyScore]       = useState({ correct: 0, total: 0 });
+  // Marketing Advisor
+  const [mktOpen, setMktOpen]             = useState(false);
+  const [mktQuestion, setMktQuestion]     = useState('');
+  const [mktLoading, setMktLoading]       = useState(false);
+  const [mktResult, setMktResult]         = useState(null);
+  // Trading Advisor
+  const [tradeOpen, setTradeOpen]         = useState(false);
+  const [tradeQuestion, setTradeQuestion] = useState('');
+  const [tradeLoading, setTradeLoading]   = useState(false);
+  const [tradeResult, setTradeResult]     = useState(null);
+  // Social Media Growth
+  const [socialOpen, setSocialOpen]       = useState(false);
+  const [socialQuestion, setSocialQuestion] = useState('');
+  const [socialPlatform, setSocialPlatform] = useState('all');
+  const [socialLoading, setSocialLoading] = useState(false);
+  const [socialResult, setSocialResult]   = useState(null);
+  // Video Creator
+  const [videoOpen, setVideoOpen]         = useState(false);
+  const [videoIdea, setVideoIdea]         = useState('');
+  const [videoGoal, setVideoGoal]         = useState('social media');
+  const [videoLoading, setVideoLoading]   = useState(false);
+  const [videoResult, setVideoResult]     = useState(null);
+  // Artwork Creator
+  const [artOpen, setArtOpen]             = useState(false);
+  const [artDesc, setArtDesc]             = useState('');
+  const [artStyle, setArtStyle]           = useState('realistic');
+  const [artLoading, setArtLoading]       = useState(false);
+  const [artResult, setArtResult]         = useState(null);
+  // Fax Sender
+  const [faxOpen, setFaxOpen]             = useState(false);
+  const [faxNumber, setFaxNumber]         = useState('');
+  const [faxDoc, setFaxDoc]               = useState('');
+  const [faxLoading, setFaxLoading]       = useState(false);
+  const [faxResult, setFaxResult]         = useState(null);
 
   // ── Quick Outreach from Lead Card (Feature 32) ────────────────────────────
   const [leadOutreach, setLeadOutreach]             = useState({}); // token → messages[]
@@ -10364,6 +10398,30 @@ export default function AttorneyDashboard() {
                           setBizOpen(true);
                           if (p.goal || p.question) setBizQuestion(p.goal || p.question || '');
                           break;
+                        case 'marketing':
+                          setMktOpen(true);
+                          if (p.question || p.goal) setMktQuestion(p.question || p.goal || '');
+                          break;
+                        case 'trading':
+                          setTradeOpen(true);
+                          if (p.question) setTradeQuestion(p.question || '');
+                          break;
+                        case 'social-media':
+                          setSocialOpen(true);
+                          if (p.question || p.goal) setSocialQuestion(p.question || p.goal || '');
+                          if (p.platform) setSocialPlatform(p.platform);
+                          break;
+                        case 'video':
+                          setVideoOpen(true);
+                          if (p.idea || p.goal) setVideoIdea(p.idea || p.goal || '');
+                          break;
+                        case 'artwork':
+                          setArtOpen(true);
+                          if (p.description || p.goal) setArtDesc(p.description || p.goal || '');
+                          break;
+                        case 'fax':
+                          setFaxOpen(true);
+                          break;
                         case 'call-script':
                           setCallScriptOpen(true);
                           if (p.lead_name) setCallScriptName(p.lead_name);
@@ -11738,6 +11796,508 @@ export default function AttorneyDashboard() {
                 )}
               </div>
 
+              {/* ── Marketing Advisor ── */}
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                <div className="flex items-center justify-between mb-3">
+                  <p className="text-sm font-bold text-gray-800">🎯 Marketing Advisor</p>
+                  <button onClick={() => { setMktOpen(o => !o); setMktResult(null); }}
+                    className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all ${mktOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-pink-500 text-white border-pink-500 hover:bg-pink-600'}`}>
+                    {mktOpen ? 'Close' : 'Open'}
+                  </button>
+                </div>
+                {mktOpen && (
+                  <div className="space-y-3">
+                    <p className="text-xs text-gray-500">Ask Max anything about growing your business through marketing — social media, ads, SEO, email, branding, and more.</p>
+                    <textarea rows={2} value={mktQuestion} onChange={e => setMktQuestion(e.target.value)}
+                      placeholder="e.g. How do I get more clients for my law firm? What ads should I run?"
+                      className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm resize-none focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-100" />
+                    <button disabled={mktLoading || !mktQuestion.trim()}
+                      onClick={async () => {
+                        setMktLoading(true); setMktResult(null);
+                        try {
+                          const r = await fetch('/api/teacher/marketing', { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include', body: JSON.stringify({ question: mktQuestion }) });
+                          const d = await r.json();
+                          if (!r.ok) throw new Error(d.error || 'Error');
+                          setMktResult(d);
+                          if (d.spoken) speakInstruction(d.spoken);
+                        } catch(e) { setMktResult({ error: e.message }); teachMistake(e.message, 'getting marketing advice', mktQuestion); }
+                        finally { setMktLoading(false); }
+                      }}
+                      className="w-full py-2.5 bg-pink-500 hover:bg-pink-600 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all">
+                      {mktLoading ? 'Max is building your strategy…' : '🎯 Get Marketing Strategy'}
+                    </button>
+                    {mktResult?.error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">{mktResult.error}</p>}
+                    {mktResult && !mktResult.error && (
+                      <div className="space-y-3 bg-pink-50 border border-pink-100 rounded-xl p-4">
+                        {mktResult.detected_language && mktResult.detected_language !== 'English' && (
+                          <span className="inline-flex items-center gap-1 text-[10px] bg-pink-100 text-pink-700 px-2 py-0.5 rounded-full font-bold">🌐 {mktResult.detected_language}</span>
+                        )}
+                        <p className="text-sm text-gray-800 leading-relaxed font-medium">{mktResult.answer}</p>
+                        {mktResult.strategy?.length > 0 && (
+                          <div className="space-y-2 border-t border-pink-100 pt-3">
+                            <p className="text-xs font-bold text-pink-700">Your marketing channels:</p>
+                            {mktResult.strategy.map((s, i) => (
+                              <div key={i} className="bg-white rounded-xl border border-pink-200 p-3">
+                                <div className="flex items-center justify-between mb-1">
+                                  <p className="text-xs font-bold text-gray-800">{s.channel}</p>
+                                  <div className="flex gap-1">
+                                    <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${s.impact === 'high' ? 'bg-green-100 text-green-700' : s.impact === 'medium' ? 'bg-yellow-100 text-yellow-700' : 'bg-gray-100 text-gray-600'}`}>{s.impact} impact</span>
+                                    <span className="text-[10px] bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-bold">{s.cost}</span>
+                                  </div>
+                                </div>
+                                <p className="text-xs text-gray-700 leading-relaxed">{s.action}</p>
+                                {s.tip && <p className="text-xs text-pink-600 italic mt-1">💡 {s.tip}</p>}
+                                <button onClick={() => speakInstruction(s.action)} className="mt-1 text-[10px] text-pink-600 font-bold hover:underline">🔊 Hear this</button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {mktResult.quick_wins?.length > 0 && (
+                          <div className="border-t border-pink-100 pt-3">
+                            <p className="text-xs font-bold text-pink-700 mb-1">⚡ Do these today:</p>
+                            {mktResult.quick_wins.map((w,i) => <p key={i} className="text-xs text-gray-700 flex items-start gap-1.5"><span className="text-pink-500 font-bold flex-shrink-0">→</span>{w}</p>)}
+                          </div>
+                        )}
+                        {mktResult.best_buy && (
+                          <div className="bg-white border border-pink-200 rounded-xl p-3 border-t border-pink-100">
+                            <p className="text-xs font-bold text-pink-700">💰 Best marketing investment:</p>
+                            <p className="text-xs text-gray-800 mt-0.5">{mktResult.best_buy}</p>
+                          </div>
+                        )}
+                        {mktResult.avoid && (
+                          <div className="bg-red-50 border border-red-100 rounded-xl p-3">
+                            <p className="text-xs font-bold text-red-600">⚠️ Avoid this mistake:</p>
+                            <p className="text-xs text-red-800 mt-0.5">{mktResult.avoid}</p>
+                          </div>
+                        )}
+                        {mktResult.spoken && (
+                          <button onClick={() => speakInstruction(mktResult.spoken)} className="w-full py-2 bg-pink-500 text-white text-xs font-bold rounded-lg hover:bg-pink-600 transition-all">🔊 Hear Max's Summary</button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* ── Trading Advisor ── */}
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                <div className="flex items-center justify-between mb-3">
+                  <p className="text-sm font-bold text-gray-800">📈 Trading & Investing</p>
+                  <button onClick={() => { setTradeOpen(o => !o); setTradeResult(null); }}
+                    className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all ${tradeOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-amber-500 text-white border-amber-500 hover:bg-amber-600'}`}>
+                    {tradeOpen ? 'Close' : 'Open'}
+                  </button>
+                </div>
+                {tradeOpen && (
+                  <div className="space-y-3">
+                    <p className="text-xs text-gray-500">Max explains stocks, crypto, ETFs, forex, and investing in plain simple words. For education only — not financial advice.</p>
+                    <textarea rows={2} value={tradeQuestion} onChange={e => setTradeQuestion(e.target.value)}
+                      placeholder="e.g. What is a stock? How do I start investing? What is crypto?"
+                      className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm resize-none focus:outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-100" />
+                    <button disabled={tradeLoading || !tradeQuestion.trim()}
+                      onClick={async () => {
+                        setTradeLoading(true); setTradeResult(null);
+                        try {
+                          const r = await fetch('/api/teacher/trading', { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include', body: JSON.stringify({ question: tradeQuestion }) });
+                          const d = await r.json();
+                          if (!r.ok) throw new Error(d.error || 'Error');
+                          setTradeResult(d);
+                          if (d.spoken) speakInstruction(d.spoken);
+                        } catch(e) { setTradeResult({ error: e.message }); teachMistake(e.message, 'asking a trading question', tradeQuestion); }
+                        finally { setTradeLoading(false); }
+                      }}
+                      className="w-full py-2.5 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all">
+                      {tradeLoading ? 'Max is researching…' : '📈 Get Explanation'}
+                    </button>
+                    {tradeResult?.error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">{tradeResult.error}</p>}
+                    {tradeResult && !tradeResult.error && (
+                      <div className="space-y-3 bg-amber-50 border border-amber-100 rounded-xl p-4">
+                        {tradeResult.detected_language && tradeResult.detected_language !== 'English' && (
+                          <span className="inline-flex items-center gap-1 text-[10px] bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full font-bold">🌐 {tradeResult.detected_language}</span>
+                        )}
+                        <p className="text-sm text-gray-800 leading-relaxed font-medium">{tradeResult.answer}</p>
+                        {tradeResult.explanation && <p className="text-xs text-gray-700 leading-relaxed border-t border-amber-100 pt-3">{tradeResult.explanation}</p>}
+                        {tradeResult.key_terms?.length > 0 && (
+                          <div className="border-t border-amber-100 pt-3 space-y-1.5">
+                            <p className="text-xs font-bold text-amber-700">Key terms explained:</p>
+                            {tradeResult.key_terms.map((t,i) => (
+                              <div key={i} className="bg-white rounded-lg border border-amber-200 px-3 py-2">
+                                <p className="text-xs font-bold text-gray-800">{t.term}</p>
+                                <p className="text-xs text-gray-600 mt-0.5">{t.meaning}</p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {tradeResult.steps?.length > 0 && (
+                          <div className="border-t border-amber-100 pt-3">
+                            <p className="text-xs font-bold text-amber-700 mb-1">How to do it:</p>
+                            {tradeResult.steps.map((s,i) => <p key={i} className="text-xs text-gray-700 flex items-start gap-1.5"><span className="text-amber-500 font-bold flex-shrink-0">{i+1}.</span>{s}</p>)}
+                          </div>
+                        )}
+                        {tradeResult.risks && (
+                          <div className="bg-red-50 border border-red-100 rounded-xl p-3 border-t border-amber-100 mt-1">
+                            <p className="text-xs font-bold text-red-600">⚠️ Risk to know:</p>
+                            <p className="text-xs text-red-800 mt-0.5">{tradeResult.risks}</p>
+                          </div>
+                        )}
+                        {tradeResult.beginner_tip && (
+                          <div className="bg-green-50 border border-green-100 rounded-xl p-3">
+                            <p className="text-xs font-bold text-green-700">💡 Beginner tip:</p>
+                            <p className="text-xs text-green-800 mt-0.5">{tradeResult.beginner_tip}</p>
+                          </div>
+                        )}
+                        {tradeResult.disclaimer && (
+                          <p className="text-[10px] text-gray-400 italic border-t border-amber-100 pt-2">{tradeResult.disclaimer}</p>
+                        )}
+                        {tradeResult.spoken && (
+                          <button onClick={() => speakInstruction(tradeResult.spoken)} className="w-full py-2 bg-amber-500 text-white text-xs font-bold rounded-lg hover:bg-amber-600 transition-all">🔊 Hear Max's Explanation</button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* ── Social Media Growth ── */}
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                <div className="flex items-center justify-between mb-3">
+                  <p className="text-sm font-bold text-gray-800">📱 Get More Views & Followers</p>
+                  <button onClick={() => { setSocialOpen(o => !o); setSocialResult(null); }}
+                    className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all ${socialOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-sky-500 text-white border-sky-500 hover:bg-sky-600'}`}>
+                    {socialOpen ? 'Close' : 'Open'}
+                  </button>
+                </div>
+                {socialOpen && (
+                  <div className="space-y-3">
+                    <p className="text-xs text-gray-500">Max gives you exact strategies to grow on TikTok, Instagram, Facebook, YouTube, and LinkedIn.</p>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {['all','tiktok','instagram','facebook','youtube','linkedin'].map(p => (
+                        <button key={p} onClick={() => setSocialPlatform(p)}
+                          className={`py-1.5 text-[11px] font-bold rounded-lg border capitalize transition-all ${socialPlatform === p ? 'bg-sky-500 text-white border-sky-500' : 'bg-white text-gray-500 border-gray-200 hover:border-sky-300'}`}>
+                          {p === 'all' ? '🌐 All' : p === 'tiktok' ? '🎵 TikTok' : p === 'instagram' ? '📸 IG' : p === 'facebook' ? '👥 FB' : p === 'youtube' ? '▶️ YT' : '💼 LinkedIn'}
+                        </button>
+                      ))}
+                    </div>
+                    <textarea rows={2} value={socialQuestion} onChange={e => setSocialQuestion(e.target.value)}
+                      placeholder="e.g. How do I get more views on TikTok? What content gets the most likes?"
+                      className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm resize-none focus:outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-100" />
+                    <button disabled={socialLoading || !socialQuestion.trim()}
+                      onClick={async () => {
+                        setSocialLoading(true); setSocialResult(null);
+                        try {
+                          const r = await fetch('/api/teacher/social-media', { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include', body: JSON.stringify({ question: socialQuestion, platform: socialPlatform }) });
+                          const d = await r.json();
+                          if (!r.ok) throw new Error(d.error || 'Error');
+                          setSocialResult(d);
+                          if (d.spoken) speakInstruction(d.spoken);
+                        } catch(e) { setSocialResult({ error: e.message }); teachMistake(e.message, 'getting social media growth advice', socialQuestion); }
+                        finally { setSocialLoading(false); }
+                      }}
+                      className="w-full py-2.5 bg-sky-500 hover:bg-sky-600 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all">
+                      {socialLoading ? 'Max is strategizing…' : '📱 Get Growth Strategy'}
+                    </button>
+                    {socialResult?.error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">{socialResult.error}</p>}
+                    {socialResult && !socialResult.error && (
+                      <div className="space-y-3 bg-sky-50 border border-sky-100 rounded-xl p-4">
+                        {socialResult.detected_language && socialResult.detected_language !== 'English' && (
+                          <span className="inline-flex items-center gap-1 text-[10px] bg-sky-100 text-sky-700 px-2 py-0.5 rounded-full font-bold">🌐 {socialResult.detected_language}</span>
+                        )}
+                        <p className="text-sm text-gray-800 leading-relaxed font-medium">{socialResult.answer}</p>
+                        {socialResult.hook_formula && (
+                          <div className="bg-white rounded-xl border border-sky-200 p-3">
+                            <p className="text-xs font-bold text-sky-700">🎣 Hook formula (first 3 seconds):</p>
+                            <p className="text-xs text-gray-700 mt-1">{socialResult.hook_formula}</p>
+                          </div>
+                        )}
+                        {socialResult.platforms?.length > 0 && (
+                          <div className="space-y-2 border-t border-sky-100 pt-3">
+                            <p className="text-xs font-bold text-sky-700">Platform strategies:</p>
+                            {socialResult.platforms.map((pl,i) => (
+                              <div key={i} className="bg-white rounded-xl border border-sky-200 p-3 space-y-1">
+                                <p className="text-xs font-bold text-gray-800">{pl.name}</p>
+                                <p className="text-xs text-gray-700">{pl.strategy}</p>
+                                {pl.post_frequency && <p className="text-[10px] text-sky-600">📅 {pl.post_frequency} · Best time: {pl.best_times}</p>}
+                                {pl.content_ideas?.length > 0 && (
+                                  <div className="mt-1">
+                                    {pl.content_ideas.map((ci,j) => <p key={j} className="text-[10px] text-gray-600 flex items-start gap-1"><span className="text-sky-400">•</span>{ci}</p>)}
+                                  </div>
+                                )}
+                                {pl.growth_hack && <p className="text-[10px] text-sky-600 italic mt-1">⚡ {pl.growth_hack}</p>}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {socialResult.quick_wins?.length > 0 && (
+                          <div className="border-t border-sky-100 pt-3">
+                            <p className="text-xs font-bold text-sky-700 mb-1">⚡ Do today:</p>
+                            {socialResult.quick_wins.map((w,i) => <p key={i} className="text-xs text-gray-700 flex items-start gap-1.5"><span className="text-sky-500 font-bold flex-shrink-0">→</span>{w}</p>)}
+                          </div>
+                        )}
+                        {socialResult.spoken && (
+                          <button onClick={() => speakInstruction(socialResult.spoken)} className="w-full py-2 bg-sky-500 text-white text-xs font-bold rounded-lg hover:bg-sky-600 transition-all">🔊 Hear Max's Summary</button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* ── Video Creator ── */}
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                <div className="flex items-center justify-between mb-3">
+                  <p className="text-sm font-bold text-gray-800">🎬 Video Creator</p>
+                  <button onClick={() => { setVideoOpen(o => !o); setVideoResult(null); }}
+                    className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all ${videoOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-red-500 text-white border-red-500 hover:bg-red-600'}`}>
+                    {videoOpen ? 'Close' : 'Open'}
+                  </button>
+                </div>
+                {videoOpen && (
+                  <div className="space-y-3">
+                    <p className="text-xs text-gray-500">Max writes your video script, walks you through filming, and tells you the best free editing apps to use.</p>
+                    <input value={videoIdea} onChange={e => setVideoIdea(e.target.value)}
+                      placeholder="Describe your video idea — e.g. 'Tips for hiring a good lawyer'"
+                      className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-red-400 focus:ring-2 focus:ring-red-100" />
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {[['social media','📱 Social Media'],['youtube','▶️ YouTube'],['client education','🎓 Education'],['ad','📣 Ad/Promo']].map(([v,l]) => (
+                        <button key={v} onClick={() => setVideoGoal(v)}
+                          className={`py-1.5 text-[11px] font-bold rounded-lg border transition-all ${videoGoal===v ? 'bg-red-500 text-white border-red-500' : 'bg-white text-gray-500 border-gray-200 hover:border-red-300'}`}>{l}</button>
+                      ))}
+                    </div>
+                    <button disabled={videoLoading || !videoIdea.trim()}
+                      onClick={async () => {
+                        setVideoLoading(true); setVideoResult(null);
+                        try {
+                          const r = await fetch('/api/teacher/video', { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include', body: JSON.stringify({ idea: videoIdea, goal: videoGoal }) });
+                          const d = await r.json();
+                          if (!r.ok) throw new Error(d.error || 'Error');
+                          setVideoResult(d);
+                          if (d.spoken) speakInstruction(d.spoken);
+                        } catch(e) { setVideoResult({ error: e.message }); teachMistake(e.message, 'creating a video script', videoIdea); }
+                        finally { setVideoLoading(false); }
+                      }}
+                      className="w-full py-2.5 bg-red-500 hover:bg-red-600 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all">
+                      {videoLoading ? 'Max is writing your script…' : '🎬 Create Video Plan'}
+                    </button>
+                    {videoResult?.error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">{videoResult.error}</p>}
+                    {videoResult && !videoResult.error && (
+                      <div className="space-y-3 bg-red-50 border border-red-100 rounded-xl p-4">
+                        {videoResult.detected_language && videoResult.detected_language !== 'English' && (
+                          <span className="inline-flex items-center gap-1 text-[10px] bg-red-100 text-red-700 px-2 py-0.5 rounded-full font-bold">🌐 {videoResult.detected_language}</span>
+                        )}
+                        {videoResult.hook && (
+                          <div className="bg-white rounded-xl border border-red-200 p-3">
+                            <p className="text-xs font-bold text-red-700">🎣 Your opening hook (say this first!):</p>
+                            <p className="text-xs text-gray-800 mt-1 italic">"{videoResult.hook}"</p>
+                            <button onClick={() => speakInstruction(videoResult.hook)} className="mt-1 text-[10px] text-red-600 font-bold hover:underline">🔊 Hear it</button>
+                          </div>
+                        )}
+                        {videoResult.script?.length > 0 && (
+                          <div className="space-y-2 border-t border-red-100 pt-3">
+                            <p className="text-xs font-bold text-red-700">Your script — section by section:</p>
+                            {videoResult.script.map((sec,i) => (
+                              <div key={i} className="bg-white rounded-xl border border-red-200 p-3">
+                                <div className="flex items-center justify-between mb-1">
+                                  <p className="text-xs font-bold text-gray-800">{sec.section}</p>
+                                  {sec.duration && <span className="text-[10px] bg-red-100 text-red-600 px-2 py-0.5 rounded-full">{sec.duration}</span>}
+                                </div>
+                                <p className="text-xs text-gray-700 leading-relaxed">{sec.what_to_say}</p>
+                                {sec.visual && <p className="text-[10px] text-gray-400 mt-1">📷 {sec.visual}</p>}
+                                <button onClick={() => speakInstruction(sec.what_to_say)} className="mt-1 text-[10px] text-red-600 font-bold hover:underline">🔊 Hear this part</button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {videoResult.filming_tips?.length > 0 && (
+                          <div className="border-t border-red-100 pt-3">
+                            <p className="text-xs font-bold text-red-700 mb-1">📽️ Filming tips:</p>
+                            {videoResult.filming_tips.map((t,i) => <p key={i} className="text-xs text-gray-700 flex items-start gap-1.5"><span className="text-red-400">•</span>{t}</p>)}
+                          </div>
+                        )}
+                        {videoResult.free_editing_apps?.length > 0 && (
+                          <div className="border-t border-red-100 pt-3">
+                            <p className="text-xs font-bold text-red-700 mb-1">✂️ Free editing apps:</p>
+                            {videoResult.free_editing_apps.map((a,i) => (
+                              <div key={i} className="flex items-start gap-2">
+                                <span className="text-xs font-bold text-gray-800 min-w-20">{a.app}</span>
+                                <p className="text-xs text-gray-600">{a.best_for} — {a.how_to_use}</p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {(videoResult.captions || videoResult.thumbnail_tip || videoResult.posting_tip) && (
+                          <div className="border-t border-red-100 pt-3 space-y-1.5">
+                            {videoResult.captions && <p className="text-xs text-gray-700"><span className="font-bold text-red-700">Captions: </span>{videoResult.captions}</p>}
+                            {videoResult.thumbnail_tip && <p className="text-xs text-gray-700"><span className="font-bold text-red-700">Thumbnail: </span>{videoResult.thumbnail_tip}</p>}
+                            {videoResult.posting_tip && <p className="text-xs text-gray-700"><span className="font-bold text-red-700">Posting: </span>{videoResult.posting_tip}</p>}
+                          </div>
+                        )}
+                        {videoResult.spoken && (
+                          <button onClick={() => speakInstruction(videoResult.spoken)} className="w-full py-2 bg-red-500 text-white text-xs font-bold rounded-lg hover:bg-red-600 transition-all">🔊 Hear Max's Summary</button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* ── Artwork Creator ── */}
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                <div className="flex items-center justify-between mb-3">
+                  <p className="text-sm font-bold text-gray-800">🎨 AI Artwork Creator</p>
+                  <button onClick={() => { setArtOpen(o => !o); setArtResult(null); }}
+                    className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all ${artOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-purple-500 text-white border-purple-500 hover:bg-purple-600'}`}>
+                    {artOpen ? 'Close' : 'Open'}
+                  </button>
+                </div>
+                {artOpen && (
+                  <div className="space-y-3">
+                    <p className="text-xs text-gray-500">Describe any image and Max will create it for you — logos, illustrations, photos, artwork, in any language.</p>
+                    <textarea rows={2} value={artDesc} onChange={e => setArtDesc(e.target.value)}
+                      placeholder="Describe what you want — e.g. 'Professional law office with books and sunlight'"
+                      className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm resize-none focus:outline-none focus:border-purple-400 focus:ring-2 focus:ring-purple-100" />
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[['realistic','📷 Photo'],['cartoon','🎠 Cartoon'],['watercolor','🎨 Watercolor'],['sketch','✏️ Sketch'],['oil','🖼️ Oil Paint'],['logo','⬛ Logo']].map(([v,l]) => (
+                        <button key={v} onClick={() => setArtStyle(v)}
+                          className={`py-1.5 text-[11px] font-bold rounded-lg border transition-all ${artStyle===v ? 'bg-purple-500 text-white border-purple-500' : 'bg-white text-gray-500 border-gray-200 hover:border-purple-300'}`}>{l}</button>
+                      ))}
+                    </div>
+                    <button disabled={artLoading || !artDesc.trim()}
+                      onClick={async () => {
+                        setArtLoading(true); setArtResult(null);
+                        try {
+                          const r = await fetch('/api/teacher/artwork', { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include', body: JSON.stringify({ description: artDesc, style: artStyle }) });
+                          const d = await r.json();
+                          if (!r.ok) throw new Error(d.error || 'Error');
+                          setArtResult(d);
+                          if (d.spoken) speakInstruction(d.spoken);
+                        } catch(e) { setArtResult({ error: e.message }); teachMistake(e.message, 'creating artwork', artDesc); }
+                        finally { setArtLoading(false); }
+                      }}
+                      className="w-full py-2.5 bg-purple-500 hover:bg-purple-600 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all">
+                      {artLoading ? 'Max is creating your artwork…' : '🎨 Create Artwork'}
+                    </button>
+                    {artResult?.error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">{artResult.error}</p>}
+                    {artResult && !artResult.error && (
+                      <div className="space-y-3 bg-purple-50 border border-purple-100 rounded-xl p-4">
+                        {artResult.detected_language && artResult.detected_language !== 'English' && (
+                          <span className="inline-flex items-center gap-1 text-[10px] bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full font-bold">🌐 {artResult.detected_language}</span>
+                        )}
+                        {artResult.title && <p className="text-xs font-bold text-purple-800">{artResult.title}</p>}
+                        {artResult.image_url && (
+                          <div className="rounded-xl overflow-hidden border border-purple-200">
+                            <img src={artResult.image_url} alt={artResult.title || 'Generated artwork'}
+                              className="w-full object-cover"
+                              onError={e => { e.target.style.display='none'; e.target.nextSibling.style.display='block'; }} />
+                            <div style={{display:'none'}} className="p-4 text-center">
+                              <p className="text-xs text-gray-500 mb-2">Image is loading — tap below to open it</p>
+                              <a href={artResult.image_url} target="_blank" rel="noreferrer"
+                                className="text-xs text-purple-600 font-bold underline">Open image in browser →</a>
+                            </div>
+                          </div>
+                        )}
+                        {artResult.image_url && (
+                          <div className="flex gap-2">
+                            <a href={artResult.image_url} target="_blank" rel="noreferrer" download
+                              className="flex-1 py-2 bg-purple-500 text-white text-xs font-bold rounded-lg text-center hover:bg-purple-600 transition-all">⬇️ Download</a>
+                            <a href={artResult.image_url} target="_blank" rel="noreferrer"
+                              className="flex-1 py-2 bg-white border border-purple-300 text-purple-600 text-xs font-bold rounded-lg text-center hover:bg-purple-50 transition-all">🔗 Open Full Size</a>
+                          </div>
+                        )}
+                        {artResult.spoken && (
+                          <button onClick={() => speakInstruction(artResult.spoken)} className="w-full py-2 bg-purple-500 text-white text-xs font-bold rounded-lg hover:bg-purple-600 transition-all">🔊 Hear Max</button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* ── Fax Sender ── */}
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                <div className="flex items-center justify-between mb-3">
+                  <p className="text-sm font-bold text-gray-800">📠 Send a Fax</p>
+                  <button onClick={() => { setFaxOpen(o => !o); setFaxResult(null); }}
+                    className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all ${faxOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-slate-500 text-white border-slate-500 hover:bg-slate-600'}`}>
+                    {faxOpen ? 'Close' : 'Open'}
+                  </button>
+                </div>
+                {faxOpen && (
+                  <div className="space-y-3">
+                    <p className="text-xs text-gray-500">Turn your phone into a fax machine. Max walks you through sending a fax for free.</p>
+                    <input value={faxNumber} onChange={e => setFaxNumber(e.target.value)}
+                      placeholder="Fax number (e.g. 1-555-123-4567)"
+                      className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-100" />
+                    <input value={faxDoc} onChange={e => setFaxDoc(e.target.value)}
+                      placeholder="What are you faxing? (e.g. signed contract, medical form)"
+                      className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-100" />
+                    <button disabled={faxLoading}
+                      onClick={async () => {
+                        setFaxLoading(true); setFaxResult(null);
+                        try {
+                          const r = await fetch('/api/teacher/fax-guide', { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include', body: JSON.stringify({ fax_number: faxNumber, document_description: faxDoc }) });
+                          const d = await r.json();
+                          if (!r.ok) throw new Error(d.error || 'Error');
+                          setFaxResult(d);
+                          if (d.spoken) speakInstruction(d.spoken);
+                        } catch(e) { setFaxResult({ error: e.message }); teachMistake(e.message, 'sending a fax', faxNumber); }
+                        finally { setFaxLoading(false); }
+                      }}
+                      className="w-full py-2.5 bg-slate-500 hover:bg-slate-600 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all">
+                      {faxLoading ? 'Max is preparing your fax guide…' : '📠 How to Send This Fax'}
+                    </button>
+                    {faxResult?.error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">{faxResult.error}</p>}
+                    {faxResult && !faxResult.error && (
+                      <div className="space-y-3 bg-slate-50 border border-slate-200 rounded-xl p-4">
+                        {faxResult.detected_language && faxResult.detected_language !== 'English' && (
+                          <span className="inline-flex items-center gap-1 text-[10px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full font-bold">🌐 {faxResult.detected_language}</span>
+                        )}
+                        {faxResult.intro && <p className="text-sm text-gray-800 leading-relaxed">{faxResult.intro}</p>}
+                        {faxResult.scan_tip && (
+                          <div className="bg-blue-50 border border-blue-100 rounded-xl p-3">
+                            <p className="text-xs font-bold text-blue-700">📷 Turn paper into a digital file:</p>
+                            <p className="text-xs text-blue-800 mt-1">{faxResult.scan_tip}</p>
+                          </div>
+                        )}
+                        {faxResult.fax_number_format && (
+                          <div className="bg-yellow-50 border border-yellow-100 rounded-xl p-3">
+                            <p className="text-xs font-bold text-yellow-700">📞 Fax number format:</p>
+                            <p className="text-xs text-yellow-800 mt-1">{faxResult.fax_number_format}</p>
+                          </div>
+                        )}
+                        {faxResult.free_services?.length > 0 && (
+                          <div className="space-y-2 border-t border-slate-100 pt-3">
+                            <p className="text-xs font-bold text-slate-700">Free fax services:</p>
+                            {faxResult.free_services.map((svc,i) => (
+                              <div key={i} className="bg-white rounded-xl border border-slate-200 p-3">
+                                <div className="flex items-center justify-between mb-1">
+                                  <p className="text-xs font-bold text-gray-800">{svc.name}</p>
+                                  <span className="text-[10px] bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-bold">{svc.free_limit}</span>
+                                </div>
+                                {svc.website && <a href={svc.website} target="_blank" rel="noreferrer" className="text-[10px] text-violet-600 font-bold underline block mb-2">{svc.website} →</a>}
+                                {svc.steps?.length > 0 && svc.steps.map((step,j) => (
+                                  <p key={j} className="text-xs text-gray-700 flex items-start gap-1.5 mt-1"><span className="text-slate-500 font-bold flex-shrink-0">{j+1}.</span>{step}</p>
+                                ))}
+                                {svc.best_for && <p className="text-[10px] text-slate-500 italic mt-1.5">Best for: {svc.best_for}</p>}
+                                <button onClick={() => speakInstruction(`${svc.name}: ${svc.steps?.join('. ')}`)} className="mt-1 text-[10px] text-slate-600 font-bold hover:underline">🔊 Hear steps</button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {faxResult.confirm_tip && (
+                          <div className="bg-green-50 border border-green-100 rounded-xl p-3">
+                            <p className="text-xs font-bold text-green-700">✅ How to confirm it was sent:</p>
+                            <p className="text-xs text-green-800 mt-1">{faxResult.confirm_tip}</p>
+                          </div>
+                        )}
+                        {faxResult.spoken && (
+                          <button onClick={() => speakInstruction(faxResult.spoken)} className="w-full py-2 bg-slate-500 text-white text-xs font-bold rounded-lg hover:bg-slate-600 transition-all">🔊 Hear Max's Summary</button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {/* Max's Toolbox */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
                 <p className="text-sm font-bold text-gray-800 mb-3">🧰 Max's Toolbox — What He Can Help With</p>
@@ -11753,6 +12313,13 @@ export default function AttorneyDashboard() {
                     ['📚','Tutor any school subject'],
                     ['🎓','Quiz / Study Mode'],
                     ['🏗️','Build a business online'],
+                    ['🎯','Marketing strategy'],
+                    ['📈','Trading & investing'],
+                    ['📱','Get social media views'],
+                    ['🎬','Make & edit videos'],
+                    ['🎨','AI artwork creator'],
+                    ['📠','Send a fax'],
+                    ['🌐','Auto language detection'],
                     ['🌐','Translate any language'],
                     ['🎙️','Live speech translation'],
                     ['🎓','Teach from mistakes'],

@@ -24810,11 +24810,14 @@ app.post('/api/teacher/write', requireAttorneyAuth, async (req, res) => {
     const { mode = 'write', text = '', topic = '', type = 'email', audience = 'client' } = req.body;
     if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
 
+    const langInstruction = `LANGUAGE DETECTION: Detect the language of the user's input. Always respond in that same language. Add "detected_language" (full name, e.g. "Spanish") and "detected_language_code" (ISO 639-1 code, e.g. "es") to your JSON. If input is English or just numbers/symbols, use "English"/"en".`;
+
     let prompt;
     if (mode === 'proofread') {
       if (!text?.trim()) return res.status(400).json({ error: 'Text to proofread required' });
       prompt = `You are Max, a helpful assistant for a law firm. Proofread the following text.
 Use very simple, plain language to explain your corrections — assume the user may have difficulty reading.
+${langInstruction}
 
 Text to proofread:
 """
@@ -24825,7 +24828,9 @@ Return ONLY valid JSON (no markdown):
 {
   "corrected": "The corrected version of the text",
   "changes": ["Short description of each change made, one per item, in plain simple words"],
-  "tip": "One friendly sentence of writing advice in very simple plain words"
+  "tip": "One friendly sentence of writing advice in very simple plain words",
+  "detected_language": "full language name",
+  "detected_language_code": "ISO code"
 }`;
     } else {
       if (!topic?.trim()) return res.status(400).json({ error: 'Topic required' });
@@ -24834,14 +24839,17 @@ Return ONLY valid JSON (no markdown):
       prompt = `You are Max, a helpful assistant for a law firm. Write a ${typeLabel} to ${audienceLabel} about:
 
 Topic: ${topic}
+${langInstruction}
 
-Use clear, professional but friendly language. Keep it concise.
+Use clear, professional but friendly language. Keep it concise. Respond in the detected language.
 
 Return ONLY valid JSON (no markdown):
 {
   "subject": "Subject line if applicable, otherwise empty string",
   "body": "The full text of the ${typeLabel}",
-  "tip": "One short tip about this type of message in very plain words"
+  "tip": "One short tip about this type of message in very plain words",
+  "detected_language": "full language name",
+  "detected_language_code": "ISO code"
 }`;
     }
 
@@ -24870,6 +24878,7 @@ app.post('/api/teacher/math', requireAttorneyAuth, async (req, res) => {
     const prompt = `You are Max, a patient and friendly teacher. Solve this math problem step by step.
 Use very simple, plain words — assume the person finds math difficult.
 Show every step clearly. Use plain numbers and short sentences.
+LANGUAGE DETECTION: Detect what language the problem is written in. Respond in that same language. Add "detected_language" (full name) and "detected_language_code" (ISO code) to your JSON.
 
 Problem: ${problem}
 
@@ -24877,8 +24886,10 @@ Return ONLY valid JSON (no markdown):
 {
   "answer": "The final answer in plain words",
   "steps": ["Each step as a short plain sentence, one per array item"],
-  "explanation": "A short 1-2 sentence plain English explanation of what the math means in real life, if helpful",
-  "spoken": "Read this answer out loud in 2-3 simple sentences for someone who can't read the screen"
+  "explanation": "A short 1-2 sentence plain explanation of what the math means in real life, if helpful",
+  "spoken": "Read this answer out loud in 2-3 simple sentences for someone who can't read the screen",
+  "detected_language": "full language name",
+  "detected_language_code": "ISO code"
 }`;
 
     const r = await fetch('https://api.anthropic.com/v1/messages', {
@@ -24906,6 +24917,7 @@ app.post('/api/teacher/business', requireAttorneyAuth, async (req, res) => {
     const q = question?.trim() || goal?.trim();
     const prompt = `You are Max, a friendly hands-on business coach and online marketing expert.
 The user runs a ${business_type}. They want help building and managing their business online.
+LANGUAGE DETECTION: Detect what language the user is writing in. Respond in that same language. Add "detected_language" (full name) and "detected_language_code" (ISO code) to your JSON.
 
 Question / Goal: ${q}
 
@@ -24926,7 +24938,9 @@ Return ONLY valid JSON (no markdown):
   ],
   "best_buy": "If they need to purchase anything, the SPECIFIC best value option with price range — or 'Free' if no purchase needed",
   "tools": ["Name of specific tool — what it does"],
-  "spoken": "2-sentence encouraging summary Max says out loud to get them started"
+  "spoken": "2-sentence encouraging summary Max says out loud to get them started",
+  "detected_language": "full language name",
+  "detected_language_code": "ISO code"
 }`;
 
     const r = await fetch('https://api.anthropic.com/v1/messages', {
@@ -24947,11 +24961,12 @@ Return ONLY valid JSON (no markdown):
 // ── Max Teacher: study mode — generate quiz question ─────────────────────────
 app.post('/api/teacher/study-question', requireAttorneyAuth, async (req, res) => {
   try {
-    const { subject = 'math', grade = '5', topic = '' } = req.body;
+    const { subject = 'math', grade = '5', topic = '', language = '' } = req.body;
     if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
 
     const topicLine = topic ? `Topic focus: ${topic}.` : '';
-    const prompt = `You are Max, a friendly patient tutor. Generate ONE quiz question for a grade ${grade} student studying ${subject}. ${topicLine}
+    const langLine = language ? `Ask the question in ${language}.` : 'Ask the question in simple English unless the topic suggests another language.';
+    const prompt = `You are Max, a friendly patient tutor. Generate ONE quiz question for a grade ${grade} student studying ${subject}. ${topicLine} ${langLine}
 
 The question should be:
 - Clear and easy to understand (use very simple plain words)
@@ -24963,7 +24978,9 @@ Return ONLY valid JSON (no markdown):
   "question": "The quiz question",
   "hint": "A gentle hint if they get stuck (don't give away the answer)",
   "correct_answer": "The correct answer",
-  "spoken": "Say this question out loud in a friendly teacher voice — just the question, no extras"
+  "spoken": "Say this question out loud in a friendly teacher voice — just the question, no extras",
+  "detected_language": "full language name used",
+  "detected_language_code": "ISO code"
 }`;
 
     const r = await fetch('https://api.anthropic.com/v1/messages', {
@@ -24989,6 +25006,7 @@ app.post('/api/teacher/study-check', requireAttorneyAuth, async (req, res) => {
     if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
 
     const prompt = `You are Max, a friendly encouraging tutor. A student answered a quiz question.
+LANGUAGE DETECTION: Detect what language the student's answer is written in. Respond in that same language. Add "detected_language" (full name) and "detected_language_code" (ISO code) to your JSON.
 
 Question: ${question}
 Correct answer: ${correct_answer}
@@ -25001,7 +25019,9 @@ Return ONLY valid JSON (no markdown):
   "correct": true or false,
   "feedback": "Friendly 1-2 sentence response — praise if right, gently explain if wrong",
   "explanation": "If wrong: a simple plain explanation of the correct answer. If right: empty string.",
-  "spoken": "Say this feedback out loud in an encouraging teacher voice — 1-2 sentences max"
+  "spoken": "Say this feedback out loud in an encouraging teacher voice — 1-2 sentences max",
+  "detected_language": "full language name",
+  "detected_language_code": "ISO code"
 }`;
 
     const r = await fetch('https://api.anthropic.com/v1/messages', {
@@ -25019,6 +25039,133 @@ Return ONLY valid JSON (no markdown):
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Max Teacher: detect language ──────────────────────────────────────────────
+app.post('/api/teacher/detect-language', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { text = '' } = req.body;
+    if (!text?.trim()) return res.status(400).json({ error: 'Text required' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const prompt = `Detect the language of the following text. Return ONLY valid JSON (no markdown):
+{
+  "language": "Full language name in English, e.g. Spanish",
+  "language_code": "ISO 639-1 code, e.g. es",
+  "confidence": "high|medium|low",
+  "note": "Optional short note if the text is mixed or unclear"
+}
+
+Text: """${text}"""`;
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 150, messages: [{ role: 'user', content: prompt }] }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch { parsed = { language: 'English', language_code: 'en', confidence: 'low' }; }
+    res.json(parsed);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Max Teacher: marketing advisor ───────────────────────────────────────────
+app.post('/api/teacher/marketing', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { question = '', business_type = 'law firm' } = req.body;
+    if (!question?.trim()) return res.status(400).json({ error: 'Marketing question required' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const prompt = `You are Max, a hands-on digital marketing coach. The user runs a ${business_type}.
+LANGUAGE DETECTION: Detect what language the user is writing in. Respond in that same language. Add "detected_language" (full name) and "detected_language_code" (ISO code) to your JSON.
+
+Marketing question: ${question}
+
+Give them specific, actionable marketing advice. Name exact tools, platforms, strategies, and prices. Use very simple plain words — no jargon. Tell them EXACTLY what to do, step by step.
+
+Cover relevant areas from: social media, Google ads, SEO, email marketing, content marketing, local ads, referrals, reviews, branding, website, video marketing, paid vs free strategies.
+
+Return ONLY valid JSON (no markdown):
+{
+  "answer": "Core marketing advice in 2-3 plain sentences",
+  "strategy": [
+    {
+      "channel": "e.g. Google Business Profile, Instagram, Email",
+      "action": "Exact thing to do right now — be specific about where to go and what to click",
+      "cost": "Free | $X/month | $X one-time",
+      "impact": "high|medium|low",
+      "tip": "One key thing to know about this channel"
+    }
+  ],
+  "quick_wins": ["One fast thing they can do today — be very specific"],
+  "best_buy": "The single best paid marketing investment for their type of business with estimated cost",
+  "avoid": "One common marketing mistake to avoid in plain words",
+  "spoken": "2-sentence encouraging summary Max says out loud",
+  "detected_language": "full language name",
+  "detected_language_code": "ISO code"
+}`;
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 900, messages: [{ role: 'user', content: prompt }] }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch { parsed = { answer: raw, strategy: [], quick_wins: [], spoken: raw }; }
+    res.json(parsed);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Max Teacher: trading & investing advisor ──────────────────────────────────
+app.post('/api/teacher/trading', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { question = '' } = req.body;
+    if (!question?.trim()) return res.status(400).json({ error: 'Trading question required' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const prompt = `You are Max, a friendly financial educator who explains trading and investing in very simple plain words.
+LANGUAGE DETECTION: Detect what language the user is writing in. Respond in that same language. Add "detected_language" (full name) and "detected_language_code" (ISO code) to your JSON.
+
+IMPORTANT DISCLAIMER: Always include a brief reminder that this is educational information only and not financial advice. Encourage them to do their own research and consult a licensed financial advisor before making real investment decisions.
+
+Question: ${question}
+
+Explain it clearly and simply. Use examples with real numbers when helpful. Cover relevant topics from: stocks, ETFs, crypto, forex, options, bonds, index funds, retirement accounts (401k, IRA), day trading vs long-term investing, risk management, dollar-cost averaging, dividends, technical vs fundamental analysis.
+
+Return ONLY valid JSON (no markdown):
+{
+  "answer": "Clear plain-words answer to their question in 2-3 sentences",
+  "explanation": "Deeper explanation with a simple real-world example using actual numbers",
+  "key_terms": [
+    { "term": "Term name", "meaning": "Plain words definition a beginner would understand" }
+  ],
+  "steps": ["If they asked how to do something, exact steps — what app/site to use, what to click"],
+  "risks": "Plain-words explanation of the main risk to understand here",
+  "beginner_tip": "One piece of advice specifically for someone just starting out",
+  "disclaimer": "Brief educational-only reminder — not financial advice",
+  "spoken": "2-sentence plain summary Max says out loud",
+  "detected_language": "full language name",
+  "detected_language_code": "ISO code"
+}`;
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 900, messages: [{ role: 'user', content: prompt }] }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch { parsed = { answer: raw, explanation: '', steps: [], spoken: raw }; }
+    res.json(parsed);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Max Teacher: smart router — "what do you need?" ──────────────────────────
 app.post('/api/teacher/route', requireAttorneyAuth, async (req, res) => {
   try {
@@ -25027,6 +25174,7 @@ app.post('/api/teacher/route', requireAttorneyAuth, async (req, res) => {
     if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
 
     const prompt = `You are Max, a friendly AI assistant for a law firm. A user typed or spoke what they need help with.
+LANGUAGE DETECTION: Detect what language the user is writing in. Always respond in that same language. Add "detected_language" (full name) and "detected_language_code" (ISO code) to your JSON.
 
 User said: "${text}"
 
@@ -25039,6 +25187,12 @@ Available tools:
 - "tutor" — explain a school subject question (not math, not a quiz)
 - "quiz" — quiz the user / study mode for a school subject
 - "business" — advice on growing/building their business online
+- "marketing" — marketing advice: social media, ads, SEO, email campaigns, branding
+- "trading" — trading and investing education: stocks, crypto, ETFs, forex, options
+- "social-media" — how to get views and grow followers on TikTok, Instagram, Facebook, YouTube
+- "video" — make and edit videos: script, filming tips, free editing apps, posting strategy
+- "artwork" — generate AI artwork or images from a description
+- "fax" — how to send a fax from your phone or computer using free services
 - "call-script" — write a script for a phone call
 - "briefing" — morning briefing (daily summary of leads and tasks)
 - "doc-reader" — read/analyze a document or paper
@@ -25052,17 +25206,22 @@ Pick the BEST tool. Extract any relevant pre-fill values from what they said.
 Return ONLY valid JSON (no markdown):
 {
   "tool": "one of the tool names above",
-  "spoken": "What Max says out loud in 1 friendly sentence — confirm what he's about to do",
+  "spoken": "What Max says out loud in 1 friendly sentence — confirm what he's about to do. Say it in the user's language.",
+  "detected_language": "full language name",
+  "detected_language_code": "ISO code",
   "params": {
     "type": "email|letter|text|note|summary (for write tool)",
     "topic": "pre-filled topic if they mentioned one (for write)",
     "text": "any text they want proofread (for proofread)",
     "problem": "the math problem if stated (for math)",
     "subject": "math|reading|science|history|spelling|geography|english|writing_school|other (for tutor/quiz)",
-    "question": "the question they asked (for tutor/ask)",
-    "goal": "goal or question for business tool",
+    "question": "the question they asked (for tutor/ask/marketing/trading)",
+    "goal": "goal or question for business/marketing/social-media/video tool",
     "lead_name": "name if they mentioned someone to call (for call-script)",
-    "settlement": "dollar amount if mentioned (for fee-calc)"
+    "settlement": "dollar amount if mentioned (for fee-calc)",
+    "description": "description of image or artwork they want (for artwork tool)",
+    "idea": "video concept or idea (for video tool)",
+    "platform": "specific social media platform if mentioned (for social-media tool)"
   }
 }`;
 
@@ -25089,7 +25248,10 @@ app.post('/api/teacher/explain-mistake', requireAttorneyAuth, async (req, res) =
     if (!error?.trim() && !context?.trim()) return res.status(400).json({ error: 'Error or context required' });
     if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
 
+    const langHint = what_user_did?.trim() ? `The user wrote: "${what_user_did}" — detect that language and respond in it.` : '';
     const prompt = `You are Max, a kind and patient teacher. The operator made a mistake or something went wrong.
+${langHint}
+LANGUAGE DETECTION: Respond in the same language the user uses. Add "detected_language" (full name) and "detected_language_code" (ISO code) to your JSON. If no user text detected, use English.
 
 What happened: ${error || 'An error occurred'}
 What they were trying to do: ${context || 'use the system'}
@@ -25105,12 +25267,14 @@ Use the simplest possible language. Assume the user finds reading difficult.
 
 Return ONLY valid JSON (no markdown):
 {
-  "what_happened": "Simple 1-2 sentence plain English explanation of what went wrong",
+  "what_happened": "Simple 1-2 sentence plain explanation of what went wrong",
   "reasoning": "Max's thinking — WHY did this happen? What caused it? Explain the 'why' behind the mistake in plain words so it makes sense. 2-3 sentences.",
   "how_to_fix": "Exact step-by-step instructions to fix it right now — be very specific about where to click and what to type",
   "lesson": "One short memorable sentence or rule they can carry forward — like a teacher's tip they'll remember",
   "encouragement": "A brief friendly sentence to keep them going — be warm and specific",
-  "spoken": "What Max says out loud — combine what happened, why it happened, and how to fix it into 2-3 plain conversational sentences. End with encouragement."
+  "spoken": "What Max says out loud — combine what happened, why it happened, and how to fix it into 2-3 plain conversational sentences. End with encouragement.",
+  "detected_language": "full language name",
+  "detected_language_code": "ISO code"
 }`;
 
     const r = await fetch('https://api.anthropic.com/v1/messages', {
@@ -25126,6 +25290,224 @@ Return ONLY valid JSON (no markdown):
     try { parsed = JSON.parse(raw); }
     catch { parsed = { what_happened: error, how_to_fix: 'Try again.', lesson: '', encouragement: 'Keep going!', spoken: error }; }
     res.json(parsed);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Max Teacher: social media growth advisor ──────────────────────────────────
+app.post('/api/teacher/social-media', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { question = '', platform = 'all', business_type = 'law firm' } = req.body;
+    if (!question?.trim()) return res.status(400).json({ error: 'Question required' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const prompt = `You are Max, an expert social media growth strategist. The user runs a ${business_type} and wants to grow their following and get more views.
+LANGUAGE DETECTION: Detect what language the user is writing in. Respond in that same language. Add "detected_language" (full name) and "detected_language_code" (ISO code) to your JSON.
+Platform focus: ${platform === 'all' ? 'all major platforms (TikTok, Instagram, Facebook, YouTube, LinkedIn)' : platform}
+
+Question / Goal: ${question}
+
+Give very specific, actionable advice. Use simple plain words. Name exact strategies, posting times, hashtag tips, content ideas.
+
+Return ONLY valid JSON (no markdown):
+{
+  "answer": "Core advice in 2-3 plain sentences",
+  "platforms": [
+    {
+      "name": "Platform name",
+      "strategy": "Exact posting strategy for this platform",
+      "post_frequency": "How often to post",
+      "best_times": "Best days and times to post",
+      "content_ideas": ["3-5 specific content ideas that work well here"],
+      "growth_hack": "One specific trick to grow faster on this platform"
+    }
+  ],
+  "content_types": ["Video types, formats, or topics that get the most views right now"],
+  "hashtag_tip": "Specific hashtag strategy — how many, what kind, where to find them",
+  "hook_formula": "How to start a video or post to grab attention in the first 3 seconds",
+  "quick_wins": ["3 things they can do today to get more views"],
+  "spoken": "2-sentence encouraging summary Max says out loud",
+  "detected_language": "full language name",
+  "detected_language_code": "ISO code"
+}`;
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 900, messages: [{ role: 'user', content: prompt }] }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch { parsed = { answer: raw, platforms: [], quick_wins: [], spoken: raw }; }
+    res.json(parsed);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Max Teacher: video creator / editor advisor ───────────────────────────────
+app.post('/api/teacher/video', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { idea = '', goal = 'social media', style = 'talking head' } = req.body;
+    if (!idea?.trim()) return res.status(400).json({ error: 'Video idea required' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const prompt = `You are Max, a friendly video production coach who helps non-experts make great videos using free tools on their phone or computer.
+LANGUAGE DETECTION: Detect what language the user is writing in. Respond in that same language. Add "detected_language" (full name) and "detected_language_code" (ISO code) to your JSON.
+
+Video idea: ${idea}
+Goal: ${goal}
+Style: ${style}
+
+Write a complete video script AND production guide using only free tools. Be very specific — tell them exactly what to say, where to stand, what app to use, what button to press.
+
+Return ONLY valid JSON (no markdown):
+{
+  "hook": "The exact first 3-5 seconds of the video — what to say or show to grab attention",
+  "script": [
+    { "section": "Section name (Hook / Main Point / Call to Action)", "duration": "estimated seconds", "what_to_say": "Exact words or talking points", "visual": "What to show on screen" }
+  ],
+  "total_duration": "Estimated total video length",
+  "filming_tips": ["Specific tips for filming — lighting, angle, background, phone setup"],
+  "free_editing_apps": [
+    { "app": "App name", "platform": "iPhone/Android/Computer/All", "best_for": "What this app is best for", "how_to_use": "The key step to edit their video in this app" }
+  ],
+  "captions": "Whether to add captions and exactly how to do it for free",
+  "thumbnail_tip": "How to make an eye-catching thumbnail for free",
+  "posting_tip": "Where to post this video and what to write in the description/caption",
+  "spoken": "2-sentence encouraging summary Max says out loud",
+  "detected_language": "full language name",
+  "detected_language_code": "ISO code"
+}`;
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 1000, messages: [{ role: 'user', content: prompt }] }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch { parsed = { hook: '', script: [], filming_tips: [], free_editing_apps: [], spoken: raw }; }
+    res.json(parsed);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Max Teacher: fax sender guide ────────────────────────────────────────────
+app.post('/api/teacher/fax-guide', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { fax_number = '', document_description = '', notes = '' } = req.body;
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const prompt = `You are Max, a helpful assistant. The user wants to send a fax using their phone or computer. Give them step-by-step instructions using free services.
+LANGUAGE DETECTION: Detect what language the user is writing in. Respond in that same language. Add "detected_language" (full name) and "detected_language_code" (ISO code) to your JSON.
+
+Fax number to send to: ${fax_number || 'not specified yet'}
+What they want to fax: ${document_description || 'not specified'}
+Any notes: ${notes || 'none'}
+
+Tell them EXACTLY how to send a fax for free from their phone or computer.
+Best free options: FaxZero (faxzero.com — 5 free faxes per day), HelloFax (free tier via Google Drive), or Google Voice for some carriers.
+
+Cover how to:
+1. Take a photo of a paper document OR use a digital file (PDF)
+2. Use a free online fax service
+3. Enter the fax number correctly
+4. Send and confirm delivery
+
+Return ONLY valid JSON (no markdown):
+{
+  "intro": "Short friendly intro explaining faxing from a phone in plain words",
+  "free_services": [
+    {
+      "name": "Service name",
+      "website": "URL",
+      "free_limit": "How many free faxes",
+      "steps": ["Exact step-by-step instructions to use this service"],
+      "best_for": "When to use this one"
+    }
+  ],
+  "scan_tip": "How to turn a paper document into a photo/PDF using their phone camera — be very specific",
+  "fax_number_format": "How to format the fax number correctly (country code, area code, etc.)",
+  "confirm_tip": "How to know the fax was sent successfully",
+  "spoken": "2-sentence encouraging summary Max says out loud",
+  "detected_language": "full language name",
+  "detected_language_code": "ISO code"
+}`;
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 800, messages: [{ role: 'user', content: prompt }] }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch { parsed = { intro: raw, free_services: [], spoken: raw }; }
+    res.json(parsed);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Max Teacher: artwork creator ──────────────────────────────────────────────
+app.post('/api/teacher/artwork', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { description = '', style = 'realistic', size = '1024x1024' } = req.body;
+    if (!description?.trim()) return res.status(400).json({ error: 'Description required' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    // Use Claude to detect language, translate to English for better image quality, and enhance the prompt
+    const prompt = `You are helping create an AI-generated image. The user described what they want in any language.
+LANGUAGE DETECTION: Detect what language they wrote in. Add "detected_language" (full name) and "detected_language_code" (ISO code) to your JSON.
+
+User's description: "${description}"
+Requested style: ${style}
+
+Your job:
+1. Translate their description to English (if not already in English)
+2. Enhance it into a detailed image generation prompt (add lighting, mood, composition, quality keywords)
+3. Keep it appropriate and professional
+
+Return ONLY valid JSON (no markdown):
+{
+  "enhanced_prompt": "Detailed English image generation prompt, max 150 words. Include style, lighting, mood, and quality descriptors.",
+  "title": "Short friendly title for this artwork in the user's language",
+  "description_en": "The user's description translated to English",
+  "spoken": "One friendly sentence in the user's language describing what Max is creating for them",
+  "detected_language": "full language name",
+  "detected_language_code": "ISO code"
+}`;
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch { parsed = { enhanced_prompt: description, title: 'Artwork', spoken: 'Creating your artwork now!' }; }
+
+    const [w, h] = (size || '1024x1024').split('x').map(n => parseInt(n) || 1024);
+    const styleMap = {
+      realistic: 'photorealistic, highly detailed, professional photography',
+      cartoon: 'cartoon style, colorful, fun illustration',
+      watercolor: 'watercolor painting, soft colors, artistic',
+      sketch: 'pencil sketch, hand-drawn, detailed line art',
+      oil: 'oil painting, classical art style, rich textures',
+      logo: 'clean vector logo design, professional, minimalist',
+    };
+    const styleKeywords = styleMap[style] || style;
+    const finalPrompt = `${parsed.enhanced_prompt}, ${styleKeywords}`;
+    const imageUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(finalPrompt)}?width=${w}&height=${h}&nologo=true&enhance=true`;
+
+    res.json({
+      ...parsed,
+      image_url: imageUrl,
+      style,
+      size,
+    });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
