@@ -20821,6 +20821,155 @@ app.get('/api/portal/:accessToken/documents', async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Advanced Lead Search (Feature 26) ─────────────────────────────────────────
+
+// GET /api/enterprise/search
+// Query params:
+//   q            — full-text across name/phone/email/case_type/description
+//   status       — comma-separated statuses
+//   case_type    — ILIKE match
+//   attorney_token — exact match on assigned attorney
+//   office_id    — integer
+//   state        — 2-letter state code
+//   tag          — lead must have this tag
+//   score_min    — AI score >= N
+//   score_max    — AI score <= N
+//   date_from    — created_at >= (ISO date)
+//   date_to      — created_at <= (ISO date)
+//   sort         — 'score_desc' | 'score_asc' | 'newest' | 'oldest' | 'name_asc'
+//   limit        — max 100
+//   offset
+app.get('/api/enterprise/search', requireAttorneyAuth, async (req, res) => {
+  try {
+    if (!dbPool) return res.status(503).json({ error: 'Database unavailable' });
+    const ct = req.attorney.client_token;
+
+    const {
+      q, status, case_type, attorney_token, office_id, state, tag,
+      score_min, score_max, date_from, date_to,
+      sort = 'newest', limit: lim = '50', offset: off = '0',
+    } = req.query;
+
+    const limit  = Math.min(parseInt(lim)  || 50, 100);
+    const offset = Math.max(parseInt(off)  || 0, 0);
+
+    const params = [ct];
+    let pi = 2;
+    const conds = ['l.client_token = $1'];
+
+    if (q && q.trim()) {
+      const term = `%${q.trim()}%`;
+      conds.push(`(l.caller_name ILIKE $${pi} OR l.caller_phone ILIKE $${pi} OR l.caller_email ILIKE $${pi} OR l.case_type ILIKE $${pi} OR l.case_description ILIKE $${pi})`);
+      params.push(term); pi++;
+    }
+    if (status && status !== 'all') {
+      const statuses = status.split(',').map(s => s.trim()).filter(Boolean);
+      if (statuses.length) {
+        conds.push(`l.status = ANY($${pi}::text[])`);
+        params.push(statuses); pi++;
+      }
+    }
+    if (case_type) { conds.push(`l.case_type ILIKE $${pi}`); params.push(`%${case_type}%`); pi++; }
+    if (attorney_token) { conds.push(`l.assigned_attorney_token = $${pi}`); params.push(attorney_token); pi++; }
+    if (office_id) { conds.push(`l.office_id = $${pi}`); params.push(parseInt(office_id)); pi++; }
+    if (state) { conds.push(`l.caller_state ILIKE $${pi}`); params.push(state); pi++; }
+    if (date_from) { conds.push(`l.created_at >= $${pi}`); params.push(date_from); pi++; }
+    if (date_to)   { conds.push(`l.created_at <= $${pi} + INTERVAL '1 day'`); params.push(date_to); pi++; }
+    if (score_min) { conds.push(`COALESCE(s.score, 0) >= $${pi}`); params.push(parseInt(score_min)); pi++; }
+    if (score_max) { conds.push(`COALESCE(s.score, 100) <= $${pi}`); params.push(parseInt(score_max)); pi++; }
+    if (tag) {
+      conds.push(`EXISTS (SELECT 1 FROM intakeai_lead_tags lt JOIN intakeai_tags t ON t.id=lt.tag_id WHERE lt.lead_token=l.lead_token AND t.name ILIKE $${pi})`);
+      params.push(`%${tag}%`); pi++;
+    }
+
+    const where = conds.join(' AND ');
+
+    const sortMap = {
+      score_desc: 'COALESCE(s.score,0) DESC, l.created_at DESC',
+      score_asc:  'COALESCE(s.score,0) ASC,  l.created_at DESC',
+      newest:     'l.created_at DESC',
+      oldest:     'l.created_at ASC',
+      name_asc:   'l.caller_name ASC NULLS LAST',
+    };
+    const orderBy = sortMap[sort] || sortMap.newest;
+
+    const dataQ = `
+      SELECT l.lead_token, l.caller_name, l.caller_phone, l.caller_email,
+             l.case_type, l.caller_state, l.status, l.created_at,
+             l.assigned_attorney_name, l.assigned_attorney_token,
+             COALESCE(s.score, 0) AS score,
+             COALESCE(s.tier, '') AS tier,
+             (SELECT COUNT(*) FROM intakeai_lead_documents d WHERE d.lead_token=l.lead_token) AS doc_count,
+             (SELECT array_agg(t.name) FROM intakeai_lead_tags lt JOIN intakeai_tags t ON t.id=lt.tag_id WHERE lt.lead_token=l.lead_token) AS tags
+      FROM intakeai_leads l
+      LEFT JOIN intakeai_lead_scores s ON s.lead_token = l.lead_token AND s.client_token = l.client_token
+      WHERE ${where}
+      ORDER BY ${orderBy}
+      LIMIT $${pi} OFFSET $${pi+1}
+    `;
+    const cntQ = `SELECT COUNT(*) AS total FROM intakeai_leads l LEFT JOIN intakeai_lead_scores s ON s.lead_token=l.lead_token AND s.client_token=l.client_token WHERE ${where}`;
+
+    const [dataR, cntR] = await Promise.all([
+      dbPool.query(dataQ, [...params, limit, offset]),
+      dbPool.query(cntQ,  params),
+    ]);
+
+    logAuditReq(req, 'enterprise_search', 'leads', `q="${q||''}" status=${status||'any'} results=${dataR.rows.length}`);
+    res.json({ leads: dataR.rows, total: parseInt(cntR.rows[0]?.total || 0), limit, offset });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/search/export — CSV export of search results (admin only)
+app.get('/api/enterprise/search/export', requireAttorneyAuth, async (req, res) => {
+  try {
+    if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
+    if (!dbPool) return res.status(503).json({ error: 'Database unavailable' });
+    const ct = req.attorney.client_token;
+
+    const {
+      q, status, case_type, attorney_token, office_id, state, tag,
+      score_min, score_max, date_from, date_to, sort = 'newest',
+    } = req.query;
+
+    const params = [ct];
+    let pi = 2;
+    const conds = ['l.client_token = $1'];
+
+    if (q && q.trim()) { const term = `%${q.trim()}%`; conds.push(`(l.caller_name ILIKE $${pi} OR l.caller_phone ILIKE $${pi} OR l.caller_email ILIKE $${pi} OR l.case_type ILIKE $${pi} OR l.case_description ILIKE $${pi})`); params.push(term); pi++; }
+    if (status && status !== 'all') { const ss = status.split(',').filter(Boolean); if (ss.length) { conds.push(`l.status = ANY($${pi}::text[])`); params.push(ss); pi++; } }
+    if (case_type) { conds.push(`l.case_type ILIKE $${pi}`); params.push(`%${case_type}%`); pi++; }
+    if (attorney_token) { conds.push(`l.assigned_attorney_token = $${pi}`); params.push(attorney_token); pi++; }
+    if (office_id) { conds.push(`l.office_id = $${pi}`); params.push(parseInt(office_id)); pi++; }
+    if (state) { conds.push(`l.caller_state ILIKE $${pi}`); params.push(state); pi++; }
+    if (date_from) { conds.push(`l.created_at >= $${pi}`); params.push(date_from); pi++; }
+    if (date_to)   { conds.push(`l.created_at <= $${pi} + INTERVAL '1 day'`); params.push(date_to); pi++; }
+    if (score_min) { conds.push(`COALESCE(s.score, 0) >= $${pi}`); params.push(parseInt(score_min)); pi++; }
+    if (score_max) { conds.push(`COALESCE(s.score, 100) <= $${pi}`); params.push(parseInt(score_max)); pi++; }
+    if (tag) { conds.push(`EXISTS (SELECT 1 FROM intakeai_lead_tags lt JOIN intakeai_tags t ON t.id=lt.tag_id WHERE lt.lead_token=l.lead_token AND t.name ILIKE $${pi})`); params.push(`%${tag}%`); pi++; }
+
+    const sortMap = { score_desc: 'COALESCE(s.score,0) DESC', newest: 'l.created_at DESC', oldest: 'l.created_at ASC', name_asc: 'l.caller_name ASC NULLS LAST' };
+    const { rows } = await dbPool.query(
+      `SELECT l.lead_token, l.caller_name, l.caller_phone, l.caller_email, l.case_type, l.caller_state,
+              l.status, l.created_at, l.assigned_attorney_name, COALESCE(s.score,0) AS score, COALESCE(s.tier,'') AS tier
+       FROM intakeai_leads l LEFT JOIN intakeai_lead_scores s ON s.lead_token=l.lead_token AND s.client_token=l.client_token
+       WHERE ${conds.join(' AND ')} ORDER BY ${sortMap[sort]||sortMap.newest} LIMIT 5000`,
+      params
+    );
+
+    const header = ['Lead Token','Name','Phone','Email','Case Type','State','Status','Score','Tier','Attorney','Created'];
+    const csvRows = [header, ...rows.map(r => [
+      r.lead_token, r.caller_name||'', r.caller_phone||'', r.caller_email||'',
+      r.case_type||'', r.caller_state||'', r.status||'', r.score, r.tier,
+      r.assigned_attorney_name||'', new Date(r.created_at).toISOString(),
+    ].map(v => `"${String(v).replace(/"/g, '""')}"`))].map(r => r.join(','));
+
+    logAuditReq(req, 'search_export', 'leads', `exported ${rows.length} rows`);
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', `attachment; filename="lead-search-${Date.now()}.csv"`);
+    res.send(csvRows.join('\r\n'));
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── CSV Lead Import (Feature 17) ──────────────────────────────────────────────
 
 async function ensureImportTables() {

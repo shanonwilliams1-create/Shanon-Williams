@@ -794,6 +794,26 @@ export default function AttorneyDashboard() {
   const [docsLeadFilter, setDocsLeadFilter]     = useState('');
   const [docsUploading, setDocsUploading]       = useState({});
 
+  // ── Advanced Lead Search (Feature 26) ─────────────────────────────────────
+  const [srchQ, setSrchQ]                       = useState('');
+  const [srchStatus, setSrchStatus]             = useState('all');
+  const [srchCaseType, setSrchCaseType]         = useState('');
+  const [srchState, setSrchState]               = useState('');
+  const [srchAttorney, setSrchAttorney]         = useState('');
+  const [srchTag, setSrchTag]                   = useState('');
+  const [srchScoreMin, setSrchScoreMin]         = useState('');
+  const [srchScoreMax, setSrchScoreMax]         = useState('');
+  const [srchDateFrom, setSrchDateFrom]         = useState('');
+  const [srchDateTo, setSrchDateTo]             = useState('');
+  const [srchSort, setSrchSort]                 = useState('newest');
+  const [srchResults, setSrchResults]           = useState([]);
+  const [srchTotal, setSrchTotal]               = useState(0);
+  const [srchPage, setSrchPage]                 = useState(0);
+  const [srchLoading, setSrchLoading]           = useState(false);
+  const [srchDirty, setSrchDirty]               = useState(false);
+  const [srchExporting, setSrchExporting]       = useState(false);
+  const SRCH_LIMIT = 50;
+
   // ── Notification Center (Feature 23) ──────────────────────────────────────
   const [notifications, setNotifications]       = useState([]);
   const [notifUnread, setNotifUnread]           = useState(0);
@@ -2639,6 +2659,48 @@ export default function AttorneyDashboard() {
       await fetch(`/api/documents/${docId}`, { method: 'DELETE', credentials: 'include' });
       fetchDocs();
     } catch {}
+  };
+
+  // ── Advanced Lead Search helpers (Feature 26) ─────────────────────────────
+  const runSearch = async (page = 0, overrides = {}) => {
+    setSrchLoading(true);
+    setSrchDirty(false);
+    try {
+      const p = {
+        q: srchQ, status: srchStatus, case_type: srchCaseType,
+        state: srchState, attorney_token: srchAttorney, tag: srchTag,
+        score_min: srchScoreMin, score_max: srchScoreMax,
+        date_from: srchDateFrom, date_to: srchDateTo,
+        sort: srchSort, limit: SRCH_LIMIT, offset: page * SRCH_LIMIT,
+        ...overrides,
+      };
+      const qs = Object.entries(p).filter(([,v]) => v !== '' && v !== undefined && v !== null).map(([k,v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+      const res  = await fetch(`/api/enterprise/search?${qs}`, { credentials: 'include' });
+      const data = await res.json();
+      setSrchResults(data.leads || []);
+      setSrchTotal(data.total || 0);
+      setSrchPage(page);
+    } catch {} finally { setSrchLoading(false); }
+  };
+
+  const exportSearch = async () => {
+    setSrchExporting(true);
+    try {
+      const p = {
+        q: srchQ, status: srchStatus, case_type: srchCaseType,
+        state: srchState, attorney_token: srchAttorney, tag: srchTag,
+        score_min: srchScoreMin, score_max: srchScoreMax,
+        date_from: srchDateFrom, date_to: srchDateTo, sort: srchSort,
+      };
+      const qs = Object.entries(p).filter(([,v]) => v !== '' && v !== undefined && v !== null).map(([k,v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+      const res  = await fetch(`/api/enterprise/search/export?${qs}`, { credentials: 'include' });
+      if (!res.ok) { const d = await res.json(); throw new Error(d.error || 'Export failed'); }
+      const blob = await res.blob();
+      const url  = URL.createObjectURL(blob);
+      const a    = document.createElement('a');
+      a.href = url; a.download = `lead-search-${Date.now()}.csv`; a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) { alert(e.message); } finally { setSrchExporting(false); }
   };
 
   // ── Notification helpers (Feature 23) ────────────────────────────────────────
@@ -8240,6 +8302,7 @@ export default function AttorneyDashboard() {
                   { id: 'sla',       label: `⏱ SLA${totalBreached > 0 ? ` (${totalBreached})` : ''}` },
                   { id: 'attorneys', label: '👥 Attorneys' },
                   { id: 'leads',     label: `📋 Lead Board${allLeadsTotal > 0 && enterpriseView === 'leads' ? ` (${allLeadsTotal})` : ''}` },
+                  { id: 'search',    label: `🔍 Search${srchTotal > 0 && enterpriseView === 'search' ? ` (${srchTotal})` : ''}` },
                   { id: 'report',      label: '📊 Report' },
                   { id: 'performance', label: '🏆 Performance' },
                   { id: 'escalation', label: `⚡ Escalation${escalationStale.length > 0 ? ` (${escalationStale.length})` : ''}` },
@@ -13674,6 +13737,212 @@ export default function AttorneyDashboard() {
                             </div>
                           )}
                         </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* ── Advanced Lead Search (Feature 26) ── */}
+              {enterpriseView === 'search' && (() => {
+                const STATUS_OPTS = ['all','new','read','contacted','qualified','booked','not_interested','lost','closed'];
+                const SORT_OPTS = [
+                  { v: 'newest',     l: 'Newest First' },
+                  { v: 'oldest',     l: 'Oldest First' },
+                  { v: 'score_desc', l: 'Highest Score' },
+                  { v: 'score_asc',  l: 'Lowest Score' },
+                  { v: 'name_asc',   l: 'Name A–Z' },
+                ];
+                const totalPages = Math.ceil(srchTotal / SRCH_LIMIT);
+                const scoreColor = s => s >= 80 ? 'text-green-700 bg-green-50' : s >= 50 ? 'text-yellow-700 bg-yellow-50' : 'text-red-700 bg-red-50';
+                return (
+                  <div className="space-y-5">
+                    <div className="flex items-center justify-between gap-3 flex-wrap">
+                      <div>
+                        <h3 className="text-lg font-bold text-gray-900">Advanced Lead Search</h3>
+                        <p className="text-sm text-gray-500 mt-0.5">Search across all leads with multi-filter precision</p>
+                      </div>
+                      {attorney?.is_firm_admin && srchResults.length > 0 && (
+                        <button onClick={exportSearch} disabled={srchExporting}
+                          className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-violet-600 text-white font-semibold rounded-lg hover:bg-violet-700 disabled:opacity-50 transition-all">
+                          {srchExporting ? 'Exporting…' : '⬇ Export CSV'}
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Search bar + filters */}
+                    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
+                      {/* Text search */}
+                      <div className="flex gap-2">
+                        <input
+                          value={srchQ}
+                          onChange={e => { setSrchQ(e.target.value); setSrchDirty(true); }}
+                          onKeyDown={e => e.key === 'Enter' && runSearch(0)}
+                          placeholder="Search by name, phone, email, case type, or description…"
+                          className="flex-1 border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400"
+                        />
+                        <button onClick={() => runSearch(0)} disabled={srchLoading}
+                          className="px-5 py-2.5 bg-violet-600 text-white font-bold text-sm rounded-xl hover:bg-violet-700 disabled:opacity-50 transition-all">
+                          {srchLoading ? '…' : 'Search'}
+                        </button>
+                      </div>
+
+                      {/* Filter row 1 */}
+                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                        <div>
+                          <label className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide block mb-1">Status</label>
+                          <select value={srchStatus} onChange={e => { setSrchStatus(e.target.value); setSrchDirty(true); }}
+                            className="w-full border border-gray-200 rounded-lg px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400">
+                            {STATUS_OPTS.map(s => <option key={s} value={s}>{s === 'all' ? 'All Statuses' : s.charAt(0).toUpperCase() + s.slice(1)}</option>)}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide block mb-1">Case Type</label>
+                          <input value={srchCaseType} onChange={e => { setSrchCaseType(e.target.value); setSrchDirty(true); }}
+                            placeholder="e.g. Personal Injury"
+                            className="w-full border border-gray-200 rounded-lg px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                        </div>
+                        <div>
+                          <label className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide block mb-1">State</label>
+                          <input value={srchState} onChange={e => { setSrchState(e.target.value.toUpperCase().slice(0,2)); setSrchDirty(true); }}
+                            placeholder="e.g. FL"
+                            className="w-full border border-gray-200 rounded-lg px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                        </div>
+                        <div>
+                          <label className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide block mb-1">Tag</label>
+                          <input value={srchTag} onChange={e => { setSrchTag(e.target.value); setSrchDirty(true); }}
+                            placeholder="e.g. High Value"
+                            className="w-full border border-gray-200 rounded-lg px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                        </div>
+                      </div>
+
+                      {/* Filter row 2 */}
+                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                        <div>
+                          <label className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide block mb-1">Score Min</label>
+                          <input type="number" min="0" max="100" value={srchScoreMin} onChange={e => { setSrchScoreMin(e.target.value); setSrchDirty(true); }}
+                            placeholder="0"
+                            className="w-full border border-gray-200 rounded-lg px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                        </div>
+                        <div>
+                          <label className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide block mb-1">Score Max</label>
+                          <input type="number" min="0" max="100" value={srchScoreMax} onChange={e => { setSrchScoreMax(e.target.value); setSrchDirty(true); }}
+                            placeholder="100"
+                            className="w-full border border-gray-200 rounded-lg px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                        </div>
+                        <div>
+                          <label className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide block mb-1">From Date</label>
+                          <input type="date" value={srchDateFrom} onChange={e => { setSrchDateFrom(e.target.value); setSrchDirty(true); }}
+                            className="w-full border border-gray-200 rounded-lg px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                        </div>
+                        <div>
+                          <label className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide block mb-1">To Date</label>
+                          <input type="date" value={srchDateTo} onChange={e => { setSrchDateTo(e.target.value); setSrchDirty(true); }}
+                            className="w-full border border-gray-200 rounded-lg px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                        </div>
+                        <div>
+                          <label className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide block mb-1">Sort By</label>
+                          <select value={srchSort} onChange={e => { setSrchSort(e.target.value); setSrchDirty(true); }}
+                            className="w-full border border-gray-200 rounded-lg px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400">
+                            {SORT_OPTS.map(o => <option key={o.v} value={o.v}>{o.l}</option>)}
+                          </select>
+                        </div>
+                      </div>
+
+                      {/* Clear filters */}
+                      {(srchQ || srchStatus !== 'all' || srchCaseType || srchState || srchTag || srchScoreMin || srchScoreMax || srchDateFrom || srchDateTo) && (
+                        <button onClick={() => {
+                          setSrchQ(''); setSrchStatus('all'); setSrchCaseType(''); setSrchState('');
+                          setSrchTag(''); setSrchScoreMin(''); setSrchScoreMax('');
+                          setSrchDateFrom(''); setSrchDateTo(''); setSrchSort('newest');
+                          setSrchResults([]); setSrchTotal(0); setSrchDirty(false);
+                        }} className="text-xs text-gray-400 hover:text-gray-700 underline transition-all">
+                          Clear all filters
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Results */}
+                    {srchLoading ? (
+                      <div className="text-center py-16 text-gray-400">
+                        <div className="w-6 h-6 border-2 border-violet-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+                        Searching…
+                      </div>
+                    ) : srchResults.length === 0 && !srchDirty ? (
+                      srchTotal === 0 && !srchLoading && (srchQ || srchStatus !== 'all' || srchCaseType) ? (
+                        <div className="text-center py-16 bg-white rounded-2xl border border-gray-100">
+                          <div className="text-4xl mb-3">🔍</div>
+                          <p className="text-gray-500 font-medium">No leads match your criteria</p>
+                          <p className="text-sm text-gray-400 mt-1">Try broadening your filters.</p>
+                        </div>
+                      ) : (
+                        <div className="text-center py-16 bg-white rounded-2xl border border-gray-100">
+                          <div className="text-4xl mb-3">🔍</div>
+                          <p className="text-gray-500 font-medium">Enter search terms above</p>
+                          <p className="text-sm text-gray-400 mt-1">Search across all leads firm-wide by name, phone, email, case type, tags, score, and more.</p>
+                        </div>
+                      )
+                    ) : (
+                      <>
+                        <div className="flex items-center justify-between text-sm text-gray-500 mb-2">
+                          <span><strong className="text-gray-900">{srchTotal.toLocaleString()}</strong> lead{srchTotal !== 1 ? 's' : ''} found</span>
+                          {totalPages > 1 && <span>Page {srchPage + 1} of {totalPages}</span>}
+                        </div>
+
+                        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-sm">
+                              <thead>
+                                <tr className="border-b border-gray-100 bg-gray-50/60">
+                                  {['Name', 'Phone / Email', 'Case Type', 'State', 'Status', 'Score', 'Attorney', 'Date', 'Docs', ''].map(h => (
+                                    <th key={h} className="px-4 py-3 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wide whitespace-nowrap">{h}</th>
+                                  ))}
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-gray-50">
+                                {srchResults.map(lead => (
+                                  <tr key={lead.lead_token} className="hover:bg-violet-50/30 transition-all">
+                                    <td className="px-4 py-3 font-semibold text-gray-900 whitespace-nowrap max-w-[160px] truncate">{lead.caller_name || '—'}</td>
+                                    <td className="px-4 py-3 text-gray-500 text-xs">
+                                      <div>{lead.caller_phone || '—'}</div>
+                                      {lead.caller_email && <div className="text-gray-400 truncate max-w-[140px]">{lead.caller_email}</div>}
+                                    </td>
+                                    <td className="px-4 py-3 text-gray-600 whitespace-nowrap max-w-[120px] truncate">{lead.case_type || '—'}</td>
+                                    <td className="px-4 py-3 text-gray-500">{lead.caller_state || '—'}</td>
+                                    <td className="px-4 py-3">
+                                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 capitalize">{lead.status}</span>
+                                    </td>
+                                    <td className="px-4 py-3">
+                                      {lead.score > 0 ? (
+                                        <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${scoreColor(lead.score)}`}>{lead.score}</span>
+                                      ) : <span className="text-gray-300 text-xs">—</span>}
+                                    </td>
+                                    <td className="px-4 py-3 text-gray-500 whitespace-nowrap max-w-[120px] truncate">{lead.assigned_attorney_name || <span className="text-gray-300">Unassigned</span>}</td>
+                                    <td className="px-4 py-3 text-gray-400 text-xs whitespace-nowrap">{new Date(lead.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit' })}</td>
+                                    <td className="px-4 py-3 text-gray-400 text-xs">{parseInt(lead.doc_count) > 0 ? `📎 ${lead.doc_count}` : '—'}</td>
+                                    <td className="px-4 py-3">
+                                      <button onClick={() => { setSelectedLead(lead.lead_token); setView('lead'); }}
+                                        className="text-xs px-2.5 py-1 bg-violet-50 text-violet-700 font-semibold rounded-lg hover:bg-violet-100 transition-all whitespace-nowrap">
+                                        View →
+                                      </button>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+
+                        {/* Pagination */}
+                        {totalPages > 1 && (
+                          <div className="flex items-center justify-center gap-2 pt-2">
+                            <button onClick={() => runSearch(srchPage - 1)} disabled={srchPage === 0 || srchLoading}
+                              className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-40 transition-all">← Prev</button>
+                            <span className="text-sm text-gray-500">{srchPage + 1} / {totalPages}</span>
+                            <button onClick={() => runSearch(srchPage + 1)} disabled={srchPage >= totalPages - 1 || srchLoading}
+                              className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-40 transition-all">Next →</button>
+                          </div>
+                        )}
                       </>
                     )}
                   </div>
