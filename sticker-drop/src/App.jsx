@@ -1393,6 +1393,40 @@ function StorePage() {
     setTimeout(() => setSnakePit(p => p?.key === key ? null : p), 6000);
   };
 
+  const [spiderPrank, setSpiderPrank] = useState(null);
+  const triggerSpiderPrank = () => {
+    const key = Date.now();
+    const rng = () => Math.random();
+    const spiders = Array.from({ length: 14 }, (_, i) => ({
+      id: i,
+      x: 8 + rng() * 82,
+      y: 8 + rng() * 82,
+      alive: true,
+      squished: false,
+      dur: 7 + rng() * 11,
+      delay: -(rng() * 6),
+      size: 1.8 + rng() * 2.2,
+      rotate: rng() * 360,
+      wp: [
+        { x: (rng()-0.5)*28, y: (rng()-0.5)*28 },
+        { x: (rng()-0.5)*28, y: (rng()-0.5)*28 },
+        { x: (rng()-0.5)*28, y: (rng()-0.5)*28 },
+      ],
+    }));
+    setSpiderPrank({ key, spiders, phase: 'active' });
+    setTimeout(() => setSpiderPrank(p => p?.key === key ? null : p), 5 * 60 * 1000);
+  };
+  const squishSpider = (prankKey, id) => {
+    setSpiderPrank(p => {
+      if (!p || p.key !== prankKey) return p;
+      const spiders = p.spiders.map(s => s.id === id ? { ...s, alive: false, squished: true } : s);
+      setTimeout(() => setSpiderPrank(pp => pp?.key === prankKey ? { ...pp, spiders: pp.spiders.map(s => s.id === id ? { ...s, squished: false } : s) } : pp), 550);
+      const remaining = spiders.filter(s => s.alive).length;
+      if (remaining === 0) setTimeout(() => setSpiderPrank(pp => pp?.key === prankKey ? null : pp), 3500);
+      return { ...p, spiders, phase: remaining === 0 ? 'done' : 'active' };
+    });
+  };
+
   // Click Me promo widget
   const [promoOpen, setPromoOpen]   = useState(false);
 
@@ -1632,6 +1666,75 @@ function StorePage() {
         );
       })()}
 
+      {/* SPIDER PRANK OVERLAY */}
+      {spiderPrank && (() => {
+        const { key, spiders, phase } = spiderPrank;
+        const alive = spiders.filter(s => s.alive).length;
+        const styleTag = spiders.map(s => `
+          @keyframes sp-${key}-${s.id} {
+            0%   { transform: translate(0,0) rotate(${s.rotate}deg) scale(1); }
+            25%  { transform: translate(${s.wp[0].x}vw,${s.wp[0].y}vh) rotate(${s.rotate+130}deg) scale(1.12); }
+            50%  { transform: translate(${s.wp[1].x}vw,${s.wp[1].y}vh) rotate(${s.rotate+255}deg) scale(0.88); }
+            75%  { transform: translate(${s.wp[2].x}vw,${s.wp[2].y}vh) rotate(${s.rotate+370}deg) scale(1.06); }
+            100% { transform: translate(0,0) rotate(${s.rotate+480}deg) scale(1); }
+          }
+          @keyframes sp-squish-${s.id} {
+            0%   { transform: scale(1); opacity:1; filter:drop-shadow(0 0 0px transparent); }
+            35%  { transform: scale(2.4) rotate(25deg); opacity:0.85; filter:drop-shadow(0 0 12px rgba(255,80,80,0.9)); }
+            100% { transform: scale(0.05) rotate(200deg); opacity:0; }
+          }
+        `).join('');
+        return (
+          <div style={{ position:'fixed', inset:0, zIndex:99999, background:'rgba(4,4,8,0.92)', overflow:'hidden' }}>
+            <style>{styleTag}</style>
+            {/* counter */}
+            {phase === 'active' && (
+              <div style={{ position:'absolute', top:'1rem', left:'50%', transform:'translateX(-50%)', background:'rgba(0,0,0,0.75)', border:'1px solid rgba(200,50,50,0.45)', borderRadius:'999px', padding:'0.42rem 1.1rem', color:'#fff', fontWeight:900, fontSize:'0.85rem', zIndex:3, pointerEvents:'none', whiteSpace:'nowrap', boxShadow:'0 0 20px rgba(200,50,50,0.2)' }}>
+                🕷️ {alive} spider{alive !== 1 ? 's' : ''} left — SMASH THEM!
+              </div>
+            )}
+            {/* spiders */}
+            {spiders.map(s => {
+              if (!s.alive && !s.squished) return null;
+              return (
+                <div key={s.id}
+                  onPointerDown={s.alive ? (e) => { e.stopPropagation(); squishSpider(key, s.id); } : undefined}
+                  style={{
+                    position:'absolute', left:`${s.x}%`, top:`${s.y}%`,
+                    fontSize:`${s.size}rem`, lineHeight:1, userSelect:'none',
+                    touchAction:'manipulation', cursor: s.alive ? 'pointer' : 'default',
+                    zIndex:2,
+                    animation: s.squished
+                      ? `sp-squish-${s.id} 0.52s ease-out forwards`
+                      : `sp-${key}-${s.id} ${s.dur}s ease-in-out ${s.delay}s infinite`,
+                    filter: s.alive ? 'drop-shadow(0 2px 6px rgba(0,0,0,0.9))' : undefined,
+                    WebkitUserSelect:'none',
+                  }}>
+                  {s.squished ? '💥' : '🕷️'}
+                </div>
+              );
+            })}
+            {/* all-clear */}
+            {phase === 'done' && (
+              <div style={{ position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', pointerEvents:'none' }}>
+                <div style={{ background:'rgba(0,0,0,0.88)', borderRadius:'1.5rem', padding:'1.75rem 2.25rem', textAlign:'center', border:'1px solid rgba(255,255,255,0.18)' }}>
+                  <div style={{ fontSize:'3.5rem', marginBottom:'0.5rem' }}>🥊</div>
+                  <h2 style={{ color:'#fff', fontWeight:900, fontSize:'clamp(1.75rem,7vw,2.6rem)', margin:'0 0 0.4rem', letterSpacing:'-0.02em' }}>GOT 'EM ALL!</h2>
+                  <p style={{ color:'#94a3b8', fontSize:'0.9rem', margin:'0 0 0.35rem' }}>Spider pit defeated 🕷️</p>
+                  <p style={{ color:'#475569', fontSize:'0.78rem', letterSpacing:'0.1em' }}>StickerDrop.com</p>
+                </div>
+              </div>
+            )}
+            {/* 5-min hint */}
+            {phase === 'active' && (
+              <div style={{ position:'absolute', bottom:'1.25rem', left:'50%', transform:'translateX(-50%)', color:'rgba(255,255,255,0.25)', fontSize:'0.65rem', whiteSpace:'nowrap', pointerEvents:'none' }}>
+                Smash all spiders or wait 5 min 🕷️
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       {/* CLICK ME PROMO WIDGET */}
       <div style={{ position:'fixed', bottom:'1.5rem', left:'1.25rem', zIndex:500, display:'flex', flexDirection:'column', alignItems:'flex-start', gap:'0.4rem' }}>
         {promoOpen && (
@@ -1756,9 +1859,9 @@ function StorePage() {
                         onMouseLeave={() => setHoveredCard(null)}
                         style={{ background:'#fff', borderRadius:'0.85rem', overflow:'hidden', position:'relative' }}>
                         {/* Prank sticker "Click Me" bubble */}
-                        {(s.id === 'prk-paint' || s.id === 'prk-1' || s.id === 'prk-snake') && !isHovered && (
-                          <div style={{ position:'absolute', top:'6px', left:'50%', transform:'translateX(-50%)', zIndex:15, background: s.id === 'prk-1' ? '#6366f1' : s.id === 'prk-snake' ? '#16a34a' : '#ff0066', color:'#fff', fontWeight:900, fontSize:'0.5rem', padding:'2px 7px', borderRadius:'999px', whiteSpace:'nowrap', letterSpacing:'0.04em', boxShadow:`0 2px 8px ${s.id === 'prk-1' ? 'rgba(99,102,241,0.5)' : s.id === 'prk-snake' ? 'rgba(22,163,74,0.5)' : 'rgba(255,0,102,0.5)'}`, animation:'click-me-bounce 0.75s ease-in-out infinite alternate', pointerEvents:'none' }}>
-                            {s.id === 'prk-1' ? '😱 CLICK ME' : s.id === 'prk-snake' ? '🐍 CLICK ME' : '👆 CLICK ME!'}
+                        {(s.id === 'prk-paint' || s.id === 'prk-1' || s.id === 'prk-snake' || s.id === 'prk-spider') && !isHovered && (
+                          <div style={{ position:'absolute', top:'6px', left:'50%', transform:'translateX(-50%)', zIndex:15, background: s.id === 'prk-1' ? '#6366f1' : s.id === 'prk-snake' ? '#16a34a' : s.id === 'prk-spider' ? '#7c2d12' : '#ff0066', color:'#fff', fontWeight:900, fontSize:'0.5rem', padding:'2px 7px', borderRadius:'999px', whiteSpace:'nowrap', letterSpacing:'0.04em', boxShadow:`0 2px 8px ${s.id === 'prk-1' ? 'rgba(99,102,241,0.5)' : s.id === 'prk-snake' ? 'rgba(22,163,74,0.5)' : s.id === 'prk-spider' ? 'rgba(124,45,18,0.6)' : 'rgba(255,0,102,0.5)'}`, animation:'click-me-bounce 0.75s ease-in-out infinite alternate', pointerEvents:'none' }}>
+                            {s.id === 'prk-1' ? '😱 CLICK ME' : s.id === 'prk-snake' ? '🐍 CLICK ME' : s.id === 'prk-spider' ? '🕷️ CLICK ME' : '👆 CLICK ME!'}
                           </div>
                         )}
                         {/* Orange dot = note attached */}
@@ -1767,7 +1870,7 @@ function StorePage() {
                             style={{ position:'absolute', top:'6px', right:'6px', zIndex:10, width:'13px', height:'13px', borderRadius:'50%', background:'#f97316', border:'2px solid #fff', cursor:'pointer', padding:0, boxShadow:'0 0 8px #f9731666', animation:'pulse-glow 2s ease-in-out infinite' }} />
                         )}
                         <StickerImage src={s.image_url} alt={s.name} emoji={s.emoji}
-                          onClick={() => s.id === 'prk-paint' ? triggerPaintPrank() : s.id === 'prk-1' ? triggerCrackedScreen() : s.id === 'prk-snake' ? triggerSnakePit() : stickerNotes[s.id] ? setNoteModal({ sticker:s, packName:pack.name }) : triggerSplatter(s)}
+                          onClick={() => s.id === 'prk-paint' ? triggerPaintPrank() : s.id === 'prk-1' ? triggerCrackedScreen() : s.id === 'prk-snake' ? triggerSnakePit() : s.id === 'prk-spider' ? triggerSpiderPrank() : stickerNotes[s.id] ? setNoteModal({ sticker:s, packName:pack.name }) : triggerSplatter(s)}
                           style={{ width:'100%', aspectRatio:'1', cursor:'pointer' }} />
 
                         {/* Hover overlay — labeled action buttons */}
