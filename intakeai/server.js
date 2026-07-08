@@ -4927,8 +4927,8 @@ app.post('/api/phone/inbound', async (req, res) => {
     }
   }
 
-  // ── Media Streams path: disabled — using mulaw WAV via <Play> instead ──
-  if (false && DEEPGRAM_API_KEY && ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID) {
+  // ── Media Streams path: Deepgram STT + ElevenLabs mulaw TTS over WebSocket ──
+  if (DEEPGRAM_API_KEY && ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID) {
     const wsBase = APP_URL.startsWith('https://') ? APP_URL.replace('https://', 'wss://') : APP_URL.replace('http://', 'ws://');
     const streamQs = new URLSearchParams({ token: clientToken, forward: forwardTo, tz, open, close, mode, lang, from }).toString();
     const streamUrl = `${wsBase}/api/phone/stream?${streamQs}`.replace(/&/g, '&amp;');
@@ -6530,14 +6530,16 @@ app.post('/api/phone/gather', async (req, res) => {
           `Source:      ${session.source || 'phone'}\n` +
           `Time:        ${new Date().toLocaleString()}`;
         console.log('\n── PHONE LEAD ──────────────────\n' + summary + '\n────────────────────────────────');
-        await saveLead({
+        // Fire-and-forget — saveLead sends emails/SMS which can take 10+ seconds.
+        // Respond to Twilio immediately so the call doesn't time out.
+        saveLead({
           client_token: session.clientToken, name: fullName(session), phone: session.phone,
           email: session.email, case_type: session.caseType, description: session.description,
           urgency: session.urgency, score, source: session.source || 'phone',
           preferred_attorney: session.preferredAttorney || null, attorneys: session.attorneys || [],
           preferred_contact: session.preferredContact || null,
           caller_state: session.callerState || null, office_id: session.officeId || null,
-        });
+        }).catch(e => console.error('saveLead error:', e.message));
         phoneSessions.delete(callSid);
         sendPostCallSms(session.phone, fullName(session), session.email, session.firmName, session).catch(console.error);
         const holiday = getHolidayGreeting();
@@ -6556,14 +6558,14 @@ app.post('/api/phone/gather', async (req, res) => {
       // ── Appointment completion ────────────────────────────────────────────
       if (session.emailPhaseReturn === 'appointment') {
         console.log(`\n── APPOINTMENT ${session.apptSlot ? 'BOOKED' : 'REQUEST'} ──\nName: ${fullName(session)} | Slot: ${session.apptDay} | Matter: ${session.apptMatter}\n`);
-        await saveLead({
+        saveLead({
           client_token: session.clientToken, name: fullName(session), phone: session.phone,
           email: session.email, appt_day: session.apptDay, appt_time: session.apptTime,
           appt_matter: session.apptMatter, appt_slot: session.apptSlot || null,
           score: 6, source: 'appointment',
           preferred_attorney: session.preferredAttorney || null, attorneys: session.attorneys || [],
           preferred_contact: session.preferredContact || null,
-        });
+        }).catch(e => console.error('saveLead error:', e.message));
         phoneSessions.delete(callSid);
         sendPostCallSms(session.phone, session.name, session.email, session.firmName, session).catch(console.error);
         const holiday = getHolidayGreeting();
