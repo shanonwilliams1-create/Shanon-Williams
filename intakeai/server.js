@@ -148,45 +148,57 @@ async function tryUpgradeClaudeModel() {
   }
 }
 
-const ttsCache = new Map(); // phrase → Buffer, avoids re-generating identical prompts
+// phrase → { buf: Buffer, mime: string }  (WAV when pcm_16000 works, MP3 fallback)
+const ttsCache = new Map();
+
+// Fetch TTS from ElevenLabs: try pcm_16000→8kHz PCM WAV (zero Twilio transcoding),
+// fall back to mp3_44100_64 if the plan doesn't support PCM.
+async function fetchTtsEntry(text) {
+  const voice_settings = { stability: 0.75, similarity_boost: 0.75, speed: 0.75 };
+  try {
+    const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}/stream`, {
+      method: 'POST',
+      headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings, output_format: 'pcm_16000' }),
+    });
+    if (r.ok) {
+      const raw = Buffer.from(await r.arrayBuffer());
+      const pcm8k = downsample16kTo8k(raw);
+      return { buf: buildPcm8kWav(pcm8k), mime: 'audio/wav' };
+    }
+    console.warn(`[tts] pcm_16000 ${r.status} — falling back to mp3`);
+  } catch (e) {
+    console.warn('[tts] pcm_16000 error, falling back to mp3:', e.message);
+  }
+  const r2 = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}/stream`, {
+    method: 'POST',
+    headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings, output_format: 'mp3_44100_64' }),
+  });
+  if (!r2.ok) throw new Error(`ElevenLabs ${r2.status}: ${await r2.text()}`);
+  return { buf: Buffer.from(await r2.arrayBuffer()), mime: 'audio/mpeg' };
+}
 
 async function warmTtsCache() {
   if (!ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) return;
   const phrases = [
-    // Rachel's opening greeting (no firm name — generic version used for demo / missing config)
     `Hello, thank you for calling. This call may be monitored or recorded for quality assurance purposes. I'm Rachel, your AI intake assistant. Briefly, what can I help you with today?`,
-    // Spanish opening greeting
     `Hola, gracias por llamar. Esta llamada puede ser monitoreada o grabada con fines de control de calidad. Soy Rachel, su asistente virtual. En pocas palabras, ¿en qué le puedo ayudar hoy?`,
-    // Routing prompt
     `Hi there! How can we help you today? You can speak with an attorney right now, schedule a phone consultation, or schedule an in-person visit. Just let me know which works best for you.`,
-    // Intake step 0 — case type
     `I want to make sure you get the right help. Can you tell me what type of legal matter this is? For example — a car accident, a criminal charge, a divorce, or an immigration issue.`,
-    // Intake step 2 — urgency (generic branch)
     `Thank you. Is this time-sensitive? For example, do you have a court date, were you recently arrested, or is there a deadline we need to know about?`,
-    // Intake step 3 — email
     `Almost done — one last thing. What is your email address? You can spell it out one letter at a time if that is easier. For example: J — O — H — N, at, G — M — A — I — L, dot, C — O — M.`,
-    // Generic fallback / hold phrase
     `Please hold for just a moment while I look into that.`,
-    // Didn't catch that
     `I'm sorry, I didn't quite catch that. Could you repeat that for me?`,
   ];
   let cached = 0;
   for (const text of phrases) {
     if (ttsCache.has(text)) { cached++; continue; }
     try {
-      const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}`, {
-        method: 'POST',
-        headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings: { stability: 0.55, similarity_boost: 0.75, speed: 0.75 }, output_format: 'mp3_44100_64' }),
-      });
-      if (r.ok) {
-        const buf = Buffer.from(await r.arrayBuffer());
-        ttsCache.set(text, buf);
-        cached++;
-        console.log(`[tts-warm] Cached (${cached}/${phrases.length}): "${text.slice(0, 55)}…"`);
-      } else {
-        console.warn(`[tts-warm] ElevenLabs ${r.status} for phrase ${cached + 1}`);
-      }
+      const entry = await fetchTtsEntry(text);
+      ttsCache.set(text, entry);
+      cached++;
+      console.log(`[tts-warm] Cached (${cached}/${phrases.length}): "${text.slice(0, 55)}…"`);
     } catch (e) {
       console.error('[tts-warm] Failed:', e.message);
     }
@@ -2525,33 +2537,21 @@ app.get('/api/tts', async (req, res) => {
   if (!text) return res.status(404).end();
   if (!ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) return res.status(503).end();
 
-  const sendMp3 = (buf) => {
-    res.setHeader('Content-Type', 'audio/mpeg');
+  const sendEntry = ({ buf, mime }) => {
+    res.setHeader('Content-Type', mime);
     res.setHeader('Content-Length', buf.length);
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.setHeader('Accept-Ranges', 'none');
     res.send(buf);
   };
 
-  if (ttsCache.has(text)) return sendMp3(ttsCache.get(text));
+  if (ttsCache.has(text)) return sendEntry(ttsCache.get(text));
 
   try {
-    const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}/stream`, {
-      method: 'POST',
-      headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        text,
-        model_id: 'eleven_turbo_v2',
-        voice_settings: { stability: 0.75, similarity_boost: 0.75, speed: 0.75 },
-        output_format: 'mp3_44100_64',
-      }),
-    });
-    if (!r.ok) throw new Error(`ElevenLabs ${r.status}: ${await r.text()}`);
-
-    const mp3 = Buffer.from(await r.arrayBuffer());
+    const entry = await fetchTtsEntry(text);
     if (ttsCache.size > 200) ttsCache.delete(ttsCache.keys().next().value);
-    ttsCache.set(text, mp3);
-    sendMp3(mp3);
+    ttsCache.set(text, entry);
+    sendEntry(entry);
   } catch (e) {
     console.error('[tts]', e.message);
     if (!res.headersSent) res.status(500).end();
@@ -4927,6 +4927,23 @@ app.post('/api/phone/inbound', async (req, res) => {
     }
   }
 
+  // Start recording the full call (fire-and-forget — never blocks Twilio webhook)
+  if (callSid && TWILIO_SID && TWILIO_TOKEN) {
+    const recAuth = Buffer.from(`${TWILIO_SID}:${TWILIO_TOKEN}`).toString('base64');
+    fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Calls/${callSid}/Recordings.json`, {
+      method: 'POST',
+      headers: { 'Authorization': `Basic ${recAuth}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        RecordingStatusCallback: `${APP_URL}/api/phone/recording-ready`,
+        RecordingStatusCallbackMethod: 'POST',
+        RecordingStatusCallbackEvent: 'completed',
+      }).toString(),
+    }).then(r => {
+      if (!r.ok) r.text().then(t => console.warn(`[rec] start failed ${r.status}: ${t.slice(0,200)}`));
+      else console.log(`[rec] started sid=...${callSid.slice(-6)}`);
+    }).catch(e => console.warn('[rec] start error:', e.message));
+  }
+
   // ── Media Streams path: Deepgram STT + ElevenLabs mulaw TTS over WebSocket ──
   if (DEEPGRAM_API_KEY && ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID) {
     const wsBase = APP_URL.startsWith('https://') ? APP_URL.replace('https://', 'wss://') : APP_URL.replace('http://', 'ws://');
@@ -5359,6 +5376,87 @@ app.post('/api/phone/recording-complete', async (req, res) => {
     }
   } catch (e) {
     console.error('recording-complete DB error:', e.message);
+  }
+});
+
+// POST /api/phone/recording-ready — Twilio POSTs here when a full-call recording is available
+app.post('/api/phone/recording-ready', async (req, res) => {
+  res.sendStatus(204);
+  const callSid      = req.body?.CallSid          || '';
+  const recordingSid = req.body?.RecordingSid     || '';
+  const recordingUrl = req.body?.RecordingUrl     || '';
+  const duration     = parseInt(req.body?.RecordingDuration || '0', 10) || 0;
+  if (!callSid || !recordingUrl) return;
+  const mp3Url = recordingUrl.endsWith('.mp3') ? recordingUrl : recordingUrl + '.mp3';
+  console.log(`[rec] ready sid=...${callSid.slice(-6)} dur=${duration}s`);
+  if (!dbPool) return;
+  try {
+    const caller = callerRegistry.get(callSid);
+    const { rows: leadRows } = await dbPool.query(
+      `SELECT caller_name, caller_phone, case_type, client_token FROM intakeai_leads WHERE call_sid=$1 LIMIT 1`,
+      [callSid]
+    ).catch(() => ({ rows: [] }));
+    const lead = leadRows[0] || {};
+    await dbPool.query(
+      `INSERT INTO intakeai_call_recordings
+         (call_sid, client_token, caller_phone, caller_name, case_type, recording_url, recording_sid, duration_seconds)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       ON CONFLICT (call_sid) DO UPDATE
+         SET recording_url=$6, recording_sid=$7, duration_seconds=$8`,
+      [
+        callSid,
+        lead.client_token || caller?.clientToken || null,
+        lead.caller_phone || caller?.phone       || null,
+        lead.caller_name  || caller?.name        || null,
+        lead.case_type    || null,
+        mp3Url, recordingSid, duration,
+      ]
+    );
+    console.log(`[rec] saved sid=...${callSid.slice(-6)}`);
+  } catch (e) {
+    console.error('[rec] DB error:', e.message);
+  }
+});
+
+// GET /api/phone/recordings — list recordings for this firm (attorney-auth required)
+app.get('/api/phone/recordings', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const token = req.attorney.client_token;
+  const limit = Math.min(parseInt(req.query.limit, 10) || 50, 200);
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT call_sid, caller_phone, caller_name, case_type, recording_url, recording_sid,
+              duration_seconds, created_at
+       FROM intakeai_call_recordings
+       WHERE client_token=$1
+       ORDER BY created_at DESC LIMIT $2`,
+      [token, limit]
+    );
+    res.json(rows);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// GET /api/phone/recordings/:callSid/audio — proxy Twilio audio (keeps credentials server-side)
+app.get('/api/phone/recordings/:callSid/audio', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const token   = req.attorney.client_token;
+  const callSid = req.params.callSid;
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT recording_url FROM intakeai_call_recordings WHERE call_sid=$1 AND client_token=$2`,
+      [callSid, token]
+    );
+    if (!rows[0]?.recording_url) return res.status(404).json({ error: 'Recording not found' });
+    const auth = Buffer.from(`${TWILIO_SID}:${TWILIO_TOKEN}`).toString('base64');
+    const upstream = await fetch(rows[0].recording_url, { headers: { Authorization: `Basic ${auth}` } });
+    if (!upstream.ok) return res.status(502).json({ error: `Twilio ${upstream.status}` });
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    upstream.body.pipe(res);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
   }
 });
 
@@ -6482,6 +6580,7 @@ app.post('/api/phone/gather', async (req, res) => {
         preferred_attorney: session.preferredAttorney || null, attorneys: session.attorneys || [],
         preferred_contact: session.preferredContact || null,
         caller_state: session.callerState || null, office_id: session.officeId || null,
+        call_sid: callSid || null,
       });
       phoneSessions.delete(callSid);
       sendPostCallSms(session.phone, session.name, session.email, session.firmName, session).catch(console.error);
@@ -6539,6 +6638,7 @@ app.post('/api/phone/gather', async (req, res) => {
           preferred_attorney: session.preferredAttorney || null, attorneys: session.attorneys || [],
           preferred_contact: session.preferredContact || null,
           caller_state: session.callerState || null, office_id: session.officeId || null,
+          call_sid: callSid || null,
         }).catch(e => console.error('saveLead error:', e.message));
         phoneSessions.delete(callSid);
         sendPostCallSms(session.phone, fullName(session), session.email, session.firmName, session).catch(console.error);
@@ -6984,8 +7084,8 @@ async function saveLead(leadData) {
         `INSERT INTO intakeai_leads
          (lead_token, client_token, name, phone, email, case_type, description,
           urgency, appt_day, appt_time, appt_matter, appt_slot, score, source, preferred_attorney,
-          preferred_contact, caller_phone, caller_state, office_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+          preferred_contact, caller_phone, caller_state, office_id, call_sid)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
         [leadToken, leadData.client_token||null, leadData.name||null, leadData.phone||null,
          leadData.email||null, leadData.case_type||null, leadData.description||null,
          leadData.urgency||null, leadData.appt_day||null, leadData.appt_time||null,
@@ -6993,7 +7093,8 @@ async function saveLead(leadData) {
          normalizedScore, leadData.source||'phone',
          leadData.preferred_attorney||null,
          leadData.preferred_contact||null, leadData.caller_phone||null,
-         leadData.caller_state||null, resolvedOfficeId]
+         leadData.caller_state||null, resolvedOfficeId,
+         leadData.call_sid||null]
       );
       // Log lead creation to activity timeline
       logLeadActivity(leadToken, leadData.client_token, 'created',
@@ -10723,6 +10824,22 @@ async function initDb() {
         key        TEXT PRIMARY KEY,
         value      TEXT NOT NULL,
         updated_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    // Call recordings — full call audio captured via Twilio recording API
+    await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS call_sid TEXT`);
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS intakeai_call_recordings (
+        id               SERIAL PRIMARY KEY,
+        call_sid         TEXT UNIQUE NOT NULL,
+        client_token     TEXT,
+        caller_phone     TEXT,
+        caller_name      TEXT,
+        case_type        TEXT,
+        recording_url    TEXT,
+        recording_sid    TEXT,
+        duration_seconds INTEGER DEFAULT 0,
+        created_at       TIMESTAMPTZ DEFAULT NOW()
       )
     `);
   } catch (e) {
