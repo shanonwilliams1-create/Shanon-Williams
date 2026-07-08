@@ -990,6 +990,17 @@ export default function AttorneyDashboard() {
   const [faxDoc, setFaxDoc]               = useState('');
   const [faxLoading, setFaxLoading]       = useState(false);
   const [faxResult, setFaxResult]         = useState(null);
+  // Profile Vault & Form Filler
+  const [vaultOpen, setVaultOpen]         = useState(false);
+  const [vaultProfile, setVaultProfile]   = useState({});
+  const [vaultSaving, setVaultSaving]     = useState(false);
+  const [vaultSaved, setVaultSaved]       = useState(false);
+  const [formFillOpen, setFormFillOpen]   = useState(false);
+  const [formDesc, setFormDesc]           = useState('');
+  const [formImage, setFormImage]         = useState(null); // { base64, media_type, name }
+  const [formLoading, setFormLoading]     = useState(false);
+  const [formResult, setFormResult]       = useState(null);
+  const formFileRef                       = React.useRef(null);
 
   // ── Quick Outreach from Lead Card (Feature 32) ────────────────────────────
   const [leadOutreach, setLeadOutreach]             = useState({}); // token → messages[]
@@ -4840,6 +4851,14 @@ export default function AttorneyDashboard() {
     const handler = (e) => { e.preventDefault(); setPwaPrompt(e); };
     window.addEventListener('beforeinstallprompt', handler);
     return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Load profile vault on mount
+  useEffect(() => {
+    fetch('/api/teacher/profile-vault', { credentials: 'include' })
+      .then(r => r.json())
+      .then(d => { if (d.profile) setVaultProfile(d.profile); })
+      .catch(() => {});
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Live canvas preview while screen sharing
@@ -12205,6 +12224,241 @@ export default function AttorneyDashboard() {
                         )}
                         {artResult.spoken && (
                           <button onClick={() => speakInstruction(artResult.spoken)} className="w-full py-2 bg-purple-500 text-white text-xs font-bold rounded-lg hover:bg-purple-600 transition-all">🔊 Hear Max</button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* ── Profile Vault ── */}
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                <div className="flex items-center justify-between mb-3">
+                  <div>
+                    <p className="text-sm font-bold text-gray-800">🗂️ My Info Vault</p>
+                    <p className="text-xs text-gray-400">Saved info Max uses to fill out forms</p>
+                  </div>
+                  <button onClick={() => setVaultOpen(o => !o)}
+                    className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all ${vaultOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-violet-500 text-white border-violet-500 hover:bg-violet-600'}`}>
+                    {vaultOpen ? 'Close' : 'Edit Info'}
+                  </button>
+                </div>
+                {!vaultOpen && Object.keys(vaultProfile).filter(k => vaultProfile[k]).length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {[['full_name','Name'],['date_of_birth','DOB'],['phone','Phone'],['email','Email'],['address_line1','Address'],['city','City'],['state','State'],['zip','ZIP']].map(([k,l]) =>
+                      vaultProfile[k] ? <span key={k} className="text-[10px] bg-violet-50 text-violet-700 border border-violet-200 px-2 py-0.5 rounded-full font-medium">✓ {l}</span> : null
+                    )}
+                  </div>
+                )}
+                {vaultOpen && (
+                  <div className="space-y-3">
+                    <div className="bg-blue-50 border border-blue-200 rounded-xl p-3">
+                      <p className="text-xs text-blue-700 font-semibold">🔒 This info is stored securely and only used to fill forms for you.</p>
+                    </div>
+                    <p className="text-xs font-bold text-gray-600 mt-1">Personal</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      {[
+                        ['full_name','Full Name','e.g. Jane Smith'],
+                        ['first_name','First Name','Jane'],
+                        ['last_name','Last Name','Smith'],
+                        ['middle_name','Middle Name',''],
+                        ['date_of_birth','Date of Birth','MM/DD/YYYY'],
+                        ['ssn_last4','SSN Last 4 digits','1234'],
+                        ['ssn_full','SSN Full (optional)','###-##-####'],
+                        ['driver_license','Driver License #',''],
+                        ['passport_number','Passport #',''],
+                        ['signature_name','Signature Name','Full legal name'],
+                      ].map(([k,l,ph]) => (
+                        <div key={k} className={k === 'full_name' || k === 'signature_name' ? 'col-span-2' : ''}>
+                          <label className="block text-[10px] font-bold text-gray-500 mb-0.5">{l}</label>
+                          <input value={vaultProfile[k] || ''} onChange={e => setVaultProfile(p => ({...p, [k]: e.target.value}))}
+                            placeholder={ph}
+                            type={k === 'ssn_full' || k === 'ssn_last4' ? 'password' : 'text'}
+                            className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:border-violet-400 focus:ring-1 focus:ring-violet-100" />
+                        </div>
+                      ))}
+                    </div>
+                    <p className="text-xs font-bold text-gray-600 mt-2">Contact & Address</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      {[
+                        ['phone','Phone','555-123-4567'],
+                        ['email','Email','you@email.com'],
+                        ['address_line1','Street Address','123 Main St'],
+                        ['address_line2','Apt / Suite',''],
+                        ['city','City','Miami'],
+                        ['state','State','FL'],
+                        ['zip','ZIP Code','33101'],
+                        ['country','Country','United States'],
+                      ].map(([k,l,ph]) => (
+                        <div key={k} className={k === 'address_line1' ? 'col-span-2' : ''}>
+                          <label className="block text-[10px] font-bold text-gray-500 mb-0.5">{l}</label>
+                          <input value={vaultProfile[k] || ''} onChange={e => setVaultProfile(p => ({...p, [k]: e.target.value}))}
+                            placeholder={ph}
+                            className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:border-violet-400 focus:ring-1 focus:ring-violet-100" />
+                        </div>
+                      ))}
+                    </div>
+                    <p className="text-xs font-bold text-gray-600 mt-2">Employment & Insurance</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      {[
+                        ['employer','Employer / Company','Law Office of...'],
+                        ['job_title','Job Title','Attorney'],
+                        ['annual_income','Annual Income','$75,000'],
+                        ['insurance_carrier','Insurance Carrier',''],
+                        ['insurance_policy','Policy Number',''],
+                        ['emergency_contact_name','Emergency Contact Name',''],
+                        ['emergency_contact_phone','Emergency Contact Phone',''],
+                      ].map(([k,l,ph]) => (
+                        <div key={k} className={k === 'employer' || k === 'emergency_contact_name' ? 'col-span-2' : ''}>
+                          <label className="block text-[10px] font-bold text-gray-500 mb-0.5">{l}</label>
+                          <input value={vaultProfile[k] || ''} onChange={e => setVaultProfile(p => ({...p, [k]: e.target.value}))}
+                            placeholder={ph}
+                            className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:border-violet-400 focus:ring-1 focus:ring-violet-100" />
+                        </div>
+                      ))}
+                    </div>
+                    <button disabled={vaultSaving}
+                      onClick={async () => {
+                        setVaultSaving(true); setVaultSaved(false);
+                        try {
+                          await fetch('/api/teacher/profile-vault', { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include', body: JSON.stringify({ profile: vaultProfile }) });
+                          setVaultSaved(true);
+                          setTimeout(() => setVaultSaved(false), 3000);
+                        } catch(e) { teachMistake(e.message, 'saving your profile info', ''); }
+                        finally { setVaultSaving(false); }
+                      }}
+                      className="w-full py-2.5 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all">
+                      {vaultSaving ? 'Saving…' : vaultSaved ? '✅ Saved!' : '💾 Save My Info'}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* ── Form Filler ── */}
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                <div className="flex items-center justify-between mb-3">
+                  <div>
+                    <p className="text-sm font-bold text-gray-800">📋 Fill Out a Form</p>
+                    <p className="text-xs text-gray-400">Take a photo or describe any form — Max fills it</p>
+                  </div>
+                  <button onClick={() => { setFormFillOpen(o => !o); setFormResult(null); setFormImage(null); }}
+                    className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all ${formFillOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-teal-500 text-white border-teal-500 hover:bg-teal-600'}`}>
+                    {formFillOpen ? 'Close' : 'Open'}
+                  </button>
+                </div>
+                {formFillOpen && (
+                  <div className="space-y-3">
+                    {Object.keys(vaultProfile).filter(k => vaultProfile[k]).length < 3 && (
+                      <div className="bg-amber-50 border border-amber-200 rounded-xl p-3">
+                        <p className="text-xs text-amber-700 font-semibold">⚠️ Your Info Vault is mostly empty — fill it in above so Max can auto-complete more fields.</p>
+                      </div>
+                    )}
+                    {/* Camera / file upload */}
+                    <div
+                      onClick={() => formFileRef.current?.click()}
+                      className={`border-2 border-dashed rounded-xl p-5 text-center cursor-pointer transition-all ${formImage ? 'border-teal-400 bg-teal-50' : 'border-gray-200 hover:border-teal-300 hover:bg-teal-50/30'}`}>
+                      <input ref={formFileRef} type="file" className="hidden"
+                        accept="image/*" capture="environment"
+                        onChange={e => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const reader = new FileReader();
+                          reader.onload = ev => {
+                            const b64 = ev.target.result.split(',')[1];
+                            setFormImage({ base64: b64, media_type: file.type || 'image/jpeg', name: file.name });
+                            setFormDesc('');
+                          };
+                          reader.readAsDataURL(file);
+                        }} />
+                      {formImage ? (
+                        <div className="space-y-1">
+                          <p className="text-xs font-bold text-teal-700">📷 {formImage.name}</p>
+                          <p className="text-xs text-teal-600">Form photo loaded — Max will read every field</p>
+                          <button type="button" onClick={e => { e.stopPropagation(); setFormImage(null); }} className="text-[10px] text-red-500 hover:underline">Remove</button>
+                        </div>
+                      ) : (
+                        <>
+                          <p className="text-2xl mb-1">📷</p>
+                          <p className="text-xs font-bold text-gray-700">Tap to take a photo of the form</p>
+                          <p className="text-xs text-gray-400 mt-0.5">Or type a description below instead</p>
+                        </>
+                      )}
+                    </div>
+                    {!formImage && (
+                      <textarea rows={2} value={formDesc} onChange={e => setFormDesc(e.target.value)}
+                        placeholder="Or describe the form — e.g. 'Medical intake form asking for name, DOB, insurance, and emergency contact'"
+                        className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm resize-none focus:outline-none focus:border-teal-400 focus:ring-2 focus:ring-teal-100" />
+                    )}
+                    <button disabled={formLoading || (!formImage && !formDesc.trim())}
+                      onClick={async () => {
+                        setFormLoading(true); setFormResult(null);
+                        try {
+                          const body = formImage
+                            ? { image_base64: formImage.base64, image_media_type: formImage.media_type }
+                            : { form_description: formDesc };
+                          const r = await fetch('/api/teacher/fill-form', { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include', body: JSON.stringify(body) });
+                          const d = await r.json();
+                          if (!r.ok) throw new Error(d.error || 'Error');
+                          setFormResult(d);
+                          if (d.spoken) speakInstruction(d.spoken);
+                        } catch(e) { setFormResult({ error: e.message }); teachMistake(e.message, 'filling out a form', formDesc); }
+                        finally { setFormLoading(false); }
+                      }}
+                      className="w-full py-2.5 bg-teal-500 hover:bg-teal-600 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all">
+                      {formLoading ? 'Max is reading the form…' : '📋 Fill This Form'}
+                    </button>
+                    {formResult?.error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">{formResult.error}</p>}
+                    {formResult && !formResult.error && (
+                      <div className="space-y-3 bg-teal-50 border border-teal-100 rounded-xl p-4">
+                        {formResult.detected_language && formResult.detected_language !== 'English' && (
+                          <span className="inline-flex items-center gap-1 text-[10px] bg-teal-100 text-teal-700 px-2 py-0.5 rounded-full font-bold">🌐 {formResult.detected_language}</span>
+                        )}
+                        <div className="flex items-center justify-between">
+                          <p className="text-xs font-bold text-teal-800">{formResult.form_title || 'Form Fields'}</p>
+                          {formResult.completion_percent > 0 && (
+                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${formResult.completion_percent >= 80 ? 'bg-green-100 text-green-700' : formResult.completion_percent >= 50 ? 'bg-yellow-100 text-yellow-700' : 'bg-red-100 text-red-700'}`}>
+                              {formResult.completion_percent}% filled
+                            </span>
+                          )}
+                        </div>
+                        {/* Progress bar */}
+                        {formResult.total_fields > 0 && (
+                          <div className="w-full bg-gray-200 rounded-full h-1.5">
+                            <div className="bg-teal-500 h-1.5 rounded-full transition-all" style={{ width: `${formResult.completion_percent || 0}%` }} />
+                          </div>
+                        )}
+                        {/* Fields with values */}
+                        {formResult.fields?.filter(f => f.value).length > 0 && (
+                          <div className="space-y-1.5 border-t border-teal-100 pt-3">
+                            <p className="text-xs font-bold text-teal-700">✅ Fields Max can fill for you:</p>
+                            {formResult.fields.filter(f => f.value).map((f, i) => (
+                              <div key={i} className="bg-white rounded-lg border border-teal-200 px-3 py-2">
+                                <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wide">{f.field_name}</p>
+                                <p className="text-sm font-bold text-teal-700 mt-0.5">{f.value}</p>
+                                {f.instruction && <p className="text-xs text-gray-500 mt-0.5">{f.instruction}</p>}
+                                <button onClick={() => {
+                                  navigator.clipboard?.writeText(f.value).catch(() => {});
+                                  speakInstruction(`${f.field_name}: ${f.value}`);
+                                }} className="mt-1 text-[10px] text-teal-600 font-bold hover:underline">📋 Copy & Hear</button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {/* Missing fields */}
+                        {formResult.missing?.length > 0 && (
+                          <div className="border-t border-teal-100 pt-3 space-y-1.5">
+                            <p className="text-xs font-bold text-amber-700">⚠️ Still need this info — add it to your vault above:</p>
+                            {formResult.missing.map((m, i) => (
+                              <div key={i} className="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                                <p className="text-xs font-bold text-amber-800">{m.field_name}</p>
+                                <p className="text-xs text-amber-700 mt-0.5">{m.ask}</p>
+                                <button onClick={() => { setVaultOpen(true); }} className="mt-1 text-[10px] text-violet-600 font-bold hover:underline">→ Add to My Info</button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {formResult.spoken && (
+                          <button onClick={() => speakInstruction(formResult.spoken)} className="w-full py-2 bg-teal-500 text-white text-xs font-bold rounded-lg hover:bg-teal-600 transition-all">🔊 Hear Max's Summary</button>
                         )}
                       </div>
                     )}

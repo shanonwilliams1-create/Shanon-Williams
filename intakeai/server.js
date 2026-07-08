@@ -24505,6 +24505,185 @@ async function ensureMaxVoiceNotesTable() {
   await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_max_vnotes_atty ON max_voice_notes(attorney_token)`);
 }
 
+// ── Max Profile Vault — store personal info for auto form-fill ────────────────
+async function ensureProfileVaultTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS max_profile_vault (
+      attorney_token TEXT PRIMARY KEY,
+      profile_json   JSONB NOT NULL DEFAULT '{}',
+      updated_at     TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+}
+
+app.get('/api/teacher/profile-vault', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(
+      `SELECT profile_json FROM max_profile_vault WHERE attorney_token=$1`,
+      [req.attorney.attorney_token]
+    );
+    res.json({ profile: r.rows[0]?.profile_json || {} });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/teacher/profile-vault', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { profile = {} } = req.body;
+    await dbPool.query(
+      `INSERT INTO max_profile_vault (attorney_token, profile_json, updated_at)
+       VALUES ($1, $2, NOW())
+       ON CONFLICT (attorney_token) DO UPDATE SET profile_json=$2, updated_at=NOW()`,
+      [req.attorney.attorney_token, JSON.stringify(profile)]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Max Teacher: fill out a form using stored profile data ────────────────────
+app.post('/api/teacher/fill-form', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { form_description = '', image_base64 = '', image_media_type = 'image/jpeg' } = req.body;
+    if (!form_description?.trim() && !image_base64) return res.status(400).json({ error: 'Form description or image required' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    // Load stored profile
+    const pvRow = await dbPool.query(
+      `SELECT profile_json FROM max_profile_vault WHERE attorney_token=$1`,
+      [req.attorney.attorney_token]
+    );
+    const profile = pvRow.rows[0]?.profile_json || {};
+    // Also pull attorney base info
+    const attyRow = await dbPool.query(
+      `SELECT name, email, phone FROM intakeai_attorneys WHERE attorney_token=$1 LIMIT 1`,
+      [req.attorney.attorney_token]
+    );
+    const atty = attyRow.rows[0] || {};
+
+    const profileSummary = JSON.stringify({
+      full_name: profile.full_name || atty.name || '',
+      first_name: profile.first_name || '',
+      last_name: profile.last_name || '',
+      middle_name: profile.middle_name || '',
+      date_of_birth: profile.date_of_birth || '',
+      phone: profile.phone || atty.phone || '',
+      email: profile.email || atty.email || '',
+      address: profile.address_line1 || '',
+      address2: profile.address_line2 || '',
+      city: profile.city || '',
+      state: profile.state || '',
+      zip: profile.zip || '',
+      country: profile.country || 'United States',
+      ssn_last4: profile.ssn_last4 ? `***-**-${profile.ssn_last4}` : '',
+      ssn_full: profile.ssn_full || '',
+      driver_license: profile.driver_license || '',
+      passport: profile.passport_number || '',
+      employer: profile.employer || '',
+      job_title: profile.job_title || '',
+      annual_income: profile.annual_income || '',
+      insurance_carrier: profile.insurance_carrier || '',
+      insurance_policy: profile.insurance_policy || '',
+      emergency_name: profile.emergency_contact_name || '',
+      emergency_phone: profile.emergency_contact_phone || '',
+      signature_name: profile.signature_name || profile.full_name || atty.name || '',
+    }, null, 2);
+
+    const systemPrompt = `You are Max, a helpful assistant who fills out forms for the user using their stored personal information.
+LANGUAGE DETECTION: Detect what language the form is written in. Respond with instructions in that same language. Add "detected_language" and "detected_language_code" to your JSON.
+
+The user's stored profile information:
+${profileSummary}
+
+Rules:
+- Only use information that is actually stored (non-empty). Never invent or guess values.
+- If a field has no matching stored value, put that field in the "missing" list with a note asking the user to provide it.
+- Be very specific about WHERE on the form each field appears and EXACTLY what to type.
+- Use very simple plain words. Assume the user finds forms confusing.
+- Never reveal SSN in full unless ssn_full is stored.`;
+
+    let messages;
+    if (image_base64) {
+      messages = [{
+        role: 'user',
+        content: [
+          { type: 'image', source: { type: 'base64', media_type: image_media_type, data: image_base64 } },
+          { type: 'text', text: `Please look at this form and fill it out using my stored information. Tell me exactly what to write in each field.
+
+Return ONLY valid JSON (no markdown):
+{
+  "form_title": "What kind of form this appears to be",
+  "fields": [
+    {
+      "field_name": "Name of the field on the form",
+      "value": "What to write — use stored info. Empty string if not available.",
+      "instruction": "Exactly where this field is on the form and what to type"
+    }
+  ],
+  "missing": [
+    {
+      "field_name": "Field we couldn't fill",
+      "why": "What info is needed to fill this",
+      "ask": "The exact question to ask the user to get this info"
+    }
+  ],
+  "total_fields": 0,
+  "filled_count": 0,
+  "completion_percent": 0,
+  "spoken": "2-sentence summary: how many fields were filled and what info is still needed",
+  "detected_language": "full language name",
+  "detected_language_code": "ISO code"
+}` }
+        ]
+      }];
+    } else {
+      messages = [{
+        role: 'user',
+        content: `The user described this form: "${form_description}"
+
+Using their stored information, tell them exactly what to write in each field.
+
+Return ONLY valid JSON (no markdown):
+{
+  "form_title": "What kind of form this appears to be",
+  "fields": [
+    {
+      "field_name": "Name of the field",
+      "value": "What to write — use stored info. Empty string if not available.",
+      "instruction": "Plain simple instruction for where to find this field and what to type"
+    }
+  ],
+  "missing": [
+    {
+      "field_name": "Field we couldn't fill",
+      "why": "What info is needed",
+      "ask": "Exact question to ask the user"
+    }
+  ],
+  "total_fields": 0,
+  "filled_count": 0,
+  "completion_percent": 0,
+  "spoken": "2-sentence summary of how many fields were filled and what still needs info",
+  "detected_language": "full language name",
+  "detected_language_code": "ISO code"
+}`
+      }];
+    }
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 1200, system: systemPrompt, messages }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); }
+    catch { parsed = { form_title: 'Form', fields: [], missing: [], spoken: raw }; }
+    res.json(parsed);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 app.get('/api/teacher/notes', requireAttorneyAuth, async (req, res) => {
   try {
     const r = await dbPool.query(
@@ -25579,6 +25758,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureRevenueTable())
     .then(() => ensureMaxMemoryTable())
     .then(() => ensureMaxVoiceNotesTable())
+    .then(() => ensureProfileVaultTable())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))
     .then(() => setTimeout(warmTtsCache, 15_000))
