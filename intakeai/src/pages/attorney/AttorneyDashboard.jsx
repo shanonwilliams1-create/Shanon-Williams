@@ -813,6 +813,12 @@ export default function AttorneyDashboard() {
   const [briefLoading, setBriefLoading]         = useState({});      // token → bool
   const [briefGenerating, setBriefGenerating]   = useState({});      // token → bool
 
+  // ── Command Center (Feature 29) ───────────────────────────────────────────
+  const [cmdData, setCmdData]                   = useState(null);
+  const [cmdLoading, setCmdLoading]             = useState(false);
+  const [cmdFetched, setCmdFetched]             = useState(false);
+  const [cmdRefreshing, setCmdRefreshing]       = useState(false);
+
   // ── Advanced Lead Search (Feature 26) ─────────────────────────────────────
   const [srchQ, setSrchQ]                       = useState('');
   const [srchStatus, setSrchStatus]             = useState('all');
@@ -2670,6 +2676,20 @@ export default function AttorneyDashboard() {
       a.href = url; a.download = name; a.click();
       URL.revokeObjectURL(url);
     } catch (e) { alert(e.message); }
+  };
+
+  // ── Command Center helpers (Feature 29) ───────────────────────────────────
+  const fetchCommandCenter = async (silent = false) => {
+    if (!silent) setCmdLoading(true);
+    else setCmdRefreshing(true);
+    try {
+      const res  = await fetch('/api/enterprise/command-center', { credentials: 'include' });
+      const data = await res.json();
+      if (data.ok) { setCmdData(data); setCmdFetched(true); }
+    } catch { /* silent */ } finally {
+      setCmdLoading(false);
+      setCmdRefreshing(false);
+    }
   };
 
   // ── AI Case Brief helpers (Feature 28) ────────────────────────────────────
@@ -8560,6 +8580,7 @@ export default function AttorneyDashboard() {
               {/* Sub-navigation */}
               <div className="flex gap-1 bg-gray-100 p-1 rounded-xl w-max">
                 {[
+                  { id: 'command',   label: `🎯 Command Center${cmdData?.unclaimed > 0 ? ` 🔴${cmdData.unclaimed}` : ''}` },
                   { id: 'offices',   label: '🏢 Offices' },
                   { id: 'sla',       label: `⏱ SLA${totalBreached > 0 ? ` (${totalBreached})` : ''}` },
                   { id: 'attorneys', label: '👥 Attorneys' },
@@ -8627,6 +8648,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'referrals'    && !referralFetched)          fetchReferrals();
                     if (v.id === 'documents'    && !docsFetched)               fetchDocs();
                     if (v.id === 'tasks'        && !tasksFetched)               fetchTasks();
+                    if (v.id === 'command'      && !cmdFetched)                fetchCommandCenter();
                     if (v.id === 'webhooks'     && !webhooksFetched)           fetchWebhooks();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
@@ -8672,6 +8694,301 @@ export default function AttorneyDashboard() {
                   </div>
                 )}
               </div>
+
+              {/* ── Command Center (Feature 29) ── */}
+              {enterpriseView === 'command' && (() => {
+                if (cmdLoading && !cmdData) {
+                  return (
+                    <div className="flex items-center justify-center py-20 text-gray-400">
+                      <Loader size={28} className="animate-spin mr-3" />
+                      <span className="text-sm">Loading command center…</span>
+                    </div>
+                  );
+                }
+                if (!cmdData) {
+                  return (
+                    <div className="text-center py-16 bg-white rounded-2xl border border-gray-200">
+                      <p className="text-4xl mb-3">🎯</p>
+                      <p className="text-gray-500 font-semibold mb-1">Command Center</p>
+                      <p className="text-gray-400 text-sm mb-5">Real-time operational snapshot for your firm.</p>
+                      <button onClick={() => fetchCommandCenter()}
+                        className="px-5 py-2.5 bg-violet-600 text-white text-sm font-semibold rounded-xl hover:bg-violet-700 transition">
+                        Load Dashboard
+                      </button>
+                    </div>
+                  );
+                }
+
+                const { totals, velocity, funnel, unclaimed, overdue_tasks, case_types, top_states, leaderboard, avg_score, avg_ttc_hours, generated_at } = cmdData;
+
+                // Δ helpers
+                const delta = (now, prev) => {
+                  if (!prev) return null;
+                  const d = now - prev;
+                  return { diff: d, pct: Math.round((d / prev) * 100), up: d >= 0 };
+                };
+
+                const todayDelta   = delta(totals.today, totals.yesterday);
+                const weekDelta    = delta(totals.this_week, totals.last_week);
+                const monthDelta   = delta(totals.this_month, totals.last_month);
+
+                // SVG bar chart for velocity (last 24h)
+                const maxVel = Math.max(...velocity.map(v => v.count), 1);
+                const velBars = velocity.slice(-24);
+
+                // SVG bar chart for case types
+                const maxCt = Math.max(...case_types.map(c => c.count), 1);
+
+                // Funnel total for % calc
+                const funnelTotal = funnel.reduce((s, f) => s + f.count, 0);
+                const FUNNEL_COLORS = {
+                  new: '#7c3aed', claimed: '#6d28d9', read: '#5b21b6',
+                  contacted: '#3b82f6', qualified: '#10b981', booked: '#059669',
+                  closed: '#6b7280', not_interested: '#9ca3af', lost: '#ef4444',
+                };
+
+                return (
+                  <div className="space-y-5">
+                    {/* Header row */}
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h2 className="text-lg font-bold text-gray-900">🎯 Command Center</h2>
+                        {generated_at && (
+                          <p className="text-xs text-gray-400 mt-0.5">
+                            Last updated {new Date(generated_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
+                            {cmdRefreshing && <span className="ml-2 text-violet-500 animate-pulse">Refreshing…</span>}
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        onClick={() => fetchCommandCenter(true)}
+                        disabled={cmdRefreshing}
+                        className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-gray-100 text-gray-600 font-semibold rounded-lg hover:bg-gray-200 disabled:opacity-40 transition">
+                        <svg className={`w-3.5 h-3.5 ${cmdRefreshing ? 'animate-spin' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}><path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                        Refresh
+                      </button>
+                    </div>
+
+                    {/* Alert banners */}
+                    {unclaimed > 0 && (
+                      <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 flex items-center gap-3">
+                        <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse flex-shrink-0" />
+                        <p className="text-sm font-semibold text-red-700">
+                          {unclaimed} unclaimed lead{unclaimed !== 1 ? 's' : ''} — no attorney assigned
+                        </p>
+                        <button onClick={() => setEnterpriseView('leads')}
+                          className="ml-auto text-xs px-3 py-1 bg-red-100 text-red-700 font-semibold rounded-lg hover:bg-red-200 transition flex-shrink-0">
+                          View Leads →
+                        </button>
+                      </div>
+                    )}
+                    {overdue_tasks > 0 && (
+                      <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex items-center gap-3">
+                        <div className="w-2 h-2 rounded-full bg-amber-500 flex-shrink-0" />
+                        <p className="text-sm font-semibold text-amber-700">
+                          {overdue_tasks} overdue task{overdue_tasks !== 1 ? 's' : ''} need attention
+                        </p>
+                        <button onClick={() => setEnterpriseView('tasks')}
+                          className="ml-auto text-xs px-3 py-1 bg-amber-100 text-amber-700 font-semibold rounded-lg hover:bg-amber-200 transition flex-shrink-0">
+                          View Tasks →
+                        </button>
+                      </div>
+                    )}
+
+                    {/* KPI cards */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                      {[
+                        { label: 'Today', value: totals.today, delta: todayDelta, sub: `vs ${totals.yesterday} yesterday` },
+                        { label: 'This Week', value: totals.this_week, delta: weekDelta, sub: `vs ${totals.last_week} last week` },
+                        { label: 'This Month', value: totals.this_month, delta: monthDelta, sub: `vs ${totals.last_month} last month` },
+                        { label: 'All Time', value: totals.all_time, delta: null, sub: 'total leads' },
+                      ].map(kpi => (
+                        <div key={kpi.label} className="bg-white rounded-2xl border border-gray-100 shadow-sm px-5 py-4">
+                          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">{kpi.label}</p>
+                          <p className="text-3xl font-extrabold text-gray-900 tabular-nums">{kpi.value.toLocaleString()}</p>
+                          <div className="flex items-center gap-1.5 mt-1">
+                            {kpi.delta && (
+                              <span className={`text-xs font-bold ${kpi.delta.up ? 'text-green-600' : 'text-red-500'}`}>
+                                {kpi.delta.up ? '↑' : '↓'}{Math.abs(kpi.delta.pct)}%
+                              </span>
+                            )}
+                            <span className="text-xs text-gray-400">{kpi.sub}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Score + TTC metrics */}
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm px-5 py-4">
+                        <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">Avg AI Score (this month)</p>
+                        <div className="flex items-end gap-3">
+                          <p className="text-3xl font-extrabold text-violet-600 tabular-nums">{avg_score || '—'}</p>
+                          <div className="flex-1 mb-1">
+                            <div className="w-full bg-gray-100 rounded-full h-2">
+                              <div className="h-2 rounded-full bg-violet-500 transition-all"
+                                style={{ width: `${Math.min(avg_score, 100)}%` }} />
+                            </div>
+                          </div>
+                        </div>
+                        <p className="text-xs text-gray-400 mt-0.5">out of 100</p>
+                      </div>
+                      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm px-5 py-4">
+                        <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">Avg Time-to-Contact (this month)</p>
+                        <p className="text-3xl font-extrabold text-gray-900 tabular-nums">
+                          {avg_ttc_hours > 0 ? `${avg_ttc_hours.toFixed(1)}h` : '—'}
+                        </p>
+                        <p className="text-xs text-gray-400 mt-0.5">
+                          {avg_ttc_hours > 0
+                            ? avg_ttc_hours <= 1 ? '🟢 Excellent response time'
+                              : avg_ttc_hours <= 4 ? '🟡 Within SLA'
+                              : '🔴 Above SLA target'
+                            : 'No contact data yet'}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Pipeline funnel */}
+                    {funnel.length > 0 && (
+                      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                        <p className="text-sm font-bold text-gray-700 mb-4">Pipeline Funnel</p>
+                        <div className="space-y-2.5">
+                          {funnel.map(stage => {
+                            const pct = funnelTotal > 0 ? Math.round((stage.count / funnelTotal) * 100) : 0;
+                            const color = FUNNEL_COLORS[stage.status] || '#6b7280';
+                            return (
+                              <div key={stage.status} className="flex items-center gap-3">
+                                <span className="w-28 text-xs font-semibold text-gray-600 flex-shrink-0">{stage.label}</span>
+                                <div className="flex-1 bg-gray-100 rounded-full h-5 overflow-hidden">
+                                  <div className="h-5 rounded-full transition-all flex items-center justify-end pr-2"
+                                    style={{ width: `${Math.max(pct, 2)}%`, background: color }}>
+                                    {pct >= 10 && (
+                                      <span className="text-[10px] text-white font-bold">{pct}%</span>
+                                    )}
+                                  </div>
+                                </div>
+                                <span className="w-10 text-xs font-bold text-gray-700 tabular-nums text-right flex-shrink-0">
+                                  {stage.count.toLocaleString()}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Velocity chart + Case type breakdown */}
+                    <div className="grid sm:grid-cols-2 gap-4">
+                      {/* Hourly velocity */}
+                      {velBars.length > 0 && (
+                        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                          <p className="text-sm font-bold text-gray-700 mb-3">Intake Velocity (last 24h)</p>
+                          <svg viewBox={`0 0 ${velBars.length * 10} 40`} className="w-full" style={{ height: 80 }}>
+                            {velBars.map((v, i) => {
+                              const barH = maxVel > 0 ? Math.round((v.count / maxVel) * 36) : 0;
+                              return (
+                                <rect
+                                  key={i}
+                                  x={i * 10 + 1}
+                                  y={40 - barH}
+                                  width={8}
+                                  height={barH}
+                                  rx={1.5}
+                                  fill={barH > 0 ? '#7c3aed' : '#e5e7eb'}
+                                  opacity={0.85}
+                                />
+                              );
+                            })}
+                          </svg>
+                          <p className="text-[10px] text-gray-400 mt-1">
+                            {velBars.reduce((s, v) => s + v.count, 0)} leads in last 24 hours
+                          </p>
+                        </div>
+                      )}
+
+                      {/* Case type chart */}
+                      {case_types.length > 0 && (
+                        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                          <p className="text-sm font-bold text-gray-700 mb-3">By Case Type</p>
+                          <div className="space-y-2">
+                            {case_types.slice(0, 7).map((ct, i) => (
+                              <div key={i} className="flex items-center gap-2">
+                                <span className="text-xs text-gray-600 w-28 truncate flex-shrink-0">{ct.label}</span>
+                                <div className="flex-1 bg-gray-100 rounded-full h-3 overflow-hidden">
+                                  <div className="h-3 rounded-full bg-violet-500 transition-all"
+                                    style={{ width: `${Math.round((ct.count / maxCt) * 100)}%`, opacity: 0.7 + (0.3 * (1 - i / case_types.length)) }} />
+                                </div>
+                                <span className="text-xs font-bold text-gray-600 w-8 text-right tabular-nums flex-shrink-0">{ct.count}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Top states + Attorney leaderboard */}
+                    <div className="grid sm:grid-cols-2 gap-4">
+                      {/* Top states */}
+                      {top_states.length > 0 && (
+                        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                          <p className="text-sm font-bold text-gray-700 mb-3">Top States</p>
+                          <div className="space-y-1.5">
+                            {top_states.map((s, i) => (
+                              <div key={i} className="flex items-center justify-between text-sm">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-xs font-bold text-gray-300 w-4 tabular-nums">{i + 1}</span>
+                                  <span className="font-medium text-gray-700">{s.state}</span>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <div className="w-20 bg-gray-100 rounded-full h-1.5">
+                                    <div className="h-1.5 rounded-full bg-violet-400"
+                                      style={{ width: `${Math.round((s.count / top_states[0].count) * 100)}%` }} />
+                                  </div>
+                                  <span className="text-xs font-bold text-gray-600 tabular-nums w-8 text-right">{s.count}</span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Attorney leaderboard */}
+                      {leaderboard.length > 0 && (
+                        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                          <p className="text-sm font-bold text-gray-700 mb-3">Attorney Leaderboard (this month)</p>
+                          <div className="space-y-2">
+                            {leaderboard.map((a, i) => (
+                              <div key={i} className="flex items-center gap-3">
+                                <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 ${
+                                  i === 0 ? 'bg-amber-100 text-amber-700' :
+                                  i === 1 ? 'bg-gray-100 text-gray-600' :
+                                  i === 2 ? 'bg-orange-50 text-orange-600' : 'bg-gray-50 text-gray-400'
+                                }`}>{i + 1}</div>
+                                <div className="flex-1 min-w-0">
+                                  <p className="text-xs font-semibold text-gray-800 truncate">{a.attorney_name}</p>
+                                  <p className="text-[10px] text-gray-400">{a.claimed} claimed · {a.converted} converted</p>
+                                </div>
+                                <span className={`text-xs font-bold flex-shrink-0 px-2 py-0.5 rounded-full ${
+                                  a.conversion_pct >= 50 ? 'bg-green-100 text-green-700' :
+                                  a.conversion_pct >= 25 ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-500'
+                                }`}>{a.conversion_pct}%</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {leaderboard.length === 0 && funnel.length === 0 && (
+                      <div className="text-center py-8 text-gray-400">
+                        <p className="text-3xl mb-2">📊</p>
+                        <p className="text-sm font-medium">No data yet</p>
+                        <p className="text-xs mt-1">Data will appear as your team works leads.</p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* ── Offices view ── */}
               {enterpriseView === 'offices' && enterpriseLoading && !enterpriseFetched ? (

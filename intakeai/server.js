@@ -21346,6 +21346,215 @@ app.post('/api/leads/:token/brief/generate', requireAttorneyAuth, async (req, re
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Command Center (Feature 29) ───────────────────────────────────────────────
+// GET /api/enterprise/command-center
+// Returns a full operational snapshot: intake velocity, pipeline funnel,
+// unclaimed count, overdue tasks, case type breakdown, top states,
+// attorney leaderboard, and avg lead score / time-to-contact.
+app.get('/api/enterprise/command-center', requireAttorneyAuth, async (req, res) => {
+  try {
+    if (!dbPool) return res.json({ ok: false, error: 'Database unavailable' });
+    const ct = req.attorney.client_token;
+
+    // Run all queries in parallel
+    const [
+      totalRows,
+      velocityRows,
+      funnelRows,
+      unclaimedRow,
+      overdueRow,
+      caseTypeRows,
+      stateRows,
+      leaderboardRows,
+      scoreRow,
+      ttcRow,
+    ] = await Promise.all([
+
+      // 1. Total counts: today / this week / this month + previous periods for delta
+      dbPool.query(`
+        SELECT
+          COUNT(*)                                                              AS total_all,
+          COUNT(*) FILTER (WHERE created_at >= CURRENT_DATE)                   AS today,
+          COUNT(*) FILTER (WHERE created_at >= CURRENT_DATE - 1)               AS yesterday,
+          COUNT(*) FILTER (WHERE created_at >= DATE_TRUNC('week',NOW()))       AS this_week,
+          COUNT(*) FILTER (WHERE created_at >= DATE_TRUNC('week',NOW()) - INTERVAL '7 days'
+                             AND created_at <  DATE_TRUNC('week',NOW()))       AS last_week,
+          COUNT(*) FILTER (WHERE created_at >= DATE_TRUNC('month',NOW()))      AS this_month,
+          COUNT(*) FILTER (WHERE created_at >= DATE_TRUNC('month',NOW()) - INTERVAL '1 month'
+                             AND created_at <  DATE_TRUNC('month',NOW()))      AS last_month
+        FROM intakeai_leads
+        WHERE client_token = $1
+      `, [ct]),
+
+      // 2. Hourly velocity — last 24 hours
+      dbPool.query(`
+        SELECT
+          DATE_TRUNC('hour', created_at) AS hour,
+          COUNT(*)                        AS cnt
+        FROM intakeai_leads
+        WHERE client_token = $1
+          AND created_at >= NOW() - INTERVAL '24 hours'
+        GROUP BY 1
+        ORDER BY 1
+      `, [ct]),
+
+      // 3. Pipeline funnel — leads by status
+      dbPool.query(`
+        SELECT
+          status,
+          COUNT(*) AS cnt
+        FROM intakeai_leads
+        WHERE client_token = $1
+        GROUP BY status
+        ORDER BY cnt DESC
+      `, [ct]),
+
+      // 4. Unclaimed leads (no claimed_by, status not terminal)
+      dbPool.query(`
+        SELECT COUNT(*) AS cnt
+        FROM intakeai_leads
+        WHERE client_token = $1
+          AND (claimed_by IS NULL OR claimed_by = '')
+          AND status NOT IN ('booked','closed','not_interested','lost','archived')
+      `, [ct]),
+
+      // 5. Overdue tasks (from Feature 27)
+      dbPool.query(`
+        SELECT COUNT(*) AS cnt
+        FROM intakeai_tasks
+        WHERE client_token = $1
+          AND status NOT IN ('done','cancelled')
+          AND due_at < NOW()
+      `, [ct]),
+
+      // 6. Case type breakdown (top 10)
+      dbPool.query(`
+        SELECT
+          COALESCE(NULLIF(case_type,''), 'Unknown') AS case_type,
+          COUNT(*) AS cnt
+        FROM intakeai_leads
+        WHERE client_token = $1
+        GROUP BY 1
+        ORDER BY cnt DESC
+        LIMIT 10
+      `, [ct]),
+
+      // 7. Top states (top 8)
+      dbPool.query(`
+        SELECT
+          COALESCE(NULLIF(caller_state,''), 'Unknown') AS state,
+          COUNT(*) AS cnt
+        FROM intakeai_leads
+        WHERE client_token = $1
+        GROUP BY 1
+        ORDER BY cnt DESC
+        LIMIT 8
+      `, [ct]),
+
+      // 8. Attorney leaderboard — claimed count + converted (booked/qualified) this month
+      dbPool.query(`
+        SELECT
+          a.name                                          AS attorney_name,
+          a.attorney_token,
+          COUNT(l.lead_token)                             AS claimed,
+          COUNT(l.lead_token) FILTER (
+            WHERE l.status IN ('qualified','booked')
+          )                                               AS converted,
+          ROUND(
+            100.0 * COUNT(l.lead_token) FILTER (WHERE l.status IN ('qualified','booked'))
+            / NULLIF(COUNT(l.lead_token), 0)
+          , 1)                                            AS conversion_pct
+        FROM intakeai_attorneys a
+        LEFT JOIN intakeai_leads l
+          ON l.claimed_by = a.attorney_token
+          AND l.client_token = $1
+          AND l.created_at >= DATE_TRUNC('month', NOW())
+        WHERE a.client_token = $1
+          AND a.active = TRUE
+        GROUP BY a.attorney_token, a.name
+        HAVING COUNT(l.lead_token) > 0
+        ORDER BY converted DESC, claimed DESC
+        LIMIT 10
+      `, [ct]),
+
+      // 9. Average AI lead score
+      dbPool.query(`
+        SELECT ROUND(AVG(score), 1) AS avg_score
+        FROM intakeai_leads
+        WHERE client_token = $1
+          AND score IS NOT NULL
+          AND created_at >= DATE_TRUNC('month', NOW())
+      `, [ct]),
+
+      // 10. Average time-to-contact (hours, leads that were actually contacted)
+      dbPool.query(`
+        SELECT ROUND(AVG(
+          EXTRACT(EPOCH FROM (first_contacted_at - created_at)) / 3600
+        ), 2) AS avg_ttc_hours
+        FROM intakeai_leads
+        WHERE client_token = $1
+          AND first_contacted_at IS NOT NULL
+          AND created_at >= DATE_TRUNC('month', NOW())
+      `, [ct]),
+    ]);
+
+    const totals = totalRows.rows[0] || {};
+    const unclaimed   = parseInt(unclaimedRow.rows[0]?.cnt || 0);
+    const overdueTasks = parseInt(overdueRow.rows[0]?.cnt || 0);
+
+    // Build funnel ordered by logical stage
+    const FUNNEL_ORDER = ['new','claimed','read','contacted','qualified','booked','closed','not_interested','lost'];
+    const statusMap = {};
+    (funnelRows.rows || []).forEach(r => { statusMap[r.status] = parseInt(r.cnt); });
+    const funnel = FUNNEL_ORDER.map(s => ({
+      status: s,
+      label:  s === 'not_interested' ? 'Not Interested' : s.charAt(0).toUpperCase() + s.slice(1),
+      count:  statusMap[s] || 0,
+    })).filter(f => f.count > 0);
+
+    res.json({
+      ok: true,
+      totals: {
+        today:      parseInt(totals.today || 0),
+        yesterday:  parseInt(totals.yesterday || 0),
+        this_week:  parseInt(totals.this_week || 0),
+        last_week:  parseInt(totals.last_week || 0),
+        this_month: parseInt(totals.this_month || 0),
+        last_month: parseInt(totals.last_month || 0),
+        all_time:   parseInt(totals.total_all || 0),
+      },
+      velocity: (velocityRows.rows || []).map(r => ({
+        hour: r.hour,
+        count: parseInt(r.cnt),
+      })),
+      funnel,
+      unclaimed,
+      overdue_tasks: overdueTasks,
+      case_types: (caseTypeRows.rows || []).map(r => ({
+        label: r.case_type,
+        count: parseInt(r.cnt),
+      })),
+      top_states: (stateRows.rows || []).map(r => ({
+        state: r.state,
+        count: parseInt(r.cnt),
+      })),
+      leaderboard: (leaderboardRows.rows || []).map(r => ({
+        attorney_name:   r.attorney_name,
+        attorney_token:  r.attorney_token,
+        claimed:         parseInt(r.claimed),
+        converted:       parseInt(r.converted),
+        conversion_pct:  parseFloat(r.conversion_pct || 0),
+      })),
+      avg_score:     parseFloat(scoreRow.rows[0]?.avg_score || 0),
+      avg_ttc_hours: parseFloat(ttcRow.rows[0]?.avg_ttc_hours || 0),
+      generated_at:  new Date().toISOString(),
+    });
+  } catch (e) {
+    console.error('[command-center]', e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // ── CSV Lead Import (Feature 17) ──────────────────────────────────────────────
 
 async function ensureImportTables() {
