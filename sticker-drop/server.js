@@ -19,7 +19,7 @@ try {
     const { Client, Environment } = await import('square');
     squareClient = new Client({
       accessToken: process.env.SQUARE_ACCESS_TOKEN,
-      environment: process.env.NODE_ENV === 'production' ? Environment.Production : Environment.Sandbox,
+      environment: process.env.SQUARE_ENVIRONMENT === 'production' ? Environment.Production : Environment.Sandbox,
     });
     console.log('✅ Square connected — payments ready');
   }
