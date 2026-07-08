@@ -839,6 +839,13 @@ export default function AttorneyDashboard() {
   const [solEditing, setSolEditing]         = useState({});
   const [solSaving, setSolSaving]           = useState({});
 
+  // ── Quick Outreach from Lead Card (Feature 32) ────────────────────────────
+  const [leadOutreach, setLeadOutreach]             = useState({}); // token → messages[]
+  const [leadOutreachLoading, setLeadOutreachLoading] = useState({});
+  const [quickDraft, setQuickDraft]                 = useState({}); // token → {channel,body,subject}
+  const [quickSending, setQuickSending]             = useState({});
+  const [quickSent, setQuickSent]                   = useState({});
+
   // ── Advanced Lead Search (Feature 26) ─────────────────────────────────────
   const [srchQ, setSrchQ]                       = useState('');
   const [srchStatus, setSrchStatus]             = useState('all');
@@ -2804,6 +2811,66 @@ export default function AttorneyDashboard() {
     const d = new Date(incidentDate);
     d.setFullYear(d.getFullYear() + Number(years));
     return d.toISOString().split('T')[0];
+  };
+
+  // ── Quick Outreach helpers (Feature 32) ───────────────────────────────────
+  const fetchLeadOutreach = async (token) => {
+    setLeadOutreachLoading(prev => ({ ...prev, [token]: true }));
+    try {
+      const res  = await fetch(`/api/leads/${token}/outreach`, { credentials: 'include' });
+      const data = await res.json();
+      setLeadOutreach(prev => ({ ...prev, [token]: data.messages || [] }));
+    } catch { /* silent */ } finally {
+      setLeadOutreachLoading(prev => ({ ...prev, [token]: false }));
+    }
+  };
+
+  const applyMergeVars = (text, lead) => {
+    if (!text) return text;
+    return text
+      .replace(/\{name\}/gi,     lead.caller_name || 'there')
+      .replace(/\{caseType\}/gi, lead.case_type   || 'your case')
+      .replace(/\{state\}/gi,    lead.caller_state|| '');
+  };
+
+  const QUICK_TEMPLATES = [
+    { label: 'Follow-up',    channel: 'sms',   body: 'Hi {name}, this is {firmName} following up about your {caseType} inquiry. Are you still looking for legal help?' },
+    { label: 'Consultation', channel: 'sms',   body: 'Hi {name}, we\'d love to schedule a free consultation for your {caseType} case. When are you available for a quick call?' },
+    { label: 'Check-in',     channel: 'sms',   body: 'Hi {name}, just checking in on your {caseType} case. Please reply or call us anytime.' },
+    { label: 'Intro Email',  channel: 'email', subject: 'Regarding your {caseType} case', body: 'Dear {name},\n\nThank you for reaching out to us about your {caseType} matter. We have reviewed your information and would like to schedule a free consultation at your earliest convenience.\n\nPlease reply to this email or call us to set up a time that works for you.\n\nBest regards' },
+    { label: 'Status Update',channel: 'email', subject: 'Update on your case', body: 'Dear {name},\n\nWe wanted to reach out with an update regarding your {caseType} case. Our team has been reviewing your matter and we look forward to speaking with you soon.\n\nPlease don\'t hesitate to contact us with any questions.\n\nBest regards' },
+    { label: 'Internal Note', channel: 'note', body: '' },
+  ];
+
+  const sendQuickOutreach = async (token, lead) => {
+    const draft = quickDraft[token];
+    if (!draft?.body?.trim()) return;
+    setQuickSending(prev => ({ ...prev, [token]: true }));
+    setQuickSent(prev => ({ ...prev, [token]: null }));
+    try {
+      const body = applyMergeVars(draft.body, lead);
+      const subject = draft.subject ? applyMergeVars(draft.subject, lead) : undefined;
+      const res  = await fetch(`/api/leads/${token}/outreach/quick`, {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ channel: draft.channel, body, subject }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setQuickSent(prev => ({ ...prev, [token]: true }));
+        setQuickDraft(prev => ({ ...prev, [token]: { ...prev[token], body: '', subject: '' } }));
+        // Prepend to history
+        setLeadOutreach(prev => ({
+          ...prev,
+          [token]: [data.message, ...(prev[token] || [])],
+        }));
+        setTimeout(() => setQuickSent(prev => ({ ...prev, [token]: false })), 3000);
+      } else {
+        setQuickSent(prev => ({ ...prev, [token]: data.error || 'Failed' }));
+      }
+    } catch { setQuickSent(prev => ({ ...prev, [token]: 'Network error' })); } finally {
+      setQuickSending(prev => ({ ...prev, [token]: false }));
+    }
   };
 
   // ── Command Center helpers (Feature 29) ───────────────────────────────────
@@ -8353,6 +8420,136 @@ export default function AttorneyDashboard() {
                                   {saving ? 'Saving…' : 'Save SOL Deadline'}
                                 </button>
                               </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+
+                      {/* ── Quick Outreach (Feature 32) ── */}
+                      {(() => {
+                        const token    = lead.lead_token;
+                        const history  = leadOutreach[token];
+                        const draft    = quickDraft[token] || { channel: 'sms', body: '', subject: '' };
+                        const sending  = quickSending[token];
+                        const sentMsg  = quickSent[token];
+                        const chanLabels = { sms: '📱 SMS', email: '📧 Email', note: '📝 Note' };
+
+                        return (
+                          <div className="mt-3 bg-white rounded-xl border border-gray-100 p-4">
+                            <div className="flex items-center justify-between mb-3">
+                              <span className="text-sm font-bold text-gray-800">📤 Quick Outreach</span>
+                              {!history && (
+                                <button
+                                  onClick={() => fetchLeadOutreach(token)}
+                                  className="text-xs text-violet-600 hover:text-violet-800 font-semibold underline">
+                                  Load History
+                                </button>
+                              )}
+                            </div>
+
+                            {/* Channel selector */}
+                            <div className="flex gap-2 mb-3">
+                              {['sms','email','note'].map(ch => (
+                                <button key={ch} onClick={() => setQuickDraft(prev => ({ ...prev, [token]: { ...(prev[token] || {}), channel: ch } }))}
+                                  className={`text-xs px-3 py-1.5 rounded-lg font-semibold transition ${
+                                    draft.channel === ch ? 'bg-violet-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                                  }`}>
+                                  {chanLabels[ch]}
+                                </button>
+                              ))}
+                            </div>
+
+                            {/* Template quick-picks */}
+                            <div className="flex gap-1.5 flex-wrap mb-3">
+                              {QUICK_TEMPLATES
+                                .filter(t => t.channel === draft.channel || t.channel === 'note')
+                                .map(t => (
+                                  <button key={t.label}
+                                    onClick={() => setQuickDraft(prev => ({
+                                      ...prev,
+                                      [token]: { ...(prev[token] || {}), channel: t.channel, body: t.body, subject: t.subject || '' }
+                                    }))}
+                                    className="text-[10px] px-2 py-1 bg-violet-50 text-violet-700 border border-violet-100 rounded-full hover:bg-violet-100 font-medium transition">
+                                    {t.label}
+                                  </button>
+                                ))}
+                              {/* Also show matching firm templates */}
+                              {outreachTemplates.filter(t => t.channel === draft.channel).map(t => (
+                                <button key={`tpl-${t.id}`}
+                                  onClick={() => setQuickDraft(prev => ({
+                                    ...prev,
+                                    [token]: { ...(prev[token] || {}), body: t.body, subject: t.subject || '' }
+                                  }))}
+                                  className="text-[10px] px-2 py-1 bg-gray-50 text-gray-600 border border-gray-200 rounded-full hover:bg-gray-100 font-medium transition">
+                                  {t.name}
+                                </button>
+                              ))}
+                            </div>
+
+                            {/* Subject (email only) */}
+                            {draft.channel === 'email' && (
+                              <input
+                                type="text"
+                                value={draft.subject || ''}
+                                onChange={e => setQuickDraft(prev => ({ ...prev, [token]: { ...draft, subject: e.target.value } }))}
+                                placeholder="Subject"
+                                className="w-full mb-2 border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                            )}
+
+                            {/* Body */}
+                            <textarea
+                              rows={3}
+                              value={draft.body}
+                              onChange={e => setQuickDraft(prev => ({ ...prev, [token]: { ...draft, body: e.target.value } }))}
+                              placeholder={draft.channel === 'note' ? 'Add an internal note…' : `Type your ${draft.channel === 'email' ? 'email' : 'SMS'} message… use {name}, {caseType}`}
+                              className="w-full border border-gray-200 rounded-lg px-3 py-2 text-xs resize-none focus:outline-none focus:ring-2 focus:ring-violet-400 mb-2" />
+
+                            {/* Send row */}
+                            <div className="flex items-center gap-2">
+                              <button
+                                onClick={() => sendQuickOutreach(token, lead)}
+                                disabled={sending || !draft.body?.trim()}
+                                className="flex-1 py-2 bg-violet-600 text-white text-xs font-bold rounded-lg hover:bg-violet-700 disabled:opacity-50 transition">
+                                {sending ? 'Sending…' : `Send ${chanLabels[draft.channel]}`}
+                              </button>
+                              {sentMsg === true && <span className="text-xs text-green-600 font-semibold">✓ Sent</span>}
+                              {sentMsg && sentMsg !== true && <span className="text-xs text-red-500">{sentMsg}</span>}
+                            </div>
+
+                            {/* Merge var hint */}
+                            {draft.channel !== 'note' && (
+                              <p className="text-[10px] text-gray-400 mt-1.5">
+                                Merge vars: <code className="bg-gray-50 px-1 rounded">{'{name}'}</code>{' '}
+                                <code className="bg-gray-50 px-1 rounded">{'{caseType}'}</code>{' '}
+                                <code className="bg-gray-50 px-1 rounded">{'{state}'}</code>
+                              </p>
+                            )}
+
+                            {/* Outreach history */}
+                            {history && history.length > 0 && (
+                              <div className="mt-3 pt-3 border-t border-gray-100 space-y-2">
+                                <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Recent Outreach</p>
+                                {history.slice(0, 5).map(msg => (
+                                  <div key={msg.id} className="flex items-start gap-2 text-xs">
+                                    <span className="flex-shrink-0 text-base leading-none mt-0.5">
+                                      {msg.channel === 'email' ? '📧' : msg.channel === 'sms' ? '📱' : '📝'}
+                                    </span>
+                                    <div className="flex-1 min-w-0">
+                                      {msg.subject && <p className="font-semibold text-gray-700 truncate">{msg.subject}</p>}
+                                      <p className="text-gray-600 line-clamp-2">{msg.body}</p>
+                                      <p className="text-[10px] text-gray-300 mt-0.5">
+                                        {msg.attorney_name || 'System'} · {new Date(msg.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                                      </p>
+                                    </div>
+                                  </div>
+                                ))}
+                                {history.length > 5 && (
+                                  <p className="text-[10px] text-gray-400 text-center">+{history.length - 5} more messages</p>
+                                )}
+                              </div>
+                            )}
+                            {history && history.length === 0 && (
+                              <p className="text-[10px] text-gray-300 mt-2">No outreach history for this lead.</p>
                             )}
                           </div>
                         );

@@ -23793,6 +23793,86 @@ async function runSOLAlerts() {
   }
 }
 
+// ── Quick Outreach from Lead Card (Feature 32) ───────────────────────────────
+
+// GET /api/leads/:token/outreach — history for a specific lead
+app.get('/api/leads/:token/outreach', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.json({ messages: [] });
+  const ct = req.attorney.client_token;
+  try {
+    const { rows } = await dbPool.query(`
+      SELECT m.id, m.channel, m.to_address, m.subject, m.body, m.status,
+             m.attorney_name, m.sent_at, m.created_at
+      FROM intakeai_outreach_messages m
+      WHERE m.lead_token = $1 AND m.client_token = $2
+      ORDER BY m.created_at DESC
+      LIMIT 50
+    `, [req.params.token, ct]);
+    res.json({ messages: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/leads/:token/outreach/quick — one-shot compose+send from lead card
+app.post('/api/leads/:token/outreach/quick', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No DB' });
+  const ct    = req.attorney.client_token;
+  const token = req.params.token;
+  const { channel, body, subject } = req.body;
+
+  if (!channel || !['sms','email','note'].includes(channel))
+    return res.status(400).json({ error: 'channel must be sms, email, or note' });
+  if (!body?.trim())
+    return res.status(400).json({ error: 'body required' });
+  if (channel === 'email' && !subject?.trim())
+    return res.status(400).json({ error: 'subject required for email' });
+
+  try {
+    // Resolve lead contact info
+    const { rows: leadRows } = await dbPool.query(
+      `SELECT caller_name, caller_phone, caller_email, status, first_contacted_at
+       FROM intakeai_leads WHERE lead_token=$1 AND client_token=$2`,
+      [token, ct]
+    );
+    if (!leadRows.length) return res.status(404).json({ error: 'Lead not found' });
+    const lead = leadRows[0];
+
+    const toAddress = channel === 'email'
+      ? (lead.caller_email || 'no-email@unknown.invalid')
+      : channel === 'sms'
+      ? (lead.caller_phone || 'no-phone')
+      : 'internal';
+
+    // Insert outreach message
+    const { rows: msgRows } = await dbPool.query(`
+      INSERT INTO intakeai_outreach_messages
+        (client_token, lead_token, direction, channel, to_address, subject, body,
+         status, attorney_token, attorney_name, sent_at)
+      VALUES ($1,$2,'outbound',$3,$4,$5,$6,'sent',$7,$8,NOW())
+      RETURNING id, channel, to_address, subject, body, status, attorney_name, sent_at, created_at
+    `, [ct, token, channel, toAddress, subject || null, body,
+        req.attorney.attorney_token, req.attorney.name]);
+    const msg = msgRows[0];
+
+    // Mark first_contacted_at and bump status if still new/read
+    const statusUpdates = ['first_contacted_at=COALESCE(first_contacted_at, NOW())'];
+    if (['new','read'].includes(lead.status)) statusUpdates.push(`status='contacted'`);
+    await dbPool.query(
+      `UPDATE intakeai_leads SET ${statusUpdates.join(', ')} WHERE lead_token=$1 AND client_token=$2`,
+      [token, ct]
+    );
+
+    // Activity log + webhook
+    const chanLabel = channel === 'email' ? '📧 Email' : channel === 'sms' ? '📱 SMS' : '📝 Note';
+    logLeadActivity(token, ct, 'outreach',
+      `${chanLabel} sent${subject ? ` — "${subject}"` : ''}: ${body.slice(0, 120)}${body.length > 120 ? '…' : ''}`,
+      { channel, to: toAddress }, req.attorney.attorney_token, req.attorney.name).catch(() => {});
+    fireWebhooks(ct, 'lead.outreach_sent', { lead_token: token, channel, to: toAddress, attorney: req.attorney.name }).catch(() => {});
+    logAuditReq(req, 'quick_outreach_sent', 'outreach_message', `${channel} → ${toAddress}`);
+
+    res.json({ ok: true, message: msg });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Health check (Railway) ────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
