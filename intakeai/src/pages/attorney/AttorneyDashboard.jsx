@@ -884,6 +884,10 @@ export default function AttorneyDashboard() {
   const [teacherQuietMode, setTeacherQuietMode] = useState(false);
   const [teacherFlash, setTeacherFlash]       = useState(false);
   const [teacherCompose, setTeacherCompose]   = useState({ open: false, type: 'email', to: '', topic: '', result: null, loading: false, error: '' });
+  const [maxMemories, setMaxMemories]         = useState([]);
+  const [maxMemInput, setMaxMemInput]         = useState('');
+  const [maxMemSaving, setMaxMemSaving]       = useState(false);
+  const [maxMemOpen, setMaxMemOpen]           = useState(false);
 
   // ── Quick Outreach from Lead Card (Feature 32) ────────────────────────────
   const [leadOutreach, setLeadOutreach]             = useState({}); // token → messages[]
@@ -3098,6 +3102,39 @@ export default function AttorneyDashboard() {
     }
   };
 
+  const fetchMaxMemories = async () => {
+    try {
+      const r = await fetch('/api/teacher/memories', { credentials: 'include' });
+      const d = await r.json();
+      setMaxMemories(d.memories || []);
+    } catch { /* silent */ }
+  };
+
+  const saveMaxMemory = async () => {
+    if (!maxMemInput.trim()) return;
+    setMaxMemSaving(true);
+    try {
+      await fetch('/api/teacher/memory', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ memory: maxMemInput.trim() }),
+      });
+      setMaxMemInput('');
+      fetchMaxMemories();
+      setTeacherFlash(true);
+      setTimeout(() => setTeacherFlash(false), 600);
+      if (navigator.vibrate) navigator.vibrate([80]);
+    } catch { /* silent */ }
+    finally { setMaxMemSaving(false); }
+  };
+
+  const deleteMaxMemory = async (id) => {
+    try {
+      await fetch(`/api/teacher/memory/${id}`, { method: 'DELETE', credentials: 'include' });
+      setMaxMemories(prev => prev.filter(m => m.id !== id));
+    } catch { /* silent */ }
+  };
+
   const analyzeScreen = async (autoMode = false) => {
     if (teacherAnalyzing) return;
     setTeacherAnalyzing(true);
@@ -4499,6 +4536,7 @@ export default function AttorneyDashboard() {
     if (tab === 'home'         && !briefingFetched)  fetchBriefing();
     if (tab === 'probono'      && !proBonoFetched)   { fetchProBono(); fetchProBonoSummary(); }
     if (tab === 'enterprise'   && !enterpriseFetched) fetchEnterprise();
+    if (tab === 'teacher') fetchMaxMemories();
     if (tab === 'enterprise')  {
       fetch('/api/attorney/broadcasts/unread-count', { credentials: 'include' })
         .then(r => r.json()).then(d => setBroadcastUnread(d.unread || 0)).catch(() => {});
@@ -10296,6 +10334,79 @@ export default function AttorneyDashboard() {
                 )}
               </div>
 
+              {/* Max's Memory */}
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-bold text-gray-800">🧠 Max's Memory</p>
+                    <p className="text-xs text-gray-400 mt-0.5">Tell Max things he should always remember</p>
+                  </div>
+                  <button
+                    onClick={() => { setMaxMemOpen(p => !p); if (!maxMemOpen) fetchMaxMemories(); }}
+                    className={`text-xs font-bold px-3 py-1.5 rounded-xl transition-all border ${
+                      maxMemOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-violet-600 text-white border-violet-600 hover:bg-violet-700'
+                    }`}>
+                    {maxMemOpen ? 'Close' : `Open${maxMemories.length > 0 ? ` (${maxMemories.length})` : ''}`}
+                  </button>
+                </div>
+
+                {maxMemOpen && (
+                  <div className="space-y-4">
+                    {/* Add new memory */}
+                    <div className="space-y-2">
+                      <label className="text-xs font-bold text-gray-600">Tell Max something to remember:</label>
+                      <div className="relative">
+                        <textarea
+                          rows={2}
+                          value={maxMemInput}
+                          onChange={e => setMaxMemInput(e.target.value)}
+                          placeholder='e.g. "My court email is judge@county.gov" or "My parking spot is #12"'
+                          className="w-full border border-gray-200 rounded-xl px-4 py-3 pr-14 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400 resize-none bg-gray-50"
+                        />
+                        <button
+                          onClick={() => {
+                            const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+                            if (!SR) return;
+                            const rec = new SR();
+                            rec.lang = 'en-US'; rec.interimResults = false; rec.maxAlternatives = 1;
+                            rec.onresult = (ev) => setMaxMemInput(ev.results[0][0].transcript);
+                            rec.start();
+                          }}
+                          className="absolute right-3 top-2.5 p-2.5 rounded-xl bg-gray-100 text-gray-500 hover:bg-violet-100 hover:text-violet-700 transition-all">
+                          🎤
+                        </button>
+                      </div>
+                      <button
+                        onClick={saveMaxMemory}
+                        disabled={maxMemSaving || !maxMemInput.trim()}
+                        className="w-full flex items-center justify-center gap-2 bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-white font-bold py-3 rounded-2xl text-sm transition-all">
+                        {maxMemSaving ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> Saving…</> : <><span>💾</span> Max, Remember This</>}
+                      </button>
+                    </div>
+
+                    {/* Memory list */}
+                    {maxMemories.length === 0 ? (
+                      <p className="text-xs text-center text-gray-400 py-2">No memories yet. Add something above!</p>
+                    ) : (
+                      <div className="space-y-2">
+                        <p className="text-xs font-bold text-gray-500">Things Max knows about you ({maxMemories.length}):</p>
+                        {maxMemories.map(m => (
+                          <div key={m.id} className="flex items-start gap-3 bg-violet-50 rounded-xl px-3 py-3">
+                            <span className="text-base flex-shrink-0 mt-0.5">🧠</span>
+                            <p className="text-sm text-gray-800 flex-1 leading-snug">{m.memory}</p>
+                            <button
+                              onClick={() => deleteMaxMemory(m.id)}
+                              className="text-gray-300 hover:text-red-500 text-base flex-shrink-0 transition-colors leading-none">
+                              ✕
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {/* Max's Toolbox */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
                 <p className="text-sm font-bold text-gray-800 mb-3">🧰 Max's Toolbox — What He Can Help With</p>
@@ -10316,6 +10427,21 @@ export default function AttorneyDashboard() {
                     </div>
                   ))}
                 </div>
+              </div>
+
+              {/* Remote computer access tip */}
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5">
+                <p className="text-sm font-bold text-amber-800 mb-2">🖥️ Access Your Office Computer From Anywhere</p>
+                <p className="text-xs text-amber-700 leading-relaxed mb-3">
+                  If you're in court and forgot something on your office computer, here's how Max can help you get it:
+                </p>
+                <div className="space-y-2 text-xs text-amber-800">
+                  <div className="flex items-start gap-2"><span className="font-bold flex-shrink-0">1.</span><span>Install <strong>Chrome Remote Desktop</strong> on your office computer (free from Google — search "Chrome Remote Desktop").</span></div>
+                  <div className="flex items-start gap-2"><span className="font-bold flex-shrink-0">2.</span><span>Leave it running on your computer when you leave.</span></div>
+                  <div className="flex items-start gap-2"><span className="font-bold flex-shrink-0">3.</span><span>From your phone at court, open Chrome Remote Desktop and connect to your office computer.</span></div>
+                  <div className="flex items-start gap-2"><span className="font-bold flex-shrink-0">4.</span><span>Take a photo of what's on your phone screen and send it to Max. He'll tell you exactly what to tap to find or open what you need.</span></div>
+                </div>
+                <p className="text-xs text-amber-600 mt-3 font-medium">Your computer does need to be on (not sleeping) for remote access to work. Set Power Settings → "Never sleep" if you leave it for court.</p>
               </div>
 
               {/* How to use from phone */}

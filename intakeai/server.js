@@ -24298,10 +24298,23 @@ app.post('/api/teacher/analyze', requireAttorneyAuth, async (req, res) => {
       done: false,
     });
 
+    // Load this user's memories
+    let memoriesLine = '';
+    if (dbPool) {
+      try {
+        const mr = await dbPool.query(
+          `SELECT memory FROM max_memories WHERE attorney_token = $1 ORDER BY created_at DESC LIMIT 10`,
+          [req.attorney.attorney_token]
+        );
+        if (mr.rows.length > 0) {
+          memoriesLine = `\n\nThings the user has asked me to remember:\n${mr.rows.map(m => `- ${m.memory}`).join('\n')}`;
+        }
+      } catch { /* non-fatal */ }
+    }
+
     const userContent = [];
 
     if (!text_only && screenshot_b64) {
-      // Strip data URL prefix if present
       const b64 = screenshot_b64.replace(/^data:image\/\w+;base64,/, '');
       userContent.push({
         type: 'image',
@@ -24311,7 +24324,7 @@ app.post('/api/teacher/analyze', requireAttorneyAuth, async (req, res) => {
 
     const taskLine = task ? `My goal: ${task}` : 'Help me with what you see on screen.';
     const historyLine = history.length > 0 ? `\nWhat we've done so far:\n${history.slice(-4).map(h => `- ${h}`).join('\n')}` : '';
-    userContent.push({ type: 'text', text: `${taskLine}${historyLine}\n\nWhat should I do next? Respond only with the JSON format.` });
+    userContent.push({ type: 'text', text: `${taskLine}${historyLine}${memoriesLine}\n\nWhat should I do next? Respond only with the JSON format.` });
 
     const apiBody = {
       model: CLAUDE_MODEL,
@@ -24329,13 +24342,63 @@ app.post('/api/teacher/analyze', requireAttorneyAuth, async (req, res) => {
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
 
     const raw = d.content?.[0]?.text || '{}';
-    // Parse JSON — strip any accidental markdown fences
     const jsonStr = raw.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
     let parsed;
     try { parsed = JSON.parse(jsonStr); }
     catch { parsed = { instruction: raw, click_desc: '', click_x_pct: -1, click_y_pct: -1, spoken: raw, done: false }; }
 
     res.json(parsed);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Max Teacher: memory table ─────────────────────────────────────────────────
+async function ensureMaxMemoryTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS max_memories (
+      id            BIGSERIAL PRIMARY KEY,
+      attorney_token TEXT NOT NULL,
+      client_token   TEXT NOT NULL,
+      memory         TEXT NOT NULL,
+      tag            TEXT DEFAULT 'general',
+      created_at     TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_max_memories_atty ON max_memories(attorney_token)`);
+}
+
+// ── Max Teacher: memory CRUD ──────────────────────────────────────────────────
+app.get('/api/teacher/memories', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(
+      `SELECT id, memory, tag, created_at FROM max_memories
+       WHERE attorney_token = $1 ORDER BY created_at DESC LIMIT 50`,
+      [req.attorney.attorney_token]
+    );
+    res.json({ memories: r.rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/teacher/memory', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { memory, tag = 'general' } = req.body;
+    if (!memory?.trim()) return res.status(400).json({ error: 'Memory text is required' });
+    const r = await dbPool.query(
+      `INSERT INTO max_memories (attorney_token, client_token, memory, tag)
+       VALUES ($1, $2, $3, $4) RETURNING id, memory, tag, created_at`,
+      [req.attorney.attorney_token, req.attorney.client_token, memory.trim(), tag]
+    );
+    res.json({ memory: r.rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.delete('/api/teacher/memory/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query(
+      `DELETE FROM max_memories WHERE id = $1 AND attorney_token = $2`,
+      [req.params.id, req.attorney.attorney_token]
+    );
+    res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -24439,6 +24502,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureSOLTable())
     .then(() => ensureMilestonesTable())
     .then(() => ensureRevenueTable())
+    .then(() => ensureMaxMemoryTable())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))
     .then(() => setTimeout(warmTtsCache, 15_000))
