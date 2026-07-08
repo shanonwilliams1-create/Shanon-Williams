@@ -260,6 +260,77 @@ app.post('/api/generate', async (req, res) => {
   res.json({ sticker: { image_url, name, emoji, prompt: finalPrompt } });
 });
 
+// ── Disappearing sticker drops ───────────────────────────────────────────────
+// In-memory store: dropId → { sticker_url, name, emoji, pack_id, expires_at, view_count, self_destruct, destroyed }
+const drops = new Map();
+
+function randomId(len = 10) {
+  const chars = 'abcdefghijkmnpqrstuvwxyz23456789';
+  return Array.from({ length: len }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+}
+
+// Clean up expired drops every 10 minutes
+setInterval(() => {
+  const now = Date.now();
+  for (const [id, drop] of drops) {
+    if (drop.expires_at && drop.expires_at < now) drops.delete(id);
+  }
+}, 10 * 60 * 1000);
+
+// Create a drop link
+app.post('/api/drop', (req, res) => {
+  const { sticker_url, name, emoji, pack_id, ttl = '24h', self_destruct = false } = req.body;
+  if (!sticker_url) return res.status(400).json({ error: 'sticker_url required' });
+
+  const ttlMap = { '1h': 3600, '24h': 86400, '7d': 604800, 'poof': 1 };
+  const seconds = ttlMap[ttl] || 86400;
+  const expires_at = Date.now() + seconds * 1000;
+
+  const id = randomId();
+  drops.set(id, {
+    sticker_url, name: name || 'Sticker', emoji: emoji || '✨', pack_id,
+    expires_at,
+    self_destruct: ttl === 'poof' || self_destruct,
+    destroyed: false,
+    view_count: 0,
+    created_at: Date.now(),
+    ttl,
+  });
+
+  res.json({ id, url: `/drop/${id}`, expires_at, ttl });
+});
+
+// View a drop
+app.get('/api/drop/:id', (req, res) => {
+  const drop = drops.get(req.params.id);
+  if (!drop) return res.json({ status: 'vanished', reason: 'not_found' });
+
+  const now = Date.now();
+  if (drop.expires_at && drop.expires_at < now) {
+    drops.delete(req.params.id);
+    return res.json({ status: 'vanished', reason: 'expired' });
+  }
+  if (drop.destroyed) return res.json({ status: 'vanished', reason: 'opened' });
+
+  drop.view_count += 1;
+
+  // Self-destruct after first view
+  if (drop.self_destruct && drop.view_count >= 1) drop.destroyed = true;
+
+  res.json({
+    status: 'alive',
+    sticker_url: drop.sticker_url,
+    name: drop.name,
+    emoji: drop.emoji,
+    pack_id: drop.pack_id,
+    expires_at: drop.expires_at,
+    ttl: drop.ttl,
+    self_destruct: drop.self_destruct,
+    destroyed: drop.destroyed,
+    view_count: drop.view_count,
+  });
+});
+
 // ── Health check ──────────────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'sticker-drop' }));
 
