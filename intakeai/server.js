@@ -2511,33 +2511,28 @@ function buildPcm8kWav(pcm8k) {
   return Buffer.concat([hdr, pcm8k]);
 }
 
-// Mu-law WAV at 8kHz mono — native telephony format, zero Twilio transcoding.
-// Non-PCM WAV requires an 18-byte fmt chunk (with cbSize) plus a fact chunk.
-// Header layout: RIFF(12) + fmt(26) + fact(12) + data_hdr(8) = 58 bytes
-function buildMulawWav(ulaw8k) {
-  const hdr = Buffer.allocUnsafe(58);
+// PCM WAV at 16kHz mono — Twilio supports 16kHz PCM <Play> natively.
+// 16kHz→8kHz is a clean 2:1 downsample (vs 44100→8000 which is ~5.5:1 and distorts).
+function build16kWav(pcm16k) {
+  const hdr = Buffer.allocUnsafe(44);
   hdr.write('RIFF', 0, 'ascii');
-  hdr.writeUInt32LE(50 + ulaw8k.length, 4); // total file size - 8
+  hdr.writeUInt32LE(36 + pcm16k.length, 4);
   hdr.write('WAVE', 8, 'ascii');
   hdr.write('fmt ', 12, 'ascii');
-  hdr.writeUInt32LE(18, 16);               // fmt chunk size (18 for non-PCM)
-  hdr.writeUInt16LE(7, 20);               // WAVE_FORMAT_MULAW
-  hdr.writeUInt16LE(1, 22);               // mono
-  hdr.writeUInt32LE(8000, 24);            // sample rate
-  hdr.writeUInt32LE(8000, 28);            // byte rate
-  hdr.writeUInt16LE(1, 32);              // block align
-  hdr.writeUInt16LE(8, 34);              // 8-bit
-  hdr.writeUInt16LE(0, 36);              // cbSize = 0
-  hdr.write('fact', 38, 'ascii');        // fact chunk (required for non-PCM)
-  hdr.writeUInt32LE(4, 42);
-  hdr.writeUInt32LE(ulaw8k.length, 46); // number of samples
-  hdr.write('data', 50, 'ascii');
-  hdr.writeUInt32LE(ulaw8k.length, 54);
-  return Buffer.concat([hdr, ulaw8k]);
+  hdr.writeUInt32LE(16, 16);
+  hdr.writeUInt16LE(1, 20);        // PCM
+  hdr.writeUInt16LE(1, 22);        // mono
+  hdr.writeUInt32LE(16000, 24);
+  hdr.writeUInt32LE(32000, 28);    // byte rate = 16000 * 2
+  hdr.writeUInt16LE(2, 32);        // block align
+  hdr.writeUInt16LE(16, 34);       // 16-bit
+  hdr.write('data', 36, 'ascii');
+  hdr.writeUInt32LE(pcm16k.length, 40);
+  return Buffer.concat([hdr, pcm16k]);
 }
 
-// Preferred: ulaw_8000 (native phone format, zero Twilio transcoding).
-// Falls back to mp3_44100_64 if the ElevenLabs plan doesn't allow ulaw.
+// Try pcm_16000 → 16kHz PCM WAV first (cleaner Twilio resampling than MP3).
+// Falls back to mp3_44100_64 if ElevenLabs rejects the PCM format.
 // Returns { buf: Buffer, mime: string }
 async function fetchTtsEntry(text) {
   const voice_settings = { stability: 0.75, similarity_boost: 0.75, speed: 0.75 };
@@ -2545,16 +2540,16 @@ async function fetchTtsEntry(text) {
     const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}/stream`, {
       method: 'POST',
       headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings, output_format: 'ulaw_8000' }),
+      body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings, output_format: 'pcm_16000' }),
     });
     if (r.ok) {
       const raw = Buffer.from(await r.arrayBuffer());
-      console.log(`[tts] ulaw_8000 OK bytes=${raw.length}`);
-      return { buf: buildMulawWav(raw), mime: 'audio/wav' };
+      console.log(`[tts] pcm_16000 OK bytes=${raw.length}`);
+      return { buf: build16kWav(raw), mime: 'audio/wav' };
     }
-    console.warn(`[tts] ulaw_8000 ${r.status} — falling back to mp3`);
+    console.warn(`[tts] pcm_16000 ${r.status} — falling back to mp3`);
   } catch (e) {
-    console.warn('[tts] ulaw_8000 error, falling back to mp3:', e.message);
+    console.warn('[tts] pcm_16000 error, falling back to mp3:', e.message);
   }
   const r2 = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}/stream`, {
     method: 'POST',
