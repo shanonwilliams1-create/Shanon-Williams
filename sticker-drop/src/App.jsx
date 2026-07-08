@@ -49,7 +49,7 @@ const STYLES = [
   { id: 'kawaii',    label: '🐱 Kawaii',    desc: 'Cute & soft' },
   { id: 'graffiti',  label: '🎭 Graffiti',  desc: 'Street art' },
   { id: 'pixel',     label: '👾 Pixel',     desc: '8-bit retro' },
-  { id: 'realistic', label: '🖼️ Realistic', desc: 'Detailed' },
+  { id: 'realistic', label: '📸 Realistic', desc: 'Photo quality' },
   { id: 'logo',      label: '💎 Logo',      desc: 'Minimalist' },
 ];
 

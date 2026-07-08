@@ -8,6 +8,7 @@ const PORT = process.env.PORT || 3001;
 
 const ANTHROPIC_KEY  = process.env.ANTHROPIC_KEY || process.env.CLAUDE_API_KEY || '';
 const CLAUDE_MODEL   = process.env.CLAUDE_MODEL  || 'claude-opus-4-5';
+const OPENAI_KEY     = process.env.OPENAI_API_KEY || '';
 const SITE_URL       = process.env.SITE_URL      || `http://localhost:${PORT}`;
 
 // ── Stripe ────────────────────────────────────────────────────────────────────
@@ -480,7 +481,7 @@ app.post('/api/generate', async (req, res) => {
     kawaii:    'kawaii cute chibi style, big eyes, thick black outline, flat design',
     graffiti:  'graffiti street art style, bold colors, thick outline, urban',
     pixel:     'pixel art style, 8-bit retro, chunky pixels, flat design',
-    realistic: 'semi-realistic illustrated sticker, detailed, thick black outline',
+    realistic: 'photorealistic sticker, ultra detailed, professional product photo quality, die-cut white border, isolated on pure white background',
     logo:      'clean minimalist logo sticker, bold simple shapes, flat design',
   };
   const styleTag = styleHints[style] || styleHints.cartoon;
@@ -488,6 +489,7 @@ app.post('/api/generate', async (req, res) => {
   let name = description.slice(0, 25);
   let emoji = '✨';
 
+  // Enhance prompt with Claude if available
   if (ANTHROPIC_KEY) {
     try {
       const aiRes = await fetch('https://api.anthropic.com/v1/messages', {
@@ -506,9 +508,32 @@ app.post('/api/generate', async (req, res) => {
     } catch { /* use defaults */ }
   }
 
+  // Use DALL-E 3 for high quality (especially realistic style)
+  if (OPENAI_KEY && (style === 'realistic' || style === 'logo')) {
+    try {
+      const dalle = await fetch('https://api.openai.com/v1/images/generations', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${OPENAI_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'dall-e-3',
+          prompt: finalPrompt,
+          n: 1,
+          size: '1024x1024',
+          quality: 'standard',
+          style: style === 'realistic' ? 'natural' : 'vivid',
+        }),
+      });
+      const dalleData = await dalle.json();
+      if (dalleData.data?.[0]?.url) {
+        return res.json({ sticker: { image_url: dalleData.data[0].url, name, emoji, prompt: finalPrompt, engine: 'dalle3' } });
+      }
+    } catch { /* fall through to Pollinations */ }
+  }
+
+  // Default: Pollinations (free)
   const seed = Date.now() % 99999;
   const image_url = `https://image.pollinations.ai/prompt/${encodeURIComponent(finalPrompt)}?width=512&height=512&nologo=true&enhance=true&seed=${seed}`;
-  res.json({ sticker: { image_url, name, emoji, prompt: finalPrompt } });
+  res.json({ sticker: { image_url, name, emoji, prompt: finalPrompt, engine: 'pollinations' } });
 });
 
 // ── Disappearing drops ────────────────────────────────────────────────────────
