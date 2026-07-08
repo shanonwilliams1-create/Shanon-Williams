@@ -24904,20 +24904,29 @@ app.post('/api/teacher/business', requireAttorneyAuth, async (req, res) => {
     if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
 
     const q = question?.trim() || goal?.trim();
-    const prompt = `You are Max, a friendly business advisor and online marketing expert.
-The user runs a ${business_type}. They want help with their online presence and business growth.
+    const prompt = `You are Max, a friendly hands-on business coach and online marketing expert.
+The user runs a ${business_type}. They want help building and managing their business online.
 
 Question / Goal: ${q}
 
-Give practical, actionable advice in very simple plain words. No jargon.
-Think like a personal business coach who makes things easy to understand.
+Be their personal guide — tell them EXACTLY what to do, where to click, what to type, and which specific option to choose. Use very simple plain words. No jargon. Walk them through it like they've never done it before.
+
+When recommending tools or services, name the SPECIFIC best free or low-cost option (e.g. "Go to Google.com/business" not just "use Google"). Tell them exactly what button to press.
 
 Return ONLY valid JSON (no markdown):
 {
-  "answer": "Direct answer to their question in simple plain words, 2-4 sentences",
-  "action_steps": ["3-5 specific things they can do right now, each as a short plain sentence"],
-  "tools": ["2-3 free or low-cost online tools that would help, with a one-word description each"],
-  "spoken": "A short encouraging 2-sentence summary Max can say out loud to the user"
+  "answer": "Direct answer in 2-3 plain sentences — the core of what they need to know",
+  "walkthrough": [
+    {
+      "step": 1,
+      "title": "Short title of this step",
+      "instruction": "Exact thing to do — where to go, what to click, what to type. Be very specific.",
+      "tip": "Optional: what to watch out for or the best option to pick"
+    }
+  ],
+  "best_buy": "If they need to purchase anything, the SPECIFIC best value option with price range — or 'Free' if no purchase needed",
+  "tools": ["Name of specific tool — what it does"],
+  "spoken": "2-sentence encouraging summary Max says out loud to get them started"
 }`;
 
     const r = await fetch('https://api.anthropic.com/v1/messages', {
@@ -25006,6 +25015,69 @@ Return ONLY valid JSON (no markdown):
     const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
     let parsed;
     try { parsed = JSON.parse(raw); } catch { parsed = { correct: false, feedback: raw, explanation: '', spoken: raw }; }
+    res.json(parsed);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Max Teacher: smart router — "what do you need?" ──────────────────────────
+app.post('/api/teacher/route', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { text = '' } = req.body;
+    if (!text?.trim()) return res.status(400).json({ error: 'Tell Max what you need' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const prompt = `You are Max, a friendly AI assistant for a law firm. A user typed or spoke what they need help with.
+
+User said: "${text}"
+
+Your job is to figure out which of Max's tools to send them to, and what to pre-fill.
+
+Available tools:
+- "write" — write an email, letter, text, note, or summary for them
+- "proofread" — fix / proofread text they wrote
+- "math" — solve a math problem or calculation
+- "tutor" — explain a school subject question (not math, not a quiz)
+- "quiz" — quiz the user / study mode for a school subject
+- "business" — advice on growing/building their business online
+- "call-script" — write a script for a phone call
+- "briefing" — morning briefing (daily summary of leads and tasks)
+- "doc-reader" — read/analyze a document or paper
+- "fee-calc" — calculate attorney fee from a settlement
+- "compose" — compose and send an email or text message to someone
+- "memory" — remember something the user wants saved
+- "ask" — general question about their law firm, leads, or cases
+
+Pick the BEST tool. Extract any relevant pre-fill values from what they said.
+
+Return ONLY valid JSON (no markdown):
+{
+  "tool": "one of the tool names above",
+  "spoken": "What Max says out loud in 1 friendly sentence — confirm what he's about to do",
+  "params": {
+    "type": "email|letter|text|note|summary (for write tool)",
+    "topic": "pre-filled topic if they mentioned one (for write)",
+    "text": "any text they want proofread (for proofread)",
+    "problem": "the math problem if stated (for math)",
+    "subject": "math|reading|science|history|spelling|geography|english|writing_school|other (for tutor/quiz)",
+    "question": "the question they asked (for tutor/ask)",
+    "goal": "goal or question for business tool",
+    "lead_name": "name if they mentioned someone to call (for call-script)",
+    "settlement": "dollar amount if mentioned (for fee-calc)"
+  }
+}`;
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); }
+    catch { parsed = { tool: 'ask', spoken: "Let me look into that for you.", params: { question: text } }; }
     res.json(parsed);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });

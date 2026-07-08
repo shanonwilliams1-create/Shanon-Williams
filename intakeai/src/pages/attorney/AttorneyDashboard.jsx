@@ -940,6 +940,11 @@ export default function AttorneyDashboard() {
   const [bizQuestion, setBizQuestion]     = useState('');
   const [bizLoading, setBizLoading]       = useState(false);
   const [bizResult, setBizResult]         = useState(null);
+  // Smart Router
+  const [routerInput, setRouterInput]       = useState('');
+  const [routerLoading, setRouterLoading]   = useState(false);
+  const [routerResult, setRouterResult]     = useState(null);
+  const routerRef                           = React.useRef(null);
   // Study Mode
   const [studyMode, setStudyMode]         = useState(false);
   const [studyGrade, setStudyGrade]       = useState('5');
@@ -10238,6 +10243,147 @@ export default function AttorneyDashboard() {
                 )}
               </div>
 
+              {/* ── Smart Router — "Just tell Max what you need" ── */}
+              <div className="bg-white rounded-2xl border-2 border-violet-200 shadow-md p-5 space-y-3">
+                <div className="flex items-center gap-3">
+                  <span className="text-3xl">🤖</span>
+                  <div>
+                    <p className="text-sm font-extrabold text-gray-900">Just tell Max what you need</p>
+                    <p className="text-xs text-gray-400 mt-0.5">Type or speak anything — Max picks the right tool and gets you started</p>
+                  </div>
+                </div>
+
+                {/* Input + mic */}
+                <div className="flex gap-2">
+                  <input
+                    ref={routerRef}
+                    value={routerInput}
+                    onChange={e => setRouterInput(e.target.value)}
+                    onKeyDown={e => { if (e.key === 'Enter' && routerInput.trim() && !routerLoading) routerRef.current?.blur(); }}
+                    placeholder='e.g. "write me an email" or "quiz me on math" or "how do I get a website?"'
+                    className="flex-1 px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-violet-300 bg-gray-50"
+                  />
+                  {/* Voice mic */}
+                  <button
+                    onPointerDown={() => {
+                      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+                      if (!SR) return;
+                      const sr = new SR();
+                      sr.lang = 'en-US'; sr.interimResults = false;
+                      sr.onresult = e => setRouterInput(e.results[0][0].transcript);
+                      sr.start();
+                    }}
+                    className="flex-shrink-0 w-10 h-10 rounded-xl bg-violet-100 hover:bg-violet-200 text-violet-700 flex items-center justify-center transition-all text-lg">
+                    🎤
+                  </button>
+                </div>
+
+                {/* Quick suggestion chips */}
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    'Write me an email',
+                    'Quiz me on math',
+                    'How do I get more clients online?',
+                    'Fix my writing',
+                    'What are my new leads?',
+                    'Calculate my fee',
+                    'Call script for a follow-up',
+                    'Help me start a business online',
+                  ].map(s => (
+                    <button key={s} onClick={() => setRouterInput(s)}
+                      className="text-xs bg-violet-50 hover:bg-violet-100 border border-violet-200 text-violet-700 font-medium rounded-full px-3 py-1 transition-all">
+                      {s}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  disabled={routerLoading || !routerInput.trim()}
+                  onClick={async () => {
+                    setRouterLoading(true); setRouterResult(null);
+                    try {
+                      const r = await fetch('/api/teacher/route', {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
+                        body: JSON.stringify({ text: routerInput }),
+                      });
+                      const d = await r.json();
+                      if (d.error) { setRouterResult({ error: d.error }); return; }
+                      setRouterResult(d);
+                      if (d.spoken) speakInstruction(d.spoken);
+
+                      // Route to the right panel and pre-fill
+                      const p = d.params || {};
+                      switch (d.tool) {
+                        case 'write':
+                          setWriteOpen(true); setWriteMode('write');
+                          if (p.type) setWriteType(p.type);
+                          if (p.topic) setWriteTopic(p.topic);
+                          break;
+                        case 'proofread':
+                          setWriteOpen(true); setWriteMode('proofread');
+                          if (p.text) setWriteText(p.text);
+                          break;
+                        case 'math':
+                          setTutorOpen(true); setStudyMode(false); setTutorSubject('math');
+                          if (p.problem) setTutorQuestion(p.problem);
+                          break;
+                        case 'tutor':
+                          setTutorOpen(true); setStudyMode(false);
+                          if (p.subject) setTutorSubject(p.subject);
+                          if (p.question) setTutorQuestion(p.question);
+                          break;
+                        case 'quiz':
+                          setTutorOpen(true); setStudyMode(true);
+                          if (p.subject) setTutorSubject(p.subject);
+                          break;
+                        case 'business':
+                          setBizOpen(true);
+                          if (p.goal || p.question) setBizQuestion(p.goal || p.question || '');
+                          break;
+                        case 'call-script':
+                          setCallScriptOpen(true);
+                          if (p.lead_name) setCallScriptName(p.lead_name);
+                          break;
+                        case 'briefing':
+                          runMorningBriefing && runMorningBriefing();
+                          break;
+                        case 'fee-calc':
+                          setFeeCalcOpen(true);
+                          if (p.settlement) setFeeSettlement(p.settlement);
+                          break;
+                        case 'compose':
+                          setTeacherCompose(c => ({ ...c, open: true }));
+                          break;
+                        case 'ask':
+                          setAskOpen(true);
+                          if (p.question) setAskQuestion(p.question);
+                          break;
+                        default:
+                          setAskOpen(true);
+                          if (p.question || routerInput) setAskQuestion(p.question || routerInput);
+                      }
+                      // Scroll to content area
+                      setTimeout(() => { window.scrollBy({ top: 300, behavior: 'smooth' }); }, 200);
+                    } catch (e) { setRouterResult({ error: e.message }); }
+                    finally { setRouterLoading(false); }
+                  }}
+                  className="w-full py-3 bg-violet-600 hover:bg-violet-700 text-white font-extrabold text-sm rounded-xl disabled:opacity-40 transition-all shadow-sm">
+                  {routerLoading
+                    ? <span className="flex items-center justify-center gap-2"><span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin inline-block" /> Max is thinking…</span>
+                    : '🤖 Ask Max — He\'ll Take It From Here'}
+                </button>
+
+                {routerResult && !routerResult.error && (
+                  <div className="flex items-start gap-3 bg-violet-50 border border-violet-200 rounded-xl p-3">
+                    <span className="text-xl flex-shrink-0">👨‍🏫</span>
+                    <p className="text-sm text-violet-800 font-medium">{routerResult.spoken}</p>
+                  </div>
+                )}
+                {routerResult?.error && (
+                  <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">{routerResult.error}</p>
+                )}
+              </div>
+
               {/* PWA install prompt */}
               {pwaPrompt && (
                 <div className="bg-gradient-to-r from-violet-50 to-indigo-50 border border-violet-200 rounded-2xl p-4 flex items-center gap-4">
@@ -11433,26 +11579,55 @@ export default function AttorneyDashboard() {
                     </button>
                     {bizResult?.error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">{bizResult.error}</p>}
                     {bizResult && !bizResult.error && (
-                      <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-3">
-                        <p className="text-sm text-gray-800 leading-relaxed">{bizResult.answer}</p>
-                        {bizResult.action_steps?.length > 0 && (
-                          <div className="border-t border-emerald-100 pt-3 space-y-1">
-                            <p className="text-xs font-bold text-emerald-700">Do this now:</p>
-                            {bizResult.action_steps.map((s,i) => <p key={i} className="text-xs text-emerald-800">✓ {s}</p>)}
+                      <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-4">
+                        <p className="text-sm text-gray-800 leading-relaxed font-medium">{bizResult.answer}</p>
+
+                        {/* Best Buy recommendation */}
+                        {bizResult.best_buy && (
+                          <div className="flex items-center gap-3 bg-white border border-emerald-300 rounded-xl px-3 py-2.5">
+                            <span className="text-xl flex-shrink-0">🏷️</span>
+                            <div>
+                              <p className="text-xs font-bold text-emerald-700">Best option to get:</p>
+                              <p className="text-xs text-gray-800">{bizResult.best_buy}</p>
+                            </div>
                           </div>
                         )}
+
+                        {/* Step-by-step walkthrough */}
+                        {bizResult.walkthrough?.length > 0 && (
+                          <div className="space-y-2 border-t border-emerald-100 pt-3">
+                            <p className="text-xs font-bold text-emerald-700">Step-by-step — Max walks you through it:</p>
+                            {bizResult.walkthrough.map((step, i) => (
+                              <div key={i} className="bg-white rounded-xl border border-emerald-200 p-3">
+                                <div className="flex items-center gap-2 mb-1">
+                                  <span className="w-5 h-5 rounded-full bg-emerald-500 text-white text-[10px] font-bold flex items-center justify-center flex-shrink-0">{step.step || i+1}</span>
+                                  <p className="text-xs font-bold text-gray-800">{step.title}</p>
+                                </div>
+                                <p className="text-xs text-gray-700 leading-relaxed ml-7">{step.instruction}</p>
+                                {step.tip && <p className="text-xs text-emerald-600 italic ml-7 mt-1">💡 {step.tip}</p>}
+                                <button onClick={() => speakInstruction(`Step ${step.step || i+1}: ${step.instruction}`)}
+                                  className="ml-7 mt-1.5 text-[10px] text-emerald-600 font-bold hover:underline">
+                                  🔊 Hear this step
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Tools */}
                         {bizResult.tools?.length > 0 && (
                           <div className="border-t border-emerald-100 pt-3">
-                            <p className="text-xs font-bold text-emerald-700 mb-1">Helpful tools:</p>
+                            <p className="text-xs font-bold text-emerald-700 mb-1">Specific tools to use:</p>
                             <div className="flex flex-wrap gap-1.5">
                               {bizResult.tools.map((t,i) => <span key={i} className="text-xs bg-white border border-emerald-300 text-emerald-700 rounded-full px-2.5 py-1 font-medium">{t}</span>)}
                             </div>
                           </div>
                         )}
+
                         {bizResult.spoken && (
                           <button onClick={() => speakInstruction(bizResult.spoken)}
                             className="w-full py-2 bg-emerald-600 text-white text-xs font-bold rounded-lg hover:bg-emerald-700 transition-all">
-                            🔊 Hear Max's Advice
+                            🔊 Hear Max's Summary
                           </button>
                         )}
                       </div>
