@@ -24261,6 +24261,84 @@ app.get('/api/enterprise/revenue', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Max Teacher — Screen Companion ───────────────────────────────────────────
+
+const TEACHER_SYSTEM = `You are Max, a kind and patient on-screen teacher. You can see the user's screen.
+
+The user may have difficulty reading, so you MUST:
+- Give ONE short instruction at a time
+- Use very simple, everyday words — like you're talking to a friend
+- Describe things visually: colors, size, position, icons, pictures
+- Never use tech jargon
+- Be encouraging and calm
+
+Your job: Look at the screenshot and tell the user EXACTLY what to do next to complete their task.
+
+Always respond in this exact JSON format (nothing else, no markdown):
+{
+  "instruction": "Short, simple sentence telling them what to do",
+  "click_desc": "Describe what the thing looks like and where it is on the screen",
+  "click_x_pct": 50,
+  "click_y_pct": 50,
+  "spoken": "The exact words Max will say out loud — friendly, simple, encouraging",
+  "done": false
+}
+
+click_x_pct and click_y_pct are 0-100 percentage of the screen width/height where the thing to click is located.
+Set done: true only if the task is fully complete.
+If you cannot see the screen clearly, set click_x_pct and click_y_pct to -1.`;
+
+app.post('/api/teacher/analyze', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { screenshot_b64, task, history = [], text_only = false } = req.body;
+    if (!ANTHROPIC_KEY) return res.json({
+      instruction: 'I need an AI connection to help guide you. Please check your API key.',
+      click_desc: '', click_x_pct: -1, click_y_pct: -1,
+      spoken: "I'm having trouble connecting right now. Please try again in a moment.",
+      done: false,
+    });
+
+    const userContent = [];
+
+    if (!text_only && screenshot_b64) {
+      // Strip data URL prefix if present
+      const b64 = screenshot_b64.replace(/^data:image\/\w+;base64,/, '');
+      userContent.push({
+        type: 'image',
+        source: { type: 'base64', media_type: 'image/jpeg', data: b64 },
+      });
+    }
+
+    const taskLine = task ? `My goal: ${task}` : 'Help me with what you see on screen.';
+    const historyLine = history.length > 0 ? `\nWhat we've done so far:\n${history.slice(-4).map(h => `- ${h}`).join('\n')}` : '';
+    userContent.push({ type: 'text', text: `${taskLine}${historyLine}\n\nWhat should I do next? Respond only with the JSON format.` });
+
+    const apiBody = {
+      model: CLAUDE_MODEL,
+      max_tokens: 400,
+      system: TEACHER_SYSTEM,
+      messages: [{ role: 'user', content: userContent }],
+    };
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify(apiBody),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+
+    const raw = d.content?.[0]?.text || '{}';
+    // Parse JSON — strip any accidental markdown fences
+    const jsonStr = raw.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(jsonStr); }
+    catch { parsed = { instruction: raw, click_desc: '', click_x_pct: -1, click_y_pct: -1, spoken: raw, done: false }; }
+
+    res.json(parsed);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Health check (Railway) ────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 

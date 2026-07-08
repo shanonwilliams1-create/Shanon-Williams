@@ -865,6 +865,19 @@ export default function AttorneyDashboard() {
   const [revFetched, setRevFetched]         = useState(false);
   const [revLoading, setRevLoading]         = useState(false);
 
+  // ── Max Teacher — Screen Companion ───────────────────────────────────────
+  const [teacherTask, setTeacherTask]         = useState('');
+  const [teacherSharing, setTeacherSharing]   = useState(false);
+  const [teacherStream, setTeacherStream]     = useState(null);
+  const [teacherAnalyzing, setTeacherAnalyzing] = useState(false);
+  const [teacherStep, setTeacherStep]         = useState(null);   // {instruction,spoken,click_x_pct,click_y_pct,click_desc,done}
+  const [teacherHistory, setTeacherHistory]   = useState([]);
+  const [teacherAutoMode, setTeacherAutoMode] = useState(false);
+  const [teacherAutoTimer, setTeacherAutoTimer] = useState(null);
+  const [teacherError, setTeacherError]       = useState('');
+  const teacherVideoRef = React.useRef(null);
+  const teacherCanvasRef = React.useRef(null);
+
   // ── Quick Outreach from Lead Card (Feature 32) ────────────────────────────
   const [leadOutreach, setLeadOutreach]             = useState({}); // token → messages[]
   const [leadOutreachLoading, setLeadOutreachLoading] = useState({});
@@ -2893,6 +2906,136 @@ export default function AttorneyDashboard() {
     finally { setRevLoading(false); }
   };
 
+  // ── Max Teacher helpers ───────────────────────────────────────────────────
+  const startScreenShare = async () => {
+    try {
+      setTeacherError('');
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { cursor: 'always', displaySurface: 'monitor' },
+        audio: false,
+      });
+      setTeacherStream(stream);
+      setTeacherSharing(true);
+      if (teacherVideoRef.current) {
+        teacherVideoRef.current.srcObject = stream;
+        teacherVideoRef.current.play().catch(() => {});
+      }
+      stream.getVideoTracks()[0].addEventListener('ended', () => {
+        setTeacherSharing(false);
+        setTeacherStream(null);
+        setTeacherAutoMode(false);
+      });
+    } catch (e) {
+      if (e.name !== 'NotAllowedError') setTeacherError('Could not start screen share. Please allow screen access.');
+    }
+  };
+
+  const stopScreenShare = () => {
+    teacherStream?.getTracks().forEach(t => t.stop());
+    setTeacherStream(null);
+    setTeacherSharing(false);
+    setTeacherAutoMode(false);
+    if (teacherAutoTimer) { clearInterval(teacherAutoTimer); setTeacherAutoTimer(null); }
+  };
+
+  const captureFrame = () => {
+    const video  = teacherVideoRef.current;
+    const canvas = teacherCanvasRef.current;
+    if (!video || !canvas || video.videoWidth === 0) return null;
+    const W = Math.min(video.videoWidth, 1280);
+    const H = Math.round((W / video.videoWidth) * video.videoHeight);
+    canvas.width  = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(video, 0, 0, W, H);
+    return canvas.toDataURL('image/jpeg', 0.7).split(',')[1]; // base64 only
+  };
+
+  const drawClickTarget = (xPct, yPct) => {
+    const canvas = teacherCanvasRef.current;
+    if (!canvas || xPct < 0 || yPct < 0) return;
+    const ctx = canvas.getContext('2d');
+    const cx  = (xPct / 100) * canvas.width;
+    const cy  = (yPct / 100) * canvas.height;
+    // Pulsing circle
+    ctx.save();
+    ctx.strokeStyle = '#f97316';
+    ctx.lineWidth   = 4;
+    ctx.shadowColor = '#f97316';
+    ctx.shadowBlur  = 12;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 28, 0, Math.PI * 2);
+    ctx.stroke();
+    // Crosshair
+    ctx.beginPath();
+    ctx.moveTo(cx - 36, cy); ctx.lineTo(cx - 20, cy);
+    ctx.moveTo(cx + 20, cy); ctx.lineTo(cx + 36, cy);
+    ctx.moveTo(cx, cy - 36); ctx.lineTo(cx, cy - 20);
+    ctx.moveTo(cx, cy + 20); ctx.lineTo(cx, cy + 36);
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  const speakInstruction = (text) => {
+    if (!text || !window.speechSynthesis) return;
+    window.speechSynthesis.cancel();
+    const utt = new SpeechSynthesisUtterance(text);
+    utt.rate  = 0.88;
+    utt.pitch = 1.05;
+    // Prefer a friendly voice if available
+    const voices = window.speechSynthesis.getVoices();
+    const friendly = voices.find(v => /samantha|karen|daniel|google us|google uk/i.test(v.name));
+    if (friendly) utt.voice = friendly;
+    window.speechSynthesis.speak(utt);
+  };
+
+  const analyzeScreen = async (autoMode = false) => {
+    if (teacherAnalyzing) return;
+    setTeacherAnalyzing(true);
+    setTeacherError('');
+    try {
+      const b64 = captureFrame();
+      const body = {
+        screenshot_b64: b64 || null,
+        text_only: !b64,
+        task: teacherTask || 'Help me with what is on screen',
+        history: teacherHistory.slice(-6),
+      };
+      const res  = await fetch('/api/teacher/analyze', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Error');
+      setTeacherStep(data);
+      if (data.click_x_pct >= 0 && data.click_y_pct >= 0) {
+        // Re-capture to get fresh frame, then annotate
+        const b2 = captureFrame();
+        if (b2) drawClickTarget(data.click_x_pct, data.click_y_pct);
+      }
+      // Add to history
+      if (data.instruction) {
+        setTeacherHistory(prev => [...prev.slice(-9), data.instruction]);
+      }
+      // Auto-speak
+      if (data.spoken || data.instruction) speakInstruction(data.spoken || data.instruction);
+    } catch (e) { setTeacherError(e.message); }
+    finally { setTeacherAnalyzing(false); }
+  };
+
+  const toggleAutoMode = () => {
+    if (teacherAutoMode) {
+      if (teacherAutoTimer) { clearInterval(teacherAutoTimer); setTeacherAutoTimer(null); }
+      setTeacherAutoMode(false);
+    } else {
+      setTeacherAutoMode(true);
+      const timer = setInterval(() => { analyzeScreen(true); }, 6000);
+      setTeacherAutoTimer(timer);
+      analyzeScreen(true);
+    }
+  };
+
   // ── SOL Tracker helpers (Feature 31) ─────────────────────────────────────
   const fetchSolDeadlines = async () => {
     setSolLoading(true);
@@ -4249,6 +4392,25 @@ export default function AttorneyDashboard() {
     }
   }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Live canvas preview while screen sharing
+  useEffect(() => {
+    if (!teacherSharing) return;
+    let raf;
+    const draw = () => {
+      const video  = teacherVideoRef.current;
+      const canvas = teacherCanvasRef.current;
+      if (video && canvas && video.videoWidth > 0) {
+        const W = canvas.width  || Math.min(video.videoWidth, 1280);
+        const H = canvas.height || Math.round((W / video.videoWidth) * video.videoHeight);
+        if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+        canvas.getContext('2d').drawImage(video, 0, 0, W, H);
+      }
+      raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, [teacherSharing]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const handleLawResearch = async (e) => {
     e?.preventDefault();
     if (!lawQuestion.trim() || lawLoading) return;
@@ -4522,6 +4684,7 @@ export default function AttorneyDashboard() {
                 { id: 'vip',        label: 'VIP' },
                 { id: 'connectors', label: 'Connectors' },
                 { id: 'lawbot',     label: '⚖️ Law Research' },
+                { id: 'teacher',    label: '👨‍🏫 Max Teacher' },
                 { id: 'outreach',   label: '📧 Outreach' },
                 { id: 'audit',      label: '🔍 Case Audit', badge: auditCounts.high },
                 { id: 'prospect',     label: '🎯 Prospect' },
@@ -9596,6 +9759,193 @@ export default function AttorneyDashboard() {
                   Law firms generally cannot deduct the dollar value of pro bono legal services on federal income taxes (IRC § 162). However, <strong>out-of-pocket expenses</strong> incurred on behalf of pro bono clients (filing fees, travel, postage) may be deductible. State bars may also have separate reporting requirements for pro bono hours. Consult your tax advisor for guidance specific to your firm structure.
                 </p>
               </div>
+            </div>
+          );
+        })()}
+
+        {/* ── Max Teacher — Screen Companion ── */}
+        {tab === 'teacher' && (() => {
+          const QUICK_TASKS = [
+            { label: '📧 Sign up for a website', v: 'Help me sign up and create an account on this website' },
+            { label: '🔑 Log in', v: 'Help me log in to this website' },
+            { label: '📝 Fill out a form', v: 'Help me fill out this form correctly' },
+            { label: '🛒 Buy something online', v: 'Help me buy something on this page' },
+            { label: '📱 Use an app', v: 'Help me learn how to use this app or program' },
+            { label: '📤 Send an email', v: 'Help me write and send an email' },
+          ];
+
+          return (
+            <div className="max-w-2xl mx-auto space-y-5 pb-10">
+              {/* Header */}
+              <div className="bg-gradient-to-br from-violet-600 to-violet-800 rounded-2xl p-6 text-white shadow-lg">
+                <div className="flex items-center gap-4">
+                  <div className="w-16 h-16 rounded-2xl bg-white/20 flex items-center justify-center text-4xl shadow-inner flex-shrink-0">
+                    👨‍🏫
+                  </div>
+                  <div>
+                    <h2 className="text-xl font-extrabold tracking-tight">Max Teacher</h2>
+                    <p className="text-violet-200 text-sm mt-0.5 leading-snug">
+                      Share your screen and Max will watch what you're doing.<br />
+                      He'll tell you exactly what to tap or click — step by step.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* What are you trying to do? */}
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
+                <p className="text-sm font-bold text-gray-800">What do you need help with?</p>
+                <textarea
+                  rows={2}
+                  value={teacherTask}
+                  onChange={e => setTeacherTask(e.target.value)}
+                  placeholder="Type what you're trying to do… or pick one below"
+                  className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400 resize-none bg-gray-50"
+                />
+                <div className="flex flex-wrap gap-2">
+                  {QUICK_TASKS.map(q => (
+                    <button key={q.v} onClick={() => setTeacherTask(q.v)}
+                      className={`text-xs px-3 py-1.5 rounded-full border font-medium transition-all ${
+                        teacherTask === q.v
+                          ? 'bg-violet-600 text-white border-violet-600'
+                          : 'bg-gray-50 text-gray-600 border-gray-200 hover:border-violet-300 hover:text-violet-700'
+                      }`}>
+                      {q.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Screen Share */}
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-bold text-gray-800">📺 Your Screen</p>
+                  {!teacherSharing ? (
+                    <button onClick={startScreenShare}
+                      className="flex items-center gap-2 bg-violet-600 hover:bg-violet-700 text-white text-sm font-bold px-4 py-2 rounded-xl transition-all shadow-sm">
+                      <span>📡</span> Share My Screen
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <span className="flex items-center gap-1.5 text-xs text-green-600 font-semibold bg-green-50 px-3 py-1.5 rounded-full border border-green-200">
+                        <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
+                        Live
+                      </span>
+                      <button onClick={stopScreenShare}
+                        className="text-xs text-red-500 hover:text-red-700 font-semibold px-3 py-1.5 bg-red-50 rounded-xl border border-red-200 transition-all">
+                        Stop
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Video + Canvas preview */}
+                <div className="relative bg-gray-900 rounded-xl overflow-hidden" style={{ aspectRatio: '16/9', maxHeight: 280 }}>
+                  {!teacherSharing && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center text-gray-500 gap-3">
+                      <div className="text-5xl opacity-30">🖥️</div>
+                      <p className="text-sm font-medium opacity-60">Screen preview will appear here</p>
+                      <p className="text-xs opacity-40 text-center max-w-xs">Max needs to see your screen to guide you.<br />Click "Share My Screen" above.</p>
+                    </div>
+                  )}
+                  {/* Hidden live video (source for canvas) */}
+                  <video ref={teacherVideoRef} autoPlay muted playsInline
+                    className="absolute inset-0 w-full h-full object-contain opacity-0 pointer-events-none" />
+                  {/* Canvas shows annotated frame */}
+                  <canvas ref={teacherCanvasRef}
+                    className={`absolute inset-0 w-full h-full object-contain transition-opacity ${teacherSharing ? 'opacity-100' : 'opacity-0'}`} />
+                </div>
+
+                {teacherError && (
+                  <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-xl px-4 py-3">
+                    {teacherError}
+                  </div>
+                )}
+              </div>
+
+              {/* Max's Instruction */}
+              {teacherStep && (
+                <div className="bg-white rounded-2xl border-2 border-violet-200 shadow-md p-5 space-y-3">
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="text-2xl">👨‍🏫</span>
+                    <span className="text-sm font-bold text-violet-700 uppercase tracking-wide">Max Says</span>
+                    {teacherStep.done && (
+                      <span className="ml-auto text-xs font-bold bg-green-100 text-green-700 px-3 py-1 rounded-full">✅ Done!</span>
+                    )}
+                  </div>
+
+                  {/* Main instruction — BIG text for easy reading */}
+                  <p className="text-xl font-bold text-gray-900 leading-snug">
+                    {teacherStep.instruction}
+                  </p>
+
+                  {teacherStep.click_desc && (
+                    <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
+                      <p className="text-sm text-amber-800 font-medium">
+                        👆 <strong>Look for:</strong> {teacherStep.click_desc}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Speak button */}
+                  <button
+                    onClick={() => speakInstruction(teacherStep.spoken || teacherStep.instruction)}
+                    className="flex items-center gap-2 bg-violet-50 hover:bg-violet-100 text-violet-700 text-sm font-bold px-4 py-2.5 rounded-xl border border-violet-200 transition-all w-full justify-center">
+                    🔊 Read It Out Loud
+                  </button>
+                </div>
+              )}
+
+              {/* Action buttons */}
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  onClick={() => analyzeScreen(false)}
+                  disabled={teacherAnalyzing || (!teacherSharing && !teacherTask)}
+                  className="flex items-center justify-center gap-2 bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-white font-bold py-4 rounded-2xl text-sm transition-all shadow-sm">
+                  {teacherAnalyzing
+                    ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> Thinking…</>
+                    : <><span className="text-lg">📸</span> Ask Max</>
+                  }
+                </button>
+
+                <button
+                  onClick={toggleAutoMode}
+                  disabled={!teacherSharing}
+                  className={`flex items-center justify-center gap-2 font-bold py-4 rounded-2xl text-sm transition-all shadow-sm border-2 ${
+                    teacherAutoMode
+                      ? 'bg-orange-500 hover:bg-orange-600 text-white border-orange-500'
+                      : 'bg-white hover:bg-gray-50 text-gray-700 border-gray-200 disabled:opacity-40'
+                  }`}>
+                  <span className="text-lg">{teacherAutoMode ? '⏹️' : '▶️'}</span>
+                  {teacherAutoMode ? 'Stop Auto Guide' : 'Auto Guide Me'}
+                </button>
+              </div>
+
+              <p className="text-center text-xs text-gray-400 leading-relaxed">
+                Max watches your screen every few seconds in Auto Guide mode.<br />
+                He'll tell you what to do next and read it out loud.
+              </p>
+
+              {/* History */}
+              {teacherHistory.length > 1 && (
+                <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                  <div className="flex items-center justify-between mb-3">
+                    <p className="text-sm font-bold text-gray-700">Steps So Far</p>
+                    <button onClick={() => { setTeacherHistory([]); setTeacherStep(null); }}
+                      className="text-xs text-gray-400 hover:text-gray-600">Clear</button>
+                  </div>
+                  <div className="space-y-2">
+                    {teacherHistory.map((h, i) => (
+                      <div key={i} className="flex items-start gap-2.5">
+                        <span className="w-5 h-5 rounded-full bg-violet-100 text-violet-700 text-[10px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">
+                          {i + 1}
+                        </span>
+                        <p className="text-sm text-gray-700 leading-snug">{h}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           );
         })()}
