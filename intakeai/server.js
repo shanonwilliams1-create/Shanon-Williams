@@ -20451,6 +20451,175 @@ app.delete('/api/notifications', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Referral Tracking (Feature 24) ────────────────────────────────────────────
+
+async function ensureReferralTables() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_referrals (
+      id               SERIAL PRIMARY KEY,
+      client_token     TEXT NOT NULL,
+      lead_token       TEXT,
+      referrer_type    TEXT NOT NULL DEFAULT 'client',
+      referrer_name    TEXT NOT NULL,
+      referrer_phone   TEXT,
+      referrer_email   TEXT,
+      referrer_token   TEXT,
+      source_label     TEXT,
+      notes            TEXT,
+      status           TEXT NOT NULL DEFAULT 'pending',
+      reward_amount    NUMERIC(10,2),
+      reward_paid      BOOLEAN NOT NULL DEFAULT FALSE,
+      reward_paid_at   TIMESTAMPTZ,
+      converted_at     TIMESTAMPTZ,
+      created_by       TEXT,
+      created_at       TIMESTAMPTZ DEFAULT NOW(),
+      updated_at       TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_referrals_client ON intakeai_referrals(client_token, status, created_at DESC);
+  `);
+}
+
+// GET /api/enterprise/referrals
+app.get('/api/enterprise/referrals', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct     = req.attorney.client_token;
+    const limit  = Math.min(parseInt(req.query.limit) || 50, 200);
+    const offset = parseInt(req.query.offset) || 0;
+    const status = req.query.status || null;
+    const rtype  = req.query.referrer_type || null;
+
+    let where = 'WHERE r.client_token = $1';
+    const params = [ct];
+    let pi = 2;
+    if (status) { where += ` AND r.status = $${pi++}`; params.push(status); }
+    if (rtype)  { where += ` AND r.referrer_type = $${pi++}`; params.push(rtype); }
+
+    const { rows } = await dbPool.query(
+      `SELECT r.*, l.caller_name, l.case_type, l.score
+       FROM intakeai_referrals r
+       LEFT JOIN intakeai_leads l ON l.lead_token = r.lead_token
+       ${where}
+       ORDER BY r.created_at DESC
+       LIMIT $${pi} OFFSET $${pi+1}`,
+      [...params, limit, offset]
+    );
+    const { rows: cnt } = await dbPool.query(
+      `SELECT COUNT(*) AS total FROM intakeai_referrals r ${where}`,
+      params.slice(0, pi - 1)
+    );
+    res.json({ referrals: rows, total: parseInt(cnt[0]?.total || 0) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/referrals/leaderboard — top referrers by conversions
+app.get('/api/enterprise/referrals/leaderboard', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct   = req.attorney.client_token;
+    const days = Math.min(parseInt(req.query.days) || 90, 365);
+    const { rows } = await dbPool.query(
+      `SELECT referrer_name, referrer_type, referrer_email,
+              COUNT(*)                                        AS total_referrals,
+              COUNT(*) FILTER (WHERE status='converted')     AS conversions,
+              COALESCE(SUM(reward_amount),0)                 AS total_rewards,
+              COALESCE(SUM(reward_amount) FILTER (WHERE reward_paid),0) AS paid_rewards,
+              MAX(created_at)                                AS last_referral_at
+       FROM intakeai_referrals
+       WHERE client_token=$1 AND created_at >= NOW() - ($2 || ' days')::interval
+       GROUP BY referrer_name, referrer_type, referrer_email
+       ORDER BY conversions DESC, total_referrals DESC
+       LIMIT 25`,
+      [ct, days]
+    );
+    res.json({ leaderboard: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/referrals/stats
+app.get('/api/enterprise/referrals/stats', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct   = req.attorney.client_token;
+    const days = Math.min(parseInt(req.query.days) || 30, 365);
+    const { rows } = await dbPool.query(
+      `SELECT
+         COUNT(*)                                                AS total,
+         COUNT(*) FILTER (WHERE status='converted')             AS converted,
+         COUNT(*) FILTER (WHERE status='pending')               AS pending,
+         COUNT(*) FILTER (WHERE reward_paid=TRUE)               AS rewards_paid_count,
+         COALESCE(SUM(reward_amount) FILTER (WHERE reward_paid),0) AS rewards_paid_amt,
+         COALESCE(SUM(reward_amount) FILTER (WHERE NOT reward_paid AND reward_amount IS NOT NULL),0) AS rewards_owed_amt,
+         ROUND(100.0 * COUNT(*) FILTER (WHERE status='converted') / NULLIF(COUNT(*),0), 1) AS conversion_rate
+       FROM intakeai_referrals
+       WHERE client_token=$1 AND created_at >= NOW() - ($2 || ' days')::interval`,
+      [ct, days]
+    );
+    res.json({ stats: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/enterprise/referrals
+app.post('/api/enterprise/referrals', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct = req.attorney.client_token;
+    const { lead_token, referrer_type, referrer_name, referrer_phone, referrer_email, referrer_token, source_label, notes, reward_amount } = req.body;
+    if (!referrer_name) return res.status(400).json({ error: 'referrer_name required' });
+    if (!['client','attorney','source','partner'].includes(referrer_type || 'client')) return res.status(400).json({ error: 'invalid referrer_type' });
+
+    const { rows } = await dbPool.query(
+      `INSERT INTO intakeai_referrals
+         (client_token, lead_token, referrer_type, referrer_name, referrer_phone, referrer_email, referrer_token, source_label, notes, reward_amount, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+      [ct, lead_token || null, referrer_type || 'client', referrer_name,
+       referrer_phone || null, referrer_email || null, referrer_token || null,
+       source_label || null, notes || null,
+       reward_amount != null ? parseFloat(reward_amount) : null,
+       req.attorney.attorney_token]
+    );
+    if (lead_token) {
+      logLeadActivity(lead_token, ct, 'note',
+        `🤝 Referral recorded from ${referrer_name} (${referrer_type || 'client'})`,
+        { referral_id: rows[0].id }, req.attorney.attorney_token, req.attorney.name
+      ).catch(() => {});
+    }
+    logAuditReq(req, 'referral_created', 'referral', referrer_name);
+    res.json({ referral: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// PATCH /api/enterprise/referrals/:id
+app.patch('/api/enterprise/referrals/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct = req.attorney.client_token;
+    const { status, reward_amount, reward_paid, notes, lead_token } = req.body;
+    const updates = [], vals = [ct, req.params.id];
+    let pi = 3;
+    if (status        !== undefined) { updates.push(`status=$${pi++}`);        vals.push(status);
+      if (status === 'converted') { updates.push(`converted_at=NOW()`); } }
+    if (reward_amount !== undefined) { updates.push(`reward_amount=$${pi++}`); vals.push(parseFloat(reward_amount)); }
+    if (reward_paid   !== undefined) { updates.push(`reward_paid=$${pi++}`);   vals.push(reward_paid);
+      if (reward_paid) { updates.push(`reward_paid_at=NOW()`); } }
+    if (notes         !== undefined) { updates.push(`notes=$${pi++}`);         vals.push(notes); }
+    if (lead_token    !== undefined) { updates.push(`lead_token=$${pi++}`);    vals.push(lead_token); }
+    if (!updates.length) return res.status(400).json({ error: 'Nothing to update' });
+    updates.push('updated_at=NOW()');
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_referrals SET ${updates.join(',')} WHERE client_token=$1 AND id=$2 RETURNING *`,
+      vals
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Not found' });
+    res.json({ referral: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// DELETE /api/enterprise/referrals/:id
+app.delete('/api/enterprise/referrals/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct = req.attorney.client_token;
+    await dbPool.query(`DELETE FROM intakeai_referrals WHERE id=$1 AND client_token=$2`, [req.params.id, ct]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── CSV Lead Import (Feature 17) ──────────────────────────────────────────────
 
 async function ensureImportTables() {
@@ -22256,6 +22425,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureAppointmentSchedulerTables())
     .then(() => ensureRoleTables())
     .then(() => ensureNotificationTables())
+    .then(() => ensureReferralTables())
     .then(() => ensureImportTables())
     .then(() => ensureClientPortalTables())
     .then(() => ensureFormBuilderTables())

@@ -773,6 +773,19 @@ export default function AttorneyDashboard() {
   const [reportDim, setReportDim]                 = useState('source');
   const [reportExporting, setReportExporting]     = useState(false);
 
+  // ── Referral Tracking (Feature 24) ────────────────────────────────────────
+  const [referrals, setReferrals]               = useState([]);
+  const [referralTotal, setReferralTotal]       = useState(0);
+  const [referralFetched, setReferralFetched]   = useState(false);
+  const [referralLoading, setReferralLoading]   = useState(false);
+  const [referralStats, setReferralStats]       = useState(null);
+  const [referralLeader, setReferralLeader]     = useState([]);
+  const [referralDays, setReferralDays]         = useState(30);
+  const [referralStatusFilter, setReferralStatusFilter] = useState('all');
+  const [referralCompose, setReferralCompose]   = useState(false);
+  const [referralSaving, setReferralSaving]     = useState(false);
+  const [referralEditing, setReferralEditing]   = useState(null);
+
   // ── Notification Center (Feature 23) ──────────────────────────────────────
   const [notifications, setNotifications]       = useState([]);
   const [notifUnread, setNotifUnread]           = useState(0);
@@ -2523,6 +2536,53 @@ export default function AttorneyDashboard() {
       a.click();
       URL.revokeObjectURL(a.href);
     } catch { /* silent */ } finally { setReportExporting(false); }
+  };
+
+  // ── Referral helpers (Feature 24) ────────────────────────────────────────────
+
+  const fetchReferrals = async (status, days) => {
+    setReferralLoading(true);
+    try {
+      const st = status !== undefined ? status : referralStatusFilter;
+      const d  = days   !== undefined ? days   : referralDays;
+      const qs = `?limit=100${st !== 'all' ? `&status=${st}` : ''}`;
+      const [r1, r2, r3] = await Promise.all([
+        fetch(`/api/enterprise/referrals${qs}`, { credentials: 'include' }).then(r => r.json()),
+        fetch(`/api/enterprise/referrals/stats?days=${d}`, { credentials: 'include' }).then(r => r.json()),
+        fetch(`/api/enterprise/referrals/leaderboard?days=${d}`, { credentials: 'include' }).then(r => r.json()),
+      ]);
+      setReferrals(r1.referrals || []);
+      setReferralTotal(r1.total || 0);
+      setReferralStats(r2.stats || null);
+      setReferralLeader(r3.leaderboard || []);
+      setReferralFetched(true);
+    } catch {} finally { setReferralLoading(false); }
+  };
+
+  const saveReferral = async (payload) => {
+    setReferralSaving(true);
+    try {
+      const isEdit = payload.id;
+      const url    = isEdit ? `/api/enterprise/referrals/${payload.id}` : '/api/enterprise/referrals';
+      const res    = await fetch(url, {
+        method: isEdit ? 'PATCH' : 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Save failed');
+      setReferralCompose(false);
+      setReferralEditing(null);
+      fetchReferrals();
+    } catch (e) { alert(e.message); } finally { setReferralSaving(false); }
+  };
+
+  const deleteReferral = async (id) => {
+    if (!confirm('Delete this referral record?')) return;
+    try {
+      await fetch(`/api/enterprise/referrals/${id}`, { method: 'DELETE', credentials: 'include' });
+      fetchReferrals();
+    } catch {}
   };
 
   // ── Notification helpers (Feature 23) ────────────────────────────────────────
@@ -8148,6 +8208,7 @@ export default function AttorneyDashboard() {
                   { id: 'outreach',      label: `📨 Outreach${outreachTotal > 0 ? ` (${outreachTotal})` : ''}` },
                   { id: 'scheduler',     label: `📅 Appointments${apptTotal > 0 ? ` (${apptTotal})` : ''}` },
                   ...(attorney?.is_firm_admin ? [{ id: 'roles', label: `🔑 Roles${roles.length > 0 ? ` (${roles.length})` : ''}` }] : []),
+                  { id: 'referrals',     label: `🤝 Referrals${referralTotal > 0 ? ` (${referralTotal})` : ''}` },
                   { id: 'webhooks',      label: `🔌 Webhooks${webhooks.filter(w=>w.active).length > 0 ? ` (${webhooks.filter(w=>w.active).length})` : ''}` },
                   ...(attorney?.is_firm_admin ? [
                     { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
@@ -8180,6 +8241,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'outreach'     && !outreachFetched)  { fetchOutreachMsgs(); fetchOutreachTemplates(); }
                     if (v.id === 'scheduler'    && !apptFetched)              fetchAppointments();
                     if (v.id === 'roles'        && !rolesFetched)  { fetchRoles(); fetchRoleAttnys(); }
+                    if (v.id === 'referrals'    && !referralFetched)          fetchReferrals();
                     if (v.id === 'webhooks'     && !webhooksFetched)           fetchWebhooks();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
@@ -13556,6 +13618,270 @@ export default function AttorneyDashboard() {
                         </div>
                       </>
                     )}
+                  </div>
+                );
+              })()}
+
+              {/* ── Referral Tracking (Feature 24) ── */}
+              {enterpriseView === 'referrals' && (() => {
+                const STATUS_OPTS = ['all','pending','qualified','converted','lost'];
+                const RTYPE_ICONS = { client: '👤', attorney: '⚖️', source: '📡', partner: '🤝' };
+                const STATUS_COLORS = {
+                  pending:   'bg-yellow-100 text-yellow-700',
+                  qualified: 'bg-blue-100 text-blue-700',
+                  converted: 'bg-green-100 text-green-700',
+                  lost:      'bg-gray-100 text-gray-500',
+                };
+                const DAYS_OPTS = [7,30,60,90,180,365];
+
+                const ReferralModal = ({ editing }) => {
+                  const isNew = !editing;
+                  const init  = editing || {};
+                  const [rname,  setRname]  = useState(init.referrer_name || '');
+                  const [rtype,  setRtype]  = useState(init.referrer_type || 'client');
+                  const [rphone, setRphone] = useState(init.referrer_phone || '');
+                  const [remail, setRemail] = useState(init.referrer_email || '');
+                  const [src,    setSrc]    = useState(init.source_label || '');
+                  const [notes,  setNotes]  = useState(init.notes || '');
+                  const [reward, setReward] = useState(init.reward_amount != null ? String(init.reward_amount) : '');
+                  const [leadTok,setLeadTok]= useState(init.lead_token || '');
+                  const [status, setStatus] = useState(init.status || 'pending');
+                  const [paid,   setPaid]   = useState(init.reward_paid || false);
+
+                  return (
+                    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={() => { setReferralCompose(false); setReferralEditing(null); }}>
+                      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+                        <div className="flex items-center justify-between p-6 border-b border-gray-100 sticky top-0 bg-white rounded-t-2xl">
+                          <h3 className="text-lg font-bold text-gray-900">{isNew ? 'Record Referral' : 'Edit Referral'}</h3>
+                          <button onClick={() => { setReferralCompose(false); setReferralEditing(null); }} className="text-gray-400 hover:text-gray-600 text-xl leading-none">&times;</button>
+                        </div>
+                        <div className="p-6 space-y-4">
+                          {/* Referrer type */}
+                          <div>
+                            <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">Referrer Type</label>
+                            <div className="grid grid-cols-4 gap-2">
+                              {['client','attorney','source','partner'].map(t => (
+                                <button key={t} onClick={() => setRtype(t)}
+                                  className={`py-2 rounded-xl border text-sm font-semibold capitalize transition-all ${rtype === t ? 'bg-violet-600 text-white border-violet-600' : 'border-gray-200 text-gray-600 hover:border-violet-300'}`}>
+                                  {RTYPE_ICONS[t]} {t}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          <div>
+                            <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Referrer Name <span className="text-red-500">*</span></label>
+                            <input value={rname} onChange={e => setRname(e.target.value)} placeholder="Full name"
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                          </div>
+                          <div className="grid grid-cols-2 gap-3">
+                            <div>
+                              <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Phone</label>
+                              <input value={rphone} onChange={e => setRphone(e.target.value)} placeholder="+1 (555) 000-0000"
+                                className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Email</label>
+                              <input type="email" value={remail} onChange={e => setRemail(e.target.value)} placeholder="email@example.com"
+                                className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                            </div>
+                          </div>
+                          {rtype === 'source' && (
+                            <div>
+                              <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Source Label</label>
+                              <input value={src} onChange={e => setSrc(e.target.value)} placeholder="e.g. Google Ads, Radio Ad, Billboard"
+                                className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                            </div>
+                          )}
+                          <div>
+                            <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Linked Lead Token</label>
+                            <input value={leadTok} onChange={e => setLeadTok(e.target.value)} placeholder="lead_tok_… (optional)"
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                          </div>
+                          {!isNew && (
+                            <div>
+                              <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Status</label>
+                              <select value={status} onChange={e => setStatus(e.target.value)}
+                                className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400">
+                                {STATUS_OPTS.filter(s=>s!=='all').map(s => <option key={s} value={s}>{s.charAt(0).toUpperCase()+s.slice(1)}</option>)}
+                              </select>
+                            </div>
+                          )}
+                          <div className="grid grid-cols-2 gap-3 items-end">
+                            <div>
+                              <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Reward Amount ($)</label>
+                              <input type="number" min="0" step="0.01" value={reward} onChange={e => setReward(e.target.value)} placeholder="0.00"
+                                className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                            </div>
+                            {!isNew && (
+                              <label className="flex items-center gap-2 cursor-pointer pb-1">
+                                <input type="checkbox" checked={paid} onChange={e => setPaid(e.target.checked)} className="accent-violet-600 w-4 h-4" />
+                                <span className="text-sm font-semibold text-gray-700">Reward Paid</span>
+                              </label>
+                            )}
+                          </div>
+                          <div>
+                            <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Notes</label>
+                            <textarea rows={3} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Internal notes…"
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                          </div>
+                        </div>
+                        <div className="flex justify-end gap-3 px-6 pb-6 sticky bottom-0 bg-white border-t border-gray-100 pt-4 rounded-b-2xl">
+                          <button onClick={() => { setReferralCompose(false); setReferralEditing(null); }} className="text-sm text-gray-600 font-medium px-4 py-2">Cancel</button>
+                          <button disabled={!rname || referralSaving}
+                            onClick={() => saveReferral(isNew
+                              ? { referrer_name: rname, referrer_type: rtype, referrer_phone: rphone||undefined, referrer_email: remail||undefined, source_label: src||undefined, notes: notes||undefined, reward_amount: reward||undefined, lead_token: leadTok||undefined }
+                              : { id: editing.id, referrer_name: rname, referrer_type: rtype, referrer_phone: rphone||undefined, referrer_email: remail||undefined, source_label: src||undefined, notes: notes||undefined, reward_amount: reward||undefined, lead_token: leadTok||undefined, status, reward_paid: paid }
+                            )}
+                            className="px-5 py-2 bg-violet-600 text-white text-sm font-bold rounded-xl hover:bg-violet-700 disabled:opacity-40 transition-all">
+                            {referralSaving ? 'Saving…' : isNew ? 'Record Referral' : 'Save Changes'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                };
+
+                const fmt$ = (v) => v != null ? `$${parseFloat(v).toFixed(2)}` : '—';
+
+                return (
+                  <div className="space-y-6">
+                    {(referralCompose || referralEditing) && <ReferralModal editing={referralEditing} />}
+
+                    {/* Header */}
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h2 className="text-xl font-bold text-gray-900">Referral Tracking</h2>
+                        <p className="text-sm text-gray-500 mt-0.5">Track every client, attorney, and source referral — and the rewards you owe.</p>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <select value={referralDays} onChange={e => { setReferralDays(+e.target.value); fetchReferrals(undefined, +e.target.value); }}
+                          className="border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400">
+                          {DAYS_OPTS.map(d => <option key={d} value={d}>Last {d} days</option>)}
+                        </select>
+                        <button onClick={() => { setReferralEditing(null); setReferralCompose(true); }}
+                          className="flex items-center gap-2 px-4 py-2 bg-violet-600 text-white text-sm font-bold rounded-xl hover:bg-violet-700 transition-all">
+                          <Plus size={15} /> Record Referral
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Stats */}
+                    {referralStats && (
+                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                        {[
+                          { label: 'Total Referrals',     val: referralStats.total || 0,           icon: '🤝', sub: null },
+                          { label: 'Converted',           val: referralStats.converted || 0,        icon: '✅', sub: `${referralStats.conversion_rate || 0}% rate` },
+                          { label: 'Rewards Paid',        val: fmt$(referralStats.rewards_paid_amt),icon: '💸', sub: `${referralStats.rewards_paid_count || 0} payments` },
+                          { label: 'Rewards Owed',        val: fmt$(referralStats.rewards_owed_amt),icon: '⏳', sub: 'unpaid' },
+                        ].map(s => (
+                          <div key={s.label} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 text-center">
+                            <div className="text-2xl mb-1">{s.icon}</div>
+                            <p className="text-2xl font-bold text-gray-900 tabular-nums">{s.val}</p>
+                            <p className="text-xs text-gray-500 mt-0.5">{s.label}</p>
+                            {s.sub && <p className="text-xs text-gray-400 mt-0.5">{s.sub}</p>}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Leaderboard */}
+                    {referralLeader.length > 0 && (
+                      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm">
+                        <div className="px-5 py-4 border-b border-gray-50">
+                          <h3 className="text-sm font-bold text-gray-700">Top Referrers</h3>
+                        </div>
+                        <div className="divide-y divide-gray-50">
+                          {referralLeader.slice(0, 10).map((r, i) => (
+                            <div key={i} className="flex items-center gap-4 px-5 py-3">
+                              <span className="text-lg font-bold text-gray-400 w-6 text-center shrink-0">{i + 1}</span>
+                              <span className="text-xl shrink-0">{RTYPE_ICONS[r.referrer_type] || '👤'}</span>
+                              <div className="flex-1 min-w-0">
+                                <p className="text-sm font-semibold text-gray-900">{r.referrer_name}</p>
+                                {r.referrer_email && <p className="text-xs text-gray-400">{r.referrer_email}</p>}
+                              </div>
+                              <div className="flex items-center gap-4 text-right">
+                                <div>
+                                  <p className="text-sm font-bold text-gray-900 tabular-nums">{r.conversions}</p>
+                                  <p className="text-xs text-gray-400">converted</p>
+                                </div>
+                                <div>
+                                  <p className="text-sm font-bold text-gray-900 tabular-nums">{r.total_referrals}</p>
+                                  <p className="text-xs text-gray-400">total</p>
+                                </div>
+                                {parseFloat(r.total_rewards) > 0 && (
+                                  <div>
+                                    <p className="text-sm font-bold text-green-700 tabular-nums">{fmt$(r.total_rewards)}</p>
+                                    <p className="text-xs text-gray-400">rewards</p>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Referral list */}
+                    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm">
+                      <div className="flex items-center justify-between px-5 py-4 border-b border-gray-50">
+                        <h3 className="text-sm font-bold text-gray-700">All Referrals</h3>
+                        <div className="flex gap-1 flex-wrap">
+                          {STATUS_OPTS.map(s => (
+                            <button key={s}
+                              onClick={() => { setReferralStatusFilter(s); fetchReferrals(s); }}
+                              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${referralStatusFilter === s ? 'bg-violet-600 text-white' : 'text-gray-500 hover:bg-gray-100'}`}>
+                              {s === 'all' ? 'All' : s.charAt(0).toUpperCase()+s.slice(1)}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {referralLoading ? (
+                        <div className="flex justify-center py-12"><div className="w-6 h-6 border-2 border-violet-600 border-t-transparent rounded-full animate-spin" /></div>
+                      ) : referrals.length === 0 ? (
+                        <div className="text-center py-12">
+                          <div className="text-4xl mb-3">🤝</div>
+                          <p className="text-sm text-gray-500">No referrals recorded yet.</p>
+                          <button onClick={() => setReferralCompose(true)} className="mt-3 text-sm text-violet-600 font-semibold hover:underline">Record your first referral</button>
+                        </div>
+                      ) : (
+                        <div className="divide-y divide-gray-50">
+                          {referrals.map(r => (
+                            <div key={r.id} className="flex items-start gap-4 px-5 py-4 hover:bg-gray-50">
+                              <span className="text-xl shrink-0 mt-0.5">{RTYPE_ICONS[r.referrer_type] || '👤'}</span>
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap mb-0.5">
+                                  <p className="text-sm font-bold text-gray-900">{r.referrer_name}</p>
+                                  <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${STATUS_COLORS[r.status] || 'bg-gray-100 text-gray-500'}`}>{r.status}</span>
+                                  {r.reward_paid && <span className="text-xs px-2 py-0.5 rounded-full bg-green-100 text-green-700 font-semibold">Reward Paid</span>}
+                                </div>
+                                <p className="text-xs text-gray-500">
+                                  {[r.referrer_phone, r.referrer_email, r.source_label].filter(Boolean).join(' · ')}
+                                </p>
+                                {r.caller_name && <p className="text-xs text-gray-400 mt-0.5">Lead: {r.caller_name}{r.case_type ? ` · ${r.case_type}` : ''}</p>}
+                                {r.notes && <p className="text-xs text-gray-400 mt-0.5 line-clamp-1">{r.notes}</p>}
+                                <p className="text-xs text-gray-400 mt-0.5">{new Date(r.created_at).toLocaleDateString()}</p>
+                              </div>
+                              <div className="shrink-0 text-right">
+                                {r.reward_amount != null && (
+                                  <p className={`text-sm font-bold tabular-nums ${r.reward_paid ? 'text-green-600' : 'text-gray-700'}`}>{fmt$(r.reward_amount)}</p>
+                                )}
+                                <div className="flex gap-2 mt-1 justify-end">
+                                  {r.status !== 'converted' && (
+                                    <button onClick={() => saveReferral({ id: r.id, status: 'converted' })} className="text-xs text-green-600 font-medium hover:underline">Convert</button>
+                                  )}
+                                  {r.reward_amount != null && !r.reward_paid && (
+                                    <button onClick={() => saveReferral({ id: r.id, reward_paid: true })} className="text-xs text-violet-600 font-medium hover:underline">Mark Paid</button>
+                                  )}
+                                  <button onClick={() => setReferralEditing(r)} className="text-xs text-gray-600 font-medium hover:underline">Edit</button>
+                                  <button onClick={() => deleteReferral(r.id)} className="text-xs text-red-500 font-medium hover:underline">Delete</button>
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 );
               })()}
