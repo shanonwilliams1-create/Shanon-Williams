@@ -883,6 +883,95 @@ function MemoryMaker({ onDrop, onDownload }) {
   );
 }
 
+/* ─── HowItWorks — simple guide modal ───────────────────────────────────── */
+function HowItWorks({ onClose }) {
+  const [screen, setScreen] = useState(0); // 0 = stickers, 1 = biz card
+
+  const guides = [
+    {
+      title: '🎨 Sending a Sticker',
+      color: '#8b5cf6',
+      steps: [
+        { icon: '👇', title: 'Pick any sticker', body: 'Browse the packs tab and find a sticker you like.' },
+        { icon: '💨', title: 'Tap the 💨 button', body: 'Choose how long it stays alive — 1 hour, 24 hours, or forever. Tap Create Drop Link.' },
+        { icon: '📱', title: 'Send the link', body: 'Copy the link and paste it in any text, DM, or group chat. The person on the other end taps it and sees the sticker.' },
+      ],
+      tip: 'Set it to "Poof" and the sticker vanishes the second they open it — great for a surprise.',
+    },
+    {
+      title: '💼 Your Business Card',
+      color: '#10b981',
+      steps: [
+        { icon: '✏️', title: 'Fill in your info', body: 'Tap the 💼 tab. Add your name, phone, email, and your payment links (Cash App, Venmo, etc.).' },
+        { icon: '✨', title: 'Generate your card', body: 'Tap Generate. You get a link like stickerdrop.com/card/yourname — share it anywhere.' },
+        { icon: '🔄', title: 'Set to Always attach', body: 'Choose "Always" at the top of the 💼 tab. Now every sticker drop you send automatically includes your card link — one tap and they can pay you or save your contact.' },
+      ],
+      tip: 'Paste your card link at the bottom of every invoice. Clients tap once and pay directly.',
+    },
+  ];
+
+  const g = guides[screen];
+
+  return (
+    <div style={{ position:'fixed', inset:0, zIndex:9800, display:'flex', alignItems:'flex-end', justifyContent:'center', background:'rgba(0,0,0,0.7)' }} onClick={onClose}>
+      <div style={{ width:'100%', maxWidth:'520px', background:'#0d0d1a', borderRadius:'2rem 2rem 0 0', padding:'0', border:'1px solid rgba(255,255,255,0.08)', maxHeight:'88vh', display:'flex', flexDirection:'column' }} onClick={e => e.stopPropagation()}>
+
+        {/* Drag handle */}
+        <div style={{ padding:'1rem 0 0', display:'flex', justifyContent:'center' }}>
+          <div style={{ width:'40px', height:'4px', borderRadius:'99px', background:'rgba(255,255,255,0.15)' }} />
+        </div>
+
+        {/* Tab switcher */}
+        <div style={{ display:'flex', gap:'0.4rem', padding:'1rem 1.5rem 0' }}>
+          {guides.map((g, i) => (
+            <button key={i} onClick={() => setScreen(i)} style={{ flex:1, padding:'0.6rem', borderRadius:'0.8rem', border:`1px solid ${screen===i ? g.color+'88' : 'rgba(255,255,255,0.08)'}`, background: screen===i ? g.color+'18' : 'rgba(255,255,255,0.03)', color: screen===i ? '#fff' : '#64748b', fontWeight:800, fontSize:'0.85rem', cursor:'pointer' }}>
+              {g.title}
+            </button>
+          ))}
+        </div>
+
+        {/* Content */}
+        <div style={{ padding:'1.5rem', overflowY:'auto', flex:1 }}>
+          <div style={{ display:'flex', flexDirection:'column', gap:'1rem', marginBottom:'1.25rem' }}>
+            {g.steps.map((s, i) => (
+              <div key={i} style={{ display:'flex', gap:'1rem', alignItems:'flex-start', padding:'1rem', background:'rgba(255,255,255,0.03)', borderRadius:'1rem', border:'1px solid rgba(255,255,255,0.06)' }}>
+                <div style={{ width:'42px', height:'42px', borderRadius:'0.75rem', background:`${g.color}22`, border:`1px solid ${g.color}44`, display:'flex', alignItems:'center', justifyContent:'center', fontSize:'1.3rem', flexShrink:0 }}>
+                  {s.icon}
+                </div>
+                <div>
+                  <div style={{ display:'flex', alignItems:'center', gap:'0.5rem', marginBottom:'0.25rem' }}>
+                    <span style={{ width:'20px', height:'20px', borderRadius:'50%', background:g.color, color:'#fff', fontWeight:900, fontSize:'0.7rem', display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>{i+1}</span>
+                    <p style={{ color:'#fff', fontWeight:800, fontSize:'0.9rem', margin:0 }}>{s.title}</p>
+                  </div>
+                  <p style={{ color:'#94a3b8', fontSize:'0.83rem', lineHeight:1.55, margin:0 }}>{s.body}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Pro tip */}
+          <div style={{ background:`${g.color}12`, border:`1px solid ${g.color}33`, borderRadius:'0.9rem', padding:'0.85rem 1rem' }}>
+            <p style={{ color: g.color === '#8b5cf6' ? '#c4b5fd' : '#34d399', fontWeight:800, fontSize:'0.78rem', margin:'0 0 0.25rem' }}>💡 Pro tip</p>
+            <p style={{ color:'#94a3b8', fontSize:'0.82rem', lineHeight:1.5, margin:0 }}>{g.tip}</p>
+          </div>
+        </div>
+
+        <div style={{ padding:'0 1.5rem 2rem' }}>
+          {screen === 0 ? (
+            <button onClick={() => setScreen(1)} style={{ width:'100%', padding:'0.85rem', borderRadius:'1rem', border:'none', cursor:'pointer', fontWeight:900, fontSize:'0.95rem', background:'linear-gradient(135deg,#10b981,#8b5cf6)', color:'#fff' }}>
+              Next: Business Card →
+            </button>
+          ) : (
+            <button onClick={onClose} style={{ width:'100%', padding:'0.85rem', borderRadius:'1rem', border:'none', cursor:'pointer', fontWeight:900, fontSize:'0.95rem', background:'linear-gradient(135deg,#8b5cf6,#ec4899)', color:'#fff' }}>
+              Got it — let's go! 🚀
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ─── NoteModal — bottom-sheet for writing / reading sticker notes ──────── */
 function NoteModal({ sticker, packName, existing, onSave, onClose }) {
   const [text, setText] = useState(existing || '');
@@ -1015,7 +1104,8 @@ function StorePage() {
   const [stickerNotes, setStickerNotes] = useState(() => {
     try { return JSON.parse(localStorage.getItem('sd_notes') || '{}'); } catch { return {}; }
   });
-  const [noteModal, setNoteModal] = useState(null); // { sticker, packName }
+  const [noteModal, setNoteModal]   = useState(null); // { sticker, packName }
+  const [showHelp, setShowHelp]     = useState(false);
 
   const saveNote = (stickerId, text) => {
     setStickerNotes(prev => {
@@ -1117,6 +1207,7 @@ function StorePage() {
     <div style={{ minHeight:'100vh' }}>
       {dropModal && <DropModal sticker={dropModal.sticker} packId={dropModal.packId} onClose={() => setDropModal(null)} />}
       {noteModal && <NoteModal sticker={noteModal.sticker} packName={noteModal.packName} existing={stickerNotes[noteModal.sticker?.id] || ''} onSave={(text) => saveNote(noteModal.sticker.id, text)} onClose={() => setNoteModal(null)} />}
+      {showHelp && <HowItWorks onClose={() => setShowHelp(false)} />}
 
       {/* SPLATTER OVERLAY */}
       {splatter && (
@@ -1164,7 +1255,7 @@ function StorePage() {
           <span style={{ fontWeight:900, fontSize:'1.25rem', letterSpacing:'-0.02em', background:'linear-gradient(90deg,#a78bfa 0%,#f472b6 60%,#fb923c 100%)', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent' }}>StickerDrop</span>
           <span style={{ fontSize:'0.62rem', color:'#64748b' }}>stickerdrop.com</span>
         </div>
-        <div style={{ display:'flex', gap:'0.4rem' }}>
+        <div style={{ display:'flex', gap:'0.4rem', alignItems:'center' }}>
           {TABS.map(([t, icon]) => (
             <button key={t} onClick={() => setTab(t)} style={{
               padding:'0.4rem 0.9rem', borderRadius:'999px', border:'none', cursor:'pointer',
@@ -1173,6 +1264,10 @@ function StorePage() {
               color:'#fff',
             }}>{icon}</button>
           ))}
+          <button onClick={() => setShowHelp(true)} title="How it works"
+            style={{ width:'32px', height:'32px', borderRadius:'50%', border:'1px solid rgba(255,255,255,0.15)', background:'rgba(255,255,255,0.06)', color:'#94a3b8', cursor:'pointer', fontWeight:900, fontSize:'0.85rem', display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>
+            ?
+          </button>
         </div>
       </nav>
 
