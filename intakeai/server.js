@@ -8505,6 +8505,104 @@ app.get('/api/attorney/stats', requireAttorneyAuth, async (req, res) => {
   }
 });
 
+// GET /api/attorney/briefing — Morning Briefing (Feature 33)
+// Aggregates overdue tasks, approaching SOL, hot alerts, and uncontacted leads
+app.get('/api/attorney/briefing', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.json({ tasks_overdue: [], tasks_today: [], sol_urgent: [], hot_alerts: [], uncontacted: [], notif_unread: 0 });
+  const ct = req.attorney.client_token;
+  const at = req.attorney.attorney_token;
+  const isAdmin = req.attorney.is_firm_admin;
+  try {
+    const [overdueR, todayR, solR, alertsR, uncontactedR, notifR] = await Promise.all([
+      // Overdue tasks assigned to this attorney
+      dbPool.query(`
+        SELECT t.id, t.title, t.priority, t.due_at, t.task_type, l.caller_name
+        FROM intakeai_tasks t
+        LEFT JOIN intakeai_leads l ON l.lead_token = t.lead_token
+        WHERE t.client_token=$1
+          AND (t.assigned_to=$2 OR ($3 AND t.assigned_to IS NULL))
+          AND t.status NOT IN ('done','cancelled')
+          AND t.due_at < NOW()
+        ORDER BY t.priority DESC, t.due_at ASC
+        LIMIT 10
+      `, [ct, at, isAdmin]),
+
+      // Tasks due today (not overdue)
+      dbPool.query(`
+        SELECT t.id, t.title, t.priority, t.due_at, t.task_type, l.caller_name
+        FROM intakeai_tasks t
+        LEFT JOIN intakeai_leads l ON l.lead_token = t.lead_token
+        WHERE t.client_token=$1
+          AND (t.assigned_to=$2 OR ($3 AND t.assigned_to IS NULL))
+          AND t.status NOT IN ('done','cancelled')
+          AND t.due_at >= NOW()
+          AND t.due_at < NOW() + INTERVAL '24 hours'
+        ORDER BY t.due_at ASC
+        LIMIT 10
+      `, [ct, at, isAdmin]),
+
+      // SOL deadlines in the next 14 days for leads assigned to this attorney
+      dbPool.query(`
+        SELECT s.lead_token, s.sol_deadline, s.notes,
+               (s.sol_deadline - CURRENT_DATE)::int AS days_remaining,
+               l.caller_name, l.case_type
+        FROM intakeai_sol_tracker s
+        JOIN intakeai_leads l ON l.lead_token = s.lead_token
+        WHERE s.client_token=$1
+          AND l.claimed_by=$2
+          AND s.sol_deadline IS NOT NULL
+          AND s.sol_deadline >= CURRENT_DATE
+          AND s.sol_deadline <= CURRENT_DATE + INTERVAL '14 days'
+        ORDER BY s.sol_deadline ASC
+        LIMIT 10
+      `, [ct, at]),
+
+      // Unresolved hot alerts on leads assigned to this attorney (or all, if admin)
+      dbPool.query(`
+        SELECT h.id, h.lead_token, h.alert_type, h.score, h.age_hours, h.created_at,
+               l.caller_name, l.case_type
+        FROM intakeai_hot_alerts h
+        JOIN intakeai_leads l ON l.lead_token = h.lead_token
+        WHERE h.client_token=$1
+          AND NOT h.acted_on
+          AND (h.attorney_token=$2 OR $3)
+        ORDER BY h.created_at DESC
+        LIMIT 5
+      `, [ct, at, isAdmin]),
+
+      // Leads assigned to this attorney with no first_contacted_at, older than 1 hour
+      dbPool.query(`
+        SELECT lead_token, caller_name, case_type, caller_state, score, created_at,
+               EXTRACT(EPOCH FROM (NOW() - created_at)) / 3600 AS age_hours
+        FROM intakeai_leads
+        WHERE client_token=$1
+          AND claimed_by=$2
+          AND first_contacted_at IS NULL
+          AND status NOT IN ('closed','not_interested','lost')
+          AND created_at < NOW() - INTERVAL '1 hour'
+        ORDER BY score DESC NULLS LAST, created_at ASC
+        LIMIT 5
+      `, [ct, at]),
+
+      // Unread notifications
+      dbPool.query(`
+        SELECT COUNT(*) AS cnt FROM intakeai_notifications
+        WHERE client_token=$1 AND attorney_token=$2 AND is_read=FALSE
+      `, [ct, at]),
+    ]);
+
+    res.json({
+      tasks_overdue:  overdueR.rows,
+      tasks_today:    todayR.rows,
+      sol_urgent:     solR.rows,
+      hot_alerts:     alertsR.rows,
+      uncontacted:    uncontactedR.rows,
+      notif_unread:   parseInt(notifR.rows[0]?.cnt || 0),
+      generated_at:   new Date().toISOString(),
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Voicemail Routes ──────────────────────────────────────────────────────────
 
 // GET /api/attorney/voicemails — list all voicemails for this firm

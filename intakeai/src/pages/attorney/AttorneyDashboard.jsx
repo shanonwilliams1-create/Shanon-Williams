@@ -450,6 +450,11 @@ export default function AttorneyDashboard() {
   const [stats, setStats]                         = useState(null);
   const [statsFetched, setStatsFetched]           = useState(false);
 
+  // ── Morning Briefing (Feature 33) ─────────────────────────────────────────
+  const [briefing, setBriefing]               = useState(null);
+  const [briefingLoading, setBriefingLoading] = useState(false);
+  const [briefingFetched, setBriefingFetched] = useState(false);
+
   // Lead status/notes inline editing
   const [leadStatus, setLeadStatus]               = useState({}); // token → attorney_status
   const [leadNotes, setLeadNotes]                 = useState({}); // token → notes text
@@ -1125,6 +1130,16 @@ export default function AttorneyDashboard() {
       if (res.ok) { setStats(await res.json()); setStatsFetched(true); }
     } catch {}
   }, []);
+
+  const fetchBriefing = async () => {
+    setBriefingLoading(true);
+    try {
+      const res  = await fetch('/api/attorney/briefing', { credentials: 'include' });
+      const data = await res.json();
+      setBriefing(data);
+      setBriefingFetched(true);
+    } catch { /* silent */ } finally { setBriefingLoading(false); }
+  };
 
   const updateLead = async (token, updates) => {
     setLeadSaving(p => ({ ...p, [token]: true }));
@@ -4100,6 +4115,7 @@ export default function AttorneyDashboard() {
     if (tab === 'custom'       && !requestsFetched)  fetchCustomRequests();
     if (tab === 'widget'       && !widgetFetched)    fetchWidgetSettings();
     if (tab === 'home'         && !statsFetched)     fetchStats();
+    if (tab === 'home'         && !briefingFetched)  fetchBriefing();
     if (tab === 'probono'      && !proBonoFetched)   { fetchProBono(); fetchProBonoSummary(); }
     if (tab === 'enterprise'   && !enterpriseFetched) fetchEnterprise();
     if (tab === 'enterprise')  {
@@ -7401,6 +7417,206 @@ export default function AttorneyDashboard() {
                 </div>
               ))}
             </div>
+
+            {/* ── Morning Briefing (Feature 33) ── */}
+            {(() => {
+              const totalItems = briefing
+                ? briefing.tasks_overdue.length + briefing.tasks_today.length +
+                  briefing.sol_urgent.length + briefing.hot_alerts.length +
+                  briefing.uncontacted.length
+                : 0;
+              const hasUrgent = briefing &&
+                (briefing.tasks_overdue.length > 0 || briefing.sol_urgent.length > 0 || briefing.hot_alerts.length > 0);
+
+              return (
+                <div className={`rounded-2xl border shadow-sm p-4 ${
+                  hasUrgent ? 'border-red-100 bg-red-50' :
+                  totalItems > 0 ? 'border-amber-100 bg-amber-50' :
+                  'border-gray-100 bg-white'
+                }`}>
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-base">🌅</span>
+                      <p className="text-sm font-bold text-gray-900">Morning Briefing</p>
+                      {briefing && totalItems > 0 && (
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          hasUrgent ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'
+                        }`}>
+                          {totalItems} item{totalItems !== 1 ? 's' : ''} need attention
+                        </span>
+                      )}
+                      {briefing && totalItems === 0 && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-green-100 text-green-700">All clear</span>
+                      )}
+                    </div>
+                    <button
+                      onClick={() => { setBriefingFetched(false); fetchBriefing(); }}
+                      disabled={briefingLoading}
+                      className="text-[10px] text-gray-400 hover:text-gray-600 disabled:opacity-40 transition">
+                      {briefingLoading ? '…' : '↻ Refresh'}
+                    </button>
+                  </div>
+
+                  {briefingLoading && !briefing && (
+                    <div className="flex items-center gap-2 py-3">
+                      <div className="w-4 h-4 border-2 border-violet-400 border-t-transparent rounded-full animate-spin flex-shrink-0" />
+                      <p className="text-xs text-gray-400">Loading your briefing…</p>
+                    </div>
+                  )}
+
+                  {briefing && totalItems === 0 && (
+                    <p className="text-sm text-gray-500">
+                      You're all caught up — no overdue tasks, no urgent SOL deadlines, and no uncontacted leads. Keep it up! ✅
+                    </p>
+                  )}
+
+                  {briefing && totalItems > 0 && (
+                    <div className="space-y-3">
+
+                      {/* Overdue tasks */}
+                      {briefing.tasks_overdue.length > 0 && (
+                        <div>
+                          <p className="text-[10px] font-bold text-red-500 uppercase tracking-wide mb-1.5">
+                            🔴 Overdue Tasks ({briefing.tasks_overdue.length})
+                          </p>
+                          <div className="space-y-1.5">
+                            {briefing.tasks_overdue.slice(0, 3).map(t => (
+                              <div key={t.id} className="flex items-start gap-2 text-xs">
+                                <span className="flex-shrink-0 mt-0.5 text-red-500">⚠</span>
+                                <div className="flex-1 min-w-0">
+                                  <span className="font-semibold text-gray-800">{t.title}</span>
+                                  {t.caller_name && <span className="text-gray-400"> — {t.caller_name}</span>}
+                                  <span className="text-red-400 ml-1">
+                                    · was due {new Date(t.due_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                                  </span>
+                                </div>
+                              </div>
+                            ))}
+                            {briefing.tasks_overdue.length > 3 && (
+                              <p className="text-[10px] text-red-400 pl-4">+{briefing.tasks_overdue.length - 3} more overdue</p>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* SOL deadlines */}
+                      {briefing.sol_urgent.length > 0 && (
+                        <div>
+                          <p className="text-[10px] font-bold text-red-500 uppercase tracking-wide mb-1.5">
+                            ⚖️ SOL Expiring Soon ({briefing.sol_urgent.length})
+                          </p>
+                          <div className="space-y-1.5">
+                            {briefing.sol_urgent.map(s => (
+                              <div key={s.lead_token} className="flex items-start gap-2 text-xs">
+                                <span className={`flex-shrink-0 font-black text-[10px] px-1.5 py-0.5 rounded mt-0.5 ${
+                                  s.days_remaining <= 3 ? 'bg-red-100 text-red-700' :
+                                  s.days_remaining <= 7 ? 'bg-amber-100 text-amber-700' : 'bg-yellow-100 text-yellow-700'
+                                }`}>{s.days_remaining}d</span>
+                                <span className="text-gray-800 font-semibold">{s.caller_name || 'Lead'}</span>
+                                {s.case_type && <span className="text-gray-400">{s.case_type}</span>}
+                                <span className="text-gray-400 ml-auto flex-shrink-0">
+                                  {new Date(s.sol_deadline).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Hot alerts */}
+                      {briefing.hot_alerts.length > 0 && (
+                        <div>
+                          <p className="text-[10px] font-bold text-orange-500 uppercase tracking-wide mb-1.5">
+                            🔥 Hot Alerts ({briefing.hot_alerts.length})
+                          </p>
+                          <div className="space-y-1.5">
+                            {briefing.hot_alerts.slice(0, 3).map(a => (
+                              <div key={a.id} className="flex items-start gap-2 text-xs">
+                                <span className="flex-shrink-0 mt-0.5">🔥</span>
+                                <span className="font-semibold text-gray-800">{a.caller_name || 'Lead'}</span>
+                                <span className="text-gray-400">score {a.score} · {Math.round(a.age_hours)}h without contact</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Uncontacted leads */}
+                      {briefing.uncontacted.length > 0 && (
+                        <div>
+                          <p className="text-[10px] font-bold text-amber-600 uppercase tracking-wide mb-1.5">
+                            📞 Needs First Contact ({briefing.uncontacted.length})
+                          </p>
+                          <div className="space-y-1.5">
+                            {briefing.uncontacted.map(l => (
+                              <div key={l.lead_token} className="flex items-start gap-2 text-xs">
+                                <span className="flex-shrink-0 mt-0.5 text-amber-500">○</span>
+                                <span className="font-semibold text-gray-800">{l.caller_name || 'Lead'}</span>
+                                {l.case_type && <span className="text-gray-400">{l.case_type}</span>}
+                                <span className="text-gray-300 ml-auto flex-shrink-0">{Math.round(l.age_hours)}h ago</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Tasks due today */}
+                      {briefing.tasks_today.length > 0 && briefing.tasks_overdue.length === 0 && (
+                        <div>
+                          <p className="text-[10px] font-bold text-blue-500 uppercase tracking-wide mb-1.5">
+                            📋 Due Today ({briefing.tasks_today.length})
+                          </p>
+                          <div className="space-y-1.5">
+                            {briefing.tasks_today.slice(0, 3).map(t => (
+                              <div key={t.id} className="flex items-start gap-2 text-xs">
+                                <span className="flex-shrink-0 mt-0.5 text-blue-400">◇</span>
+                                <span className="font-semibold text-gray-800">{t.title}</span>
+                                {t.caller_name && <span className="text-gray-400"> — {t.caller_name}</span>}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Quick links */}
+                      <div className="pt-2 border-t border-black border-opacity-5 flex gap-2 flex-wrap">
+                        {briefing.tasks_overdue.length + briefing.tasks_today.length > 0 && (
+                          <button onClick={() => { setTab('enterprise'); setEnterpriseView('tasks'); }}
+                            className="text-[10px] px-2.5 py-1 bg-white border border-gray-200 text-gray-600 rounded-lg hover:border-violet-300 hover:text-violet-600 font-semibold transition">
+                            View Tasks →
+                          </button>
+                        )}
+                        {briefing.sol_urgent.length > 0 && (
+                          <button onClick={() => { setTab('enterprise'); setEnterpriseView('sol'); }}
+                            className="text-[10px] px-2.5 py-1 bg-white border border-gray-200 text-gray-600 rounded-lg hover:border-violet-300 hover:text-violet-600 font-semibold transition">
+                            SOL Tracker →
+                          </button>
+                        )}
+                        {briefing.hot_alerts.length > 0 && (
+                          <button onClick={() => { setTab('enterprise'); setEnterpriseView('hotalerts'); }}
+                            className="text-[10px] px-2.5 py-1 bg-white border border-gray-200 text-gray-600 rounded-lg hover:border-violet-300 hover:text-violet-600 font-semibold transition">
+                            Hot Alerts →
+                          </button>
+                        )}
+                        {briefing.uncontacted.length > 0 && (
+                          <button onClick={() => setTab('mine')}
+                            className="text-[10px] px-2.5 py-1 bg-white border border-gray-200 text-gray-600 rounded-lg hover:border-violet-300 hover:text-violet-600 font-semibold transition">
+                            My Leads →
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {!briefing && !briefingLoading && (
+                    <button onClick={fetchBriefing}
+                      className="text-xs text-violet-600 font-semibold hover:text-violet-800 underline">
+                      Load briefing
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Pipeline + Upcoming row */}
             <div className="grid sm:grid-cols-2 gap-3">
