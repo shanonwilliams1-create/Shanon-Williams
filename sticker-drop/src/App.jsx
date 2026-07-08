@@ -86,6 +86,7 @@ const SITE_URL = typeof window !== 'undefined' ? window.location.origin : 'https
 function DropViewPage({ dropId }) {
   const [state, setState]     = useState('loading');
   const [drop, setDrop]       = useState(null);
+  const [card, setCard]       = useState(null);
   const [vanishReason, setVR] = useState('');
   const [msLeft, setMsLeft]   = useState(null);
   const [justOpened, setJO]   = useState(false);
@@ -98,6 +99,12 @@ function DropViewPage({ dropId }) {
         setDrop(d); setState('alive');
         if (d.self_destruct && d.destroyed) setJO(true);
         if (d.expires_at) setMsLeft(d.expires_at - Date.now());
+        if (d.card_id) {
+          fetch(`/api/biz-card/${d.card_id}`)
+            .then(r => r.ok ? r.json() : null)
+            .then(c => { if (c && c.name) setCard(c); })
+            .catch(() => {});
+        }
       })
       .catch(() => { setState('vanished'); setVR('error'); });
   }, [dropId]);
@@ -136,35 +143,83 @@ function DropViewPage({ dropId }) {
     </div>
   );
 
+  const cardColor = card?.color || '#7c3aed';
+
   return (
-    <div style={{ minHeight:'100vh', background: bg, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', padding:'2rem', textAlign:'center' }}>
+    <div style={{ minHeight:'100vh', background: bg, display:'flex', flexDirection:'column', alignItems:'center', padding:'4rem 1rem 3rem', gap:'1.25rem' }}>
       <a href="/" style={{ position:'absolute', top:'1.25rem', left:'1.5rem', fontWeight:900, fontSize:'1.1rem', background:'linear-gradient(90deg,#a78bfa,#f472b6)', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent', textDecoration:'none' }}>🎨 StickerDrop</a>
-      <div className="animate-in" style={{ background:'#fff', borderRadius:'2rem', overflow:'hidden', width:'min(85vw,340px)', boxShadow:'0 0 80px rgba(139,92,246,0.5)', marginBottom:'1.5rem' }}>
+
+      {/* ── Sticker ── */}
+      <div className="animate-in" style={{ background:'#fff', borderRadius:'2rem', overflow:'hidden', width:'min(85vw,300px)', boxShadow:'0 0 60px rgba(139,92,246,0.5)' }}>
         <img src={drop.sticker_url} alt={drop.name} style={{ width:'100%', display:'block' }} />
-        <div style={{ padding:'0.9rem 1.25rem', display:'flex', alignItems:'center', justifyContent:'space-between', borderTop:'1px solid #f1f5f9' }}>
-          <span style={{ fontWeight:800, color:'#111', fontSize:'0.95rem' }}>{drop.emoji} {drop.name}</span>
-          <span style={{ fontSize:'0.7rem', color:'#94a3b8', fontWeight:600 }}>StickerDrop.com</span>
+        <div style={{ padding:'0.75rem 1.25rem', display:'flex', alignItems:'center', justifyContent:'space-between', borderTop:'1px solid #f1f5f9' }}>
+          <span style={{ fontWeight:800, color:'#111', fontSize:'0.9rem' }}>{drop.emoji} {drop.name}</span>
+          <a href={drop.sticker_url} download={`${drop.name}.png`} target="_blank" rel="noreferrer"
+            style={{ fontSize:'0.75rem', color:'#8b5cf6', fontWeight:700, textDecoration:'none' }}>⬇️ Save</a>
         </div>
       </div>
+
+      {/* ── Self-destruct / countdown badges ── */}
       {drop.self_destruct && !justOpened && (
-        <div style={{ background:'rgba(244,63,94,0.15)', border:'1px solid rgba(244,63,94,0.4)', borderRadius:'1rem', padding:'0.75rem 1.5rem', marginBottom:'1.25rem' }}>
-          <p style={{ color:'#fb7185', fontWeight:800, fontSize:'0.9rem', margin:0 }}>💨 Poof drop — vanishes when you leave this page</p>
+        <div style={{ background:'rgba(244,63,94,0.15)', border:'1px solid rgba(244,63,94,0.4)', borderRadius:'1rem', padding:'0.65rem 1.5rem', textAlign:'center' }}>
+          <p style={{ color:'#fb7185', fontWeight:800, fontSize:'0.85rem', margin:0 }}>💨 Poof drop — vanishes when you leave</p>
         </div>
       )}
       {!drop.self_destruct && msLeft !== null && msLeft > 0 && (
-        <div style={{ background:'rgba(139,92,246,0.12)', border:'1px solid rgba(139,92,246,0.3)', borderRadius:'1rem', padding:'0.75rem 1.5rem', marginBottom:'1.25rem' }}>
-          <p style={{ color:'#c4b5fd', fontSize:'0.75rem', margin:'0 0 0.2rem', fontWeight:700, textTransform:'uppercase', letterSpacing:'0.08em' }}>Vanishes in</p>
-          <p style={{ color:'#fff', fontWeight:900, fontSize:'1.5rem', margin:0, fontVariantNumeric:'tabular-nums' }}>{fmtCountdown(msLeft)}</p>
+        <div style={{ background:'rgba(139,92,246,0.12)', border:'1px solid rgba(139,92,246,0.3)', borderRadius:'1rem', padding:'0.65rem 1.5rem', textAlign:'center' }}>
+          <p style={{ color:'#c4b5fd', fontSize:'0.65rem', margin:'0 0 0.15rem', fontWeight:700, textTransform:'uppercase', letterSpacing:'0.08em' }}>Vanishes in</p>
+          <p style={{ color:'#fff', fontWeight:900, fontSize:'1.4rem', margin:0, fontVariantNumeric:'tabular-nums' }}>{fmtCountdown(msLeft)}</p>
         </div>
       )}
-      <a href={drop.sticker_url} download={`${drop.name}.png`} target="_blank" rel="noreferrer"
-        style={{ display:'inline-block', marginBottom:'1.25rem', padding:'0.7rem 2rem', background:'linear-gradient(135deg,#8b5cf6,#ec4899)', color:'#fff', borderRadius:'999px', fontWeight:800, fontSize:'0.9rem', textDecoration:'none' }}>
-        ⬇️ Save This Sticker
-      </a>
-      <p style={{ color:'#475569', fontSize:'0.82rem', marginBottom:'0.5rem' }}>Want stickers like this?</p>
-      <a href="/" style={{ color:'#a78bfa', fontWeight:800, fontSize:'0.9rem', textDecoration:'none' }}>
-        ✨ Make your own at StickerDrop.com →
-      </a>
+
+      {/* ── Business card ── */}
+      {card && (
+        <div style={{ width:'100%', maxWidth:'360px', borderRadius:'1.5rem', overflow:'hidden', boxShadow:'0 0 40px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.06)' }}>
+          {/* header band */}
+          <div style={{ background:`linear-gradient(135deg, ${cardColor}, ${cardColor}99)`, padding:'1.5rem 1.25rem 1.25rem', textAlign:'center' }}>
+            <div style={{ width:64, height:64, borderRadius:'50%', background:'rgba(255,255,255,0.15)', border:'2.5px solid rgba(255,255,255,0.4)', margin:'0 auto 0.75rem', display:'flex', alignItems:'center', justifyContent:'center', fontSize:'2rem' }}>
+              {card.sticker_url
+                ? <img src={card.sticker_url} alt="" style={{ width:'100%', height:'100%', objectFit:'cover', borderRadius:'50%' }} />
+                : '🔨'}
+            </div>
+            <div style={{ fontWeight:900, fontSize:'1.25rem', color:'#fff', marginBottom:'0.15rem' }}>{card.name}</div>
+            {card.title   && <div style={{ color:'rgba(255,255,255,0.9)',  fontSize:'0.82rem', fontWeight:600 }}>{card.title}</div>}
+            {card.company && <div style={{ color:'rgba(255,255,255,0.65)', fontSize:'0.75rem', marginTop:'0.1rem' }}>{card.company}</div>}
+          </div>
+
+          {/* body */}
+          <div style={{ background:'#0d0d1a', padding:'1.1rem 1.25rem', display:'flex', flexDirection:'column', gap:'0.6rem' }}>
+            {card.bio && <p style={{ color:'#94a3b8', fontSize:'0.8rem', lineHeight:1.5, textAlign:'center', margin:0 }}>{card.bio}</p>}
+
+            <div style={{ display:'flex', flexDirection:'column', gap:'0.4rem' }}>
+              {card.phone   && <a href={`tel:${card.phone}`}   style={{ color:'#c4b5fd', fontWeight:700, fontSize:'0.82rem', textDecoration:'none', display:'flex', gap:'0.5rem', alignItems:'center' }}>📞 {card.phone}</a>}
+              {card.email   && <a href={`mailto:${card.email}`} style={{ color:'#c4b5fd', fontWeight:700, fontSize:'0.82rem', textDecoration:'none', display:'flex', gap:'0.5rem', alignItems:'center' }}>📧 {card.email}</a>}
+              {card.website && <a href={card.website} target="_blank" rel="noreferrer" style={{ color:'#c4b5fd', fontWeight:700, fontSize:'0.82rem', textDecoration:'none', display:'flex', gap:'0.5rem', alignItems:'center' }}>🌐 {card.website.replace(/^https?:\/\//, '')}</a>}
+            </div>
+
+            {/* payment chips */}
+            {card.payment && Object.keys(card.payment).filter(k => card.payment[k]).length > 0 && (
+              <div style={{ display:'flex', flexWrap:'wrap', gap:'0.4rem' }}>
+                {card.payment.cashapp && <a href={`https://cash.app/${card.payment.cashapp}`} target="_blank" rel="noreferrer" style={{ padding:'0.35rem 0.8rem', borderRadius:'999px', background:'rgba(0,200,83,0.14)', border:'1px solid rgba(0,200,83,0.3)', color:'#4ade80', fontSize:'0.75rem', fontWeight:700, textDecoration:'none' }}>💚 Cash App</a>}
+                {card.payment.venmo   && <a href={`https://venmo.com/${card.payment.venmo}`}   target="_blank" rel="noreferrer" style={{ padding:'0.35rem 0.8rem', borderRadius:'999px', background:'rgba(0,132,255,0.14)', border:'1px solid rgba(0,132,255,0.3)', color:'#60a5fa', fontSize:'0.75rem', fontWeight:700, textDecoration:'none' }}>💙 Venmo</a>}
+                {card.payment.zelle   && <span style={{ padding:'0.35rem 0.8rem', borderRadius:'999px', background:'rgba(124,58,237,0.14)', border:'1px solid rgba(124,58,237,0.3)', color:'#c4b5fd', fontSize:'0.75rem', fontWeight:700 }}>🟣 Zelle</span>}
+              </div>
+            )}
+
+            <a href={`/card/${card.id}`} style={{ display:'block', textAlign:'center', padding:'0.65rem', borderRadius:'0.85rem', background:`${cardColor}22`, border:`1px solid ${cardColor}55`, color:'#fff', fontWeight:900, fontSize:'0.88rem', textDecoration:'none' }}>
+              📇 View Full Card
+            </a>
+          </div>
+        </div>
+      )}
+
+      {/* ── Footer promo ── */}
+      <div style={{ textAlign:'center', marginTop:'0.5rem' }}>
+        <p style={{ color:'#334155', fontSize:'0.78rem', marginBottom:'0.4rem' }}>Want stickers &amp; a digital business card?</p>
+        <a href="/" style={{ color:'#a78bfa', fontWeight:800, fontSize:'0.88rem', textDecoration:'none' }}>
+          ✨ Get yours free at StickerDrop.com →
+        </a>
+      </div>
     </div>
   );
 }
@@ -271,9 +326,10 @@ function DropModal({ sticker, packId, onClose }) {
   const create = async () => {
     setCreating(true);
     try {
+      const cardId = (attachCard && cardUrl) ? getSavedCardId() : null;
       const r = await fetch('/api/drop', {
         method:'POST', headers:{ 'Content-Type':'application/json' },
-        body: JSON.stringify({ sticker_url: sticker.image_url, name: sticker.name, emoji: sticker.emoji, pack_id: packId, ttl }),
+        body: JSON.stringify({ sticker_url: sticker.image_url, name: sticker.name, emoji: sticker.emoji, pack_id: packId, ttl, card_id: cardId || null }),
       });
       const d = await r.json();
       setResult({ ...d, link: `${SITE_URL}/drop/${d.id}` });
@@ -1213,21 +1269,24 @@ function ShareButtons({ url, name, invoiceFooter }) {
 
       {tab === 'qr' && (
         <div style={{ textAlign:'center' }}>
-          <p style={{ fontSize:'0.75rem', color:'#64748b', marginBottom:'0.85rem' }}>Screenshot this QR code and post it as an image anywhere — Instagram, Facebook, flyers, invoices.</p>
-          <div style={{ display:'inline-block', background:'#08080f', borderRadius:'1rem', padding:'0.75rem', border:'1px solid rgba(255,255,255,0.1)', marginBottom:'0.85rem' }}>
-            <img src={qrUrl} alt="QR code for your digital business card" style={{ width:'220px', height:'220px', display:'block', borderRadius:'0.5rem' }} />
+          {/* Primary action — mobile friendly */}
+          <button onClick={() => copyText('qr-link', url)} style={{ width:'100%', padding:'0.75rem', borderRadius:'0.9rem', border:'none', cursor:'pointer', fontWeight:900, fontSize:'0.92rem', background:'linear-gradient(135deg,#7c3aed,#ec4899)', color:'#fff', marginBottom:'1rem' }}>
+            {copied==='qr-link' ? '✅ Link Copied!' : '📋 Copy Card Link'}
+          </button>
+          <p style={{ fontSize:'0.72rem', color:'#64748b', marginBottom:'0.75rem' }}>
+            On your phone? Tap above to copy the link and paste it anywhere.<br />
+            The QR below is for others to scan — <strong style={{ color:'#94a3b8' }}>print it, screenshot it, or put it on your truck.</strong>
+          </p>
+          <div style={{ display:'inline-block', background:'#08080f', borderRadius:'1rem', padding:'0.75rem', border:'1px solid rgba(255,255,255,0.1)', marginBottom:'0.75rem' }}>
+            <img src={qrUrl} alt="QR code for your digital business card" style={{ width:'180px', height:'180px', display:'block', borderRadius:'0.5rem' }} />
           </div>
-          <p style={{ fontSize:'0.7rem', color:'#475569', marginBottom:'0.65rem' }}>Points to: <span style={{ color:'#a78bfa', wordBreak:'break-all' }}>{url}</span></p>
-          <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'0.4rem' }}>
-            <button onClick={() => copyText('qr-link')} style={{ padding:'0.6rem', borderRadius:'0.75rem', border:'1px solid rgba(124,58,237,0.3)', background:'rgba(124,58,237,0.1)', color:'#c4b5fd', fontWeight:800, fontSize:'0.78rem', cursor:'pointer' }}>
-              {copied==='qr-link' ? '✅ Copied!' : '🔗 Copy Link'}
-            </button>
+          <div style={{ display:'flex', gap:'0.4rem' }}>
             <a href={qrUrl} download="business-card-qr.png" target="_blank" rel="noreferrer"
-              style={{ padding:'0.6rem', borderRadius:'0.75rem', border:'1px solid rgba(16,185,129,0.3)', background:'rgba(16,185,129,0.1)', color:'#34d399', fontWeight:800, fontSize:'0.78rem', textDecoration:'none', display:'flex', alignItems:'center', justifyContent:'center' }}>
+              style={{ flex:1, padding:'0.6rem', borderRadius:'0.75rem', border:'1px solid rgba(16,185,129,0.3)', background:'rgba(16,185,129,0.1)', color:'#34d399', fontWeight:800, fontSize:'0.78rem', textDecoration:'none', display:'flex', alignItems:'center', justifyContent:'center' }}>
               💾 Save QR Image
             </a>
           </div>
-          <p style={{ fontSize:'0.68rem', color:'#475569', marginTop:'0.65rem' }}>💡 Post the QR image on Instagram, Nextdoor, Facebook groups, or print it on anything physical.</p>
+          <p style={{ fontSize:'0.68rem', color:'#334155', marginTop:'0.6rem' }}>Print on invoices · truck decal · job signs · Instagram posts</p>
         </div>
       )}
     </div>
@@ -1495,7 +1554,7 @@ function StorePage() {
     </div>
   );
 
-  const TABS = [['packs','🎨'],['post','🖼️'],['create','✨'],['memory','📸'],['biz','💼'],['free','🆓'],['saved',`💖${favorites.size ? ` ${favorites.size}` : ''}`]];
+  const TABS = [['packs','🎨'],['post','🖼️'],['create','✨'],['memory','📸'],['biz','📇 Card'],['free','🆓'],['saved',`💖${favorites.size ? ` ${favorites.size}` : ''}`]];
 
   return (
     <div style={{ minHeight:'100vh' }}>
@@ -1844,6 +1903,18 @@ function StorePage() {
           <p style={{ marginTop:'1rem', fontSize:'0.7rem', color:'#1e293b' }}>
             ✨ Free to browse, download & send during beta · 🖼️ Post Maker — decorate your posts with border stickers
           </p>
+
+          {/* Digital Business Card CTA */}
+          <div style={{ margin:'2rem auto 0', maxWidth:'520px', background:'linear-gradient(135deg,rgba(124,58,237,0.18),rgba(236,72,153,0.12))', border:'1px solid rgba(124,58,237,0.4)', borderRadius:'1.5rem', padding:'1.25rem 1.5rem', display:'flex', alignItems:'center', gap:'1rem', textAlign:'left' }}>
+            <div style={{ fontSize:'2.5rem', flexShrink:0 }}>📇</div>
+            <div style={{ flex:1 }}>
+              <div style={{ fontWeight:900, color:'#fff', fontSize:'1rem', marginBottom:'0.2rem' }}>Digital Business Card</div>
+              <div style={{ fontSize:'0.78rem', color:'#94a3b8', lineHeight:1.4 }}>Your name, number, and links — one tap to save to any phone. Drop it anywhere, works like a sticker.</div>
+            </div>
+            <button onClick={() => setTab('biz')} style={{ padding:'0.6rem 1.1rem', borderRadius:'0.85rem', border:'none', cursor:'pointer', fontWeight:900, fontSize:'0.82rem', background:'linear-gradient(135deg,#7c3aed,#ec4899)', color:'#fff', whiteSpace:'nowrap', flexShrink:0 }}>
+              Create Card →
+            </button>
+          </div>
         </header>
       )}
 

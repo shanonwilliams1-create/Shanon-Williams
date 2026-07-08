@@ -719,13 +719,14 @@ setInterval(async () => {
 }, 10 * 60 * 1000);
 
 app.post('/api/drop', async (req, res) => {
-  const { sticker_url, name, emoji, pack_id, ttl = '24h', self_destruct = false } = req.body;
+  const { sticker_url, name, emoji, pack_id, ttl = '24h', self_destruct = false, card_id = null } = req.body;
   if (!sticker_url) return res.status(400).json({ error: 'sticker_url required' });
   const ttlMap = { '1h': 3600, '24h': 86400, '7d': 604800, 'poof': 1 };
   const seconds = ttlMap[ttl] || 86400;
   const id = randomId();
   const drop = {
     id, sticker_url, name: name || 'Sticker', emoji: emoji || '✨', pack_id: pack_id || null,
+    card_id: card_id || null,
     expires_at: Date.now() + seconds * 1000,
     self_destruct: ttl === 'poof' || self_destruct,
     destroyed: false, view_count: 0, created_at: Date.now(), ttl,
@@ -766,7 +767,7 @@ app.get('/api/drop/:id', async (req, res) => {
     drop.destroyed = destroyed;
     drops.set(req.params.id, drop);
   }
-  res.json({ status: 'alive', sticker_url: drop.sticker_url, name: drop.name, emoji: drop.emoji, pack_id: drop.pack_id, expires_at: drop.expires_at, ttl: drop.ttl, self_destruct: drop.self_destruct, destroyed, view_count: newCount });
+  res.json({ status: 'alive', sticker_url: drop.sticker_url, name: drop.name, emoji: drop.emoji, pack_id: drop.pack_id, card_id: drop.card_id || null, expires_at: drop.expires_at, ttl: drop.ttl, self_destruct: drop.self_destruct, destroyed, view_count: newCount });
 });
 
 // ── Image proxy (for canvas download — avoids CORS on Pollinations) ───────────
