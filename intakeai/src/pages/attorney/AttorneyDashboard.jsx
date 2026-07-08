@@ -829,6 +829,16 @@ export default function AttorneyDashboard() {
   const [hotRunning, setHotRunning]             = useState(false);
   const [hotFilter, setHotFilter]               = useState('all'); // 'all'|'open'|'done'
 
+  // ── SOL Tracker (Feature 31) ──────────────────────────────────────────────
+  const [solItems, setSolItems]             = useState([]);
+  const [solStats, setSolStats]             = useState({});
+  const [solFetched, setSolFetched]         = useState(false);
+  const [solLoading, setSolLoading]         = useState(false);
+  const [solFilter, setSolFilter]           = useState('all');
+  const [leadSols, setLeadSols]             = useState({});
+  const [solEditing, setSolEditing]         = useState({});
+  const [solSaving, setSolSaving]           = useState({});
+
   // ── Advanced Lead Search (Feature 26) ─────────────────────────────────────
   const [srchQ, setSrchQ]                       = useState('');
   const [srchStatus, setSrchStatus]             = useState('all');
@@ -2734,6 +2744,66 @@ export default function AttorneyDashboard() {
       await fetch('/api/enterprise/hot-alerts/run', { method: 'POST', credentials: 'include' });
       await fetchHotAlerts();
     } catch { /* silent */ } finally { setHotRunning(false); }
+  };
+
+  // ── SOL Tracker helpers (Feature 31) ─────────────────────────────────────
+  const fetchSolDeadlines = async () => {
+    setSolLoading(true);
+    try {
+      const res  = await fetch('/api/enterprise/sol', { credentials: 'include' });
+      const data = await res.json();
+      setSolItems(data.items || []);
+      setSolStats(data.stats || {});
+      setSolFetched(true);
+    } catch { /* silent */ } finally { setSolLoading(false); }
+  };
+
+  const fetchLeadSol = async (token) => {
+    try {
+      const res  = await fetch(`/api/leads/${token}/sol`, { credentials: 'include' });
+      const data = await res.json();
+      setLeadSols(prev => ({ ...prev, [token]: data.sol || null }));
+      // seed edit form from existing record
+      if (data.sol) {
+        setSolEditing(prev => ({
+          ...prev,
+          [token]: {
+            incident_date: data.sol.incident_date ? data.sol.incident_date.split('T')[0] : '',
+            sol_deadline:  data.sol.sol_deadline  ? data.sol.sol_deadline.split('T')[0]  : '',
+            sol_years:     data.sol.sol_years || '',
+            notes:         data.sol.notes || '',
+          }
+        }));
+      }
+    } catch { /* silent */ }
+  };
+
+  const saveLeadSol = async (token) => {
+    const draft = solEditing[token];
+    if (!draft) return;
+    setSolSaving(prev => ({ ...prev, [token]: true }));
+    try {
+      const res  = await fetch(`/api/leads/${token}/sol`, {
+        method: 'PUT', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(draft),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setLeadSols(prev => ({ ...prev, [token]: data.sol }));
+        setSolEditing(prev => ({ ...prev, [token]: null }));
+        if (solFetched) fetchSolDeadlines();
+      }
+    } catch { /* silent */ } finally {
+      setSolSaving(prev => ({ ...prev, [token]: false }));
+    }
+  };
+
+  const computeSolDeadline = (incidentDate, years) => {
+    if (!incidentDate || !years) return '';
+    const d = new Date(incidentDate);
+    d.setFullYear(d.getFullYear() + Number(years));
+    return d.toISOString().split('T')[0];
   };
 
   // ── Command Center helpers (Feature 29) ───────────────────────────────────
@@ -8118,6 +8188,175 @@ export default function AttorneyDashboard() {
                           </div>
                         );
                       })()}
+
+                      {/* ── SOL Tracker (Feature 31) ── */}
+                      {(() => {
+                        const token   = lead.lead_token;
+                        const sol     = leadSols[token];
+                        const editing = solEditing[token];
+                        const saving  = solSaving[token];
+                        const daysRem = sol?.sol_deadline
+                          ? Math.round((new Date(sol.sol_deadline) - new Date()) / 86400000)
+                          : null;
+                        const urgency = daysRem === null ? null
+                          : daysRem < 0    ? 'expired'
+                          : daysRem <= 7   ? 'critical'
+                          : daysRem <= 30  ? 'warning'
+                          : daysRem <= 90  ? 'watch'
+                          : 'clear';
+                        const urgencyStyle = {
+                          expired:  'bg-gray-100 text-gray-500 border-gray-200',
+                          critical: 'bg-red-50 text-red-700 border-red-200',
+                          warning:  'bg-amber-50 text-amber-700 border-amber-200',
+                          watch:    'bg-yellow-50 text-yellow-700 border-yellow-200',
+                          clear:    'bg-green-50 text-green-700 border-green-200',
+                        };
+                        const badgeStyle = {
+                          expired:  'bg-gray-200 text-gray-600',
+                          critical: 'bg-red-100 text-red-700',
+                          warning:  'bg-amber-100 text-amber-700',
+                          watch:    'bg-yellow-100 text-yellow-700',
+                          clear:    'bg-green-100 text-green-700',
+                        };
+
+                        return (
+                          <div className={`mt-3 border rounded-xl p-4 ${urgency ? urgencyStyle[urgency] : 'border-gray-100 bg-gray-50'}`}>
+                            <div className="flex items-center justify-between mb-3">
+                              <div className="flex items-center gap-2">
+                                <span className="text-sm font-bold text-gray-800">⚖️ SOL Tracker</span>
+                                {sol?.sol_deadline && urgency && (
+                                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${badgeStyle[urgency]}`}>
+                                    {urgency === 'expired' ? 'EXPIRED'
+                                    : urgency === 'critical' ? `${daysRem}d LEFT`
+                                    : urgency === 'warning'  ? `${daysRem}d left`
+                                    : urgency === 'watch'    ? `${daysRem}d left`
+                                    : `${daysRem}d`}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-2">
+                                {sol === undefined && (
+                                  <button
+                                    onClick={() => fetchLeadSol(token)}
+                                    className="text-xs text-violet-600 hover:text-violet-800 font-semibold underline">
+                                    Load SOL
+                                  </button>
+                                )}
+                                {sol !== undefined && !editing && (
+                                  <button
+                                    onClick={() => setSolEditing(prev => ({
+                                      ...prev,
+                                      [token]: {
+                                        incident_date: sol?.incident_date ? sol.incident_date.split('T')[0] : '',
+                                        sol_deadline:  sol?.sol_deadline  ? sol.sol_deadline.split('T')[0]  : '',
+                                        sol_years:     sol?.sol_years || '',
+                                        notes:         sol?.notes || '',
+                                      }
+                                    }))}
+                                    className="text-xs text-violet-600 hover:text-violet-800 font-semibold">
+                                    {sol ? 'Edit' : '+ Set Deadline'}
+                                  </button>
+                                )}
+                                {editing && (
+                                  <button onClick={() => setSolEditing(prev => ({ ...prev, [token]: null }))}
+                                    className="text-xs text-gray-400 hover:text-gray-600">Cancel</button>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Display mode */}
+                            {sol && !editing && (
+                              <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 text-xs">
+                                {sol.incident_date && (
+                                  <>
+                                    <span className="text-gray-500">Incident date</span>
+                                    <span className="font-medium text-gray-800">
+                                      {new Date(sol.incident_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                                    </span>
+                                  </>
+                                )}
+                                {sol.sol_deadline && (
+                                  <>
+                                    <span className="text-gray-500">SOL deadline</span>
+                                    <span className="font-bold">
+                                      {new Date(sol.sol_deadline).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
+                                    </span>
+                                  </>
+                                )}
+                                {sol.sol_years && (
+                                  <>
+                                    <span className="text-gray-500">Statute period</span>
+                                    <span className="font-medium text-gray-800">{sol.sol_years} yrs</span>
+                                  </>
+                                )}
+                                {sol.notes && (
+                                  <>
+                                    <span className="text-gray-500">Notes</span>
+                                    <span className="text-gray-700">{sol.notes}</span>
+                                  </>
+                                )}
+                              </div>
+                            )}
+
+                            {/* No SOL set yet */}
+                            {sol === null && !editing && (
+                              <p className="text-xs text-gray-400">No SOL deadline set. Click "+ Set Deadline" to track this case.</p>
+                            )}
+
+                            {/* Edit mode */}
+                            {editing && (
+                              <div className="space-y-3">
+                                <div className="grid grid-cols-2 gap-3">
+                                  <div>
+                                    <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wide mb-1">Incident Date</label>
+                                    <input type="date"
+                                      value={editing.incident_date}
+                                      onChange={e => {
+                                        const inc = e.target.value;
+                                        const auto = computeSolDeadline(inc, editing.sol_years);
+                                        setSolEditing(prev => ({ ...prev, [token]: { ...prev[token], incident_date: inc, sol_deadline: auto || prev[token].sol_deadline } }));
+                                      }}
+                                      className="w-full border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-violet-400 bg-white" />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wide mb-1">Statute (years)</label>
+                                    <input type="number" min="0" max="10" step="0.5"
+                                      value={editing.sol_years}
+                                      onChange={e => {
+                                        const yrs = e.target.value;
+                                        const auto = computeSolDeadline(editing.incident_date, yrs);
+                                        setSolEditing(prev => ({ ...prev, [token]: { ...prev[token], sol_years: yrs, sol_deadline: auto || prev[token].sol_deadline } }));
+                                      }}
+                                      placeholder="2"
+                                      className="w-full border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-violet-400 bg-white" />
+                                  </div>
+                                </div>
+                                <div>
+                                  <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wide mb-1">SOL Deadline (override if needed)</label>
+                                  <input type="date"
+                                    value={editing.sol_deadline}
+                                    onChange={e => setSolEditing(prev => ({ ...prev, [token]: { ...prev[token], sol_deadline: e.target.value } }))}
+                                    className="w-full border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-violet-400 bg-white" />
+                                </div>
+                                <div>
+                                  <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wide mb-1">Notes</label>
+                                  <input type="text"
+                                    value={editing.notes}
+                                    onChange={e => setSolEditing(prev => ({ ...prev, [token]: { ...prev[token], notes: e.target.value } }))}
+                                    placeholder="e.g. TX 2-yr auto accident SOL"
+                                    className="w-full border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-violet-400 bg-white" />
+                                </div>
+                                <button
+                                  onClick={() => saveLeadSol(token)}
+                                  disabled={saving || (!editing.sol_deadline && !editing.incident_date)}
+                                  className="w-full py-2 bg-violet-600 text-white text-xs font-bold rounded-lg hover:bg-violet-700 disabled:opacity-50 transition">
+                                  {saving ? 'Saving…' : 'Save SOL Deadline'}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
                 </div>
@@ -8646,6 +8885,7 @@ export default function AttorneyDashboard() {
                   { id: 'search',    label: `🔍 Search${srchTotal > 0 && enterpriseView === 'search' ? ` (${srchTotal})` : ''}` },
                   { id: 'tasks',     label: `✅ Tasks${taskStats.overdue_count > 0 ? ` 🔴${taskStats.overdue_count}` : tasksTotal > 0 && enterpriseView === 'tasks' ? ` (${tasksTotal})` : ''}` },
                   { id: 'hotalerts', label: `🔥 Hot Alerts${hotUnresolved > 0 ? ` 🔴${hotUnresolved}` : ''}` },
+                  { id: 'sol',       label: `⚖️ SOL Tracker${((solStats.critical||0)+(solStats.expired||0)) > 0 ? ` 🔴${(solStats.critical||0)+(solStats.expired||0)}` : solStats.total > 0 ? ` (${solStats.total})` : ''}` },
                   { id: 'report',      label: '📊 Report' },
                   { id: 'performance', label: '🏆 Performance' },
                   { id: 'escalation', label: `⚡ Escalation${escalationStale.length > 0 ? ` (${escalationStale.length})` : ''}` },
@@ -8709,6 +8949,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'tasks'        && !tasksFetched)               fetchTasks();
                     if (v.id === 'command'      && !cmdFetched)                fetchCommandCenter();
                     if (v.id === 'hotalerts'   && !hotAlertsFetched)           fetchHotAlerts();
+                    if (v.id === 'sol'         && !solFetched)                 fetchSolDeadlines();
                     if (v.id === 'webhooks'     && !webhooksFetched)           fetchWebhooks();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
@@ -9276,6 +9517,208 @@ export default function AttorneyDashboard() {
                         })}
                       </div>
                     )}
+                  </div>
+                );
+              })()}
+
+              {/* ── SOL Tracker (Feature 31) ── */}
+              {enterpriseView === 'sol' && (() => {
+                const URGENCY_META = {
+                  expired:  { label: 'Expired',    bg: 'bg-gray-100',   text: 'text-gray-500',  badge: 'bg-gray-200 text-gray-600'    },
+                  critical: { label: 'Critical',   bg: 'bg-red-50',     text: 'text-red-700',   badge: 'bg-red-100 text-red-700'      },
+                  warning:  { label: 'Warning',    bg: 'bg-amber-50',   text: 'text-amber-700', badge: 'bg-amber-100 text-amber-700'  },
+                  watch:    { label: 'Watch',      bg: 'bg-yellow-50',  text: 'text-yellow-700',badge: 'bg-yellow-100 text-yellow-700'},
+                  clear:    { label: 'Clear',      bg: 'bg-green-50',   text: 'text-green-700', badge: 'bg-green-100 text-green-700'  },
+                };
+
+                const classifyItem = (days) =>
+                  days < 0 ? 'expired' : days <= 7 ? 'critical' : days <= 30 ? 'warning' : days <= 90 ? 'watch' : 'clear';
+
+                const filtered = solItems.filter(item => {
+                  const urg = classifyItem(item.days_remaining);
+                  return solFilter === 'all' ? true : urg === solFilter;
+                });
+
+                return (
+                  <div className="space-y-5">
+                    {/* Header */}
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h2 className="text-lg font-bold text-gray-900">⚖️ Statute of Limitations Tracker</h2>
+                        <p className="text-xs text-gray-400 mt-0.5">
+                          Track SOL deadlines firm-wide — alerts fire at 30d, 7d, and 1d before expiry
+                        </p>
+                      </div>
+                      <button
+                        onClick={() => { setSolFetched(false); fetchSolDeadlines(); }}
+                        disabled={solLoading}
+                        className="text-xs px-3 py-1.5 bg-gray-100 text-gray-600 font-semibold rounded-lg hover:bg-gray-200 disabled:opacity-50 transition">
+                        {solLoading ? 'Refreshing…' : '↻ Refresh'}
+                      </button>
+                    </div>
+
+                    {/* Stats bar */}
+                    {solStats.total > 0 && (
+                      <div className="grid grid-cols-5 gap-3">
+                        {[
+                          { key: 'expired',  label: 'Expired',  icon: '💀' },
+                          { key: 'critical', label: 'Critical',  icon: '🚨' },
+                          { key: 'warning',  label: '< 30 days', icon: '⚠️' },
+                          { key: 'watch',    label: '< 90 days', icon: '👁' },
+                          { key: 'clear',    label: 'Clear',     icon: '✅' },
+                        ].map(s => (
+                          <button
+                            key={s.key}
+                            onClick={() => setSolFilter(prev => prev === s.key ? 'all' : s.key)}
+                            className={`text-center p-3 rounded-xl border transition ${
+                              solFilter === s.key
+                                ? 'border-violet-300 bg-violet-50'
+                                : `${URGENCY_META[s.key].bg} border-transparent hover:border-gray-200`
+                            }`}>
+                            <p className="text-lg">{s.icon}</p>
+                            <p className={`text-xl font-black mt-1 ${URGENCY_META[s.key].text}`}>{solStats[s.key] || 0}</p>
+                            <p className="text-[10px] text-gray-400 mt-0.5">{s.label}</p>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Filter pills */}
+                    {solStats.total > 0 && (
+                      <div className="flex gap-2 flex-wrap">
+                        {[
+                          { id: 'all',      label: `All (${solStats.total || 0})` },
+                          { id: 'expired',  label: `Expired (${solStats.expired || 0})` },
+                          { id: 'critical', label: `Critical (${solStats.critical || 0})` },
+                          { id: 'warning',  label: `Warning (${solStats.warning || 0})` },
+                          { id: 'watch',    label: `Watch (${solStats.watch || 0})` },
+                          { id: 'clear',    label: `Clear (${solStats.clear || 0})` },
+                        ].map(f => (
+                          <button key={f.id} onClick={() => setSolFilter(f.id)}
+                            className={`text-xs px-3 py-1.5 rounded-full font-semibold transition ${
+                              solFilter === f.id ? 'bg-violet-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                            }`}>
+                            {f.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Loading */}
+                    {solLoading && !solItems.length && (
+                      <div className="text-center py-16 text-gray-400">
+                        <div className="w-7 h-7 border-2 border-violet-500 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+                        <p className="text-sm">Loading SOL data…</p>
+                      </div>
+                    )}
+
+                    {/* Empty state */}
+                    {!solLoading && solItems.length === 0 && (
+                      <div className="text-center py-16 bg-white rounded-2xl border border-gray-100">
+                        <p className="text-4xl mb-3">⚖️</p>
+                        <p className="text-gray-500 font-semibold mb-1">No SOL deadlines tracked yet</p>
+                        <p className="text-xs text-gray-400">Open any lead card and click "Set Deadline" in the SOL Tracker section</p>
+                      </div>
+                    )}
+
+                    {/* No filter results */}
+                    {!solLoading && solItems.length > 0 && filtered.length === 0 && (
+                      <div className="text-center py-10 text-gray-400 text-sm">No leads in this category</div>
+                    )}
+
+                    {/* SOL items list */}
+                    {filtered.length > 0 && (
+                      <div className="space-y-2">
+                        {filtered.map(item => {
+                          const urg  = classifyItem(item.days_remaining);
+                          const meta = URGENCY_META[urg];
+                          const deadline = item.sol_deadline
+                            ? new Date(item.sol_deadline).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+                            : '—';
+                          const incident = item.incident_date
+                            ? new Date(item.incident_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+                            : null;
+                          return (
+                            <div key={item.id} className={`flex items-center gap-4 rounded-xl border p-4 ${meta.bg} border-opacity-50`}>
+                              {/* Urgency badge */}
+                              <div className="flex-shrink-0 text-center min-w-[60px]">
+                                <span className={`text-xs font-black px-2 py-1 rounded-lg ${meta.badge}`}>
+                                  {item.days_remaining < 0
+                                    ? `${Math.abs(item.days_remaining)}d ago`
+                                    : item.days_remaining === 0 ? 'TODAY'
+                                    : `${item.days_remaining}d`}
+                                </span>
+                              </div>
+
+                              {/* Lead info */}
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap mb-0.5">
+                                  <p className={`text-sm font-bold ${meta.text}`}>{item.caller_name || 'Lead'}</p>
+                                  {(item.case_type || item.lead_case_type) && (
+                                    <span className="text-xs px-2 py-0.5 bg-white bg-opacity-70 text-gray-600 rounded-full">
+                                      {item.case_type || item.lead_case_type}
+                                    </span>
+                                  )}
+                                  {(item.state || item.lead_state) && (
+                                    <span className="text-xs text-gray-400">{item.state || item.lead_state}</span>
+                                  )}
+                                  {item.lead_status && (
+                                    <span className="text-[10px] px-2 py-0.5 bg-white bg-opacity-60 text-gray-500 rounded-full">
+                                      {item.lead_status}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-xs text-gray-600">
+                                  SOL: <strong>{deadline}</strong>
+                                  {incident ? ` · Incident: ${incident}` : ''}
+                                  {item.sol_years ? ` · ${item.sol_years}yr statute` : ''}
+                                </p>
+                                {item.attorney_name && (
+                                  <p className="text-[10px] text-gray-400 mt-0.5">Assigned: {item.attorney_name}</p>
+                                )}
+                                {item.notes && (
+                                  <p className="text-[10px] text-gray-400 italic mt-0.5">{item.notes}</p>
+                                )}
+                              </div>
+
+                              {/* Urgency label */}
+                              <div className="flex-shrink-0">
+                                <span className={`text-[10px] font-bold uppercase tracking-wide ${meta.text}`}>
+                                  {meta.label}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* SOL reference guide */}
+                    <div className="bg-gray-50 rounded-xl border border-gray-100 p-4">
+                      <p className="text-xs font-bold text-gray-600 mb-3">📚 Common SOL Periods (US averages — always verify by state)</p>
+                      <div className="grid grid-cols-2 gap-x-8 gap-y-1.5 text-xs">
+                        {[
+                          ['Auto Accident',       '2 yrs (most states)'],
+                          ['Slip & Fall',         '2 yrs (most states)'],
+                          ['Medical Malpractice', '2 yrs (some as low as 1)'],
+                          ['Wrongful Death',      '2 yrs (most states)'],
+                          ['Product Liability',   '3 yrs (most states)'],
+                          ['Workers Comp',        '2 yrs avg (varies widely)'],
+                          ['Dog Bite',            '2 yrs (most states)'],
+                          ['Nursing Home Abuse',  '2 yrs (most states)'],
+                          ['Defective Drug',      '3 yrs (many states)'],
+                          ['Employment (EEOC)',   '180–300 days'],
+                        ].map(([type, period]) => (
+                          <div key={type} className="flex justify-between gap-2">
+                            <span className="text-gray-500">{type}</span>
+                            <span className="font-medium text-gray-700 text-right">{period}</span>
+                          </div>
+                        ))}
+                      </div>
+                      <p className="text-[10px] text-gray-400 mt-3">
+                        ⚠️ These are general guidelines only. SOL periods vary by state, discovery rule, tolling agreements, and case facts. Always verify with a licensed attorney in the relevant jurisdiction.
+                      </p>
+                    </div>
                   </div>
                 );
               })()}

@@ -10929,6 +10929,10 @@ function startScheduler() {
   setInterval(() => { runHotLeadAlerts().catch(console.error); }, 15 * 60 * 1000);
   setTimeout(() => { runHotLeadAlerts().catch(console.error); }, 180_000); // 3 min after startup
 
+  // SOL tracker — every 6 hours, fires 30d/7d/1d deadline notifications
+  setInterval(() => { runSOLAlerts().catch(console.error); }, 6 * 60 * 60 * 1000);
+  setTimeout(() => { runSOLAlerts().catch(console.error); }, 240_000); // 4 min after startup
+
   console.log('Scheduler: worldwide outreach engine started');
 }
 
@@ -23627,6 +23631,168 @@ app.post('/api/enterprise/hot-alerts/run', requireAttorneyAuth, async (req, res)
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Statute of Limitations Tracker (Feature 31) ──────────────────────────────
+
+async function ensureSOLTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_sol_tracker (
+      id             BIGSERIAL PRIMARY KEY,
+      lead_token     TEXT NOT NULL,
+      client_token   TEXT NOT NULL,
+      incident_date  DATE,
+      sol_deadline   DATE,
+      sol_years      NUMERIC(4,2),
+      case_type      TEXT,
+      state          TEXT,
+      notes          TEXT,
+      alert_30_sent  BOOLEAN DEFAULT FALSE,
+      alert_7_sent   BOOLEAN DEFAULT FALSE,
+      alert_1_sent   BOOLEAN DEFAULT FALSE,
+      created_at     TIMESTAMPTZ DEFAULT NOW(),
+      updated_at     TIMESTAMPTZ DEFAULT NOW(),
+      created_by     TEXT,
+      UNIQUE(lead_token)
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_sol_client   ON intakeai_sol_tracker(client_token)`).catch(() => {});
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_sol_deadline ON intakeai_sol_tracker(sol_deadline)`).catch(() => {});
+}
+
+// Default SOL periods by PI case type (US average — attorneys can override)
+const SOL_DEFAULTS = {
+  'Auto Accident':       { years: 2, note: '2 yrs (most states)' },
+  'Slip & Fall':         { years: 2, note: '2 yrs (most states)' },
+  'Medical Malpractice': { years: 2, note: '2 yrs (many states; some as low as 1)' },
+  'Wrongful Death':      { years: 2, note: '2 yrs (most states)' },
+  'Product Liability':   { years: 3, note: '3 yrs (most states)' },
+  'Workers Comp':        { years: 2, note: '2 yrs avg (varies widely)' },
+  'Dog Bite':            { years: 2, note: '2 yrs (most states)' },
+  'Premises Liability':  { years: 2, note: '2 yrs (most states)' },
+  'Nursing Home Abuse':  { years: 2, note: '2 yrs (most states)' },
+  'Defective Drug':      { years: 3, note: '3 yrs (many states)' },
+  'Employment':          { years: 1, note: '180–300 days EEOC; 1–3 yrs state' },
+  'Social Security':     { years: 1, note: '60 days from denial' },
+};
+
+// GET /api/leads/:token/sol
+app.get('/api/leads/:token/sol', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.json({ sol: null, defaults: SOL_DEFAULTS });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_sol_tracker WHERE lead_token=$1 AND client_token=$2`,
+      [req.params.token, req.attorney.client_token]
+    );
+    res.json({ sol: rows[0] || null, defaults: SOL_DEFAULTS });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// PUT /api/leads/:token/sol
+app.put('/api/leads/:token/sol', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No DB' });
+  const { incident_date, sol_deadline, sol_years, notes, case_type, state } = req.body;
+  try {
+    const { rows } = await dbPool.query(`
+      INSERT INTO intakeai_sol_tracker
+        (lead_token, client_token, incident_date, sol_deadline, sol_years, case_type, state, notes, created_by, updated_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW())
+      ON CONFLICT (lead_token) DO UPDATE SET
+        incident_date = EXCLUDED.incident_date,
+        sol_deadline  = EXCLUDED.sol_deadline,
+        sol_years     = EXCLUDED.sol_years,
+        case_type     = EXCLUDED.case_type,
+        state         = EXCLUDED.state,
+        notes         = EXCLUDED.notes,
+        updated_at    = NOW()
+      RETURNING *
+    `, [req.params.token, req.attorney.client_token,
+        incident_date || null, sol_deadline || null, sol_years || null,
+        case_type || null, state || null, notes || '',
+        req.attorney.attorney_token]);
+    logAuditReq(req, 'sol_updated', 'sol_tracker', req.params.token);
+    logLeadActivity(req.params.token, req.attorney.client_token, 'note',
+      `SOL deadline set: ${sol_deadline || 'TBD'}${incident_date ? ` (incident: ${incident_date})` : ''}`,
+      {}, req.attorney.attorney_token, req.attorney.name).catch(() => {});
+    res.json({ sol: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/sol — firm-wide SOL dashboard
+app.get('/api/enterprise/sol', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.json({ items: [], stats: {} });
+  const ct = req.attorney.client_token;
+  try {
+    const { rows } = await dbPool.query(`
+      SELECT s.*,
+        l.caller_name, l.case_type AS lead_case_type, l.caller_state AS lead_state,
+        l.claimed_by, l.status AS lead_status,
+        a.name AS attorney_name,
+        (s.sol_deadline - CURRENT_DATE)::int AS days_remaining
+      FROM intakeai_sol_tracker s
+      JOIN intakeai_leads l ON l.lead_token = s.lead_token
+      LEFT JOIN intakeai_attorneys a ON a.attorney_token = l.claimed_by AND a.client_token = $1
+      WHERE s.client_token = $1
+        AND s.sol_deadline IS NOT NULL
+      ORDER BY s.sol_deadline ASC
+      LIMIT 500
+    `, [ct]);
+
+    const stats = {
+      total:    rows.length,
+      expired:  rows.filter(r => r.days_remaining < 0).length,
+      critical: rows.filter(r => r.days_remaining >= 0 && r.days_remaining <= 7).length,
+      warning:  rows.filter(r => r.days_remaining > 7 && r.days_remaining <= 30).length,
+      watch:    rows.filter(r => r.days_remaining > 30 && r.days_remaining <= 90).length,
+      clear:    rows.filter(r => r.days_remaining > 90).length,
+    };
+    res.json({ items: rows, stats });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// SOL alert scheduler — runs daily, fires notifications at 30d / 7d / 1d thresholds
+async function runSOLAlerts() {
+  if (!dbPool) return;
+  const checks = [
+    { col: 'alert_30_sent', days: 30, label: 'in 30 days',  priority: 'medium' },
+    { col: 'alert_7_sent',  days: 7,  label: 'in 7 days',   priority: 'high'   },
+    { col: 'alert_1_sent',  days: 1,  label: 'TOMORROW',    priority: 'urgent' },
+  ];
+  for (const cfg of checks) {
+    try {
+      const interval = `${cfg.days} days`;
+      const { rows } = await dbPool.query(`
+        SELECT s.*, l.caller_name, l.claimed_by
+        FROM intakeai_sol_tracker s
+        JOIN intakeai_leads l ON l.lead_token = s.lead_token
+        WHERE s.sol_deadline IS NOT NULL
+          AND s.sol_deadline <= CURRENT_DATE + $1::INTERVAL
+          AND s.sol_deadline >= CURRENT_DATE
+          AND NOT s.${cfg.col}
+      `, [interval]);
+      for (const row of rows) {
+        const deadlineStr = new Date(row.sol_deadline).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        if (row.claimed_by) {
+          pushNotification({
+            clientToken: row.client_token, attorneyToken: row.claimed_by,
+            type: 'sla_breach',
+            title: `⚠️ SOL Expires ${cfg.label}`,
+            body: `${row.caller_name || 'Lead'} — statute of limitations expires ${deadlineStr}`,
+            leadToken: row.lead_token,
+          });
+        }
+        autoCreateTask({
+          clientToken: row.client_token, leadToken: row.lead_token,
+          title: `🚨 SOL expires ${cfg.label} — ${row.caller_name || 'Lead'}`,
+          taskType: 'follow_up', priority: cfg.priority,
+          assignedTo: row.claimed_by, dueHours: Math.max(1, cfg.days * 24 - 8),
+        });
+        await dbPool.query(`UPDATE intakeai_sol_tracker SET "${cfg.col}"=TRUE WHERE lead_token=$1`, [row.lead_token]);
+      }
+      if (rows.length) console.log(`[SOL alerts] ${cfg.label}: alerted ${rows.length} leads`);
+    } catch (e) { console.error(`[SOL alerts] ${cfg.label}:`, e.message); }
+  }
+}
+
 // ── Health check (Railway) ────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
@@ -23690,6 +23856,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureLeadScoringTable())
     .then(() => ensureQuoteLeadsTable())
     .then(() => ensureHotLeadAlertTables())
+    .then(() => ensureSOLTable())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))
     .then(() => setTimeout(warmTtsCache, 15_000))
