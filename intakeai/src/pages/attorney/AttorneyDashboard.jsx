@@ -984,6 +984,23 @@ export default function AttorneyDashboard() {
   const [artStyle, setArtStyle]           = useState('realistic');
   const [artLoading, setArtLoading]       = useState(false);
   const [artResult, setArtResult]         = useState(null);
+  // Business Card
+  const [cardSetupOpen, setCardSetupOpen] = useState(false);
+  const [myCard, setMyCard]               = useState({});
+  const [cardSaving, setCardSaving]       = useState(false);
+  const [cardSaved, setCardSaved]         = useState(false);
+  const [cardSends, setCardSends]         = useState([]);
+  const [cardSendsLoading, setCardSendsLoading] = useState(false);
+  const [cardSendsOpen, setCardSendsOpen] = useState(false);
+  const [newSend, setNewSend]             = useState({ recipient_name:'', recipient_phone:'', how:'text' });
+  const [sendLoading, setSendLoading]     = useState(false);
+  const [sendCheck, setSendCheck]         = useState(null); // duplicate check result
+  const [scanCardOpen, setScanCardOpen]   = useState(false);
+  const [scanCardImage, setScanCardImage] = useState(null);
+  const [scanCardLoading, setScanCardLoading] = useState(false);
+  const [scanCardResult, setScanCardResult]   = useState(null);
+  const scanCardFileRef                   = React.useRef(null);
+  const cardLinkBase                      = typeof window !== 'undefined' ? `${window.location.origin}/card/` : '/card/';
   // Fax Sender
   const [faxOpen, setFaxOpen]             = useState(false);
   const [faxNumber, setFaxNumber]         = useState('');
@@ -4853,13 +4870,26 @@ export default function AttorneyDashboard() {
     return () => window.removeEventListener('beforeinstallprompt', handler);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Load profile vault on mount
+  // Load profile vault and business card on mount
   useEffect(() => {
     fetch('/api/teacher/profile-vault', { credentials: 'include' })
       .then(r => r.json())
       .then(d => { if (d.profile) setVaultProfile(d.profile); })
       .catch(() => {});
+    fetch('/api/teacher/my-card', { credentials: 'include' })
+      .then(r => r.json())
+      .then(d => { if (d.card) setMyCard(d.card); })
+      .catch(() => {});
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const loadCardSends = () => {
+    setCardSendsLoading(true);
+    fetch('/api/teacher/card-sends', { credentials: 'include' })
+      .then(r => r.json())
+      .then(d => setCardSends(d.sends || []))
+      .catch(() => {})
+      .finally(() => setCardSendsLoading(false));
+  };
 
   // Live canvas preview while screen sharing
   useEffect(() => {
@@ -12224,6 +12254,304 @@ export default function AttorneyDashboard() {
                         )}
                         {artResult.spoken && (
                           <button onClick={() => speakInstruction(artResult.spoken)} className="w-full py-2 bg-purple-500 text-white text-xs font-bold rounded-lg hover:bg-purple-600 transition-all">🔊 Hear Max</button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* ── My Digital Business Card ── */}
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+                {/* Preview banner */}
+                <div className="h-10 w-full" style={{ background: `linear-gradient(135deg, ${myCard.accent_color || '#7c3aed'} 0%, ${myCard.accent_color || '#7c3aed'}aa 100%)` }} />
+                <div className="px-5 pb-5">
+                  <div className="flex items-end justify-between -mt-5 mb-3">
+                    <div className="w-14 h-14 rounded-2xl border-4 border-white shadow-md flex items-center justify-center text-xl font-extrabold text-white flex-shrink-0"
+                      style={{ background: myCard.accent_color || '#7c3aed' }}>
+                      {myCard.name ? myCard.name.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase() : '?'}
+                    </div>
+                    <div className="flex gap-2">
+                      <button onClick={() => { setCardSetupOpen(o => !o); setCardSaved(false); }}
+                        className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all ${cardSetupOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-violet-600 text-white border-violet-600 hover:bg-violet-700'}`}>
+                        {cardSetupOpen ? 'Close' : myCard.name ? 'Edit Card' : 'Create Card'}
+                      </button>
+                    </div>
+                  </div>
+                  {myCard.name ? (
+                    <div>
+                      <p className="font-extrabold text-gray-900 text-base leading-tight">{myCard.name}</p>
+                      {myCard.title && <p className="text-xs font-semibold mt-0.5" style={{ color: myCard.accent_color || '#7c3aed' }}>{myCard.title}</p>}
+                      {myCard.firm  && <p className="text-xs text-gray-500">{myCard.firm}</p>}
+                      {myCard.tagline && <p className="text-xs text-gray-400 italic mt-1">"{myCard.tagline}"</p>}
+                      {/* Card link & share */}
+                      <div className="mt-3 flex gap-2">
+                        <button onClick={() => {
+                          const url = `${cardLinkBase}${/* attorney_token from req.attorney */ ''}`;
+                          navigator.clipboard?.writeText(`${window.location.origin}/card/${myCard._attorney_token || ''}`);
+                        }}
+                          className="flex-1 py-2 bg-violet-50 border border-violet-200 text-violet-700 text-xs font-bold rounded-xl hover:bg-violet-100 transition-all">
+                          🔗 Copy Card Link
+                        </button>
+                        <button onClick={() => {
+                          if (navigator.share) {
+                            navigator.share({ title: myCard.name, text: `${myCard.name} — ${myCard.firm || ''}`, url: `${window.location.origin}/card/${myCard._attorney_token || ''}` });
+                          }
+                        }}
+                          className="flex-1 py-2 bg-violet-600 text-white text-xs font-bold rounded-xl hover:bg-violet-700 transition-all">
+                          📤 Share Card
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-gray-400 mt-2">Create your card and share it with one tap — anyone who gets the link can save you as a contact.</p>
+                  )}
+                </div>
+
+                {/* Card editor */}
+                {cardSetupOpen && (
+                  <div className="border-t border-gray-100 px-5 pb-5 pt-4 space-y-3">
+                    <p className="text-xs font-bold text-gray-600">Card Info</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      {[
+                        ['name','Full Name','Jane Smith','col-span-2'],
+                        ['title','Job Title','Attorney at Law',''],
+                        ['firm','Firm / Company','Smith Law',''],
+                        ['phone','Phone','555-123-4567',''],
+                        ['email','Email','jane@smithlaw.com',''],
+                        ['website','Website','smithlaw.com',''],
+                        ['address','Office Address','123 Main St, Miami FL','col-span-2'],
+                        ['linkedin','LinkedIn','linkedin.com/in/...',''],
+                        ['instagram','Instagram','@handle',''],
+                        ['tagline','Tagline / Slogan','Fighting for you.','col-span-2'],
+                        ['bio','Short Bio (optional)','Tell people about yourself...','col-span-2'],
+                      ].map(([k, l, ph, span]) => (
+                        <div key={k} className={span || ''}>
+                          <label className="block text-[10px] font-bold text-gray-500 mb-0.5">{l}</label>
+                          {k === 'bio' ? (
+                            <textarea rows={2} value={myCard[k] || ''} onChange={e => setMyCard(c => ({...c, [k]: e.target.value}))}
+                              placeholder={ph}
+                              className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs resize-none focus:outline-none focus:border-violet-400 focus:ring-1 focus:ring-violet-100" />
+                          ) : (
+                            <input value={myCard[k] || ''} onChange={e => setMyCard(c => ({...c, [k]: e.target.value}))}
+                              placeholder={ph}
+                              className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:border-violet-400 focus:ring-1 focus:ring-violet-100" />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-gray-500 mb-1">Accent Color</label>
+                      <div className="flex gap-2 flex-wrap">
+                        {['#7c3aed','#2563eb','#059669','#dc2626','#d97706','#0891b2','#be185d','#1e293b'].map(c => (
+                          <button key={c} onClick={() => setMyCard(card => ({...card, accent_color: c}))}
+                            className={`w-7 h-7 rounded-full transition-all ${myCard.accent_color === c ? 'ring-2 ring-offset-2 ring-gray-400 scale-110' : 'hover:scale-105'}`}
+                            style={{ background: c }} />
+                        ))}
+                      </div>
+                    </div>
+                    <button disabled={cardSaving || !myCard.name?.trim()}
+                      onClick={async () => {
+                        setCardSaving(true); setCardSaved(false);
+                        try {
+                          await fetch('/api/teacher/my-card', { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include', body: JSON.stringify({ card: myCard }) });
+                          setCardSaved(true);
+                          setTimeout(() => setCardSaved(false), 3000);
+                        } catch(e) { teachMistake(e.message, 'saving your business card', myCard.name); }
+                        finally { setCardSaving(false); }
+                      }}
+                      className="w-full py-2.5 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all">
+                      {cardSaving ? 'Saving…' : cardSaved ? '✅ Card Saved!' : '💾 Save My Card'}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* ── Who Has My Card (Send Tracker) ── */}
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                <div className="flex items-center justify-between mb-3">
+                  <div>
+                    <p className="text-sm font-bold text-gray-800">👥 Who Has My Card</p>
+                    <p className="text-xs text-gray-400">Max tracks every send so you never double up</p>
+                  </div>
+                  <button onClick={() => { setCardSendsOpen(o => !o); if (!cardSendsOpen) loadCardSends(); }}
+                    className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all ${cardSendsOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-indigo-500 text-white border-indigo-500 hover:bg-indigo-600'}`}>
+                    {cardSendsOpen ? 'Close' : 'Open'}
+                  </button>
+                </div>
+                {cardSendsOpen && (
+                  <div className="space-y-4">
+                    {/* Log a new send */}
+                    <div className="bg-indigo-50 border border-indigo-100 rounded-xl p-4 space-y-2">
+                      <p className="text-xs font-bold text-indigo-700">Log who you just sent your card to:</p>
+                      <input value={newSend.recipient_name} onChange={e => setNewSend(s => ({...s, recipient_name: e.target.value}))}
+                        placeholder="Their name (e.g. John Martinez)"
+                        className="w-full px-3 py-2 border border-indigo-200 rounded-xl text-sm focus:outline-none focus:border-indigo-400 bg-white" />
+                      <input value={newSend.recipient_phone}
+                        onChange={async e => {
+                          const v = e.target.value;
+                          setNewSend(s => ({...s, recipient_phone: v}));
+                          setSendCheck(null);
+                          if (v.replace(/\D/g,'').length >= 10) {
+                            const r = await fetch(`/api/teacher/card-check?phone=${encodeURIComponent(v)}`, { credentials: 'include' });
+                            const d = await r.json();
+                            if (d.sent) setSendCheck(d.last_send);
+                          }
+                        }}
+                        placeholder="Phone number (optional — for duplicate check)"
+                        className="w-full px-3 py-2 border border-indigo-200 rounded-xl text-sm focus:outline-none focus:border-indigo-400 bg-white" />
+                      {sendCheck && (
+                        <div className="bg-amber-50 border border-amber-300 rounded-xl px-3 py-2">
+                          <p className="text-xs font-bold text-amber-700">⚠️ Already sent!</p>
+                          <p className="text-xs text-amber-700">You sent your card to <strong>{sendCheck.recipient_name || 'this number'}</strong> on {new Date(sendCheck.sent_at).toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric' })} via {sendCheck.how}.</p>
+                        </div>
+                      )}
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {[['text','💬 Text'],['call','📞 Call'],['email','✉️ Email'],['in-person','🤝 In Person'],['qr','📷 QR'],['other','⚡ Other']].map(([v,l]) => (
+                          <button key={v} onClick={() => setNewSend(s => ({...s, how: v}))}
+                            className={`py-1.5 text-[11px] font-bold rounded-lg border transition-all ${newSend.how===v ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-gray-500 border-gray-200 hover:border-indigo-300'}`}>{l}</button>
+                        ))}
+                      </div>
+                      <button disabled={sendLoading || !newSend.recipient_name.trim()}
+                        onClick={async () => {
+                          setSendLoading(true);
+                          try {
+                            await fetch('/api/teacher/card-send', { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include', body: JSON.stringify(newSend) });
+                            setNewSend({ recipient_name:'', recipient_phone:'', how:'text' });
+                            setSendCheck(null);
+                            loadCardSends();
+                          } catch(e) { teachMistake(e.message, 'logging a card send', newSend.recipient_name); }
+                          finally { setSendLoading(false); }
+                        }}
+                        className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all">
+                        {sendLoading ? 'Logging…' : sendCheck ? '⚠️ Send Again Anyway' : '✅ Log This Send'}
+                      </button>
+                    </div>
+
+                    {/* Send history */}
+                    {cardSendsLoading ? (
+                      <p className="text-xs text-gray-400 text-center py-3">Loading…</p>
+                    ) : cardSends.length === 0 ? (
+                      <p className="text-xs text-gray-400 text-center py-3">No sends logged yet. Start sharing your card!</p>
+                    ) : (
+                      <div className="space-y-2">
+                        <p className="text-xs font-bold text-gray-600">{cardSends.length} people have your card:</p>
+                        {cardSends.map(s => (
+                          <div key={s.id} className="flex items-center justify-between bg-gray-50 rounded-xl px-3 py-2.5">
+                            <div className="flex items-center gap-3">
+                              <div className="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center text-xs font-bold text-indigo-700 flex-shrink-0">
+                                {(s.recipient_name || '?').charAt(0).toUpperCase()}
+                              </div>
+                              <div>
+                                <p className="text-xs font-bold text-gray-800">{s.recipient_name || 'Unknown'}</p>
+                                <p className="text-[10px] text-gray-400">
+                                  {s.recipient_phone && `${s.recipient_phone} · `}
+                                  {s.how} · {new Date(s.sent_at).toLocaleDateString('en-US', { month:'short', day:'numeric' })}
+                                </p>
+                              </div>
+                            </div>
+                            <button onClick={async () => {
+                              await fetch(`/api/teacher/card-send/${s.id}`, { method:'DELETE', credentials:'include' });
+                              setCardSends(prev => prev.filter(x => x.id !== s.id));
+                            }} className="text-[10px] text-red-400 hover:text-red-600 font-bold ml-2">✕</button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* ── Scan a Business Card ── */}
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                <div className="flex items-center justify-between mb-3">
+                  <div>
+                    <p className="text-sm font-bold text-gray-800">📸 Scan a Business Card</p>
+                    <p className="text-xs text-gray-400">Photo someone's card — Max reads it instantly</p>
+                  </div>
+                  <button onClick={() => { setScanCardOpen(o => !o); setScanCardResult(null); setScanCardImage(null); }}
+                    className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all ${scanCardOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-teal-600 text-white border-teal-600 hover:bg-teal-700'}`}>
+                    {scanCardOpen ? 'Close' : 'Scan'}
+                  </button>
+                </div>
+                {scanCardOpen && (
+                  <div className="space-y-3">
+                    <div onClick={() => scanCardFileRef.current?.click()}
+                      className={`border-2 border-dashed rounded-xl p-5 text-center cursor-pointer transition-all ${scanCardImage ? 'border-teal-400 bg-teal-50' : 'border-gray-200 hover:border-teal-300 hover:bg-teal-50/30'}`}>
+                      <input ref={scanCardFileRef} type="file" className="hidden" accept="image/*" capture="environment"
+                        onChange={e => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const reader = new FileReader();
+                          reader.onload = ev => setFormImage({ base64: ev.target.result.split(',')[1], media_type: file.type || 'image/jpeg', name: file.name });
+                          // store separately
+                          reader.onload = ev => setScanCardImage({ base64: ev.target.result.split(',')[1], media_type: file.type || 'image/jpeg', name: file.name });
+                          reader.readAsDataURL(file);
+                        }} />
+                      {scanCardImage ? (
+                        <div className="space-y-1">
+                          <p className="text-xs font-bold text-teal-700">📷 Card photo ready</p>
+                          <button type="button" onClick={e => { e.stopPropagation(); setScanCardImage(null); setScanCardResult(null); }} className="text-[10px] text-red-500 hover:underline">Remove</button>
+                        </div>
+                      ) : (
+                        <>
+                          <p className="text-3xl mb-1">📷</p>
+                          <p className="text-xs font-bold text-gray-700">Tap to take a photo of their card</p>
+                          <p className="text-xs text-gray-400 mt-0.5">Max will read all the info off it</p>
+                        </>
+                      )}
+                    </div>
+                    <button disabled={scanCardLoading || !scanCardImage}
+                      onClick={async () => {
+                        setScanCardLoading(true); setScanCardResult(null);
+                        try {
+                          const r = await fetch('/api/teacher/scan-card', { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include', body: JSON.stringify({ image_base64: scanCardImage.base64, image_media_type: scanCardImage.media_type }) });
+                          const d = await r.json();
+                          if (!r.ok) throw new Error(d.error || 'Error');
+                          setScanCardResult(d.contact || {});
+                        } catch(e) { setScanCardResult({ error: e.message }); teachMistake(e.message, 'scanning a business card', ''); }
+                        finally { setScanCardLoading(false); }
+                      }}
+                      className="w-full py-2.5 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all">
+                      {scanCardLoading ? 'Max is reading the card…' : '📸 Read This Card'}
+                    </button>
+                    {scanCardResult?.error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">{scanCardResult.error}</p>}
+                    {scanCardResult && !scanCardResult.error && (
+                      <div className="space-y-2 bg-teal-50 border border-teal-100 rounded-xl p-4">
+                        {scanCardResult.confidence === 'low' && (
+                          <p className="text-[10px] text-amber-600 font-bold">⚠️ Card was hard to read clearly — double-check the details.</p>
+                        )}
+                        {[
+                          ['name','Name','👤'],
+                          ['title','Title','💼'],
+                          ['firm','Company','🏢'],
+                          ['phone','Phone','📞'],
+                          ['email','Email','✉️'],
+                          ['website','Website','🌐'],
+                          ['address','Address','📍'],
+                          ['linkedin','LinkedIn','💼'],
+                          ['notes','Notes','📝'],
+                        ].filter(([k]) => scanCardResult[k]).map(([k,l,ic]) => (
+                          <div key={k} className="flex items-start gap-2 bg-white rounded-lg px-3 py-2 border border-teal-100">
+                            <span className="text-sm flex-shrink-0">{ic}</span>
+                            <div className="flex-1 min-w-0">
+                              <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">{l}</p>
+                              <p className="text-sm font-semibold text-gray-800 break-words">{scanCardResult[k]}</p>
+                            </div>
+                            <button onClick={() => navigator.clipboard?.writeText(scanCardResult[k])} className="text-[10px] text-teal-600 font-bold hover:underline flex-shrink-0">Copy</button>
+                          </div>
+                        ))}
+                        {/* Quick-log this person as received your card */}
+                        {scanCardResult.name && (
+                          <button onClick={async () => {
+                            await fetch('/api/teacher/card-send', { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include',
+                              body: JSON.stringify({ recipient_name: scanCardResult.name, recipient_phone: scanCardResult.phone || '', how: 'in-person', notes: `Scanned their card` }) });
+                            setScanCardResult(r => ({...r, _logged: true}));
+                            if (cardSendsOpen) loadCardSends();
+                          }}
+                            className={`w-full py-2 text-xs font-bold rounded-xl transition-all ${scanCardResult._logged ? 'bg-green-100 text-green-700 border border-green-300' : 'bg-indigo-600 text-white hover:bg-indigo-700'}`}>
+                            {scanCardResult._logged ? '✅ Logged — they have your card' : `📋 Log That ${scanCardResult.name} Has My Card`}
+                          </button>
                         )}
                       </div>
                     )}

@@ -24517,6 +24517,213 @@ async function ensureProfileVaultTable() {
   `);
 }
 
+// ── Business Card Tables ──────────────────────────────────────────────────────
+async function ensureBusinessCardTables() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS max_business_cards (
+      attorney_token TEXT PRIMARY KEY,
+      card_json      JSONB NOT NULL DEFAULT '{}',
+      updated_at     TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS max_card_sends (
+      id              BIGSERIAL PRIMARY KEY,
+      attorney_token  TEXT NOT NULL,
+      recipient_name  TEXT,
+      recipient_phone TEXT,
+      recipient_email TEXT,
+      how             TEXT DEFAULT 'manual',
+      notes           TEXT,
+      sent_at         TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_card_sends_atty ON max_card_sends(attorney_token)`);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_card_sends_phone ON max_card_sends(attorney_token, recipient_phone)`);
+}
+
+// ── Business Card: setup & public view ───────────────────────────────────────
+app.get('/api/teacher/my-card', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(
+      `SELECT card_json FROM max_business_cards WHERE attorney_token=$1`,
+      [req.attorney.attorney_token]
+    );
+    // seed with attorney base info if no card yet
+    if (!r.rows[0]) {
+      const a = await dbPool.query(`SELECT name, email, phone FROM intakeai_attorneys WHERE attorney_token=$1 LIMIT 1`, [req.attorney.attorney_token]);
+      const atty = a.rows[0] || {};
+      return res.json({ card: { name: atty.name || '', email: atty.email || '', phone: atty.phone || '' } });
+    }
+    res.json({ card: r.rows[0].card_json });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/teacher/my-card', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { card = {} } = req.body;
+    await dbPool.query(
+      `INSERT INTO max_business_cards (attorney_token, card_json, updated_at)
+       VALUES ($1, $2, NOW())
+       ON CONFLICT (attorney_token) DO UPDATE SET card_json=$2, updated_at=NOW()`,
+      [req.attorney.attorney_token, JSON.stringify(card)]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Public card page — no auth required
+app.get('/api/card/:attorney_token', async (req, res) => {
+  try {
+    const r = await dbPool.query(
+      `SELECT card_json FROM max_business_cards WHERE attorney_token=$1`,
+      [req.params.attorney_token]
+    );
+    if (!r.rows[0]) return res.status(404).json({ error: 'Card not found' });
+    res.json({ card: r.rows[0].card_json, attorney_token: req.params.attorney_token });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// VCF download — public, generates a vCard contact file
+app.get('/api/card/:attorney_token/vcf', async (req, res) => {
+  try {
+    const r = await dbPool.query(
+      `SELECT card_json FROM max_business_cards WHERE attorney_token=$1`,
+      [req.params.attorney_token]
+    );
+    if (!r.rows[0]) return res.status(404).send('Card not found');
+    const c = r.rows[0].card_json;
+    const nameParts = (c.name || '').trim().split(' ');
+    const lastName  = nameParts.length > 1 ? nameParts.slice(1).join(' ') : '';
+    const firstName = nameParts[0] || '';
+    const vcf = [
+      'BEGIN:VCARD',
+      'VERSION:3.0',
+      `FN:${c.name || ''}`,
+      `N:${lastName};${firstName};;;`,
+      c.title    ? `TITLE:${c.title}` : '',
+      c.firm     ? `ORG:${c.firm}` : '',
+      c.phone    ? `TEL;TYPE=WORK,VOICE:${c.phone}` : '',
+      c.email    ? `EMAIL;TYPE=WORK:${c.email}` : '',
+      c.website  ? `URL:${c.website}` : '',
+      c.address  ? `ADR;TYPE=WORK:;;${c.address};;;;` : '',
+      c.tagline  ? `NOTE:${c.tagline}` : '',
+      'END:VCARD',
+    ].filter(Boolean).join('\r\n');
+
+    res.setHeader('Content-Type', 'text/vcard; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${(c.name || 'contact').replace(/\s+/g, '_')}.vcf"`);
+    res.send(vcf);
+  } catch (e) { res.status(500).send('Error generating contact'); }
+});
+
+// ── Card Send Tracking ────────────────────────────────────────────────────────
+// Check if a phone number already got the card
+app.get('/api/teacher/card-check', requireAttorneyAuth, async (req, res) => {
+  try {
+    const phone = (req.query.phone || '').replace(/\D/g, '');
+    if (!phone) return res.json({ sent: false });
+    const r = await dbPool.query(
+      `SELECT id, recipient_name, recipient_phone, how, sent_at, notes
+       FROM max_card_sends
+       WHERE attorney_token=$1 AND regexp_replace(recipient_phone, '[^0-9]', '', 'g') = $2
+       ORDER BY sent_at DESC LIMIT 1`,
+      [req.attorney.attorney_token, phone]
+    );
+    if (r.rows[0]) {
+      res.json({ sent: true, last_send: r.rows[0] });
+    } else {
+      res.json({ sent: false });
+    }
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Log a card send
+app.post('/api/teacher/card-send', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { recipient_name = '', recipient_phone = '', recipient_email = '', how = 'manual', notes = '' } = req.body;
+    if (!recipient_name?.trim() && !recipient_phone?.trim() && !recipient_email?.trim()) {
+      return res.status(400).json({ error: 'Recipient name, phone, or email required' });
+    }
+    const r = await dbPool.query(
+      `INSERT INTO max_card_sends (attorney_token, recipient_name, recipient_phone, recipient_email, how, notes)
+       VALUES ($1,$2,$3,$4,$5,$6)
+       RETURNING id, recipient_name, recipient_phone, recipient_email, how, notes, sent_at`,
+      [req.attorney.attorney_token, recipient_name, recipient_phone, recipient_email, how, notes]
+    );
+    res.json({ send: r.rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// List all sends
+app.get('/api/teacher/card-sends', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(
+      `SELECT id, recipient_name, recipient_phone, recipient_email, how, notes, sent_at
+       FROM max_card_sends WHERE attorney_token=$1 ORDER BY sent_at DESC LIMIT 200`,
+      [req.attorney.attorney_token]
+    );
+    res.json({ sends: r.rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Scan a physical business card photo → extract contact info
+app.post('/api/teacher/scan-card', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { image_base64 = '', image_media_type = 'image/jpeg' } = req.body;
+    if (!image_base64) return res.status(400).json({ error: 'Image required' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({
+        model: CLAUDE_MODEL,
+        max_tokens: 600,
+        messages: [{
+          role: 'user',
+          content: [
+            { type: 'image', source: { type: 'base64', media_type: image_media_type, data: image_base64 } },
+            { type: 'text', text: `This is a photo of a business card. Extract all the contact information from it.
+Return ONLY valid JSON (no markdown):
+{
+  "name": "Full name",
+  "title": "Job title or role",
+  "firm": "Company or firm name",
+  "phone": "Phone number(s) — main number first",
+  "email": "Email address",
+  "website": "Website URL",
+  "address": "Full address if visible",
+  "linkedin": "LinkedIn URL or username if visible",
+  "other_phones": ["any additional phone numbers"],
+  "notes": "Anything else on the card worth noting",
+  "confidence": "high|medium|low — how clearly you could read the card"
+}` }
+          ]
+        }],
+      }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch { parsed = { name: '', confidence: 'low', notes: raw }; }
+    res.json({ contact: parsed });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Delete a send record
+app.delete('/api/teacher/card-send/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query(
+      `DELETE FROM max_card_sends WHERE id=$1 AND attorney_token=$2`,
+      [req.params.id, req.attorney.attorney_token]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 app.get('/api/teacher/profile-vault', requireAttorneyAuth, async (req, res) => {
   try {
     const r = await dbPool.query(
@@ -25759,6 +25966,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureMaxMemoryTable())
     .then(() => ensureMaxVoiceNotesTable())
     .then(() => ensureProfileVaultTable())
+    .then(() => ensureBusinessCardTables())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))
     .then(() => setTimeout(warmTtsCache, 15_000))
