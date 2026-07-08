@@ -3147,57 +3147,40 @@ function say(text, voice = VOICE_FEMALE) {
   return playOrSay(safeText, voice);
 }
 
-function gather(action, text, voice = VOICE_FEMALE) {
-  return (
-    `<Gather input="speech" action="${action}" method="POST" ` +
-    `speechTimeout="5" timeout="20" language="en-US" ` +
-    `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
-    say(text, voice) +
-    `</Gather>` +
-    `<Redirect method="POST">${action}</Redirect>`
-  );
+// When ElevenLabs is active, <Play> must go BEFORE <Gather> — barge-in inside
+// <Gather> causes Twilio to cut off the audio on any background noise.
+// Polly <Say> can safely stay inside <Gather> (Twilio handles it natively).
+function _buildGather(audio, action, lang, speechTimeout = '5') {
+  const attrs = `input="speech" action="${action}" method="POST" ` +
+    `speechTimeout="${speechTimeout}" timeout="20" language="${lang}" ` +
+    `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true"`;
+  if (audio.startsWith('<Play>')) {
+    return audio + `<Gather ${attrs}></Gather><Redirect method="POST">${action}</Redirect>`;
+  }
+  return `<Gather ${attrs}>${audio}</Gather><Redirect method="POST">${action}</Redirect>`;
 }
 
-// Long-listen gather: 5s silence before submitting so pauses mid-story don't cut the caller off
+function gather(action, text, voice = VOICE_FEMALE) {
+  return _buildGather(say(text, voice), action, 'en-US');
+}
+
 function longGather(action, text, voice = VOICE_FEMALE) {
-  return (
-    `<Gather input="speech" action="${action}" method="POST" ` +
-    `speechTimeout="5" timeout="20" language="en-US" ` +
-    `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
-    say(text, voice) +
-    `</Gather>` +
-    `<Redirect method="POST">${action}</Redirect>`
-  );
+  return _buildGather(say(text, voice), action, 'en-US', '8');
 }
 
 // Language-aware gather — uses es-US STT and Lupe voice for Spanish sessions.
-// <Play>/<Say> go INSIDE <Gather> so Twilio listens during playback and the
-// speechTimeout starts after audio ends (avoids a silent post-play gap).
 function gatherF(session, action, text) {
   const es    = session?.lang === 'es';
   const voice = es ? VOICE_FEMALE_ES : (session?.voice || VOICE_FEMALE);
   const lang  = es ? 'es-US' : 'en-US';
-  return (
-    `<Gather input="speech" action="${action}" method="POST" ` +
-    `speechTimeout="5" timeout="20" language="${lang}" ` +
-    `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
-    playOrSay(text, voice) +
-    `</Gather>` +
-    `<Redirect method="POST">${action}</Redirect>`
-  );
+  return _buildGather(playOrSay(text, voice), action, lang);
 }
+
 function longGatherF(session, action, text) {
   const es    = session?.lang === 'es';
   const voice = es ? VOICE_FEMALE_ES : (session?.voice || VOICE_FEMALE);
   const lang  = es ? 'es-US' : 'en-US';
-  return (
-    `<Gather input="speech" action="${action}" method="POST" ` +
-    `speechTimeout="5" timeout="20" language="${lang}" ` +
-    `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true">` +
-    playOrSay(text, voice) +
-    `</Gather>` +
-    `<Redirect method="POST">${action}</Redirect>`
-  );
+  return _buildGather(playOrSay(text, voice), action, lang, '8');
 }
 // Spelling gather — uses default STT (not enhanced) so individual letters aren't
 // auto-corrected into words. Longer silence timeout to allow pauses between letters.
