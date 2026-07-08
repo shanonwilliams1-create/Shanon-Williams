@@ -4973,8 +4973,8 @@ app.post('/api/phone/inbound', async (req, res) => {
   if (!clientToken) {
     const gSid = `/api/phone/gather?sid=${encodeURIComponent(callSid)}`;
     const greeting = lang === 'es'
-      ? 'Hola, gracias por llamar. Soy Rachel. ¿Me puede dar su nombre y apellido, por favor?'
-      : "Hello, thank you for calling. I'm Rachel. May I have your first and last name?";
+      ? 'Hola, gracias por llamar. Esta llamada puede ser monitoreada o grabada con fines de control de calidad. Soy Rachel. ¿Me puede dar su nombre y apellido, por favor?'
+      : "Hello, thank you for calling. This call may be monitored or recorded for quality assurance purposes. I'm Rachel. May I have your first and last name?";
     phoneSessions.set(callSid, { phase: 'intro', step: 0, phone: from, name: '', caseType: '', description: '', urgency: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, duringHours, firmName: 'IntakeAI', attorneys: [{ attorney_token: 'owner', name: OWNER_NAME, phone: OWNER_PHONE, email: NOTIFY_EMAIL, role: 'associate', rotation_order: 0 }], firmTz: 'America/Chicago', firmOpen: '09:00', firmClose: '17:00', voice: VOICE_FEMALE });
     console.log(`Phone: intro flow from ...${from.slice(-4)} [lang=${lang}]`);
     return res.type('text/xml').send(twiml(gatherF({ lang }, gSid, greeting)));
