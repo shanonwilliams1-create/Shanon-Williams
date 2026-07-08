@@ -1161,6 +1161,82 @@ function ShareButtons({ url, name, invoiceFooter }) {
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
+   AGE GATE MODAL  — shown before No Filter pack
+════════════════════════════════════════════════════════════════════════════ */
+const ageSelectStyle = {
+  padding:'0.6rem 0.4rem', borderRadius:'0.65rem', border:'1px solid rgba(255,255,255,0.15)',
+  background:'rgba(20,10,30,0.9)', color:'#fff', fontSize:'0.85rem', cursor:'pointer',
+  outline:'none', width:'100%',
+};
+
+function AgeGateModal({ onVerified, onClose }) {
+  const [month, setMonth] = useState('');
+  const [day,   setDay]   = useState('');
+  const [year,  setYear]  = useState('');
+  const [error, setError] = useState('');
+
+  const verify = () => {
+    if (!month || !day || !year) { setError('Please fill in your full birthday.'); return; }
+    const dob   = new Date(parseInt(year), parseInt(month) - 1, parseInt(day));
+    const today = new Date();
+    let age = today.getFullYear() - dob.getFullYear();
+    const m = today.getMonth() - dob.getMonth();
+    if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) age--;
+    if (age >= 18) {
+      localStorage.setItem('sd_age_ok', '1');
+      onVerified();
+    } else {
+      setError('You must be 18 or older to view this content.');
+    }
+  };
+
+  const curYear = new Date().getFullYear();
+  const years   = Array.from({ length: 100 }, (_, i) => curYear - i);
+  const months  = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+
+  return (
+    <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.92)', backdropFilter:'blur(14px)', zIndex:9999, display:'flex', alignItems:'center', justifyContent:'center', padding:'1rem' }}>
+      <div style={{ background:'#0d0d1a', border:'1px solid rgba(220,38,38,0.5)', borderRadius:'1.5rem', padding:'2rem', width:'100%', maxWidth:'400px', textAlign:'center', boxShadow:'0 0 60px rgba(220,38,38,0.2)' }}>
+        <div style={{ fontSize:'3.5rem', marginBottom:'0.75rem' }}>🔞</div>
+        <h2 style={{ color:'#fff', fontWeight:900, fontSize:'1.5rem', marginBottom:'0.4rem' }}>Adults Only</h2>
+        <p style={{ color:'#94a3b8', fontSize:'0.87rem', marginBottom:'1.5rem', lineHeight:1.55 }}>
+          The <strong style={{ color:'#f87171' }}>No Filter</strong> pack contains explicit adult content.<br />
+          You must be <strong style={{ color:'#fff' }}>18 or older</strong> to view it.
+        </p>
+
+        <p style={{ fontSize:'0.7rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'0.65rem' }}>Enter Your Birthday</p>
+        <div style={{ display:'grid', gridTemplateColumns:'1.4fr 0.8fr 1.2fr', gap:'0.45rem', marginBottom:'1rem' }}>
+          <select value={month} onChange={e => setMonth(e.target.value)} style={ageSelectStyle}>
+            <option value=''>Month</option>
+            {months.map((m, i) => <option key={i} value={i + 1}>{m}</option>)}
+          </select>
+          <select value={day} onChange={e => setDay(e.target.value)} style={ageSelectStyle}>
+            <option value=''>Day</option>
+            {Array.from({ length: 31 }, (_, i) => i + 1).map(d => <option key={d} value={d}>{d}</option>)}
+          </select>
+          <select value={year} onChange={e => setYear(e.target.value)} style={ageSelectStyle}>
+            <option value=''>Year</option>
+            {years.map(y => <option key={y} value={y}>{y}</option>)}
+          </select>
+        </div>
+
+        {error && <p style={{ color:'#f87171', fontSize:'0.82rem', marginBottom:'0.75rem' }}>{error}</p>}
+
+        <button onClick={verify} style={{ width:'100%', padding:'0.85rem', borderRadius:'0.9rem', border:'none', cursor:'pointer', fontWeight:900, fontSize:'0.95rem', background:'linear-gradient(135deg,#dc2626,#7f1d1d)', color:'#fff', marginBottom:'0.75rem' }}>
+          ✅ I Am 18 or Older — Continue
+        </button>
+        <button onClick={onClose} style={{ background:'none', border:'none', color:'#475569', cursor:'pointer', fontSize:'0.82rem' }}>
+          ← Go Back
+        </button>
+        <p style={{ fontSize:'0.62rem', color:'#1e293b', marginTop:'1rem', lineHeight:1.5 }}>
+          By continuing you confirm you are of legal age to view adult content in your region.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
    MAIN STORE PAGE
 ════════════════════════════════════════════════════════════════════════════ */
 function StorePage() {
@@ -1178,6 +1254,12 @@ function StorePage() {
   const [noteModal, setNoteModal]   = useState(null); // { sticker, packName }
   const [showHelp, setShowHelp]     = useState(false);
   const [hoveredCard, setHoveredCard] = useState(null); // sticker id
+  const [ageVerified, setAgeVerified] = useState(() => localStorage.getItem('sd_age_ok') === '1');
+  const [showAgeGate, setShowAgeGate] = useState(false);
+  const [sportsPacks, setSportsPacks] = useState([]);
+  const [purchasedPacks, setPurchasedPacks] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('sd_purchased') || '[]'); } catch { return []; }
+  });
 
   const saveNote = (stickerId, text) => {
     setStickerNotes(prev => {
@@ -1212,6 +1294,23 @@ function StorePage() {
     setTimeout(() => setSplatter(null), 1900);
   };
 
+  // Paint Bomb prank effect
+  const [prankSplatter, setPrankSplatter] = useState(null); // { phase, key }
+  const triggerPaintPrank = () => {
+    const key = Date.now();
+    setPrankSplatter({ phase: 1, key });
+    setTimeout(() => setPrankSplatter(p => p?.key === key ? { ...p, phase: 2 } : p), 3000);
+    setTimeout(() => setPrankSplatter(p => p?.key === key ? null : p), 5000);
+  };
+
+  // Cracked Screen prank effect
+  const [crackedScreen, setCrackedScreen] = useState(null); // { phase, key }
+  const triggerCrackedScreen = () => {
+    const key = Date.now();
+    setCrackedScreen({ phase: 1, key });
+    setTimeout(() => setCrackedScreen(p => p?.key === key ? { ...p, phase: 2 } : p), 2500);
+  };
+
   // Click Me promo widget
   const [promoOpen, setPromoOpen]   = useState(false);
 
@@ -1220,6 +1319,13 @@ function StorePage() {
       .then(r => r.json())
       .then(d => { setPacks(d.packs || []); setLoading(false); })
       .catch(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    fetch('/api/sports-packs')
+      .then(r => r.json())
+      .then(d => setSportsPacks(d.packs || []))
+      .catch(() => {});
   }, []);
 
   const saveFavs = (set) => localStorage.setItem('sd_favs', JSON.stringify([...set]));
@@ -1280,6 +1386,7 @@ function StorePage() {
       {dropModal && <DropModal sticker={dropModal.sticker} packId={dropModal.packId} onClose={() => setDropModal(null)} />}
       {noteModal && <NoteModal sticker={noteModal.sticker} packName={noteModal.packName} existing={stickerNotes[noteModal.sticker?.id] || ''} onSave={(text) => saveNote(noteModal.sticker.id, text)} onClose={() => setNoteModal(null)} />}
       {showHelp && <HowItWorks onClose={() => setShowHelp(false)} />}
+      {showAgeGate && <AgeGateModal onVerified={() => { setAgeVerified(true); setShowAgeGate(false); }} onClose={() => setShowAgeGate(false)} />}
 
       {/* SPLATTER OVERLAY */}
       {splatter && (
@@ -1290,6 +1397,91 @@ function StorePage() {
             className="animate-splatter"
             style={{ position:'absolute', left: splatter.x, top: splatter.y, width:200, height:200, objectFit:'contain' }}
           />
+        </div>
+      )}
+
+      {/* PAINT BOMB PRANK OVERLAY */}
+      {prankSplatter && (
+        <div key={prankSplatter.key} style={{ position:'fixed', inset:0, zIndex:99998, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', background:'rgba(0,0,0,0.92)' }}>
+          {[
+            { color:'#ff0066', w:180, h:110, l:'8%',  t:'10%', rx:'60% 40% 55% 45% / 55% 60% 40% 45%' },
+            { color:'#ffcc00', w:140, h:160, l:'68%', t:'5%',  rx:'40% 60% 45% 55% / 50% 40% 60% 50%' },
+            { color:'#00cc66', w:200, h:90,  l:'33%', t:'70%', rx:'55% 45% 60% 40% / 45% 55% 40% 60%' },
+            { color:'#ff6600', w:120, h:130, l:'78%', t:'52%', rx:'45% 55% 40% 60% / 60% 40% 55% 45%' },
+            { color:'#9900ff', w:160, h:100, l:'3%',  t:'58%', rx:'60% 40% 50% 50% / 40% 60% 50% 50%' },
+            { color:'#00aaff', w:100, h:150, l:'53%', t:'28%', rx:'50% 50% 60% 40% / 55% 45% 40% 60%' },
+            { color:'#ff3366', w:130, h:120, l:'18%', t:'32%', rx:'40% 60% 55% 45% / 60% 40% 45% 55%' },
+            { color:'#44ff00', w:90,  h:110, l:'86%', t:'80%', rx:'55% 45% 40% 60% / 45% 55% 60% 40%' },
+            { color:'#ff9900', w:110, h:80,  l:'45%', t:'5%',  rx:'50% 50% 45% 55% / 60% 40% 55% 45%' },
+            { color:'#ff00cc', w:75,  h:95,  l:'2%',  t:'25%', rx:'45% 55% 60% 40% / 40% 60% 45% 55%' },
+          ].map((b, i) => (
+            <div key={i} style={{ position:'absolute', left:b.l, top:b.t, width:b.w, height:b.h, background:b.color, borderRadius:b.rx, opacity:0.85 }} />
+          ))}
+          <div style={{ position:'relative', zIndex:1, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center' }}>
+            {prankSplatter.phase < 2 ? (
+              <div style={{ fontSize:'5rem', animation:'bounce 0.6s ease-in-out infinite alternate' }}>🎨</div>
+            ) : (
+              <>
+                <div style={{ fontSize:'4rem', marginBottom:'0.5rem' }}>😈</div>
+                <h2 style={{ color:'#fff', fontWeight:900, fontSize:'clamp(1.75rem,7vw,3rem)', textShadow:'0 0 30px #ff0066', textAlign:'center', margin:'0 0 0.5rem', letterSpacing:'-0.02em' }}>YOU'VE BEEN HAD!</h2>
+                <p style={{ color:'rgba(255,255,255,0.7)', fontSize:'1rem', margin:'0 0 1.5rem', letterSpacing:'0.1em' }}>StickerDrop.com</p>
+                <button onClick={() => setPrankSplatter(null)} style={{ padding:'0.65rem 1.75rem', background:'rgba(255,255,255,0.15)', border:'1px solid rgba(255,255,255,0.3)', color:'#fff', borderRadius:'999px', cursor:'pointer', fontWeight:800, fontSize:'0.9rem' }}>
+                  😂 Got me! Close
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* CRACKED SCREEN PRANK OVERLAY */}
+      {crackedScreen && (
+        <div key={crackedScreen.key} onClick={() => setCrackedScreen(null)}
+          style={{ position:'fixed', inset:0, zIndex:99999, cursor:'pointer', background: crackedScreen.phase === 2 ? 'rgba(0,0,0,0.88)' : 'rgba(12,12,20,0.96)' }}>
+          {/* Glass white sheen */}
+          <div style={{ position:'absolute', inset:0, background:'rgba(200,215,235,0.1)', pointerEvents:'none' }} />
+          {/* SVG crack lines radiating from impact point */}
+          <svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none"
+            style={{ position:'absolute', inset:0, pointerEvents:'none' }}>
+            {/* Impact glow rings */}
+            <circle cx="40" cy="32" r="4" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="0.3" />
+            <circle cx="40" cy="32" r="2" fill="rgba(255,255,255,0.5)" />
+            <circle cx="40" cy="32" r="0.8" fill="rgba(255,255,255,0.95)" />
+            {/* Primary cracks */}
+            <path d="M40,32 L28,18 L15,8 L0,0" stroke="rgba(255,255,255,0.9)" strokeWidth="0.5" fill="none" />
+            <path d="M40,32 L50,14 L60,5 L72,0" stroke="rgba(255,255,255,0.85)" strokeWidth="0.45" fill="none" />
+            <path d="M40,32 L55,20 L72,10 L100,2" stroke="rgba(255,255,255,0.9)" strokeWidth="0.5" fill="none" />
+            <path d="M40,32 L62,28 L80,22 L100,18" stroke="rgba(255,255,255,0.8)" strokeWidth="0.4" fill="none" />
+            <path d="M40,32 L65,40 L84,46 L100,50" stroke="rgba(255,255,255,0.9)" strokeWidth="0.5" fill="none" />
+            <path d="M40,32 L60,52 L75,68 L88,82 L100,100" stroke="rgba(255,255,255,0.9)" strokeWidth="0.5" fill="none" />
+            <path d="M40,32 L46,54 L50,72 L56,88 L60,100" stroke="rgba(255,255,255,0.8)" strokeWidth="0.4" fill="none" />
+            <path d="M40,32 L36,56 L30,78 L24,100" stroke="rgba(255,255,255,0.9)" strokeWidth="0.5" fill="none" />
+            <path d="M40,32 L22,54 L10,76 L0,100" stroke="rgba(255,255,255,0.9)" strokeWidth="0.5" fill="none" />
+            <path d="M40,32 L18,44 L6,60 L0,72" stroke="rgba(255,255,255,0.75)" strokeWidth="0.4" fill="none" />
+            <path d="M40,32 L16,32 L5,30 L0,30" stroke="rgba(255,255,255,0.9)" strokeWidth="0.5" fill="none" />
+            <path d="M40,32 L22,20 L10,10 L0,6" stroke="rgba(255,255,255,0.85)" strokeWidth="0.45" fill="none" />
+            {/* Secondary branching cracks */}
+            <path d="M28,18 L18,14 L8,6" stroke="rgba(255,255,255,0.6)" strokeWidth="0.3" fill="none" />
+            <path d="M50,14 L58,8 L68,2" stroke="rgba(255,255,255,0.55)" strokeWidth="0.28" fill="none" />
+            <path d="M62,28 L70,18 L78,8" stroke="rgba(255,255,255,0.55)" strokeWidth="0.28" fill="none" />
+            <path d="M65,40 L72,30 L80,20" stroke="rgba(255,255,255,0.5)" strokeWidth="0.25" fill="none" />
+            <path d="M60,52 L70,46 L82,38" stroke="rgba(255,255,255,0.6)" strokeWidth="0.3" fill="none" />
+            <path d="M46,54 L36,62 L24,74" stroke="rgba(255,255,255,0.55)" strokeWidth="0.28" fill="none" />
+            <path d="M22,54 L30,46 L34,36" stroke="rgba(255,255,255,0.5)" strokeWidth="0.25" fill="none" />
+            <path d="M16,32 L24,24 L30,16" stroke="rgba(255,255,255,0.5)" strokeWidth="0.25" fill="none" />
+          </svg>
+          {/* Gotcha reveal */}
+          {crackedScreen.phase === 2 && (
+            <div style={{ position:'absolute', inset:0, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', background:'rgba(0,0,0,0.65)' }}>
+              <div style={{ fontSize:'4rem', marginBottom:'0.5rem' }}>💀</div>
+              <h2 style={{ color:'#fff', fontWeight:900, fontSize:'clamp(1.75rem,7vw,2.75rem)', textShadow:'0 0 30px rgba(255,255,255,0.4)', textAlign:'center', margin:'0 0 0.5rem', letterSpacing:'-0.02em' }}>GOTCHA! 😂</h2>
+              <p style={{ color:'rgba(255,255,255,0.7)', fontSize:'1rem', margin:'0 0 0.5rem', letterSpacing:'0.1em' }}>Your screen is fine.</p>
+              <p style={{ color:'rgba(255,255,255,0.4)', fontSize:'0.85rem', margin:'0 0 1.5rem', letterSpacing:'0.08em' }}>StickerDrop.com</p>
+              <button onClick={e => { e.stopPropagation(); setCrackedScreen(null); }} style={{ padding:'0.65rem 1.75rem', background:'rgba(255,255,255,0.15)', border:'1px solid rgba(255,255,255,0.3)', color:'#fff', borderRadius:'999px', cursor:'pointer', fontWeight:800, fontSize:'0.9rem' }}>
+                😅 Tap to close
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -1416,13 +1608,19 @@ function StorePage() {
                         onMouseEnter={() => setHoveredCard(s.id)}
                         onMouseLeave={() => setHoveredCard(null)}
                         style={{ background:'#fff', borderRadius:'0.85rem', overflow:'hidden', position:'relative' }}>
+                        {/* Prank sticker "Click Me" bubble */}
+                        {(s.id === 'prk-paint' || s.id === 'prk-1') && !isHovered && (
+                          <div style={{ position:'absolute', top:'6px', left:'50%', transform:'translateX(-50%)', zIndex:15, background: s.id === 'prk-1' ? '#6366f1' : '#ff0066', color:'#fff', fontWeight:900, fontSize:'0.5rem', padding:'2px 7px', borderRadius:'999px', whiteSpace:'nowrap', letterSpacing:'0.04em', boxShadow:`0 2px 8px ${s.id === 'prk-1' ? 'rgba(99,102,241,0.5)' : 'rgba(255,0,102,0.5)'}`, animation:'click-me-bounce 0.75s ease-in-out infinite alternate', pointerEvents:'none' }}>
+                            {s.id === 'prk-1' ? '😱 CLICK ME' : '👆 CLICK ME!'}
+                          </div>
+                        )}
                         {/* Orange dot = note attached */}
                         {stickerNotes[s.id] && !isHovered && (
                           <button onClick={e => { e.stopPropagation(); setNoteModal({ sticker:s, packName:pack.name }); }}
                             style={{ position:'absolute', top:'6px', right:'6px', zIndex:10, width:'13px', height:'13px', borderRadius:'50%', background:'#f97316', border:'2px solid #fff', cursor:'pointer', padding:0, boxShadow:'0 0 8px #f9731666', animation:'pulse-glow 2s ease-in-out infinite' }} />
                         )}
                         <StickerImage src={s.image_url} alt={s.name} emoji={s.emoji}
-                          onClick={() => stickerNotes[s.id] ? setNoteModal({ sticker:s, packName:pack.name }) : triggerSplatter(s)}
+                          onClick={() => s.id === 'prk-paint' ? triggerPaintPrank() : s.id === 'prk-1' ? triggerCrackedScreen() : stickerNotes[s.id] ? setNoteModal({ sticker:s, packName:pack.name }) : triggerSplatter(s)}
                           style={{ width:'100%', aspectRatio:'1', cursor:'pointer' }} />
 
                         {/* Hover overlay — labeled action buttons */}
@@ -1469,18 +1667,83 @@ function StorePage() {
                 </section>
               ))}
 
-              {/* Sports packs coming soon */}
-              <div style={{ marginTop:'1rem', background:'rgba(255,255,255,0.03)', border:'1px solid rgba(255,255,255,0.07)', borderRadius:'1.25rem', padding:'1.5rem', textAlign:'center' }}>
-                <div style={{ fontSize:'2rem', marginBottom:'0.5rem' }}>🏆</div>
-                <h3 style={{ fontWeight:900, color:'#fff', fontSize:'1.1rem', marginBottom:'0.35rem' }}>Sports Packs — Coming Soon</h3>
-                <p style={{ color:'#475569', fontSize:'0.82rem', maxWidth:'500px', margin:'0 auto 0.75rem' }}>
-                  NFL · NBA · MLB · NHL · MLS · NCAA — $0.99 each. Be first to know when they drop.
-                </p>
-                <button onClick={() => alert('Drop your email at stickerdrop.com to get notified when sports packs launch!')}
-                  style={{ padding:'0.55rem 1.5rem', background:'rgba(139,92,246,0.15)', border:'1px solid rgba(139,92,246,0.4)', color:'#a78bfa', borderRadius:'999px', cursor:'pointer', fontWeight:700, fontSize:'0.8rem' }}>
-                  🔔 Notify Me When Sports Packs Launch
-                </button>
-              </div>
+              {/* Paid packs (sports + adults only) */}
+              {sportsPacks.length > 0 && (
+                <div style={{ marginTop:'1.5rem' }}>
+                  <div style={{ display:'flex', alignItems:'center', gap:'0.5rem', marginBottom:'1rem' }}>
+                    <span style={{ fontSize:'0.6rem', fontWeight:800, color:'#f59e0b', background:'rgba(245,158,11,0.12)', padding:'3px 10px', borderRadius:'999px', letterSpacing:'0.08em' }}>PREMIUM PACKS</span>
+                    <span style={{ fontSize:'0.65rem', color:'#334155' }}>$0.99 one-time unlock</span>
+                  </div>
+                  {sportsPacks.map(pack => {
+                    const owned = purchasedPacks.includes(pack.id);
+                    const needsAge = pack.badge?.includes('ADULTS') && !ageVerified;
+                    return (
+                      <section key={pack.id} style={{ marginBottom:'2rem', background:'rgba(255,255,255,0.02)', border:`1px solid ${pack.color}33`, borderRadius:'1.25rem', padding:'1.1rem' }}>
+                        <div style={{ display:'flex', alignItems:'center', gap:'0.6rem', marginBottom:'0.85rem' }}>
+                          <span style={{ fontSize:'1.4rem' }}>{pack.emoji}</span>
+                          <div style={{ flex:1 }}>
+                            <h2 style={{ fontWeight:900, fontSize:'1.05rem', color:'#fff', lineHeight:1 }}>{pack.name}</h2>
+                            <p style={{ fontSize:'0.7rem', color:'#64748b', marginTop:'0.15rem' }}>{pack.tagline}</p>
+                          </div>
+                          {pack.badge && <span style={{ fontSize:'0.6rem', fontWeight:800, color:pack.color, background:`${pack.color}1a`, padding:'3px 9px', borderRadius:'999px', whiteSpace:'nowrap' }}>{pack.badge}</span>}
+                          {!owned && (
+                            <button
+                              onClick={() => {
+                                if (needsAge) { setShowAgeGate(true); return; }
+                                fetch('/api/checkout', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ pack_id: pack.id }) })
+                                  .then(r => r.json())
+                                  .then(d => { if (d.checkout_url) window.location.href = d.checkout_url; else alert(d.error || 'Checkout unavailable'); })
+                                  .catch(() => alert('Checkout unavailable'));
+                              }}
+                              style={{ padding:'0.45rem 1rem', background:`linear-gradient(135deg,${pack.color},${pack.color}99)`, border:'none', borderRadius:'999px', color:'#fff', fontWeight:800, fontSize:'0.78rem', cursor:'pointer', whiteSpace:'nowrap', flexShrink:0 }}>
+                              {needsAge ? '🔞 Verify Age' : `Unlock $${pack.price?.toFixed(2)}`}
+                            </button>
+                          )}
+                          {owned && <span style={{ fontSize:'0.65rem', fontWeight:800, color:'#22c55e', whiteSpace:'nowrap' }}>✓ Unlocked</span>}
+                        </div>
+                        {/* Content */}
+                        {needsAge && !owned ? (
+                          <div style={{ position:'relative', borderRadius:'0.75rem', overflow:'hidden', minHeight:'120px' }}>
+                            <div style={{ filter:'blur(8px)', opacity:0.2, display:'grid', gridTemplateColumns:'repeat(6, 1fr)', gap:'0.4rem', pointerEvents:'none' }}>
+                              {pack.stickers.slice(0, 6).map(s => (
+                                <div key={s.id} style={{ background:'#fff', borderRadius:'0.65rem', aspectRatio:'1', overflow:'hidden' }}>
+                                  <img src={s.image_url} alt={s.name} style={{ width:'100%', aspectRatio:'1', objectFit:'cover' }} />
+                                </div>
+                              ))}
+                            </div>
+                            <div style={{ position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', background:'rgba(0,0,0,0.6)' }}>
+                              <div style={{ textAlign:'center' }}>
+                                <div style={{ fontSize:'2rem' }}>🔞</div>
+                                <p style={{ color:'#94a3b8', fontSize:'0.75rem', marginTop:'0.4rem' }}>Verify age to preview</p>
+                              </div>
+                            </div>
+                          </div>
+                        ) : !owned ? (
+                          <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(80px, 1fr))', gap:'0.4rem', opacity:0.6, filter:'blur(2px)', pointerEvents:'none' }}>
+                            {pack.stickers.slice(0, 6).map(s => (
+                              <div key={s.id} style={{ background:'#fff', borderRadius:'0.65rem', overflow:'hidden', aspectRatio:'1' }}>
+                                <img src={s.image_url} alt={s.name} style={{ width:'100%', aspectRatio:'1', objectFit:'cover' }} />
+                              </div>
+                            ))}
+                            <div style={{ borderRadius:'0.65rem', background:'rgba(255,255,255,0.06)', border:'1px dashed rgba(255,255,255,0.15)', aspectRatio:'1', display:'flex', alignItems:'center', justifyContent:'center', fontSize:'1.2rem' }}>+{pack.stickers.length - 6}</div>
+                          </div>
+                        ) : (
+                          <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(90px, 1fr))', gap:'0.4rem' }}>
+                            {pack.stickers.map(s => (
+                              <div key={s.id} style={{ background:'#fff', borderRadius:'0.75rem', overflow:'hidden', position:'relative', cursor:'pointer' }} onClick={() => triggerSplatter(s)}>
+                                <img src={s.image_url} alt={s.name} style={{ width:'100%', aspectRatio:'1', objectFit:'cover', display:'block' }} />
+                                <div style={{ position:'absolute', bottom:0, left:0, right:0, padding:'0.3rem 0.4rem', background:'rgba(0,0,0,0.8)' }}>
+                                  <span style={{ fontSize:'0.5rem', color:'#fff', fontWeight:700 }}>{s.emoji} {s.name}</span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </section>
+                    );
+                  })}
+                </div>
+              )}
             </>
           )}
         </main>

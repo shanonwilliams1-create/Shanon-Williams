@@ -49,6 +49,15 @@ body {
 .animate-splatter { animation: splatter 1.8s cubic-bezier(0.22,1,0.36,1) forwards; }
 .animate-bubble   { animation: bubblePop 0.28s cubic-bezier(0.22,1,0.36,1) forwards; }
 
+@keyframes click-me-bounce {
+  0%   { transform: translateX(-50%) translateY(0px) scale(1); }
+  100% { transform: translateX(-50%) translateY(-4px) scale(1.08); }
+}
+@keyframes bounce {
+  0%   { transform: translateY(0px) scale(1); }
+  100% { transform: translateY(-10px) scale(1.05); }
+}
+
 a { text-decoration: none; color: inherit; }
 button { font-family: inherit; }
 img { max-width: 100%; }
