@@ -8156,6 +8156,12 @@ app.post('/api/attorney/logout', async (req, res) => {
   res.json({ ok: true });
 });
 
+// GET /api/deepgram/token — returns API key for real-time browser transcription
+app.get('/api/deepgram/token', requireAttorneyAuth, (req, res) => {
+  if (!DEEPGRAM_API_KEY) return res.status(503).json({ error: 'Deepgram not configured' });
+  res.json({ token: DEEPGRAM_API_KEY });
+});
+
 // GET /api/attorney/me
 app.get('/api/attorney/me', requireAttorneyAuth, async (req, res) => {
   let firm = { firm_name: '', plan: 'starter', subscription_status: 'trial', trial_ends_at: null };

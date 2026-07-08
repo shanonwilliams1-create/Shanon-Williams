@@ -10,6 +10,46 @@ import {
   PhoneCall, Code, PartyPopper, ArrowRight
 } from 'lucide-react';
 
+// ── Deepgram real-time voice input ───────────────────────────────────────────
+// Returns a stop() function. Calls onTranscript(text) with each final result.
+async function startDeepgramVoice(onTranscript, onStateChange) {
+  try {
+    const r = await fetch('/api/deepgram/token', { credentials: 'include' });
+    if (!r.ok) throw new Error('Could not get token');
+    const { token } = await r.json();
+
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const params = new URLSearchParams({
+      model: 'nova-2', language: 'en-US', smart_format: 'true',
+      punctuate: 'true', interim_results: 'false', endpointing: '600',
+    });
+    const ws = new WebSocket(`wss://api.deepgram.com/v1/listen?${params}`, ['token', token]);
+
+    let recorder = null;
+    ws.onopen = () => {
+      onStateChange('listening');
+      recorder = new MediaRecorder(stream, { mimeType: MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/ogg' });
+      recorder.ondataavailable = e => { if (e.data.size > 0 && ws.readyState === 1) ws.send(e.data); };
+      recorder.start(250);
+    };
+    ws.onmessage = e => {
+      try {
+        const d = JSON.parse(e.data);
+        const t = d?.channel?.alternatives?.[0]?.transcript;
+        if (t && d.is_final) onTranscript(t);
+      } catch {}
+    };
+    ws.onerror = () => onStateChange('idle');
+    ws.onclose = () => { stream.getTracks().forEach(t => t.stop()); onStateChange('idle'); };
+
+    return () => { recorder?.stop(); ws.close(); stream.getTracks().forEach(t => t.stop()); };
+  } catch (e) {
+    onStateChange('idle');
+    console.error('Deepgram voice error:', e);
+    return () => {};
+  }
+}
+
 // ── Starter Onboarding Wizard ─────────────────────────────────────────────────
 function StarterOnboarding({ attorney, onDone }) {
   const [step, setStep]             = useState(0);
@@ -3226,24 +3266,13 @@ export default function AttorneyDashboard() {
     e.target.value = '';
   };
 
-  // Voice input using SpeechRecognition
-  const startVoiceInput = () => {
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { setTeacherError('Voice input is not supported in this browser. Try Chrome or Safari.'); return; }
-    const recognition = new SR();
-    recognition.lang = 'en-US';
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-    setTeacherListening(true);
+  // Voice input using Deepgram nova-2
+  const startVoiceInput = async () => {
     setTeacherError('');
-    recognition.onresult = (event) => {
-      const transcript = event.results[0][0].transcript;
-      setTeacherTask(prev => (prev ? prev + ' ' + transcript : transcript));
-      setTeacherListening(false);
-    };
-    recognition.onerror = () => setTeacherListening(false);
-    recognition.onend   = () => setTeacherListening(false);
-    recognition.start();
+    await startDeepgramVoice(
+      (t) => setTeacherTask(prev => (prev ? prev + ' ' + t : t)),
+      (s) => setTeacherListening(s === 'listening'),
+    );
   };
 
   // PWA install
@@ -10372,13 +10401,12 @@ export default function AttorneyDashboard() {
                   />
                   {/* Voice mic */}
                   <button
-                    onPointerDown={() => {
-                      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-                      if (!SR) return;
-                      const sr = new SR();
-                      sr.lang = 'en-US'; sr.interimResults = false;
-                      sr.onresult = e => setRouterInput(e.results[0][0].transcript);
-                      sr.start();
+                    onPointerDown={async () => {
+                      let stopFn = null;
+                      stopFn = await startDeepgramVoice(
+                        (t) => { setRouterInput(prev => prev ? prev + ' ' + t : t); stopFn?.(); },
+                        () => {}
+                      );
                     }}
                     className="flex-shrink-0 w-10 h-10 rounded-xl bg-violet-100 hover:bg-violet-200 text-violet-700 flex items-center justify-center transition-all text-lg">
                     🎤
@@ -11008,16 +11036,15 @@ export default function AttorneyDashboard() {
                           className="w-full border border-gray-200 rounded-xl px-4 py-3 pr-14 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400 resize-none bg-gray-50"
                         />
                         <button
-                          onClick={() => {
-                            const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-                            if (!SR) return;
-                            const rec = new SR();
-                            rec.lang = 'en-US'; rec.interimResults = false; rec.maxAlternatives = 1;
-                            rec.onresult = (ev) => {
-                              const t = ev.results[0][0].transcript;
-                              setTeacherCompose(prev => ({ ...prev, topic: prev.topic ? prev.topic + ' ' + t : t }));
-                            };
-                            rec.start();
+                          onClick={async () => {
+                            let stopFn = null;
+                            stopFn = await startDeepgramVoice(
+                              (t) => {
+                                setTeacherCompose(prev => ({ ...prev, topic: prev.topic ? prev.topic + ' ' + t : t }));
+                                stopFn?.();
+                              },
+                              () => {}
+                            );
                           }}
                           className="absolute right-3 top-2.5 p-2.5 rounded-xl bg-gray-100 text-gray-500 hover:bg-violet-100 hover:text-violet-700 transition-all">
                           🎤
@@ -11103,12 +11130,12 @@ export default function AttorneyDashboard() {
                     className="w-full border border-gray-200 rounded-xl px-4 py-3 pr-14 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400 resize-none bg-gray-50"
                   />
                   <button
-                    onClick={() => {
-                      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-                      if (!SR) return;
-                      const rec = new SR(); rec.lang = 'en-US'; rec.interimResults = false; rec.maxAlternatives = 1;
-                      rec.onresult = (ev) => { const t = ev.results[0][0].transcript; setAskQuestion(t); askMax(t); };
-                      rec.start();
+                    onClick={async () => {
+                      let stopFn = null;
+                      stopFn = await startDeepgramVoice(
+                        (t) => { setAskQuestion(t); stopFn?.(); askMax(t); },
+                        () => {}
+                      );
                     }}
                     className="absolute right-3 top-2.5 p-2.5 rounded-xl bg-gray-100 text-gray-500 hover:bg-violet-100 hover:text-violet-700 transition-all">
                     🎤
@@ -11182,12 +11209,12 @@ export default function AttorneyDashboard() {
                         className="w-full border border-gray-200 rounded-xl px-4 py-3 pr-14 text-sm focus:outline-none focus:ring-2 focus:ring-green-400 resize-none bg-gray-50"
                       />
                       <button
-                        onClick={() => {
-                          const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-                          if (!SR) return;
-                          const rec = new SR(); rec.lang = 'en-US'; rec.interimResults = false; rec.maxAlternatives = 1;
-                          rec.onresult = (ev) => setVoiceNoteInput(ev.results[0][0].transcript);
-                          rec.start();
+                        onClick={async () => {
+                          let stopFn = null;
+                          stopFn = await startDeepgramVoice(
+                            (t) => { setVoiceNoteInput(prev => prev ? prev + ' ' + t : t); stopFn?.(); },
+                            () => {}
+                          );
                         }}
                         className="absolute right-3 top-2.5 p-2.5 rounded-xl bg-gray-100 text-gray-500 hover:bg-green-100 hover:text-green-700 transition-all">
                         🎤
@@ -11414,13 +11441,12 @@ export default function AttorneyDashboard() {
                           className="w-full border border-gray-200 rounded-xl px-4 py-3 pr-14 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400 resize-none bg-gray-50"
                         />
                         <button
-                          onClick={() => {
-                            const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-                            if (!SR) return;
-                            const rec = new SR();
-                            rec.lang = 'en-US'; rec.interimResults = false; rec.maxAlternatives = 1;
-                            rec.onresult = (ev) => setMaxMemInput(ev.results[0][0].transcript);
-                            rec.start();
+                          onClick={async () => {
+                            let stopFn = null;
+                            stopFn = await startDeepgramVoice(
+                              (t) => { setMaxMemInput(prev => prev ? prev + ' ' + t : t); stopFn?.(); },
+                              () => {}
+                            );
                           }}
                           className="absolute right-3 top-2.5 p-2.5 rounded-xl bg-gray-100 text-gray-500 hover:bg-violet-100 hover:text-violet-700 transition-all">
                           🎤
