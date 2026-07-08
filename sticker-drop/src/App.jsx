@@ -1176,6 +1176,7 @@ function StorePage() {
   });
   const [noteModal, setNoteModal]   = useState(null); // { sticker, packName }
   const [showHelp, setShowHelp]     = useState(false);
+  const [hoveredCard, setHoveredCard] = useState(null); // sticker id
 
   const saveNote = (stickerId, text) => {
     setStickerNotes(prev => {
@@ -1407,28 +1408,62 @@ function StorePage() {
                     <span style={{ marginLeft:'auto', fontSize:'0.65rem', fontWeight:800, color:pack.color, background:`${pack.color}1a`, padding:'3px 9px', borderRadius:'999px', whiteSpace:'nowrap' }}>{pack.stickers.length} stickers</span>
                   </div>
                   <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(110px, 1fr))', gap:'0.55rem' }}>
-                    {pack.stickers.map(s => (
-                      <div key={s.id} style={{ background:'#fff', borderRadius:'0.85rem', overflow:'hidden', position:'relative' }}>
+                    {pack.stickers.map(s => {
+                      const isHovered = hoveredCard === s.id;
+                      return (
+                      <div key={s.id}
+                        onMouseEnter={() => setHoveredCard(s.id)}
+                        onMouseLeave={() => setHoveredCard(null)}
+                        style={{ background:'#fff', borderRadius:'0.85rem', overflow:'hidden', position:'relative' }}>
                         {/* Orange dot = note attached */}
-                        {stickerNotes[s.id] && (
+                        {stickerNotes[s.id] && !isHovered && (
                           <button onClick={e => { e.stopPropagation(); setNoteModal({ sticker:s, packName:pack.name }); }}
-                            style={{ position:'absolute', top:'6px', right:'6px', zIndex:10, width:'13px', height:'13px', borderRadius:'50%', background:'#f97316', border:'2px solid #fff', cursor:'pointer', padding:0, boxShadow:'0 0 8px #f9731666', animation:'pulse-glow 2s ease-in-out infinite' }}
-                            title="View note" />
+                            style={{ position:'absolute', top:'6px', right:'6px', zIndex:10, width:'13px', height:'13px', borderRadius:'50%', background:'#f97316', border:'2px solid #fff', cursor:'pointer', padding:0, boxShadow:'0 0 8px #f9731666', animation:'pulse-glow 2s ease-in-out infinite' }} />
                         )}
                         <StickerImage src={s.image_url} alt={s.name} emoji={s.emoji}
                           onClick={() => stickerNotes[s.id] ? setNoteModal({ sticker:s, packName:pack.name }) : triggerSplatter(s)}
                           style={{ width:'100%', aspectRatio:'1', cursor:'pointer' }} />
-                        <div style={{ position:'absolute', bottom:0, left:0, right:0, padding:'0.4rem 0.5rem', background:'rgba(0,0,0,0.82)', display:'flex', alignItems:'center', justifyContent:'space-between' }}>
-                          <span style={{ fontSize:'0.58rem', color:'#fff', fontWeight:700, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', maxWidth:'45px' }}>{s.emoji} {s.name}</span>
-                          <div style={{ display:'flex', alignItems:'center', gap:'0.15rem' }}>
+
+                        {/* Hover overlay — labeled action buttons */}
+                        {isHovered && (
+                          <div style={{ position:'absolute', inset:0, background:'rgba(0,0,0,0.78)', display:'grid', gridTemplateColumns:'1fr 1fr', gap:'0.35rem', padding:'0.5rem', zIndex:20, borderRadius:'0.85rem' }}>
+                            <button onClick={e => { e.stopPropagation(); toggleFav(s.id); }}
+                              style={{ display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:'2px', background: favorites.has(s.id) ? 'rgba(239,68,68,0.25)' : 'rgba(255,255,255,0.1)', border: favorites.has(s.id) ? '1px solid rgba(239,68,68,0.5)' : '1px solid rgba(255,255,255,0.15)', borderRadius:'0.5rem', cursor:'pointer', padding:'0.35rem 0.2rem', color:'#fff' }}>
+                              <span style={{ fontSize:'1rem', lineHeight:1 }}>{favorites.has(s.id) ? '❤️' : '🤍'}</span>
+                              <span style={{ fontSize:'0.5rem', fontWeight:700, color: favorites.has(s.id) ? '#fca5a5' : '#cbd5e1', letterSpacing:'0.02em' }}>{favorites.has(s.id) ? 'SAVED' : 'SAVE'}</span>
+                            </button>
+                            <button onClick={e => { e.stopPropagation(); download(s.image_url, s.name); }}
+                              style={{ display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:'2px', background:'rgba(255,255,255,0.1)', border:'1px solid rgba(255,255,255,0.15)', borderRadius:'0.5rem', cursor:'pointer', padding:'0.35rem 0.2rem', color:'#fff' }}>
+                              <span style={{ fontSize:'1rem', lineHeight:1 }}>⬇️</span>
+                              <span style={{ fontSize:'0.5rem', fontWeight:700, color:'#cbd5e1', letterSpacing:'0.02em' }}>DOWNLOAD</span>
+                            </button>
+                            <button onClick={e => { e.stopPropagation(); setDropModal({ sticker:s, packId:pack.id }); }}
+                              style={{ display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:'2px', background:'rgba(255,255,255,0.1)', border:'1px solid rgba(255,255,255,0.15)', borderRadius:'0.5rem', cursor:'pointer', padding:'0.35rem 0.2rem', color:'#fff' }}>
+                              <span style={{ fontSize:'1rem', lineHeight:1 }}>💨</span>
+                              <span style={{ fontSize:'0.5rem', fontWeight:700, color:'#cbd5e1', letterSpacing:'0.02em' }}>DROP LINK</span>
+                            </button>
                             <button onClick={e => { e.stopPropagation(); setNoteModal({ sticker:s, packName:pack.name }); }}
-                              style={{ background:'none', border:'none', cursor:'pointer', fontSize:'0.78rem', padding:'2px', lineHeight:1, color: stickerNotes[s.id] ? '#f97316' : '#64748b' }}
-                              title={stickerNotes[s.id] ? 'Edit note' : 'Add note'}>📝</button>
-                            <StickerActions s={s} pack={pack} />
+                              style={{ display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:'2px', background: stickerNotes[s.id] ? 'rgba(249,115,22,0.25)' : 'rgba(255,255,255,0.1)', border: stickerNotes[s.id] ? '1px solid rgba(249,115,22,0.5)' : '1px solid rgba(255,255,255,0.15)', borderRadius:'0.5rem', cursor:'pointer', padding:'0.35rem 0.2rem', color:'#fff' }}>
+                              <span style={{ fontSize:'1rem', lineHeight:1 }}>📝</span>
+                              <span style={{ fontSize:'0.5rem', fontWeight:700, color: stickerNotes[s.id] ? '#fed7aa' : '#cbd5e1', letterSpacing:'0.02em' }}>{stickerNotes[s.id] ? 'EDIT NOTE' : 'ADD NOTE'}</span>
+                            </button>
                           </div>
-                        </div>
+                        )}
+
+                        {/* Bottom bar — hidden on hover */}
+                        {!isHovered && (
+                          <div style={{ position:'absolute', bottom:0, left:0, right:0, padding:'0.4rem 0.5rem', background:'rgba(0,0,0,0.82)', display:'flex', alignItems:'center', justifyContent:'space-between' }}>
+                            <span style={{ fontSize:'0.58rem', color:'#fff', fontWeight:700, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', maxWidth:'45px' }}>{s.emoji} {s.name}</span>
+                            <div style={{ display:'flex', alignItems:'center', gap:'0.15rem' }}>
+                              <button onClick={e => { e.stopPropagation(); setNoteModal({ sticker:s, packName:pack.name }); }}
+                                style={{ background:'none', border:'none', cursor:'pointer', fontSize:'0.78rem', padding:'2px', lineHeight:1, color: stickerNotes[s.id] ? '#f97316' : '#64748b' }}>📝</button>
+                              <StickerActions s={s} pack={pack} />
+                            </div>
+                          </div>
+                        )}
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </section>
               ))}
