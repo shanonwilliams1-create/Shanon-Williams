@@ -1,5 +1,37 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 
+/* ─── StickerImage — shows emoji placeholder while Pollinations generates ── */
+function StickerImage({ src, alt, emoji, style = {}, onClick }) {
+  const [status, setStatus] = useState('loading'); // loading | loaded | error
+
+  useEffect(() => { setStatus('loading'); }, [src]);
+
+  if (status === 'error') {
+    return (
+      <div style={{ ...style, display:'flex', alignItems:'center', justifyContent:'center', background:'#f3f4f6', fontSize: typeof style.width === 'string' ? '2rem' : '1.75rem' }}
+        onClick={onClick}>
+        {emoji}
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ position:'relative', ...style }} onClick={onClick}>
+      {status === 'loading' && (
+        <div style={{ position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', background:'#f3f4f6', fontSize:'1.75rem' }}>
+          <span style={{ animation:'spin 1.5s linear infinite', display:'inline-block' }}>{emoji}</span>
+        </div>
+      )}
+      <img
+        src={src} alt={alt}
+        onLoad={() => setStatus('loaded')}
+        onError={() => setStatus('error')}
+        style={{ width:'100%', height:'100%', objectFit:'cover', display:'block', opacity: status === 'loaded' ? 1 : 0, transition:'opacity 0.3s' }}
+      />
+    </div>
+  );
+}
+
 /* ─── helpers ─────────────────────────────────────────────────────────────── */
 const fmtCountdown = (ms) => {
   if (ms <= 0) return '00:00:00';
@@ -497,7 +529,7 @@ function PostMaker({ packs }) {
                   style={{ background:'#fff', border:'2px solid transparent', borderRadius:'0.65rem', overflow:'hidden', cursor:'pointer', transition:'all 0.15s', padding:0 }}
                   onMouseOver={e => e.currentTarget.style.borderColor = currentPack.color}
                   onMouseOut={e => e.currentTarget.style.borderColor = 'transparent'}>
-                  <img src={s.image_url} alt={s.name} loading="lazy" style={{ width:'100%', aspectRatio:'1', objectFit:'cover', display:'block' }} />
+                  <StickerImage src={s.image_url} alt={s.name} emoji={s.emoji} style={{ width:'100%', aspectRatio:'1' }} />
                 </button>
               ))}
             </div>
@@ -887,7 +919,7 @@ function StorePage() {
                       <div style={{ padding:'0 1rem 1rem', display:'grid', gridTemplateColumns:'repeat(4,1fr)', gap:'0.4rem' }}>
                         {pack.stickers.slice(0, 4).map(s => (
                           <div key={s.id} style={{ aspectRatio:'1', background:'#fff', borderRadius:'0.6rem', overflow:'hidden' }}>
-                            <img src={s.image_url} alt={s.name} loading="lazy" style={{ width:'100%', height:'100%', objectFit:'cover' }} />
+                            <StickerImage src={s.image_url} alt={s.name} emoji={s.emoji} style={{ width:'100%', height:'100%' }} />
                           </div>
                         ))}
                       </div>
@@ -910,9 +942,9 @@ function StorePage() {
                   <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(130px, 1fr))', gap:'0.7rem' }}>
                     {openPack.stickers.map(s => (
                       <div key={s.id} style={{ background:'#fff', borderRadius:'1rem', overflow:'hidden', position:'relative' }}>
-                        <img src={s.image_url} alt={s.name} loading="lazy"
+                        <StickerImage src={s.image_url} alt={s.name} emoji={s.emoji}
                           onClick={() => triggerSplatter(s)}
-                          style={{ width:'100%', aspectRatio:'1', objectFit:'cover', display:'block', cursor:'pointer' }} />
+                          style={{ width:'100%', aspectRatio:'1', cursor:'pointer' }} />
                         <div style={{ position:'absolute', bottom:0, left:0, right:0, padding:'0.45rem 0.55rem', background:'rgba(0,0,0,0.84)', display:'flex', alignItems:'center', justifyContent:'space-between' }}>
                           <span style={{ fontSize:'0.62rem', color:'#fff', fontWeight:700, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', maxWidth:'65px' }}>{s.emoji} {s.name}</span>
                           <StickerActions s={s} pack={openPack} />
@@ -1089,7 +1121,7 @@ function StorePage() {
                 const pack = packs.find(p => p.stickers.some(ps => ps.id === s.id)) || { id:'unknown' };
                 return (
                   <div key={s.id} style={{ background:'#fff', borderRadius:'1rem', overflow:'hidden', position:'relative' }}>
-                    <img src={s.image_url} alt={s.name} loading="lazy" style={{ width:'100%', aspectRatio:'1', objectFit:'cover', display:'block' }} />
+                    <StickerImage src={s.image_url} alt={s.name} emoji={s.emoji} style={{ width:'100%', aspectRatio:'1' }} />
                     <div style={{ position:'absolute', bottom:0, left:0, right:0, padding:'0.5rem 0.6rem', background:'rgba(0,0,0,0.82)', display:'flex', alignItems:'center', justifyContent:'space-between' }}>
                       <span style={{ fontSize:'0.62rem', color:'#fff', fontWeight:700, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', maxWidth:'65px' }}>{s.emoji} {s.name}</span>
                       <div style={{ display:'flex', gap:'0.2rem', flexShrink:0 }}>
