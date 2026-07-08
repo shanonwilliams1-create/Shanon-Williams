@@ -844,6 +844,16 @@ export default function AttorneyDashboard() {
   const [solEditing, setSolEditing]         = useState({});
   const [solSaving, setSolSaving]           = useState({});
 
+  // ── Case Milestone Tracker (Feature 34) ──────────────────────────────────
+  const [leadMilestones, setLeadMilestones]         = useState({}); // token → milestone[]
+  const [leadMsLoading, setLeadMsLoading]           = useState({});
+  const [msFunnel, setMsFunnel]                     = useState([]);
+  const [msRecent, setMsRecent]                     = useState([]);
+  const [msFetched, setMsFetched]                   = useState(false);
+  const [msLoading, setMsLoading]                   = useState(false);
+  const [msToggling, setMsToggling]                 = useState({}); // `${token}:${key}` → bool
+  const [msDefs, setMsDefs]                         = useState([]);
+
   // ── Quick Outreach from Lead Card (Feature 32) ────────────────────────────
   const [leadOutreach, setLeadOutreach]             = useState({}); // token → messages[]
   const [leadOutreachLoading, setLeadOutreachLoading] = useState({});
@@ -2766,6 +2776,55 @@ export default function AttorneyDashboard() {
       await fetch('/api/enterprise/hot-alerts/run', { method: 'POST', credentials: 'include' });
       await fetchHotAlerts();
     } catch { /* silent */ } finally { setHotRunning(false); }
+  };
+
+  // ── Case Milestone helpers (Feature 34) ──────────────────────────────────
+  const fetchLeadMilestones = async (token) => {
+    setLeadMsLoading(prev => ({ ...prev, [token]: true }));
+    try {
+      const res  = await fetch(`/api/leads/${token}/milestones`, { credentials: 'include' });
+      const data = await res.json();
+      setLeadMilestones(prev => ({ ...prev, [token]: data.milestones || [] }));
+      if (!msDefs.length && data.definitions) setMsDefs(data.definitions);
+    } catch { /* silent */ } finally {
+      setLeadMsLoading(prev => ({ ...prev, [token]: false }));
+    }
+  };
+
+  const fetchMilestoneFunnel = async () => {
+    setMsLoading(true);
+    try {
+      const res  = await fetch('/api/enterprise/milestones', { credentials: 'include' });
+      const data = await res.json();
+      setMsFunnel(data.funnel || []);
+      setMsRecent(data.recent || []);
+      if (!msDefs.length && data.definitions) setMsDefs(data.definitions);
+      setMsFetched(true);
+    } catch { /* silent */ } finally { setMsLoading(false); }
+  };
+
+  const toggleMilestone = async (token, key, label, currentlyDone) => {
+    const mapKey = `${token}:${key}`;
+    setMsToggling(prev => ({ ...prev, [mapKey]: true }));
+    try {
+      const method = currentlyDone ? 'DELETE' : 'POST';
+      const res = await fetch(`/api/leads/${token}/milestones/${key}`, {
+        method, credentials: 'include',
+        headers: currentlyDone ? undefined : { 'Content-Type': 'application/json' },
+        body: currentlyDone ? undefined : JSON.stringify({}),
+      });
+      if (res.ok) {
+        setLeadMilestones(prev => {
+          const list = prev[token] || [];
+          if (currentlyDone) return { ...prev, [token]: list.filter(m => m.milestone_key !== key) };
+          const newMs = { milestone_key: key, milestone_label: label, completed_at: new Date().toISOString() };
+          return { ...prev, [token]: [...list, newMs] };
+        });
+        if (msFetched) fetchMilestoneFunnel();
+      }
+    } catch { /* silent */ } finally {
+      setMsToggling(prev => ({ ...prev, [mapKey]: false }));
+    }
   };
 
   // ── SOL Tracker helpers (Feature 31) ─────────────────────────────────────
@@ -8770,6 +8829,101 @@ export default function AttorneyDashboard() {
                           </div>
                         );
                       })()}
+
+                      {/* ── Case Milestone Tracker (Feature 34) ── */}
+                      {(() => {
+                        const token    = lead.lead_token;
+                        const defs     = msDefs.length ? msDefs : [
+                          { key: 'initial_contact',    label: 'Initial Contact',        icon: '📞' },
+                          { key: 'consultation_sched', label: 'Consultation Scheduled', icon: '📅' },
+                          { key: 'consultation_done',  label: 'Consultation Completed', icon: '✅' },
+                          { key: 'retainer_signed',    label: 'Retainer Signed',        icon: '✍️' },
+                          { key: 'records_requested',  label: 'Records Requested',      icon: '📋' },
+                          { key: 'records_received',   label: 'Records Received',       icon: '📦' },
+                          { key: 'demand_sent',        label: 'Demand Letter Sent',     icon: '📨' },
+                          { key: 'negotiations',       label: 'In Negotiations',        icon: '🤝' },
+                          { key: 'resolved',           label: 'Case Resolved',          icon: '🏆' },
+                        ];
+                        const achieved = new Set((leadMilestones[token] || []).map(m => m.milestone_key));
+                        const msMap    = {};
+                        for (const m of (leadMilestones[token] || [])) msMap[m.milestone_key] = m;
+                        const loaded   = leadMilestones[token] !== undefined;
+                        const loading  = leadMsLoading[token];
+                        const pct      = defs.length > 0 ? Math.round((achieved.size / defs.length) * 100) : 0;
+
+                        return (
+                          <div className="mt-3 bg-white rounded-xl border border-gray-100 p-4">
+                            <div className="flex items-center justify-between mb-3">
+                              <div className="flex items-center gap-2">
+                                <span className="text-sm font-bold text-gray-800">🏁 Case Milestones</span>
+                                {loaded && (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-50 text-violet-600">
+                                    {achieved.size}/{defs.length} · {pct}%
+                                  </span>
+                                )}
+                              </div>
+                              {!loaded && !loading && (
+                                <button onClick={() => fetchLeadMilestones(token)}
+                                  className="text-xs text-violet-600 hover:text-violet-800 font-semibold underline">
+                                  Load Milestones
+                                </button>
+                              )}
+                              {loading && <span className="text-xs text-gray-400">Loading…</span>}
+                            </div>
+
+                            {/* Progress bar */}
+                            {loaded && (
+                              <div className="mb-3">
+                                <div className="w-full bg-gray-100 rounded-full h-1.5">
+                                  <div className="h-1.5 rounded-full bg-violet-500 transition-all"
+                                    style={{ width: `${pct}%` }} />
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Milestone grid */}
+                            {loaded && (
+                              <div className="grid grid-cols-3 gap-1.5">
+                                {defs.map(def => {
+                                  const done    = achieved.has(def.key);
+                                  const ms      = msMap[def.key];
+                                  const toggling = msToggling[`${token}:${def.key}`];
+                                  return (
+                                    <button
+                                      key={def.key}
+                                      onClick={() => toggleMilestone(token, def.key, def.label, done)}
+                                      disabled={toggling}
+                                      title={ms ? `Completed ${new Date(ms.completed_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : `Mark "${def.label}" complete`}
+                                      className={`relative flex flex-col items-center gap-1 p-2 rounded-xl border text-center transition-all ${
+                                        done
+                                          ? 'bg-violet-50 border-violet-200 text-violet-700'
+                                          : 'bg-gray-50 border-gray-100 text-gray-400 hover:border-violet-200 hover:bg-violet-50/50 hover:text-gray-600'
+                                      } ${toggling ? 'opacity-50' : ''}`}>
+                                      <span className="text-base">{def.icon}</span>
+                                      <span className="text-[9px] font-semibold leading-tight">{def.label}</span>
+                                      {done && (
+                                        <span className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-violet-600 rounded-full flex items-center justify-center">
+                                          <svg className="w-2 h-2 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
+                                          </svg>
+                                        </span>
+                                      )}
+                                      {ms?.completed_at && (
+                                        <span className="text-[8px] text-violet-400 leading-none">
+                                          {new Date(ms.completed_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                                        </span>
+                                      )}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+                            {loaded && achieved.size === defs.length && (
+                              <p className="text-center text-xs text-violet-600 font-semibold mt-2">🏆 All milestones complete!</p>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
                 </div>
@@ -9299,6 +9453,7 @@ export default function AttorneyDashboard() {
                   { id: 'tasks',     label: `✅ Tasks${taskStats.overdue_count > 0 ? ` 🔴${taskStats.overdue_count}` : tasksTotal > 0 && enterpriseView === 'tasks' ? ` (${tasksTotal})` : ''}` },
                   { id: 'hotalerts', label: `🔥 Hot Alerts${hotUnresolved > 0 ? ` 🔴${hotUnresolved}` : ''}` },
                   { id: 'sol',       label: `⚖️ SOL Tracker${((solStats.critical||0)+(solStats.expired||0)) > 0 ? ` 🔴${(solStats.critical||0)+(solStats.expired||0)}` : solStats.total > 0 ? ` (${solStats.total})` : ''}` },
+                  { id: 'milestones',label: `🏁 Milestones${msFunnel.length > 0 ? ` (${msFunnel.reduce((s,m)=>s+m.count,0)})` : ''}` },
                   { id: 'report',      label: '📊 Report' },
                   { id: 'performance', label: '🏆 Performance' },
                   { id: 'escalation', label: `⚡ Escalation${escalationStale.length > 0 ? ` (${escalationStale.length})` : ''}` },
@@ -9363,6 +9518,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'command'      && !cmdFetched)                fetchCommandCenter();
                     if (v.id === 'hotalerts'   && !hotAlertsFetched)           fetchHotAlerts();
                     if (v.id === 'sol'         && !solFetched)                 fetchSolDeadlines();
+                    if (v.id === 'milestones'  && !msFetched)                 fetchMilestoneFunnel();
                     if (v.id === 'webhooks'     && !webhooksFetched)           fetchWebhooks();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
@@ -10131,6 +10287,129 @@ export default function AttorneyDashboard() {
                       <p className="text-[10px] text-gray-400 mt-3">
                         ⚠️ These are general guidelines only. SOL periods vary by state, discovery rule, tolling agreements, and case facts. Always verify with a licensed attorney in the relevant jurisdiction.
                       </p>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* ── Case Milestones (Feature 34) ── */}
+              {enterpriseView === 'milestones' && (() => {
+                const defs = msFunnel.length ? msFunnel : [];
+                const maxCount = defs.reduce((m, d) => Math.max(m, d.count), 1);
+
+                return (
+                  <div className="space-y-5">
+                    {/* Header */}
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h2 className="text-lg font-bold text-gray-900">🏁 Case Milestone Funnel</h2>
+                        <p className="text-xs text-gray-400 mt-0.5">
+                          Track how many cases have reached each stage of the PI workflow
+                        </p>
+                      </div>
+                      <button onClick={() => { setMsFetched(false); fetchMilestoneFunnel(); }}
+                        disabled={msLoading}
+                        className="text-xs px-3 py-1.5 bg-gray-100 text-gray-600 font-semibold rounded-lg hover:bg-gray-200 disabled:opacity-50 transition">
+                        {msLoading ? 'Refreshing…' : '↻ Refresh'}
+                      </button>
+                    </div>
+
+                    {msLoading && !msFunnel.length && (
+                      <div className="text-center py-16 text-gray-400">
+                        <div className="w-7 h-7 border-2 border-violet-500 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+                        <p className="text-sm">Loading milestone data…</p>
+                      </div>
+                    )}
+
+                    {!msLoading && !msFunnel.length && (
+                      <div className="text-center py-16 bg-white rounded-2xl border border-gray-100">
+                        <p className="text-4xl mb-3">🏁</p>
+                        <p className="text-gray-500 font-semibold mb-1">No milestones tracked yet</p>
+                        <p className="text-xs text-gray-400">Open any lead card and click "Load Milestones" to start tracking</p>
+                      </div>
+                    )}
+
+                    {/* Funnel bar chart */}
+                    {defs.length > 0 && (
+                      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                        <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-4">Cases at each stage</p>
+                        <div className="space-y-3">
+                          {defs.map(def => {
+                            const pct = maxCount > 0 ? (def.count / maxCount) * 100 : 0;
+                            return (
+                              <div key={def.key}>
+                                <div className="flex items-center justify-between text-xs mb-1">
+                                  <span className="flex items-center gap-1.5 font-medium text-gray-700">
+                                    <span>{def.icon}</span>{def.label}
+                                  </span>
+                                  <span className="font-bold text-gray-900 tabular-nums">{def.count}</span>
+                                </div>
+                                <div className="w-full bg-gray-100 rounded-full h-2.5">
+                                  <div className="h-2.5 rounded-full bg-violet-500 transition-all"
+                                    style={{ width: `${pct}%` }} />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Recent milestone activity */}
+                    {msRecent.length > 0 && (
+                      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                        <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-4">Recent Activity</p>
+                        <div className="space-y-3">
+                          {msRecent.slice(0, 20).map(m => (
+                            <div key={m.id} className="flex items-start gap-3">
+                              <div className="w-7 h-7 rounded-full bg-violet-50 flex items-center justify-center flex-shrink-0 text-sm">
+                                {(msDefs.find(d => d.key === m.milestone_key) || msFunnel.find(d => d.key === m.milestone_key))?.icon || '🏁'}
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="text-sm font-semibold text-gray-900">{m.caller_name || 'Lead'}</span>
+                                  {m.case_type && <span className="text-xs text-gray-400">{m.case_type}</span>}
+                                  {m.caller_state && <span className="text-xs text-gray-400">{m.caller_state}</span>}
+                                </div>
+                                <p className="text-xs text-gray-600">
+                                  Reached <strong>{m.milestone_label}</strong>
+                                  {m.attorney_name && <span className="text-gray-400"> · {m.attorney_name}</span>}
+                                </p>
+                                {m.notes && <p className="text-[10px] text-gray-400 italic mt-0.5">{m.notes}</p>}
+                                <p className="text-[10px] text-gray-300 mt-0.5">
+                                  {new Date(m.completed_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                                </p>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Stage guide */}
+                    <div className="bg-gray-50 rounded-xl border border-gray-100 p-4">
+                      <p className="text-xs font-bold text-gray-600 mb-3">📖 Standard PI Case Stages</p>
+                      <div className="grid grid-cols-3 gap-2">
+                        {[
+                          { key: 'initial_contact',    icon: '📞', label: 'Initial Contact',        note: 'First attorney/staff contact with prospective client' },
+                          { key: 'consultation_sched', icon: '📅', label: 'Consultation Scheduled', note: 'Free consultation appointment booked' },
+                          { key: 'consultation_done',  icon: '✅', label: 'Consultation Done',       note: 'Consultation completed; case evaluated' },
+                          { key: 'retainer_signed',    icon: '✍️', label: 'Retainer Signed',         note: 'Client retained; engagement letter executed' },
+                          { key: 'records_requested',  icon: '📋', label: 'Records Requested',       note: 'Medical/police records requested from providers' },
+                          { key: 'records_received',   icon: '📦', label: 'Records Received',        note: 'All records in hand; review underway' },
+                          { key: 'demand_sent',        icon: '📨', label: 'Demand Letter Sent',      note: 'Formal demand sent to insurance carrier' },
+                          { key: 'negotiations',       icon: '🤝', label: 'In Negotiations',         note: 'Active settlement discussions with carrier' },
+                          { key: 'resolved',           icon: '🏆', label: 'Case Resolved',           note: 'Settlement reached or verdict rendered' },
+                        ].map(s => (
+                          <div key={s.key} className="flex items-start gap-2 p-2.5 bg-white rounded-xl border border-gray-100">
+                            <span className="text-lg flex-shrink-0">{s.icon}</span>
+                            <div>
+                              <p className="text-xs font-semibold text-gray-800">{s.label}</p>
+                              <p className="text-[10px] text-gray-400 leading-snug">{s.note}</p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 );

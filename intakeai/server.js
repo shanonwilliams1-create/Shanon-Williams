@@ -23971,6 +23971,134 @@ app.post('/api/leads/:token/outreach/quick', requireAttorneyAuth, async (req, re
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Case Milestone Tracker (Feature 34) ──────────────────────────────────────
+
+// Standard PI case milestones in order
+const CASE_MILESTONES = [
+  { key: 'initial_contact',    label: 'Initial Contact',        icon: '📞' },
+  { key: 'consultation_sched', label: 'Consultation Scheduled', icon: '📅' },
+  { key: 'consultation_done',  label: 'Consultation Completed', icon: '✅' },
+  { key: 'retainer_signed',    label: 'Retainer Signed',        icon: '✍️' },
+  { key: 'records_requested',  label: 'Records Requested',      icon: '📋' },
+  { key: 'records_received',   label: 'Records Received',       icon: '📦' },
+  { key: 'demand_sent',        label: 'Demand Letter Sent',     icon: '📨' },
+  { key: 'negotiations',       label: 'In Negotiations',        icon: '🤝' },
+  { key: 'resolved',           label: 'Case Resolved',          icon: '🏆' },
+];
+
+async function ensureMilestonesTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_case_milestones (
+      id             BIGSERIAL PRIMARY KEY,
+      lead_token     TEXT NOT NULL,
+      client_token   TEXT NOT NULL,
+      milestone_key  TEXT NOT NULL,
+      milestone_label TEXT NOT NULL,
+      completed_at   TIMESTAMPTZ DEFAULT NOW(),
+      notes          TEXT,
+      attorney_token TEXT,
+      attorney_name  TEXT,
+      created_at     TIMESTAMPTZ DEFAULT NOW(),
+      UNIQUE(lead_token, milestone_key)
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_milestones_lead   ON intakeai_case_milestones(lead_token)`).catch(() => {});
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_milestones_client ON intakeai_case_milestones(client_token)`).catch(() => {});
+}
+
+// GET /api/leads/:token/milestones
+app.get('/api/leads/:token/milestones', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.json({ milestones: [], definitions: CASE_MILESTONES });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_case_milestones
+       WHERE lead_token=$1 AND client_token=$2
+       ORDER BY completed_at ASC`,
+      [req.params.token, req.attorney.client_token]
+    );
+    res.json({ milestones: rows, definitions: CASE_MILESTONES });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/leads/:token/milestones/:key — mark a milestone complete
+app.post('/api/leads/:token/milestones/:key', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No DB' });
+  const def = CASE_MILESTONES.find(m => m.key === req.params.key);
+  if (!def) return res.status(400).json({ error: 'Unknown milestone key' });
+  const { notes, completed_at } = req.body;
+  try {
+    const { rows } = await dbPool.query(`
+      INSERT INTO intakeai_case_milestones
+        (lead_token, client_token, milestone_key, milestone_label, notes, completed_at, attorney_token, attorney_name)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+      ON CONFLICT (lead_token, milestone_key) DO UPDATE SET
+        notes = EXCLUDED.notes,
+        completed_at = EXCLUDED.completed_at,
+        attorney_token = EXCLUDED.attorney_token,
+        attorney_name  = EXCLUDED.attorney_name
+      RETURNING *
+    `, [req.params.token, req.attorney.client_token, def.key, def.label,
+        notes || null, completed_at || new Date().toISOString(),
+        req.attorney.attorney_token, req.attorney.name]);
+    logLeadActivity(req.params.token, req.attorney.client_token, 'note',
+      `${def.icon} Milestone reached: ${def.label}${notes ? ` — ${notes}` : ''}`,
+      { milestone: def.key }, req.attorney.attorney_token, req.attorney.name).catch(() => {});
+    logAuditReq(req, 'milestone_set', 'case_milestone', `${req.params.token}:${def.key}`);
+    res.json({ milestone: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// DELETE /api/leads/:token/milestones/:key — unmark a milestone
+app.delete('/api/leads/:token/milestones/:key', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No DB' });
+  try {
+    await dbPool.query(
+      `DELETE FROM intakeai_case_milestones WHERE lead_token=$1 AND client_token=$2 AND milestone_key=$3`,
+      [req.params.token, req.attorney.client_token, req.params.key]
+    );
+    logAuditReq(req, 'milestone_unset', 'case_milestone', `${req.params.token}:${req.params.key}`);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/milestones — firm-wide funnel view
+app.get('/api/enterprise/milestones', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.json({ funnel: [], recent: [], definitions: CASE_MILESTONES });
+  const ct = req.attorney.client_token;
+  try {
+    const [funnelR, recentR] = await Promise.all([
+      // Count how many leads have reached each milestone
+      dbPool.query(`
+        SELECT milestone_key, milestone_label, COUNT(DISTINCT lead_token)::int AS lead_count
+        FROM intakeai_case_milestones
+        WHERE client_token=$1
+        GROUP BY milestone_key, milestone_label
+        ORDER BY MIN(completed_at)
+      `, [ct]),
+
+      // Recent milestone activity (last 50)
+      dbPool.query(`
+        SELECT m.*, l.caller_name, l.case_type, l.caller_state
+        FROM intakeai_case_milestones m
+        JOIN intakeai_leads l ON l.lead_token = m.lead_token
+        WHERE m.client_token=$1
+        ORDER BY m.completed_at DESC
+        LIMIT 50
+      `, [ct]),
+    ]);
+
+    // Build ordered funnel using CASE_MILESTONES order
+    const countMap = {};
+    for (const r of funnelR.rows) countMap[r.milestone_key] = r.lead_count;
+    const funnel = CASE_MILESTONES.map(def => ({
+      ...def, count: countMap[def.key] || 0,
+    }));
+
+    res.json({ funnel, recent: recentR.rows, definitions: CASE_MILESTONES });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Health check (Railway) ────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
@@ -24035,6 +24163,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureQuoteLeadsTable())
     .then(() => ensureHotLeadAlertTables())
     .then(() => ensureSOLTable())
+    .then(() => ensureMilestonesTable())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))
     .then(() => setTimeout(warmTtsCache, 15_000))
