@@ -1,6 +1,7 @@
 import express from 'express';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
+import { createClient } from '@supabase/supabase-js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const app  = express();
@@ -19,6 +20,15 @@ try {
     stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
   }
 } catch { /* stripe not installed or no key */ }
+
+// ── Supabase — persistent storage ─────────────────────────────────────────────
+const SUPABASE_URL = process.env.SUPABASE_URL || '';
+const SUPABASE_KEY = process.env.SUPABASE_KEY || '';
+const supabase = SUPABASE_URL && SUPABASE_KEY
+  ? createClient(SUPABASE_URL, SUPABASE_KEY)
+  : null;
+if (supabase) console.log('✅ Supabase connected — cards and drops are persistent');
+else console.log('⚠️  No Supabase — using in-memory storage (data lost on restart)');
 
 // In-memory purchase store: sessionId → { pack_id, pack_name, paid_at }
 const purchases = new Map();
@@ -629,36 +639,65 @@ function randomId(len = 10) {
   return Array.from({ length: len }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
 }
 
-setInterval(() => {
+setInterval(async () => {
   const now = Date.now();
   for (const [id, drop] of drops) {
     if (drop.expires_at && drop.expires_at < now) drops.delete(id);
   }
+  if (supabase) {
+    try { await supabase.from('drops').delete().lt('expires_at', now); } catch { /* ignore */ }
+  }
 }, 10 * 60 * 1000);
 
-app.post('/api/drop', (req, res) => {
+app.post('/api/drop', async (req, res) => {
   const { sticker_url, name, emoji, pack_id, ttl = '24h', self_destruct = false } = req.body;
   if (!sticker_url) return res.status(400).json({ error: 'sticker_url required' });
   const ttlMap = { '1h': 3600, '24h': 86400, '7d': 604800, 'poof': 1 };
   const seconds = ttlMap[ttl] || 86400;
   const id = randomId();
-  drops.set(id, {
-    sticker_url, name: name || 'Sticker', emoji: emoji || '✨', pack_id,
+  const drop = {
+    id, sticker_url, name: name || 'Sticker', emoji: emoji || '✨', pack_id: pack_id || null,
     expires_at: Date.now() + seconds * 1000,
     self_destruct: ttl === 'poof' || self_destruct,
     destroyed: false, view_count: 0, created_at: Date.now(), ttl,
-  });
-  res.json({ id, url: `/drop/${id}`, expires_at: Date.now() + seconds * 1000, ttl });
+  };
+  if (supabase) {
+    try { await supabase.from('drops').insert(drop); }
+    catch { drops.set(id, drop); }
+  } else {
+    drops.set(id, drop);
+  }
+  res.json({ id, url: `/drop/${id}`, expires_at: drop.expires_at, ttl });
 });
 
-app.get('/api/drop/:id', (req, res) => {
-  const drop = drops.get(req.params.id);
+app.get('/api/drop/:id', async (req, res) => {
+  let drop = null;
+  const now = Date.now();
+  if (supabase) {
+    try {
+      const { data } = await supabase.from('drops').select('*').eq('id', req.params.id).single();
+      drop = data;
+    } catch { drop = drops.get(req.params.id) || null; }
+  } else {
+    drop = drops.get(req.params.id) || null;
+  }
   if (!drop) return res.json({ status: 'vanished', reason: 'not_found' });
-  if (drop.expires_at && drop.expires_at < Date.now()) { drops.delete(req.params.id); return res.json({ status: 'vanished', reason: 'expired' }); }
+  if (drop.expires_at && drop.expires_at < now) {
+    if (supabase) { try { await supabase.from('drops').delete().eq('id', req.params.id); } catch {} }
+    else drops.delete(req.params.id);
+    return res.json({ status: 'vanished', reason: 'expired' });
+  }
   if (drop.destroyed) return res.json({ status: 'vanished', reason: 'opened' });
-  drop.view_count += 1;
-  if (drop.self_destruct && drop.view_count >= 1) drop.destroyed = true;
-  res.json({ status: 'alive', sticker_url: drop.sticker_url, name: drop.name, emoji: drop.emoji, pack_id: drop.pack_id, expires_at: drop.expires_at, ttl: drop.ttl, self_destruct: drop.self_destruct, destroyed: drop.destroyed, view_count: drop.view_count });
+  const newCount = (drop.view_count || 0) + 1;
+  const destroyed = drop.self_destruct && newCount >= 1;
+  if (supabase) {
+    try { await supabase.from('drops').update({ view_count: newCount, destroyed }).eq('id', req.params.id); } catch {}
+  } else {
+    drop.view_count = newCount;
+    drop.destroyed = destroyed;
+    drops.set(req.params.id, drop);
+  }
+  res.json({ status: 'alive', sticker_url: drop.sticker_url, name: drop.name, emoji: drop.emoji, pack_id: drop.pack_id, expires_at: drop.expires_at, ttl: drop.ttl, self_destruct: drop.self_destruct, destroyed, view_count: newCount });
 });
 
 // ── Image proxy (for canvas download — avoids CORS on Pollinations) ───────────
@@ -682,23 +721,38 @@ app.get('/api/img', async (req, res) => {
 // ── Digital business cards ────────────────────────────────────────────────────
 const bizCards = new Map();
 
-app.post('/api/biz-card', (req, res) => {
+app.post('/api/biz-card', async (req, res) => {
   const { name, title, company, bio, email, phone, website, color, sticker_url, payment, social } = req.body;
   if (!name?.trim()) return res.status(400).json({ error: 'name required' });
   const id = randomId(12);
-  bizCards.set(id, {
-    id, name, title, company, bio, email, phone, website,
+  const card = {
+    id, name, title: title || null, company: company || null, bio: bio || null,
+    email: email || null, phone: phone || null, website: website || null,
     color: color || '#7c3aed',
     sticker_url: sticker_url || null,
     payment: payment || {},
     social: social || {},
     created_at: Date.now(),
-  });
+  };
+  if (supabase) {
+    try { await supabase.from('biz_cards').insert(card); }
+    catch { bizCards.set(id, card); }
+  } else {
+    bizCards.set(id, card);
+  }
   res.json({ id, url: `/card/${id}` });
 });
 
-app.get('/api/biz-card/:id', (req, res) => {
-  const card = bizCards.get(req.params.id);
+app.get('/api/biz-card/:id', async (req, res) => {
+  let card = null;
+  if (supabase) {
+    try {
+      const { data } = await supabase.from('biz_cards').select('*').eq('id', req.params.id).single();
+      card = data;
+    } catch { card = bizCards.get(req.params.id) || null; }
+  } else {
+    card = bizCards.get(req.params.id) || null;
+  }
   if (!card) return res.status(404).json({ error: 'Card not found' });
   res.json(card);
 });
