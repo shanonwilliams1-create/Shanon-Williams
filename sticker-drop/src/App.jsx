@@ -682,6 +682,160 @@ const ctrlBtn = {
   background:'rgba(255,255,255,0.06)', color:'#94a3b8', cursor:'pointer', fontSize:'0.72rem', fontWeight:700,
 };
 
+const MEMORY_STYLES = [
+  { id: 'cartoon',    label: '🎨 Cartoon',    desc: 'Bold & fun' },
+  { id: 'kawaii',     label: '🐱 Kawaii',     desc: 'Cute & soft' },
+  { id: 'watercolor', label: '🖌️ Watercolor', desc: 'Dreamy art' },
+  { id: 'anime',      label: '⛩️ Anime',      desc: 'Manga style' },
+  { id: 'sketch',     label: '✏️ Sketch',     desc: 'Hand-drawn' },
+  { id: 'realistic',  label: '📸 Realistic',  desc: 'Photo quality' },
+];
+
+/* ════════════════════════════════════════════════════════════════════════════
+   MEMORY MAKER  — upload a photo, get a sticker
+════════════════════════════════════════════════════════════════════════════ */
+function MemoryMaker({ onDrop, onDownload }) {
+  const [photo, setPhoto]         = useState(null);
+  const [photoB64, setPhotoB64]   = useState('');
+  const [caption, setCaption]     = useState('');
+  const [style, setStyle]         = useState('cartoon');
+  const [generating, setGenerating] = useState(false);
+  const [result, setResult]       = useState(null);
+  const [error, setError]         = useState('');
+  const fileRef = useRef(null);
+
+  const handleFile = (file) => {
+    if (!file || !file.type.startsWith('image/')) return;
+    const img = new Image();
+    const objUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      const MAX = 800;
+      const ratio = Math.min(MAX / img.width, MAX / img.height, 1);
+      const canvas = document.createElement('canvas');
+      canvas.width  = Math.round(img.width  * ratio);
+      canvas.height = Math.round(img.height * ratio);
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+      setPhoto(dataUrl);
+      setPhotoB64(dataUrl.split(',')[1]);
+      URL.revokeObjectURL(objUrl);
+      setResult(null); setError('');
+    };
+    img.src = objUrl;
+  };
+
+  const generate = async () => {
+    if (!photoB64 || generating) return;
+    setGenerating(true); setResult(null); setError('');
+    try {
+      const r = await fetch('/api/memory-sticker', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image_base64: photoB64, mime_type: 'image/jpeg', style, caption }),
+      });
+      const d = await r.json();
+      if (r.status === 429) { setError(d.error); return; }
+      if (!r.ok || d.error) { setError(d.error || 'Something went wrong'); return; }
+      setResult(d.sticker);
+    } catch { setError('Network error — try again.'); }
+    finally { setGenerating(false); }
+  };
+
+  return (
+    <main style={{ maxWidth:'680px', margin:'0 auto', padding:'2.5rem 1.25rem 6rem' }}>
+      <div style={{ textAlign:'center', marginBottom:'2rem' }}>
+        <div style={{ fontSize:'3.5rem', marginBottom:'0.6rem' }}>📸</div>
+        <h1 style={{ fontWeight:900, fontSize:'clamp(1.75rem,5vw,2.5rem)', marginBottom:'0.5rem', background:'linear-gradient(90deg,#f472b6,#fb923c)', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent' }}>Memory Stickers</h1>
+        <p style={{ color:'#64748b', fontSize:'0.92rem' }}>Upload a photo — AI turns your memory into a sticker you can share forever.</p>
+        <div style={{ display:'inline-block', marginTop:'0.5rem', padding:'0.25rem 0.9rem', background:'linear-gradient(90deg,#f59e0b,#f97316)', borderRadius:'999px', fontSize:'0.68rem', fontWeight:900, color:'#fff' }}>⚡ Unlimited Plan · $3.99/mo</div>
+      </div>
+
+      <div style={{ background:'rgba(244,114,182,0.08)', border:'1px solid rgba(244,114,182,0.25)', borderRadius:'1.5rem', padding:'1.75rem' }}>
+        <input ref={fileRef} type="file" accept="image/*" onChange={e => handleFile(e.target.files?.[0])} style={{ display:'none' }} />
+        <div
+          onClick={() => fileRef.current?.click()}
+          onDragOver={e => e.preventDefault()}
+          onDrop={e => { e.preventDefault(); handleFile(e.dataTransfer.files?.[0]); }}
+          style={{
+            borderRadius:'1rem', overflow:'hidden', marginBottom:'1.25rem', cursor:'pointer',
+            border: photo ? 'none' : '2px dashed rgba(244,114,182,0.4)',
+            background: photo ? 'transparent' : 'rgba(244,114,182,0.05)',
+            minHeight: photo ? 'auto' : '160px',
+            display:'flex', alignItems:'center', justifyContent:'center', flexDirection:'column', gap:'0.5rem',
+          }}>
+          {photo ? (
+            <div style={{ position:'relative', width:'100%' }}>
+              <img src={photo} alt="Your memory" style={{ width:'100%', maxHeight:'320px', objectFit:'contain', borderRadius:'1rem', display:'block' }} />
+              <div style={{ position:'absolute', bottom:'0.6rem', right:'0.6rem', background:'rgba(0,0,0,0.65)', color:'#fff', padding:'0.3rem 0.8rem', borderRadius:'999px', fontSize:'0.72rem', fontWeight:700 }}>📷 Change</div>
+            </div>
+          ) : (
+            <>
+              <span style={{ fontSize:'2.5rem' }}>📷</span>
+              <span style={{ color:'#94a3b8', fontSize:'0.88rem', fontWeight:700 }}>Tap to upload your memory</span>
+              <span style={{ color:'#475569', fontSize:'0.72rem' }}>or drag & drop · JPG, PNG, HEIC</span>
+            </>
+          )}
+        </div>
+
+        <p style={{ fontSize:'0.72rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'0.5rem' }}>Caption (optional)</p>
+        <input
+          value={caption} onChange={e => setCaption(e.target.value)}
+          placeholder="e.g. Paris trip 2026, beach day with the crew…"
+          style={{ width:'100%', padding:'0.7rem 0.9rem', borderRadius:'0.75rem', border:'1px solid rgba(244,114,182,0.35)', background:'rgba(255,255,255,0.04)', color:'#fff', fontSize:'0.88rem', outline:'none', marginBottom:'1.1rem', boxSizing:'border-box' }}
+        />
+
+        <p style={{ fontSize:'0.72rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'0.6rem' }}>Sticker Style</p>
+        <div style={{ display:'grid', gridTemplateColumns:'repeat(3, 1fr)', gap:'0.5rem', marginBottom:'1.25rem' }}>
+          {MEMORY_STYLES.map(s => (
+            <button key={s.id} onClick={() => setStyle(s.id)} style={{
+              padding:'0.6rem 0.4rem', borderRadius:'0.75rem', cursor:'pointer', textAlign:'center', transition:'all 0.15s',
+              border:`1px solid ${style === s.id ? '#ec4899' : 'rgba(255,255,255,0.07)'}`,
+              background: style === s.id ? 'rgba(236,72,153,0.2)' : 'rgba(255,255,255,0.03)',
+            }}>
+              <div style={{ fontSize:'0.85rem', color:'#fff', fontWeight:700 }}>{s.label}</div>
+              <div style={{ fontSize:'0.65rem', color:'#64748b', marginTop:'0.15rem' }}>{s.desc}</div>
+            </button>
+          ))}
+        </div>
+
+        <button onClick={generate} disabled={!photo || generating} style={{
+          width:'100%', padding:'0.9rem', borderRadius:'0.9rem', border:'none',
+          cursor: (!photo || generating) ? 'not-allowed' : 'pointer', fontWeight:900, fontSize:'1rem',
+          background: (!photo || generating) ? '#1e1e30' : 'linear-gradient(135deg,#f472b6,#fb923c)',
+          color: (!photo || generating) ? '#475569' : '#fff', transition:'all 0.15s',
+        }}>
+          {generating
+            ? <><span className="animate-spin" style={{ display:'inline-block', marginRight:'0.5rem' }}>✨</span>Creating your memory sticker…</>
+            : '✨ Turn Photo Into Sticker'}
+        </button>
+
+        {error && (
+          <div style={{ marginTop:'0.9rem', background:'rgba(244,63,94,0.1)', border:'1px solid rgba(244,63,94,0.3)', borderRadius:'0.75rem', padding:'0.65rem 0.9rem' }}>
+            <p style={{ color:'#fb7185', fontSize:'0.82rem', margin:0 }}>⚠️ {error}</p>
+          </div>
+        )}
+      </div>
+
+      {result && (
+        <div className="animate-in" style={{ marginTop:'1.5rem', background:'rgba(255,255,255,0.04)', border:'1px solid rgba(244,114,182,0.3)', borderRadius:'1.5rem', padding:'1.5rem', textAlign:'center' }}>
+          <p style={{ fontSize:'0.72rem', fontWeight:800, color:'#f9a8d4', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'1rem' }}>Your Memory Sticker ✨</p>
+          <div style={{ background:'#fff', borderRadius:'1.25rem', overflow:'hidden', maxWidth:'240px', margin:'0 auto 1rem', boxShadow:'0 0 40px rgba(244,114,182,0.35)' }}>
+            <img src={result.image_url} alt={result.name} style={{ width:'100%', display:'block' }} />
+            <div style={{ padding:'0.65rem 1rem', display:'flex', alignItems:'center', justifyContent:'space-between', borderTop:'1px solid #f1f5f9' }}>
+              <span style={{ color:'#111', fontWeight:800, fontSize:'0.88rem' }}>{result.emoji} {result.name}</span>
+              <span style={{ fontSize:'0.65rem', color:'#94a3b8' }}>StickerDrop.com</span>
+            </div>
+          </div>
+          <div style={{ display:'flex', gap:'0.6rem', maxWidth:'280px', margin:'0 auto' }}>
+            <button onClick={() => onDownload(result.image_url, result.name)} style={{ flex:1, padding:'0.6rem', background:'linear-gradient(90deg,#f472b6,#fb923c)', color:'#fff', border:'none', borderRadius:'0.7rem', cursor:'pointer', fontWeight:800, fontSize:'0.85rem' }}>⬇️ Save</button>
+            <button onClick={() => onDrop({ sticker: result, packId: 'memory' })} style={{ flex:1, padding:'0.6rem', background:'rgba(244,114,182,0.15)', color:'#f9a8d4', border:'1px solid rgba(244,114,182,0.3)', borderRadius:'0.7rem', cursor:'pointer', fontWeight:800, fontSize:'0.85rem' }}>💨 Drop Link</button>
+          </div>
+          <p style={{ marginTop:'0.75rem', fontSize:'0.7rem', color:'#334155' }}>Save it or send as a disappearing drop link</p>
+        </div>
+      )}
+    </main>
+  );
+}
+
 /* ════════════════════════════════════════════════════════════════════════════
    MAIN STORE PAGE
 ════════════════════════════════════════════════════════════════════════════ */
@@ -780,7 +934,7 @@ function StorePage() {
     </div>
   );
 
-  const TABS = [['packs','🎨'],['post','🖼️'],['create','✨'],['saved',`💖${favorites.size ? ` ${favorites.size}` : ''}`]];
+  const TABS = [['packs','🎨'],['post','🖼️'],['create','✨'],['memory','📸'],['saved',`💖${favorites.size ? ` ${favorites.size}` : ''}`]];
 
   return (
     <div style={{ minHeight:'100vh' }}>
@@ -899,72 +1053,38 @@ function StorePage() {
         <main style={{ maxWidth:'1100px', margin:'0 auto', padding:'0 1.25rem 6rem' }}>
           {loading ? <div style={{ textAlign:'center', padding:'4rem', color:'#334155' }}>Loading sticker packs…</div> : (
             <>
-              <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(290px, 1fr))', gap:'1.1rem' }}>
-                {packs.map(pack => {
-                  const isOpen = openPack?.id === pack.id;
-                  return (
-                    <article key={pack.id} onClick={() => setOpenPack(isOpen ? null : pack)} style={{
-                      background:`linear-gradient(160deg,${pack.color}12 0%,rgba(8,8,15,0.9) 100%)`,
-                      border:`1px solid ${isOpen ? pack.color + '66' : 'rgba(255,255,255,0.07)'}`,
-                      borderRadius:'1.25rem', cursor:'pointer', transition:'all 0.22s', overflow:'hidden',
-                      boxShadow: isOpen ? `0 0 40px ${pack.glow}` : 'none',
-                    }}>
-                      <header style={{ padding:'1rem 1.25rem 0.85rem', display:'flex', justifyContent:'space-between', alignItems:'flex-start' }}>
-                        <div>
-                          <h2 style={{ fontWeight:900, fontSize:'1.05rem', color:'#fff', marginBottom:'0.2rem' }}>{pack.emoji} {pack.name}</h2>
-                          <p style={{ fontSize:'0.72rem', color:'#64748b' }}>{pack.tagline}</p>
-                        </div>
-                        <span style={{ fontSize:'0.65rem', fontWeight:800, color:pack.color, background:`${pack.color}1a`, padding:'3px 9px', borderRadius:'999px', whiteSpace:'nowrap', flexShrink:0, marginLeft:'0.5rem' }}>{pack.stickers.length} stickers</span>
-                      </header>
-                      <div style={{ padding:'0 1rem 1rem', display:'grid', gridTemplateColumns:'repeat(4,1fr)', gap:'0.4rem' }}>
-                        {pack.stickers.slice(0, 4).map(s => (
-                          <div key={s.id} style={{ aspectRatio:'1', background:'#fff', borderRadius:'0.6rem', overflow:'hidden' }}>
-                            <StickerImage src={s.image_url} alt={s.name} emoji={s.emoji} style={{ width:'100%', height:'100%' }} />
-                          </div>
-                        ))}
-                      </div>
-                      {!isOpen && <p style={{ textAlign:'center', padding:'0 1rem 0.85rem', fontSize:'0.7rem', color:'#334155' }}>Tap to see all {pack.stickers.length} · 💨 disappearing drops · 🖼️ post maker</p>}
-                    </article>
-                  );
-                })}
-              </div>
-
-              {/* Expanded pack */}
-              {openPack && (
-                <section className="animate-in" style={{ marginTop:'1.25rem', padding:'1.5rem', background:`linear-gradient(160deg,${openPack.color}12 0%,rgba(8,8,15,0.95) 100%)`, border:`1px solid ${openPack.color}44`, borderRadius:'1.5rem', boxShadow:`0 0 60px ${openPack.glow}` }}>
-                  <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'1.25rem' }}>
+              {packs.map(pack => (
+                <section key={pack.id} style={{ marginBottom:'2.5rem' }}>
+                  <div style={{ display:'flex', alignItems:'center', gap:'0.6rem', marginBottom:'0.9rem', paddingBottom:'0.6rem', borderBottom:`1px solid ${pack.color}33` }}>
+                    <span style={{ fontSize:'1.4rem' }}>{pack.emoji}</span>
                     <div>
-                      <h2 style={{ fontWeight:900, fontSize:'1.3rem', color:'#fff' }}>{openPack.emoji} {openPack.name}</h2>
-                      <p style={{ fontSize:'0.75rem', color:'#64748b', marginTop:'0.15rem' }}>{openPack.tagline}</p>
+                      <h2 style={{ fontWeight:900, fontSize:'1.05rem', color:'#fff', lineHeight:1 }}>{pack.name}</h2>
+                      <p style={{ fontSize:'0.7rem', color:'#64748b', marginTop:'0.15rem' }}>{pack.tagline}</p>
                     </div>
-                    <button onClick={() => setOpenPack(null)} style={{ background:'rgba(255,255,255,0.07)', border:'none', color:'#94a3b8', width:'2.1rem', height:'2.1rem', borderRadius:'50%', cursor:'pointer', fontSize:'1.1rem', display:'flex', alignItems:'center', justifyContent:'center' }}>×</button>
+                    <span style={{ marginLeft:'auto', fontSize:'0.65rem', fontWeight:800, color:pack.color, background:`${pack.color}1a`, padding:'3px 9px', borderRadius:'999px', whiteSpace:'nowrap' }}>{pack.stickers.length} stickers</span>
                   </div>
-                  <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(130px, 1fr))', gap:'0.7rem' }}>
-                    {openPack.stickers.map(s => (
-                      <div key={s.id} style={{ background:'#fff', borderRadius:'1rem', overflow:'hidden', position:'relative' }}>
+                  <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(110px, 1fr))', gap:'0.55rem' }}>
+                    {pack.stickers.map(s => (
+                      <div key={s.id} style={{ background:'#fff', borderRadius:'0.85rem', overflow:'hidden', position:'relative' }}>
                         <StickerImage src={s.image_url} alt={s.name} emoji={s.emoji}
                           onClick={() => triggerSplatter(s)}
                           style={{ width:'100%', aspectRatio:'1', cursor:'pointer' }} />
-                        <div style={{ position:'absolute', bottom:0, left:0, right:0, padding:'0.45rem 0.55rem', background:'rgba(0,0,0,0.84)', display:'flex', alignItems:'center', justifyContent:'space-between' }}>
-                          <span style={{ fontSize:'0.62rem', color:'#fff', fontWeight:700, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', maxWidth:'65px' }}>{s.emoji} {s.name}</span>
-                          <StickerActions s={s} pack={openPack} />
+                        <div style={{ position:'absolute', bottom:0, left:0, right:0, padding:'0.4rem 0.5rem', background:'rgba(0,0,0,0.82)', display:'flex', alignItems:'center', justifyContent:'space-between' }}>
+                          <span style={{ fontSize:'0.58rem', color:'#fff', fontWeight:700, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', maxWidth:'55px' }}>{s.emoji} {s.name}</span>
+                          <StickerActions s={s} pack={pack} />
                         </div>
                       </div>
                     ))}
                   </div>
-                  <p style={{ marginTop:'1rem', textAlign:'center', fontSize:'0.7rem', color:'#334155' }}>
-                    💨 Ghost = disappearing link · 🖼️ Use in Post Maker to frame your posts · Branded StickerDrop.com
-                  </p>
                 </section>
-              )}
+              ))}
 
               {/* Sports packs coming soon */}
-              <div style={{ marginTop:'2.5rem', background:'rgba(255,255,255,0.03)', border:'1px solid rgba(255,255,255,0.07)', borderRadius:'1.25rem', padding:'1.5rem', textAlign:'center' }}>
+              <div style={{ marginTop:'1rem', background:'rgba(255,255,255,0.03)', border:'1px solid rgba(255,255,255,0.07)', borderRadius:'1.25rem', padding:'1.5rem', textAlign:'center' }}>
                 <div style={{ fontSize:'2rem', marginBottom:'0.5rem' }}>🏆</div>
                 <h3 style={{ fontWeight:900, color:'#fff', fontSize:'1.1rem', marginBottom:'0.35rem' }}>Sports Packs — Coming Soon</h3>
                 <p style={{ color:'#475569', fontSize:'0.82rem', maxWidth:'500px', margin:'0 auto 0.75rem' }}>
-                  NFL · NBA · MLB · NHL · MLS · NCAA — official licensed team logo sticker packs at $0.99 each.<br />
-                  We're working on licensing deals with every major league. Be first to know when they drop.
+                  NFL · NBA · MLB · NHL · MLS · NCAA — $0.99 each. Be first to know when they drop.
                 </p>
                 <button onClick={() => alert('Drop your email at stickerdrop.com to get notified when sports packs launch!')}
                   style={{ padding:'0.55rem 1.5rem', background:'rgba(139,92,246,0.15)', border:'1px solid rgba(139,92,246,0.4)', color:'#a78bfa', borderRadius:'999px', cursor:'pointer', fontWeight:700, fontSize:'0.8rem' }}>
@@ -979,6 +1099,9 @@ function StorePage() {
       {/* POST MAKER TAB */}
       {tab === 'post' && !loading && <PostMaker packs={packs} />}
       {tab === 'post' && loading && <div style={{ textAlign:'center', padding:'4rem', color:'#334155' }}>Loading stickers…</div>}
+
+      {/* MEMORY TAB */}
+      {tab === 'memory' && <MemoryMaker onDrop={setDropModal} onDownload={download} />}
 
       {/* CREATE TAB */}
       {tab === 'create' && (

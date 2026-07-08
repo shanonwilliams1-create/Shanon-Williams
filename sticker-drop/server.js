@@ -536,6 +536,74 @@ app.post('/api/generate', async (req, res) => {
   res.json({ sticker: { image_url, name, emoji, prompt: finalPrompt, engine: 'pollinations' } });
 });
 
+// ── Memory sticker — photo → AI vision → sticker art ─────────────────────────
+app.post('/api/memory-sticker', async (req, res) => {
+  const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket.remoteAddress || 'unknown';
+  if (!checkRateLimit(ip)) {
+    return res.status(429).json({ error: 'Free limit reached (5/day). Subscribe for unlimited.' });
+  }
+
+  const { image_base64, mime_type = 'image/jpeg', style = 'cartoon', caption = '' } = req.body;
+  if (!image_base64) return res.status(400).json({ error: 'image_base64 required' });
+
+  const styleHints = {
+    cartoon:    'cute cartoon sticker art, thick black outline, bold colors, flat design, fun and expressive',
+    kawaii:     'kawaii chibi cute style, big eyes, pastel colors, thick black outline, adorable',
+    watercolor: 'soft watercolor painting sticker, dreamy colors, gentle washes, artistic and warm',
+    anime:      'anime manga art style, expressive big eyes, clean bold lines, vibrant colors',
+    sketch:     'charming hand-drawn pencil sketch sticker, imperfect lines, black and white with color pops',
+    realistic:  'photorealistic sticker art, ultra detailed, vibrant, professional quality, die-cut white border',
+  };
+  const styleTag = styleHints[style] || styleHints.cartoon;
+  let stickerPrompt = `${caption || 'friends making memories'}, ${styleTag}, white background, no text, no watermark`;
+  let name = caption.slice(0, 20) || 'Memory';
+  let emoji = '📸';
+
+  // Step 1: Claude Vision reads the photo and writes a sticker prompt
+  if (ANTHROPIC_KEY) {
+    try {
+      const visionRes = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: CLAUDE_MODEL, max_tokens: 300,
+          messages: [{
+            role: 'user',
+            content: [
+              { type: 'image', source: { type: 'base64', media_type: mime_type, data: image_base64 } },
+              { type: 'text', text: `Turn this photo into a sticker art prompt.${caption ? ` Caption: "${caption}".` : ''} Describe the people (clothing colors, hair, expressions, poses), the setting, and fun memorable details. Style: ${styleTag}. Make it joyful. Return ONLY valid JSON: {"prompt":"...","name":"2-3 word sticker name","emoji":"single emoji"}` },
+            ],
+          }],
+        }),
+      });
+      const vData = await visionRes.json();
+      const parsed = JSON.parse(vData.content[0].text.replace(/```json\n?|```/g, '').trim());
+      stickerPrompt = `${parsed.prompt}, ${styleTag}, white background, no text, no watermark`;
+      name  = parsed.name  || name;
+      emoji = parsed.emoji || emoji;
+    } catch { /* use caption fallback */ }
+  }
+
+  // Step 2: Generate with DALL-E 3 if available, else Pollinations
+  if (OPENAI_KEY) {
+    try {
+      const dalle = await fetch('https://api.openai.com/v1/images/generations', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${OPENAI_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: 'dall-e-3', prompt: stickerPrompt, n: 1, size: '1024x1024', quality: 'standard' }),
+      });
+      const dData = await dalle.json();
+      if (dData.data?.[0]?.url) {
+        return res.json({ sticker: { image_url: dData.data[0].url, name, emoji, prompt: stickerPrompt, engine: 'dalle3' } });
+      }
+    } catch { /* fall through */ }
+  }
+
+  const seed = Date.now() % 99999;
+  const image_url = `https://image.pollinations.ai/prompt/${encodeURIComponent(stickerPrompt)}?width=512&height=512&nologo=true&enhance=true&seed=${seed}`;
+  res.json({ sticker: { image_url, name, emoji, prompt: stickerPrompt, engine: 'pollinations' } });
+});
+
 // ── Disappearing drops ────────────────────────────────────────────────────────
 const drops = new Map();
 
