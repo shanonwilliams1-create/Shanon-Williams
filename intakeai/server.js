@@ -177,11 +177,11 @@ async function warmTtsCache() {
       const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}`, {
         method: 'POST',
         headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings: { stability: 0.55, similarity_boost: 0.75, speed: 0.75 }, output_format: 'ulaw_8000' }),
+        body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings: { stability: 0.55, similarity_boost: 0.75, speed: 0.75 }, output_format: 'pcm_16000' }),
       });
       if (r.ok) {
-        const ulaw = Buffer.from(await r.arrayBuffer());
-        const buf = buildMulawWav(ulaw);
+        const pcm16 = Buffer.from(await r.arrayBuffer());
+        const buf = buildPcm8kWav(downsample16kTo8k(pcm16));
         ttsCache.set(text, buf);
         cached++;
         console.log(`[tts-warm] Cached (${cached}/${phrases.length}): "${text.slice(0, 55)}…"`);
@@ -2563,13 +2563,13 @@ app.get('/api/tts', async (req, res) => {
         text,
         model_id: 'eleven_turbo_v2',
         voice_settings: { stability: 0.75, similarity_boost: 0.75, speed: 0.75 },
-        output_format: 'ulaw_8000',
+        output_format: 'pcm_16000',
       }),
     });
     if (!r.ok) throw new Error(`ElevenLabs ${r.status}: ${await r.text()}`);
 
-    const ulaw = Buffer.from(await r.arrayBuffer());
-    const wav = buildMulawWav(ulaw);
+    const pcm16 = Buffer.from(await r.arrayBuffer());
+    const wav = buildPcm8kWav(downsample16kTo8k(pcm16));
     if (ttsCache.size > 200) ttsCache.delete(ttsCache.keys().next().value);
     ttsCache.set(text, wav);
     sendWav(wav);
