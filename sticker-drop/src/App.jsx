@@ -226,11 +226,36 @@ function SuccessPage() {
 /* ════════════════════════════════════════════════════════════════════════════
    DROP MODAL
 ════════════════════════════════════════════════════════════════════════════ */
+/* ─── card-attach helpers ──────────────────────────────────────────────────── */
+function getCardAttachMode() {
+  try { return localStorage.getItem('sd_card_attach') || 'ask'; } catch { return 'ask'; }
+}
+function getSavedCardUrl() {
+  try { return localStorage.getItem('sd_card_url') || ''; } catch { return ''; }
+}
+function getSavedCardName() {
+  try {
+    const f = JSON.parse(localStorage.getItem('sd_bizcard') || 'null');
+    return f?.name || '';
+  } catch { return ''; }
+}
+
 function DropModal({ sticker, packId, onClose }) {
   const [ttl, setTtl]           = useState('24h');
   const [creating, setCreating] = useState(false);
   const [result, setResult]     = useState(null);
   const [copied, setCopied]     = useState(false);
+
+  const cardUrl  = getSavedCardUrl();
+  const cardName = getSavedCardName();
+  const mode     = getCardAttachMode();
+  const [attachCard, setAttachCard] = useState(!!cardUrl && mode === 'auto');
+
+  const shareText = result
+    ? (attachCard && cardUrl
+        ? `${sticker.emoji} ${sticker.name} sticker 👇\n${result.link}\n\n📇 ${cardName ? cardName + "'s " : ''}Digital Business Card:\n${cardUrl}`
+        : result.link)
+    : '';
 
   const create = async () => {
     setCreating(true);
@@ -246,7 +271,7 @@ function DropModal({ sticker, packId, onClose }) {
   };
 
   const copy = () => {
-    navigator.clipboard?.writeText(result.link).catch(() => {});
+    navigator.clipboard?.writeText(shareText).catch(() => {});
     setCopied(true);
     setTimeout(() => setCopied(false), 2500);
   };
@@ -265,7 +290,7 @@ function DropModal({ sticker, packId, onClose }) {
         {!result ? (
           <>
             <p style={{ fontSize:'0.75rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'0.6rem' }}>How long before it vanishes?</p>
-            <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'0.5rem', marginBottom:'1.5rem' }}>
+            <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'0.5rem', marginBottom:'1.25rem' }}>
               {TTL_OPTIONS.map(opt => (
                 <button key={opt.id} onClick={() => setTtl(opt.id)} style={{
                   padding:'0.7rem', borderRadius:'0.75rem', cursor:'pointer', textAlign:'center', transition:'all 0.15s',
@@ -277,6 +302,22 @@ function DropModal({ sticker, packId, onClose }) {
                 </button>
               ))}
             </div>
+
+            {/* Card attach toggle — shown if user has a saved card */}
+            {cardUrl && (
+              <button onClick={() => setAttachCard(a => !a)} style={{ width:'100%', marginBottom:'1.25rem', padding:'0.75rem 1rem', borderRadius:'0.9rem', cursor:'pointer', display:'flex', alignItems:'center', gap:'0.75rem', transition:'all 0.15s', border:`1px solid ${attachCard ? 'rgba(16,185,129,0.5)' : 'rgba(255,255,255,0.1)'}`, background: attachCard ? 'rgba(16,185,129,0.1)' : 'rgba(255,255,255,0.03)' }}>
+                <span style={{ fontSize:'1.3rem', lineHeight:1 }}>{attachCard ? '✅' : '⬜'}</span>
+                <div style={{ textAlign:'left' }}>
+                  <p style={{ color: attachCard ? '#34d399' : '#94a3b8', fontWeight:800, fontSize:'0.85rem', margin:0 }}>
+                    📇 Attach my business card
+                  </p>
+                  <p style={{ color:'#475569', fontSize:'0.7rem', margin:0 }}>
+                    {attachCard ? `Your card link goes with the sticker` : `Tap to include your card link`}
+                  </p>
+                </div>
+              </button>
+            )}
+
             <button onClick={create} disabled={creating} style={{ width:'100%', padding:'0.8rem', borderRadius:'0.9rem', border:'none', cursor:'pointer', fontWeight:900, fontSize:'0.95rem', background:'linear-gradient(135deg,#8b5cf6,#ec4899)', color:'#fff', opacity: creating ? 0.6 : 1 }}>
               {creating ? '⏳ Creating link…' : '✨ Create Drop Link'}
             </button>
@@ -286,16 +327,22 @@ function DropModal({ sticker, packId, onClose }) {
             <p style={{ fontSize:'0.78rem', color:'#a78bfa', fontWeight:700, textAlign:'center', marginBottom:'1rem' }}>
               {ttl === 'poof' ? '💨 Poof link ready — vanishes when opened!' : `🔗 Link created — expires ${ttl === '1h' ? 'in 1 hour' : ttl === '24h' ? 'in 24 hours' : 'in 7 days'}`}
             </p>
-            <div style={{ background:'rgba(255,255,255,0.04)', border:'1px solid rgba(139,92,246,0.3)', borderRadius:'0.75rem', padding:'0.9rem', marginBottom:'1rem', wordBreak:'break-all', fontSize:'0.8rem', color:'#c4b5fd', fontFamily:'monospace' }}>
-              {result.link}
+
+            {/* Share text preview — shows both links if card attached */}
+            <div style={{ background:'rgba(255,255,255,0.04)', border:`1px solid ${attachCard && cardUrl ? 'rgba(16,185,129,0.4)' : 'rgba(139,92,246,0.3)'}`, borderRadius:'0.75rem', padding:'0.9rem', marginBottom:'1rem', wordBreak:'break-all', fontSize:'0.78rem', color:'#c4b5fd', fontFamily:'monospace', whiteSpace:'pre-wrap' }}>
+              {shareText}
             </div>
+            {attachCard && cardUrl && (
+              <p style={{ fontSize:'0.68rem', color:'#34d399', marginBottom:'0.75rem', textAlign:'center' }}>📇 Your business card is attached — recipients can tap your card link directly</p>
+            )}
+
             <div style={{ display:'flex', gap:'0.5rem' }}>
               <button onClick={copy} style={{ flex:1, padding:'0.7rem', borderRadius:'0.75rem', border:'none', cursor:'pointer', fontWeight:800, fontSize:'0.85rem', background: copied ? '#10b981' : '#8b5cf6', color:'#fff', transition:'background 0.2s' }}>
-                {copied ? '✅ Copied!' : '📋 Copy Link'}
+                {copied ? '✅ Copied!' : '📋 Copy'}
               </button>
-              <button onClick={() => navigator.share ? navigator.share({ title:`${sticker.name} sticker from StickerDrop`, url: result.link }) : copy()}
+              <button onClick={() => navigator.share ? navigator.share({ title:`${sticker.name} sticker`, text: shareText, url: result.link }) : copy()}
                 style={{ padding:'0.7rem 1rem', borderRadius:'0.75rem', border:'1px solid rgba(255,255,255,0.1)', background:'rgba(255,255,255,0.05)', color:'#fff', cursor:'pointer', fontWeight:700, fontSize:'0.85rem' }}>
-                🔗 Share
+                📱 Share
               </button>
             </div>
             <p style={{ textAlign:'center', fontSize:'0.7rem', color:'#334155', marginTop:'1rem' }}>Branded with StickerDrop.com</p>
@@ -1580,6 +1627,12 @@ function BizCardBuilder({ packs }) {
   const [saved, setSaved] = useState(null); // { id, url }
   const [copied, setCopied] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [attachMode, setAttachMode] = useState(getCardAttachMode);
+
+  const setMode = (m) => {
+    setAttachMode(m);
+    try { localStorage.setItem('sd_card_attach', m); } catch {}
+  };
 
   const set = (key, val) => setForm(f => ({ ...f, [key]: val }));
   const setPayment = (key, val) => setForm(f => ({ ...f, payment: { ...(f.payment||{}), [key]: val } }));
@@ -1597,6 +1650,7 @@ function BizCardBuilder({ packs }) {
       const full = { ...d, link: `${window.location.origin}/card/${d.id}` };
       setSaved(full);
       localStorage.setItem('sd_bizcard', JSON.stringify(form));
+      localStorage.setItem('sd_card_url', full.link);
     } catch { alert('Could not save card. Try again.'); }
     setSaving(false);
   };
@@ -1620,6 +1674,30 @@ function BizCardBuilder({ packs }) {
         <div style={{ fontSize:'3rem', marginBottom:'0.5rem' }}>💼</div>
         <h1 style={{ fontWeight:900, fontSize:'clamp(1.75rem,5vw,2.5rem)', marginBottom:'0.5rem', background:'linear-gradient(90deg,#a78bfa,#10b981)', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent' }}>Digital Business Card</h1>
         <p style={{ color:'#64748b', fontSize:'0.88rem' }}>Create once — share with every invoice, text, and DM.</p>
+      </div>
+
+      {/* Card attach preference */}
+      <div style={{ background:'rgba(16,185,129,0.07)', border:'1px solid rgba(16,185,129,0.2)', borderRadius:'1.25rem', padding:'1rem', marginBottom:'1.25rem' }}>
+        <p style={{ fontWeight:800, color:'#fff', fontSize:'0.88rem', marginBottom:'0.75rem' }}>📇 When should your card be attached?</p>
+        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:'0.4rem' }}>
+          {[
+            { id:'auto', label:'Always',       icon:'🔄', desc:'Auto-attach every time' },
+            { id:'ask',  label:'Ask me',        icon:'❓', desc:'I decide each time' },
+            { id:'never',label:'Never',         icon:'🚫', desc:'Keep card separate' },
+          ].map(opt => (
+            <button key={opt.id} onClick={() => setMode(opt.id)} style={{ padding:'0.6rem 0.35rem', borderRadius:'0.8rem', border:`1px solid ${attachMode===opt.id ? 'rgba(16,185,129,0.6)' : 'rgba(255,255,255,0.08)'}`, background: attachMode===opt.id ? 'rgba(16,185,129,0.18)' : 'rgba(255,255,255,0.03)', cursor:'pointer', textAlign:'center' }}>
+              <div style={{ fontSize:'1.1rem', marginBottom:'0.2rem' }}>{opt.icon}</div>
+              <div style={{ fontWeight:800, color: attachMode===opt.id ? '#34d399' : '#94a3b8', fontSize:'0.75rem' }}>{opt.label}</div>
+              <div style={{ fontSize:'0.6rem', color:'#475569', marginTop:'0.1rem', lineHeight:1.3 }}>{opt.desc}</div>
+            </button>
+          ))}
+        </div>
+        {attachMode !== 'never' && !getSavedCardUrl() && (
+          <p style={{ fontSize:'0.7rem', color:'#64748b', marginTop:'0.6rem', textAlign:'center' }}>👇 Create your card below — then it will attach automatically when you share stickers</p>
+        )}
+        {attachMode !== 'never' && getSavedCardUrl() && (
+          <p style={{ fontSize:'0.7rem', color:'#34d399', marginTop:'0.6rem', textAlign:'center' }}>✅ Card saved — {attachMode === 'auto' ? 'will attach automatically when you drop or share stickers' : 'you\'ll be asked each time you share'}</p>
+        )}
       </div>
 
       <div style={{ display:'flex', flexDirection:'column', gap:'1rem' }}>
