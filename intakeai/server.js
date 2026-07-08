@@ -21196,6 +21196,156 @@ app.get('/api/tasks/mine', requireAttorneyAuth, async (req, res) => {
 // Wire autoCreateTask into lead assignment
 // (called by existing PATCH /api/leads/:token after status changes)
 
+// ── AI Case Brief Generator (Feature 28) ───────────────────────────────────────
+
+async function ensureCaseBriefTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_case_briefs (
+      id                    SERIAL PRIMARY KEY,
+      lead_token            TEXT NOT NULL,
+      client_token          TEXT NOT NULL,
+      summary               TEXT,
+      key_facts             JSONB NOT NULL DEFAULT '[]',
+      liability_assessment  TEXT,
+      liability_strength    TEXT,
+      estimated_value       TEXT,
+      next_steps            JSONB NOT NULL DEFAULT '[]',
+      red_flags             JSONB NOT NULL DEFAULT '[]',
+      consult_questions     JSONB NOT NULL DEFAULT '[]',
+      model_used            TEXT,
+      generated_by          TEXT,
+      generated_by_name     TEXT,
+      created_at            TIMESTAMPTZ DEFAULT NOW(),
+      UNIQUE(lead_token)
+    );
+    CREATE INDEX IF NOT EXISTS idx_case_briefs_client
+      ON intakeai_case_briefs(client_token, created_at DESC);
+  `);
+}
+
+async function generateCaseBrief(leadToken, clientToken, leadData, attorneyToken, attorneyName) {
+  if (!ANTHROPIC_KEY || !dbPool) return null;
+
+  // Pull full conversation history if available
+  const { rows: msgs } = await dbPool.query(
+    `SELECT role, content FROM intakeai_messages
+     WHERE lead_token=$1 ORDER BY created_at ASC LIMIT 60`,
+    [leadToken]
+  ).catch(() => ({ rows: [] }));
+
+  const transcript = msgs.length > 0
+    ? msgs.map(m => `${m.role === 'assistant' ? 'Intake AI' : 'Caller'}: ${(m.content || '').slice(0, 400)}`).join('\n')
+    : null;
+
+  const prompt = `You are a senior legal intake analyst at a major personal injury law firm. Analyze this intake lead and produce a structured case brief for the assigned attorney.
+
+LEAD DATA:
+- Name: ${leadData.caller_name || 'Unknown'}
+- Phone: ${leadData.caller_phone || 'N/A'}
+- Email: ${leadData.caller_email || 'N/A'}
+- Case Type: ${leadData.case_type || 'Not specified'}
+- Location: ${[leadData.caller_city, leadData.caller_state].filter(Boolean).join(', ') || 'Unknown'}
+- Urgency: ${leadData.urgency || 'Not stated'}
+- Source: ${leadData.source || 'Unknown'}
+- Status: ${leadData.status || 'new'}
+- Description: ${(leadData.case_description || leadData.description || '').slice(0, 1000) || 'None provided'}
+${transcript ? `\nFULL INTAKE CONVERSATION:\n${transcript.slice(0, 3000)}` : ''}
+
+Return ONLY a valid JSON object with this exact schema:
+{
+  "summary": "<3-5 sentence executive summary of the case>",
+  "key_facts": ["<fact 1>", "<fact 2>", "<fact 3>", "<fact 4>", "<fact 5>"],
+  "liability_strength": "<Strong|Moderate|Weak|Unclear>",
+  "liability_assessment": "<2-3 sentences on liability indicators and weaknesses>",
+  "estimated_value": "<e.g. $50k–$250k or Unknown>",
+  "next_steps": ["<step 1>", "<step 2>", "<step 3>"],
+  "red_flags": ["<flag 1>", "<flag 2>"],
+  "consult_questions": ["<question 1>", "<question 2>", "<question 3>", "<question 4>"]
+}
+
+Be concise, specific, and actionable. If information is missing, say so clearly rather than guessing.`;
+
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+    body: JSON.stringify({
+      model: CLAUDE_MODEL,
+      max_tokens: 1024,
+      messages: [{ role: 'user', content: prompt }],
+    }),
+  });
+  if (!r.ok) throw new Error(`Claude API error ${r.status}`);
+  const d    = await r.json();
+  const text = d.content?.[0]?.text || '';
+  const match = text.match(/\{[\s\S]*\}/);
+  if (!match) throw new Error('No JSON in Claude response');
+  const parsed = JSON.parse(match[0]);
+
+  const { summary, key_facts, liability_strength, liability_assessment, estimated_value, next_steps, red_flags, consult_questions } = parsed;
+  const { rows } = await dbPool.query(`
+    INSERT INTO intakeai_case_briefs
+      (lead_token, client_token, summary, key_facts, liability_assessment, liability_strength,
+       estimated_value, next_steps, red_flags, consult_questions, model_used, generated_by, generated_by_name)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+    ON CONFLICT (lead_token) DO UPDATE SET
+      summary=EXCLUDED.summary, key_facts=EXCLUDED.key_facts,
+      liability_assessment=EXCLUDED.liability_assessment, liability_strength=EXCLUDED.liability_strength,
+      estimated_value=EXCLUDED.estimated_value, next_steps=EXCLUDED.next_steps,
+      red_flags=EXCLUDED.red_flags, consult_questions=EXCLUDED.consult_questions,
+      model_used=EXCLUDED.model_used, generated_by=EXCLUDED.generated_by,
+      generated_by_name=EXCLUDED.generated_by_name, created_at=NOW()
+    RETURNING *
+  `, [
+    leadToken, clientToken, summary || null,
+    JSON.stringify(Array.isArray(key_facts) ? key_facts : []),
+    liability_assessment || null, liability_strength || null, estimated_value || null,
+    JSON.stringify(Array.isArray(next_steps) ? next_steps : []),
+    JSON.stringify(Array.isArray(red_flags) ? red_flags : []),
+    JSON.stringify(Array.isArray(consult_questions) ? consult_questions : []),
+    CLAUDE_MODEL, attorneyToken || null, attorneyName || null,
+  ]);
+
+  logLeadActivity(leadToken, clientToken, 'note',
+    `📋 AI Case Brief generated by ${attorneyName || 'system'}`,
+    { liability_strength, estimated_value }, attorneyToken, attorneyName
+  ).catch(() => {});
+
+  return rows[0];
+}
+
+// GET /api/leads/:token/brief
+app.get('/api/leads/:token/brief', requireAttorneyAuth, async (req, res) => {
+  try {
+    if (!dbPool) return res.json({ brief: null });
+    const ct = req.attorney.client_token;
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_case_briefs WHERE lead_token=$1 AND client_token=$2`,
+      [req.params.token, ct]
+    );
+    res.json({ brief: rows[0] || null });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/leads/:token/brief/generate — generate or regenerate
+app.post('/api/leads/:token/brief/generate', requireAttorneyAuth, async (req, res) => {
+  try {
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+    if (!dbPool) return res.status(503).json({ error: 'Database unavailable' });
+    const ct = req.attorney.client_token;
+    const { rows: leads } = await dbPool.query(
+      `SELECT * FROM intakeai_leads WHERE lead_token=$1 AND client_token=$2`, [req.params.token, ct]
+    );
+    if (!leads.length) return res.status(404).json({ error: 'Lead not found' });
+    const brief = await generateCaseBrief(
+      req.params.token, ct, leads[0],
+      req.attorney.attorney_token, req.attorney.name
+    );
+    logAuditReq(req, 'brief_generated', `lead:${req.params.token}`, `liability=${brief?.liability_strength}`);
+    res.json({ brief });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── CSV Lead Import (Feature 17) ──────────────────────────────────────────────
 
 async function ensureImportTables() {
@@ -23004,6 +23154,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureReferralTables())
     .then(() => ensureDocumentTables())
     .then(() => ensureTaskTables())
+    .then(() => ensureCaseBriefTable())
     .then(() => ensureImportTables())
     .then(() => ensureClientPortalTables())
     .then(() => ensureFormBuilderTables())

@@ -808,6 +808,11 @@ export default function AttorneyDashboard() {
   const [taskSaving, setTaskSaving]             = useState(false);
   const [taskDraft, setTaskDraft]               = useState({});
 
+  // ── AI Case Brief (Feature 28) ────────────────────────────────────────────
+  const [leadBriefs, setLeadBriefs]             = useState({});      // token → brief obj
+  const [briefLoading, setBriefLoading]         = useState({});      // token → bool
+  const [briefGenerating, setBriefGenerating]   = useState({});      // token → bool
+
   // ── Advanced Lead Search (Feature 26) ─────────────────────────────────────
   const [srchQ, setSrchQ]                       = useState('');
   const [srchStatus, setSrchStatus]             = useState('all');
@@ -2665,6 +2670,34 @@ export default function AttorneyDashboard() {
       a.href = url; a.download = name; a.click();
       URL.revokeObjectURL(url);
     } catch (e) { alert(e.message); }
+  };
+
+  // ── AI Case Brief helpers (Feature 28) ────────────────────────────────────
+  const fetchBrief = async (token) => {
+    if (briefLoading[token]) return;
+    setBriefLoading(p => ({ ...p, [token]: true }));
+    try {
+      const res  = await fetch(`/api/leads/${token}/brief`, { credentials: 'include' });
+      const data = await res.json();
+      if (data.brief) setLeadBriefs(p => ({ ...p, [token]: data.brief }));
+      else setLeadBriefs(p => ({ ...p, [token]: null }));
+    } catch { setLeadBriefs(p => ({ ...p, [token]: null })); }
+    finally { setBriefLoading(p => ({ ...p, [token]: false })); }
+  };
+
+  const generateBrief = async (token) => {
+    if (briefGenerating[token]) return;
+    setBriefGenerating(p => ({ ...p, [token]: true }));
+    try {
+      const res  = await fetch(`/api/leads/${token}/brief/generate`, {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      const data = await res.json();
+      if (data.brief) setLeadBriefs(p => ({ ...p, [token]: data.brief }));
+      else alert(data.error || 'Failed to generate brief.');
+    } catch { alert('Network error generating brief.'); }
+    finally { setBriefGenerating(p => ({ ...p, [token]: false })); }
   };
 
   const deleteDoc = async (docId) => {
@@ -7843,6 +7876,165 @@ export default function AttorneyDashboard() {
                                     {l.revoked && <span className="text-gray-300">Revoked</span>}
                                   </div>
                                 ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+
+                      {/* ── AI Case Brief (Feature 28) ── */}
+                      {(() => {
+                        const token    = lead.lead_token;
+                        const brief    = leadBriefs[token];
+                        const loading  = briefLoading[token];
+                        const genning  = briefGenerating[token];
+                        const hasBrief = brief && brief.summary;
+                        const STRENGTH_COLOR = {
+                          strong:   { bg: '#dcfce7', color: '#15803d', label: 'Strong' },
+                          moderate: { bg: '#fef3c7', color: '#92400e', label: 'Moderate' },
+                          weak:     { bg: '#fee2e2', color: '#991b1b', label: 'Weak' },
+                        };
+                        const sc = STRENGTH_COLOR[brief?.liability_strength] || null;
+                        return (
+                          <div className="border-t border-gray-100 pt-3">
+                            <div className="flex items-center justify-between mb-2">
+                              <p className="text-xs font-semibold text-gray-500 flex items-center gap-1.5">
+                                🧠 AI Case Brief
+                                {hasBrief && brief.created_at && (
+                                  <span className="text-gray-300 font-normal">
+                                    · {new Date(brief.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                                  </span>
+                                )}
+                              </p>
+                              <div className="flex items-center gap-1.5">
+                                {!hasBrief && !loading && (
+                                  <button
+                                    onClick={() => fetchBrief(token)}
+                                    className="text-xs px-2.5 py-1 bg-gray-100 text-gray-600 font-semibold rounded-lg hover:bg-gray-200 transition">
+                                    Load
+                                  </button>
+                                )}
+                                <button
+                                  onClick={() => generateBrief(token)}
+                                  disabled={genning}
+                                  className="text-xs px-2.5 py-1 bg-violet-600 text-white font-semibold rounded-lg hover:bg-violet-700 disabled:opacity-50 transition flex items-center gap-1">
+                                  {genning ? (
+                                    <><div className="w-3 h-3 border border-white border-t-transparent rounded-full animate-spin" /> Generating…</>
+                                  ) : hasBrief ? '↺ Regenerate' : '✦ Generate Brief'}
+                                </button>
+                              </div>
+                            </div>
+
+                            {loading && !hasBrief && (
+                              <div className="flex items-center gap-2 text-xs text-gray-400 py-2">
+                                <div className="w-3 h-3 border border-gray-300 border-t-violet-500 rounded-full animate-spin" />
+                                Loading brief…
+                              </div>
+                            )}
+
+                            {genning && !hasBrief && (
+                              <div className="bg-violet-50 border border-violet-100 rounded-xl p-4 text-center">
+                                <div className="w-5 h-5 border-2 border-violet-300 border-t-violet-600 rounded-full animate-spin mx-auto mb-2" />
+                                <p className="text-xs text-violet-700 font-medium">Analyzing intake + conversation history…</p>
+                              </div>
+                            )}
+
+                            {hasBrief && (
+                              <div className="space-y-3">
+                                {/* Summary */}
+                                <div className="bg-violet-50 border border-violet-100 rounded-xl px-4 py-3">
+                                  <p className="text-[10px] font-bold text-violet-500 uppercase tracking-wide mb-1">Executive Summary</p>
+                                  <p className="text-xs text-violet-900 leading-relaxed">{brief.summary}</p>
+                                </div>
+
+                                {/* Liability + Value row */}
+                                <div className="flex flex-wrap gap-2">
+                                  {sc && (
+                                    <span className="text-xs px-2.5 py-1 rounded-full font-semibold"
+                                      style={{ background: sc.bg, color: sc.color }}>
+                                      {sc.label} liability
+                                    </span>
+                                  )}
+                                  {brief.estimated_value && (
+                                    <span className="text-xs px-2.5 py-1 rounded-full font-semibold bg-green-50 text-green-700 border border-green-200">
+                                      💰 {brief.estimated_value}
+                                    </span>
+                                  )}
+                                </div>
+
+                                {/* Liability assessment */}
+                                {brief.liability_assessment && (
+                                  <div>
+                                    <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wide mb-1">Liability Assessment</p>
+                                    <p className="text-xs text-gray-700 leading-relaxed">{brief.liability_assessment}</p>
+                                  </div>
+                                )}
+
+                                {/* Key facts */}
+                                {brief.key_facts?.length > 0 && (
+                                  <div>
+                                    <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wide mb-1.5">Key Facts</p>
+                                    <ul className="space-y-1">
+                                      {brief.key_facts.map((f, i) => (
+                                        <li key={i} className="flex items-start gap-1.5 text-xs text-gray-700">
+                                          <span className="text-violet-400 flex-shrink-0 mt-0.5">•</span>
+                                          {f}
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+
+                                {/* Red flags */}
+                                {brief.red_flags?.length > 0 && (
+                                  <div className="bg-red-50 border border-red-100 rounded-xl px-4 py-3">
+                                    <p className="text-[10px] font-bold text-red-500 uppercase tracking-wide mb-1.5">Red Flags</p>
+                                    <ul className="space-y-1">
+                                      {brief.red_flags.map((f, i) => (
+                                        <li key={i} className="flex items-start gap-1.5 text-xs text-red-700">
+                                          <span className="flex-shrink-0 mt-0.5">⚠</span>
+                                          {f}
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+
+                                {/* Next steps */}
+                                {brief.next_steps?.length > 0 && (
+                                  <div>
+                                    <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wide mb-1.5">Recommended Next Steps</p>
+                                    <ol className="space-y-1">
+                                      {brief.next_steps.map((s, i) => (
+                                        <li key={i} className="flex items-start gap-1.5 text-xs text-gray-700">
+                                          <span className="text-violet-500 font-bold flex-shrink-0 w-4">{i + 1}.</span>
+                                          {s}
+                                        </li>
+                                      ))}
+                                    </ol>
+                                  </div>
+                                )}
+
+                                {/* Consultation questions */}
+                                {brief.consult_questions?.length > 0 && (
+                                  <div className="bg-amber-50 border border-amber-100 rounded-xl px-4 py-3">
+                                    <p className="text-[10px] font-bold text-amber-600 uppercase tracking-wide mb-1.5">Consultation Questions</p>
+                                    <ul className="space-y-1">
+                                      {brief.consult_questions.map((q, i) => (
+                                        <li key={i} className="flex items-start gap-1.5 text-xs text-amber-900">
+                                          <span className="flex-shrink-0 mt-0.5">?</span>
+                                          {q}
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+
+                                {brief.generated_by_name && (
+                                  <p className="text-[10px] text-gray-300">
+                                    Generated by {brief.generated_by_name}
+                                  </p>
+                                )}
                               </div>
                             )}
                           </div>
