@@ -877,6 +877,10 @@ export default function AttorneyDashboard() {
   const [teacherError, setTeacherError]       = useState('');
   const teacherVideoRef = React.useRef(null);
   const teacherCanvasRef = React.useRef(null);
+  const [isMobile, setIsMobile]               = useState(false);
+  const [teacherPhotoB64, setTeacherPhotoB64] = useState(null);
+  const [teacherListening, setTeacherListening] = useState(false);
+  const [pwaPrompt, setPwaPrompt]             = useState(null);
 
   // ── Quick Outreach from Lead Card (Feature 32) ────────────────────────────
   const [leadOutreach, setLeadOutreach]             = useState({}); // token → messages[]
@@ -2989,12 +2993,87 @@ export default function AttorneyDashboard() {
     window.speechSynthesis.speak(utt);
   };
 
+  // Draw a photo (b64) onto the canvas then overlay click target
+  const drawPhotoWithTarget = (b64, xPct, yPct) => {
+    const canvas = teacherCanvasRef.current;
+    if (!canvas) return;
+    const img = new Image();
+    img.onload = () => {
+      const W = Math.min(img.width, 1280);
+      const H = Math.round((W / img.width) * img.height);
+      canvas.width  = W;
+      canvas.height = H;
+      canvas.getContext('2d').drawImage(img, 0, 0, W, H);
+      if (xPct >= 0 && yPct >= 0) drawClickTarget(xPct, yPct);
+    };
+    img.src = `data:image/jpeg;base64,${b64}`;
+  };
+
+  // Handle photo taken from camera or file upload
+  const handlePhotoCapture = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const fullData = ev.target.result;
+      const b64 = fullData.split(',')[1];
+      setTeacherPhotoB64(b64);
+      setTeacherError('');
+      // Draw to canvas immediately so user sees the photo
+      const canvas = teacherCanvasRef.current;
+      if (canvas) {
+        const img = new Image();
+        img.onload = () => {
+          const W = Math.min(img.width, 1280);
+          const H = Math.round((W / img.width) * img.height);
+          canvas.width  = W;
+          canvas.height = H;
+          canvas.getContext('2d').drawImage(img, 0, 0, W, H);
+        };
+        img.src = fullData;
+      }
+    };
+    reader.readAsDataURL(file);
+    // Reset input so same file can be re-selected
+    e.target.value = '';
+  };
+
+  // Voice input using SpeechRecognition
+  const startVoiceInput = () => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { setTeacherError('Voice input is not supported in this browser. Try Chrome or Safari.'); return; }
+    const recognition = new SR();
+    recognition.lang = 'en-US';
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    setTeacherListening(true);
+    setTeacherError('');
+    recognition.onresult = (event) => {
+      const transcript = event.results[0][0].transcript;
+      setTeacherTask(prev => (prev ? prev + ' ' + transcript : transcript));
+      setTeacherListening(false);
+    };
+    recognition.onerror = () => setTeacherListening(false);
+    recognition.onend   = () => setTeacherListening(false);
+    recognition.start();
+  };
+
+  // PWA install
+  const installPwa = async () => {
+    if (!pwaPrompt) return;
+    pwaPrompt.prompt();
+    const { outcome } = await pwaPrompt.userChoice;
+    if (outcome === 'accepted') setPwaPrompt(null);
+  };
+
   const analyzeScreen = async (autoMode = false) => {
     if (teacherAnalyzing) return;
     setTeacherAnalyzing(true);
     setTeacherError('');
     try {
-      const b64 = captureFrame();
+      let b64 = captureFrame();
+      // Fall back to uploaded / camera photo when no screen share
+      if (!b64 && teacherPhotoB64) b64 = teacherPhotoB64;
       const body = {
         screenshot_b64: b64 || null,
         text_only: !b64,
@@ -3010,15 +3089,17 @@ export default function AttorneyDashboard() {
       if (!res.ok) throw new Error(data.error || 'Error');
       setTeacherStep(data);
       if (data.click_x_pct >= 0 && data.click_y_pct >= 0) {
-        // Re-capture to get fresh frame, then annotate
-        const b2 = captureFrame();
-        if (b2) drawClickTarget(data.click_x_pct, data.click_y_pct);
+        if (b64 === teacherPhotoB64 && teacherPhotoB64) {
+          // Re-draw photo with target overlay
+          drawPhotoWithTarget(teacherPhotoB64, data.click_x_pct, data.click_y_pct);
+        } else {
+          captureFrame();
+          drawClickTarget(data.click_x_pct, data.click_y_pct);
+        }
       }
-      // Add to history
       if (data.instruction) {
         setTeacherHistory(prev => [...prev.slice(-9), data.instruction]);
       }
-      // Auto-speak
       if (data.spoken || data.instruction) speakInstruction(data.spoken || data.instruction);
     } catch (e) { setTeacherError(e.message); }
     finally { setTeacherAnalyzing(false); }
@@ -4391,6 +4472,14 @@ export default function AttorneyDashboard() {
         .then(r => r.json()).then(d => setBroadcastUnread(d.unread || 0)).catch(() => {});
     }
   }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Mobile detection + PWA install prompt
+  useEffect(() => {
+    setIsMobile(/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent));
+    const handler = (e) => { e.preventDefault(); setPwaPrompt(e); };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Live canvas preview while screen sharing
   useEffect(() => {
@@ -9792,16 +9881,46 @@ export default function AttorneyDashboard() {
                 </div>
               </div>
 
+              {/* PWA install prompt */}
+              {pwaPrompt && (
+                <div className="bg-gradient-to-r from-violet-50 to-indigo-50 border border-violet-200 rounded-2xl p-4 flex items-center gap-4">
+                  <div className="text-3xl flex-shrink-0">📱</div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-bold text-violet-800">Add to your home screen</p>
+                    <p className="text-xs text-violet-600 mt-0.5">Install IntakeAI like an app for quick one-tap access</p>
+                  </div>
+                  <button onClick={installPwa}
+                    className="bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold px-4 py-2 rounded-xl flex-shrink-0 transition-all">
+                    Install
+                  </button>
+                </div>
+              )}
+
               {/* What are you trying to do? */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
                 <p className="text-sm font-bold text-gray-800">What do you need help with?</p>
-                <textarea
-                  rows={2}
-                  value={teacherTask}
-                  onChange={e => setTeacherTask(e.target.value)}
-                  placeholder="Type what you're trying to do… or pick one below"
-                  className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400 resize-none bg-gray-50"
-                />
+                <div className="relative">
+                  <textarea
+                    rows={2}
+                    value={teacherTask}
+                    onChange={e => setTeacherTask(e.target.value)}
+                    placeholder={isMobile ? "Tap the mic 🎤 or type what you need…" : "Type what you're trying to do… or pick one below"}
+                    className="w-full border border-gray-200 rounded-xl px-4 py-3 pr-14 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400 resize-none bg-gray-50"
+                  />
+                  <button
+                    onClick={startVoiceInput}
+                    title="Tap to speak your question"
+                    className={`absolute right-3 top-2.5 p-2.5 rounded-xl transition-all ${
+                      teacherListening
+                        ? 'bg-red-100 text-red-600 animate-pulse'
+                        : 'bg-gray-100 text-gray-500 hover:bg-violet-100 hover:text-violet-700'
+                    }`}>
+                    🎤
+                  </button>
+                </div>
+                {teacherListening && (
+                  <p className="text-xs text-center text-violet-600 font-semibold animate-pulse">🎤 Listening… speak now</p>
+                )}
                 <div className="flex flex-wrap gap-2">
                   {QUICK_TASKS.map(q => (
                     <button key={q.v} onClick={() => setTeacherTask(q.v)}
@@ -9816,45 +9935,80 @@ export default function AttorneyDashboard() {
                 </div>
               </div>
 
-              {/* Screen Share */}
+              {/* Screen Share / Camera */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
                 <div className="flex items-center justify-between">
-                  <p className="text-sm font-bold text-gray-800">📺 Your Screen</p>
-                  {!teacherSharing ? (
-                    <button onClick={startScreenShare}
-                      className="flex items-center gap-2 bg-violet-600 hover:bg-violet-700 text-white text-sm font-bold px-4 py-2 rounded-xl transition-all shadow-sm">
-                      <span>📡</span> Share My Screen
-                    </button>
-                  ) : (
-                    <div className="flex items-center gap-2">
-                      <span className="flex items-center gap-1.5 text-xs text-green-600 font-semibold bg-green-50 px-3 py-1.5 rounded-full border border-green-200">
-                        <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
-                        Live
-                      </span>
-                      <button onClick={stopScreenShare}
-                        className="text-xs text-red-500 hover:text-red-700 font-semibold px-3 py-1.5 bg-red-50 rounded-xl border border-red-200 transition-all">
-                        Stop
+                  <p className="text-sm font-bold text-gray-800">{isMobile ? '📸 Show Max Your Screen' : '📺 Your Screen'}</p>
+                  {!isMobile && (
+                    !teacherSharing ? (
+                      <button onClick={startScreenShare}
+                        className="flex items-center gap-2 bg-violet-600 hover:bg-violet-700 text-white text-sm font-bold px-4 py-2 rounded-xl transition-all shadow-sm">
+                        <span>📡</span> Share My Screen
                       </button>
-                    </div>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <span className="flex items-center gap-1.5 text-xs text-green-600 font-semibold bg-green-50 px-3 py-1.5 rounded-full border border-green-200">
+                          <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
+                          Live
+                        </span>
+                        <button onClick={stopScreenShare}
+                          className="text-xs text-red-500 hover:text-red-700 font-semibold px-3 py-1.5 bg-red-50 rounded-xl border border-red-200 transition-all">
+                          Stop
+                        </button>
+                      </div>
+                    )
                   )}
                 </div>
 
-                {/* Video + Canvas preview */}
+                {/* Mobile: camera + upload buttons */}
+                {isMobile && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="flex flex-col items-center justify-center gap-2 bg-violet-600 hover:bg-violet-700 text-white font-bold py-4 rounded-2xl cursor-pointer transition-all text-center">
+                      <span className="text-2xl">📷</span>
+                      <span className="text-sm">Take a Photo</span>
+                      <input type="file" accept="image/*" capture="environment" className="hidden" onChange={handlePhotoCapture} />
+                    </label>
+                    <label className="flex flex-col items-center justify-center gap-2 bg-white border-2 border-violet-200 text-violet-700 font-bold py-4 rounded-2xl cursor-pointer hover:bg-violet-50 transition-all text-center">
+                      <span className="text-2xl">📤</span>
+                      <span className="text-sm">Upload Screenshot</span>
+                      <input type="file" accept="image/*" className="hidden" onChange={handlePhotoCapture} />
+                    </label>
+                  </div>
+                )}
+                {isMobile && (
+                  <p className="text-xs text-gray-400 text-center leading-relaxed">
+                    Point your camera at your screen, or take a screenshot and upload it.<br />Max will look at the image and tell you exactly what to tap.
+                  </p>
+                )}
+
+                {/* Preview canvas */}
                 <div className="relative bg-gray-900 rounded-xl overflow-hidden" style={{ aspectRatio: '16/9', maxHeight: 280 }}>
-                  {!teacherSharing && (
+                  {!teacherSharing && !teacherPhotoB64 && (
                     <div className="absolute inset-0 flex flex-col items-center justify-center text-gray-500 gap-3">
-                      <div className="text-5xl opacity-30">🖥️</div>
-                      <p className="text-sm font-medium opacity-60">Screen preview will appear here</p>
-                      <p className="text-xs opacity-40 text-center max-w-xs">Max needs to see your screen to guide you.<br />Click "Share My Screen" above.</p>
+                      <div className="text-5xl opacity-30">{isMobile ? '📸' : '🖥️'}</div>
+                      <p className="text-sm font-medium opacity-60">{isMobile ? 'Photo will appear here' : 'Screen preview will appear here'}</p>
+                      <p className="text-xs opacity-40 text-center max-w-xs">
+                        {isMobile
+                          ? 'Take a photo or upload a screenshot above so Max can see what you\'re looking at.'
+                          : 'Max needs to see your screen to guide you. Click "Share My Screen" above.'}
+                      </p>
                     </div>
                   )}
-                  {/* Hidden live video (source for canvas) */}
+                  {/* Hidden live video (source for canvas on desktop) */}
                   <video ref={teacherVideoRef} autoPlay muted playsInline
                     className="absolute inset-0 w-full h-full object-contain opacity-0 pointer-events-none" />
-                  {/* Canvas shows annotated frame */}
+                  {/* Canvas shows live screen or annotated photo */}
                   <canvas ref={teacherCanvasRef}
-                    className={`absolute inset-0 w-full h-full object-contain transition-opacity ${teacherSharing ? 'opacity-100' : 'opacity-0'}`} />
+                    className={`absolute inset-0 w-full h-full object-contain transition-opacity ${(teacherSharing || teacherPhotoB64) ? 'opacity-100' : 'opacity-0'}`} />
                 </div>
+
+                {teacherPhotoB64 && isMobile && (
+                  <button
+                    onClick={() => { setTeacherPhotoB64(null); const c = teacherCanvasRef.current; if (c) { c.getContext('2d').clearRect(0,0,c.width,c.height); } }}
+                    className="w-full text-xs text-red-500 hover:text-red-700 font-semibold py-2 bg-red-50 rounded-xl border border-red-200 transition-all">
+                    🗑️ Clear Photo — Take a New One
+                  </button>
+                )}
 
                 {teacherError && (
                   <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-xl px-4 py-3">
@@ -9900,11 +10054,11 @@ export default function AttorneyDashboard() {
               <div className="grid grid-cols-2 gap-3">
                 <button
                   onClick={() => analyzeScreen(false)}
-                  disabled={teacherAnalyzing || (!teacherSharing && !teacherTask)}
+                  disabled={teacherAnalyzing || (!teacherSharing && !teacherPhotoB64 && !teacherTask)}
                   className="flex items-center justify-center gap-2 bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-white font-bold py-4 rounded-2xl text-sm transition-all shadow-sm">
                   {teacherAnalyzing
                     ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> Thinking…</>
-                    : <><span className="text-lg">📸</span> Ask Max</>
+                    : <><span className="text-lg">🧠</span> Ask Max</>
                   }
                 </button>
 
@@ -9922,8 +10076,9 @@ export default function AttorneyDashboard() {
               </div>
 
               <p className="text-center text-xs text-gray-400 leading-relaxed">
-                Max watches your screen every few seconds in Auto Guide mode.<br />
-                He'll tell you what to do next and read it out loud.
+                {isMobile
+                  ? 'Take a photo of your screen and tap Ask Max — he\'ll tell you exactly what to tap next.'
+                  : 'Max watches your screen every few seconds in Auto Guide mode. He\'ll tell you what to do next and read it out loud.'}
               </p>
 
               {/* History */}
@@ -9946,6 +10101,59 @@ export default function AttorneyDashboard() {
                   </div>
                 </div>
               )}
+
+              {/* Max's Toolbox */}
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                <p className="text-sm font-bold text-gray-800 mb-3">🧰 Max's Toolbox — What He Can Help With</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    ['📧','Sign up for websites'],
+                    ['🔑','Log in to any account'],
+                    ['📝','Fill out forms & apps'],
+                    ['🛒','Buy things online'],
+                    ['📤','Send emails & messages'],
+                    ['📱','Learn new software'],
+                    ['🖨️','Print & save documents'],
+                    ['🔍','Find things on a page'],
+                  ].map(([icon, label]) => (
+                    <div key={label} className="flex items-center gap-2 bg-gray-50 rounded-xl px-3 py-2.5">
+                      <span className="text-base flex-shrink-0">{icon}</span>
+                      <span className="text-xs text-gray-700 font-medium">{label}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* How to use from phone */}
+              <div className="bg-blue-50 border border-blue-200 rounded-2xl p-5">
+                <p className="text-sm font-bold text-blue-800 mb-3">📱 Use Max From Your Phone — Any Time, Anywhere</p>
+                <div className="space-y-2.5 text-sm text-blue-700">
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-blue-200 text-blue-800 text-[10px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">1</span>
+                    <p>IntakeAI runs in the cloud 24/7 — <strong>even when your computer is off or sleeping</strong>, the app is always available.</p>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-blue-200 text-blue-800 text-[10px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">2</span>
+                    <p>Open <strong>Safari or Chrome</strong> on your iPhone and go to your IntakeAI web address.</p>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-blue-200 text-blue-800 text-[10px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">3</span>
+                    <p>Log in with your email and password, then tap the <strong>👨‍🏫 Max Teacher</strong> tab.</p>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-blue-200 text-blue-800 text-[10px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">4</span>
+                    <p>Tap <strong>📷 Take a Photo</strong> and point your phone at whatever screen you need help with. Max will look at it and tell you what to tap.</p>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-blue-200 text-blue-800 text-[10px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">5</span>
+                    <p>Tap the <strong>🎤 mic button</strong> to speak what you need help with instead of typing.</p>
+                  </div>
+                </div>
+              </div>
+
+              <p className="text-center text-xs text-gray-400 pb-4">
+                Your 1,500GB iPhone has plenty of room. Max works best in Chrome or Safari.
+              </p>
             </div>
           );
         })()}
