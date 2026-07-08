@@ -174,19 +174,10 @@ async function warmTtsCache() {
   for (const text of phrases) {
     if (ttsCache.has(text)) { cached++; continue; }
     try {
-      const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}`, {
-        method: 'POST',
-        headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings: { stability: 0.55, similarity_boost: 0.75, speed: 0.75 }, output_format: 'mp3_44100_64' }),
-      });
-      if (r.ok) {
-        const buf = Buffer.from(await r.arrayBuffer());
-        ttsCache.set(text, buf);
-        cached++;
-        console.log(`[tts-warm] Cached (${cached}/${phrases.length}): "${text.slice(0, 55)}…"`);
-      } else {
-        console.warn(`[tts-warm] ElevenLabs ${r.status} for phrase ${cached + 1}`);
-      }
+      const entry = await fetchTtsEntry(text);
+      ttsCache.set(text, entry);
+      cached++;
+      console.log(`[tts-warm] Cached (${cached}/${phrases.length}) [${entry.mime}]: "${text.slice(0, 55)}…"`);
     } catch (e) {
       console.error('[tts-warm] Failed:', e.message);
     }
@@ -2520,23 +2511,60 @@ function buildPcm8kWav(pcm8k) {
   return Buffer.concat([hdr, pcm8k]);
 }
 
-// Mu-law WAV at 8kHz mono — native telephony format, zero Twilio transcoding
+// Mu-law WAV at 8kHz mono — native telephony format, zero Twilio transcoding.
+// Non-PCM WAV requires an 18-byte fmt chunk (with cbSize) plus a fact chunk.
+// Header layout: RIFF(12) + fmt(26) + fact(12) + data_hdr(8) = 58 bytes
 function buildMulawWav(ulaw8k) {
-  const hdr = Buffer.allocUnsafe(44);
+  const hdr = Buffer.allocUnsafe(58);
   hdr.write('RIFF', 0, 'ascii');
-  hdr.writeUInt32LE(36 + ulaw8k.length, 4);
+  hdr.writeUInt32LE(50 + ulaw8k.length, 4); // total file size - 8
   hdr.write('WAVE', 8, 'ascii');
   hdr.write('fmt ', 12, 'ascii');
-  hdr.writeUInt32LE(16, 16);
-  hdr.writeUInt16LE(7, 20);       // MULAW
-  hdr.writeUInt16LE(1, 22);       // mono
-  hdr.writeUInt32LE(8000, 24);
-  hdr.writeUInt32LE(8000, 28);    // byte rate = 8000 * 1 * 1
-  hdr.writeUInt16LE(1, 32);       // block align
-  hdr.writeUInt16LE(8, 34);       // 8-bit
-  hdr.write('data', 36, 'ascii');
-  hdr.writeUInt32LE(ulaw8k.length, 40);
+  hdr.writeUInt32LE(18, 16);               // fmt chunk size (18 for non-PCM)
+  hdr.writeUInt16LE(7, 20);               // WAVE_FORMAT_MULAW
+  hdr.writeUInt16LE(1, 22);               // mono
+  hdr.writeUInt32LE(8000, 24);            // sample rate
+  hdr.writeUInt32LE(8000, 28);            // byte rate
+  hdr.writeUInt16LE(1, 32);              // block align
+  hdr.writeUInt16LE(8, 34);              // 8-bit
+  hdr.writeUInt16LE(0, 36);              // cbSize = 0
+  hdr.write('fact', 38, 'ascii');        // fact chunk (required for non-PCM)
+  hdr.writeUInt32LE(4, 42);
+  hdr.writeUInt32LE(ulaw8k.length, 46); // number of samples
+  hdr.write('data', 50, 'ascii');
+  hdr.writeUInt32LE(ulaw8k.length, 54);
   return Buffer.concat([hdr, ulaw8k]);
+}
+
+// Preferred: ulaw_8000 (native phone format, zero Twilio transcoding).
+// Falls back to mp3_44100_64 if the ElevenLabs plan doesn't allow ulaw.
+// Returns { buf: Buffer, mime: string }
+async function fetchTtsEntry(text) {
+  const voice_settings = { stability: 0.75, similarity_boost: 0.75, speed: 0.75 };
+  try {
+    const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}/stream`, {
+      method: 'POST',
+      headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings, output_format: 'ulaw_8000' }),
+    });
+    if (r.ok) {
+      const raw = Buffer.from(await r.arrayBuffer());
+      console.log(`[tts] ulaw_8000 OK bytes=${raw.length}`);
+      return { buf: buildMulawWav(raw), mime: 'audio/wav' };
+    }
+    console.warn(`[tts] ulaw_8000 ${r.status} — falling back to mp3`);
+  } catch (e) {
+    console.warn('[tts] ulaw_8000 error, falling back to mp3:', e.message);
+  }
+  const r2 = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}/stream`, {
+    method: 'POST',
+    headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings, output_format: 'mp3_44100_64' }),
+  });
+  if (!r2.ok) throw new Error(`ElevenLabs MP3 ${r2.status}: ${await r2.text()}`);
+  const buf = Buffer.from(await r2.arrayBuffer());
+  console.log(`[tts] mp3 OK bytes=${buf.length}`);
+  return { buf, mime: 'audio/mpeg' };
 }
 
 app.get('/api/tts', async (req, res) => {
@@ -2544,40 +2572,26 @@ app.get('/api/tts', async (req, res) => {
   if (!text) return res.status(404).end();
   if (!ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) return res.status(503).end();
 
-  const sendMp3 = (buf) => {
-    res.setHeader('Content-Type', 'audio/mpeg');
-    res.setHeader('Content-Length', buf.length);
+  const cached = ttsCache.get(text);
+  if (cached) {
+    res.setHeader('Content-Type', cached.mime);
+    res.setHeader('Content-Length', cached.buf.length);
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.setHeader('Accept-Ranges', 'none');
-    res.send(buf);
-  };
-
-  if (ttsCache.has(text)) return sendMp3(ttsCache.get(text));
+    return res.send(cached.buf);
+  }
 
   try {
-    const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}/stream`, {
-      method: 'POST',
-      headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        text,
-        model_id: 'eleven_turbo_v2',
-        voice_settings: { stability: 0.75, similarity_boost: 0.75, speed: 0.75 },
-        output_format: 'mp3_44100_64',
-      }),
-    });
-    if (!r.ok) {
-      const errBody = await r.text();
-      console.error(`[tts] ElevenLabs ${r.status}: ${errBody}`);
-      return res.status(500).end();
-    }
-
-    const mp3 = Buffer.from(await r.arrayBuffer());
-    console.log(`[tts] OK bytes=${mp3.length} text="${text.slice(0, 60)}"`);
+    const entry = await fetchTtsEntry(text);
     if (ttsCache.size > 200) ttsCache.delete(ttsCache.keys().next().value);
-    ttsCache.set(text, mp3);
-    sendMp3(mp3);
+    ttsCache.set(text, entry);
+    res.setHeader('Content-Type', entry.mime);
+    res.setHeader('Content-Length', entry.buf.length);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Accept-Ranges', 'none');
+    res.send(entry.buf);
   } catch (e) {
-    console.error('[tts] fetch error:', e.message);
+    console.error('[tts] error:', e.message);
     if (!res.headersSent) res.status(500).end();
   }
 });
