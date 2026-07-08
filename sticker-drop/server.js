@@ -223,6 +223,36 @@ const STICKER_PACKS = [
       { id: 'zod-12', name: 'Pisces ♓',      emoji: '♓', prompt: 'pisces fish pair zodiac sign with bubbles, kawaii sticker art, thick black outline, blue purple, flat design, white background' },
     ],
   },
+  {
+    id: 'usa-world-cup', name: 'USA 🇺🇸 FIFA 2026', emoji: '⚽',
+    tagline: 'Go USA! FIFA World Cup 2026 — host nation pride',
+    color: '#dc2626', glow: 'rgba(220,38,38,0.4)',
+    stickers: [
+      { id: 'usa-1', name: 'Eagle Pride',    emoji: '🦅', prompt: 'american bald eagle with usa flag colors proud strong stars, cute sticker art, thick black outline, red white blue, flat design, white background' },
+      { id: 'usa-2', name: 'GOOOAL! USA',   emoji: '⚽', prompt: 'soccer ball flying into goal net explosion USA celebration confetti, cute sticker art, thick black outline, red white blue, flat design, white background' },
+      { id: 'usa-3', name: 'Flag Wave',      emoji: '🇺🇸', prompt: 'american flag waving proudly with sparkle stars, cute sticker art, thick black outline, red white blue, flat illustration, white background' },
+      { id: 'usa-4', name: 'World Cup',      emoji: '🏆', prompt: 'FIFA world cup trophy gleaming gold with usa stars, cute sticker art, thick black outline, gold, flat design, white background' },
+      { id: 'usa-5', name: 'USA Soccer',     emoji: '🏅', prompt: 'soccer player in generic usa colors scoring goal arms raised victory, cute cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'usa-6', name: 'Lady Liberty',   emoji: '🗽', prompt: 'statue of liberty kawaii cute version holding soccer ball torch, sticker art, thick black outline, green gold, flat design, white background' },
+      { id: 'usa-7', name: 'Go USA!',        emoji: '📣', prompt: 'GO USA bold text with fireworks stars stripes burst, sticker art, thick black outline, red white blue, flat design, white background' },
+      { id: 'usa-8', name: 'Soccer Heart',   emoji: '❤️', prompt: 'heart with usa flag pattern and soccer ball, love america world cup, kawaii sticker art, thick black outline, red white blue, flat design, white background' },
+    ],
+  },
+  {
+    id: 'vehicles', name: 'Ride Mode', emoji: '✈️',
+    tagline: 'Planes, cars, trucks — no logos, all vibes',
+    color: '#0ea5e9', glow: 'rgba(14,165,233,0.4)',
+    stickers: [
+      { id: 'veh-1', name: 'Jet Blast',    emoji: '✈️', prompt: 'commercial jet airplane flying through clouds speed trail, cute sticker art, thick black outline, blue white, flat design, white background, no brand logos' },
+      { id: 'veh-2', name: 'Fighter Jet',  emoji: '🛩️', prompt: 'sleek military fighter jet with afterburner flame trail, cute sticker art, thick black outline, gray blue orange, flat illustration, white background, no logos' },
+      { id: 'veh-3', name: 'Speed Car',    emoji: '🏎️', prompt: 'fast sports car with speed lines and flame, cute sticker art, thick black outline, red orange, flat design, white background, no brand logos' },
+      { id: 'veh-4', name: 'Big Rig',      emoji: '🚛', prompt: 'big semi truck 18 wheeler chrome grill on highway, cute sticker art, thick black outline, blue silver, flat illustration, white background, no brand logos' },
+      { id: 'veh-5', name: 'Pickup Beast', emoji: '🛻', prompt: 'rugged pickup truck off road mud splash monster wheels, cute sticker art, thick black outline, red, flat design, white background, no brand logos' },
+      { id: 'veh-6', name: 'Helicopter',   emoji: '🚁', prompt: 'helicopter with spinning rotors and wind lines, cute sticker art, thick black outline, yellow black, flat illustration, white background, no logos' },
+      { id: 'veh-7', name: 'Hot Rod',      emoji: '🚗', prompt: 'classic hot rod low rider car with flames custom paint, cute sticker art, thick black outline, red chrome, flat design, white background, no logos' },
+      { id: 'veh-8', name: 'Dragster',     emoji: '🔥', prompt: 'dragster race car burnout smoke tires starting line, cute sticker art, thick black outline, yellow black, flat illustration, white background, no logos' },
+    ],
+  },
 ];
 
 // ── Sports packs ($0.99 one-time) ────────────────────────────────────────────

@@ -673,6 +673,23 @@ function StorePage() {
   });
   const [rateLimited, setRateLimited] = useState(false);
 
+  // Name sticker mode
+  const [nameMode, setNameMode]     = useState(false);
+  const [nameInput, setNameInput]   = useState('');
+
+  // Splatter effect
+  const [splatter, setSplatter]     = useState(null); // { url, x, y, key }
+  const triggerSplatter = (s) => {
+    const size = 200;
+    const x = Math.max(8, Math.min(window.innerWidth - size - 8, Math.random() * (window.innerWidth - size)));
+    const y = Math.max(60, Math.min(window.innerHeight * 0.55, Math.random() * (window.innerHeight * 0.45) + 80));
+    setSplatter({ url: s.image_url, x, y, key: Date.now() });
+    setTimeout(() => setSplatter(null), 1900);
+  };
+
+  // Click Me promo widget
+  const [promoOpen, setPromoOpen]   = useState(false);
+
   useEffect(() => {
     fetch('/api/packs')
       .then(r => r.json())
@@ -695,12 +712,15 @@ function StorePage() {
   };
 
   const generate = async () => {
-    if (!desc.trim() || genLoading) return;
+    const effectiveDesc = nameMode
+      ? `the name "${nameInput.trim()}" in bold decorative colorful sticker lettering, stylish custom name tag`
+      : desc.trim();
+    if (!effectiveDesc || genLoading) return;
     setGenLoading(true); setGenResult(null); setGenError('');
     try {
       const r = await fetch('/api/generate', {
         method:'POST', headers:{ 'Content-Type':'application/json' },
-        body: JSON.stringify({ description: desc, style }),
+        body: JSON.stringify({ description: effectiveDesc, style }),
       });
       const d = await r.json();
       if (r.status === 429) { setRateLimited(true); setGenError(d.error); return; }
@@ -733,6 +753,45 @@ function StorePage() {
   return (
     <div style={{ minHeight:'100vh' }}>
       {dropModal && <DropModal sticker={dropModal.sticker} packId={dropModal.packId} onClose={() => setDropModal(null)} />}
+
+      {/* SPLATTER OVERLAY */}
+      {splatter && (
+        <div key={splatter.key} style={{ position:'fixed', inset:0, pointerEvents:'none', zIndex:9999, overflow:'hidden' }}>
+          <img
+            src={splatter.url}
+            alt=""
+            className="animate-splatter"
+            style={{ position:'absolute', left: splatter.x, top: splatter.y, width:200, height:200, objectFit:'contain' }}
+          />
+        </div>
+      )}
+
+      {/* CLICK ME PROMO WIDGET */}
+      <div style={{ position:'fixed', bottom:'1.5rem', left:'1.25rem', zIndex:500, display:'flex', flexDirection:'column', alignItems:'flex-start', gap:'0.4rem' }}>
+        {promoOpen && (
+          <div className="animate-bubble" style={{
+            background:'#fff', color:'#111', borderRadius:'1rem', padding:'0.85rem 1rem',
+            boxShadow:'0 8px 32px rgba(0,0,0,0.25)', maxWidth:'220px', position:'relative',
+            border:'1px solid #e5e7eb', fontSize:'0.85rem', lineHeight:1.45,
+          }}>
+            <strong style={{ display:'block', marginBottom:'0.25rem', color:'#7c3aed' }}>🎨 StickerDrop.com</strong>
+            AI stickers for TikTok, texts &amp; posts. Free to start!
+            <div style={{ position:'absolute', bottom:'-8px', left:'22px', width:0, height:0, borderLeft:'8px solid transparent', borderRight:'8px solid transparent', borderTop:'8px solid #fff' }} />
+            <button onClick={() => setPromoOpen(false)} style={{ position:'absolute', top:'6px', right:'8px', background:'none', border:'none', cursor:'pointer', color:'#9ca3af', fontSize:'0.8rem', lineHeight:1 }}>×</button>
+          </div>
+        )}
+        <button
+          onClick={() => setPromoOpen(o => !o)}
+          className="animate-glow"
+          style={{
+            padding:'0.6rem 1.1rem', borderRadius:'999px', border:'none', cursor:'pointer',
+            background:'linear-gradient(135deg,#7c3aed,#db2777)', color:'#fff',
+            fontWeight:800, fontSize:'0.82rem', boxShadow:'0 4px 20px rgba(124,58,237,0.45)',
+            display:'flex', alignItems:'center', gap:'0.4rem',
+          }}>
+          ✨ Click me
+        </button>
+      </div>
 
       {/* NAVBAR */}
       <nav style={{ position:'sticky', top:0, zIndex:100, background:'rgba(8,8,15,0.88)', backdropFilter:'blur(12px)', borderBottom:'1px solid rgba(255,255,255,0.07)', display:'flex', alignItems:'center', justifyContent:'space-between', padding:'0.9rem 1.5rem' }}>
@@ -851,7 +910,9 @@ function StorePage() {
                   <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(130px, 1fr))', gap:'0.7rem' }}>
                     {openPack.stickers.map(s => (
                       <div key={s.id} style={{ background:'#fff', borderRadius:'1rem', overflow:'hidden', position:'relative' }}>
-                        <img src={s.image_url} alt={s.name} loading="lazy" style={{ width:'100%', aspectRatio:'1', objectFit:'cover', display:'block' }} />
+                        <img src={s.image_url} alt={s.name} loading="lazy"
+                          onClick={() => triggerSplatter(s)}
+                          style={{ width:'100%', aspectRatio:'1', objectFit:'cover', display:'block', cursor:'pointer' }} />
                         <div style={{ position:'absolute', bottom:0, left:0, right:0, padding:'0.45rem 0.55rem', background:'rgba(0,0,0,0.84)', display:'flex', alignItems:'center', justifyContent:'space-between' }}>
                           <span style={{ fontSize:'0.62rem', color:'#fff', fontWeight:700, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', maxWidth:'65px' }}>{s.emoji} {s.name}</span>
                           <StickerActions s={s} pack={openPack} />
@@ -911,17 +972,50 @@ function StorePage() {
               ))}
             </div>
 
-            <p style={{ fontSize:'0.72rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'0.65rem' }}>Describe Your Sticker</p>
-            <div style={{ display:'flex', gap:'0.6rem', marginBottom:'0.75rem' }}>
-              <input value={desc} onChange={e => setDesc(e.target.value)} onKeyDown={e => e.key === 'Enter' && generate()}
-                placeholder="e.g. a cat in a suit, my zodiac sign gemini, cute dragon…"
-                style={{ flex:1, padding:'0.8rem 1rem', borderRadius:'0.8rem', border:'1px solid rgba(139,92,246,0.35)', background:'rgba(255,255,255,0.04)', color:'#fff', fontSize:'0.9rem', outline:'none' }} />
-              <button onClick={generate} disabled={genLoading || !desc.trim()} style={{
-                padding:'0.8rem 1.25rem', borderRadius:'0.8rem', border:'none', cursor:'pointer', fontWeight:800, fontSize:'0.9rem', whiteSpace:'nowrap',
-                background: (genLoading || !desc.trim()) ? '#1e1e30' : 'linear-gradient(135deg,#8b5cf6,#ec4899)',
-                color: (genLoading || !desc.trim()) ? '#475569' : '#fff', transition:'all 0.15s',
-              }}>{genLoading ? <span className="animate-spin" style={{ display:'inline-block' }}>✨</span> : '✨ Create'}</button>
+            {/* Name sticker / describe toggle */}
+            <div style={{ display:'flex', gap:'0.4rem', marginBottom:'1rem' }}>
+              <button onClick={() => setNameMode(false)} style={{
+                flex:1, padding:'0.5rem', borderRadius:'0.65rem', border:'none', cursor:'pointer', fontWeight:700, fontSize:'0.78rem',
+                background: !nameMode ? 'rgba(139,92,246,0.3)' : 'rgba(255,255,255,0.05)',
+                color: !nameMode ? '#c4b5fd' : '#475569',
+              }}>✏️ Describe Sticker</button>
+              <button onClick={() => setNameMode(true)} style={{
+                flex:1, padding:'0.5rem', borderRadius:'0.65rem', border:'none', cursor:'pointer', fontWeight:700, fontSize:'0.78rem',
+                background: nameMode ? 'rgba(236,72,153,0.3)' : 'rgba(255,255,255,0.05)',
+                color: nameMode ? '#f9a8d4' : '#475569',
+              }}>🔤 Name Sticker</button>
             </div>
+
+            {nameMode ? (
+              <>
+                <p style={{ fontSize:'0.72rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'0.5rem' }}>Enter a Name</p>
+                <div style={{ display:'flex', gap:'0.6rem', marginBottom:'0.75rem' }}>
+                  <input value={nameInput} onChange={e => setNameInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && generate()}
+                    placeholder="e.g. Shannon, Mike, Bella, Coach T…"
+                    style={{ flex:1, padding:'0.85rem 1rem', borderRadius:'0.8rem', border:'1px solid rgba(236,72,153,0.4)', background:'rgba(255,255,255,0.04)', color:'#fff', fontSize:'1rem', outline:'none', fontWeight:700 }} />
+                  <button onClick={generate} disabled={genLoading || !nameInput.trim()} style={{
+                    padding:'0.8rem 1.25rem', borderRadius:'0.8rem', border:'none', cursor:'pointer', fontWeight:800, fontSize:'0.9rem', whiteSpace:'nowrap',
+                    background: (genLoading || !nameInput.trim()) ? '#1e1e30' : 'linear-gradient(135deg,#ec4899,#8b5cf6)',
+                    color: (genLoading || !nameInput.trim()) ? '#475569' : '#fff', transition:'all 0.15s',
+                  }}>{genLoading ? <span className="animate-spin" style={{ display:'inline-block' }}>✨</span> : '🔤 Make It'}</button>
+                </div>
+                <p style={{ fontSize:'0.7rem', color:'#334155', marginBottom:'0.5rem' }}>AI will render the name as a decorative sticker — pick a style above to match the vibe</p>
+              </>
+            ) : (
+              <>
+                <p style={{ fontSize:'0.72rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'0.65rem' }}>Describe Your Sticker</p>
+                <div style={{ display:'flex', gap:'0.6rem', marginBottom:'0.75rem' }}>
+                  <input value={desc} onChange={e => setDesc(e.target.value)} onKeyDown={e => e.key === 'Enter' && generate()}
+                    placeholder="e.g. a cat in a suit, my zodiac sign gemini, cute dragon…"
+                    style={{ flex:1, padding:'0.8rem 1rem', borderRadius:'0.8rem', border:'1px solid rgba(139,92,246,0.35)', background:'rgba(255,255,255,0.04)', color:'#fff', fontSize:'0.9rem', outline:'none' }} />
+                  <button onClick={generate} disabled={genLoading || !desc.trim()} style={{
+                    padding:'0.8rem 1.25rem', borderRadius:'0.8rem', border:'none', cursor:'pointer', fontWeight:800, fontSize:'0.9rem', whiteSpace:'nowrap',
+                    background: (genLoading || !desc.trim()) ? '#1e1e30' : 'linear-gradient(135deg,#8b5cf6,#ec4899)',
+                    color: (genLoading || !desc.trim()) ? '#475569' : '#fff', transition:'all 0.15s',
+                  }}>{genLoading ? <span className="animate-spin" style={{ display:'inline-block' }}>✨</span> : '✨ Create'}</button>
+                </div>
+              </>
+            )}
 
             {genError && (
               <div style={{ background:'rgba(244,63,94,0.1)', border:'1px solid rgba(244,63,94,0.3)', borderRadius:'0.6rem', padding:'0.65rem 0.9rem', marginBottom:'0.75rem' }}>
