@@ -8,12 +8,46 @@ const PORT = process.env.PORT || 3001;
 
 const ANTHROPIC_KEY  = process.env.ANTHROPIC_KEY || process.env.CLAUDE_API_KEY || '';
 const CLAUDE_MODEL   = process.env.CLAUDE_MODEL  || 'claude-opus-4-5';
+const SITE_URL       = process.env.SITE_URL      || `http://localhost:${PORT}`;
 
+// ── Stripe ────────────────────────────────────────────────────────────────────
+let stripe = null;
+try {
+  if (process.env.STRIPE_SECRET_KEY) {
+    const { default: Stripe } = await import('stripe');
+    stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
+  }
+} catch { /* stripe not installed or no key */ }
+
+// In-memory purchase store: sessionId → { pack_id, pack_name, paid_at }
+const purchases = new Map();
+
+// ── Webhook — MUST be before express.json() ───────────────────────────────────
+app.post('/api/webhook', express.raw({ type: 'application/json' }), (req, res) => {
+  if (!stripe) return res.status(503).json({ error: 'Payments not configured' });
+  const sig     = req.headers['stripe-signature'];
+  const secret  = process.env.STRIPE_WEBHOOK_SECRET;
+  let event;
+  if (secret) {
+    try { event = stripe.webhooks.constructEvent(req.body, sig, secret); }
+    catch (err) { return res.status(400).send(`Webhook Error: ${err.message}`); }
+  } else {
+    try { event = JSON.parse(req.body.toString()); } catch { return res.status(400).send('Bad payload'); }
+  }
+  if (event.type === 'checkout.session.completed') {
+    const s = event.data.object;
+    if (s.payment_status === 'paid') {
+      purchases.set(s.id, { pack_id: s.metadata.pack_id, paid: true, paid_at: new Date().toISOString() });
+    }
+  }
+  res.json({ received: true });
+});
+
+// ── Global middleware ─────────────────────────────────────────────────────────
 app.use(express.json());
 
 // ── In-memory rate limiter: 5 free AI stickers per IP per day ────────────────
-const ipLimits = new Map(); // ip → { count, date }
-
+const ipLimits = new Map();
 function checkRateLimit(ip) {
   const today = new Date().toISOString().slice(0, 10);
   const entry = ipLimits.get(ip) || { count: 0, date: today };
@@ -175,38 +209,234 @@ const STICKER_PACKS = [
     tagline: 'What is your sign? Wear it proudly',
     color: '#818cf8', glow: 'rgba(129,140,248,0.4)',
     stickers: [
-      { id: 'zod-1',  name: 'Aries ♈',      emoji: '♈', prompt: 'aries ram zodiac sign with stars and fire, kawaii sticker art, thick black outline, red gold, flat design, white background' },
-      { id: 'zod-2',  name: 'Taurus ♉',     emoji: '♉', prompt: 'taurus bull zodiac sign with flowers, kawaii sticker art, thick black outline, green gold, flat design, white background' },
-      { id: 'zod-3',  name: 'Gemini ♊',     emoji: '♊', prompt: 'gemini twins zodiac sign with stars, kawaii sticker art, thick black outline, yellow purple, flat design, white background' },
-      { id: 'zod-4',  name: 'Cancer ♋',     emoji: '♋', prompt: 'cancer crab zodiac sign with moon, kawaii sticker art, thick black outline, silver blue, flat design, white background' },
-      { id: 'zod-5',  name: 'Leo ♌',        emoji: '♌', prompt: 'leo lion zodiac sign with crown sparkles, kawaii sticker art, thick black outline, orange gold, flat design, white background' },
-      { id: 'zod-6',  name: 'Virgo ♍',      emoji: '♍', prompt: 'virgo maiden zodiac sign with wheat flowers, kawaii sticker art, thick black outline, green brown, flat design, white background' },
-      { id: 'zod-7',  name: 'Libra ♎',      emoji: '♎', prompt: 'libra scales zodiac sign with hearts, kawaii sticker art, thick black outline, pink gold, flat design, white background' },
-      { id: 'zod-8',  name: 'Scorpio ♏',    emoji: '♏', prompt: 'scorpio scorpion zodiac sign with stars, kawaii sticker art, thick black outline, dark red purple, flat design, white background' },
-      { id: 'zod-9',  name: 'Sagittarius ♐',emoji: '♐', prompt: 'sagittarius archer bow arrow zodiac sign with sparkles, kawaii sticker art, thick black outline, purple orange, flat design, white background' },
-      { id: 'zod-10', name: 'Capricorn ♑',  emoji: '♑', prompt: 'capricorn sea goat zodiac sign with stars, kawaii sticker art, thick black outline, brown green, flat design, white background' },
-      { id: 'zod-11', name: 'Aquarius ♒',   emoji: '♒', prompt: 'aquarius water bearer zodiac sign with waves stars, kawaii sticker art, thick black outline, blue teal, flat design, white background' },
-      { id: 'zod-12', name: 'Pisces ♓',     emoji: '♓', prompt: 'pisces fish pair zodiac sign with bubbles, kawaii sticker art, thick black outline, blue purple, flat design, white background' },
+      { id: 'zod-1',  name: 'Aries ♈',       emoji: '♈', prompt: 'aries ram zodiac sign with stars and fire, kawaii sticker art, thick black outline, red gold, flat design, white background' },
+      { id: 'zod-2',  name: 'Taurus ♉',      emoji: '♉', prompt: 'taurus bull zodiac sign with flowers, kawaii sticker art, thick black outline, green gold, flat design, white background' },
+      { id: 'zod-3',  name: 'Gemini ♊',      emoji: '♊', prompt: 'gemini twins zodiac sign with stars, kawaii sticker art, thick black outline, yellow purple, flat design, white background' },
+      { id: 'zod-4',  name: 'Cancer ♋',      emoji: '♋', prompt: 'cancer crab zodiac sign with moon, kawaii sticker art, thick black outline, silver blue, flat design, white background' },
+      { id: 'zod-5',  name: 'Leo ♌',         emoji: '♌', prompt: 'leo lion zodiac sign with crown sparkles, kawaii sticker art, thick black outline, orange gold, flat design, white background' },
+      { id: 'zod-6',  name: 'Virgo ♍',       emoji: '♍', prompt: 'virgo maiden zodiac sign with wheat flowers, kawaii sticker art, thick black outline, green brown, flat design, white background' },
+      { id: 'zod-7',  name: 'Libra ♎',       emoji: '♎', prompt: 'libra scales zodiac sign with hearts, kawaii sticker art, thick black outline, pink gold, flat design, white background' },
+      { id: 'zod-8',  name: 'Scorpio ♏',     emoji: '♏', prompt: 'scorpio scorpion zodiac sign with stars, kawaii sticker art, thick black outline, dark red purple, flat design, white background' },
+      { id: 'zod-9',  name: 'Sagittarius ♐', emoji: '♐', prompt: 'sagittarius archer bow arrow zodiac sign with sparkles, kawaii sticker art, thick black outline, purple orange, flat design, white background' },
+      { id: 'zod-10', name: 'Capricorn ♑',   emoji: '♑', prompt: 'capricorn sea goat zodiac sign with stars, kawaii sticker art, thick black outline, brown green, flat design, white background' },
+      { id: 'zod-11', name: 'Aquarius ♒',    emoji: '♒', prompt: 'aquarius water bearer zodiac sign with waves stars, kawaii sticker art, thick black outline, blue teal, flat design, white background' },
+      { id: 'zod-12', name: 'Pisces ♓',      emoji: '♓', prompt: 'pisces fish pair zodiac sign with bubbles, kawaii sticker art, thick black outline, blue purple, flat design, white background' },
     ],
   },
 ];
 
-// ── API: Get all packs ────────────────────────────────────────────────────────
+// ── Sports packs ($0.99 one-time) ────────────────────────────────────────────
+const SPORTS_PACKS = [
+  {
+    id: 'football', name: 'Football Pack', emoji: '🏈',
+    price: 0.99, badge: 'NFL READY',
+    tagline: 'Fire gridiron stickers — touchdowns, helmets, pure energy',
+    color: '#ef4444', glow: 'rgba(239,68,68,0.4)',
+    stickers: [
+      { id: 'fb-1',  name: 'Touchdown!',   emoji: '🏈', prompt: 'football player scoring touchdown arms raised explosion fire effects, cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'fb-2',  name: 'Gold Helmet',  emoji: '⛑️', prompt: 'shiny gold football helmet with visor reflection, cartoon sticker art, thick black outline, flat illustration, white background' },
+      { id: 'fb-3',  name: 'Spiral Pass',  emoji: '🏈', prompt: 'football spiraling through air with motion lines, cartoon sticker art, thick black outline, brown gold, flat design, white background' },
+      { id: 'fb-4',  name: 'End Zone',     emoji: '🎯', prompt: 'colorful end zone football field with stars, cartoon sticker art, thick black outline, flat illustration, white background' },
+      { id: 'fb-5',  name: 'Blitz!',       emoji: '⚡', prompt: 'football player blitz rush with speed lines action pose, cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'fb-6',  name: 'Goalposts',    emoji: '🥅', prompt: 'football goalposts with ball flying through stars crowd energy, cartoon sticker art, thick black outline, flat illustration, white background' },
+      { id: 'fb-7',  name: 'First Down',   emoji: '📏', prompt: 'yellow first down marker stick with fireworks celebration, cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'fb-8',  name: 'Sack!',        emoji: '💥', prompt: 'quarterback getting sacked with impact explosion pow effect, cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'fb-9',  name: 'Crowd Wild',   emoji: '📣', prompt: 'cheering stadium crowd with foam fingers and flags, cartoon sticker art, thick black outline, colorful, flat illustration, white background' },
+      { id: 'fb-10', name: 'Championship', emoji: '🏆', prompt: 'lombardi trophy football championship cup gleaming, cartoon sticker art, thick black outline, gold silver, flat design, white background' },
+      { id: 'fb-11', name: 'Red Zone',     emoji: '🔴', prompt: 'red zone football field goal line dramatic lighting, cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'fb-12', name: 'MVP',          emoji: '⭐', prompt: 'MVP text with star burst and football, cartoon sticker art, thick black outline, gold, flat design, white background' },
+    ],
+  },
+  {
+    id: 'basketball', name: 'Basketball Pack', emoji: '🏀',
+    price: 0.99, badge: 'NBA READY',
+    tagline: 'Slam dunk stickers — hoops, dunks, pure court heat',
+    color: '#f97316', glow: 'rgba(249,115,22,0.4)',
+    stickers: [
+      { id: 'bb-1',  name: 'Slam Dunk',     emoji: '🏀', prompt: 'basketball player slam dunking with fire energy, cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'bb-2',  name: 'Three Pointer', emoji: '3️⃣', prompt: '3-pointer basketball shot arc with star trail, cartoon sticker art, thick black outline, orange, flat design, white background' },
+      { id: 'bb-3',  name: 'On Fire',       emoji: '🔥', prompt: 'basketball on fire with flames trail, cartoon sticker art, thick black outline, orange red, flat illustration, white background' },
+      { id: 'bb-4',  name: 'Nothing But Net',emoji: '🕸️', prompt: 'basketball swishing through net perfectly, cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'bb-5',  name: 'Crossover',     emoji: '⚡', prompt: 'basketball player crossover dribble with speed effect, cartoon sticker art, thick black outline, flat illustration, white background' },
+      { id: 'bb-6',  name: 'Championship',  emoji: '🏆', prompt: 'NBA style championship trophy gleaming, cartoon sticker art, thick black outline, gold, flat design, white background' },
+      { id: 'bb-7',  name: 'Air',           emoji: '👟', prompt: 'iconic basketball sneaker floating in air, cartoon sticker art, thick black outline, colorful, flat design, white background' },
+      { id: 'bb-8',  name: 'Buzzer',        emoji: '⏰', prompt: 'buzzer shot clock at zero with explosion game winning moment, cartoon sticker art, thick black outline, flat illustration, white background' },
+      { id: 'bb-9',  name: 'MVP Crown',     emoji: '👑', prompt: 'MVP crown with basketball and star burst, cartoon sticker art, thick black outline, gold purple, flat design, white background' },
+      { id: 'bb-10', name: 'Court Heat',    emoji: '🌡️', prompt: 'thermometer maxed out hot with basketball court is heating up, cartoon sticker art, thick black outline, red orange, flat design, white background' },
+      { id: 'bb-11', name: 'Assist',        emoji: '🤜', prompt: 'basketball assist hand pass perfect angle, cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'bb-12', name: 'Full Court',    emoji: '🏟️', prompt: 'basketball court full view from above with center circle, cartoon sticker art, thick black outline, flat illustration, white background' },
+    ],
+  },
+  {
+    id: 'baseball', name: 'Baseball Pack', emoji: '⚾',
+    price: 0.99, badge: 'MLB READY',
+    tagline: "Home run stickers — America's pastime in sticker form",
+    color: '#3b82f6', glow: 'rgba(59,130,246,0.4)',
+    stickers: [
+      { id: 'bas-1',  name: 'Home Run!',   emoji: '⚾', prompt: 'baseball flying over fence home run with fireworks, cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'bas-2',  name: 'Strike Out',  emoji: '💥', prompt: 'baseball bat swinging and missing with whoosh effect, cartoon sticker art, thick black outline, flat illustration, white background' },
+      { id: 'bas-3',  name: 'Pitcher Up',  emoji: '🤾', prompt: 'baseball pitcher in wind up pose with motion lines, cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'bas-4',  name: 'Grand Slam',  emoji: '🌟', prompt: 'grand slam celebration four bases runners scoring with fireworks, cartoon sticker art, thick black outline, flat illustration, white background' },
+      { id: 'bas-5',  name: 'Curveball',   emoji: '🌀', prompt: 'baseball with spin curve trail spiral effect, cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'bas-6',  name: 'World Series',emoji: '🏆', prompt: 'world series trophy gleaming gold baseball on top, cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'bas-7',  name: 'Gear Up',     emoji: '🎒', prompt: 'baseball cap and glove and bat crossed classic equipment, cartoon sticker art, thick black outline, flat illustration, white background' },
+      { id: 'bas-8',  name: 'The Diamond', emoji: '💎', prompt: 'baseball diamond field from above with bases glowing, cartoon sticker art, thick black outline, green, flat design, white background' },
+      { id: 'bas-9',  name: 'Walk Off',    emoji: '🚶', prompt: 'walk off home run player rounding bases celebrating, cartoon sticker art, thick black outline, flat illustration, white background' },
+      { id: 'bas-10', name: 'Hot Dog!',    emoji: '🌭', prompt: 'baseball stadium hot dog with mustard flying ballpark classic, cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'bas-11', name: 'Steal!',      emoji: '💨', prompt: 'base runner sliding stealing second base dirt flying, cartoon sticker art, thick black outline, flat illustration, white background' },
+      { id: 'bas-12', name: 'Perfect',     emoji: '✅', prompt: 'perfect game scoreboard zeros with celebration trophy, cartoon sticker art, thick black outline, flat design, white background' },
+    ],
+  },
+  {
+    id: 'hockey', name: 'Hockey Pack', emoji: '🏒',
+    price: 0.99, badge: 'NHL READY',
+    tagline: 'Ice cold stickers — goals, saves, pure puck action',
+    color: '#0ea5e9', glow: 'rgba(14,165,233,0.4)',
+    stickers: [
+      { id: 'hk-1',  name: 'GOAL!',        emoji: '🏒', prompt: 'hockey puck going into net with explosion GOAL, cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'hk-2',  name: 'Slapshot',     emoji: '💥', prompt: 'hockey player slapshot with ice spray, cartoon sticker art, thick black outline, flat illustration, white background' },
+      { id: 'hk-3',  name: 'Ice Cold',     emoji: '🧊', prompt: 'hockey puck on ice with frost effects, cartoon sticker art, thick black outline, blue white, flat design, white background' },
+      { id: 'hk-4',  name: 'The Cup',      emoji: '🏆', prompt: 'stanley cup hockey trophy gleaming, cartoon sticker art, thick black outline, silver gold, flat design, white background' },
+      { id: 'hk-5',  name: 'Big Save',     emoji: '🥅', prompt: 'goalie making epic diving save, cartoon sticker art, thick black outline, flat illustration, white background' },
+      { id: 'hk-6',  name: 'Gloves Off',   emoji: '🥊', prompt: 'hockey gloves dropped on ice fight time, cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'hk-7',  name: 'Power Play',   emoji: '⚡', prompt: 'power play lightning bolt with hockey stick, cartoon sticker art, thick black outline, yellow, flat illustration, white background' },
+      { id: 'hk-8',  name: 'Hat Trick',    emoji: '🎩', prompt: 'three hats thrown on ice hat trick celebration, cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'hk-9',  name: 'Breakaway',    emoji: '🏃', prompt: 'hockey player on breakaway skating fast alone speed lines, cartoon sticker art, thick black outline, flat illustration, white background' },
+      { id: 'hk-10', name: 'Penalty Box',  emoji: '📦', prompt: 'hockey player in penalty box looking sad, cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'hk-11', name: 'Zamboni',      emoji: '🚗', prompt: 'zamboni ice resurfacing machine cute cartoon, cartoon sticker art, thick black outline, flat illustration, white background' },
+      { id: 'hk-12', name: 'Overtime',     emoji: '⏰', prompt: 'overtime period extra time hockey dramatic clock, cartoon sticker art, thick black outline, flat design, white background' },
+    ],
+  },
+  {
+    id: 'soccer', name: 'Soccer Pack', emoji: '⚽',
+    price: 0.99, badge: 'MLS READY',
+    tagline: 'World-class stickers — goals, headers, global fever',
+    color: '#22c55e', glow: 'rgba(34,197,94,0.4)',
+    stickers: [
+      { id: 'soc-1',  name: 'Golazo!',      emoji: '⚽', prompt: 'soccer ball hitting top corner net GOLAZO explosion, cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'soc-2',  name: 'Header',       emoji: '👤', prompt: 'soccer player heading ball with impact sweat, cartoon sticker art, thick black outline, flat illustration, white background' },
+      { id: 'soc-3',  name: 'Free Kick',    emoji: '🎯', prompt: 'soccer ball curving around wall free kick banana curve, cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'soc-4',  name: 'World Cup',    emoji: '🌍', prompt: 'world cup trophy gleaming gold soccer ball on top, cartoon sticker art, thick black outline, gold, flat design, white background' },
+      { id: 'soc-5',  name: 'Penalty',      emoji: '🥅', prompt: 'soccer penalty kick goalkeeper diving to save, cartoon sticker art, thick black outline, flat illustration, white background' },
+      { id: 'soc-6',  name: 'Bicycle Kick', emoji: '🚲', prompt: 'soccer player bicycle kick overhead scissors kick, cartoon sticker art, thick black outline, flat illustration, white background' },
+      { id: 'soc-7',  name: 'Red Card',     emoji: '🟥', prompt: 'referee showing red card dramatic, cartoon sticker art, thick black outline, red, flat design, white background' },
+      { id: 'soc-8',  name: 'Offside!',     emoji: '🚩', prompt: 'linesman raising offside flag call, cartoon sticker art, thick black outline, flat illustration, white background' },
+      { id: 'soc-9',  name: 'Nutmeg',       emoji: '🌰', prompt: 'soccer ball going through legs nutmeg skill, cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'soc-10', name: 'Kit Up',       emoji: '👕', prompt: 'soccer jersey and shorts full kit colorful, cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'soc-11', name: 'Cleats',       emoji: '👟', prompt: 'soccer cleats with mud and grass athletic, cartoon sticker art, thick black outline, flat illustration, white background' },
+      { id: 'soc-12', name: 'Vamos!',       emoji: '🎉', prompt: 'vamos celebration soccer fans with scarves and confetti, cartoon sticker art, thick black outline, colorful, flat design, white background' },
+    ],
+  },
+  {
+    id: 'college', name: 'College Pack', emoji: '🎓',
+    price: 0.99, badge: 'NCAA READY',
+    tagline: 'Game day energy and campus pride — all the spirit',
+    color: '#a855f7', glow: 'rgba(168,85,247,0.4)',
+    stickers: [
+      { id: 'col-1',  name: 'Game Day',    emoji: '🏟️', prompt: 'packed college stadium game day energy and crowd noise, cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'col-2',  name: 'Tailgate',    emoji: '🍖', prompt: 'college tailgate party grill and flags, cartoon sticker art, thick black outline, flat illustration, white background' },
+      { id: 'col-3',  name: 'Letterman',   emoji: '🅰️', prompt: 'varsity letterman jacket letter A with stars, cartoon sticker art, thick black outline, maroon gold, flat design, white background' },
+      { id: 'col-4',  name: 'Cheer!',      emoji: '📣', prompt: 'cheerleader with pompoms jumping school spirit, cartoon sticker art, thick black outline, flat illustration, white background' },
+      { id: 'col-5',  name: 'March On',    emoji: '🎺', prompt: 'marching band trumpet player in uniform, cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'col-6',  name: 'Heisman',     emoji: '🏆', prompt: 'heisman trophy pose stiff arm running, cartoon sticker art, thick black outline, bronze gold, flat design, white background' },
+      { id: 'col-7',  name: 'Bowl Game',   emoji: '🎳', prompt: 'bowl game trophy with confetti celebration, cartoon sticker art, thick black outline, flat illustration, white background' },
+      { id: 'col-8',  name: 'Rivalry',     emoji: '⚔️', prompt: 'two college team mascots facing off rivals, cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'col-9',  name: 'Dorm Life',   emoji: '🛏️', prompt: 'messy college dorm room with textbooks and pizza cute cartoon, thick black outline, flat design, white background' },
+      { id: 'col-10', name: 'Finals',      emoji: '📚', prompt: 'college student stressed with pile of books coffee energy drinks, cute cartoon, thick black outline, flat illustration, white background' },
+      { id: 'col-11', name: 'Graduation',  emoji: '🎓', prompt: 'graduation cap with diploma and confetti celebration, cartoon sticker art, thick black outline, flat illustration, white background' },
+      { id: 'col-12', name: 'Alma Mater',  emoji: '🏛️', prompt: 'classic university building with campus pride, cartoon sticker art, thick black outline, flat design, white background' },
+    ],
+  },
+];
+
+function stickerUrl(s) {
+  const seed = s.id.split('').reduce((a, c) => a + c.charCodeAt(0), 42);
+  return `https://image.pollinations.ai/prompt/${encodeURIComponent(s.prompt)}?width=512&height=512&nologo=true&enhance=true&seed=${seed}`;
+}
+
+// ── API: Get free packs ───────────────────────────────────────────────────────
 app.get('/api/packs', (_req, res) => {
   const packs = STICKER_PACKS.map(pack => ({
     ...pack,
-    stickers: pack.stickers.map(s => {
-      const seed = s.id.split('').reduce((a, c) => a + c.charCodeAt(0), 42);
-      return {
-        ...s,
-        image_url: `https://image.pollinations.ai/prompt/${encodeURIComponent(s.prompt)}?width=512&height=512&nologo=true&enhance=true&seed=${seed}`,
-      };
-    }),
+    stickers: pack.stickers.map(s => ({ ...s, image_url: stickerUrl(s) })),
   }));
   res.json({ packs });
 });
 
-// ── API: AI custom sticker generation ────────────────────────────────────────
+// ── API: Get sports packs ─────────────────────────────────────────────────────
+app.get('/api/sports-packs', (_req, res) => {
+  const packs = SPORTS_PACKS.map(pack => ({
+    ...pack,
+    stickers: pack.stickers.map(s => ({ ...s, image_url: stickerUrl(s) })),
+  }));
+  res.json({ packs });
+});
+
+// ── API: Create Stripe checkout session ───────────────────────────────────────
+app.post('/api/checkout', async (req, res) => {
+  if (!stripe) {
+    return res.status(503).json({ error: 'Payments launching soon — everything is free during beta!' });
+  }
+  const { pack_id } = req.body;
+  const pack = SPORTS_PACKS.find(p => p.id === pack_id);
+  if (!pack) return res.status(404).json({ error: 'Pack not found' });
+
+  try {
+    const session = await stripe.checkout.sessions.create({
+      payment_method_types: ['card'],
+      line_items: [{
+        price_data: {
+          currency: 'usd',
+          product_data: {
+            name: `StickerDrop ${pack.name}`,
+            description: pack.tagline,
+          },
+          unit_amount: Math.round(pack.price * 100),
+        },
+        quantity: 1,
+      }],
+      mode: 'payment',
+      success_url: `${SITE_URL}/success?session_id={CHECKOUT_SESSION_ID}&pack=${pack_id}`,
+      cancel_url: SITE_URL,
+      metadata: { pack_id },
+    });
+    res.json({ url: session.url });
+  } catch (err) {
+    console.error('Checkout error:', err);
+    res.status(500).json({ error: 'Could not create checkout session' });
+  }
+});
+
+// ── API: Verify purchase ──────────────────────────────────────────────────────
+app.get('/api/verify-purchase', async (req, res) => {
+  if (!stripe) return res.status(503).json({ error: 'Payments not configured' });
+  const { session_id } = req.query;
+  if (!session_id) return res.status(400).json({ error: 'Missing session_id' });
+
+  if (purchases.has(session_id)) return res.json(purchases.get(session_id));
+
+  try {
+    const session = await stripe.checkout.sessions.retrieve(session_id);
+    if (session.payment_status === 'paid') {
+      const pack_id = session.metadata.pack_id;
+      const pack    = SPORTS_PACKS.find(p => p.id === pack_id);
+      const result  = {
+        paid: true, pack_id,
+        pack_name: pack?.name || pack_id,
+        paid_at: new Date().toISOString(),
+        stickers: (pack?.stickers || []).map(s => ({ ...s, image_url: stickerUrl(s) })),
+      };
+      purchases.set(session_id, result);
+      return res.json(result);
+    }
+    res.json({ paid: false });
+  } catch (err) {
+    console.error('Verify error:', err);
+    res.status(500).json({ error: 'Could not verify purchase' });
+  }
+});
+
+// ── AI custom sticker generation ──────────────────────────────────────────────
 app.post('/api/generate', async (req, res) => {
   const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket.remoteAddress || 'unknown';
   if (!checkRateLimit(ip)) {
@@ -224,7 +454,6 @@ app.post('/api/generate', async (req, res) => {
     logo:      'clean minimalist logo sticker, bold simple shapes, flat design',
   };
   const styleTag = styleHints[style] || styleHints.cartoon;
-
   let finalPrompt = `${description}, ${styleTag}, white background, no text, no watermark`;
   let name = description.slice(0, 25);
   let emoji = '✨';
@@ -233,17 +462,10 @@ app.post('/api/generate', async (req, res) => {
     try {
       const aiRes = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
-        headers: {
-          'x-api-key': ANTHROPIC_KEY,
-          'anthropic-version': '2023-06-01',
-          'content-type': 'application/json',
-        },
+        headers: { 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
         body: JSON.stringify({
           model: CLAUDE_MODEL, max_tokens: 200,
-          messages: [{
-            role: 'user',
-            content: `You write image prompts for AI sticker art. User wants: "${description}" in style: ${style}. Write a vivid, detailed sticker prompt. Always include: ${styleTag}, white background, no text, no watermark. Return ONLY valid JSON: {"prompt":"...","name":"short 1-3 word name","emoji":"single emoji"}`,
-          }],
+          messages: [{ role: 'user', content: `You write image prompts for AI sticker art. User wants: "${description}" in style: ${style}. Write a vivid, detailed sticker prompt. Always include: ${styleTag}, white background, no text, no watermark. Return ONLY valid JSON: {"prompt":"...","name":"short 1-3 word name","emoji":"single emoji"}` }],
         }),
       });
       const aiData = await aiRes.json();
@@ -256,12 +478,10 @@ app.post('/api/generate', async (req, res) => {
 
   const seed = Date.now() % 99999;
   const image_url = `https://image.pollinations.ai/prompt/${encodeURIComponent(finalPrompt)}?width=512&height=512&nologo=true&enhance=true&seed=${seed}`;
-
   res.json({ sticker: { image_url, name, emoji, prompt: finalPrompt } });
 });
 
-// ── Disappearing sticker drops ───────────────────────────────────────────────
-// In-memory store: dropId → { sticker_url, name, emoji, pack_id, expires_at, view_count, self_destruct, destroyed }
+// ── Disappearing drops ────────────────────────────────────────────────────────
 const drops = new Map();
 
 function randomId(len = 10) {
@@ -269,7 +489,6 @@ function randomId(len = 10) {
   return Array.from({ length: len }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
 }
 
-// Clean up expired drops every 10 minutes
 setInterval(() => {
   const now = Date.now();
   for (const [id, drop] of drops) {
@@ -277,64 +496,51 @@ setInterval(() => {
   }
 }, 10 * 60 * 1000);
 
-// Create a drop link
 app.post('/api/drop', (req, res) => {
   const { sticker_url, name, emoji, pack_id, ttl = '24h', self_destruct = false } = req.body;
   if (!sticker_url) return res.status(400).json({ error: 'sticker_url required' });
-
   const ttlMap = { '1h': 3600, '24h': 86400, '7d': 604800, 'poof': 1 };
   const seconds = ttlMap[ttl] || 86400;
-  const expires_at = Date.now() + seconds * 1000;
-
   const id = randomId();
   drops.set(id, {
     sticker_url, name: name || 'Sticker', emoji: emoji || '✨', pack_id,
-    expires_at,
+    expires_at: Date.now() + seconds * 1000,
     self_destruct: ttl === 'poof' || self_destruct,
-    destroyed: false,
-    view_count: 0,
-    created_at: Date.now(),
-    ttl,
+    destroyed: false, view_count: 0, created_at: Date.now(), ttl,
   });
-
-  res.json({ id, url: `/drop/${id}`, expires_at, ttl });
+  res.json({ id, url: `/drop/${id}`, expires_at: Date.now() + seconds * 1000, ttl });
 });
 
-// View a drop
 app.get('/api/drop/:id', (req, res) => {
   const drop = drops.get(req.params.id);
   if (!drop) return res.json({ status: 'vanished', reason: 'not_found' });
-
-  const now = Date.now();
-  if (drop.expires_at && drop.expires_at < now) {
-    drops.delete(req.params.id);
-    return res.json({ status: 'vanished', reason: 'expired' });
-  }
+  if (drop.expires_at && drop.expires_at < Date.now()) { drops.delete(req.params.id); return res.json({ status: 'vanished', reason: 'expired' }); }
   if (drop.destroyed) return res.json({ status: 'vanished', reason: 'opened' });
-
   drop.view_count += 1;
-
-  // Self-destruct after first view
   if (drop.self_destruct && drop.view_count >= 1) drop.destroyed = true;
-
-  res.json({
-    status: 'alive',
-    sticker_url: drop.sticker_url,
-    name: drop.name,
-    emoji: drop.emoji,
-    pack_id: drop.pack_id,
-    expires_at: drop.expires_at,
-    ttl: drop.ttl,
-    self_destruct: drop.self_destruct,
-    destroyed: drop.destroyed,
-    view_count: drop.view_count,
-  });
+  res.json({ status: 'alive', sticker_url: drop.sticker_url, name: drop.name, emoji: drop.emoji, pack_id: drop.pack_id, expires_at: drop.expires_at, ttl: drop.ttl, self_destruct: drop.self_destruct, destroyed: drop.destroyed, view_count: drop.view_count });
 });
 
-// ── Health check ──────────────────────────────────────────────────────────────
-app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'sticker-drop' }));
+// ── Image proxy (for canvas download — avoids CORS on Pollinations) ───────────
+app.get('/api/img', async (req, res) => {
+  const { url } = req.query;
+  if (!url) return res.status(400).send('Missing url');
+  try {
+    const parsed = new URL(url);
+    if (!parsed.hostname.endsWith('pollinations.ai')) return res.status(403).send('Disallowed host');
+    const r = await fetch(url);
+    if (!r.ok) return res.status(502).send('Image fetch failed');
+    res.set('Content-Type', r.headers.get('content-type') || 'image/png');
+    res.set('Cache-Control', 'public, max-age=86400');
+    const buf = await r.arrayBuffer();
+    res.send(Buffer.from(buf));
+  } catch (err) {
+    res.status(502).send('Could not fetch image');
+  }
+});
 
-// ── Serve built frontend ──────────────────────────────────────────────────────
+// ── Health + static ───────────────────────────────────────────────────────────
+app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'sticker-drop' }));
 app.use(express.static(join(__dirname, 'dist')));
 app.get('*', (_req, res) => res.sendFile(join(__dirname, 'dist', 'index.html')));
 
