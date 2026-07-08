@@ -1385,6 +1385,14 @@ function StorePage() {
     setTimeout(() => setCrackedScreen(p => p?.key === key ? { ...p, phase: 2 } : p), 2500);
   };
 
+  const [snakePit, setSnakePit] = useState(null); // { phase, key }
+  const triggerSnakePit = () => {
+    const key = Date.now();
+    setSnakePit({ phase: 1, key });
+    setTimeout(() => setSnakePit(p => p?.key === key ? { ...p, phase: 2 } : p), 2800);
+    setTimeout(() => setSnakePit(p => p?.key === key ? null : p), 6000);
+  };
+
   // Click Me promo widget
   const [promoOpen, setPromoOpen]   = useState(false);
 
@@ -1559,6 +1567,71 @@ function StorePage() {
         </div>
       )}
 
+      {/* SNAKE PIT PRANK OVERLAY */}
+      {snakePit && (() => {
+        const snakes = [
+          { top:'-8%',  left:'10%',  rotate:'-30deg', delay:'0s',    size:'6rem' },
+          { top:'-8%',  left:'40%',  rotate:'10deg',  delay:'0.15s', size:'5rem' },
+          { top:'-8%',  left:'70%',  rotate:'25deg',  delay:'0.05s', size:'6.5rem' },
+          { top:'20%',  left:'-8%',  rotate:'90deg',  delay:'0.1s',  size:'5.5rem' },
+          { top:'60%',  left:'-8%',  rotate:'75deg',  delay:'0.2s',  size:'6rem' },
+          { top:'20%',  right:'-2%', rotate:'-90deg', delay:'0.08s', size:'6rem' },
+          { top:'55%',  right:'-2%', rotate:'-75deg', delay:'0.18s', size:'5rem' },
+          { bottom:'-5%',left:'15%', rotate:'160deg', delay:'0.12s', size:'6rem' },
+          { bottom:'-5%',left:'50%', rotate:'175deg', delay:'0.06s', size:'5.5rem' },
+          { bottom:'-5%',left:'80%', rotate:'145deg', delay:'0.22s', size:'6.5rem' },
+          { top:'5%',   left:'25%',  rotate:'0deg',   delay:'0.3s',  size:'3.5rem' },
+          { top:'35%',  left:'50%',  rotate:'-15deg', delay:'0.35s', size:'3rem' },
+          { top:'75%',  left:'25%',  rotate:'20deg',  delay:'0.28s', size:'3.5rem' },
+          { top:'50%',  left:'75%',  rotate:'-20deg', delay:'0.32s', size:'3rem' },
+        ];
+        return (
+          <div onClick={() => setSnakePit(null)}
+            style={{ position:'fixed', inset:0, zIndex:99999, cursor:'pointer', background:'rgba(4,24,6,0.97)', overflow:'hidden' }}>
+            <style>{`
+              @keyframes snakeIn {
+                0%   { opacity:0; transform: var(--start) scale(0.2); }
+                60%  { opacity:1; transform: translate(0,0) scale(1.15); }
+                80%  { transform: translate(0,0) scale(0.95); }
+                100% { opacity:1; transform: translate(0,0) scale(1); }
+              }
+              @keyframes snakelurk {
+                0%,100% { transform: translate(0,0) rotate(var(--r,0deg)) scale(1); }
+                50%     { transform: translate(0,-6px) rotate(calc(var(--r,0deg) + 8deg)) scale(1.06); }
+              }
+            `}</style>
+            {snakes.map((s, i) => {
+              const style = {
+                position:'absolute', fontSize: s.size,
+                ...(s.top    !== undefined ? { top:    s.top    } : {}),
+                ...(s.bottom !== undefined ? { bottom: s.bottom } : {}),
+                ...(s.left   !== undefined ? { left:   s.left   } : {}),
+                ...(s.right  !== undefined ? { right:  s.right  } : {}),
+                '--r': s.rotate,
+                animationDelay: s.delay,
+                animation: snakePit.phase === 2
+                  ? `snakelurk ${0.9 + (i % 3) * 0.25}s ease-in-out infinite`
+                  : `snakeIn 0.6s cubic-bezier(0.22,1,0.36,1) forwards`,
+                transform: snakePit.phase === 1 ? 'scale(0.2)' : `rotate(${s.rotate})`,
+                filter: 'drop-shadow(0 0 12px rgba(0,220,60,0.7))',
+                lineHeight: 1,
+              };
+              return <div key={i} style={style}>🐍</div>;
+            })}
+            {snakePit.phase === 2 && (
+              <div style={{ position:'absolute', inset:0, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', pointerEvents:'none' }}>
+                <div style={{ background:'rgba(0,0,0,0.8)', borderRadius:'1.5rem', padding:'1.75rem 2rem', textAlign:'center', border:'2px solid rgba(0,220,60,0.4)', backdropFilter:'blur(8px)' }}>
+                  <div style={{ fontSize:'3.5rem', marginBottom:'0.5rem' }}>😱</div>
+                  <h2 style={{ color:'#00dc3c', fontWeight:900, fontSize:'clamp(2rem,8vw,3rem)', margin:'0 0 0.4rem', letterSpacing:'-0.02em', textShadow:'0 0 30px rgba(0,220,60,0.7)' }}>SSSNAAAAAKED!</h2>
+                  <p style={{ color:'rgba(255,255,255,0.65)', fontSize:'0.95rem', margin:'0 0 0.35rem' }}>You just fell into the snake pit 🐍</p>
+                  <p style={{ color:'rgba(0,220,60,0.55)', fontSize:'0.8rem', letterSpacing:'0.1em' }}>StickerDrop.com</p>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       {/* CLICK ME PROMO WIDGET */}
       <div style={{ position:'fixed', bottom:'1.5rem', left:'1.25rem', zIndex:500, display:'flex', flexDirection:'column', alignItems:'flex-start', gap:'0.4rem' }}>
         {promoOpen && (
@@ -1683,9 +1756,9 @@ function StorePage() {
                         onMouseLeave={() => setHoveredCard(null)}
                         style={{ background:'#fff', borderRadius:'0.85rem', overflow:'hidden', position:'relative' }}>
                         {/* Prank sticker "Click Me" bubble */}
-                        {(s.id === 'prk-paint' || s.id === 'prk-1') && !isHovered && (
-                          <div style={{ position:'absolute', top:'6px', left:'50%', transform:'translateX(-50%)', zIndex:15, background: s.id === 'prk-1' ? '#6366f1' : '#ff0066', color:'#fff', fontWeight:900, fontSize:'0.5rem', padding:'2px 7px', borderRadius:'999px', whiteSpace:'nowrap', letterSpacing:'0.04em', boxShadow:`0 2px 8px ${s.id === 'prk-1' ? 'rgba(99,102,241,0.5)' : 'rgba(255,0,102,0.5)'}`, animation:'click-me-bounce 0.75s ease-in-out infinite alternate', pointerEvents:'none' }}>
-                            {s.id === 'prk-1' ? '😱 CLICK ME' : '👆 CLICK ME!'}
+                        {(s.id === 'prk-paint' || s.id === 'prk-1' || s.id === 'prk-snake') && !isHovered && (
+                          <div style={{ position:'absolute', top:'6px', left:'50%', transform:'translateX(-50%)', zIndex:15, background: s.id === 'prk-1' ? '#6366f1' : s.id === 'prk-snake' ? '#16a34a' : '#ff0066', color:'#fff', fontWeight:900, fontSize:'0.5rem', padding:'2px 7px', borderRadius:'999px', whiteSpace:'nowrap', letterSpacing:'0.04em', boxShadow:`0 2px 8px ${s.id === 'prk-1' ? 'rgba(99,102,241,0.5)' : s.id === 'prk-snake' ? 'rgba(22,163,74,0.5)' : 'rgba(255,0,102,0.5)'}`, animation:'click-me-bounce 0.75s ease-in-out infinite alternate', pointerEvents:'none' }}>
+                            {s.id === 'prk-1' ? '😱 CLICK ME' : s.id === 'prk-snake' ? '🐍 CLICK ME' : '👆 CLICK ME!'}
                           </div>
                         )}
                         {/* Orange dot = note attached */}
@@ -1694,7 +1767,7 @@ function StorePage() {
                             style={{ position:'absolute', top:'6px', right:'6px', zIndex:10, width:'13px', height:'13px', borderRadius:'50%', background:'#f97316', border:'2px solid #fff', cursor:'pointer', padding:0, boxShadow:'0 0 8px #f9731666', animation:'pulse-glow 2s ease-in-out infinite' }} />
                         )}
                         <StickerImage src={s.image_url} alt={s.name} emoji={s.emoji}
-                          onClick={() => s.id === 'prk-paint' ? triggerPaintPrank() : s.id === 'prk-1' ? triggerCrackedScreen() : stickerNotes[s.id] ? setNoteModal({ sticker:s, packName:pack.name }) : triggerSplatter(s)}
+                          onClick={() => s.id === 'prk-paint' ? triggerPaintPrank() : s.id === 'prk-1' ? triggerCrackedScreen() : s.id === 'prk-snake' ? triggerSnakePit() : stickerNotes[s.id] ? setNoteModal({ sticker:s, packName:pack.name }) : triggerSplatter(s)}
                           style={{ width:'100%', aspectRatio:'1', cursor:'pointer' }} />
 
                         {/* Hover overlay — labeled action buttons */}

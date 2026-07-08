@@ -288,6 +288,7 @@ const STICKER_PACKS = [
       { id: 'prk-10',    name: 'Update Loop',     emoji: '🔄', prompt: 'laptop screen showing a spinning update progress circle frozen at 0% with a tiny shrug emoji face, three diagonal motion lines suggesting spinning eternity, pixel-art influenced cartoon illustration, thick black outline, muted gray screen with blue progress circle, white background' },
       { id: 'prk-paint', name: 'Paint Bomb',      emoji: '🎨', prompt: 'round paint bomb with lit fuse exploding outward in a massive starburst of rainbow paint splatter droplets and arcing paint streams, each color band distinct — vivid red crimson green emerald blue cobalt yellow gold and hot pink, maximum chaos energy, bold cartoon illustration, thick black outline, white background' },
       { id: 'prk-pw',    name: 'Gimme Passwords', emoji: '🔐', prompt: 'cartoon sneaky hooded hacker character with big goofy grin holding up a bold sign that reads GIVE ME ALL YOUR PASSWORDS in chunky block letters, glowing green Matrix-style text raining behind them, bold cartoon sticker illustration, thick black outline, dark hoodie with green neon glow accents, white background' },
+      { id: 'prk-snake', name: 'Snake Pit',       emoji: '🐍', prompt: 'massive coiled green python snake with yellow eyes lunging forward with open fanged mouth directly at the viewer, dramatic impact motion lines, bold cartoon illustration, thick black outline, vivid green scales with yellow belly, red open mouth, white background' },
     ],
   },
 ];
