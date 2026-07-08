@@ -25082,6 +25082,53 @@ Return ONLY valid JSON (no markdown):
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Max Teacher: explain a mistake and teach from it ─────────────────────────
+app.post('/api/teacher/explain-mistake', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { error = '', context = '', what_user_did = '' } = req.body;
+    if (!error?.trim() && !context?.trim()) return res.status(400).json({ error: 'Error or context required' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const prompt = `You are Max, a kind and patient teacher. The operator made a mistake or something went wrong.
+
+What happened: ${error || 'An error occurred'}
+What they were trying to do: ${context || 'use the system'}
+What they did: ${what_user_did || 'not specified'}
+
+Your job is to:
+1. Explain what went wrong in very simple plain words (no tech jargon)
+2. Tell them exactly how to fix it right now
+3. Give them a short lesson so they remember how to avoid this next time
+4. Be encouraging — mistakes are how we learn
+
+Use the simplest possible language. Assume the user finds reading difficult.
+
+Return ONLY valid JSON (no markdown):
+{
+  "what_happened": "Simple 1-2 sentence plain English explanation of what went wrong",
+  "reasoning": "Max's thinking — WHY did this happen? What caused it? Explain the 'why' behind the mistake in plain words so it makes sense. 2-3 sentences.",
+  "how_to_fix": "Exact step-by-step instructions to fix it right now — be very specific about where to click and what to type",
+  "lesson": "One short memorable sentence or rule they can carry forward — like a teacher's tip they'll remember",
+  "encouragement": "A brief friendly sentence to keep them going — be warm and specific",
+  "spoken": "What Max says out loud — combine what happened, why it happened, and how to fix it into 2-3 plain conversational sentences. End with encouragement."
+}`;
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 500, messages: [{ role: 'user', content: prompt }] }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); }
+    catch { parsed = { what_happened: error, how_to_fix: 'Try again.', lesson: '', encouragement: 'Keep going!', spoken: error }; }
+    res.json(parsed);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Health check (Railway) ────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 

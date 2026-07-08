@@ -945,6 +945,9 @@ export default function AttorneyDashboard() {
   const [routerLoading, setRouterLoading]   = useState(false);
   const [routerResult, setRouterResult]     = useState(null);
   const routerRef                           = React.useRef(null);
+  // Mistake Teacher
+  const [mistakeLesson, setMistakeLesson]   = useState(null);
+  const [mistakeLoading, setMistakeLoading] = useState(false);
   // Study Mode
   const [studyMode, setStudyMode]         = useState(false);
   const [studyGrade, setStudyGrade]       = useState('5');
@@ -3093,6 +3096,27 @@ export default function AttorneyDashboard() {
     const friendly = voices.find(v => /samantha|karen|daniel|google us|google uk/i.test(v.name));
     if (friendly) utt.voice = friendly;
     window.speechSynthesis.speak(utt);
+  };
+
+  // Max teaches from a mistake — call this anywhere an error occurs
+  const teachMistake = async (error, context = '', whatUserDid = '') => {
+    setMistakeLoading(true);
+    setMistakeLesson(null);
+    try {
+      const r = await fetch('/api/teacher/explain-mistake', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ error, context, what_user_did: whatUserDid }),
+      });
+      const d = await r.json();
+      setMistakeLesson(d);
+      if (d.spoken) speakInstruction(d.spoken);
+    } catch {
+      setMistakeLesson({ what_happened: error, how_to_fix: 'Try again.', lesson: '', encouragement: 'Keep going!', spoken: error });
+    } finally {
+      setMistakeLoading(false);
+    }
   };
 
   // Draw a photo (b64) onto the canvas then overlay click target
@@ -10364,7 +10388,7 @@ export default function AttorneyDashboard() {
                       }
                       // Scroll to content area
                       setTimeout(() => { window.scrollBy({ top: 300, behavior: 'smooth' }); }, 200);
-                    } catch (e) { setRouterResult({ error: e.message }); }
+                    } catch (e) { setRouterResult({ error: e.message }); teachMistake(e.message, 'telling Max what you need', routerInput); }
                     finally { setRouterLoading(false); }
                   }}
                   className="w-full py-3 bg-violet-600 hover:bg-violet-700 text-white font-extrabold text-sm rounded-xl disabled:opacity-40 transition-all shadow-sm">
@@ -10383,6 +10407,81 @@ export default function AttorneyDashboard() {
                   <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">{routerResult.error}</p>
                 )}
               </div>
+
+              {/* ── Max's Teaching Moment (appears when any mistake happens) ── */}
+              {(mistakeLesson || mistakeLoading) && (
+                <div className={`rounded-2xl border-2 p-5 space-y-3 transition-all ${
+                  teacherFlash ? 'border-yellow-400 bg-yellow-50' : 'border-amber-300 bg-amber-50'
+                }`}>
+                  <div className="flex items-center gap-3">
+                    <span className="text-3xl flex-shrink-0">🎓</span>
+                    <div>
+                      <p className="text-sm font-extrabold text-amber-900">Max's Teaching Moment</p>
+                      <p className="text-xs text-amber-700">Every mistake is a lesson — Max explains what happened and why</p>
+                    </div>
+                    <button onClick={() => setMistakeLesson(null)}
+                      className="ml-auto text-amber-400 hover:text-amber-600 text-lg flex-shrink-0">✕</button>
+                  </div>
+
+                  {mistakeLoading && (
+                    <div className="flex items-center gap-2 text-sm text-amber-700">
+                      <div className="w-4 h-4 border-2 border-amber-500 border-t-transparent rounded-full animate-spin flex-shrink-0" />
+                      Max is working out what happened…
+                    </div>
+                  )}
+
+                  {mistakeLesson && !mistakeLoading && (
+                    <div className="space-y-3">
+                      {/* What happened */}
+                      <div className="bg-white rounded-xl border border-amber-200 p-3">
+                        <p className="text-xs font-bold text-red-600 mb-1">❌ What went wrong</p>
+                        <p className="text-sm text-gray-800 leading-relaxed">{mistakeLesson.what_happened}</p>
+                      </div>
+
+                      {/* Reasoning — why it happened */}
+                      {mistakeLesson.reasoning && (
+                        <div className="bg-white rounded-xl border border-amber-200 p-3">
+                          <p className="text-xs font-bold text-amber-700 mb-1">🧠 Why it happened</p>
+                          <p className="text-sm text-gray-700 leading-relaxed">{mistakeLesson.reasoning}</p>
+                        </div>
+                      )}
+
+                      {/* How to fix */}
+                      <div className="bg-white rounded-xl border border-amber-200 p-3">
+                        <p className="text-xs font-bold text-green-700 mb-1">✅ How to fix it</p>
+                        <p className="text-sm text-gray-800 leading-relaxed whitespace-pre-line">{mistakeLesson.how_to_fix}</p>
+                      </div>
+
+                      {/* The lesson */}
+                      {mistakeLesson.lesson && (
+                        <div className="flex items-start gap-3 bg-violet-50 border border-violet-200 rounded-xl p-3">
+                          <span className="text-xl flex-shrink-0">📌</span>
+                          <div>
+                            <p className="text-xs font-bold text-violet-700 mb-0.5">Remember this for next time:</p>
+                            <p className="text-sm font-semibold text-violet-900">{mistakeLesson.lesson}</p>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Encouragement */}
+                      {mistakeLesson.encouragement && (
+                        <p className="text-sm text-amber-800 font-medium text-center">{mistakeLesson.encouragement}</p>
+                      )}
+
+                      <div className="flex gap-2">
+                        <button onClick={() => mistakeLesson.spoken && speakInstruction(mistakeLesson.spoken)}
+                          className="flex-1 py-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-xl transition-all">
+                          🔊 Hear Max Explain
+                        </button>
+                        <button onClick={() => setMistakeLesson(null)}
+                          className="py-2 px-4 bg-white border border-amber-300 text-amber-700 text-xs font-bold rounded-xl hover:bg-amber-50 transition-all">
+                          Got it
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* PWA install prompt */}
               {pwaPrompt && (
@@ -11160,11 +11259,14 @@ export default function AttorneyDashboard() {
                     { icon: '📅', label: 'Calendar', action: () => window.open('https://calendar.google.com', '_blank') },
                     { icon: '📧', label: 'Email', action: () => window.location.href = 'mailto:' },
                     { icon: '💬', label: 'Messages', action: () => window.location.href = 'sms:' },
-                    { icon: '📷', label: 'Camera', action: () => { const i = document.createElement('input'); i.type='file'; i.accept='image/*'; i.capture='environment'; i.click(); } },
+                    { icon: '🌐', label: 'Translate', action: () => window.open('https://translate.google.com', '_blank') },
                     { icon: '🔍', label: 'Search', action: () => window.open('https://www.google.com', '_blank') },
                     { icon: '⏰', label: 'Clock', action: () => window.open('https://www.timeanddate.com/timer/', '_blank') },
                     { icon: '🌤️', label: 'Weather', action: () => window.open('https://weather.com', '_blank') },
                     { icon: '🏛️', label: 'Court Lookup', action: () => window.open('https://www.courtlistener.com', '_blank') },
+                    { icon: '🎙️', label: 'Live Translate', action: () => window.open('https://translate.google.com/?op=translate', '_blank') },
+                    { icon: '📷', label: 'Camera', action: () => { const i = document.createElement('input'); i.type='file'; i.accept='image/*'; i.capture='environment'; i.click(); } },
+                    { icon: '📖', label: 'Dictionary', action: () => window.open('https://www.merriam-webster.com', '_blank') },
                   ].map(({ icon, label, action }) => (
                     <button key={label} onClick={action}
                       className="flex flex-col items-center justify-center gap-1.5 bg-gray-50 hover:bg-violet-50 hover:border-violet-200 border border-gray-200 rounded-2xl py-4 transition-all">
@@ -11302,7 +11404,7 @@ export default function AttorneyDashboard() {
                           const d = await r.json();
                           setWriteResult(d);
                           if (d.body || d.corrected) speakInstruction(d.tip || 'Here is your result. Tap to copy it.');
-                        } catch(e) { setWriteResult({ error: e.message }); }
+                        } catch(e) { setWriteResult({ error: e.message }); teachMistake(e.message, writeMode === 'proofread' ? 'proofreading text' : `writing a ${writeType}`, writeMode === 'proofread' ? writeText : writeTopic); }
                         finally { setWriteLoading(false); }
                       }}
                       className="w-full py-2.5 bg-teal-500 hover:bg-teal-600 text-white text-sm font-bold rounded-xl disabled:opacity-40 transition-all">
@@ -11388,7 +11490,7 @@ export default function AttorneyDashboard() {
                               const d = await r.json();
                               setTutorResult(d);
                               if (d.spoken || d.answer || d.response) speakInstruction(d.spoken || d.answer || d.response || 'Here is the answer.');
-                            } catch(e) { setTutorResult({ error: e.message }); }
+                            } catch(e) { setTutorResult({ error: e.message }); teachMistake(e.message, `asking a ${tutorSubject} question`, tutorQuestion); }
                             finally { setTutorLoading(false); }
                           }}
                           className="w-full py-2.5 bg-indigo-500 hover:bg-indigo-600 text-white text-sm font-bold rounded-xl disabled:opacity-40 transition-all">
@@ -11492,7 +11594,7 @@ export default function AttorneyDashboard() {
                                     setStudyFeedback(d);
                                     setStudyScore(s => ({ correct: s.correct + (d.correct ? 1 : 0), total: s.total + 1 }));
                                     if (d.spoken) speakInstruction(d.spoken);
-                                  } catch(e) { console.error(e); }
+                                  } catch(e) { teachMistake(e.message, 'submitting your quiz answer', studyAnswer); }
                                   finally { setStudyLoading(false); }
                                 }}
                                 className="flex-1 py-2 bg-indigo-600 text-white text-xs font-bold rounded-xl disabled:opacity-40 transition-all">
@@ -11571,7 +11673,7 @@ export default function AttorneyDashboard() {
                           const d = await r.json();
                           setBizResult(d);
                           if (d.spoken) speakInstruction(d.spoken);
-                        } catch(e) { setBizResult({ error: e.message }); }
+                        } catch(e) { setBizResult({ error: e.message }); teachMistake(e.message, 'getting business advice', bizQuestion); }
                         finally { setBizLoading(false); }
                       }}
                       className="w-full py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-bold rounded-xl disabled:opacity-40 transition-all">
@@ -11651,6 +11753,9 @@ export default function AttorneyDashboard() {
                     ['📚','Tutor any school subject'],
                     ['🎓','Quiz / Study Mode'],
                     ['🏗️','Build a business online'],
+                    ['🌐','Translate any language'],
+                    ['🎙️','Live speech translation'],
+                    ['🎓','Teach from mistakes'],
                     ['📱','Learn new software'],
                     ['🖨️','Print & save documents'],
                   ].map(([icon, label]) => (
