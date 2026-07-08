@@ -32,6 +32,20 @@ CREATE TABLE IF NOT EXISTS drops (
   created_at    BIGINT DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT * 1000
 );
 
+-- Card view analytics (who opened your card and when)
+CREATE TABLE IF NOT EXISTS card_views (
+  id       BIGSERIAL PRIMARY KEY,
+  card_id  TEXT NOT NULL,
+  ts       BIGINT NOT NULL,
+  ip       TEXT,
+  ua       TEXT,
+  ref      TEXT,
+  device   TEXT DEFAULT 'unknown'
+);
+
+CREATE INDEX IF NOT EXISTS card_views_card_id_idx ON card_views(card_id);
+
 -- Disable Row Level Security (server uses service_role key, so this is fine)
 ALTER TABLE biz_cards DISABLE ROW LEVEL SECURITY;
 ALTER TABLE drops DISABLE ROW LEVEL SECURITY;
+ALTER TABLE card_views DISABLE ROW LEVEL SECURITY;

@@ -720,6 +720,7 @@ app.get('/api/img', async (req, res) => {
 
 // ── Digital business cards ────────────────────────────────────────────────────
 const bizCards = new Map();
+const cardViewLog = new Map(); // cardId → [{ts,ip,device,ref}]
 
 app.post('/api/biz-card', async (req, res) => {
   const { name, title, company, bio, email, phone, website, color, sticker_url, payment, social } = req.body;
@@ -755,6 +756,49 @@ app.get('/api/biz-card/:id', async (req, res) => {
   }
   if (!card) return res.status(404).json({ error: 'Card not found' });
   res.json(card);
+});
+
+// ── Card view analytics ───────────────────────────────────────────────────────
+app.post('/api/biz-card/:id/view', async (req, res) => {
+  const { id } = req.params;
+  const ip     = (req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket.remoteAddress || '').slice(0, 45);
+  const ua     = (req.headers['user-agent'] || '').slice(0, 300);
+  const ref    = (req.body?.referrer || req.headers.referer || '').slice(0, 500);
+  const device = /Mobile|Android|iPhone|iPad/i.test(ua) ? 'mobile' : 'desktop';
+  const view   = { card_id: id, ts: Date.now(), ip, ua, ref, device };
+  if (supabase) {
+    try { await supabase.from('card_views').insert(view); } catch {}
+  }
+  if (!cardViewLog.has(id)) cardViewLog.set(id, []);
+  cardViewLog.get(id).push(view);
+  res.json({ ok: true });
+});
+
+app.get('/api/biz-card/:id/stats', async (req, res) => {
+  let views = [];
+  if (supabase) {
+    try {
+      const { data } = await supabase.from('card_views').select('ts,device,ref').eq('card_id', req.params.id).order('ts', { ascending: false }).limit(500);
+      views = data || [];
+    } catch { views = cardViewLog.get(req.params.id) || []; }
+  } else {
+    views = cardViewLog.get(req.params.id) || [];
+  }
+  const now = Date.now();
+  const byDay = {};
+  for (let i = 6; i >= 0; i--) byDay[new Date(now - i * 86400000).toISOString().slice(0, 10)] = 0;
+  const refCounts = {};
+  for (const v of views) {
+    const key = new Date(v.ts).toISOString().slice(0, 10);
+    if (key in byDay) byDay[key]++;
+    if (v.ref) { try { const h = new URL(v.ref).hostname.replace('www.',''); refCounts[h] = (refCounts[h]||0)+1; } catch {} }
+  }
+  const mobile = views.filter(v => v.device === 'mobile').length;
+  res.json({
+    total: views.length, mobile, desktop: views.length - mobile, byDay,
+    referrers: Object.entries(refCounts).sort(([,a],[,b])=>b-a).slice(0,5).map(([host,count])=>({host,count})),
+    lastViewed: views[0]?.ts || null,
+  });
 });
 
 // ── Health + static ───────────────────────────────────────────────────────────

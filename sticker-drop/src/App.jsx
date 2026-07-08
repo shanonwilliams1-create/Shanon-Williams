@@ -239,6 +239,12 @@ function getSavedCardName() {
     return f?.name || '';
   } catch { return ''; }
 }
+function getSavedCardId() {
+  try {
+    const m = (localStorage.getItem('sd_card_url') || '').match(/\/card\/([a-z0-9]+)/);
+    return m ? m[1] : '';
+  } catch { return ''; }
+}
 
 function DropModal({ sticker, packId, onClose }) {
   const [ttl, setTtl]           = useState('24h');
@@ -883,6 +889,70 @@ function MemoryMaker({ onDrop, onDownload }) {
   );
 }
 
+/* ════════════════════════════════════════════════════════════════════════════
+   FREE PACKS — downloadable stickers, no account needed
+════════════════════════════════════════════════════════════════════════════ */
+function FreePacks({ packs, onDrop }) {
+  const [downloaded, setDownloaded] = useState({});
+
+  const FEATURED_IDS = ['boss-moves','teen-fire','celebration','love-vibes','cute-animals','flowers-nature','selfie-moods','zodiac'];
+  const freebies = packs
+    .filter(p => FEATURED_IDS.includes(p.id))
+    .flatMap(p => [p.stickers[0], p.stickers[3]].filter(Boolean));
+
+  const dl = (s) => {
+    const a = document.createElement('a');
+    a.href = s.image_url; a.download = `${s.name.replace(/\s+/g,'_')}.png`; a.target = '_blank'; a.click();
+    setDownloaded(prev => ({ ...prev, [s.id]: true }));
+  };
+
+  return (
+    <main style={{ maxWidth:'820px', margin:'0 auto', padding:'2.5rem 1.25rem 6rem' }}>
+      <div style={{ textAlign:'center', marginBottom:'2rem' }}>
+        <div style={{ fontSize:'3rem', marginBottom:'0.5rem' }}>🆓</div>
+        <h1 style={{ fontWeight:900, fontSize:'clamp(1.75rem,5vw,2.5rem)', marginBottom:'0.5rem', background:'linear-gradient(90deg,#34d399,#10b981)', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent' }}>Free Stickers</h1>
+        <p style={{ color:'#64748b', fontSize:'0.9rem', maxWidth:'400px', margin:'0 auto 0.65rem', lineHeight:1.55 }}>No account, no catch. Download any of these and share them anywhere — text, DM, story, wherever.</p>
+        <div style={{ display:'inline-block', padding:'0.25rem 0.9rem', background:'rgba(52,211,153,0.1)', border:'1px solid rgba(52,211,153,0.3)', borderRadius:'999px', fontSize:'0.72rem', fontWeight:800, color:'#34d399' }}>
+          ✨ Free forever · More packs added every week
+        </div>
+      </div>
+
+      <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(145px, 1fr))', gap:'0.75rem', marginBottom:'2.5rem' }}>
+        {freebies.map(s => (
+          <div key={s.id} style={{ background:'#fff', borderRadius:'1rem', overflow:'hidden', boxShadow:'0 2px 12px rgba(0,0,0,0.15)', position:'relative' }}>
+            <div style={{ position:'absolute', top:'6px', left:'6px', background:'#10b981', color:'#fff', fontSize:'0.55rem', fontWeight:900, padding:'2px 7px', borderRadius:'999px', letterSpacing:'0.05em', zIndex:5 }}>FREE</div>
+            <StickerImage src={s.image_url} alt={s.name} emoji={s.emoji} style={{ width:'100%', aspectRatio:'1' }} />
+            <div style={{ padding:'0.65rem' }}>
+              <p style={{ color:'#111', fontWeight:800, fontSize:'0.72rem', marginBottom:'0.45rem', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{s.emoji} {s.name}</p>
+              <div style={{ display:'flex', gap:'0.3rem' }}>
+                <button onClick={() => dl(s)} style={{ flex:1, padding:'0.4rem', background: downloaded[s.id] ? '#10b981' : 'linear-gradient(90deg,#10b981,#34d399)', border:'none', borderRadius:'0.5rem', color:'#fff', fontWeight:800, fontSize:'0.7rem', cursor:'pointer' }}>
+                  {downloaded[s.id] ? '✅ Saved' : '⬇️ Download'}
+                </button>
+                <button onClick={() => onDrop({ sticker: s, packId: 'free' })} title="Send as disappearing drop" style={{ padding:'0.4rem 0.55rem', background:'rgba(139,92,246,0.12)', border:'1px solid rgba(139,92,246,0.25)', borderRadius:'0.5rem', color:'#a78bfa', fontWeight:800, fontSize:'0.7rem', cursor:'pointer' }}>
+                  💨
+                </button>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ background:'linear-gradient(135deg,rgba(139,92,246,0.1),rgba(236,72,153,0.1))', border:'1px solid rgba(139,92,246,0.2)', borderRadius:'1.5rem', padding:'1.75rem', textAlign:'center' }}>
+        <div style={{ fontSize:'2rem', marginBottom:'0.5rem' }}>✨</div>
+        <h2 style={{ fontWeight:900, color:'#fff', fontSize:'1.2rem', marginBottom:'0.5rem' }}>Want ALL 200+ stickers?</h2>
+        <p style={{ color:'#94a3b8', fontSize:'0.85rem', maxWidth:'380px', margin:'0 auto 1.25rem', lineHeight:1.55 }}>
+          14 packs · AI custom sticker creator · Disappearing drop links · Digital business card · Post Maker
+        </p>
+        <button onClick={() => alert('Subscriptions launching soon! Everything is free during beta 🎉')}
+          style={{ padding:'0.75rem 2rem', background:'linear-gradient(135deg,#8b5cf6,#ec4899)', border:'none', borderRadius:'999px', color:'#fff', fontWeight:900, fontSize:'0.9rem', cursor:'pointer' }}>
+          🚀 Subscribe from $0.99/month
+        </button>
+        <p style={{ fontSize:'0.68rem', color:'#334155', marginTop:'0.75rem' }}>⚡ Lock in early pricing during beta — free to try now</p>
+      </div>
+    </main>
+  );
+}
+
 /* ─── HowItWorks — simple guide modal ───────────────────────────────────── */
 function HowItWorks({ onClose }) {
   const [screen, setScreen] = useState(0); // 0 = stickers, 1 = biz card
@@ -1201,7 +1271,7 @@ function StorePage() {
     </div>
   );
 
-  const TABS = [['packs','🎨'],['post','🖼️'],['create','✨'],['memory','📸'],['biz','💼'],['saved',`💖${favorites.size ? ` ${favorites.size}` : ''}`]];
+  const TABS = [['packs','🎨'],['post','🖼️'],['create','✨'],['memory','📸'],['biz','💼'],['free','🆓'],['saved',`💖${favorites.size ? ` ${favorites.size}` : ''}`]];
 
   return (
     <div style={{ minHeight:'100vh' }}>
@@ -1387,6 +1457,10 @@ function StorePage() {
       {/* MEMORY TAB */}
       {tab === 'memory' && <MemoryMaker onDrop={setDropModal} onDownload={download} />}
 
+      {/* FREE STICKERS TAB */}
+      {tab === 'free' && !loading && <FreePacks packs={packs} onDrop={setDropModal} />}
+      {tab === 'free' && loading && <div style={{ textAlign:'center', padding:'4rem', color:'#334155' }}>Loading stickers…</div>}
+
       {/* BIZ CARD TAB */}
       {tab === 'biz' && <BizCardBuilder packs={packs} />}
 
@@ -1559,9 +1633,10 @@ function StorePage() {
    BIZ CARD VIEW PAGE  (/card/:id)
 ════════════════════════════════════════════════════════════════════════════ */
 function BizCardViewPage({ cardId }) {
-  const [card, setCard] = useState(null);
-  const [status, setStatus] = useState('loading');
+  const [card, setCard]       = useState(null);
+  const [status, setStatus]   = useState('loading');
   const [vcardDone, setVcardDone] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState(false);
 
   useEffect(() => {
     fetch(`/api/biz-card/${cardId}`)
@@ -1569,6 +1644,15 @@ function BizCardViewPage({ cardId }) {
       .then(d => { setCard(d); setStatus('loaded'); })
       .catch(() => setStatus('error'));
   }, [cardId]);
+
+  useEffect(() => {
+    if (status !== 'loaded') return;
+    fetch(`/api/biz-card/${cardId}/view`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ referrer: document.referrer }),
+    }).catch(() => {});
+  }, [status, cardId]);
 
   const bg = 'linear-gradient(145deg,#08080f 0%,#12042a 50%,#020c1b 100%)';
   const cardUrl = typeof window !== 'undefined' ? window.location.href : '';
@@ -1639,6 +1723,24 @@ function BizCardViewPage({ cardId }) {
           <h1 style={{ fontWeight:900, fontSize:'1.6rem', color:'#fff', marginBottom:'0.25rem' }}>{card.name}</h1>
           {card.title && <p style={{ color:'rgba(255,255,255,0.85)', fontSize:'0.9rem', fontWeight:600 }}>{card.title}</p>}
           {card.company && <p style={{ color:'rgba(255,255,255,0.65)', fontSize:'0.8rem', marginTop:'0.2rem' }}>{card.company}</p>}
+        </div>
+
+        {/* Forward / Share this card — top of content, most visible action */}
+        <div style={{ padding:'0.85rem 1.25rem', background:`${c}0c`, borderBottom:`1px solid ${c}22` }}>
+          <p style={{ fontSize:'0.62rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'0.5rem', textAlign:'center' }}>📤 Know someone who needs this?</p>
+          <button
+            onClick={() => {
+              if (typeof navigator !== 'undefined' && navigator.share) {
+                navigator.share({ title:`${card.name} — Digital Business Card`, text:`Check out ${card.name}'s digital business card!`, url: cardUrl }).catch(()=>{});
+              } else {
+                navigator.clipboard?.writeText(cardUrl);
+                setCopiedUrl(true);
+                setTimeout(() => setCopiedUrl(false), 2500);
+              }
+            }}
+            style={{ width:'100%', padding:'0.65rem', borderRadius:'0.75rem', border:`1px solid ${c}44`, background:`${c}18`, color:'#fff', fontWeight:900, fontSize:'0.9rem', cursor:'pointer' }}>
+            {copiedUrl ? '✅ Link Copied — Paste to Forward!' : (typeof navigator !== 'undefined' && navigator.share) ? `📱 Forward ${card.name}'s Card` : `📋 Copy to Forward This Card`}
+          </button>
         </div>
 
         <div style={{ padding:'1.5rem' }}>
@@ -1718,11 +1820,21 @@ function BizCardBuilder({ packs }) {
   const [form, setForm] = useState(() => {
     try { return JSON.parse(localStorage.getItem('sd_bizcard') || 'null') || {}; } catch { return {}; }
   });
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(null); // { id, url }
-  const [copied, setCopied] = useState(false);
+  const [saving, setSaving]       = useState(false);
+  const [saved, setSaved]         = useState(null); // { id, url }
+  const [copied, setCopied]       = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [attachMode, setAttachMode] = useState(getCardAttachMode);
+  const [stats, setStats]         = useState(null);
+
+  useEffect(() => {
+    const id = saved?.id || getSavedCardId();
+    if (!id) return;
+    fetch(`/api/biz-card/${id}/stats`)
+      .then(r => r.json())
+      .then(setStats)
+      .catch(() => {});
+  }, [saved]);
 
   const setMode = (m) => {
     setAttachMode(m);
@@ -1852,6 +1964,56 @@ function BizCardBuilder({ packs }) {
             </div>
           )}
         </div>
+
+        {/* Card Analytics */}
+        {stats && (stats.total > 0 || getSavedCardId()) && (
+          <div style={{ background:'rgba(139,92,246,0.07)', border:'1px solid rgba(139,92,246,0.2)', borderRadius:'1.25rem', padding:'1.25rem' }}>
+            <p style={{ fontWeight:900, color:'#fff', fontSize:'0.9rem', marginBottom:'0.9rem' }}>📊 Your Card Stats</p>
+            <div style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:'0.6rem', marginBottom:'1rem' }}>
+              {[
+                { label:'Total Views', value: stats.total, color:'#a78bfa' },
+                { label:'Mobile',      value: stats.mobile,  color:'#34d399' },
+                { label:'Desktop',     value: stats.desktop, color:'#60a5fa' },
+              ].map(({label,value,color}) => (
+                <div key={label} style={{ textAlign:'center', background:'rgba(255,255,255,0.04)', borderRadius:'0.75rem', padding:'0.75rem' }}>
+                  <div style={{ fontSize:'1.5rem', fontWeight:900, color }}>{value}</div>
+                  <div style={{ fontSize:'0.6rem', color:'#64748b', fontWeight:700, textTransform:'uppercase', letterSpacing:'0.05em' }}>{label}</div>
+                </div>
+              ))}
+            </div>
+            {/* 7-day bar chart */}
+            <p style={{ fontSize:'0.62rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'0.5rem' }}>Views — Last 7 Days</p>
+            <div style={{ display:'flex', gap:'0.3rem', alignItems:'flex-end', height:'54px' }}>
+              {Object.entries(stats.byDay).map(([day, count]) => {
+                const max = Math.max(...Object.values(stats.byDay), 1);
+                const h = Math.max(4, Math.round((count / max) * 46));
+                return (
+                  <div key={day} style={{ flex:1, display:'flex', flexDirection:'column', alignItems:'center', gap:'3px' }}>
+                    <div title={`${count} view${count!==1?'s':''}`} style={{ width:'100%', height:`${h}px`, background:'linear-gradient(to top,#8b5cf6,#a78bfa)', borderRadius:'3px 3px 0 0', minHeight:'4px' }} />
+                    <div style={{ fontSize:'0.48rem', color:'#334155', fontVariantNumeric:'tabular-nums' }}>{day.slice(5)}</div>
+                  </div>
+                );
+              })}
+            </div>
+            {stats.referrers?.length > 0 && (
+              <div style={{ marginTop:'0.85rem' }}>
+                <p style={{ fontSize:'0.62rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'0.4rem' }}>Where Views Are Coming From</p>
+                {stats.referrers.map(r => (
+                  <div key={r.host} style={{ display:'flex', justifyContent:'space-between', alignItems:'center', padding:'0.3rem 0', borderBottom:'1px solid rgba(255,255,255,0.04)' }}>
+                    <span style={{ fontSize:'0.75rem', color:'#94a3b8' }}>{r.host || 'Direct / Unknown'}</span>
+                    <span style={{ fontSize:'0.75rem', color:'#a78bfa', fontWeight:700, fontVariantNumeric:'tabular-nums' }}>{r.count} view{r.count!==1?'s':''}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {stats.total === 0 && (
+              <p style={{ fontSize:'0.72rem', color:'#475569', textAlign:'center', marginTop:'0.5rem' }}>No views yet — share your card link to get started</p>
+            )}
+            {stats.lastViewed && (
+              <p style={{ fontSize:'0.62rem', color:'#475569', marginTop:'0.5rem' }}>Last viewed {new Date(stats.lastViewed).toLocaleDateString()}</p>
+            )}
+          </div>
+        )}
 
         {/* Generate */}
         <button onClick={save} disabled={saving} style={{ padding:'1rem', borderRadius:'1rem', border:'none', cursor:saving?'not-allowed':'pointer', fontWeight:900, fontSize:'1.05rem', background:saving?'#1e1e30':'linear-gradient(135deg,#8b5cf6,#10b981)', color:saving?'#475569':'#fff' }}>
