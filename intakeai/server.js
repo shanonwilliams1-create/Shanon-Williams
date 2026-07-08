@@ -10925,6 +10925,10 @@ function startScheduler() {
   setInterval(() => { runFollowupScheduler().catch(console.error); }, 60 * 60 * 1000);
   setTimeout(() => { runFollowupScheduler().catch(console.error); }, 120_000);
 
+  // Hot lead alert engine — every 15 min, alerts on high-score leads going cold
+  setInterval(() => { runHotLeadAlerts().catch(console.error); }, 15 * 60 * 1000);
+  setTimeout(() => { runHotLeadAlerts().catch(console.error); }, 180_000); // 3 min after startup
+
   console.log('Scheduler: worldwide outreach engine started');
 }
 
@@ -23313,6 +23317,316 @@ app.get('/api/evidence', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Hot Lead Alert Engine (Feature 30) ───────────────────────────────────────
+
+async function ensureHotLeadAlertTables() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_hot_alert_config (
+      id                  SERIAL PRIMARY KEY,
+      client_token        TEXT UNIQUE NOT NULL,
+      enabled             BOOLEAN NOT NULL DEFAULT TRUE,
+      score_threshold     INTEGER NOT NULL DEFAULT 70,
+      uncontacted_hours   NUMERIC(4,1) NOT NULL DEFAULT 2,
+      unclaimed_enabled   BOOLEAN NOT NULL DEFAULT TRUE,
+      unclaimed_hours     NUMERIC(4,1) NOT NULL DEFAULT 1,
+      auto_task           BOOLEAN NOT NULL DEFAULT TRUE,
+      notify_admin        BOOLEAN NOT NULL DEFAULT TRUE,
+      notify_attorney     BOOLEAN NOT NULL DEFAULT TRUE,
+      updated_at          TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_hot_alerts (
+      id              SERIAL PRIMARY KEY,
+      client_token    TEXT NOT NULL,
+      lead_token      TEXT NOT NULL,
+      alert_type      TEXT NOT NULL DEFAULT 'uncontacted',
+      score           INTEGER,
+      age_hours       NUMERIC(6,2),
+      attorney_token  TEXT,
+      attorney_name   TEXT,
+      acted_on        BOOLEAN NOT NULL DEFAULT FALSE,
+      acted_on_at     TIMESTAMPTZ,
+      acted_on_by     TEXT,
+      task_id         INTEGER,
+      created_at      TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`
+    CREATE INDEX IF NOT EXISTS idx_hot_alerts_client
+      ON intakeai_hot_alerts(client_token, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_hot_alerts_lead
+      ON intakeai_hot_alerts(lead_token, alert_type, created_at DESC);
+  `);
+  console.log('[hot-alerts] Tables ready');
+}
+
+// Returns the config for a firm, creating defaults if not present
+async function getHotAlertConfig(clientToken) {
+  const { rows } = await dbPool.query(
+    `INSERT INTO intakeai_hot_alert_config (client_token)
+     VALUES ($1)
+     ON CONFLICT (client_token) DO UPDATE SET client_token = EXCLUDED.client_token
+     RETURNING *`,
+    [clientToken]
+  );
+  return rows[0];
+}
+
+async function runHotLeadAlerts() {
+  if (!dbPool) return;
+  try {
+    // Get all firms that have the feature enabled
+    const { rows: configs } = await dbPool.query(
+      `SELECT * FROM intakeai_hot_alert_config WHERE enabled = TRUE`
+    );
+
+    for (const cfg of configs) {
+      const ct = cfg.client_token;
+
+      // ── Type 1: Claimed but never contacted — high score leads going cold ────
+      if (cfg.uncontacted_hours > 0 && cfg.score_threshold > 0) {
+        const { rows: coldLeads } = await dbPool.query(`
+          SELECT l.lead_token, l.caller_name, l.case_type, l.score,
+                 l.claimed_by, a.name AS attorney_name,
+                 ROUND(EXTRACT(EPOCH FROM (NOW() - l.created_at))/3600, 2) AS age_hours
+          FROM intakeai_leads l
+          LEFT JOIN intakeai_attorneys a
+            ON a.attorney_token = l.claimed_by AND a.client_token = $1
+          WHERE l.client_token = $1
+            AND l.status NOT IN ('booked','closed','not_interested','lost','archived')
+            AND l.claimed_by IS NOT NULL
+            AND l.first_contacted_at IS NULL
+            AND l.score >= $2
+            AND l.created_at <= NOW() - ($3 || ' hours')::INTERVAL
+            AND NOT EXISTS (
+              SELECT 1 FROM intakeai_hot_alerts ha
+              WHERE ha.lead_token = l.lead_token
+                AND ha.alert_type = 'uncontacted'
+                AND ha.created_at >= NOW() - INTERVAL '3 hours'
+            )
+          ORDER BY l.score DESC
+          LIMIT 20
+        `, [ct, cfg.score_threshold, cfg.uncontacted_hours]);
+
+        for (const lead of coldLeads) {
+          // Log the alert
+          const { rows: alertRows } = await dbPool.query(`
+            INSERT INTO intakeai_hot_alerts
+              (client_token, lead_token, alert_type, score, age_hours, attorney_token, attorney_name)
+            VALUES ($1, $2, 'uncontacted', $3, $4, $5, $6)
+            RETURNING id
+          `, [ct, lead.lead_token, lead.score, lead.age_hours, lead.claimed_by, lead.attorney_name]);
+          const alertId = alertRows[0]?.id;
+
+          // Auto-create urgent task
+          let taskId = null;
+          if (cfg.auto_task) {
+            taskId = await autoCreateTask({
+              clientToken: ct,
+              leadToken:   lead.lead_token,
+              title:       `🔥 Hot lead going cold — call ${lead.caller_name || 'client'} now`,
+              taskType:    'call',
+              priority:    'urgent',
+              assignedTo:  lead.claimed_by,
+              assignedToName: lead.attorney_name,
+              dueHours:    0.5,
+            });
+            if (taskId && alertId) {
+              await dbPool.query(`UPDATE intakeai_hot_alerts SET task_id=$1 WHERE id=$2`, [taskId, alertId]);
+            }
+          }
+
+          // Push to assigned attorney
+          if (cfg.notify_attorney && lead.claimed_by) {
+            pushNotification({
+              clientToken:  ct,
+              attorneyToken: lead.claimed_by,
+              type:         'hot_lead_alert',
+              title:        `🔥 Hot lead going cold (score ${lead.score})`,
+              body:         `${lead.caller_name || 'Lead'} • ${lead.case_type || ''} • ${lead.age_hours.toFixed(1)}h uncontacted`,
+              leadToken:    lead.lead_token,
+              metadata:     { alert_id: alertId, score: lead.score, age_hours: lead.age_hours },
+            }).catch(() => {});
+          }
+
+          // Push to firm admins
+          if (cfg.notify_admin) {
+            const { rows: admins } = await dbPool.query(
+              `SELECT attorney_token FROM intakeai_attorneys
+               WHERE client_token=$1 AND is_firm_admin=TRUE AND active=TRUE
+               LIMIT 5`,
+              [ct]
+            );
+            for (const adm of admins) {
+              if (adm.attorney_token === lead.claimed_by) continue; // already notified above
+              pushNotification({
+                clientToken:  ct,
+                attorneyToken: adm.attorney_token,
+                type:         'hot_lead_alert_admin',
+                title:        `🔥 High-score lead uncontacted (${lead.age_hours.toFixed(1)}h)`,
+                body:         `${lead.caller_name || 'Lead'} • Score ${lead.score} • Assigned to ${lead.attorney_name || 'attorney'}`,
+                leadToken:    lead.lead_token,
+                metadata:     { alert_id: alertId, score: lead.score },
+              }).catch(() => {});
+            }
+          }
+        }
+      }
+
+      // ── Type 2: Unclaimed high-score leads ───────────────────────────────────
+      if (cfg.unclaimed_enabled && cfg.unclaimed_hours > 0 && cfg.score_threshold > 0) {
+        const { rows: unclaimedLeads } = await dbPool.query(`
+          SELECT l.lead_token, l.caller_name, l.case_type, l.score,
+                 ROUND(EXTRACT(EPOCH FROM (NOW() - l.created_at))/3600, 2) AS age_hours
+          FROM intakeai_leads l
+          WHERE l.client_token = $1
+            AND (l.claimed_by IS NULL OR l.claimed_by = '')
+            AND l.status NOT IN ('booked','closed','not_interested','lost','archived')
+            AND l.score >= $2
+            AND l.created_at <= NOW() - ($3 || ' hours')::INTERVAL
+            AND NOT EXISTS (
+              SELECT 1 FROM intakeai_hot_alerts ha
+              WHERE ha.lead_token = l.lead_token
+                AND ha.alert_type = 'unclaimed'
+                AND ha.created_at >= NOW() - INTERVAL '3 hours'
+            )
+          ORDER BY l.score DESC
+          LIMIT 10
+        `, [ct, cfg.score_threshold, cfg.unclaimed_hours]);
+
+        for (const lead of unclaimedLeads) {
+          const { rows: alertRows } = await dbPool.query(`
+            INSERT INTO intakeai_hot_alerts
+              (client_token, lead_token, alert_type, score, age_hours)
+            VALUES ($1, $2, 'unclaimed', $3, $4)
+            RETURNING id
+          `, [ct, lead.lead_token, lead.score, lead.age_hours]);
+          const alertId = alertRows[0]?.id;
+
+          if (cfg.notify_admin) {
+            const { rows: admins } = await dbPool.query(
+              `SELECT attorney_token FROM intakeai_attorneys
+               WHERE client_token=$1 AND is_firm_admin=TRUE AND active=TRUE
+               LIMIT 5`,
+              [ct]
+            );
+            for (const adm of admins) {
+              pushNotification({
+                clientToken:  ct,
+                attorneyToken: adm.attorney_token,
+                type:         'hot_lead_unclaimed',
+                title:        `⚠️ High-score lead unclaimed (${lead.age_hours.toFixed(1)}h)`,
+                body:         `${lead.caller_name || 'Lead'} • Score ${lead.score} • ${lead.case_type || 'Case'} — nobody claimed`,
+                leadToken:    lead.lead_token,
+                metadata:     { alert_id: alertId, score: lead.score },
+              }).catch(() => {});
+            }
+          }
+        }
+      }
+    }
+  } catch (e) {
+    console.error('[hot-alerts] Engine error:', e.message);
+  }
+}
+
+// GET /api/enterprise/hot-alerts/config
+app.get('/api/enterprise/hot-alerts/config', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.json({ config: null });
+  try {
+    const cfg = await getHotAlertConfig(req.attorney.client_token);
+    res.json({ config: cfg });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// PUT /api/enterprise/hot-alerts/config  (admin only)
+app.put('/api/enterprise/hot-alerts/config', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
+  if (!dbPool) return res.status(503).json({ error: 'Database unavailable' });
+  const ct = req.attorney.client_token;
+  const {
+    enabled, score_threshold, uncontacted_hours, unclaimed_enabled,
+    unclaimed_hours, auto_task, notify_admin, notify_attorney,
+  } = req.body;
+  try {
+    const { rows } = await dbPool.query(`
+      INSERT INTO intakeai_hot_alert_config
+        (client_token, enabled, score_threshold, uncontacted_hours, unclaimed_enabled,
+         unclaimed_hours, auto_task, notify_admin, notify_attorney, updated_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW())
+      ON CONFLICT (client_token) DO UPDATE SET
+        enabled            = COALESCE(EXCLUDED.enabled,            intakeai_hot_alert_config.enabled),
+        score_threshold    = COALESCE(EXCLUDED.score_threshold,    intakeai_hot_alert_config.score_threshold),
+        uncontacted_hours  = COALESCE(EXCLUDED.uncontacted_hours,  intakeai_hot_alert_config.uncontacted_hours),
+        unclaimed_enabled  = COALESCE(EXCLUDED.unclaimed_enabled,  intakeai_hot_alert_config.unclaimed_enabled),
+        unclaimed_hours    = COALESCE(EXCLUDED.unclaimed_hours,     intakeai_hot_alert_config.unclaimed_hours),
+        auto_task          = COALESCE(EXCLUDED.auto_task,          intakeai_hot_alert_config.auto_task),
+        notify_admin       = COALESCE(EXCLUDED.notify_admin,       intakeai_hot_alert_config.notify_admin),
+        notify_attorney    = COALESCE(EXCLUDED.notify_attorney,    intakeai_hot_alert_config.notify_attorney),
+        updated_at         = NOW()
+      RETURNING *
+    `, [ct, enabled, score_threshold, uncontacted_hours, unclaimed_enabled,
+        unclaimed_hours, auto_task, notify_admin, notify_attorney]);
+    logAuditReq(req, 'hot_alert_config_updated', 'hot_alert_config', JSON.stringify(req.body));
+    res.json({ config: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/hot-alerts — recent alert history
+app.get('/api/enterprise/hot-alerts', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.json({ alerts: [] });
+  const ct = req.attorney.client_token;
+  const { limit: lim = '100', acted_on } = req.query;
+  const limit = Math.min(parseInt(lim) || 100, 200);
+  try {
+    let q = `
+      SELECT ha.id, ha.lead_token, ha.alert_type, ha.score, ha.age_hours,
+             ha.attorney_name, ha.acted_on, ha.acted_on_at, ha.task_id, ha.created_at,
+             l.caller_name, l.case_type, l.caller_state, l.status AS lead_status
+      FROM intakeai_hot_alerts ha
+      LEFT JOIN intakeai_leads l ON l.lead_token = ha.lead_token
+      WHERE ha.client_token = $1
+    `;
+    const params = [ct];
+    if (acted_on === '0') { q += ` AND ha.acted_on = FALSE`; }
+    if (acted_on === '1') { q += ` AND ha.acted_on = TRUE`; }
+    q += ` ORDER BY ha.created_at DESC LIMIT ${limit}`;
+    const { rows } = await dbPool.query(q, params);
+    const unresolved = await dbPool.query(
+      `SELECT COUNT(*) AS cnt FROM intakeai_hot_alerts WHERE client_token=$1 AND acted_on=FALSE`, [ct]
+    );
+    res.json({ alerts: rows, unresolved: parseInt(unresolved.rows[0]?.cnt || 0) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// PATCH /api/enterprise/hot-alerts/:id/act — mark acted on
+app.patch('/api/enterprise/hot-alerts/:id/act', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'Database unavailable' });
+  const ct = req.attorney.client_token;
+  try {
+    const { rows } = await dbPool.query(`
+      UPDATE intakeai_hot_alerts
+      SET acted_on=TRUE, acted_on_at=NOW(), acted_on_by=$1
+      WHERE id=$2 AND client_token=$3
+      RETURNING *
+    `, [req.attorney.attorney_token, req.params.id, ct]);
+    if (!rows.length) return res.status(404).json({ error: 'Alert not found' });
+    res.json({ alert: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/enterprise/hot-alerts/run — manually trigger the engine (admin only)
+app.post('/api/enterprise/hot-alerts/run', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
+  try {
+    await runHotLeadAlerts();
+    logAuditReq(req, 'hot_alerts_manual_run', 'hot_alerts', '');
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Health check (Railway) ────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
@@ -23375,6 +23689,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureDuplicatesTable())
     .then(() => ensureLeadScoringTable())
     .then(() => ensureQuoteLeadsTable())
+    .then(() => ensureHotLeadAlertTables())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))
     .then(() => setTimeout(warmTtsCache, 15_000))

@@ -819,6 +819,16 @@ export default function AttorneyDashboard() {
   const [cmdFetched, setCmdFetched]             = useState(false);
   const [cmdRefreshing, setCmdRefreshing]       = useState(false);
 
+  // ── Hot Lead Alerts (Feature 30) ──────────────────────────────────────────
+  const [hotAlerts, setHotAlerts]               = useState([]);
+  const [hotUnresolved, setHotUnresolved]       = useState(0);
+  const [hotAlertsFetched, setHotAlertsFetched] = useState(false);
+  const [hotAlertsLoading, setHotAlertsLoading] = useState(false);
+  const [hotConfig, setHotConfig]               = useState(null);
+  const [hotConfigSaving, setHotConfigSaving]   = useState(false);
+  const [hotRunning, setHotRunning]             = useState(false);
+  const [hotFilter, setHotFilter]               = useState('all'); // 'all'|'open'|'done'
+
   // ── Advanced Lead Search (Feature 26) ─────────────────────────────────────
   const [srchQ, setSrchQ]                       = useState('');
   const [srchStatus, setSrchStatus]             = useState('all');
@@ -2676,6 +2686,54 @@ export default function AttorneyDashboard() {
       a.href = url; a.download = name; a.click();
       URL.revokeObjectURL(url);
     } catch (e) { alert(e.message); }
+  };
+
+  // ── Hot Lead Alert helpers (Feature 30) ───────────────────────────────────
+  const fetchHotAlerts = async () => {
+    setHotAlertsLoading(true);
+    try {
+      const [alertsRes, cfgRes] = await Promise.all([
+        fetch('/api/enterprise/hot-alerts', { credentials: 'include' }),
+        fetch('/api/enterprise/hot-alerts/config', { credentials: 'include' }),
+      ]);
+      const alertsData = await alertsRes.json();
+      const cfgData    = await cfgRes.json();
+      setHotAlerts(alertsData.alerts || []);
+      setHotUnresolved(alertsData.unresolved || 0);
+      if (cfgData.config) setHotConfig(cfgData.config);
+      setHotAlertsFetched(true);
+    } catch { /* silent */ } finally { setHotAlertsLoading(false); }
+  };
+
+  const saveHotConfig = async (patch) => {
+    setHotConfigSaving(true);
+    try {
+      const res  = await fetch('/api/enterprise/hot-alerts/config', {
+        method: 'PUT', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...hotConfig, ...patch }),
+      });
+      const data = await res.json();
+      if (data.config) setHotConfig(data.config);
+    } catch { /* silent */ } finally { setHotConfigSaving(false); }
+  };
+
+  const markAlertActedOn = async (alertId) => {
+    try {
+      await fetch(`/api/enterprise/hot-alerts/${alertId}/act`, {
+        method: 'PATCH', credentials: 'include',
+      });
+      setHotAlerts(prev => prev.map(a => a.id === alertId ? { ...a, acted_on: true } : a));
+      setHotUnresolved(prev => Math.max(0, prev - 1));
+    } catch { /* silent */ }
+  };
+
+  const runHotAlertsNow = async () => {
+    setHotRunning(true);
+    try {
+      await fetch('/api/enterprise/hot-alerts/run', { method: 'POST', credentials: 'include' });
+      await fetchHotAlerts();
+    } catch { /* silent */ } finally { setHotRunning(false); }
   };
 
   // ── Command Center helpers (Feature 29) ───────────────────────────────────
@@ -8587,6 +8645,7 @@ export default function AttorneyDashboard() {
                   { id: 'leads',     label: `📋 Lead Board${allLeadsTotal > 0 && enterpriseView === 'leads' ? ` (${allLeadsTotal})` : ''}` },
                   { id: 'search',    label: `🔍 Search${srchTotal > 0 && enterpriseView === 'search' ? ` (${srchTotal})` : ''}` },
                   { id: 'tasks',     label: `✅ Tasks${taskStats.overdue_count > 0 ? ` 🔴${taskStats.overdue_count}` : tasksTotal > 0 && enterpriseView === 'tasks' ? ` (${tasksTotal})` : ''}` },
+                  { id: 'hotalerts', label: `🔥 Hot Alerts${hotUnresolved > 0 ? ` 🔴${hotUnresolved}` : ''}` },
                   { id: 'report',      label: '📊 Report' },
                   { id: 'performance', label: '🏆 Performance' },
                   { id: 'escalation', label: `⚡ Escalation${escalationStale.length > 0 ? ` (${escalationStale.length})` : ''}` },
@@ -8649,6 +8708,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'documents'    && !docsFetched)               fetchDocs();
                     if (v.id === 'tasks'        && !tasksFetched)               fetchTasks();
                     if (v.id === 'command'      && !cmdFetched)                fetchCommandCenter();
+                    if (v.id === 'hotalerts'   && !hotAlertsFetched)           fetchHotAlerts();
                     if (v.id === 'webhooks'     && !webhooksFetched)           fetchWebhooks();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
@@ -8984,6 +9044,236 @@ export default function AttorneyDashboard() {
                         <p className="text-3xl mb-2">📊</p>
                         <p className="text-sm font-medium">No data yet</p>
                         <p className="text-xs mt-1">Data will appear as your team works leads.</p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* ── Hot Lead Alerts (Feature 30) ── */}
+              {enterpriseView === 'hotalerts' && (() => {
+                const isAdmin = attorney?.is_firm_admin;
+                const cfg = hotConfig || {};
+                const filtered = hotAlerts.filter(a =>
+                  hotFilter === 'all' ? true :
+                  hotFilter === 'open' ? !a.acted_on :
+                  a.acted_on
+                );
+
+                return (
+                  <div className="space-y-5">
+                    {/* Header */}
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h2 className="text-lg font-bold text-gray-900">🔥 Hot Lead Alert Engine</h2>
+                        <p className="text-xs text-gray-400 mt-0.5">
+                          Automatically flags high-score leads going cold — runs every 15 minutes
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {isAdmin && (
+                          <button
+                            onClick={runHotAlertsNow}
+                            disabled={hotRunning}
+                            className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-violet-600 text-white font-semibold rounded-lg hover:bg-violet-700 disabled:opacity-50 transition">
+                            {hotRunning ? <><div className="w-3 h-3 border border-white border-t-transparent rounded-full animate-spin" /> Running…</> : '▶ Run Now'}
+                          </button>
+                        )}
+                        <button
+                          onClick={fetchHotAlerts}
+                          disabled={hotAlertsLoading}
+                          className="text-xs px-3 py-1.5 bg-gray-100 text-gray-600 font-semibold rounded-lg hover:bg-gray-200 disabled:opacity-40 transition">
+                          {hotAlertsLoading ? '…' : '↺ Refresh'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Config panel (admin only) */}
+                    {isAdmin && hotConfig && (
+                      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                        <p className="text-sm font-bold text-gray-700 mb-4">⚙️ Alert Settings</p>
+                        <div className="grid sm:grid-cols-2 gap-x-8 gap-y-4">
+                          {/* Master toggle */}
+                          <div className="sm:col-span-2 flex items-center justify-between p-3 bg-gray-50 rounded-xl">
+                            <div>
+                              <p className="text-sm font-semibold text-gray-800">Engine Enabled</p>
+                              <p className="text-xs text-gray-400">Alert engine runs every 15 minutes</p>
+                            </div>
+                            <button
+                              onClick={() => saveHotConfig({ enabled: !cfg.enabled })}
+                              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${cfg.enabled ? 'bg-violet-600' : 'bg-gray-200'}`}>
+                              <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform shadow ${cfg.enabled ? 'translate-x-6' : 'translate-x-1'}`} />
+                            </button>
+                          </div>
+
+                          {/* Score threshold */}
+                          <div>
+                            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2 block">
+                              Score Threshold
+                            </label>
+                            <div className="flex items-center gap-3">
+                              <input type="range" min={0} max={100} step={5}
+                                value={cfg.score_threshold || 70}
+                                onChange={e => setHotConfig(p => ({ ...p, score_threshold: parseInt(e.target.value) }))}
+                                onMouseUp={e => saveHotConfig({ score_threshold: parseInt(e.target.value) })}
+                                className="flex-1 accent-violet-600" />
+                              <span className="text-sm font-bold text-violet-700 w-8 text-right tabular-nums">
+                                {cfg.score_threshold || 70}
+                              </span>
+                            </div>
+                            <p className="text-xs text-gray-400 mt-1">Only alert on leads with AI score ≥ this</p>
+                          </div>
+
+                          {/* Uncontacted hours */}
+                          <div>
+                            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2 block">
+                              Alert After (hours uncontacted)
+                            </label>
+                            <div className="flex items-center gap-2">
+                              {[0.5, 1, 2, 4, 8].map(h => (
+                                <button key={h}
+                                  onClick={() => saveHotConfig({ uncontacted_hours: h })}
+                                  className={`text-xs px-2.5 py-1 rounded-lg font-semibold transition border ${
+                                    parseFloat(cfg.uncontacted_hours) === h
+                                      ? 'bg-violet-600 text-white border-violet-600'
+                                      : 'bg-white text-gray-500 border-gray-200 hover:border-violet-300'
+                                  }`}>{h}h</button>
+                              ))}
+                            </div>
+                          </div>
+
+                          {/* Unclaimed toggle + hours */}
+                          <div className="flex items-center justify-between">
+                            <div>
+                              <p className="text-sm font-semibold text-gray-700">Alert on Unclaimed</p>
+                              <p className="text-xs text-gray-400">Notify admin if nobody claims a hot lead</p>
+                            </div>
+                            <button
+                              onClick={() => saveHotConfig({ unclaimed_enabled: !cfg.unclaimed_enabled })}
+                              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${cfg.unclaimed_enabled ? 'bg-violet-600' : 'bg-gray-200'}`}>
+                              <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform shadow ${cfg.unclaimed_enabled ? 'translate-x-6' : 'translate-x-1'}`} />
+                            </button>
+                          </div>
+
+                          {/* Toggles: auto task / notify attorney / notify admin */}
+                          {[
+                            { key: 'auto_task',       label: 'Auto-Create Urgent Task',     sub: 'Creates a call task for the assigned attorney' },
+                            { key: 'notify_attorney', label: 'Push Notify Attorney',         sub: 'Assigned attorney gets an in-app alert' },
+                            { key: 'notify_admin',    label: 'Push Notify Firm Admin',       sub: 'Admins are notified for every hot lead alert' },
+                          ].map(opt => (
+                            <div key={opt.key} className="flex items-center justify-between">
+                              <div>
+                                <p className="text-sm font-semibold text-gray-700">{opt.label}</p>
+                                <p className="text-xs text-gray-400">{opt.sub}</p>
+                              </div>
+                              <button
+                                onClick={() => saveHotConfig({ [opt.key]: !cfg[opt.key] })}
+                                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${cfg[opt.key] ? 'bg-violet-600' : 'bg-gray-200'}`}>
+                                <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform shadow ${cfg[opt.key] ? 'translate-x-6' : 'translate-x-1'}`} />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                        {hotConfigSaving && <p className="text-xs text-violet-500 mt-3">Saving…</p>}
+                      </div>
+                    )}
+
+                    {/* Unresolved count banner */}
+                    {hotUnresolved > 0 && (
+                      <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 flex items-center gap-3">
+                        <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse flex-shrink-0" />
+                        <p className="text-sm font-semibold text-red-700">
+                          {hotUnresolved} unresolved alert{hotUnresolved !== 1 ? 's' : ''} — leads may be going cold
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Filter row */}
+                    <div className="flex items-center gap-2">
+                      {[
+                        { id: 'all',  label: `All (${hotAlerts.length})` },
+                        { id: 'open', label: `Open (${hotAlerts.filter(a => !a.acted_on).length})` },
+                        { id: 'done', label: `Resolved (${hotAlerts.filter(a => a.acted_on).length})` },
+                      ].map(f => (
+                        <button key={f.id} onClick={() => setHotFilter(f.id)}
+                          className={`text-xs px-3 py-1.5 rounded-lg font-semibold transition ${
+                            hotFilter === f.id ? 'bg-violet-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                          }`}>{f.label}</button>
+                      ))}
+                    </div>
+
+                    {/* Alert list */}
+                    {hotAlertsLoading && !hotAlerts.length ? (
+                      <div className="flex items-center justify-center py-16 text-gray-400">
+                        <Loader size={24} className="animate-spin mr-2" /> Loading alerts…
+                      </div>
+                    ) : filtered.length === 0 ? (
+                      <div className="text-center py-16 bg-white rounded-2xl border border-gray-100">
+                        <p className="text-4xl mb-3">✅</p>
+                        <p className="text-gray-500 font-semibold">
+                          {hotAlerts.length === 0 ? 'No alerts yet' : 'No alerts in this view'}
+                        </p>
+                        <p className="text-gray-400 text-sm mt-1">
+                          {hotAlerts.length === 0
+                            ? 'The engine will alert here when high-score leads go uncontacted.'
+                            : 'All alerts resolved.'}
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {filtered.map(alert => {
+                          const isUnclaimed   = alert.alert_type === 'unclaimed';
+                          const age           = parseFloat(alert.age_hours || 0);
+                          const ageLabel      = age < 1 ? `${Math.round(age * 60)}m` : `${age.toFixed(1)}h`;
+                          return (
+                            <div key={alert.id} className={`bg-white rounded-2xl border shadow-sm p-4 transition-opacity ${alert.acted_on ? 'opacity-50 border-gray-100' : isUnclaimed ? 'border-orange-200' : 'border-red-200'}`}>
+                              <div className="flex items-start gap-3">
+                                <div className={`flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-sm ${
+                                  alert.acted_on ? 'bg-gray-100 text-gray-400' :
+                                  isUnclaimed ? 'bg-orange-100 text-orange-600' : 'bg-red-100 text-red-600'
+                                }`}>
+                                  {alert.acted_on ? '✓' : isUnclaimed ? '⚠' : '🔥'}
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex items-center gap-2 flex-wrap mb-0.5">
+                                    <p className="text-sm font-bold text-gray-900">
+                                      {alert.caller_name || 'Lead'}
+                                    </p>
+                                    {alert.case_type && (
+                                      <span className="text-xs px-2 py-0.5 bg-gray-100 text-gray-600 rounded-full">{alert.case_type}</span>
+                                    )}
+                                    {alert.caller_state && (
+                                      <span className="text-xs text-gray-400">{alert.caller_state}</span>
+                                    )}
+                                    <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
+                                      (alert.score || 0) >= 80 ? 'bg-green-100 text-green-700' :
+                                      (alert.score || 0) >= 60 ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-500'
+                                    }`}>Score {alert.score || '—'}</span>
+                                  </div>
+                                  <p className="text-xs text-gray-500">
+                                    {isUnclaimed
+                                      ? `Unclaimed for ${ageLabel} — no attorney assigned`
+                                      : `${alert.attorney_name ? `Assigned to ${alert.attorney_name}` : 'Assigned'} · uncontacted for ${ageLabel}`}
+                                  </p>
+                                  <p className="text-[10px] text-gray-300 mt-0.5">
+                                    Alerted {new Date(alert.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                                    {alert.task_id && <span className="ml-2 text-violet-400">· Task #{alert.task_id} created</span>}
+                                    {alert.acted_on && alert.acted_on_at && (
+                                      <span className="ml-2 text-green-500">· Resolved {new Date(alert.acted_on_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
+                                    )}
+                                  </p>
+                                </div>
+                                {!alert.acted_on && (
+                                  <button
+                                    onClick={() => markAlertActedOn(alert.id)}
+                                    className="flex-shrink-0 text-xs px-3 py-1.5 bg-green-50 text-green-700 border border-green-200 font-semibold rounded-lg hover:bg-green-100 transition">
+                                    Mark Resolved
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
