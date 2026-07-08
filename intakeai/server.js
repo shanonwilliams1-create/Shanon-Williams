@@ -2548,24 +2548,10 @@ app.get('/api/tts', async (req, res) => {
     });
     if (!r.ok) throw new Error(`ElevenLabs ${r.status}: ${await r.text()}`);
 
-    // Stream directly to Twilio so audio starts playing immediately
-    // while also buffering to cache for repeated phrases
-    res.setHeader('Content-Type', 'audio/mpeg');
-    res.setHeader('Cache-Control', 'public, max-age=86400');
-    res.setHeader('Transfer-Encoding', 'chunked');
-
-    const chunks = [];
-    const reader = r.body.getReader();
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-      if (res.writable) res.write(value);
-    }
-    res.end();
-    const mp3 = Buffer.concat(chunks);
+    const mp3 = Buffer.from(await r.arrayBuffer());
     if (ttsCache.size > 200) ttsCache.delete(ttsCache.keys().next().value);
     ttsCache.set(text, mp3);
+    sendMp3(mp3);
   } catch (e) {
     console.error('[tts]', e.message);
     if (!res.headersSent) res.status(500).end();
