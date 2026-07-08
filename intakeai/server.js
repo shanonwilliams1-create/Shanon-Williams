@@ -7075,6 +7075,16 @@ async function saveLead(leadData) {
         caller_email: lead.caller_email, case_type: lead.case_type, caller_state: lead.caller_state,
         source: lead.source, status: lead.attorney_status || 'new', created_at: lead.created_at,
       }).catch(() => {});
+      // In-app notification — new lead
+      pushNotification({
+        clientToken: leadData.client_token,
+        type: 'new_lead',
+        title: `New lead: ${leadData.name || 'Unknown caller'}`,
+        body: leadData.case_type ? `${leadData.case_type}${leadData.caller_state ? ' · ' + leadData.caller_state : ''}` : undefined,
+        link: `/leads/${leadToken}`,
+        leadToken,
+        metadata: { source: leadData.source },
+      }).catch(() => {});
     } catch (e) {
       console.error('saveLead DB error:', e.message);
     }
@@ -20329,6 +20339,118 @@ app.get('/api/enterprise/roles/attorneys', requireAttorneyAuth, async (req, res)
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Notification Center (Feature 23) ──────────────────────────────────────────
+
+async function ensureNotificationTables() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_notifications (
+      id             SERIAL PRIMARY KEY,
+      client_token   TEXT NOT NULL,
+      attorney_token TEXT,
+      type           TEXT NOT NULL,
+      title          TEXT NOT NULL,
+      body           TEXT,
+      link           TEXT,
+      lead_token     TEXT,
+      metadata       JSONB NOT NULL DEFAULT '{}',
+      is_read        BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at     TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_notifs_attorney ON intakeai_notifications(client_token, attorney_token, is_read, created_at DESC);
+  `);
+}
+
+// Push a notification — fire-and-forget from anywhere in the codebase
+async function pushNotification({ clientToken, attorneyToken, type, title, body, link, leadToken, metadata }) {
+  if (!dbPool) return;
+  try {
+    await dbPool.query(
+      `INSERT INTO intakeai_notifications (client_token, attorney_token, type, title, body, link, lead_token, metadata)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [clientToken, attorneyToken || null, type, title, body || null, link || null, leadToken || null, JSON.stringify(metadata || {})]
+    );
+  } catch {}
+}
+
+// GET /api/notifications — unread + recent for the calling attorney
+app.get('/api/notifications', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct  = req.attorney.client_token;
+    const at  = req.attorney.attorney_token;
+    const lim = Math.min(parseInt(req.query.limit) || 50, 200);
+    const all = req.query.all === '1';
+
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_notifications
+       WHERE client_token=$1 AND (attorney_token=$2 OR attorney_token IS NULL)
+       ${all ? '' : 'AND created_at > NOW() - interval \'30 days\''}
+       ORDER BY created_at DESC LIMIT $3`,
+      [ct, at, lim]
+    );
+    const { rows: cnt } = await dbPool.query(
+      `SELECT COUNT(*) AS unread FROM intakeai_notifications
+       WHERE client_token=$1 AND (attorney_token=$2 OR attorney_token IS NULL) AND is_read=FALSE`,
+      [ct, at]
+    );
+    res.json({ notifications: rows, unread: parseInt(cnt[0]?.unread || 0) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// PATCH /api/notifications/:id/read
+app.patch('/api/notifications/:id/read', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct = req.attorney.client_token;
+    const at = req.attorney.attorney_token;
+    await dbPool.query(
+      `UPDATE intakeai_notifications SET is_read=TRUE
+       WHERE id=$1 AND client_token=$2 AND (attorney_token=$3 OR attorney_token IS NULL)`,
+      [req.params.id, ct, at]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/notifications/read-all
+app.post('/api/notifications/read-all', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct = req.attorney.client_token;
+    const at = req.attorney.attorney_token;
+    await dbPool.query(
+      `UPDATE intakeai_notifications SET is_read=TRUE
+       WHERE client_token=$1 AND (attorney_token=$2 OR attorney_token IS NULL) AND is_read=FALSE`,
+      [ct, at]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// DELETE /api/notifications/:id
+app.delete('/api/notifications/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct = req.attorney.client_token;
+    const at = req.attorney.attorney_token;
+    await dbPool.query(
+      `DELETE FROM intakeai_notifications WHERE id=$1 AND client_token=$2 AND (attorney_token=$3 OR attorney_token IS NULL)`,
+      [req.params.id, ct, at]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// DELETE /api/notifications — clear all for this attorney
+app.delete('/api/notifications', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct = req.attorney.client_token;
+    const at = req.attorney.attorney_token;
+    await dbPool.query(
+      `DELETE FROM intakeai_notifications WHERE client_token=$1 AND (attorney_token=$2 OR attorney_token IS NULL)`,
+      [ct, at]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── CSV Lead Import (Feature 17) ──────────────────────────────────────────────
 
 async function ensureImportTables() {
@@ -22133,6 +22255,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureOutreachTables())
     .then(() => ensureAppointmentSchedulerTables())
     .then(() => ensureRoleTables())
+    .then(() => ensureNotificationTables())
     .then(() => ensureImportTables())
     .then(() => ensureClientPortalTables())
     .then(() => ensureFormBuilderTables())

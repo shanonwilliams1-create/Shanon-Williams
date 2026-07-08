@@ -773,6 +773,13 @@ export default function AttorneyDashboard() {
   const [reportDim, setReportDim]                 = useState('source');
   const [reportExporting, setReportExporting]     = useState(false);
 
+  // ── Notification Center (Feature 23) ──────────────────────────────────────
+  const [notifications, setNotifications]       = useState([]);
+  const [notifUnread, setNotifUnread]           = useState(0);
+  const [notifOpen, setNotifOpen]               = useState(false);
+  const [notifLoading, setNotifLoading]         = useState(false);
+  const [notifFetched, setNotifFetched]         = useState(false);
+
   // ── Role & Permission Manager (Feature 22) ────────────────────────────────
   const [roles, setRoles]                   = useState([]);
   const [rolesFetched, setRolesFetched]     = useState(false);
@@ -2518,6 +2525,65 @@ export default function AttorneyDashboard() {
     } catch { /* silent */ } finally { setReportExporting(false); }
   };
 
+  // ── Notification helpers (Feature 23) ────────────────────────────────────────
+
+  const fetchNotifications = async () => {
+    setNotifLoading(true);
+    try {
+      const res  = await fetch('/api/notifications?limit=50', { credentials: 'include' });
+      const data = await res.json();
+      setNotifications(data.notifications || []);
+      setNotifUnread(data.unread || 0);
+      setNotifFetched(true);
+    } catch {} finally { setNotifLoading(false); }
+  };
+
+  const markNotifRead = async (id) => {
+    try {
+      await fetch(`/api/notifications/${id}/read`, { method: 'PATCH', credentials: 'include' });
+      setNotifications(prev => prev.map(n => n.id === id ? { ...n, is_read: true } : n));
+      setNotifUnread(prev => Math.max(0, prev - 1));
+    } catch {}
+  };
+
+  const markAllRead = async () => {
+    try {
+      await fetch('/api/notifications/read-all', { method: 'POST', credentials: 'include' });
+      setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
+      setNotifUnread(0);
+    } catch {}
+  };
+
+  const deleteNotif = async (id) => {
+    try {
+      await fetch(`/api/notifications/${id}`, { method: 'DELETE', credentials: 'include' });
+      setNotifications(prev => { const r = prev.find(n => n.id === id); setNotifUnread(u => r && !r.is_read ? Math.max(0, u-1) : u); return prev.filter(n => n.id !== id); });
+    } catch {}
+  };
+
+  const clearAllNotifs = async () => {
+    if (!confirm('Clear all notifications?')) return;
+    try {
+      await fetch('/api/notifications', { method: 'DELETE', credentials: 'include' });
+      setNotifications([]);
+      setNotifUnread(0);
+    } catch {}
+  };
+
+  // Poll unread count every 60s after first fetch
+  useEffect(() => {
+    if (!attorney) return;
+    fetchNotifications();
+    const interval = setInterval(async () => {
+      try {
+        const res  = await fetch('/api/notifications?limit=1', { credentials: 'include' });
+        const data = await res.json();
+        setNotifUnread(data.unread || 0);
+      } catch {}
+    }, 60000);
+    return () => clearInterval(interval);
+  }, [attorney]);
+
   // ── Role & Permission helpers (Feature 22) ────────────────────────────────────
 
   const fetchRoles = async () => {
@@ -3678,6 +3744,70 @@ export default function AttorneyDashboard() {
             >
               <Shield size={16} />
             </button>
+            {/* Notification bell */}
+            <div className="relative">
+              <button
+                onClick={() => { setNotifOpen(o => !o); if (!notifFetched) fetchNotifications(); else fetchNotifications(); }}
+                className="relative p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+                title="Notifications"
+              >
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                </svg>
+                {notifUnread > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 w-4 h-4 bg-red-500 text-white text-[9px] font-bold rounded-full flex items-center justify-center">
+                    {notifUnread > 9 ? '9+' : notifUnread}
+                  </span>
+                )}
+              </button>
+
+              {/* Notification drawer */}
+              {notifOpen && (
+                <div className="absolute right-0 top-9 w-96 bg-white rounded-2xl shadow-2xl border border-gray-100 z-50 max-h-[80vh] flex flex-col" onClick={e => e.stopPropagation()}>
+                  <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-bold text-gray-900">Notifications</span>
+                      {notifUnread > 0 && <span className="text-xs px-2 py-0.5 bg-red-100 text-red-600 font-bold rounded-full">{notifUnread} new</span>}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {notifUnread > 0 && <button onClick={markAllRead} className="text-xs text-violet-600 font-semibold hover:underline">Mark all read</button>}
+                      {notifications.length > 0 && <button onClick={clearAllNotifs} className="text-xs text-gray-400 hover:text-red-500 font-medium">Clear all</button>}
+                      <button onClick={() => setNotifOpen(false)} className="text-gray-400 hover:text-gray-600 text-lg leading-none ml-1">&times;</button>
+                    </div>
+                  </div>
+                  <div className="overflow-y-auto flex-1">
+                    {notifLoading && notifications.length === 0 ? (
+                      <div className="flex justify-center py-8"><div className="w-5 h-5 border-2 border-violet-600 border-t-transparent rounded-full animate-spin" /></div>
+                    ) : notifications.length === 0 ? (
+                      <div className="text-center py-10">
+                        <div className="text-3xl mb-2">🔔</div>
+                        <p className="text-sm text-gray-400">No notifications yet</p>
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-gray-50">
+                        {notifications.map(n => {
+                          const ICONS = { new_lead: '🟢', score_ready: '🎯', appointment: '📅', sla_breach: '⚠️', workflow_fired: '⚡', outreach_sent: '📤', default: '🔔' };
+                          const icon = ICONS[n.type] || ICONS.default;
+                          return (
+                            <div key={n.id} className={`flex items-start gap-3 px-4 py-3 hover:bg-gray-50 transition-colors ${n.is_read ? 'opacity-60' : ''}`}>
+                              <span className="text-base shrink-0 mt-0.5">{icon}</span>
+                              <div className="flex-1 min-w-0" onClick={() => !n.is_read && markNotifRead(n.id)}>
+                                <p className={`text-sm leading-snug ${n.is_read ? 'text-gray-500' : 'text-gray-900 font-semibold'}`}>{n.title}</p>
+                                {n.body && <p className="text-xs text-gray-500 mt-0.5 line-clamp-2">{n.body}</p>}
+                                <p className="text-xs text-gray-400 mt-0.5">{new Date(n.created_at).toLocaleString()}</p>
+                              </div>
+                              {!n.is_read && <div className="w-2 h-2 bg-violet-500 rounded-full shrink-0 mt-1.5" />}
+                              <button onClick={() => deleteNotif(n.id)} className="shrink-0 text-gray-300 hover:text-red-400 text-xs mt-0.5">✕</button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
             <button
               onClick={logout}
               className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-700 px-2.5 py-1.5 rounded-lg hover:bg-gray-100 transition-colors"
