@@ -24339,6 +24339,40 @@ app.post('/api/teacher/analyze', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Max Teacher: compose email or text ───────────────────────────────────────
+app.post('/api/teacher/compose', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { type = 'email', to = '', topic = '', context = '' } = req.body;
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const isEmail = type === 'email';
+    const prompt = isEmail
+      ? `Write a short, friendly, professional email${to ? ` to ${to}` : ''}. Topic: ${topic || 'general message'}. ${context ? 'Context: ' + context : ''}
+Return ONLY valid JSON (no markdown): {"to":"${to}","subject":"short subject line","body":"the full email text — 2-4 short sentences, friendly tone"}`
+      : `Write a short, friendly text message${to ? ` to ${to}` : ''}. Topic: ${topic || 'general message'}. ${context ? 'Context: ' + context : ''}
+Return ONLY valid JSON (no markdown): {"to":"${to}","body":"the text message — 1-3 sentences, casual and clear"}`;
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({
+        model: CLAUDE_MODEL,
+        max_tokens: 300,
+        messages: [{ role: 'user', content: prompt }],
+      }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); }
+    catch { parsed = { to, subject: 'Message', body: raw }; }
+
+    res.json(parsed);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Health check (Railway) ────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 

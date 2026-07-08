@@ -883,6 +883,7 @@ export default function AttorneyDashboard() {
   const [pwaPrompt, setPwaPrompt]             = useState(null);
   const [teacherQuietMode, setTeacherQuietMode] = useState(false);
   const [teacherFlash, setTeacherFlash]       = useState(false);
+  const [teacherCompose, setTeacherCompose]   = useState({ open: false, type: 'email', to: '', topic: '', result: null, loading: false, error: '' });
 
   // ── Quick Outreach from Lead Card (Feature 32) ────────────────────────────
   const [leadOutreach, setLeadOutreach]             = useState({}); // token → messages[]
@@ -3072,6 +3073,29 @@ export default function AttorneyDashboard() {
     pwaPrompt.prompt();
     const { outcome } = await pwaPrompt.userChoice;
     if (outcome === 'accepted') setPwaPrompt(null);
+  };
+
+  const runCompose = async () => {
+    setTeacherCompose(prev => ({ ...prev, loading: true, error: '', result: null }));
+    try {
+      const res = await fetch('/api/teacher/compose', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: teacherCompose.type, to: teacherCompose.to, topic: teacherCompose.topic }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Error writing message');
+      setTeacherCompose(prev => ({ ...prev, result: data }));
+      // Flash + vibrate to signal completion
+      setTeacherFlash(true);
+      setTimeout(() => setTeacherFlash(false), 600);
+      if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+      if (!teacherQuietMode && data.body) speakInstruction("I've written the message. Tap Open to send it.", true);
+    } catch (e) {
+      setTeacherCompose(prev => ({ ...prev, error: e.message }));
+    } finally {
+      setTeacherCompose(prev => ({ ...prev, loading: false }));
+    }
   };
 
   const analyzeScreen = async (autoMode = false) => {
@@ -10139,6 +10163,138 @@ export default function AttorneyDashboard() {
                   </div>
                 </div>
               )}
+
+              {/* Email / Text Composer */}
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-bold text-gray-800">✉️ Max Writes Your Message</p>
+                  <button
+                    onClick={() => setTeacherCompose(prev => ({ ...prev, open: !prev.open, result: null, error: '' }))}
+                    className={`text-xs font-bold px-3 py-1.5 rounded-xl transition-all border ${
+                      teacherCompose.open
+                        ? 'bg-gray-100 text-gray-600 border-gray-200'
+                        : 'bg-violet-600 text-white border-violet-600 hover:bg-violet-700'
+                    }`}>
+                    {teacherCompose.open ? 'Close' : 'Open'}
+                  </button>
+                </div>
+
+                {teacherCompose.open && (
+                  <div className="space-y-4">
+                    {/* Email vs Text toggle */}
+                    <div className="grid grid-cols-2 gap-2">
+                      {[['email','📧 Email'],['sms','💬 Text Message']].map(([t, label]) => (
+                        <button key={t}
+                          onClick={() => setTeacherCompose(prev => ({ ...prev, type: t, result: null }))}
+                          className={`py-3 rounded-xl text-sm font-bold transition-all border-2 ${
+                            teacherCompose.type === t
+                              ? 'bg-violet-600 text-white border-violet-600'
+                              : 'bg-white text-gray-600 border-gray-200 hover:border-violet-300'
+                          }`}>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* To */}
+                    <div>
+                      <label className="block text-xs font-bold text-gray-600 mb-1">Who is it to?</label>
+                      <input
+                        type={teacherCompose.type === 'email' ? 'email' : 'tel'}
+                        value={teacherCompose.to}
+                        onChange={e => setTeacherCompose(prev => ({ ...prev, to: e.target.value }))}
+                        placeholder={teacherCompose.type === 'email' ? 'their@email.com' : '555-123-4567'}
+                        className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400 bg-gray-50"
+                      />
+                    </div>
+
+                    {/* Topic */}
+                    <div>
+                      <label className="block text-xs font-bold text-gray-600 mb-1">What do you want to say?</label>
+                      <div className="relative">
+                        <textarea
+                          rows={2}
+                          value={teacherCompose.topic}
+                          onChange={e => setTeacherCompose(prev => ({ ...prev, topic: e.target.value }))}
+                          placeholder="e.g. Tell them I'll be there at 3pm tomorrow"
+                          className="w-full border border-gray-200 rounded-xl px-4 py-3 pr-14 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400 resize-none bg-gray-50"
+                        />
+                        <button
+                          onClick={() => {
+                            const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+                            if (!SR) return;
+                            const rec = new SR();
+                            rec.lang = 'en-US'; rec.interimResults = false; rec.maxAlternatives = 1;
+                            rec.onresult = (ev) => {
+                              const t = ev.results[0][0].transcript;
+                              setTeacherCompose(prev => ({ ...prev, topic: prev.topic ? prev.topic + ' ' + t : t }));
+                            };
+                            rec.start();
+                          }}
+                          className="absolute right-3 top-2.5 p-2.5 rounded-xl bg-gray-100 text-gray-500 hover:bg-violet-100 hover:text-violet-700 transition-all">
+                          🎤
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Write it button */}
+                    <button
+                      onClick={runCompose}
+                      disabled={teacherCompose.loading || !teacherCompose.topic.trim()}
+                      className="w-full flex items-center justify-center gap-2 bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-white font-bold py-3.5 rounded-2xl text-sm transition-all">
+                      {teacherCompose.loading
+                        ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> Writing…</>
+                        : <><span className="text-lg">✍️</span> Max, Write It For Me</>
+                      }
+                    </button>
+
+                    {teacherCompose.error && (
+                      <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-xl px-4 py-3">{teacherCompose.error}</div>
+                    )}
+
+                    {/* Result */}
+                    {teacherCompose.result && (
+                      <div className="bg-violet-50 border border-violet-200 rounded-2xl p-4 space-y-3">
+                        <div className="flex items-center gap-2 mb-1">
+                          <span className="text-lg">👨‍🏫</span>
+                          <span className="text-sm font-bold text-violet-700">Max wrote this for you:</span>
+                        </div>
+                        {teacherCompose.result.subject && (
+                          <div>
+                            <p className="text-xs font-bold text-gray-500 mb-1">Subject</p>
+                            <p className="text-sm font-semibold text-gray-800">{teacherCompose.result.subject}</p>
+                          </div>
+                        )}
+                        <div>
+                          <p className="text-xs font-bold text-gray-500 mb-1">Message</p>
+                          <textarea
+                            rows={4}
+                            value={teacherCompose.result.body || ''}
+                            onChange={e => setTeacherCompose(prev => ({ ...prev, result: { ...prev.result, body: e.target.value } }))}
+                            className="w-full border border-violet-200 rounded-xl px-3 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-violet-400 resize-none"
+                          />
+                        </div>
+                        <p className="text-xs text-violet-600">You can change anything above. When it looks good, tap the button to open it.</p>
+
+                        {/* Open in native app */}
+                        {teacherCompose.type === 'email' ? (
+                          <a
+                            href={`mailto:${encodeURIComponent(teacherCompose.result.to || teacherCompose.to)}?subject=${encodeURIComponent(teacherCompose.result.subject || 'Message')}&body=${encodeURIComponent(teacherCompose.result.body || '')}`}
+                            className="flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 rounded-2xl text-sm transition-all w-full">
+                            <span className="text-lg">📧</span> Open in Email App — Tap Send
+                          </a>
+                        ) : (
+                          <a
+                            href={`sms:${encodeURIComponent(teacherCompose.result.to || teacherCompose.to)}?body=${encodeURIComponent(teacherCompose.result.body || '')}`}
+                            className="flex items-center justify-center gap-2 bg-green-600 hover:bg-green-700 text-white font-bold py-3.5 rounded-2xl text-sm transition-all w-full">
+                            <span className="text-lg">💬</span> Open in Messages — Tap Send
+                          </a>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
 
               {/* Max's Toolbox */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
