@@ -836,6 +836,123 @@ function MemoryMaker({ onDrop, onDownload }) {
   );
 }
 
+/* ─── NoteModal — bottom-sheet for writing / reading sticker notes ──────── */
+function NoteModal({ sticker, packName, existing, onSave, onClose }) {
+  const [text, setText] = useState(existing || '');
+  const readOnly = !onSave;
+  return (
+    <div style={{ position:'fixed', inset:0, zIndex:9500, display:'flex', alignItems:'flex-end', justifyContent:'center', background:'rgba(0,0,0,0.65)' }} onClick={onClose}>
+      <div style={{ width:'100%', maxWidth:'500px', background:'#0d0d1a', borderRadius:'1.75rem 1.75rem 0 0', padding:'1.5rem 1.5rem 2rem', border:'1px solid rgba(255,255,255,0.09)' }} onClick={e => e.stopPropagation()}>
+        <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'1rem' }}>
+          <h3 style={{ color:'#fff', fontWeight:900, fontSize:'1rem' }}>📝 {existing && !onSave ? 'Sticker Note' : existing ? 'Edit Note' : 'Add Note'}</h3>
+          <button onClick={onClose} style={{ background:'none', border:'none', color:'#64748b', fontSize:'1.3rem', cursor:'pointer', lineHeight:1 }}>✕</button>
+        </div>
+        {sticker && (
+          <div style={{ display:'flex', alignItems:'center', gap:'0.75rem', marginBottom:'1rem', padding:'0.65rem', background:'rgba(255,255,255,0.04)', borderRadius:'0.85rem' }}>
+            <div style={{ width:'46px', height:'46px', background:'#fff', borderRadius:'0.5rem', overflow:'hidden', flexShrink:0 }}>
+              <img src={sticker.image_url} alt={sticker.name} style={{ width:'100%', height:'100%', objectFit:'cover' }} />
+            </div>
+            <div>
+              <p style={{ color:'#fff', fontWeight:800, fontSize:'0.85rem' }}>{sticker.emoji} {sticker.name}</p>
+              <p style={{ color:'#64748b', fontSize:'0.7rem' }}>{packName}</p>
+            </div>
+          </div>
+        )}
+        <textarea value={text} onChange={e => setText(e.target.value)} readOnly={readOnly}
+          placeholder="Write your note — a memory, inside joke, or message 💬"
+          style={{ width:'100%', minHeight:'110px', padding:'0.9rem', background:'rgba(255,255,255,0.05)', border:'1px solid rgba(255,255,255,0.1)', borderRadius:'0.85rem', color: readOnly ? '#c4b5fd' : '#fff', fontSize:'0.9rem', resize:'vertical', outline:'none', boxSizing:'border-box', fontFamily:'inherit', lineHeight:1.55 }}
+          autoFocus={!readOnly}
+        />
+        <div style={{ display:'flex', gap:'0.5rem', marginTop:'0.75rem' }}>
+          {onSave ? (
+            <>
+              <button onClick={() => { onSave(text.trim()); onClose(); }} style={{ flex:1, padding:'0.75rem', background:'linear-gradient(135deg,#8b5cf6,#ec4899)', border:'none', borderRadius:'0.85rem', color:'#fff', fontWeight:900, fontSize:'0.9rem', cursor:'pointer' }}>
+                Save Note
+              </button>
+              {existing && (
+                <button onClick={() => { onSave(''); onClose(); }} style={{ padding:'0.75rem 1.1rem', background:'rgba(239,68,68,0.15)', border:'1px solid rgba(239,68,68,0.3)', borderRadius:'0.85rem', color:'#f87171', fontWeight:700, fontSize:'0.85rem', cursor:'pointer' }}>
+                  Delete
+                </button>
+              )}
+            </>
+          ) : (
+            <button onClick={() => { onSave && onSave(text); onClose(); }} style={{ flex:1, padding:'0.75rem', background:'rgba(255,255,255,0.07)', border:'1px solid rgba(255,255,255,0.1)', borderRadius:'0.85rem', color:'#94a3b8', fontWeight:700, fontSize:'0.9rem', cursor:'pointer' }}>
+              Close
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ─── ShareButtons — every social platform, used in biz card ────────────── */
+function ShareButtons({ url, name, invoiceFooter }) {
+  const [copied, setCopied] = useState('');
+  const copyLink = (key) => {
+    navigator.clipboard?.writeText(url);
+    setCopied(key);
+    setTimeout(() => setCopied(''), 3000);
+  };
+  const msg = `Hey! Check out my digital business card 👇\n${url}`;
+  const enc = (s) => encodeURIComponent(s);
+
+  const direct = [
+    { key:'sms',      icon:'💬', label:'Text/iMessage', href:`sms:?&body=${enc(msg)}`,                                                                             bg:'rgba(16,185,129,0.14)', bd:'rgba(16,185,129,0.3)',  tc:'#34d399' },
+    { key:'email',    icon:'📧', label:'Email',          href:`mailto:?subject=${enc(`${name} — Digital Business Card`)}&body=${enc(msg + (invoiceFooter ? '\n\n'+invoiceFooter : ''))}`, bg:'rgba(99,102,241,0.14)', bd:'rgba(99,102,241,0.3)',  tc:'#a5b4fc' },
+    { key:'whatsapp', icon:'🟢', label:'WhatsApp',        href:`https://wa.me/?text=${enc(msg)}`,                                                                    bg:'rgba(37,211,102,0.12)', bd:'rgba(37,211,102,0.3)', tc:'#4ade80' },
+    { key:'facebook', icon:'👍', label:'Facebook',        href:`https://www.facebook.com/sharer/sharer.php?u=${enc(url)}`,                                           bg:'rgba(24,119,242,0.14)', bd:'rgba(24,119,242,0.3)',  tc:'#60a5fa' },
+    { key:'twitter',  icon:'🐦', label:'X / Twitter',    href:`https://twitter.com/intent/tweet?text=${enc(`Check out ${name}'s digital business card!`)}&url=${enc(url)}`, bg:'rgba(29,155,240,0.12)', bd:'rgba(29,155,240,0.3)', tc:'#38bdf8' },
+    { key:'telegram', icon:'✈️', label:'Telegram',        href:`https://t.me/share/url?url=${enc(url)}&text=${enc(`Check out my digital business card!`)}`,          bg:'rgba(0,136,204,0.14)',   bd:'rgba(0,136,204,0.3)',   tc:'#38bdf8' },
+    { key:'linkedin', icon:'💼', label:'LinkedIn',        href:`https://www.linkedin.com/sharing/share-offsite/?url=${enc(url)}`,                                    bg:'rgba(0,119,181,0.14)',   bd:'rgba(0,119,181,0.3)',   tc:'#60a5fa' },
+    { key:'threads',  icon:'🧵', label:'Threads',         href:`https://www.threads.net/intent/post?text=${enc(`${name} — Digital Business Card\n${url}`)}`,         bg:'rgba(255,255,255,0.05)', bd:'rgba(255,255,255,0.12)',tc:'#e2e8f0' },
+    { key:'reddit',   icon:'🔴', label:'Reddit',          href:`https://reddit.com/submit?url=${enc(url)}&title=${enc(`${name} — Digital Business Card`)}`,          bg:'rgba(255,69,0,0.12)',    bd:'rgba(255,69,0,0.3)',    tc:'#fb923c' },
+    { key:'pinterest',icon:'📌', label:'Pinterest',       href:`https://pinterest.com/pin/create/button/?url=${enc(url)}&description=${enc(`${name} — Digital Business Card`)}`, bg:'rgba(189,8,28,0.12)', bd:'rgba(189,8,28,0.3)', tc:'#f87171' },
+  ];
+  const copyOnly = [
+    { key:'messenger', icon:'💬', label:'Messenger',  bg:'rgba(0,132,255,0.12)',   bd:'rgba(0,132,255,0.3)',   tc:'#60a5fa' },
+    { key:'instagram', icon:'📷', label:'Instagram',  bg:'rgba(225,48,108,0.12)',  bd:'rgba(225,48,108,0.3)',  tc:'#f472b6' },
+    { key:'tiktok',    icon:'🎵', label:'TikTok',     bg:'rgba(0,0,0,0.35)',       bd:'rgba(255,255,255,0.15)',tc:'#e2e8f0' },
+    { key:'snapchat',  icon:'👻', label:'Snapchat',   bg:'rgba(255,252,0,0.08)',   bd:'rgba(255,252,0,0.22)',  tc:'#fde047' },
+    { key:'discord',   icon:'🎮', label:'Discord',    bg:'rgba(88,101,242,0.14)',  bd:'rgba(88,101,242,0.3)',  tc:'#a5b4fc' },
+    { key:'signal',    icon:'🔒', label:'Signal',     bg:'rgba(59,183,126,0.12)',  bd:'rgba(59,183,126,0.3)',  tc:'#34d399' },
+  ];
+
+  const btnBase = { display:'flex', alignItems:'center', justifyContent:'center', gap:'0.35rem', padding:'0.58rem 0.4rem', borderRadius:'0.75rem', fontWeight:800, fontSize:'0.77rem', textDecoration:'none', cursor:'pointer' };
+
+  return (
+    <div>
+      <p style={{ fontSize:'0.68rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'0.65rem' }}>📤 Send Your Card — Every Platform</p>
+      {/* Native share — mobile only, spans full width */}
+      {typeof navigator !== 'undefined' && navigator.share && (
+        <button onClick={() => navigator.share({ title:`${name} — Digital Business Card`, text:`Check out my digital business card!`, url }).catch(()=>{})}
+          style={{ width:'100%', padding:'0.75rem', borderRadius:'0.85rem', border:'none', cursor:'pointer', fontWeight:900, fontSize:'0.92rem', background:'linear-gradient(135deg,#8b5cf6,#ec4899)', color:'#fff', marginBottom:'0.5rem' }}>
+          📱 Share via Any App (Text · DM · Everywhere)
+        </button>
+      )}
+      <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'0.42rem' }}>
+        {direct.map(p => (
+          <a key={p.key} href={p.href} target={p.key === 'sms' || p.key === 'email' ? undefined : '_blank'} rel="noreferrer"
+            style={{ ...btnBase, background:p.bg, border:`1px solid ${p.bd}`, color:p.tc }}>
+            {p.icon} {p.label}
+          </a>
+        ))}
+        {copyOnly.map(p => (
+          <button key={p.key} onClick={() => copyLink(p.key)}
+            style={{ ...btnBase, background: copied===p.key ? 'rgba(16,185,129,0.2)' : p.bg, border:`1px solid ${copied===p.key ? 'rgba(16,185,129,0.5)' : p.bd}`, color: copied===p.key ? '#34d399' : p.tc }}>
+            {copied === p.key ? `✅ Copied!` : `${p.icon} ${p.label}`}
+          </button>
+        ))}
+      </div>
+      {copied && copyOnly.find(p=>p.key===copied) && (
+        <p style={{ fontSize:'0.7rem', color:'#34d399', marginTop:'0.45rem', textAlign:'center' }}>
+          ✅ Link copied — open {copyOnly.find(p=>p.key===copied).label} and paste it in a DM!
+        </p>
+      )}
+    </div>
+  );
+}
+
 /* ════════════════════════════════════════════════════════════════════════════
    MAIN STORE PAGE
 ════════════════════════════════════════════════════════════════════════════ */
@@ -848,6 +965,19 @@ function StorePage() {
   const [favorites, setFavorites] = useState(() => {
     try { return new Set(JSON.parse(localStorage.getItem('sd_favs') || '[]')); } catch { return new Set(); }
   });
+  const [stickerNotes, setStickerNotes] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('sd_notes') || '{}'); } catch { return {}; }
+  });
+  const [noteModal, setNoteModal] = useState(null); // { sticker, packName }
+
+  const saveNote = (stickerId, text) => {
+    setStickerNotes(prev => {
+      const next = { ...prev };
+      if (text) next[stickerId] = text; else delete next[stickerId];
+      localStorage.setItem('sd_notes', JSON.stringify(next));
+      return next;
+    });
+  };
 
   const [desc, setDesc]               = useState('');
   const [style, setStyle]             = useState('cartoon');
@@ -939,6 +1069,7 @@ function StorePage() {
   return (
     <div style={{ minHeight:'100vh' }}>
       {dropModal && <DropModal sticker={dropModal.sticker} packId={dropModal.packId} onClose={() => setDropModal(null)} />}
+      {noteModal && <NoteModal sticker={noteModal.sticker} packName={noteModal.packName} existing={stickerNotes[noteModal.sticker?.id] || ''} onSave={(text) => saveNote(noteModal.sticker.id, text)} onClose={() => setNoteModal(null)} />}
 
       {/* SPLATTER OVERLAY */}
       {splatter && (
@@ -1066,12 +1197,23 @@ function StorePage() {
                   <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(110px, 1fr))', gap:'0.55rem' }}>
                     {pack.stickers.map(s => (
                       <div key={s.id} style={{ background:'#fff', borderRadius:'0.85rem', overflow:'hidden', position:'relative' }}>
+                        {/* Orange dot = note attached */}
+                        {stickerNotes[s.id] && (
+                          <button onClick={e => { e.stopPropagation(); setNoteModal({ sticker:s, packName:pack.name }); }}
+                            style={{ position:'absolute', top:'6px', right:'6px', zIndex:10, width:'13px', height:'13px', borderRadius:'50%', background:'#f97316', border:'2px solid #fff', cursor:'pointer', padding:0, boxShadow:'0 0 8px #f9731666', animation:'pulse-glow 2s ease-in-out infinite' }}
+                            title="View note" />
+                        )}
                         <StickerImage src={s.image_url} alt={s.name} emoji={s.emoji}
-                          onClick={() => triggerSplatter(s)}
+                          onClick={() => stickerNotes[s.id] ? setNoteModal({ sticker:s, packName:pack.name }) : triggerSplatter(s)}
                           style={{ width:'100%', aspectRatio:'1', cursor:'pointer' }} />
                         <div style={{ position:'absolute', bottom:0, left:0, right:0, padding:'0.4rem 0.5rem', background:'rgba(0,0,0,0.82)', display:'flex', alignItems:'center', justifyContent:'space-between' }}>
-                          <span style={{ fontSize:'0.58rem', color:'#fff', fontWeight:700, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', maxWidth:'55px' }}>{s.emoji} {s.name}</span>
-                          <StickerActions s={s} pack={pack} />
+                          <span style={{ fontSize:'0.58rem', color:'#fff', fontWeight:700, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', maxWidth:'45px' }}>{s.emoji} {s.name}</span>
+                          <div style={{ display:'flex', alignItems:'center', gap:'0.15rem' }}>
+                            <button onClick={e => { e.stopPropagation(); setNoteModal({ sticker:s, packName:pack.name }); }}
+                              style={{ background:'none', border:'none', cursor:'pointer', fontSize:'0.78rem', padding:'2px', lineHeight:1, color: stickerNotes[s.id] ? '#f97316' : '#64748b' }}
+                              title={stickerNotes[s.id] ? 'Edit note' : 'Add note'}>📝</button>
+                            <StickerActions s={s} pack={pack} />
+                          </div>
                         </div>
                       </div>
                     ))}
@@ -1400,30 +1542,12 @@ function BizCardViewPage({ cardId }) {
           )}
 
           {/* Share buttons */}
-          <div style={{ display:'flex', flexDirection:'column', gap:'0.5rem', marginBottom:'1.25rem' }}>
-            <button onClick={shareCard}
-              style={{ width:'100%', padding:'0.8rem', borderRadius:'0.9rem', border:'none', cursor:'pointer', fontWeight:900, fontSize:'0.95rem', background:`linear-gradient(135deg,${c},${c}cc)`, color:'#fff', boxShadow:`0 4px 20px ${c}55` }}>
-              📱 Share This Card
+          <div style={{ marginBottom:'1.25rem' }}>
+            <button onClick={downloadVCard}
+              style={{ width:'100%', padding:'0.75rem', borderRadius:'0.85rem', border:`1px solid ${c}44`, cursor:'pointer', fontWeight:900, fontSize:'0.9rem', background:`${c}22`, color:'#fff', marginBottom:'0.6rem' }}>
+              {vcardDone ? '✅ Saved to Contacts!' : '📇 Save Contact (add to phone)'}
             </button>
-            <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'0.5rem' }}>
-              <a href={`sms:?&body=Check out my card: ${cardUrl}`}
-                style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:'0.4rem', padding:'0.6rem', borderRadius:'0.75rem', background:'rgba(16,185,129,0.12)', border:'1px solid rgba(16,185,129,0.25)', color:'#34d399', fontWeight:800, fontSize:'0.78rem', textDecoration:'none' }}>
-                💬 Text Me
-              </a>
-              <a href={`https://m.me/`} target="_blank" rel="noreferrer"
-                onClick={e => { e.preventDefault(); navigator.clipboard?.writeText(cardUrl); alert('Link copied — paste it in Messenger!'); }}
-                style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:'0.4rem', padding:'0.6rem', borderRadius:'0.75rem', background:'rgba(0,132,255,0.12)', border:'1px solid rgba(0,132,255,0.25)', color:'#60a5fa', fontWeight:800, fontSize:'0.78rem', textDecoration:'none', cursor:'pointer' }}>
-                💬 Messenger
-              </a>
-              <a href={`https://wa.me/?text=${encodeURIComponent(`Check out my digital business card! ${cardUrl}`)}`} target="_blank" rel="noreferrer"
-                style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:'0.4rem', padding:'0.6rem', borderRadius:'0.75rem', background:'rgba(37,211,102,0.1)', border:'1px solid rgba(37,211,102,0.25)', color:'#4ade80', fontWeight:800, fontSize:'0.78rem', textDecoration:'none' }}>
-                💚 WhatsApp
-              </a>
-              <button onClick={downloadVCard}
-                style={{ padding:'0.6rem', borderRadius:'0.75rem', border:'1px solid rgba(255,255,255,0.1)', background:'rgba(255,255,255,0.05)', color:'#94a3b8', fontWeight:800, fontSize:'0.78rem', cursor:'pointer' }}>
-                {vcardDone ? '✅ Saved!' : '📇 Save Contact'}
-              </button>
-            </div>
+            <ShareButtons url={cardUrl} name={card.name || ''} />
           </div>
 
           {/* QR code */}
@@ -1577,42 +1701,7 @@ function BizCardBuilder({ packs }) {
 
             {/* Delivery methods */}
             <div style={{ background:'rgba(139,92,246,0.08)', border:'1px solid rgba(139,92,246,0.2)', borderRadius:'1rem', padding:'1rem' }}>
-              <p style={{ fontSize:'0.72rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'0.75rem' }}>📤 Send Your Card</p>
-              <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'0.5rem' }}>
-                {/* Native share — opens SMS, iMessage, IG DM, WhatsApp, etc. */}
-                {typeof navigator !== 'undefined' && navigator.share && (
-                  <button onClick={() => navigator.share({ title:`${form.name || ''} — Digital Business Card`, text:`Check out my digital business card:`, url: saved.link }).catch(()=>{})}
-                    style={{ padding:'0.65rem 0.5rem', borderRadius:'0.75rem', border:'none', cursor:'pointer', fontWeight:800, fontSize:'0.82rem', background:'linear-gradient(135deg,#8b5cf6,#ec4899)', color:'#fff', gridColumn:'1/-1' }}>
-                    📱 Share via Text / DM / Any App
-                  </button>
-                )}
-                {/* SMS */}
-                <a href={`sms:?&body=Hey! Here's my digital business card — ${saved.link}`}
-                  style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:'0.4rem', padding:'0.6rem 0.4rem', borderRadius:'0.75rem', background:'rgba(16,185,129,0.15)', border:'1px solid rgba(16,185,129,0.3)', color:'#34d399', fontWeight:800, fontSize:'0.8rem', textDecoration:'none' }}>
-                  💬 Text Message
-                </a>
-                {/* Email */}
-                <a href={`mailto:?subject=${encodeURIComponent(`${form.name||'My'} Digital Business Card`)}&body=${encodeURIComponent(`Hey,\n\nCheck out my digital business card:\n${saved.link}\n\n${invoiceFooter}`)}`}
-                  style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:'0.4rem', padding:'0.6rem 0.4rem', borderRadius:'0.75rem', background:'rgba(99,102,241,0.15)', border:'1px solid rgba(99,102,241,0.3)', color:'#a5b4fc', fontWeight:800, fontSize:'0.8rem', textDecoration:'none' }}>
-                  📧 Email
-                </a>
-                {/* WhatsApp */}
-                <a href={`https://wa.me/?text=${encodeURIComponent(`Hey! Here's my digital business card 👇\n${saved.link}`)}`} target="_blank" rel="noreferrer"
-                  style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:'0.4rem', padding:'0.6rem 0.4rem', borderRadius:'0.75rem', background:'rgba(37,211,102,0.12)', border:'1px solid rgba(37,211,102,0.3)', color:'#4ade80', fontWeight:800, fontSize:'0.8rem', textDecoration:'none' }}>
-                  💚 WhatsApp
-                </a>
-                {/* Messenger */}
-                <a href={`https://m.me/`} target="_blank" rel="noreferrer"
-                  onClick={e => { e.preventDefault(); copy(`Hey! Here's my digital business card:\n${saved.link}`); alert('Link copied — paste it in Messenger!'); }}
-                  style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:'0.4rem', padding:'0.6rem 0.4rem', borderRadius:'0.75rem', background:'rgba(0,132,255,0.12)', border:'1px solid rgba(0,132,255,0.3)', color:'#60a5fa', fontWeight:800, fontSize:'0.8rem', textDecoration:'none', cursor:'pointer' }}>
-                  💬 Messenger
-                </a>
-                {/* Copy message */}
-                <button onClick={() => copy(`Hey! Check out my digital business card:\n${saved.link}`)}
-                  style={{ padding:'0.6rem 0.4rem', borderRadius:'0.75rem', border:'1px solid rgba(255,255,255,0.1)', background:'rgba(255,255,255,0.05)', color:'#94a3b8', fontWeight:700, fontSize:'0.8rem', cursor:'pointer' }}>
-                  📋 Copy Message
-                </button>
-              </div>
+              <ShareButtons url={saved.link} name={form.name || 'My'} invoiceFooter={invoiceFooter} />
             </div>
 
             {/* Invoice Footer */}

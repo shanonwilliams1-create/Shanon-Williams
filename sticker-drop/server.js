@@ -378,6 +378,23 @@ const SPORTS_PACKS = [
       { id: 'col-12', name: 'Alma Mater',  emoji: '🏛️', prompt: 'classic university building with campus pride, cartoon sticker art, thick black outline, flat design, white background' },
     ],
   },
+  {
+    id: 'prank-squad', name: 'Prank Squad', emoji: '😈',
+    tagline: 'Harmless pranks for phones, screens & group chats',
+    color: '#ef4444', glow: 'rgba(239,68,68,0.4)',
+    stickers: [
+      { id: 'prk-1',  name: 'Cracked Screen',  emoji: '📱', prompt: 'cracked shattered phone screen with spider web cracks, cartoon sticker art, thick black outline, flat design, white background, no text' },
+      { id: 'prk-2',  name: 'Blue Screen',     emoji: '💻', prompt: 'computer blue screen of death error screen, pixel cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'prk-3',  name: 'Low Battery',     emoji: '🪫', prompt: 'phone battery at 1% almost dead red warning, cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'prk-4',  name: 'Buffering',       emoji: '⏳', prompt: 'loading buffering spinning wheel stuck 0%, cartoon sticker art, thick black outline, flat design, white background' },
+      { id: 'prk-5',  name: 'Fake Virus',      emoji: '🦠', prompt: 'cartoon virus alert pop-up warning computer, funny sticker art, thick black outline, flat design, white background' },
+      { id: 'prk-6',  name: 'Storage Full',    emoji: '📦', prompt: 'phone storage completely full overflowing box cartoon, sticker art, thick black outline, flat design, white background' },
+      { id: 'prk-7',  name: 'Boss Alert',      emoji: '🚨', prompt: 'red flashing alert siren boss is coming warning, cartoon sticker art, thick black outline, flat design, white background, no text' },
+      { id: 'prk-8',  name: 'Sticky Note',     emoji: '📝', prompt: 'yellow sticky post-it note on monitor screen cartoon, sticker art, thick black outline, flat design, white background' },
+      { id: 'prk-9',  name: 'Ghost Caller',    emoji: '👻', prompt: 'cartoon ghost holding a ringing phone, spooky cute sticker art, thick black outline, flat design, white background' },
+      { id: 'prk-10', name: 'Update Loop',     emoji: '🔄', prompt: 'computer screen stuck in update loop installing 0% cartoon, pixel art sticker, thick black outline, flat design, white background' },
+    ],
+  },
 ];
 
 function stickerUrl(s) {
