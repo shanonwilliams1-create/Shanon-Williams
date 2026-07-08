@@ -154,9 +154,9 @@ async function warmTtsCache() {
   if (!ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) return;
   const phrases = [
     // Rachel's opening greeting (no firm name — generic version used for demo / missing config)
-    `Hello, thank you for calling. I'm Rachel, your AI intake assistant. Briefly, what can I help you with today?`,
+    `Hello, thank you for calling. This call may be monitored or recorded for quality assurance purposes. I'm Rachel, your AI intake assistant. Briefly, what can I help you with today?`,
     // Spanish opening greeting
-    `Hola, gracias por llamar. Soy Rachel, su asistente virtual. En pocas palabras, ¿en qué le puedo ayudar hoy?`,
+    `Hola, gracias por llamar. Esta llamada puede ser monitoreada o grabada con fines de control de calidad. Soy Rachel, su asistente virtual. En pocas palabras, ¿en qué le puedo ayudar hoy?`,
     // Routing prompt
     `Hi there! How can we help you today? You can speak with an attorney right now, schedule a phone consultation, or schedule an in-person visit. Just let me know which works best for you.`,
     // Intake step 0 — case type
@@ -3318,13 +3318,13 @@ function getCurrentPhasePrompt(session) {
 
 const phoneGreeting = (firmName) =>
   firmName
-    ? `Hello, thank you for calling ${firmName}. I'm Rachel, your AI intake assistant. Briefly, what can I help you with today?`
-    : `Hello, thank you for calling. I'm Rachel, your AI intake assistant. Briefly, what can I help you with today?`;
+    ? `Hello, thank you for calling ${firmName}. This call may be monitored or recorded for quality assurance purposes. I'm Rachel, your AI intake assistant. Briefly, what can I help you with today?`
+    : `Hello, thank you for calling. This call may be monitored or recorded for quality assurance purposes. I'm Rachel, your AI intake assistant. Briefly, what can I help you with today?`;
 
 const phoneGreetingEs = (firmName) =>
   firmName
-    ? `Hola, gracias por llamar a ${firmName}. Soy Rachel, su asistente virtual. En pocas palabras, ¿en qué le puedo ayudar hoy?`
-    : `Hola, gracias por llamar. Soy Rachel, su asistente virtual. En pocas palabras, ¿en qué le puedo ayudar hoy?`;
+    ? `Hola, gracias por llamar a ${firmName}. Esta llamada puede ser monitoreada o grabada con fines de control de calidad. Soy Rachel, su asistente virtual. En pocas palabras, ¿en qué le puedo ayudar hoy?`
+    : `Hola, gracias por llamar. Esta llamada puede ser monitoreada o grabada con fines de control de calidad. Soy Rachel, su asistente virtual. En pocas palabras, ¿en qué le puedo ayudar hoy?`;
 
 const phoneIntroPrompt = phoneGreeting;
 
