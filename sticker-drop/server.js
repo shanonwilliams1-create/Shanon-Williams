@@ -465,6 +465,34 @@ app.post('/api/checkout', async (req, res) => {
     return res.status(503).json({ error: 'Payments launching soon — everything is free during beta!' });
   }
   const { pack_id } = req.body;
+
+  // Digital business card monthly subscription
+  if (pack_id === 'biz_monthly') {
+    try {
+      const { result } = await squareClient.checkoutApi.createPaymentLink({
+        idempotencyKey: `biz_monthly-${Date.now()}`,
+        order: {
+          locationId: process.env.SQUARE_LOCATION_ID,
+          lineItems: [{
+            name: 'StickerDrop — Digital Business Card (Monthly)',
+            quantity: '1',
+            note: 'Unlimited digital business cards for 30 days',
+            basePriceMoney: { amount: BigInt(99), currency: 'USD' },
+          }],
+          referenceId: 'biz_monthly',
+        },
+        checkoutOptions: {
+          redirectUrl: `${SITE_URL}/success?pack=biz_monthly`,
+          merchantSupportEmail: process.env.SUPPORT_EMAIL || '',
+        },
+      });
+      return res.json({ url: result.paymentLink.url });
+    } catch (err) {
+      console.error('Checkout error:', err);
+      return res.status(500).json({ error: 'Could not create checkout — please try again.' });
+    }
+  }
+
   const pack = SPORTS_PACKS.find(p => p.id === pack_id);
   if (!pack) return res.status(404).json({ error: 'Pack not found' });
 
@@ -506,6 +534,16 @@ app.get('/api/verify-purchase', async (req, res) => {
     const order = result.order;
     if (order?.state === 'COMPLETED') {
       const pack_id = order.referenceId || '';
+      if (pack_id === 'biz_monthly') {
+        const result2 = {
+          paid: true, pack_id: 'biz_monthly',
+          pack_name: 'Digital Business Card — Monthly',
+          paid_at: new Date().toISOString(),
+          expires_at: Date.now() + 30 * 24 * 60 * 60 * 1000,
+        };
+        purchases.set(order_id, result2);
+        return res.json(result2);
+      }
       const pack    = SPORTS_PACKS.find(p => p.id === pack_id);
       const result2 = {
         paid: true, pack_id,

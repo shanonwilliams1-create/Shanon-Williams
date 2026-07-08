@@ -186,9 +186,13 @@ function SuccessPage() {
       .then(r => r.json())
       .then(d => {
         if (d.paid) {
-          const purchased = JSON.parse(localStorage.getItem('sd_purchased') || '[]');
-          if (!purchased.includes(d.pack_id)) purchased.push(d.pack_id);
-          localStorage.setItem('sd_purchased', JSON.stringify(purchased));
+          if (d.pack_id === 'biz_monthly' && d.expires_at) {
+            localStorage.setItem('sd_biz_expires', String(d.expires_at));
+          } else {
+            const purchased = JSON.parse(localStorage.getItem('sd_purchased') || '[]');
+            if (!purchased.includes(d.pack_id)) purchased.push(d.pack_id);
+            localStorage.setItem('sd_purchased', JSON.stringify(purchased));
+          }
           setPackName(d.pack_name || packId);
           setStatus('success');
         } else {
@@ -2173,6 +2177,52 @@ function BizCardBuilder({ packs }) {
 
   const inputStyle = { width:'100%', padding:'0.65rem 0.85rem', borderRadius:'0.7rem', border:'1px solid rgba(255,255,255,0.1)', background:'rgba(255,255,255,0.05)', color:'#fff', fontSize:'0.88rem', outline:'none', boxSizing:'border-box' };
   const labelStyle = { fontSize:'0.68rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', display:'block', marginBottom:'0.35rem' };
+
+  const [subChecking, setSubChecking] = useState(false);
+  const isSubscribed = parseInt(localStorage.getItem('sd_biz_expires') || '0') > Date.now();
+
+  const subscribe = async () => {
+    setSubChecking(true);
+    try {
+      const r = await fetch('/api/checkout', { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify({ pack_id:'biz_monthly' }) });
+      const d = await r.json();
+      if (d.url) { window.location.href = d.url; return; }
+      alert(d.error || 'Could not start checkout.');
+    } catch { alert('Could not connect. Try again.'); }
+    setSubChecking(false);
+  };
+
+  if (!isSubscribed) {
+    return (
+      <main style={{ maxWidth:'520px', margin:'0 auto', padding:'3rem 1.25rem 6rem', textAlign:'center' }}>
+        <div style={{ fontSize:'3.5rem', marginBottom:'0.75rem' }}>💼</div>
+        <h1 style={{ fontWeight:900, fontSize:'clamp(1.75rem,5vw,2.4rem)', marginBottom:'0.5rem', background:'linear-gradient(90deg,#a78bfa,#10b981)', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent' }}>Digital Business Card</h1>
+        <p style={{ color:'#64748b', fontSize:'0.9rem', marginBottom:'2.5rem' }}>Your permanent link — share it everywhere.</p>
+
+        <div style={{ background:'linear-gradient(145deg,rgba(124,58,237,0.15),rgba(16,185,129,0.08))', border:'1px solid rgba(124,58,237,0.35)', borderRadius:'1.5rem', padding:'2rem 1.5rem', marginBottom:'1.5rem' }}>
+          <div style={{ fontWeight:900, fontSize:'2.5rem', color:'#fff', lineHeight:1, marginBottom:'0.25rem' }}>$0.99</div>
+          <div style={{ color:'#94a3b8', fontSize:'0.85rem', marginBottom:'1.75rem' }}>per month · cancel anytime</div>
+          <ul style={{ listStyle:'none', padding:0, margin:'0 0 1.75rem', display:'flex', flexDirection:'column', gap:'0.65rem', textAlign:'left' }}>
+            {[
+              '💼 Permanent shareable card link',
+              '✏️ Edit your info anytime',
+              '📊 See how many people viewed it',
+              '📎 Attach to every sticker drop automatically',
+              '🔗 Works in texts, DMs & invoices',
+            ].map(f => (
+              <li key={f} style={{ display:'flex', alignItems:'center', gap:'0.6rem', color:'#cbd5e1', fontSize:'0.88rem' }}>
+                <span>{f}</span>
+              </li>
+            ))}
+          </ul>
+          <button onClick={subscribe} disabled={subChecking} style={{ width:'100%', padding:'0.9rem', borderRadius:'999px', border:'none', background: subChecking ? 'rgba(255,255,255,0.1)' : 'linear-gradient(135deg,#7c3aed,#10b981)', color:'#fff', fontWeight:900, fontSize:'1rem', cursor: subChecking ? 'default' : 'pointer', transition:'opacity 0.15s' }}>
+            {subChecking ? '⏳ Loading...' : '🚀 Subscribe for $0.99/mo'}
+          </button>
+        </div>
+        <p style={{ color:'#475569', fontSize:'0.75rem' }}>Secure checkout via Square. Your card is charged $0.99 today and renews monthly.</p>
+      </main>
+    );
+  }
 
   return (
     <main style={{ maxWidth:'680px', margin:'0 auto', padding:'2.5rem 1.25rem 6rem' }}>
