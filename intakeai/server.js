@@ -177,11 +177,10 @@ async function warmTtsCache() {
       const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}`, {
         method: 'POST',
         headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings: { stability: 0.55, similarity_boost: 0.75, speed: 0.75 }, output_format: 'pcm_16000' }),
+        body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings: { stability: 0.55, similarity_boost: 0.75, speed: 0.75 }, output_format: 'mp3_44100_64' }),
       });
       if (r.ok) {
-        const pcm16 = Buffer.from(await r.arrayBuffer());
-        const buf = buildPcm8kWav(downsample16kTo8k(pcm16));
+        const buf = Buffer.from(await r.arrayBuffer());
         ttsCache.set(text, buf);
         cached++;
         console.log(`[tts-warm] Cached (${cached}/${phrases.length}): "${text.slice(0, 55)}…"`);
@@ -2545,15 +2544,15 @@ app.get('/api/tts', async (req, res) => {
   if (!text) return res.status(404).end();
   if (!ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) return res.status(503).end();
 
-  const sendWav = (buf) => {
-    res.setHeader('Content-Type', 'audio/wav');
+  const sendMp3 = (buf) => {
+    res.setHeader('Content-Type', 'audio/mpeg');
     res.setHeader('Content-Length', buf.length);
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.setHeader('Accept-Ranges', 'none');
     res.send(buf);
   };
 
-  if (ttsCache.has(text)) return sendWav(ttsCache.get(text));
+  if (ttsCache.has(text)) return sendMp3(ttsCache.get(text));
 
   try {
     const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}/stream`, {
@@ -2563,18 +2562,22 @@ app.get('/api/tts', async (req, res) => {
         text,
         model_id: 'eleven_turbo_v2',
         voice_settings: { stability: 0.75, similarity_boost: 0.75, speed: 0.75 },
-        output_format: 'pcm_16000',
+        output_format: 'mp3_44100_64',
       }),
     });
-    if (!r.ok) throw new Error(`ElevenLabs ${r.status}: ${await r.text()}`);
+    if (!r.ok) {
+      const errBody = await r.text();
+      console.error(`[tts] ElevenLabs ${r.status}: ${errBody}`);
+      return res.status(500).end();
+    }
 
-    const pcm16 = Buffer.from(await r.arrayBuffer());
-    const wav = buildPcm8kWav(downsample16kTo8k(pcm16));
+    const mp3 = Buffer.from(await r.arrayBuffer());
+    console.log(`[tts] OK bytes=${mp3.length} text="${text.slice(0, 60)}"`);
     if (ttsCache.size > 200) ttsCache.delete(ttsCache.keys().next().value);
-    ttsCache.set(text, wav);
-    sendWav(wav);
+    ttsCache.set(text, mp3);
+    sendMp3(mp3);
   } catch (e) {
-    console.error('[tts]', e.message);
+    console.error('[tts] fetch error:', e.message);
     if (!res.headersSent) res.status(500).end();
   }
 });
