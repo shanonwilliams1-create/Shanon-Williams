@@ -881,6 +881,8 @@ export default function AttorneyDashboard() {
   const [teacherPhotoB64, setTeacherPhotoB64] = useState(null);
   const [teacherListening, setTeacherListening] = useState(false);
   const [pwaPrompt, setPwaPrompt]             = useState(null);
+  const [teacherQuietMode, setTeacherQuietMode] = useState(false);
+  const [teacherFlash, setTeacherFlash]       = useState(false);
 
   // ── Quick Outreach from Lead Card (Feature 32) ────────────────────────────
   const [leadOutreach, setLeadOutreach]             = useState({}); // token → messages[]
@@ -2980,13 +2982,19 @@ export default function AttorneyDashboard() {
     ctx.restore();
   };
 
-  const speakInstruction = (text) => {
-    if (!text || !window.speechSynthesis) return;
+  const speakInstruction = (text, forceQuiet = false) => {
+    if (!text) return;
+    // Always flash + vibrate to get attention
+    setTeacherFlash(true);
+    setTimeout(() => setTeacherFlash(false), 600);
+    if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+    // Voice — skip if quiet mode
+    if (forceQuiet || teacherQuietMode) return;
+    if (!window.speechSynthesis) return;
     window.speechSynthesis.cancel();
     const utt = new SpeechSynthesisUtterance(text);
     utt.rate  = 0.88;
     utt.pitch = 1.05;
-    // Prefer a friendly voice if available
     const voices = window.speechSynthesis.getVoices();
     const friendly = voices.find(v => /samantha|karen|daniel|google us|google uk/i.test(v.name));
     if (friendly) utt.voice = friendly;
@@ -9871,14 +9879,35 @@ export default function AttorneyDashboard() {
                   <div className="w-16 h-16 rounded-2xl bg-white/20 flex items-center justify-center text-4xl shadow-inner flex-shrink-0">
                     👨‍🏫
                   </div>
-                  <div>
+                  <div className="flex-1 min-w-0">
                     <h2 className="text-xl font-extrabold tracking-tight">Max Teacher</h2>
                     <p className="text-violet-200 text-sm mt-0.5 leading-snug">
-                      Share your screen and Max will watch what you're doing.<br />
-                      He'll tell you exactly what to tap or click — step by step.
+                      {isMobile ? 'Take a photo of your screen — Max will tell you exactly what to tap.' : 'Share your screen and Max will watch what you\'re doing — step by step.'}
                     </p>
                   </div>
+                  {/* Quiet mode toggle */}
+                  <button
+                    onClick={() => {
+                      const next = !teacherQuietMode;
+                      setTeacherQuietMode(next);
+                      if (!next && window.speechSynthesis) window.speechSynthesis.cancel();
+                    }}
+                    title={teacherQuietMode ? 'Quiet mode ON — tap to turn voice back on' : 'Voice ON — tap for quiet mode'}
+                    className={`flex-shrink-0 flex flex-col items-center gap-1 px-3 py-2 rounded-xl border transition-all ${
+                      teacherQuietMode
+                        ? 'bg-gray-800/60 border-gray-600 text-gray-300'
+                        : 'bg-white/20 border-white/30 text-white hover:bg-white/30'
+                    }`}>
+                    <span className="text-xl">{teacherQuietMode ? '🔇' : '🔊'}</span>
+                    <span className="text-[10px] font-bold uppercase tracking-wider">{teacherQuietMode ? 'Quiet' : 'Voice'}</span>
+                  </button>
                 </div>
+                {teacherQuietMode && (
+                  <div className="mt-3 flex items-center gap-2 bg-gray-800/50 rounded-xl px-3 py-2 text-sm text-gray-300">
+                    <span>🔇</span>
+                    <span>Quiet mode is on — Max will <strong className="text-white">flash the screen</strong> and <strong className="text-white">vibrate your phone</strong> when he has something to say. Check the instruction card.</span>
+                  </div>
+                )}
               </div>
 
               {/* PWA install prompt */}
@@ -10019,31 +10048,40 @@ export default function AttorneyDashboard() {
 
               {/* Max's Instruction */}
               {teacherStep && (
-                <div className="bg-white rounded-2xl border-2 border-violet-200 shadow-md p-5 space-y-3">
+                <div className={`rounded-2xl border-2 shadow-md p-5 space-y-3 transition-all duration-150 ${
+                  teacherFlash
+                    ? 'bg-violet-600 border-violet-600 scale-[1.02]'
+                    : 'bg-white border-violet-200'
+                }`}>
                   <div className="flex items-center gap-2 mb-1">
                     <span className="text-2xl">👨‍🏫</span>
-                    <span className="text-sm font-bold text-violet-700 uppercase tracking-wide">Max Says</span>
+                    <span className={`text-sm font-bold uppercase tracking-wide ${teacherFlash ? 'text-white' : 'text-violet-700'}`}>Max Says</span>
                     {teacherStep.done && (
                       <span className="ml-auto text-xs font-bold bg-green-100 text-green-700 px-3 py-1 rounded-full">✅ Done!</span>
+                    )}
+                    {teacherQuietMode && (
+                      <span className="ml-auto text-xs font-bold bg-gray-100 text-gray-600 px-3 py-1 rounded-full flex items-center gap-1">
+                        🔇 Quiet
+                      </span>
                     )}
                   </div>
 
                   {/* Main instruction — BIG text for easy reading */}
-                  <p className="text-xl font-bold text-gray-900 leading-snug">
+                  <p className={`text-xl font-bold leading-snug ${teacherFlash ? 'text-white' : 'text-gray-900'}`}>
                     {teacherStep.instruction}
                   </p>
 
                   {teacherStep.click_desc && (
-                    <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
-                      <p className="text-sm text-amber-800 font-medium">
+                    <div className={`rounded-xl px-4 py-3 ${teacherFlash ? 'bg-white/20' : 'bg-amber-50 border border-amber-200'}`}>
+                      <p className={`text-sm font-medium ${teacherFlash ? 'text-white' : 'text-amber-800'}`}>
                         👆 <strong>Look for:</strong> {teacherStep.click_desc}
                       </p>
                     </div>
                   )}
 
-                  {/* Speak button */}
+                  {/* Speak / re-read button */}
                   <button
-                    onClick={() => speakInstruction(teacherStep.spoken || teacherStep.instruction)}
+                    onClick={() => speakInstruction(teacherStep.spoken || teacherStep.instruction, false)}
                     className="flex items-center gap-2 bg-violet-50 hover:bg-violet-100 text-violet-700 text-sm font-bold px-4 py-2.5 rounded-xl border border-violet-200 transition-all w-full justify-center">
                     🔊 Read It Out Loud
                   </button>
