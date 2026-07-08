@@ -12880,6 +12880,46 @@ export default function AttorneyDashboard() {
                 )}
               </div>
 
+              {/* Sticker Store */}
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                <div className="flex items-center justify-between mb-3">
+                  <div>
+                    <p className="text-sm font-bold text-gray-800">🎨 AI Sticker Store</p>
+                    <p className="text-xs text-gray-400 mt-0.5">Digital stickers for texts, emails & your business card</p>
+                  </div>
+                  <a href="/stickers" target="_blank" rel="noreferrer"
+                    className="text-xs font-bold px-3 py-1.5 rounded-xl bg-gradient-to-r from-violet-500 to-pink-500 text-white hover:opacity-90 transition-all">
+                    Open Store ↗
+                  </a>
+                </div>
+                <div className="grid grid-cols-3 gap-2 mb-3">
+                  {[
+                    { label: 'Boss Moves', emoji: '💼', color: '#7c3aed' },
+                    { label: 'Teen Fire', emoji: '⚡', color: '#dc2626' },
+                    { label: 'Celebrations', emoji: '🎉', color: '#d97706' },
+                    { label: 'Love & Vibes', emoji: '💕', color: '#db2777' },
+                    { label: 'Legal Eagles', emoji: '⚖️', color: '#1d4ed8' },
+                    { label: 'Hustle', emoji: '🏀', color: '#059669' },
+                  ].map(p => (
+                    <a key={p.label} href="/stickers" target="_blank" rel="noreferrer"
+                      className="flex flex-col items-center gap-1 bg-gray-50 rounded-xl py-2.5 hover:bg-gray-100 transition-all text-center no-underline">
+                      <span className="text-lg">{p.emoji}</span>
+                      <span className="text-[10px] font-bold text-gray-600">{p.label}</span>
+                    </a>
+                  ))}
+                </div>
+                <div className="flex gap-2">
+                  <div className="flex-1 bg-violet-50 rounded-xl p-3 text-center">
+                    <p className="text-xs font-bold text-violet-700">✨ AI Custom</p>
+                    <p className="text-[10px] text-violet-500 mt-0.5">Describe any sticker — AI creates it</p>
+                  </div>
+                  <div className="flex-1 bg-pink-50 rounded-xl p-3 text-center">
+                    <p className="text-xs font-bold text-pink-700">💰 From $0.99/mo</p>
+                    <p className="text-[10px] text-pink-500 mt-0.5">All packs, unlimited downloads</p>
+                  </div>
+                </div>
+              </div>
+
               {/* Max's Toolbox */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
                 <p className="text-sm font-bold text-gray-800 mb-3">🧰 Max's Toolbox — What He Can Help With</p>
@@ -12900,6 +12940,7 @@ export default function AttorneyDashboard() {
                     ['📱','Get social media views'],
                     ['🎬','Make & edit videos'],
                     ['🎨','AI artwork creator'],
+                    ['🎭','AI sticker store'],
                     ['📠','Send a fax'],
                     ['🌐','Auto language detection'],
                     ['🌐','Translate any language'],

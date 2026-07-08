@@ -25897,6 +25897,257 @@ Return ONLY valid JSON (no markdown):
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── STICKER STORE ─────────────────────────────────────────────────────────────
+
+const STICKER_PACKS = [
+  {
+    id: 'boss-moves', name: 'Boss Moves', emoji: '💼',
+    description: 'For professionals and entrepreneurs',
+    color: '#7c3aed',
+    stickers: [
+      { id: 'boss-1', name: 'Rocket Launch',   emoji: '🚀', prompt: 'rocket ship launching with sparkle stars, cute sticker art, thick black outline, flat design, white background, no text, no watermark' },
+      { id: 'boss-2', name: 'Gold Trophy',     emoji: '🏆', prompt: 'shiny gold trophy cup with star on top, cute sticker art, thick black outline, flat design, white background, no text' },
+      { id: 'boss-3', name: 'Money Bag',       emoji: '💰', prompt: 'green money bag with dollar sign, cute sticker art, thick black outline, flat illustration, white background, no text' },
+      { id: 'boss-4', name: 'Crown Boss',      emoji: '👑', prompt: 'golden crown with colorful gems, cute sticker art, thick black outline, flat design, white background, no text' },
+      { id: 'boss-5', name: 'Fire Power',      emoji: '🔥', prompt: 'orange red flame fire, cute sticker art, thick black outline, flat design, white background, no text' },
+      { id: 'boss-6', name: 'Handshake Deal',  emoji: '🤝', prompt: 'two hands shaking deal, cute sticker art, thick black outline, flat illustration, white background, no text' },
+      { id: 'boss-7', name: 'Lightning Bolt',  emoji: '⚡', prompt: 'yellow lightning bolt with stars, cute sticker art, thick black outline, flat design, white background, no text' },
+      { id: 'boss-8', name: 'Thumbs Up',       emoji: '👍', prompt: 'thumbs up hand gesture, cute sticker art, thick black outline, flat illustration, white background, no text' },
+    ],
+  },
+  {
+    id: 'legal-eagles', name: 'Legal Eagles', emoji: '⚖️',
+    description: 'Attorney and legal themed stickers',
+    color: '#1d4ed8',
+    stickers: [
+      { id: 'law-1', name: 'Scales of Justice', emoji: '⚖️', prompt: 'golden scales of justice balanced, cute sticker art, thick black outline, flat design, white background, no text' },
+      { id: 'law-2', name: 'Power Gavel',       emoji: '🔨', prompt: 'wooden judge gavel with impact stars, cute sticker art, thick black outline, flat design, white background, no text' },
+      { id: 'law-3', name: 'Law Books',         emoji: '📚', prompt: 'stack of colorful law books, cute sticker art, thick black outline, flat illustration, white background, no text' },
+      { id: 'law-4', name: 'Victory Check',     emoji: '✅', prompt: 'green checkmark with star burst, cute sticker art, thick black outline, flat design, white background, no text' },
+      { id: 'law-5', name: 'Shield Guard',      emoji: '🛡️', prompt: 'blue shield with gold star, cute sticker art, thick black outline, flat design, white background, no text' },
+      { id: 'law-6', name: 'Briefcase Pro',     emoji: '💼', prompt: 'brown leather briefcase with lock clasp, cute sticker art, thick black outline, flat illustration, white background, no text' },
+    ],
+  },
+  {
+    id: 'teen-fire', name: 'Teen Fire', emoji: '⚡',
+    description: 'Youth energy — express yourself',
+    color: '#dc2626',
+    stickers: [
+      { id: 'teen-1', name: 'Cool Shades',   emoji: '😎', prompt: 'cool face wearing sunglasses smiling, kawaii sticker art, thick black outline, flat cartoon, white background, no text' },
+      { id: 'teen-2', name: 'Peace Out',     emoji: '✌️', prompt: 'peace sign hand gesture with rainbow colors, cute sticker art, thick black outline, flat design, white background, no text' },
+      { id: 'teen-3', name: 'Shooting Star', emoji: '⭐', prompt: 'shooting star with sparkle trail, cute sticker art, thick black outline, yellow gold, flat design, white background, no text' },
+      { id: 'teen-4', name: 'Rainbow Heart', emoji: '🌈', prompt: 'rainbow inside a heart shape, cute sticker art, thick black outline, colorful, flat design, white background, no text' },
+      { id: 'teen-5', name: 'Magic Wand',    emoji: '✨', prompt: 'magic wand with sparkles and stars, cute sticker art, thick black outline, purple, flat design, white background, no text' },
+      { id: 'teen-6', name: 'Flex Muscle',   emoji: '💪', prompt: 'flexing bicep arm muscle, cute sticker art, thick black outline, flat cartoon, white background, no text' },
+      { id: 'teen-7', name: 'Ghost Chill',   emoji: '👻', prompt: 'cute friendly ghost with big eyes smiling, kawaii sticker art, thick black outline, flat design, white background, no text' },
+      { id: 'teen-8', name: 'Crystal Ball',  emoji: '🔮', prompt: 'purple crystal ball with stars inside, cute sticker art, thick black outline, flat illustration, white background, no text' },
+    ],
+  },
+  {
+    id: 'celebration', name: 'Celebration Station', emoji: '🎉',
+    description: 'Birthdays, wins, and milestones',
+    color: '#d97706',
+    stickers: [
+      { id: 'cel-1', name: 'Party Popper',  emoji: '🎉', prompt: 'party popper with confetti explosion, cute sticker art, thick black outline, colorful, flat design, white background, no text' },
+      { id: 'cel-2', name: 'Birthday Cake', emoji: '🎂', prompt: 'birthday cake with candles and stars, cute sticker art, thick black outline, colorful, flat illustration, white background, no text' },
+      { id: 'cel-3', name: 'Champagne Pop', emoji: '🥂', prompt: 'champagne bottle popping cork with bubbles, cute sticker art, thick black outline, gold, flat design, white background, no text' },
+      { id: 'cel-4', name: 'Gift Box',      emoji: '🎁', prompt: 'wrapped gift box with bow and stars, cute sticker art, thick black outline, red and gold, flat illustration, white background, no text' },
+      { id: 'cel-5', name: 'Fireworks',     emoji: '🎆', prompt: 'colorful fireworks burst explosion, cute sticker art, thick black outline, flat design, white background, no text' },
+      { id: 'cel-6', name: 'Balloon Bunch', emoji: '🎈', prompt: 'bunch of colorful balloons floating, cute sticker art, thick black outline, flat illustration, white background, no text' },
+    ],
+  },
+  {
+    id: 'love-vibes', name: 'Love & Vibes', emoji: '💕',
+    description: 'Spread love and good energy',
+    color: '#db2777',
+    stickers: [
+      { id: 'love-1', name: 'Big Heart',   emoji: '❤️',  prompt: 'big red heart with shine sparkle, cute sticker art, thick black outline, flat design, white background, no text' },
+      { id: 'love-2', name: 'Heart Eyes',  emoji: '😍',  prompt: 'face with heart eyes smiling, kawaii sticker art, thick black outline, flat cartoon, white background, no text' },
+      { id: 'love-3', name: 'Pink Flower', emoji: '🌸',  prompt: 'pink cherry blossom flower, cute sticker art, thick black outline, flat illustration, white background, no text' },
+      { id: 'love-4', name: 'Butterfly',   emoji: '🦋',  prompt: 'colorful butterfly with sparkles, cute sticker art, thick black outline, blue purple, flat design, white background, no text' },
+      { id: 'love-5', name: 'Hug Bear',    emoji: '🐻',  prompt: 'cute teddy bear with arms open for hug, kawaii sticker art, thick black outline, brown, flat illustration, white background, no text' },
+      { id: 'love-6', name: 'Star Love',   emoji: '💫',  prompt: 'glowing star with heart inside, cute sticker art, thick black outline, gold and pink, flat design, white background, no text' },
+    ],
+  },
+  {
+    id: 'hustle-sports', name: 'Hustle & Sports', emoji: '🏀',
+    description: 'For athletes and go-getters',
+    color: '#059669',
+    stickers: [
+      { id: 'sport-1', name: 'Basketball Fire', emoji: '🏀', prompt: 'basketball with fire flames, cute sticker art, thick black outline, orange red, flat design, white background, no text' },
+      { id: 'sport-2', name: 'Soccer Star',     emoji: '⚽', prompt: 'soccer ball with stars around it, cute sticker art, thick black outline, flat illustration, white background, no text' },
+      { id: 'sport-3', name: 'Dumbbell',        emoji: '🏋️', prompt: 'dumbbell weight with stars, cute sticker art, thick black outline, gray silver, flat design, white background, no text' },
+      { id: 'sport-4', name: 'Speed Runner',    emoji: '🏃', prompt: 'running person with speed lines, cute sticker art, thick black outline, flat cartoon, white background, no text' },
+      { id: 'sport-5', name: 'Gold Medal',      emoji: '🥇', prompt: 'gold medal with ribbon number one, cute sticker art, thick black outline, gold blue, flat design, white background, no text' },
+      { id: 'sport-6', name: 'Sneaker Drip',    emoji: '👟', prompt: 'cool colorful sneaker shoe with sparkles, cute sticker art, thick black outline, flat illustration, white background, no text' },
+    ],
+  },
+];
+
+async function ensureStickerTables() {
+  if (!dbPool) return;
+  await dbPool.query(`CREATE TABLE IF NOT EXISTS max_sticker_subscriptions (
+    attorney_token   TEXT PRIMARY KEY,
+    tier             TEXT NOT NULL DEFAULT 'free',
+    ai_credits_used  INTEGER DEFAULT 0,
+    ai_credits_month TEXT DEFAULT '',
+    subscribed_at    TIMESTAMPTZ DEFAULT NOW(),
+    expires_at       TIMESTAMPTZ
+  )`);
+  await dbPool.query(`CREATE TABLE IF NOT EXISTS max_sticker_favorites (
+    id             BIGSERIAL PRIMARY KEY,
+    attorney_token TEXT NOT NULL,
+    sticker_id     TEXT NOT NULL,
+    sticker_url    TEXT,
+    sticker_name   TEXT,
+    sticker_emoji  TEXT,
+    pack_id        TEXT,
+    created_at     TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(attorney_token, sticker_id)
+  )`);
+  await dbPool.query(`CREATE TABLE IF NOT EXISTS max_custom_stickers (
+    id             TEXT PRIMARY KEY,
+    attorney_token TEXT NOT NULL,
+    prompt         TEXT NOT NULL,
+    image_url      TEXT NOT NULL,
+    name           TEXT,
+    emoji          TEXT DEFAULT '✨',
+    created_at     TIMESTAMPTZ DEFAULT NOW()
+  )`);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_sticker_favs_atty  ON max_sticker_favorites(attorney_token)`);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_custom_stickers_atty ON max_custom_stickers(attorney_token)`);
+}
+
+// Get all packs (public)
+app.get('/api/stickers/packs', (_req, res) => {
+  const packs = STICKER_PACKS.map(pack => ({
+    ...pack,
+    stickers: pack.stickers.map(s => {
+      const seed = s.id.split('').reduce((a, c) => a + c.charCodeAt(0), 42);
+      return {
+        ...s,
+        image_url: `https://image.pollinations.ai/prompt/${encodeURIComponent(s.prompt)}?width=512&height=512&nologo=true&enhance=true&seed=${seed}`,
+      };
+    }),
+  }));
+  res.json({ packs });
+});
+
+// My stickers + custom (auth required)
+app.get('/api/stickers/mine', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { attorney_token } = req.attorney;
+    const favs = await dbPool.query(
+      `SELECT * FROM max_sticker_favorites WHERE attorney_token=$1 ORDER BY created_at DESC`,
+      [attorney_token]
+    );
+    const customs = await dbPool.query(
+      `SELECT * FROM max_custom_stickers WHERE attorney_token=$1 ORDER BY created_at DESC LIMIT 60`,
+      [attorney_token]
+    );
+    const sub = await dbPool.query(
+      `SELECT * FROM max_sticker_subscriptions WHERE attorney_token=$1`,
+      [attorney_token]
+    );
+    res.json({
+      favorites: favs.rows,
+      custom:    customs.rows,
+      subscription: sub.rows[0] || { tier: 'free', ai_credits_used: 0 },
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Favorite a sticker (auth)
+app.post('/api/stickers/favorite', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { sticker_id, sticker_url, sticker_name, sticker_emoji, pack_id } = req.body;
+    await dbPool.query(
+      `INSERT INTO max_sticker_favorites (attorney_token, sticker_id, sticker_url, sticker_name, sticker_emoji, pack_id)
+       VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (attorney_token, sticker_id) DO NOTHING`,
+      [req.attorney.attorney_token, sticker_id, sticker_url, sticker_name, sticker_emoji, pack_id]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Unfavorite (auth)
+app.delete('/api/stickers/favorite/:sticker_id', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query(
+      `DELETE FROM max_sticker_favorites WHERE attorney_token=$1 AND sticker_id=$2`,
+      [req.attorney.attorney_token, req.params.sticker_id]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Generate custom AI sticker (auth)
+app.post('/api/stickers/generate', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { description } = req.body;
+    if (!description) return res.status(400).json({ error: 'description required' });
+    const ANTHROPIC_KEY = process.env.ANTHROPIC_KEY || process.env.CLAUDE_API_KEY;
+    const CLAUDE_MODEL  = process.env.CLAUDE_MODEL  || 'claude-opus-4-5';
+
+    const aiRes = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: CLAUDE_MODEL, max_tokens: 250,
+        messages: [{
+          role: 'user',
+          content: `You create sticker art image prompts. The user wants: "${description}". Write a vivid prompt for Pollinations.ai that will generate a cute sticker. Always end with: cute sticker art, thick black outline, flat design, white background, no text, no watermark. Return ONLY valid JSON: {"prompt":"...","name":"short sticker name max 4 words","emoji":"single relevant emoji"}`,
+        }],
+      }),
+    });
+    const aiData = await aiRes.json();
+    let enhanced = {};
+    try {
+      enhanced = JSON.parse(aiData.content[0].text.replace(/```json\n?|```/g, '').trim());
+    } catch {
+      enhanced = {
+        prompt: `${description}, cute sticker art, thick black outline, flat design, white background, no text`,
+        name:   description.slice(0, 25),
+        emoji:  '✨',
+      };
+    }
+
+    const finalPrompt = `${enhanced.prompt}`;
+    const seed = Date.now() % 99999;
+    const imageUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(finalPrompt)}?width=512&height=512&nologo=true&enhance=true&seed=${seed}`;
+    const id = `custom-${req.attorney.attorney_token.slice(0, 8)}-${Date.now()}`;
+
+    await dbPool.query(
+      `INSERT INTO max_custom_stickers (id, attorney_token, prompt, image_url, name, emoji) VALUES ($1,$2,$3,$4,$5,$6)`,
+      [id, req.attorney.attorney_token, finalPrompt, imageUrl, enhanced.name || description.slice(0, 30), enhanced.emoji || '✨']
+    );
+
+    // Update credit usage
+    const month = new Date().toISOString().slice(0, 7);
+    await dbPool.query(
+      `INSERT INTO max_sticker_subscriptions (attorney_token, tier, ai_credits_used, ai_credits_month)
+       VALUES ($1,'free',1,$2)
+       ON CONFLICT (attorney_token) DO UPDATE
+         SET ai_credits_used = CASE WHEN max_sticker_subscriptions.ai_credits_month=$2 THEN max_sticker_subscriptions.ai_credits_used+1 ELSE 1 END,
+             ai_credits_month = $2`,
+      [req.attorney.attorney_token, month]
+    );
+
+    res.json({ sticker: { id, image_url: imageUrl, name: enhanced.name, emoji: enhanced.emoji || '✨', prompt: finalPrompt } });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Delete custom sticker (auth)
+app.delete('/api/stickers/custom/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query(
+      `DELETE FROM max_custom_stickers WHERE id=$1 AND attorney_token=$2`,
+      [req.params.id, req.attorney.attorney_token]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Health check (Railway) ────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
@@ -25967,6 +26218,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureMaxVoiceNotesTable())
     .then(() => ensureProfileVaultTable())
     .then(() => ensureBusinessCardTables())
+    .then(() => ensureStickerTables())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))
     .then(() => setTimeout(warmTtsCache, 15_000))
