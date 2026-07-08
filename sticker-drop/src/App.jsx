@@ -2581,6 +2581,167 @@ function StorePage() {
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
+   CARD IMAGE GENERATOR  — Canvas → PNG → Web Share API
+════════════════════════════════════════════════════════════════════════════ */
+async function generateCardImage(card) {
+  const W = 1080, H = 1400;
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  const c = card.color || '#7c3aed';
+
+  // Background
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, '#08080f');
+  bg.addColorStop(0.5, '#12042a');
+  bg.addColorStop(1, '#020c1b');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Header band
+  const hh = 440;
+  const hGrad = ctx.createLinearGradient(0, 0, W, hh);
+  hGrad.addColorStop(0, c);
+  hGrad.addColorStop(1, c + '88');
+  ctx.fillStyle = hGrad;
+  ctx.fillRect(0, 0, W, hh);
+
+  // Draw sticker image if present
+  if (card.sticker_url) {
+    try {
+      const img = await new Promise((res, rej) => {
+        const i = new Image(); i.crossOrigin = 'anonymous';
+        i.onload = () => res(i); i.onerror = rej;
+        i.src = card.sticker_url;
+      });
+      const r = 90, cx2 = W / 2, cy2 = 130;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx2, cy2, r, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.drawImage(img, cx2 - r, cy2 - r, r * 2, r * 2);
+      ctx.restore();
+    } catch {}
+  }
+
+  // Name
+  ctx.fillStyle = '#fff';
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 78px -apple-system, BlinkMacSystemFont, system-ui, sans-serif';
+  ctx.fillText(card.name || '', W / 2, card.sticker_url ? 310 : 220);
+  let nameBase = card.sticker_url ? 310 : 220;
+
+  if (card.title) {
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.font = '600 46px -apple-system, BlinkMacSystemFont, system-ui, sans-serif';
+    ctx.fillText(card.title, W / 2, nameBase + 70);
+    nameBase += 70;
+  }
+  if (card.company) {
+    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    ctx.font = '400 38px -apple-system, BlinkMacSystemFont, system-ui, sans-serif';
+    ctx.fillText(card.company, W / 2, nameBase + 56);
+  }
+
+  // Body content
+  const lx = 90;
+  let y = hh + 80;
+
+  const wrapText = (text, x, maxY, maxW, lineH, style, align = 'left') => {
+    ctx.fillStyle = style;
+    ctx.textAlign = align;
+    const words = text.split(' ');
+    let line = '';
+    for (const w of words) {
+      const t = line + w + ' ';
+      if (ctx.measureText(t).width > maxW && line) {
+        ctx.fillText(line.trim(), x, y);
+        y = Math.min(y + lineH, maxY);
+        line = w + ' ';
+      } else { line = t; }
+    }
+    if (line.trim()) { ctx.fillText(line.trim(), x, y); y += lineH; }
+    ctx.textAlign = 'left';
+  };
+
+  const sectionLabel = (text) => {
+    ctx.fillStyle = '#475569';
+    ctx.font = '800 24px -apple-system, BlinkMacSystemFont, system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(text, lx, y);
+    y += 48;
+  };
+
+  // Bio
+  if (card.bio) {
+    ctx.font = '400 36px -apple-system, BlinkMacSystemFont, system-ui, sans-serif';
+    wrapText(card.bio, W / 2, H - 200, W - 160, 52, '#94a3b8', 'center');
+    y += 28;
+  }
+
+  // Contact
+  if (card.email || card.phone || card.website) {
+    sectionLabel('CONTACT');
+    ctx.font = '600 38px -apple-system, BlinkMacSystemFont, system-ui, sans-serif';
+    if (card.email)   { ctx.fillStyle = '#c4b5fd'; ctx.fillText(`📧  ${card.email}`,   lx, y); y += 58; }
+    if (card.phone)   { ctx.fillStyle = '#c4b5fd'; ctx.fillText(`📞  ${card.phone}`,   lx, y); y += 58; }
+    if (card.website) { ctx.fillStyle = '#c4b5fd'; ctx.fillText(`🌐  ${card.website}`, lx, y); y += 58; }
+    y += 28;
+  }
+
+  // Payment
+  const pays = Object.entries(card.payment || {}).filter(([, v]) => v);
+  if (pays.length > 0) {
+    sectionLabel('PAY ME');
+    const payLabels = { cashapp:'💚 Cash App', venmo:'💙 Venmo', paypal:'💛 PayPal', zelle:'🟣 Zelle', square:'🟦 Square' };
+    ctx.font = '600 36px -apple-system, BlinkMacSystemFont, system-ui, sans-serif';
+    ctx.fillStyle = '#fff';
+    ctx.fillText(pays.map(([k]) => payLabels[k] || k).join('   ·   '), lx, y);
+    y += 60;
+  }
+
+  // Divider
+  ctx.fillStyle = 'rgba(124,58,237,0.3)';
+  ctx.fillRect(lx, H - 130, W - lx * 2, 1);
+
+  // Branding
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#334155';
+  ctx.font = '700 28px -apple-system, BlinkMacSystemFont, system-ui, sans-serif';
+  ctx.fillText('Powered by StickerDrop.com', W / 2, H - 80);
+
+  return canvas;
+}
+
+async function shareCardImage(card, setSharing) {
+  if (setSharing) setSharing(true);
+  try {
+    const canvas = await generateCardImage(card);
+    await new Promise((res, rej) => canvas.toBlob(async (blob) => {
+      if (!blob) { rej(new Error('blob failed')); return; }
+      const slug = (card.name || 'card').replace(/\s+/g, '-');
+      const file = new File([blob], `${slug}-business-card.png`, { type: 'image/png' });
+      try {
+        if (navigator.share && navigator.canShare?.({ files: [file] })) {
+          await navigator.share({ files: [file], title: `${card.name || 'Business'} Card` });
+        } else {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url; a.download = `${slug}-business-card.png`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 5000);
+        }
+        res();
+      } catch (e) { rej(e); }
+    }, 'image/png'));
+  } catch (e) {
+    if (e?.name !== 'AbortError') console.error('Share card image failed', e);
+  } finally {
+    if (setSharing) setSharing(false);
+  }
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
    BIZ CARD VIEW PAGE  (/card/:id)
 ════════════════════════════════════════════════════════════════════════════ */
 function BizCardViewPage({ cardId }) {
@@ -2588,6 +2749,7 @@ function BizCardViewPage({ cardId }) {
   const [status, setStatus]   = useState('loading');
   const [vcardDone, setVcardDone] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [sharing, setSharing] = useState(false);
 
   useEffect(() => {
     fetch(`/api/biz-card/${cardId}`)
@@ -2676,9 +2838,20 @@ function BizCardViewPage({ cardId }) {
           {card.company && <p style={{ color:'rgba(255,255,255,0.65)', fontSize:'0.8rem', marginTop:'0.2rem' }}>{card.company}</p>}
         </div>
 
-        {/* Forward / Share this card — top of content, most visible action */}
-        <div style={{ padding:'0.85rem 1.25rem', background:`${c}0c`, borderBottom:`1px solid ${c}22` }}>
-          <p style={{ fontSize:'0.62rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'0.5rem', textAlign:'center' }}>📤 Know someone who needs this?</p>
+        {/* Share as Image — PRIMARY action, most visible */}
+        <div style={{ padding:'1rem 1.25rem', background:`${c}0f`, borderBottom:`1px solid ${c}25` }}>
+          <button
+            onClick={() => shareCardImage(card, setSharing)}
+            disabled={sharing}
+            style={{ width:'100%', padding:'0.8rem', borderRadius:'0.85rem', border:'none', cursor: sharing ? 'default' : 'pointer', fontWeight:900, fontSize:'0.95rem', background: sharing ? '#1e1e30' : `linear-gradient(135deg,${c},${c}bb)`, color: sharing ? '#475569' : '#fff', marginBottom:'0.5rem', transition:'opacity 0.15s' }}>
+            {sharing ? '⏳ Creating image…' : '📤 Share Card as Image'}
+          </button>
+          <p style={{ fontSize:'0.65rem', color:'#475569', textAlign:'center', margin:0 }}>Posts directly to Facebook, Instagram, texts — no link, just your card</p>
+        </div>
+
+        {/* Forward link — secondary action */}
+        <div style={{ padding:'0.75rem 1.25rem', background:`${c}08`, borderBottom:`1px solid ${c}18` }}>
+          <p style={{ fontSize:'0.6rem', fontWeight:800, color:'#475569', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'0.45rem', textAlign:'center' }}>📤 Know someone who needs this?</p>
           <button
             onClick={() => {
               if (typeof navigator !== 'undefined' && navigator.share) {
@@ -2689,8 +2862,8 @@ function BizCardViewPage({ cardId }) {
                 setTimeout(() => setCopiedUrl(false), 2500);
               }
             }}
-            style={{ width:'100%', padding:'0.65rem', borderRadius:'0.75rem', border:`1px solid ${c}44`, background:`${c}18`, color:'#fff', fontWeight:900, fontSize:'0.9rem', cursor:'pointer' }}>
-            {copiedUrl ? '✅ Link Copied — Paste to Forward!' : (typeof navigator !== 'undefined' && navigator.share) ? `📱 Forward ${card.name}'s Card` : `📋 Copy to Forward This Card`}
+            style={{ width:'100%', padding:'0.6rem', borderRadius:'0.75rem', border:`1px solid ${c}33`, background:`${c}12`, color:'#94a3b8', fontWeight:800, fontSize:'0.85rem', cursor:'pointer' }}>
+            {copiedUrl ? '✅ Link Copied — Paste to Forward!' : (typeof navigator !== 'undefined' && navigator.share) ? `🔗 Forward ${card.name}'s Card Link` : `📋 Copy to Forward This Card`}
           </button>
         </div>
 
@@ -2777,6 +2950,7 @@ function BizCardBuilder({ packs }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [attachMode, setAttachMode] = useState(getCardAttachMode);
   const [stats, setStats]         = useState(null);
+  const [sharing, setSharing]     = useState(false);
 
   useEffect(() => {
     const id = saved?.id || getSavedCardId();
@@ -3023,9 +3197,18 @@ function BizCardBuilder({ packs }) {
             <p style={{ fontWeight:900, color:'#34d399', fontSize:'0.9rem' }}>✅ Your card is live!</p>
             <div style={{ background:'rgba(255,255,255,0.05)', borderRadius:'0.75rem', padding:'0.8rem', wordBreak:'break-all', fontSize:'0.82rem', color:'#a78bfa', fontFamily:'monospace' }}>{saved.link}</div>
 
+            {/* Share as Image — PRIMARY */}
+            <button
+              onClick={() => shareCardImage(form, setSharing)}
+              disabled={sharing}
+              style={{ width:'100%', padding:'0.85rem', borderRadius:'0.85rem', border:'none', cursor: sharing ? 'default' : 'pointer', fontWeight:900, fontSize:'1rem', background: sharing ? '#1e1e30' : 'linear-gradient(135deg,#8b5cf6,#ec4899)', color: sharing ? '#475569' : '#fff', transition:'opacity 0.15s' }}>
+              {sharing ? '⏳ Creating image…' : '📤 Share Card as Image'}
+            </button>
+            <p style={{ fontSize:'0.7rem', color:'#475569', textAlign:'center', margin:'-0.25rem 0 0' }}>Tap → pick Facebook, Instagram, Messages — goes directly, no links</p>
+
             {/* Copy + Preview */}
             <div style={{ display:'flex', gap:'0.5rem' }}>
-              <button onClick={() => copy(saved.link)} style={{ flex:1, padding:'0.65rem', borderRadius:'0.75rem', border:'none', cursor:'pointer', fontWeight:800, fontSize:'0.85rem', background:copied?'#10b981':'#8b5cf6', color:'#fff' }}>
+              <button onClick={() => copy(saved.link)} style={{ flex:1, padding:'0.65rem', borderRadius:'0.75rem', border:'none', cursor:'pointer', fontWeight:800, fontSize:'0.85rem', background:copied?'#10b981':'rgba(139,92,246,0.3)', color:'#fff' }}>
                 {copied ? '✅ Copied!' : '📋 Copy Link'}
               </button>
               <a href={saved.link} target="_blank" rel="noreferrer" style={{ padding:'0.65rem 1rem', borderRadius:'0.75rem', background:'rgba(255,255,255,0.07)', color:'#fff', fontWeight:700, fontSize:'0.85rem', textDecoration:'none' }}>👁 Preview</a>
