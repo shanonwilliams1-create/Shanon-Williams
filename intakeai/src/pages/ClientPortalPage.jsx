@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 
 const STATUS_STEPS = [
@@ -10,17 +10,13 @@ const STATUS_STEPS = [
 ];
 
 function StepTracker({ currentStatus }) {
-  const stepIdx = STATUS_STEPS.findIndex(s => s.key === currentStatus);
+  const stepIdx  = STATUS_STEPS.findIndex(s => s.key === currentStatus);
   const activeIdx = stepIdx >= 0 ? stepIdx : 0;
-
   return (
     <div className="relative">
-      {/* Connector line */}
       <div className="absolute top-5 left-5 right-5 h-0.5 bg-gray-200" style={{ zIndex: 0 }} />
-      <div
-        className="absolute top-5 left-5 h-0.5 bg-violet-500 transition-all"
-        style={{ zIndex: 0, width: activeIdx === 0 ? '0%' : `${(activeIdx / (STATUS_STEPS.length - 1)) * 100}%` }}
-      />
+      <div className="absolute top-5 left-5 h-0.5 bg-violet-500 transition-all"
+        style={{ zIndex: 0, width: activeIdx === 0 ? '0%' : `${(activeIdx / (STATUS_STEPS.length - 1)) * 100}%` }} />
       <div className="relative flex justify-between" style={{ zIndex: 1 }}>
         {STATUS_STEPS.map((step, i) => {
           const done    = i < activeIdx;
@@ -43,6 +39,124 @@ function StepTracker({ currentStatus }) {
           );
         })}
       </div>
+    </div>
+  );
+}
+
+function DocumentUpload({ accessToken }) {
+  const fileRef                     = useRef(null);
+  const [docs, setDocs]             = useState([]);
+  const [docsLoading, setDocsLoading] = useState(true);
+  const [uploading, setUploading]   = useState(false);
+  const [uploadError, setUploadError] = useState('');
+  const [uploadSuccess, setUploadSuccess] = useState('');
+  const [dragOver, setDragOver]     = useState(false);
+
+  const loadDocs = () => {
+    fetch(`/api/portal/${accessToken}/documents`)
+      .then(r => r.json())
+      .then(d => setDocs(d.documents || []))
+      .catch(() => {})
+      .finally(() => setDocsLoading(false));
+  };
+
+  useEffect(() => { loadDocs(); }, []);
+
+  const upload = async (file) => {
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) { setUploadError('File must be under 10 MB.'); return; }
+    setUploading(true);
+    setUploadError('');
+    setUploadSuccess('');
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res  = await fetch(`/api/portal/${accessToken}/upload`, { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Upload failed');
+      setUploadSuccess(`"${file.name}" uploaded successfully.`);
+      loadDocs();
+      if (fileRef.current) fileRef.current.value = '';
+    } catch (e) {
+      setUploadError(e.message);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    setDragOver(false);
+    const file = e.dataTransfer.files[0];
+    if (file) upload(file);
+  };
+
+  const fmtSize = (bytes) => bytes < 1024 * 1024 ? `${(bytes/1024).toFixed(1)} KB` : `${(bytes/1024/1024).toFixed(1)} MB`;
+
+  const FILE_ICONS = {
+    'application/pdf': '📄',
+    'image/jpeg': '🖼️', 'image/png': '🖼️', 'image/webp': '🖼️', 'image/heic': '🖼️',
+    'application/msword': '📝',
+  };
+
+  return (
+    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+      <h2 className="text-sm font-bold text-gray-700 mb-4">📎 Documents</h2>
+
+      {/* Drop zone */}
+      <div
+        onDragOver={e => { e.preventDefault(); setDragOver(true); }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={handleDrop}
+        onClick={() => fileRef.current?.click()}
+        className={`border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition-all mb-4 ${
+          dragOver ? 'border-violet-400 bg-violet-50' : 'border-gray-200 hover:border-violet-300 hover:bg-violet-50/40'
+        } ${uploading ? 'opacity-50 pointer-events-none' : ''}`}
+      >
+        <input ref={fileRef} type="file" className="hidden"
+          accept=".pdf,.doc,.docx,.txt,.jpg,.jpeg,.png,.webp,.heic"
+          onChange={e => upload(e.target.files[0])} />
+        {uploading ? (
+          <div className="flex flex-col items-center gap-2">
+            <div className="w-6 h-6 border-2 border-violet-600 border-t-transparent rounded-full animate-spin" />
+            <p className="text-sm text-violet-600 font-medium">Uploading…</p>
+          </div>
+        ) : (
+          <>
+            <div className="text-3xl mb-2">⬆️</div>
+            <p className="text-sm font-semibold text-gray-700">Tap to upload or drag a file here</p>
+            <p className="text-xs text-gray-400 mt-1">PDF, Word, images · Max 10 MB</p>
+          </>
+        )}
+      </div>
+
+      {uploadError && (
+        <div className="mb-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-xl px-4 py-2.5">{uploadError}</div>
+      )}
+      {uploadSuccess && (
+        <div className="mb-3 bg-green-50 border border-green-200 text-green-700 text-sm rounded-xl px-4 py-2.5">{uploadSuccess}</div>
+      )}
+
+      {/* Document list */}
+      {docsLoading ? (
+        <p className="text-xs text-gray-400 text-center py-4">Loading documents…</p>
+      ) : docs.length === 0 ? (
+        <p className="text-xs text-gray-400 text-center py-4">No documents uploaded yet.</p>
+      ) : (
+        <div className="space-y-2">
+          {docs.map(doc => (
+            <div key={doc.id} className="flex items-center gap-3 bg-gray-50 rounded-xl p-3">
+              <span className="text-xl shrink-0">{FILE_ICONS[doc.mime_type] || '📎'}</span>
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-medium text-gray-800 truncate">{doc.original_name}</p>
+                <p className="text-xs text-gray-400">
+                  {fmtSize(doc.size_bytes)} · {doc.uploaded_by === 'client' ? 'You' : 'Firm'} · {new Date(doc.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                </p>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -90,7 +204,7 @@ export default function ClientPortalPage() {
     );
   }
 
-  const isClosed = ['closed','not_interested','lost'].includes(portal.status);
+  const isClosed   = ['closed','not_interested','lost'].includes(portal.status);
   const currentStep = STATUS_STEPS.find(s => s.key === portal.status);
 
   return (
@@ -121,7 +235,6 @@ export default function ClientPortalPage() {
             )}
           </div>
 
-          {/* Progress tracker */}
           {!isClosed && (
             <div className="mb-5">
               <StepTracker currentStatus={portal.status} />
@@ -134,7 +247,6 @@ export default function ClientPortalPage() {
             </div>
           )}
 
-          {/* Current step description */}
           {currentStep && !isClosed && (
             <div className="bg-violet-50 rounded-xl p-3 text-sm text-violet-800">
               <strong>Next:</strong> {currentStep.desc}
@@ -154,6 +266,9 @@ export default function ClientPortalPage() {
             </div>
           </div>
         )}
+
+        {/* Document upload */}
+        <DocumentUpload accessToken={accessToken} />
 
         {/* Updates / client-visible notes */}
         {portal.notes && portal.notes.length > 0 && (
@@ -178,7 +293,7 @@ export default function ClientPortalPage() {
 
         {/* Footer */}
         <p className="text-center text-xs text-gray-400 pb-4">
-          This is a secure, read-only view of your case status. Do not share this link with others.
+          This is a secure view of your case. Do not share this link with others.
           For questions, contact the firm directly.
         </p>
       </div>

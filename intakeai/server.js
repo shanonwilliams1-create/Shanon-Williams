@@ -20620,6 +20620,207 @@ app.delete('/api/enterprise/referrals/:id', requireAttorneyAuth, async (req, res
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Client Document Upload (Feature 25) ───────────────────────────────────────
+
+async function ensureDocumentTables() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_lead_documents (
+      id             SERIAL PRIMARY KEY,
+      client_token   TEXT NOT NULL,
+      lead_token     TEXT NOT NULL,
+      original_name  TEXT NOT NULL,
+      mime_type      TEXT NOT NULL DEFAULT 'application/octet-stream',
+      size_bytes     INTEGER NOT NULL DEFAULT 0,
+      data           BYTEA NOT NULL,
+      uploaded_by    TEXT NOT NULL DEFAULT 'attorney',
+      attorney_token TEXT,
+      download_count INTEGER NOT NULL DEFAULT 0,
+      created_at     TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_docs_lead ON intakeai_lead_documents(client_token, lead_token, created_at DESC);
+  `);
+}
+
+// Lazy multer for document uploads (10 MB cap, common doc/image types)
+let _docUploadMiddleware = null;
+async function lazyDocUpload(req, res, next) {
+  if (!_docUploadMiddleware) {
+    const { default: multer } = await import('multer');
+    _docUploadMiddleware = multer({
+      storage: multer.memoryStorage(),
+      limits: { fileSize: 10 * 1024 * 1024 },
+      fileFilter: (_req2, file, cb) => {
+        const ok = /pdf|msword|officedocument|text\/plain|image\/(jpeg|png|webp|gif|heic)|application\/octet-stream/.test(file.mimetype);
+        cb(ok ? null : new Error('Unsupported file type. Accepted: PDF, Word, images, plain text.'), ok);
+      },
+    }).single('file');
+  }
+  _docUploadMiddleware(req, res, next);
+}
+
+// GET /api/leads/:token/documents — list documents (attorney)
+app.get('/api/leads/:token/documents', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct = req.attorney.client_token;
+    const { rows } = await dbPool.query(
+      `SELECT id, lead_token, original_name, mime_type, size_bytes, uploaded_by, attorney_token, download_count, created_at
+       FROM intakeai_lead_documents WHERE client_token=$1 AND lead_token=$2 ORDER BY created_at DESC`,
+      [ct, req.params.token]
+    );
+    res.json({ documents: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/documents — all documents across all leads (attorney)
+app.get('/api/enterprise/documents', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct    = req.attorney.client_token;
+    const limit = Math.min(parseInt(req.query.limit) || 50, 200);
+    const offset= parseInt(req.query.offset) || 0;
+    const lt    = req.query.lead_token || null;
+
+    let where = 'WHERE d.client_token = $1';
+    const params = [ct];
+    let pi = 2;
+    if (lt) { where += ` AND d.lead_token = $${pi++}`; params.push(lt); }
+
+    const { rows } = await dbPool.query(
+      `SELECT d.id, d.lead_token, d.original_name, d.mime_type, d.size_bytes,
+              d.uploaded_by, d.download_count, d.created_at,
+              l.caller_name, l.case_type
+       FROM intakeai_lead_documents d
+       LEFT JOIN intakeai_leads l ON l.lead_token = d.lead_token
+       ${where}
+       ORDER BY d.created_at DESC LIMIT $${pi} OFFSET $${pi+1}`,
+      [...params, limit, offset]
+    );
+    const { rows: cnt } = await dbPool.query(
+      `SELECT COUNT(*) AS total FROM intakeai_lead_documents d ${where}`,
+      params.slice(0, pi - 1)
+    );
+    res.json({ documents: rows, total: parseInt(cnt[0]?.total || 0) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/leads/:token/documents — attorney uploads a document
+app.post('/api/leads/:token/documents', requireAttorneyAuth, lazyDocUpload, async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
+    const ct = req.attorney.client_token;
+    const { rows } = await dbPool.query(
+      `INSERT INTO intakeai_lead_documents
+         (client_token, lead_token, original_name, mime_type, size_bytes, data, uploaded_by, attorney_token)
+       VALUES ($1,$2,$3,$4,$5,$6,'attorney',$7) RETURNING id, original_name, size_bytes, created_at`,
+      [ct, req.params.token, req.file.originalname, req.file.mimetype,
+       req.file.size, req.file.buffer, req.attorney.attorney_token]
+    );
+    logLeadActivity(req.params.token, ct, 'note',
+      `📎 Document uploaded: "${req.file.originalname}" (${(req.file.size/1024).toFixed(1)} KB)`,
+      { doc_id: rows[0].id }, req.attorney.attorney_token, req.attorney.name
+    ).catch(() => {});
+    pushNotification({ clientToken: ct, type: 'document_uploaded', title: `Document uploaded: ${req.file.originalname}`, leadToken: req.params.token, metadata: { doc_id: rows[0].id } }).catch(() => {});
+    res.json({ document: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/documents/:id/download — stream file bytes (attorney)
+app.get('/api/documents/:id/download', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct = req.attorney.client_token;
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_lead_documents SET download_count = download_count + 1
+       WHERE id=$1 AND client_token=$2
+       RETURNING original_name, mime_type, data`,
+      [req.params.id, ct]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Not found' });
+    const doc = rows[0];
+    res.setHeader('Content-Type', doc.mime_type);
+    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(doc.original_name)}"`);
+    res.send(doc.data);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// DELETE /api/documents/:id — attorney deletes a document
+app.delete('/api/documents/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct = req.attorney.client_token;
+    const { rows } = await dbPool.query(
+      `DELETE FROM intakeai_lead_documents WHERE id=$1 AND client_token=$2 RETURNING original_name, lead_token`,
+      [req.params.id, ct]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Not found' });
+    logLeadActivity(rows[0].lead_token, ct, 'note',
+      `🗑️ Document deleted: "${rows[0].original_name}"`,
+      { doc_id: req.params.id }, req.attorney.attorney_token, req.attorney.name
+    ).catch(() => {});
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/portal/:accessToken/upload — client uploads via portal (no auth)
+app.post('/api/portal/:accessToken/upload', lazyDocUpload, async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ error: 'No file provided' });
+    if (!dbPool)   return res.status(503).json({ error: 'Database unavailable' });
+
+    // Validate portal link
+    const { rows: links } = await dbPool.query(
+      `SELECT pl.*, il.client_token, il.lead_token
+       FROM intakeai_portal_links pl
+       JOIN intakeai_leads il ON il.lead_token = pl.lead_token
+       WHERE pl.access_token=$1 AND pl.revoked=FALSE
+         AND (pl.expires_at IS NULL OR pl.expires_at > NOW())`,
+      [req.params.accessToken]
+    );
+    if (!links.length) return res.status(403).json({ error: 'Invalid or expired portal link' });
+    const link = links[0];
+
+    const { rows } = await dbPool.query(
+      `INSERT INTO intakeai_lead_documents
+         (client_token, lead_token, original_name, mime_type, size_bytes, data, uploaded_by)
+       VALUES ($1,$2,$3,$4,$5,$6,'client') RETURNING id, original_name, size_bytes, created_at`,
+      [link.client_token, link.lead_token, req.file.originalname, req.file.mimetype, req.file.size, req.file.buffer]
+    );
+
+    // Update access count on portal link
+    dbPool.query(`UPDATE intakeai_portal_links SET access_count=access_count+1, last_accessed_at=NOW() WHERE access_token=$1`, [req.params.accessToken]).catch(()=>{});
+
+    logLeadActivity(link.lead_token, link.client_token, 'note',
+      `📎 Client uploaded document: "${req.file.originalname}" (${(req.file.size/1024).toFixed(1)} KB)`,
+      { doc_id: rows[0].id, source: 'client_portal' }
+    ).catch(() => {});
+    pushNotification({ clientToken: link.client_token, type: 'client_document', title: `Client uploaded: ${req.file.originalname}`, body: `Via client portal`, leadToken: link.lead_token, metadata: { doc_id: rows[0].id } }).catch(() => {});
+
+    res.json({ ok: true, document: { id: rows[0].id, original_name: rows[0].original_name, size_bytes: rows[0].size_bytes } });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/portal/:accessToken/documents — list documents visible to client via portal
+app.get('/api/portal/:accessToken/documents', async (req, res) => {
+  try {
+    if (!dbPool) return res.status(503).json({ error: 'Database unavailable' });
+    const { rows: links } = await dbPool.query(
+      `SELECT pl.lead_token, il.client_token
+       FROM intakeai_portal_links pl
+       JOIN intakeai_leads il ON il.lead_token = pl.lead_token
+       WHERE pl.access_token=$1 AND pl.revoked=FALSE
+         AND (pl.expires_at IS NULL OR pl.expires_at > NOW())`,
+      [req.params.accessToken]
+    );
+    if (!links.length) return res.status(403).json({ error: 'Invalid portal link' });
+    const { rows } = await dbPool.query(
+      `SELECT id, original_name, mime_type, size_bytes, uploaded_by, created_at
+       FROM intakeai_lead_documents
+       WHERE client_token=$1 AND lead_token=$2
+       ORDER BY created_at DESC`,
+      [links[0].client_token, links[0].lead_token]
+    );
+    res.json({ documents: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── CSV Lead Import (Feature 17) ──────────────────────────────────────────────
 
 async function ensureImportTables() {
@@ -22426,6 +22627,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureRoleTables())
     .then(() => ensureNotificationTables())
     .then(() => ensureReferralTables())
+    .then(() => ensureDocumentTables())
     .then(() => ensureImportTables())
     .then(() => ensureClientPortalTables())
     .then(() => ensureFormBuilderTables())

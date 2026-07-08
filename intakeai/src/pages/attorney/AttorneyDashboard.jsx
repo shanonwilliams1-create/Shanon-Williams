@@ -786,6 +786,14 @@ export default function AttorneyDashboard() {
   const [referralSaving, setReferralSaving]     = useState(false);
   const [referralEditing, setReferralEditing]   = useState(null);
 
+  // ── Document Manager (Feature 25) ─────────────────────────────────────────
+  const [docs, setDocs]                         = useState([]);
+  const [docsTotal, setDocsTotal]               = useState(0);
+  const [docsFetched, setDocsFetched]           = useState(false);
+  const [docsLoading, setDocsLoading]           = useState(false);
+  const [docsLeadFilter, setDocsLeadFilter]     = useState('');
+  const [docsUploading, setDocsUploading]       = useState({});
+
   // ── Notification Center (Feature 23) ──────────────────────────────────────
   const [notifications, setNotifications]       = useState([]);
   const [notifUnread, setNotifUnread]           = useState(0);
@@ -2582,6 +2590,54 @@ export default function AttorneyDashboard() {
     try {
       await fetch(`/api/enterprise/referrals/${id}`, { method: 'DELETE', credentials: 'include' });
       fetchReferrals();
+    } catch {}
+  };
+
+  // ── Document Manager helpers (Feature 25) ──────────────────────────────────
+  const fetchDocs = async () => {
+    setDocsLoading(true);
+    try {
+      const res  = await fetch('/api/enterprise/documents?limit=200', { credentials: 'include' });
+      const data = await res.json();
+      setDocs(data.documents || []);
+      setDocsTotal(data.total || 0);
+      setDocsFetched(true);
+    } catch {} finally { setDocsLoading(false); }
+  };
+
+  const uploadDocForLead = async (leadToken, file) => {
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) { alert('File must be under 10 MB.'); return; }
+    setDocsUploading(prev => ({ ...prev, [leadToken]: true }));
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res  = await fetch(`/api/leads/${leadToken}/documents`, { method: 'POST', credentials: 'include', body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Upload failed');
+      fetchDocs();
+    } catch (e) { alert(e.message); } finally {
+      setDocsUploading(prev => { const n = { ...prev }; delete n[leadToken]; return n; });
+    }
+  };
+
+  const downloadDoc = async (docId, name) => {
+    try {
+      const res  = await fetch(`/api/documents/${docId}/download`, { credentials: 'include' });
+      if (!res.ok) throw new Error('Download failed');
+      const blob = await res.blob();
+      const url  = URL.createObjectURL(blob);
+      const a    = document.createElement('a');
+      a.href = url; a.download = name; a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) { alert(e.message); }
+  };
+
+  const deleteDoc = async (docId) => {
+    if (!confirm('Delete this document?')) return;
+    try {
+      await fetch(`/api/documents/${docId}`, { method: 'DELETE', credentials: 'include' });
+      fetchDocs();
     } catch {}
   };
 
@@ -8209,6 +8265,7 @@ export default function AttorneyDashboard() {
                   { id: 'scheduler',     label: `📅 Appointments${apptTotal > 0 ? ` (${apptTotal})` : ''}` },
                   ...(attorney?.is_firm_admin ? [{ id: 'roles', label: `🔑 Roles${roles.length > 0 ? ` (${roles.length})` : ''}` }] : []),
                   { id: 'referrals',     label: `🤝 Referrals${referralTotal > 0 ? ` (${referralTotal})` : ''}` },
+                  { id: 'documents',     label: `📎 Documents${docsTotal > 0 ? ` (${docsTotal})` : ''}` },
                   { id: 'webhooks',      label: `🔌 Webhooks${webhooks.filter(w=>w.active).length > 0 ? ` (${webhooks.filter(w=>w.active).length})` : ''}` },
                   ...(attorney?.is_firm_admin ? [
                     { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
@@ -8242,6 +8299,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'scheduler'    && !apptFetched)              fetchAppointments();
                     if (v.id === 'roles'        && !rolesFetched)  { fetchRoles(); fetchRoleAttnys(); }
                     if (v.id === 'referrals'    && !referralFetched)          fetchReferrals();
+                    if (v.id === 'documents'    && !docsFetched)               fetchDocs();
                     if (v.id === 'webhooks'     && !webhooksFetched)           fetchWebhooks();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
@@ -14677,6 +14735,110 @@ export default function AttorneyDashboard() {
                         </div>
                       )}
                     </div>
+                  </div>
+                );
+              })()}
+
+              {/* ── Document Manager (Feature 25) ── */}
+              {enterpriseView === 'documents' && (() => {
+                const FILE_ICONS = {
+                  'application/pdf': '📄',
+                  'image/jpeg': '🖼️', 'image/png': '🖼️', 'image/webp': '🖼️', 'image/heic': '🖼️',
+                  'application/msword': '📝', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '📝',
+                };
+                const fmtSize = b => b < 1024 * 1024 ? `${(b/1024).toFixed(1)} KB` : `${(b/1024/1024).toFixed(1)} MB`;
+                const filtered = docsLeadFilter
+                  ? docs.filter(d => (d.caller_name || '').toLowerCase().includes(docsLeadFilter.toLowerCase()) || d.lead_token?.includes(docsLeadFilter))
+                  : docs;
+
+                // group by lead
+                const byLead = {};
+                filtered.forEach(d => {
+                  const k = d.lead_token;
+                  if (!byLead[k]) byLead[k] = { lead_token: k, caller_name: d.caller_name, case_type: d.case_type, items: [] };
+                  byLead[k].items.push(d);
+                });
+
+                return (
+                  <div className="space-y-5">
+                    <div className="flex items-center justify-between gap-3 flex-wrap">
+                      <div>
+                        <h3 className="text-lg font-bold text-gray-900">Document Manager</h3>
+                        <p className="text-sm text-gray-500 mt-0.5">{docsTotal} file{docsTotal !== 1 ? 's' : ''} across all leads</p>
+                      </div>
+                      <button onClick={fetchDocs} className="text-xs px-3 py-1.5 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all">
+                        {docsLoading ? 'Refreshing…' : '↻ Refresh'}
+                      </button>
+                    </div>
+
+                    {/* Search filter */}
+                    <input
+                      value={docsLeadFilter}
+                      onChange={e => setDocsLeadFilter(e.target.value)}
+                      placeholder="Filter by client name or lead token…"
+                      className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400 bg-white"
+                    />
+
+                    {docsLoading ? (
+                      <div className="text-center py-16 text-gray-400">
+                        <div className="w-6 h-6 border-2 border-violet-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+                        Loading documents…
+                      </div>
+                    ) : Object.keys(byLead).length === 0 ? (
+                      <div className="text-center py-16 bg-white rounded-2xl border border-gray-100">
+                        <div className="text-5xl mb-3">📎</div>
+                        <p className="text-gray-500 font-medium">No documents yet</p>
+                        <p className="text-sm text-gray-400 mt-1">Documents uploaded by attorneys or clients appear here.</p>
+                      </div>
+                    ) : (
+                      <div className="space-y-4">
+                        {Object.values(byLead).map(lead => (
+                          <div key={lead.lead_token} className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+                            {/* Lead header */}
+                            <div className="flex items-center justify-between px-5 py-3 bg-gray-50 border-b border-gray-100">
+                              <div>
+                                <p className="font-semibold text-gray-800 text-sm">{lead.caller_name || 'Unknown Caller'}</p>
+                                {lead.case_type && <p className="text-xs text-gray-400">{lead.case_type}</p>}
+                              </div>
+                              <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-violet-700 hover:text-violet-900 transition-all">
+                                {docsUploading[lead.lead_token]
+                                  ? <span className="flex items-center gap-1"><div className="w-3 h-3 border border-violet-600 border-t-transparent rounded-full animate-spin" /> Uploading…</span>
+                                  : <>⬆️ Upload</>}
+                                <input type="file" className="hidden"
+                                  accept=".pdf,.doc,.docx,.txt,.jpg,.jpeg,.png,.webp,.heic"
+                                  disabled={!!docsUploading[lead.lead_token]}
+                                  onChange={e => uploadDocForLead(lead.lead_token, e.target.files[0])} />
+                              </label>
+                            </div>
+                            {/* Files */}
+                            <div className="divide-y divide-gray-50">
+                              {lead.items.map(doc => (
+                                <div key={doc.id} className="flex items-center gap-3 px-5 py-3 hover:bg-gray-50 transition-all">
+                                  <span className="text-xl shrink-0">{FILE_ICONS[doc.mime_type] || '📎'}</span>
+                                  <div className="flex-1 min-w-0">
+                                    <p className="text-sm font-medium text-gray-800 truncate">{doc.original_name}</p>
+                                    <p className="text-xs text-gray-400">
+                                      {fmtSize(doc.size_bytes)} · {doc.uploaded_by === 'client' ? '👤 Client' : '⚖️ ' + (doc.attorney_name || 'Attorney')} · {new Date(doc.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                                      {doc.download_count > 0 && ` · ${doc.download_count} download${doc.download_count !== 1 ? 's' : ''}`}
+                                    </p>
+                                  </div>
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <button
+                                      onClick={() => downloadDoc(doc.id, doc.original_name)}
+                                      className="text-xs px-2.5 py-1 bg-violet-50 text-violet-700 font-medium rounded-lg hover:bg-violet-100 transition-all"
+                                    >⬇ Download</button>
+                                    <button
+                                      onClick={() => deleteDoc(doc.id)}
+                                      className="text-xs px-2.5 py-1 bg-red-50 text-red-600 font-medium rounded-lg hover:bg-red-100 transition-all"
+                                    >✕</button>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 );
               })()}
