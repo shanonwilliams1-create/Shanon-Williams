@@ -1539,8 +1539,11 @@ function StorePage() {
             ) : (
               <>
                 <div style={{ fontSize:'4rem', marginBottom:'0.5rem' }}>😈</div>
-                <h2 style={{ color:'#fff', fontWeight:900, fontSize:'clamp(1.75rem,7vw,3rem)', textShadow:'0 0 30px #ff0066', textAlign:'center', margin:'0 0 0.5rem', letterSpacing:'-0.02em' }}>YOU'VE BEEN HAD!</h2>
-                <p style={{ color:'rgba(255,255,255,0.7)', fontSize:'1rem', margin:'0 0 1.5rem', letterSpacing:'0.1em' }}>StickerDrop.com</p>
+                <h2 style={{ color:'#fff', fontWeight:900, fontSize:'clamp(1.75rem,7vw,3rem)', textShadow:'0 0 30px #ff0066', textAlign:'center', margin:'0 0 1rem', letterSpacing:'-0.02em' }}>YOU'VE BEEN HAD!</h2>
+                <div style={{ background:'linear-gradient(135deg,#7c3aed,#ec4899)', borderRadius:'1rem', padding:'0.6rem 1.5rem', marginBottom:'1.25rem', textAlign:'center', boxShadow:'0 0 24px rgba(236,72,153,0.5)' }}>
+                  <div style={{ color:'#fff', fontWeight:900, fontSize:'1.1rem', letterSpacing:'0.04em' }}>🎨 StickerDrop</div>
+                  <div style={{ color:'rgba(255,255,255,0.85)', fontWeight:700, fontSize:'0.78rem', letterSpacing:'0.06em' }}>sticker-drop.onrender.com</div>
+                </div>
                 <button onClick={() => setPrankSplatter(null)} style={{ padding:'0.65rem 1.75rem', background:'rgba(255,255,255,0.15)', border:'1px solid rgba(255,255,255,0.3)', color:'#fff', borderRadius:'999px', cursor:'pointer', fontWeight:800, fontSize:'0.9rem' }}>
                   😂 Got me! Close
                 </button>
@@ -1590,9 +1593,12 @@ function StorePage() {
           {crackedScreen.phase === 2 && (
             <div style={{ position:'absolute', inset:0, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', background:'rgba(0,0,0,0.65)' }}>
               <div style={{ fontSize:'4rem', marginBottom:'0.5rem' }}>💀</div>
-              <h2 style={{ color:'#fff', fontWeight:900, fontSize:'clamp(1.75rem,7vw,2.75rem)', textShadow:'0 0 30px rgba(255,255,255,0.4)', textAlign:'center', margin:'0 0 0.5rem', letterSpacing:'-0.02em' }}>GOTCHA! 😂</h2>
-              <p style={{ color:'rgba(255,255,255,0.7)', fontSize:'1rem', margin:'0 0 0.5rem', letterSpacing:'0.1em' }}>Your screen is fine.</p>
-              <p style={{ color:'rgba(255,255,255,0.4)', fontSize:'0.85rem', margin:'0 0 1.5rem', letterSpacing:'0.08em' }}>StickerDrop.com</p>
+              <h2 style={{ color:'#fff', fontWeight:900, fontSize:'clamp(1.75rem,7vw,2.75rem)', textShadow:'0 0 30px rgba(255,255,255,0.4)', textAlign:'center', margin:'0 0 0.35rem', letterSpacing:'-0.02em' }}>GOTCHA! 😂</h2>
+              <p style={{ color:'rgba(255,255,255,0.7)', fontSize:'1rem', margin:'0 0 0.85rem', letterSpacing:'0.1em' }}>Your screen is fine.</p>
+              <div style={{ background:'linear-gradient(135deg,#7c3aed,#ec4899)', borderRadius:'1rem', padding:'0.6rem 1.5rem', marginBottom:'1.25rem', textAlign:'center', boxShadow:'0 0 24px rgba(124,58,237,0.5)' }}>
+                <div style={{ color:'#fff', fontWeight:900, fontSize:'1.1rem', letterSpacing:'0.04em' }}>🎨 StickerDrop</div>
+                <div style={{ color:'rgba(255,255,255,0.85)', fontWeight:700, fontSize:'0.78rem', letterSpacing:'0.06em' }}>sticker-drop.onrender.com</div>
+              </div>
               <button onClick={e => { e.stopPropagation(); setCrackedScreen(null); }} style={{ padding:'0.65rem 1.75rem', background:'rgba(255,255,255,0.15)', border:'1px solid rgba(255,255,255,0.3)', color:'#fff', borderRadius:'999px', cursor:'pointer', fontWeight:800, fontSize:'0.9rem' }}>
                 😅 Tap to close
               </button>
@@ -1656,9 +1662,12 @@ function StorePage() {
               <div style={{ position:'absolute', inset:0, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', pointerEvents:'none' }}>
                 <div style={{ background:'rgba(0,0,0,0.8)', borderRadius:'1.5rem', padding:'1.75rem 2rem', textAlign:'center', border:'2px solid rgba(0,220,60,0.4)', backdropFilter:'blur(8px)' }}>
                   <div style={{ fontSize:'3.5rem', marginBottom:'0.5rem' }}>😱</div>
-                  <h2 style={{ color:'#00dc3c', fontWeight:900, fontSize:'clamp(2rem,8vw,3rem)', margin:'0 0 0.4rem', letterSpacing:'-0.02em', textShadow:'0 0 30px rgba(0,220,60,0.7)' }}>SSSNAAAAAKED!</h2>
-                  <p style={{ color:'rgba(255,255,255,0.65)', fontSize:'0.95rem', margin:'0 0 0.35rem' }}>You just fell into the snake pit 🐍</p>
-                  <p style={{ color:'rgba(0,220,60,0.55)', fontSize:'0.8rem', letterSpacing:'0.1em' }}>StickerDrop.com</p>
+                  <h2 style={{ color:'#00dc3c', fontWeight:900, fontSize:'clamp(2rem,8vw,3rem)', margin:'0 0 0.35rem', letterSpacing:'-0.02em', textShadow:'0 0 30px rgba(0,220,60,0.7)' }}>SSSNAAAAAKED!</h2>
+                  <p style={{ color:'rgba(255,255,255,0.65)', fontSize:'0.95rem', margin:'0 0 0.85rem' }}>You just fell into the snake pit 🐍</p>
+                  <div style={{ background:'linear-gradient(135deg,#7c3aed,#ec4899)', borderRadius:'1rem', padding:'0.6rem 1.5rem', textAlign:'center', boxShadow:'0 0 24px rgba(124,58,237,0.5)' }}>
+                    <div style={{ color:'#fff', fontWeight:900, fontSize:'1.1rem', letterSpacing:'0.04em' }}>🎨 StickerDrop</div>
+                    <div style={{ color:'rgba(255,255,255,0.85)', fontWeight:700, fontSize:'0.78rem', letterSpacing:'0.06em' }}>sticker-drop.onrender.com</div>
+                  </div>
                 </div>
               </div>
             )}
@@ -1719,9 +1728,12 @@ function StorePage() {
               <div style={{ position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', pointerEvents:'none' }}>
                 <div style={{ background:'rgba(0,0,0,0.88)', borderRadius:'1.5rem', padding:'1.75rem 2.25rem', textAlign:'center', border:'1px solid rgba(255,255,255,0.18)' }}>
                   <div style={{ fontSize:'3.5rem', marginBottom:'0.5rem' }}>🥊</div>
-                  <h2 style={{ color:'#fff', fontWeight:900, fontSize:'clamp(1.75rem,7vw,2.6rem)', margin:'0 0 0.4rem', letterSpacing:'-0.02em' }}>GOT 'EM ALL!</h2>
-                  <p style={{ color:'#94a3b8', fontSize:'0.9rem', margin:'0 0 0.35rem' }}>Spider pit defeated 🕷️</p>
-                  <p style={{ color:'#475569', fontSize:'0.78rem', letterSpacing:'0.1em' }}>StickerDrop.com</p>
+                  <h2 style={{ color:'#fff', fontWeight:900, fontSize:'clamp(1.75rem,7vw,2.6rem)', margin:'0 0 0.35rem', letterSpacing:'-0.02em' }}>GOT 'EM ALL!</h2>
+                  <p style={{ color:'#94a3b8', fontSize:'0.9rem', margin:'0 0 0.85rem' }}>Spider pit defeated 🕷️</p>
+                  <div style={{ background:'linear-gradient(135deg,#7c3aed,#ec4899)', borderRadius:'1rem', padding:'0.6rem 1.5rem', textAlign:'center', boxShadow:'0 0 24px rgba(124,58,237,0.5)' }}>
+                    <div style={{ color:'#fff', fontWeight:900, fontSize:'1.1rem', letterSpacing:'0.04em' }}>🎨 StickerDrop</div>
+                    <div style={{ color:'rgba(255,255,255,0.85)', fontWeight:700, fontSize:'0.78rem', letterSpacing:'0.06em' }}>sticker-drop.onrender.com</div>
+                  </div>
                 </div>
               </div>
             )}
