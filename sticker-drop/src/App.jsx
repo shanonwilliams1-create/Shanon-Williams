@@ -1100,8 +1100,9 @@ function NoteModal({ sticker, packName, existing, onSave, onClose }) {
 /* ─── ShareButtons — every social platform, used in biz card ────────────── */
 function ShareButtons({ url, name, invoiceFooter }) {
   const [copied, setCopied] = useState('');
-  const copyLink = (key) => {
-    navigator.clipboard?.writeText(url);
+  const [tab, setTab]       = useState('share'); // 'share' | 'comments' | 'qr'
+  const copyText = (key, text) => {
+    navigator.clipboard?.writeText(text || url);
     setCopied(key);
     setTimeout(() => setCopied(''), 3000);
   };
@@ -1112,7 +1113,7 @@ function ShareButtons({ url, name, invoiceFooter }) {
     { key:'sms',      icon:'💬', label:'Text/iMessage', href:`sms:?&body=${enc(msg)}`,                                                                             bg:'rgba(16,185,129,0.14)', bd:'rgba(16,185,129,0.3)',  tc:'#34d399' },
     { key:'email',    icon:'📧', label:'Email',          href:`mailto:?subject=${enc(`${name} — Digital Business Card`)}&body=${enc(msg + (invoiceFooter ? '\n\n'+invoiceFooter : ''))}`, bg:'rgba(99,102,241,0.14)', bd:'rgba(99,102,241,0.3)',  tc:'#a5b4fc' },
     { key:'whatsapp', icon:'🟢', label:'WhatsApp',        href:`https://wa.me/?text=${enc(msg)}`,                                                                    bg:'rgba(37,211,102,0.12)', bd:'rgba(37,211,102,0.3)', tc:'#4ade80' },
-    { key:'facebook', icon:'👍', label:'Facebook',        href:`https://www.facebook.com/sharer/sharer.php?u=${enc(url)}`,                                           bg:'rgba(24,119,242,0.14)', bd:'rgba(24,119,242,0.3)',  tc:'#60a5fa' },
+    { key:'facebook', icon:'👍', label:'Facebook Post',  href:`https://www.facebook.com/sharer/sharer.php?u=${enc(url)}`,                                           bg:'rgba(24,119,242,0.14)', bd:'rgba(24,119,242,0.3)',  tc:'#60a5fa' },
     { key:'twitter',  icon:'🐦', label:'X / Twitter',    href:`https://twitter.com/intent/tweet?text=${enc(`Check out ${name}'s digital business card!`)}&url=${enc(url)}`, bg:'rgba(29,155,240,0.12)', bd:'rgba(29,155,240,0.3)', tc:'#38bdf8' },
     { key:'telegram', icon:'✈️', label:'Telegram',        href:`https://t.me/share/url?url=${enc(url)}&text=${enc(`Check out my digital business card!`)}`,          bg:'rgba(0,136,204,0.14)',   bd:'rgba(0,136,204,0.3)',   tc:'#38bdf8' },
     { key:'linkedin', icon:'💼', label:'LinkedIn',        href:`https://www.linkedin.com/sharing/share-offsite/?url=${enc(url)}`,                                    bg:'rgba(0,119,181,0.14)',   bd:'rgba(0,119,181,0.3)',   tc:'#60a5fa' },
@@ -1121,44 +1122,113 @@ function ShareButtons({ url, name, invoiceFooter }) {
     { key:'pinterest',icon:'📌', label:'Pinterest',       href:`https://pinterest.com/pin/create/button/?url=${enc(url)}&description=${enc(`${name} — Digital Business Card`)}`, bg:'rgba(189,8,28,0.12)', bd:'rgba(189,8,28,0.3)', tc:'#f87171' },
   ];
   const copyOnly = [
-    { key:'messenger', icon:'💬', label:'Messenger',  bg:'rgba(0,132,255,0.12)',   bd:'rgba(0,132,255,0.3)',   tc:'#60a5fa' },
-    { key:'instagram', icon:'📷', label:'Instagram',  bg:'rgba(225,48,108,0.12)',  bd:'rgba(225,48,108,0.3)',  tc:'#f472b6' },
-    { key:'tiktok',    icon:'🎵', label:'TikTok',     bg:'rgba(0,0,0,0.35)',       bd:'rgba(255,255,255,0.15)',tc:'#e2e8f0' },
-    { key:'snapchat',  icon:'👻', label:'Snapchat',   bg:'rgba(255,252,0,0.08)',   bd:'rgba(255,252,0,0.22)',  tc:'#fde047' },
-    { key:'discord',   icon:'🎮', label:'Discord',    bg:'rgba(88,101,242,0.14)',  bd:'rgba(88,101,242,0.3)',  tc:'#a5b4fc' },
-    { key:'signal',    icon:'🔒', label:'Signal',     bg:'rgba(59,183,126,0.12)',  bd:'rgba(59,183,126,0.3)',  tc:'#34d399' },
+    { key:'messenger', icon:'💬', label:'Messenger',        bg:'rgba(0,132,255,0.12)',   bd:'rgba(0,132,255,0.3)',   tc:'#60a5fa' },
+    { key:'instagram', icon:'📷', label:'Instagram DM',     bg:'rgba(225,48,108,0.12)',  bd:'rgba(225,48,108,0.3)',  tc:'#f472b6' },
+    { key:'ig-story',  icon:'🌀', label:'IG Story Link',    bg:'rgba(225,48,108,0.08)',  bd:'rgba(225,48,108,0.2)',  tc:'#fb923c' },
+    { key:'tiktok',    icon:'🎵', label:'TikTok Bio/DM',    bg:'rgba(0,0,0,0.35)',       bd:'rgba(255,255,255,0.15)',tc:'#e2e8f0' },
+    { key:'snapchat',  icon:'👻', label:'Snapchat',         bg:'rgba(255,252,0,0.08)',   bd:'rgba(255,252,0,0.22)',  tc:'#fde047' },
+    { key:'nextdoor',  icon:'🏘️', label:'Nextdoor',         bg:'rgba(82,184,101,0.12)',  bd:'rgba(82,184,101,0.3)',  tc:'#4ade80' },
+    { key:'discord',   icon:'🎮', label:'Discord',          bg:'rgba(88,101,242,0.14)',  bd:'rgba(88,101,242,0.3)',  tc:'#a5b4fc' },
+    { key:'signal',    icon:'🔒', label:'Signal',           bg:'rgba(59,183,126,0.12)',  bd:'rgba(59,183,126,0.3)',  tc:'#34d399' },
+    { key:'google-biz',icon:'⭐', label:'Google Business',  bg:'rgba(251,188,4,0.1)',    bd:'rgba(251,188,4,0.3)',   tc:'#fbbf24' },
+    { key:'yelp',      icon:'🍽️', label:'Yelp Profile',     bg:'rgba(196,18,0,0.1)',     bd:'rgba(196,18,0,0.3)',    tc:'#f87171' },
+  ];
+
+  const commentTemplates = [
+    { key:'generic',    icon:'📋', label:'All-purpose', text:`Hi! I'd love to help — here's my digital business card with everything you need:\n👉 ${url}` },
+    { key:'fb-group',   icon:'👥', label:'Facebook Group', text:`Hey neighbors! If anyone needs help, feel free to reach out. Here's my info 👇\n📲 ${url}\n(tap the link — no app needed!)` },
+    { key:'nextdoor',   icon:'🏘️', label:'Nextdoor Post', text:`Hi! I'm local and would love to help. All my contact info is right here:\n${url}\nJust tap the link — you'll have my number, email, and socials instantly.` },
+    { key:'quote-req',  icon:'💰', label:'Quote Request Reply', text:`Thanks for reaching out! Here's my business card with all my contact info:\n${url}\nI'll follow up with a quote shortly — feel free to text or call me directly from the card!` },
+    { key:'reddit',     icon:'🔴', label:'Reddit Reply', text:`Happy to help — here's my digital business card if you want to reach out directly:\n${url}` },
+    { key:'craigslist', icon:'📰', label:'Craigslist / Classifieds', text:`Interested! Here's my digital business card so you have all my contact info:\n${url}` },
+    { key:'youtube',    icon:'▶️', label:'YouTube Comment', text:`Great video! If anyone needs help with this, feel free to reach out — my info is here: ${url}` },
+    { key:'yelp-rep',   icon:'🍽️', label:'Yelp Review Reply', text:`Thank you so much! You can always reach us here: ${url}` },
+    { key:'google-rep', icon:'⭐', label:'Google Review Reply', text:`Thanks for the kind words! You can find all our contact info here anytime: ${url}` },
+    { key:'email-sig',  icon:'📧', label:'Email Signature', text:`${name}\n📲 Digital Business Card: ${url}${invoiceFooter ? '\n\n'+invoiceFooter : ''}` },
   ];
 
   const btnBase = { display:'flex', alignItems:'center', justifyContent:'center', gap:'0.35rem', padding:'0.58rem 0.4rem', borderRadius:'0.75rem', fontWeight:800, fontSize:'0.77rem', textDecoration:'none', cursor:'pointer' };
+  const tabStyle = (t) => ({ flex:1, padding:'0.5rem', borderRadius:'0.65rem', border:'none', fontWeight:800, fontSize:'0.75rem', cursor:'pointer', background: tab===t ? 'rgba(124,58,237,0.35)' : 'transparent', color: tab===t ? '#c4b5fd' : '#64748b' });
+
+  const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=12&color=ffffff&bgcolor=08080f&data=${enc(url)}`;
 
   return (
     <div>
-      <p style={{ fontSize:'0.68rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'0.65rem' }}>📤 Send Your Card — Every Platform</p>
-      {/* Native share — mobile only, spans full width */}
-      {typeof navigator !== 'undefined' && navigator.share && (
-        <button onClick={() => navigator.share({ title:`${name} — Digital Business Card`, text:`Check out my digital business card!`, url }).catch(()=>{})}
-          style={{ width:'100%', padding:'0.75rem', borderRadius:'0.85rem', border:'none', cursor:'pointer', fontWeight:900, fontSize:'0.92rem', background:'linear-gradient(135deg,#8b5cf6,#ec4899)', color:'#fff', marginBottom:'0.5rem' }}>
-          📱 Share via Any App (Text · DM · Everywhere)
-        </button>
-      )}
-      <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'0.42rem' }}>
-        {direct.map(p => (
-          <a key={p.key} href={p.href} target={p.key === 'sms' || p.key === 'email' ? undefined : '_blank'} rel="noreferrer"
-            style={{ ...btnBase, background:p.bg, border:`1px solid ${p.bd}`, color:p.tc }}>
-            {p.icon} {p.label}
-          </a>
-        ))}
-        {copyOnly.map(p => (
-          <button key={p.key} onClick={() => copyLink(p.key)}
-            style={{ ...btnBase, background: copied===p.key ? 'rgba(16,185,129,0.2)' : p.bg, border:`1px solid ${copied===p.key ? 'rgba(16,185,129,0.5)' : p.bd}`, color: copied===p.key ? '#34d399' : p.tc }}>
-            {copied === p.key ? `✅ Copied!` : `${p.icon} ${p.label}`}
-          </button>
-        ))}
+      {/* Tab bar */}
+      <div style={{ display:'flex', gap:'0.3rem', background:'rgba(255,255,255,0.04)', borderRadius:'0.85rem', padding:'0.3rem', marginBottom:'0.85rem' }}>
+        <button onClick={() => setTab('share')}    style={tabStyle('share')}>📤 Share</button>
+        <button onClick={() => setTab('comments')} style={tabStyle('comments')}>💬 Comments</button>
+        <button onClick={() => setTab('qr')}       style={tabStyle('qr')}>📷 QR Code</button>
       </div>
-      {copied && copyOnly.find(p=>p.key===copied) && (
-        <p style={{ fontSize:'0.7rem', color:'#34d399', marginTop:'0.45rem', textAlign:'center' }}>
-          ✅ Link copied — open {copyOnly.find(p=>p.key===copied).label} and paste it in a DM!
-        </p>
+
+      {tab === 'share' && (
+        <div>
+          {/* Native share — mobile only */}
+          {typeof navigator !== 'undefined' && navigator.share && (
+            <button onClick={() => navigator.share({ title:`${name} — Digital Business Card`, text:`Check out my digital business card!`, url }).catch(()=>{})}
+              style={{ width:'100%', padding:'0.75rem', borderRadius:'0.85rem', border:'none', cursor:'pointer', fontWeight:900, fontSize:'0.92rem', background:'linear-gradient(135deg,#8b5cf6,#ec4899)', color:'#fff', marginBottom:'0.5rem' }}>
+              📱 Share via Any App (Text · DM · Everywhere)
+            </button>
+          )}
+          <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'0.42rem' }}>
+            {direct.map(p => (
+              <a key={p.key} href={p.href} target={p.key === 'sms' || p.key === 'email' ? undefined : '_blank'} rel="noreferrer"
+                style={{ ...btnBase, background:p.bg, border:`1px solid ${p.bd}`, color:p.tc }}>
+                {p.icon} {p.label}
+              </a>
+            ))}
+            {copyOnly.map(p => (
+              <button key={p.key} onClick={() => copyText(p.key)}
+                style={{ ...btnBase, background: copied===p.key ? 'rgba(16,185,129,0.2)' : p.bg, border:`1px solid ${copied===p.key ? 'rgba(16,185,129,0.5)' : p.bd}`, color: copied===p.key ? '#34d399' : p.tc }}>
+                {copied === p.key ? `✅ Copied!` : `${p.icon} ${p.label}`}
+              </button>
+            ))}
+          </div>
+          {copied && copyOnly.find(p=>p.key===copied) && (
+            <p style={{ fontSize:'0.7rem', color:'#34d399', marginTop:'0.45rem', textAlign:'center' }}>
+              ✅ Link copied — open {copyOnly.find(p=>p.key===copied).label} and paste it in!
+            </p>
+          )}
+        </div>
+      )}
+
+      {tab === 'comments' && (
+        <div style={{ display:'flex', flexDirection:'column', gap:'0.55rem' }}>
+          <p style={{ fontSize:'0.7rem', color:'#64748b', marginBottom:'0.2rem', lineHeight:1.45 }}>
+            Tap any template below to copy it — then paste straight into a comment, group post, or reply.
+          </p>
+          {commentTemplates.map(t => (
+            <div key={t.key} style={{ background:'rgba(255,255,255,0.04)', border:`1px solid ${copied===t.key ? 'rgba(16,185,129,0.5)' : 'rgba(255,255,255,0.08)'}`, borderRadius:'0.85rem', padding:'0.75rem' }}>
+              <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:'0.4rem' }}>
+                <span style={{ fontWeight:800, fontSize:'0.75rem', color:'#94a3b8' }}>{t.icon} {t.label}</span>
+                <button onClick={() => copyText(t.key, t.text)} style={{ padding:'0.3rem 0.75rem', borderRadius:'999px', border:'none', background: copied===t.key ? '#10b981' : 'rgba(124,58,237,0.3)', color: copied===t.key ? '#fff' : '#c4b5fd', fontWeight:800, fontSize:'0.7rem', cursor:'pointer' }}>
+                  {copied===t.key ? '✅ Copied!' : '📋 Copy'}
+                </button>
+              </div>
+              <pre style={{ fontSize:'0.72rem', color:'#64748b', whiteSpace:'pre-wrap', margin:0, fontFamily:'inherit', lineHeight:1.5 }}>{t.text}</pre>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {tab === 'qr' && (
+        <div style={{ textAlign:'center' }}>
+          <p style={{ fontSize:'0.75rem', color:'#64748b', marginBottom:'0.85rem' }}>Screenshot this QR code and post it as an image anywhere — Instagram, Facebook, flyers, invoices.</p>
+          <div style={{ display:'inline-block', background:'#08080f', borderRadius:'1rem', padding:'0.75rem', border:'1px solid rgba(255,255,255,0.1)', marginBottom:'0.85rem' }}>
+            <img src={qrUrl} alt="QR code for your digital business card" style={{ width:'220px', height:'220px', display:'block', borderRadius:'0.5rem' }} />
+          </div>
+          <p style={{ fontSize:'0.7rem', color:'#475569', marginBottom:'0.65rem' }}>Points to: <span style={{ color:'#a78bfa', wordBreak:'break-all' }}>{url}</span></p>
+          <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'0.4rem' }}>
+            <button onClick={() => copyText('qr-link')} style={{ padding:'0.6rem', borderRadius:'0.75rem', border:'1px solid rgba(124,58,237,0.3)', background:'rgba(124,58,237,0.1)', color:'#c4b5fd', fontWeight:800, fontSize:'0.78rem', cursor:'pointer' }}>
+              {copied==='qr-link' ? '✅ Copied!' : '🔗 Copy Link'}
+            </button>
+            <a href={qrUrl} download="business-card-qr.png" target="_blank" rel="noreferrer"
+              style={{ padding:'0.6rem', borderRadius:'0.75rem', border:'1px solid rgba(16,185,129,0.3)', background:'rgba(16,185,129,0.1)', color:'#34d399', fontWeight:800, fontSize:'0.78rem', textDecoration:'none', display:'flex', alignItems:'center', justifyContent:'center' }}>
+              💾 Save QR Image
+            </a>
+          </div>
+          <p style={{ fontSize:'0.68rem', color:'#475569', marginTop:'0.65rem' }}>💡 Post the QR image on Instagram, Nextdoor, Facebook groups, or print it on anything physical.</p>
+        </div>
       )}
     </div>
   );
