@@ -808,6 +808,34 @@ app.get('/api/biz-card/:id/stats', async (req, res) => {
   });
 });
 
+// ── DB setup helper page ──────────────────────────────────────────────────────
+const SETUP_SQL = `CREATE TABLE IF NOT EXISTS biz_cards (id TEXT PRIMARY KEY, name TEXT NOT NULL, title TEXT, company TEXT, bio TEXT, email TEXT, phone TEXT, website TEXT, color TEXT DEFAULT '#7c3aed', sticker_url TEXT, payment JSONB DEFAULT '{}', social JSONB DEFAULT '{}', created_at BIGINT DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT * 1000);
+
+CREATE TABLE IF NOT EXISTS drops (id TEXT PRIMARY KEY, sticker_url TEXT NOT NULL, name TEXT DEFAULT 'Sticker', emoji TEXT DEFAULT '✨', pack_id TEXT, ttl TEXT DEFAULT '24h', expires_at BIGINT, self_destruct BOOLEAN DEFAULT FALSE, destroyed BOOLEAN DEFAULT FALSE, view_count INTEGER DEFAULT 0, created_at BIGINT DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT * 1000);
+
+CREATE TABLE IF NOT EXISTS card_views (id BIGSERIAL PRIMARY KEY, card_id TEXT NOT NULL, ts BIGINT NOT NULL, ip TEXT, ua TEXT, ref TEXT, device TEXT DEFAULT 'unknown');
+
+CREATE INDEX IF NOT EXISTS card_views_card_id_idx ON card_views(card_id);
+
+ALTER TABLE biz_cards DISABLE ROW LEVEL SECURITY;
+ALTER TABLE drops DISABLE ROW LEVEL SECURITY;
+ALTER TABLE card_views DISABLE ROW LEVEL SECURITY;`;
+
+app.get('/setup', (_req, res) => {
+  res.send(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>StickerDrop DB Setup</title>
+<style>body{font-family:sans-serif;max-width:800px;margin:40px auto;padding:20px;background:#0f0f0f;color:#fff}
+h1{color:#7c3aed}pre{background:#1a1a2e;padding:20px;border-radius:8px;white-space:pre-wrap;word-break:break-all;border:1px solid #7c3aed;font-size:13px}
+button{background:#7c3aed;color:#fff;border:none;padding:14px 28px;border-radius:8px;font-size:16px;cursor:pointer;margin-top:16px;width:100%}
+button:hover{background:#6d28d9}#msg{margin-top:12px;color:#4ade80;font-size:14px;display:none}</style></head>
+<body><h1>StickerDrop — Database Setup</h1>
+<p>Copy the SQL below and paste it into your <strong>Supabase SQL Editor</strong>, then click Run.</p>
+<pre id="sql">${SETUP_SQL.replace(/</g,'&lt;')}</pre>
+<button onclick="copy()">📋 Copy SQL to Clipboard</button>
+<p id="msg">✅ Copied! Now paste into Supabase SQL Editor and click Run.</p>
+<script>function copy(){navigator.clipboard.writeText(document.getElementById('sql').innerText).then(()=>{document.getElementById('msg').style.display='block'})}
+</script></body></html>`);
+});
+
 // ── Health + static ───────────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'sticker-drop' }));
 app.use(express.static(join(__dirname, 'dist')));
