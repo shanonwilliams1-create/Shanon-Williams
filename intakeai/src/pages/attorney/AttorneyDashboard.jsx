@@ -899,6 +899,28 @@ export default function AttorneyDashboard() {
   // Morning briefing (Max Teacher)
   const [maxBriefingLoading, setMaxBriefingLoading] = useState(false);
   const [maxBriefingResult, setMaxBriefingResult]   = useState(null);
+  // Ask Max Anything
+  const [askQuestion, setAskQuestion]         = useState('');
+  const [askLoading, setAskLoading]           = useState(false);
+  const [askResult, setAskResult]             = useState(null);
+  const [askOpen, setAskOpen]                 = useState(false);
+  // Voice Notes
+  const [voiceNotes, setVoiceNotes]           = useState([]);
+  const [voiceNoteInput, setVoiceNoteInput]   = useState('');
+  const [voiceNoteSaving, setVoiceNoteSaving] = useState(false);
+  const [voiceNotesOpen, setVoiceNotesOpen]   = useState(false);
+  // Fee Calculator
+  const [feeCalcOpen, setFeeCalcOpen]         = useState(false);
+  const [feeSettlement, setFeeSettlement]     = useState('');
+  const [feePct, setFeePct]                   = useState('33.33');
+  const [feeExpenses, setFeeExpenses]         = useState('');
+  // Call Script
+  const [callScriptOpen, setCallScriptOpen]   = useState(false);
+  const [callScriptName, setCallScriptName]   = useState('');
+  const [callScriptType, setCallScriptType]   = useState('');
+  const [callScriptGoal, setCallScriptGoal]   = useState('');
+  const [callScriptLoading, setCallScriptLoading] = useState(false);
+  const [callScriptResult, setCallScriptResult]   = useState(null);
 
   // ── Quick Outreach from Lead Card (Feature 32) ────────────────────────────
   const [leadOutreach, setLeadOutreach]             = useState({}); // token → messages[]
@@ -3224,6 +3246,96 @@ export default function AttorneyDashboard() {
     finally { setMaxBriefingLoading(false); }
   };
 
+  // ── Ask Max Anything ─────────────────────────────────────────────────────
+  const askMax = async (q) => {
+    const question = q || askQuestion;
+    if (!question.trim()) return;
+    setAskLoading(true);
+    setAskResult(null);
+    try {
+      const res = await fetch('/api/teacher/ask', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Error');
+      setAskResult(data);
+      setAskOpen(true);
+      setTeacherFlash(true);
+      setTimeout(() => setTeacherFlash(false), 600);
+      if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+      if (data.spoken) speakInstruction(data.spoken, false);
+    } catch (e) { setAskResult({ spoken: e.message, display: e.message }); }
+    finally { setAskLoading(false); }
+  };
+
+  // ── Voice Notes ───────────────────────────────────────────────────────────
+  const fetchVoiceNotes = async () => {
+    try {
+      const r = await fetch('/api/teacher/notes', { credentials: 'include' });
+      const d = await r.json();
+      setVoiceNotes(d.notes || []);
+    } catch { /* silent */ }
+  };
+
+  const saveVoiceNote = async () => {
+    if (!voiceNoteInput.trim()) return;
+    setVoiceNoteSaving(true);
+    try {
+      await fetch('/api/teacher/notes', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ note_text: voiceNoteInput.trim() }),
+      });
+      setVoiceNoteInput('');
+      fetchVoiceNotes();
+      setTeacherFlash(true);
+      setTimeout(() => setTeacherFlash(false), 400);
+      if (navigator.vibrate) navigator.vibrate([80]);
+    } catch { /* silent */ }
+    finally { setVoiceNoteSaving(false); }
+  };
+
+  const deleteVoiceNote = async (id) => {
+    try {
+      await fetch(`/api/teacher/notes/${id}`, { method: 'DELETE', credentials: 'include' });
+      setVoiceNotes(prev => prev.filter(n => n.id !== id));
+    } catch { /* silent */ }
+  };
+
+  // ── Fee Calculator ────────────────────────────────────────────────────────
+  const calcFee = () => {
+    const settlement = parseFloat(feeSettlement.replace(/[$,]/g, '')) || 0;
+    const pct        = parseFloat(feePct) || 33.33;
+    const expenses   = parseFloat(feeExpenses.replace(/[$,]/g, '')) || 0;
+    const fee        = settlement * (pct / 100);
+    const clientGets = settlement - fee - expenses;
+    const fmt        = (n) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return { settlement, fee, expenses, clientGets, pct, fmt };
+  };
+
+  // ── Call Script ───────────────────────────────────────────────────────────
+  const generateCallScript = async () => {
+    setCallScriptLoading(true);
+    setCallScriptResult(null);
+    try {
+      const res = await fetch('/api/teacher/call-script', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lead_name: callScriptName, case_type: callScriptType, goal: callScriptGoal || 'check in on the case' }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Error');
+      setCallScriptResult(data);
+      setTeacherFlash(true);
+      setTimeout(() => setTeacherFlash(false), 600);
+      if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+      if (data.full_script) speakInstruction(data.full_script, false);
+    } catch (e) { setCallScriptResult({ full_script: e.message }); }
+    finally { setCallScriptLoading(false); }
+  };
+
   const analyzeScreen = async (autoMode = false) => {
     if (teacherAnalyzing) return;
     setTeacherAnalyzing(true);
@@ -4625,7 +4737,7 @@ export default function AttorneyDashboard() {
     if (tab === 'home'         && !briefingFetched)  fetchBriefing();
     if (tab === 'probono'      && !proBonoFetched)   { fetchProBono(); fetchProBonoSummary(); }
     if (tab === 'enterprise'   && !enterpriseFetched) fetchEnterprise();
-    if (tab === 'teacher') { fetchMaxMemories(); loadAudioDevices(); }
+    if (tab === 'teacher') { fetchMaxMemories(); fetchVoiceNotes(); loadAudioDevices(); }
     if (tab === 'enterprise')  {
       fetch('/api/attorney/broadcasts/unread-count', { credentials: 'include' })
         .then(r => r.json()).then(d => setBroadcastUnread(d.unread || 0)).catch(() => {});
@@ -10591,6 +10703,303 @@ export default function AttorneyDashboard() {
                     )}
                   </div>
                 )}
+              </div>
+
+              {/* ── Ask Max Anything ── */}
+              <div className={`rounded-2xl border shadow-sm p-5 space-y-4 transition-all ${askOpen && askResult ? 'bg-violet-50 border-violet-200' : 'bg-white border-gray-100'}`}>
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-violet-100 flex items-center justify-center text-xl flex-shrink-0">🎙️</div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-bold text-gray-800">Ask Max Anything</p>
+                    <p className="text-xs text-gray-400">Any question — your cases, legal terms, math, advice — Max knows your data</p>
+                  </div>
+                </div>
+                <div className="relative">
+                  <textarea
+                    rows={2}
+                    value={askQuestion}
+                    onChange={e => setAskQuestion(e.target.value)}
+                    onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); askMax(); } }}
+                    placeholder='Try: "What are my most urgent cases?" or "What does subrogation mean?" or "33% of $420,000"'
+                    className="w-full border border-gray-200 rounded-xl px-4 py-3 pr-14 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400 resize-none bg-gray-50"
+                  />
+                  <button
+                    onClick={() => {
+                      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+                      if (!SR) return;
+                      const rec = new SR(); rec.lang = 'en-US'; rec.interimResults = false; rec.maxAlternatives = 1;
+                      rec.onresult = (ev) => { const t = ev.results[0][0].transcript; setAskQuestion(t); askMax(t); };
+                      rec.start();
+                    }}
+                    className="absolute right-3 top-2.5 p-2.5 rounded-xl bg-gray-100 text-gray-500 hover:bg-violet-100 hover:text-violet-700 transition-all">
+                    🎤
+                  </button>
+                </div>
+                {/* Suggested questions */}
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    'What needs my attention today?',
+                    'Who are my newest leads?',
+                    'Any SOL deadlines coming up?',
+                    'What\'s my total revenue?',
+                    '33% of $500,000',
+                    'What does statute of limitations mean?',
+                  ].map(q => (
+                    <button key={q} onClick={() => { setAskQuestion(q); askMax(q); }}
+                      className="text-xs px-3 py-1.5 rounded-full border border-gray-200 bg-gray-50 text-gray-600 hover:border-violet-300 hover:text-violet-700 hover:bg-violet-50 font-medium transition-all">
+                      {q}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  onClick={() => askMax()}
+                  disabled={askLoading || !askQuestion.trim()}
+                  className="w-full flex items-center justify-center gap-2 bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-white font-bold py-3.5 rounded-2xl text-sm transition-all">
+                  {askLoading
+                    ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> Thinking…</>
+                    : <><span>🧠</span> Ask Max</>
+                  }
+                </button>
+                {askResult && (
+                  <div className="bg-white rounded-xl border border-violet-200 p-4 space-y-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-lg">👨‍🏫</span>
+                      <span className="text-xs font-bold text-violet-700 uppercase tracking-wide">Max's Answer</span>
+                    </div>
+                    <p className="text-base font-semibold text-gray-900 leading-relaxed">{askResult.display || askResult.spoken}</p>
+                    <button
+                      onClick={() => speakInstruction(askResult.spoken, false)}
+                      className="flex items-center gap-2 bg-violet-50 hover:bg-violet-100 text-violet-700 text-xs font-bold px-4 py-2 rounded-xl border border-violet-200 w-full justify-center transition-all">
+                      🔊 Read It Out Loud
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* ── Voice Notes ── */}
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-green-100 flex items-center justify-center text-xl flex-shrink-0">📝</div>
+                    <div>
+                      <p className="text-sm font-bold text-gray-800">Voice Notes</p>
+                      <p className="text-xs text-gray-400">Speak a note — saved forever, play back anytime</p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => { setVoiceNotesOpen(p => !p); if (!voiceNotesOpen) fetchVoiceNotes(); }}
+                    className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all ${voiceNotesOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-green-600 text-white border-green-600 hover:bg-green-700'}`}>
+                    {voiceNotesOpen ? 'Close' : `Notes${voiceNotes.length > 0 ? ` (${voiceNotes.length})` : ''}`}
+                  </button>
+                </div>
+                {voiceNotesOpen && (
+                  <div className="space-y-4">
+                    <div className="relative">
+                      <textarea
+                        rows={2}
+                        value={voiceNoteInput}
+                        onChange={e => setVoiceNoteInput(e.target.value)}
+                        placeholder="Speak or type a quick note…"
+                        className="w-full border border-gray-200 rounded-xl px-4 py-3 pr-14 text-sm focus:outline-none focus:ring-2 focus:ring-green-400 resize-none bg-gray-50"
+                      />
+                      <button
+                        onClick={() => {
+                          const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+                          if (!SR) return;
+                          const rec = new SR(); rec.lang = 'en-US'; rec.interimResults = false; rec.maxAlternatives = 1;
+                          rec.onresult = (ev) => setVoiceNoteInput(ev.results[0][0].transcript);
+                          rec.start();
+                        }}
+                        className="absolute right-3 top-2.5 p-2.5 rounded-xl bg-gray-100 text-gray-500 hover:bg-green-100 hover:text-green-700 transition-all">
+                        🎤
+                      </button>
+                    </div>
+                    <button
+                      onClick={saveVoiceNote}
+                      disabled={voiceNoteSaving || !voiceNoteInput.trim()}
+                      className="w-full flex items-center justify-center gap-2 bg-green-600 hover:bg-green-700 disabled:opacity-40 text-white font-bold py-3 rounded-2xl text-sm transition-all">
+                      {voiceNoteSaving ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <><span>💾</span> Save Note</>}
+                    </button>
+                    {voiceNotes.length === 0 ? (
+                      <p className="text-xs text-center text-gray-400 py-2">No notes yet.</p>
+                    ) : (
+                      <div className="space-y-2 max-h-60 overflow-y-auto">
+                        {voiceNotes.map(n => (
+                          <div key={n.id} className="flex items-start gap-3 bg-green-50 rounded-xl px-3 py-3">
+                            <button
+                              onClick={() => speakInstruction(n.note_text, false)}
+                              className="text-green-600 text-lg flex-shrink-0 hover:text-green-800 transition-colors leading-none mt-0.5">
+                              🔊
+                            </button>
+                            <div className="flex-1 min-w-0">
+                              <p className="text-sm text-gray-800 leading-snug">{n.note_text}</p>
+                              <p className="text-xs text-gray-400 mt-0.5">{new Date(n.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</p>
+                            </div>
+                            <button onClick={() => deleteVoiceNote(n.id)} className="text-gray-300 hover:text-red-500 text-base flex-shrink-0 transition-colors">✕</button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* ── Fee Calculator ── */}
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-100 flex items-center justify-center text-xl flex-shrink-0">🧮</div>
+                    <div>
+                      <p className="text-sm font-bold text-gray-800">Fee Calculator</p>
+                      <p className="text-xs text-gray-400">Settlement amount → attorney fee, client gets, net</p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setFeeCalcOpen(p => !p)}
+                    className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all ${feeCalcOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700'}`}>
+                    {feeCalcOpen ? 'Close' : 'Open'}
+                  </button>
+                </div>
+                {feeCalcOpen && (() => {
+                  const { settlement, fee, expenses, clientGets, pct, fmt } = calcFee();
+                  const hasValues = settlement > 0;
+                  return (
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="text-xs font-bold text-gray-600 mb-1 block">Settlement Amount</label>
+                          <input type="text" inputMode="decimal" value={feeSettlement} onChange={e => setFeeSettlement(e.target.value)}
+                            placeholder="$450,000" className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400 bg-gray-50" />
+                        </div>
+                        <div>
+                          <label className="text-xs font-bold text-gray-600 mb-1 block">Fee % (default 33.33)</label>
+                          <input type="text" inputMode="decimal" value={feePct} onChange={e => setFeePct(e.target.value)}
+                            placeholder="33.33" className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400 bg-gray-50" />
+                        </div>
+                        <div className="col-span-2">
+                          <label className="text-xs font-bold text-gray-600 mb-1 block">Expenses (optional)</label>
+                          <input type="text" inputMode="decimal" value={feeExpenses} onChange={e => setFeeExpenses(e.target.value)}
+                            placeholder="$0" className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400 bg-gray-50" />
+                        </div>
+                      </div>
+                      {hasValues && (
+                        <div className="bg-emerald-50 rounded-xl border border-emerald-200 p-4 space-y-2">
+                          {[
+                            ['Settlement', fmt(settlement), 'text-gray-700'],
+                            ['Attorney Fee (' + pct + '%)', fmt(fee), 'text-emerald-700 font-bold text-lg'],
+                            ['Expenses', fmt(expenses), 'text-gray-500'],
+                            ['Client Gets', fmt(clientGets), 'text-blue-700 font-bold'],
+                          ].map(([label, val, cls]) => (
+                            <div key={label} className="flex items-center justify-between">
+                              <span className="text-xs text-gray-500 font-medium">{label}</span>
+                              <span className={`text-sm ${cls}`}>{val}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {hasValues && (
+                        <button
+                          onClick={() => speakInstruction(
+                            `Settlement of ${fmt(settlement)}. Attorney fee at ${pct} percent is ${fmt(fee)}. After expenses of ${fmt(expenses)}, the client gets ${fmt(clientGets)}.`,
+                            false
+                          )}
+                          className="w-full flex items-center justify-center gap-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-sm font-bold py-2.5 rounded-xl border border-emerald-200 transition-all">
+                          🔊 Read the Numbers Out Loud
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {/* ── Call Script Generator ── */}
+              <div className={`rounded-2xl border shadow-sm p-5 space-y-4 transition-all ${callScriptResult ? 'bg-orange-50 border-orange-200' : 'bg-white border-gray-100'}`}>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-orange-100 flex items-center justify-center text-xl flex-shrink-0">📞</div>
+                    <div>
+                      <p className="text-sm font-bold text-gray-800">Call Script</p>
+                      <p className="text-xs text-gray-400">Max writes exactly what to say before a client call</p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => { setCallScriptOpen(p => !p); setCallScriptResult(null); }}
+                    className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all ${callScriptOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-orange-500 text-white border-orange-500 hover:bg-orange-600'}`}>
+                    {callScriptOpen ? 'Close' : 'Open'}
+                  </button>
+                </div>
+                {callScriptOpen && (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="col-span-2">
+                        <label className="text-xs font-bold text-gray-600 mb-1 block">Client / Lead Name</label>
+                        <input type="text" value={callScriptName} onChange={e => setCallScriptName(e.target.value)}
+                          placeholder="e.g. John Johnson" className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 bg-gray-50" />
+                      </div>
+                      <div>
+                        <label className="text-xs font-bold text-gray-600 mb-1 block">Case Type</label>
+                        <input type="text" value={callScriptType} onChange={e => setCallScriptType(e.target.value)}
+                          placeholder="e.g. Personal Injury" className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 bg-gray-50" />
+                      </div>
+                      <div>
+                        <label className="text-xs font-bold text-gray-600 mb-1 block">Goal of Call</label>
+                        <input type="text" value={callScriptGoal} onChange={e => setCallScriptGoal(e.target.value)}
+                          placeholder="e.g. schedule deposition" className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 bg-gray-50" />
+                      </div>
+                    </div>
+                    <button
+                      onClick={generateCallScript}
+                      disabled={callScriptLoading}
+                      className="w-full flex items-center justify-center gap-2 bg-orange-500 hover:bg-orange-600 disabled:opacity-40 text-white font-bold py-3 rounded-2xl text-sm transition-all">
+                      {callScriptLoading
+                        ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> Writing script…</>
+                        : <><span>✍️</span> Max, Write My Script</>
+                      }
+                    </button>
+                    {callScriptResult && (
+                      <div className="bg-white rounded-xl border border-orange-200 p-4 space-y-3">
+                        <p className="text-sm font-semibold text-gray-900 leading-relaxed whitespace-pre-wrap">{callScriptResult.full_script}</p>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            onClick={() => speakInstruction(callScriptResult.full_script, false)}
+                            className="flex items-center justify-center gap-1.5 bg-orange-50 hover:bg-orange-100 text-orange-700 text-xs font-bold py-2.5 rounded-xl border border-orange-200 transition-all">
+                            🔊 Read Out Loud
+                          </button>
+                          {callScriptName && (
+                            <a href={`tel:`}
+                              className="flex items-center justify-center gap-1.5 bg-green-600 hover:bg-green-700 text-white text-xs font-bold py-2.5 rounded-xl transition-all">
+                              📞 Make the Call
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* ── Quick Actions ── */}
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-3">
+                <p className="text-sm font-bold text-gray-800">⚡ Quick Actions</p>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { icon: '🗺️', label: 'Directions', action: () => window.open('https://maps.google.com', '_blank') },
+                    { icon: '📅', label: 'Calendar', action: () => window.open('https://calendar.google.com', '_blank') },
+                    { icon: '📧', label: 'Email', action: () => window.location.href = 'mailto:' },
+                    { icon: '💬', label: 'Messages', action: () => window.location.href = 'sms:' },
+                    { icon: '📷', label: 'Camera', action: () => { const i = document.createElement('input'); i.type='file'; i.accept='image/*'; i.capture='environment'; i.click(); } },
+                    { icon: '🔍', label: 'Search', action: () => window.open('https://www.google.com', '_blank') },
+                    { icon: '⏰', label: 'Clock', action: () => window.open('https://www.timeanddate.com/timer/', '_blank') },
+                    { icon: '🌤️', label: 'Weather', action: () => window.open('https://weather.com', '_blank') },
+                    { icon: '🏛️', label: 'Court Lookup', action: () => window.open('https://www.courtlistener.com', '_blank') },
+                  ].map(({ icon, label, action }) => (
+                    <button key={label} onClick={action}
+                      className="flex flex-col items-center justify-center gap-1.5 bg-gray-50 hover:bg-violet-50 hover:border-violet-200 border border-gray-200 rounded-2xl py-4 transition-all">
+                      <span className="text-2xl">{icon}</span>
+                      <span className="text-xs font-semibold text-gray-600">{label}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
 
               {/* Max's Memory */}

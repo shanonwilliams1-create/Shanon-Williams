@@ -24436,6 +24436,188 @@ Return ONLY valid JSON (no markdown): {"to":"${to}","body":"the text message —
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Max Teacher: voice notes table ───────────────────────────────────────────
+async function ensureMaxVoiceNotesTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS max_voice_notes (
+      id             BIGSERIAL PRIMARY KEY,
+      attorney_token TEXT NOT NULL,
+      client_token   TEXT NOT NULL,
+      note_text      TEXT NOT NULL,
+      created_at     TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_max_vnotes_atty ON max_voice_notes(attorney_token)`);
+}
+
+app.get('/api/teacher/notes', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(
+      `SELECT id, note_text, created_at FROM max_voice_notes
+       WHERE attorney_token = $1 ORDER BY created_at DESC LIMIT 50`,
+      [req.attorney.attorney_token]
+    );
+    res.json({ notes: r.rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/teacher/notes', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { note_text } = req.body;
+    if (!note_text?.trim()) return res.status(400).json({ error: 'Note text required' });
+    const r = await dbPool.query(
+      `INSERT INTO max_voice_notes (attorney_token, client_token, note_text)
+       VALUES ($1, $2, $3) RETURNING id, note_text, created_at`,
+      [req.attorney.attorney_token, req.attorney.client_token, note_text.trim()]
+    );
+    res.json({ note: r.rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.delete('/api/teacher/notes/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query(
+      `DELETE FROM max_voice_notes WHERE id = $1 AND attorney_token = $2`,
+      [req.params.id, req.attorney.attorney_token]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Max Teacher: ask anything (voice Q&A with IntakeAI data context) ──────────
+app.post('/api/teacher/ask', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { question } = req.body;
+    if (!question?.trim()) return res.status(400).json({ error: 'Question required' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const attyToken   = req.attorney.attorney_token;
+    const clientToken = req.attorney.client_token;
+    const todayStr    = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+
+    // Gather contextual data in parallel
+    const [leadsRes, solRes, revenueRes, memoriesRes] = await Promise.allSettled([
+      dbPool ? dbPool.query(
+        `SELECT caller_name, case_type, ai_score, status, caller_phone, claimed_by_name, created_at
+         FROM intakeai_leads WHERE client_token = $1
+         ORDER BY created_at DESC LIMIT 20`,
+        [clientToken]
+      ) : null,
+      dbPool ? dbPool.query(
+        `SELECT s.case_description, s.deadline_date, s.days_remaining, l.caller_name, l.case_type
+         FROM intakeai_sol_tracker s JOIN intakeai_leads l ON l.lead_token = s.lead_token
+         WHERE s.client_token = $1 AND s.days_remaining >= 0
+         ORDER BY s.days_remaining ASC LIMIT 10`,
+        [clientToken]
+      ) : null,
+      dbPool ? dbPool.query(
+        `SELECT r.settlement_amount, r.net_revenue, r.resolution_type, l.caller_name, l.case_type
+         FROM intakeai_case_revenue r JOIN intakeai_leads l ON l.lead_token = r.lead_token
+         WHERE r.client_token = $1 ORDER BY r.created_at DESC LIMIT 10`,
+        [clientToken]
+      ) : null,
+      dbPool ? dbPool.query(
+        `SELECT memory FROM max_memories WHERE attorney_token = $1 ORDER BY created_at DESC LIMIT 10`,
+        [attyToken]
+      ) : null,
+    ]);
+
+    const leads    = leadsRes.status    === 'fulfilled' && leadsRes.value    ? leadsRes.value.rows    : [];
+    const solItems = solRes.status      === 'fulfilled' && solRes.value      ? solRes.value.rows      : [];
+    const revenue  = revenueRes.status  === 'fulfilled' && revenueRes.value  ? revenueRes.value.rows  : [];
+    const memories = memoriesRes.status === 'fulfilled' && memoriesRes.value ? memoriesRes.value.rows : [];
+
+    const systemPrompt = `You are Max, a friendly voice assistant for attorney ${req.attorney.name || 'Counselor'}.
+Today is ${todayStr}.
+
+You have access to their IntakeAI case data:
+
+RECENT LEADS (${leads.length}):
+${leads.map(l => `- ${l.caller_name || 'Unknown'} | ${l.case_type || '?'} | Status: ${l.status} | Score: ${l.ai_score || '?'} | Attorney: ${l.claimed_by_name || 'Unassigned'}`).join('\n') || 'None'}
+
+SOL DEADLINES:
+${solItems.map(s => `- ${s.caller_name || 'Case'} | ${s.days_remaining} days left (${new Date(s.deadline_date).toLocaleDateString()})`).join('\n') || 'None'}
+
+RECENT REVENUE:
+${revenue.map(r => `- ${r.caller_name || 'Case'} | ${r.case_type || '?'} | Settlement: $${(r.settlement_amount||0).toLocaleString()} | Net: $${(r.net_revenue||0).toLocaleString()}`).join('\n') || 'None'}
+
+THINGS TO REMEMBER:
+${memories.map(m => `- ${m.memory}`).join('\n') || 'Nothing saved yet'}
+
+Rules for answering:
+- Use very simple, clear, everyday words — like talking to a friend
+- Give a direct answer first, then any helpful details
+- Be warm, encouraging, and confident
+- If you don't know something, say so simply
+- Keep answers short — 3-5 sentences max unless they ask for more
+- If asked about math (like fees or percentages), calculate it and show the number
+
+Return ONLY valid JSON: {"spoken": "your answer to be read aloud", "display": "slightly more detailed version for on-screen display (optional — only if it adds value)"}`;
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({
+        model: CLAUDE_MODEL,
+        max_tokens: 600,
+        system: systemPrompt,
+        messages: [{ role: 'user', content: question }],
+      }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); }
+    catch { parsed = { spoken: raw, display: raw }; }
+
+    res.json(parsed);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Max Teacher: call script generator ───────────────────────────────────────
+app.post('/api/teacher/call-script', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { lead_name = '', case_type = '', context = '', goal = 'check in on the case' } = req.body;
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const prompt = `Write a short friendly phone call script for attorney ${req.attorney.name || 'the attorney'} calling ${lead_name || 'a client'} about their ${case_type || 'case'}.
+Goal of the call: ${goal}.
+${context ? 'Extra context: ' + context : ''}
+
+The script should:
+- Be warm and professional but very conversational
+- Use simple clear words
+- Have a short greeting, the main point, and a clear next step
+- Be no more than 8 lines total
+
+Return ONLY valid JSON:
+{
+  "greeting": "What to say first",
+  "main_point": "The main thing to say",
+  "next_step": "How to wrap up and what comes next",
+  "full_script": "The complete script as one flowing text"
+}`;
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); }
+    catch { parsed = { full_script: raw, greeting: '', main_point: '', next_step: '' }; }
+
+    res.json(parsed);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Max Teacher: read a document aloud ───────────────────────────────────────
 app.post('/api/teacher/read-doc', requireAttorneyAuth, async (req, res) => {
   try {
@@ -24635,6 +24817,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureMilestonesTable())
     .then(() => ensureRevenueTable())
     .then(() => ensureMaxMemoryTable())
+    .then(() => ensureMaxVoiceNotesTable())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))
     .then(() => setTimeout(warmTtsCache, 15_000))
