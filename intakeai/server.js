@@ -20177,6 +20177,158 @@ app.get('/api/enterprise/appointments/today', requireAttorneyAuth, async (req, r
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Role & Permission Manager (Feature 22) ────────────────────────────────────
+
+const PERMISSION_SCOPES = [
+  'leads.view', 'leads.claim', 'leads.edit', 'leads.delete',
+  'outreach.send', 'appointments.manage',
+  'reports.view', 'reports.export',
+  'broadcasts.send',
+  'imports.run',
+  'forms.manage',
+  'portal.manage',
+  'workflows.manage',
+  'webhooks.manage',
+  'analytics.view',
+  'attorneys.view', 'attorneys.manage',
+  'billing.view',
+  'audit.view',
+];
+
+async function ensureRoleTables() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_roles (
+      id             SERIAL PRIMARY KEY,
+      client_token   TEXT NOT NULL,
+      name           TEXT NOT NULL,
+      description    TEXT,
+      permissions    TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+      is_system      BOOLEAN NOT NULL DEFAULT FALSE,
+      created_by     TEXT,
+      created_at     TIMESTAMPTZ DEFAULT NOW(),
+      updated_at     TIMESTAMPTZ DEFAULT NOW(),
+      UNIQUE(client_token, name)
+    );
+    ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS role_id INTEGER REFERENCES intakeai_roles(id) ON DELETE SET NULL;
+  `);
+}
+
+// GET /api/enterprise/roles
+app.get('/api/enterprise/roles', requireAttorneyAuth, async (req, res) => {
+  try {
+    const ct = req.attorney.client_token;
+    const { rows } = await dbPool.query(
+      `SELECT r.*, COUNT(a.id)::int AS attorney_count
+       FROM intakeai_roles r
+       LEFT JOIN intakeai_attorneys a ON a.role_id = r.id AND a.client_token = r.client_token
+       WHERE r.client_token = $1
+       GROUP BY r.id
+       ORDER BY r.name ASC`,
+      [ct]
+    );
+    res.json({ roles: rows, scopes: PERMISSION_SCOPES });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/enterprise/roles
+app.post('/api/enterprise/roles', requireAttorneyAuth, async (req, res) => {
+  try {
+    if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
+    const ct = req.attorney.client_token;
+    const { name, description, permissions } = req.body;
+    if (!name) return res.status(400).json({ error: 'name required' });
+    const safePerms = (permissions || []).filter(p => PERMISSION_SCOPES.includes(p));
+    const { rows } = await dbPool.query(
+      `INSERT INTO intakeai_roles (client_token, name, description, permissions, created_by)
+       VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+      [ct, name, description || null, safePerms, req.attorney.attorney_token]
+    );
+    logAuditReq(req, 'role_created', 'role', name);
+    res.json({ role: rows[0] });
+  } catch (e) {
+    if (e.code === '23505') return res.status(409).json({ error: 'A role with that name already exists' });
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// PATCH /api/enterprise/roles/:id
+app.patch('/api/enterprise/roles/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
+    const ct = req.attorney.client_token;
+    const { name, description, permissions } = req.body;
+    const safePerms = Array.isArray(permissions) ? permissions.filter(p => PERMISSION_SCOPES.includes(p)) : undefined;
+    const updates = [], vals = [ct, req.params.id];
+    let pi = 3;
+    if (name        !== undefined) { updates.push(`name=$${pi++}`);        vals.push(name); }
+    if (description !== undefined) { updates.push(`description=$${pi++}`); vals.push(description); }
+    if (safePerms   !== undefined) { updates.push(`permissions=$${pi++}`); vals.push(safePerms); }
+    if (!updates.length) return res.status(400).json({ error: 'Nothing to update' });
+    updates.push('updated_at=NOW()');
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_roles SET ${updates.join(',')} WHERE client_token=$1 AND id=$2 AND is_system=FALSE RETURNING *`,
+      vals
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Role not found or is a system role' });
+    logAuditReq(req, 'role_updated', 'role', rows[0].name);
+    res.json({ role: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// DELETE /api/enterprise/roles/:id
+app.delete('/api/enterprise/roles/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
+    const ct = req.attorney.client_token;
+    const { rows } = await dbPool.query(
+      `DELETE FROM intakeai_roles WHERE id=$1 AND client_token=$2 AND is_system=FALSE RETURNING name`,
+      [req.params.id, ct]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Not found or protected' });
+    logAuditReq(req, 'role_deleted', 'role', rows[0].name);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// PATCH /api/enterprise/roles/:id/assign — assign attorneys to this role
+app.patch('/api/enterprise/roles/:id/assign', requireAttorneyAuth, async (req, res) => {
+  try {
+    if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
+    const ct = req.attorney.client_token;
+    const { attorney_tokens } = req.body; // array
+    if (!Array.isArray(attorney_tokens)) return res.status(400).json({ error: 'attorney_tokens must be array' });
+
+    // Verify role belongs to this client
+    const { rows: role } = await dbPool.query(`SELECT id FROM intakeai_roles WHERE id=$1 AND client_token=$2`, [req.params.id, ct]);
+    if (!role.length) return res.status(404).json({ error: 'Role not found' });
+
+    await dbPool.query(
+      `UPDATE intakeai_attorneys SET role_id=$1 WHERE attorney_token = ANY($2) AND client_token=$3`,
+      [req.params.id, attorney_tokens, ct]
+    );
+    logAuditReq(req, 'role_assigned', 'role', `${attorney_tokens.length} attorney(s)`);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/roles/attorneys — attorneys with their role
+app.get('/api/enterprise/roles/attorneys', requireAttorneyAuth, async (req, res) => {
+  try {
+    if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
+    const ct = req.attorney.client_token;
+    const { rows } = await dbPool.query(
+      `SELECT a.attorney_token, a.name, a.email, a.role_id, r.name AS role_name, r.permissions
+       FROM intakeai_attorneys a
+       LEFT JOIN intakeai_roles r ON r.id = a.role_id
+       WHERE a.client_token = $1
+       ORDER BY a.name ASC`,
+      [ct]
+    );
+    res.json({ attorneys: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── CSV Lead Import (Feature 17) ──────────────────────────────────────────────
 
 async function ensureImportTables() {
@@ -21980,6 +22132,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureWebhookTables())
     .then(() => ensureOutreachTables())
     .then(() => ensureAppointmentSchedulerTables())
+    .then(() => ensureRoleTables())
     .then(() => ensureImportTables())
     .then(() => ensureClientPortalTables())
     .then(() => ensureFormBuilderTables())

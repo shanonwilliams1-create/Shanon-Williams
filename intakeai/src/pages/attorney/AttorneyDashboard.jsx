@@ -773,6 +773,17 @@ export default function AttorneyDashboard() {
   const [reportDim, setReportDim]                 = useState('source');
   const [reportExporting, setReportExporting]     = useState(false);
 
+  // ── Role & Permission Manager (Feature 22) ────────────────────────────────
+  const [roles, setRoles]                   = useState([]);
+  const [rolesFetched, setRolesFetched]     = useState(false);
+  const [rolesLoading, setRolesLoading]     = useState(false);
+  const [roleScopes, setRoleScopes]         = useState([]);
+  const [roleEditor, setRoleEditor]         = useState(null);
+  const [roleSaving, setRoleSaving]         = useState(false);
+  const [roleAttnys, setRoleAttnys]         = useState([]);
+  const [roleAttnysLoading, setRoleAttnysLoading] = useState(false);
+  const [roleAssignOpen, setRoleAssignOpen] = useState(null);
+
   // ── Appointment Scheduler (Feature 21) ────────────────────────────────────
   const [appointments, setAppointments]           = useState([]);
   const [apptTotal, setApptTotal]                 = useState(0);
@@ -2505,6 +2516,66 @@ export default function AttorneyDashboard() {
       a.click();
       URL.revokeObjectURL(a.href);
     } catch { /* silent */ } finally { setReportExporting(false); }
+  };
+
+  // ── Role & Permission helpers (Feature 22) ────────────────────────────────────
+
+  const fetchRoles = async () => {
+    setRolesLoading(true);
+    try {
+      const res  = await fetch('/api/enterprise/roles', { credentials: 'include' });
+      const data = await res.json();
+      setRoles(data.roles || []);
+      setRoleScopes(data.scopes || []);
+      setRolesFetched(true);
+    } catch {} finally { setRolesLoading(false); }
+  };
+
+  const fetchRoleAttnys = async () => {
+    setRoleAttnysLoading(true);
+    try {
+      const res  = await fetch('/api/enterprise/roles/attorneys', { credentials: 'include' });
+      const data = await res.json();
+      setRoleAttnys(data.attorneys || []);
+    } catch {} finally { setRoleAttnysLoading(false); }
+  };
+
+  const saveRole = async (data) => {
+    setRoleSaving(true);
+    try {
+      const isNew = !data.id;
+      const url   = isNew ? '/api/enterprise/roles' : `/api/enterprise/roles/${data.id}`;
+      const res   = await fetch(url, {
+        method: isNew ? 'POST' : 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || 'Save failed');
+      setRoleEditor(null);
+      fetchRoles();
+    } catch (e) { alert(e.message); } finally { setRoleSaving(false); }
+  };
+
+  const deleteRole = async (id) => {
+    if (!confirm('Delete this role? Attorneys assigned to it will become unassigned.')) return;
+    try {
+      await fetch(`/api/enterprise/roles/${id}`, { method: 'DELETE', credentials: 'include' });
+      fetchRoles();
+    } catch {}
+  };
+
+  const assignRole = async (roleId, attorneyTokens) => {
+    try {
+      await fetch(`/api/enterprise/roles/${roleId}/assign`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ attorney_tokens: attorneyTokens }),
+      });
+      setRoleAssignOpen(null);
+      fetchRoles();
+      fetchRoleAttnys();
+    } catch {}
   };
 
   // ── Appointment Scheduler helpers (Feature 21) ────────────────────────────────
@@ -7946,6 +8017,7 @@ export default function AttorneyDashboard() {
                   { id: 'reports',       label: '📊 Reports' },
                   { id: 'outreach',      label: `📨 Outreach${outreachTotal > 0 ? ` (${outreachTotal})` : ''}` },
                   { id: 'scheduler',     label: `📅 Appointments${apptTotal > 0 ? ` (${apptTotal})` : ''}` },
+                  ...(attorney?.is_firm_admin ? [{ id: 'roles', label: `🔑 Roles${roles.length > 0 ? ` (${roles.length})` : ''}` }] : []),
                   { id: 'webhooks',      label: `🔌 Webhooks${webhooks.filter(w=>w.active).length > 0 ? ` (${webhooks.filter(w=>w.active).length})` : ''}` },
                   ...(attorney?.is_firm_admin ? [
                     { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
@@ -7977,6 +8049,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'reports'      && !reportsFetched)            fetchReports();
                     if (v.id === 'outreach'     && !outreachFetched)  { fetchOutreachMsgs(); fetchOutreachTemplates(); }
                     if (v.id === 'scheduler'    && !apptFetched)              fetchAppointments();
+                    if (v.id === 'roles'        && !rolesFetched)  { fetchRoles(); fetchRoleAttnys(); }
                     if (v.id === 'webhooks'     && !webhooksFetched)           fetchWebhooks();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
@@ -13352,6 +13425,258 @@ export default function AttorneyDashboard() {
                           )}
                         </div>
                       </>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* ── Role & Permission Manager (Feature 22) ── */}
+              {enterpriseView === 'roles' && attorney?.is_firm_admin && (() => {
+                const SCOPE_GROUPS = {
+                  'Leads':        ['leads.view','leads.claim','leads.edit','leads.delete'],
+                  'Outreach':     ['outreach.send'],
+                  'Appointments': ['appointments.manage'],
+                  'Reports':      ['reports.view','reports.export'],
+                  'Broadcasts':   ['broadcasts.send'],
+                  'Imports':      ['imports.run'],
+                  'Forms':        ['forms.manage'],
+                  'Portal':       ['portal.manage'],
+                  'Workflows':    ['workflows.manage'],
+                  'Webhooks':     ['webhooks.manage'],
+                  'Analytics':    ['analytics.view'],
+                  'Attorneys':    ['attorneys.view','attorneys.manage'],
+                  'Billing':      ['billing.view'],
+                  'Audit':        ['audit.view'],
+                };
+
+                const RoleEditorModal = () => {
+                  const isNew = roleEditor === 'new';
+                  const init  = isNew ? { name: '', description: '', permissions: [] } : { ...roleEditor };
+                  const [name, setName]     = useState(init.name);
+                  const [desc, setDesc]     = useState(init.description || '');
+                  const [perms, setPerms]   = useState(new Set(init.permissions || []));
+                  const toggle = (p) => setPerms(prev => { const s = new Set(prev); s.has(p) ? s.delete(p) : s.add(p); return s; });
+                  const toggleGroup = (scopes) => {
+                    const allOn = scopes.every(s => perms.has(s));
+                    setPerms(prev => {
+                      const s = new Set(prev);
+                      scopes.forEach(p => allOn ? s.delete(p) : s.add(p));
+                      return s;
+                    });
+                  };
+
+                  return (
+                    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={() => setRoleEditor(null)}>
+                      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+                        <div className="flex items-center justify-between p-6 border-b border-gray-100 sticky top-0 bg-white rounded-t-2xl">
+                          <h3 className="text-lg font-bold text-gray-900">{isNew ? 'New Role' : 'Edit Role'}</h3>
+                          <button onClick={() => setRoleEditor(null)} className="text-gray-400 hover:text-gray-600 text-xl leading-none">&times;</button>
+                        </div>
+                        <div className="p-6 space-y-5">
+                          <div>
+                            <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Role Name <span className="text-red-500">*</span></label>
+                            <input value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Intake Specialist, Paralegal"
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Description</label>
+                            <input value={desc} onChange={e => setDesc(e.target.value)} placeholder="What does this role do?"
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                          </div>
+                          <div>
+                            <div className="flex items-center justify-between mb-2">
+                              <label className="text-xs font-bold text-gray-500 uppercase tracking-wider">Permissions</label>
+                              <button onClick={() => { if (perms.size === roleScopes.length) setPerms(new Set()); else setPerms(new Set(roleScopes)); }}
+                                className="text-xs text-violet-600 font-semibold hover:underline">
+                                {perms.size === roleScopes.length ? 'Deselect All' : 'Select All'}
+                              </button>
+                            </div>
+                            <div className="space-y-3">
+                              {Object.entries(SCOPE_GROUPS).map(([group, scopes]) => {
+                                const allOn = scopes.every(s => perms.has(s));
+                                const someOn = scopes.some(s => perms.has(s));
+                                return (
+                                  <div key={group} className="border border-gray-100 rounded-xl overflow-hidden">
+                                    <button onClick={() => toggleGroup(scopes)}
+                                      className={`w-full flex items-center justify-between px-4 py-2.5 text-sm font-semibold transition-all ${allOn ? 'bg-violet-50 text-violet-700' : someOn ? 'bg-violet-50/50 text-violet-600' : 'bg-gray-50 text-gray-700'}`}>
+                                      <span>{group}</span>
+                                      <span className={`text-xs font-normal ${allOn ? 'text-violet-500' : someOn ? 'text-violet-400' : 'text-gray-400'}`}>
+                                        {scopes.filter(s => perms.has(s)).length}/{scopes.length}
+                                      </span>
+                                    </button>
+                                    <div className="px-4 py-2 flex flex-wrap gap-2">
+                                      {scopes.map(s => (
+                                        <label key={s} className={`flex items-center gap-1.5 cursor-pointer text-xs px-2.5 py-1 rounded-lg border transition-all ${perms.has(s) ? 'bg-violet-100 border-violet-300 text-violet-700' : 'border-gray-200 text-gray-500 hover:border-gray-300'}`}>
+                                          <input type="checkbox" checked={perms.has(s)} onChange={() => toggle(s)} className="accent-violet-600 w-3 h-3" />
+                                          {s.split('.')[1]}
+                                        </label>
+                                      ))}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex justify-end gap-3 px-6 pb-6 sticky bottom-0 bg-white border-t border-gray-100 pt-4 rounded-b-2xl">
+                          <button onClick={() => setRoleEditor(null)} className="text-sm text-gray-600 hover:text-gray-900 font-medium px-4 py-2">Cancel</button>
+                          <button disabled={!name || roleSaving}
+                            onClick={() => saveRole(isNew
+                              ? { name, description: desc, permissions: [...perms] }
+                              : { id: roleEditor.id, name, description: desc, permissions: [...perms] }
+                            )}
+                            className="px-5 py-2 bg-violet-600 text-white text-sm font-bold rounded-xl hover:bg-violet-700 disabled:opacity-40 transition-all">
+                            {roleSaving ? 'Saving…' : isNew ? 'Create Role' : 'Save Changes'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                };
+
+                // Assign attorneys modal
+                const AssignModal = ({ role }) => {
+                  const [selected, setSelected] = useState(new Set(
+                    roleAttnys.filter(a => a.role_id === role.id).map(a => a.attorney_token)
+                  ));
+                  const toggle = (tok) => setSelected(prev => { const s = new Set(prev); s.has(tok) ? s.delete(tok) : s.add(tok); return s; });
+
+                  return (
+                    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={() => setRoleAssignOpen(null)}>
+                      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[80vh] flex flex-col" onClick={e => e.stopPropagation()}>
+                        <div className="flex items-center justify-between p-5 border-b border-gray-100">
+                          <h3 className="text-base font-bold text-gray-900">Assign to "{role.name}"</h3>
+                          <button onClick={() => setRoleAssignOpen(null)} className="text-gray-400 hover:text-gray-600 text-xl leading-none">&times;</button>
+                        </div>
+                        <div className="overflow-y-auto flex-1 p-5">
+                          {roleAttnysLoading ? (
+                            <div className="flex justify-center py-8"><div className="w-5 h-5 border-2 border-violet-600 border-t-transparent rounded-full animate-spin" /></div>
+                          ) : roleAttnys.length === 0 ? (
+                            <p className="text-sm text-gray-400 text-center py-6">No attorneys found.</p>
+                          ) : (
+                            <div className="space-y-2">
+                              {roleAttnys.map(a => (
+                                <label key={a.attorney_token} className={`flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-all ${selected.has(a.attorney_token) ? 'border-violet-400 bg-violet-50' : 'border-gray-200 hover:border-gray-300'}`}>
+                                  <input type="checkbox" checked={selected.has(a.attorney_token)} onChange={() => toggle(a.attorney_token)} className="accent-violet-600" />
+                                  <div className="flex-1 min-w-0">
+                                    <p className="text-sm font-semibold text-gray-900">{a.name}</p>
+                                    <p className="text-xs text-gray-400">{a.email}{a.role_name ? ` · currently: ${a.role_name}` : ''}</p>
+                                  </div>
+                                </label>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex justify-end gap-3 p-5 border-t border-gray-100">
+                          <button onClick={() => setRoleAssignOpen(null)} className="text-sm text-gray-500 font-medium px-4 py-2">Cancel</button>
+                          <button onClick={() => assignRole(role.id, [...selected])} className="px-4 py-2 bg-violet-600 text-white text-sm font-bold rounded-xl hover:bg-violet-700 transition-all">
+                            Save Assignments
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                };
+
+                return (
+                  <div className="space-y-6">
+                    {roleEditor && <RoleEditorModal />}
+                    {roleAssignOpen && <AssignModal role={roles.find(r => r.id === roleAssignOpen)} />}
+
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h2 className="text-xl font-bold text-gray-900">Roles & Permissions</h2>
+                        <p className="text-sm text-gray-500 mt-0.5">Define what each attorney can see and do across the firm.</p>
+                      </div>
+                      <button onClick={() => setRoleEditor('new')} className="flex items-center gap-2 px-4 py-2 bg-violet-600 text-white text-sm font-bold rounded-xl hover:bg-violet-700 transition-all">
+                        <Plus size={15} /> New Role
+                      </button>
+                    </div>
+
+                    {rolesLoading && (
+                      <div className="flex justify-center py-12">
+                        <div className="w-7 h-7 border-2 border-violet-600 border-t-transparent rounded-full animate-spin" />
+                      </div>
+                    )}
+
+                    {!rolesLoading && roles.length === 0 && (
+                      <div className="bg-white rounded-2xl border border-gray-100 p-12 text-center">
+                        <div className="text-5xl mb-4">🔑</div>
+                        <p className="text-gray-700 font-semibold mb-1">No roles defined yet</p>
+                        <p className="text-sm text-gray-400 mb-5">Create roles like "Intake Specialist" or "Senior Attorney" with specific permissions.</p>
+                        <button onClick={() => setRoleEditor('new')} className="px-5 py-2.5 bg-violet-600 text-white text-sm font-bold rounded-xl hover:bg-violet-700">
+                          Create first role
+                        </button>
+                      </div>
+                    )}
+
+                    {!rolesLoading && roles.length > 0 && (
+                      <div className="space-y-4">
+                        {roles.map(role => (
+                          <div key={role.id} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                            <div className="flex items-start justify-between gap-4 mb-3">
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <p className="text-base font-bold text-gray-900">{role.name}</p>
+                                  {role.is_system && <span className="text-xs px-2 py-0.5 bg-gray-100 text-gray-500 rounded-full">System</span>}
+                                  <span className="text-xs px-2 py-0.5 bg-violet-100 text-violet-700 rounded-full font-medium">{role.attorney_count} attorney{role.attorney_count !== 1 ? 's' : ''}</span>
+                                </div>
+                                {role.description && <p className="text-sm text-gray-500 mt-0.5">{role.description}</p>}
+                              </div>
+                              <div className="flex gap-2 shrink-0">
+                                <button onClick={() => setRoleAssignOpen(role.id)} className="text-xs px-3 py-1.5 border border-gray-200 rounded-lg text-gray-600 hover:border-violet-400 hover:text-violet-700 font-medium transition-all">
+                                  Assign
+                                </button>
+                                {!role.is_system && (
+                                  <>
+                                    <button onClick={() => setRoleEditor(role)} className="text-xs px-3 py-1.5 border border-gray-200 rounded-lg text-gray-600 hover:border-violet-400 hover:text-violet-700 font-medium transition-all">
+                                      Edit
+                                    </button>
+                                    <button onClick={() => deleteRole(role.id)} className="text-xs px-3 py-1.5 border border-red-200 rounded-lg text-red-600 hover:bg-red-50 font-medium transition-all">
+                                      Delete
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {(role.permissions || []).map(p => (
+                                <span key={p} className="text-xs px-2 py-0.5 bg-violet-50 text-violet-700 border border-violet-100 rounded-full font-medium">{p}</span>
+                              ))}
+                              {(role.permissions || []).length === 0 && (
+                                <span className="text-xs text-gray-400 italic">No permissions assigned</span>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Attorney list with roles */}
+                    {!rolesLoading && roleAttnys.length > 0 && (
+                      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm">
+                        <div className="px-5 py-4 border-b border-gray-50">
+                          <h3 className="text-sm font-bold text-gray-700">Attorney Role Assignments</h3>
+                        </div>
+                        <div className="divide-y divide-gray-50">
+                          {roleAttnys.map(a => (
+                            <div key={a.attorney_token} className="flex items-center gap-3 px-5 py-3">
+                              <div className="w-8 h-8 rounded-full bg-violet-100 text-violet-700 flex items-center justify-center text-sm font-bold shrink-0">
+                                {a.name?.charAt(0) || '?'}
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <p className="text-sm font-semibold text-gray-900">{a.name}</p>
+                                <p className="text-xs text-gray-400">{a.email}</p>
+                              </div>
+                              {a.role_name ? (
+                                <span className="text-xs px-2.5 py-1 bg-violet-100 text-violet-700 rounded-full font-semibold">{a.role_name}</span>
+                              ) : (
+                                <span className="text-xs px-2.5 py-1 bg-gray-100 text-gray-400 rounded-full">No role</span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
                     )}
                   </div>
                 );
