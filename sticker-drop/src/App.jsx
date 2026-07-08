@@ -1370,6 +1370,171 @@ function AgeGateModal({ onVerified, onClose }) {
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
+   QR SCANNER MODAL  — uses BarcodeDetector API, no external library
+════════════════════════════════════════════════════════════════════════════ */
+function QRScannerModal({ onClose }) {
+  const videoRef    = useRef(null);
+  const streamRef   = useRef(null);
+  const rafRef      = useRef(null);
+  const pausedRef   = useRef(false);
+  const detectorRef = useRef(null);
+  const [status, setStatus] = useState('starting'); // starting|scanning|result|error|unsupported
+  const [result, setResult] = useState(null);
+
+  const runLoop = useCallback(() => {
+    const loop = async () => {
+      if (pausedRef.current) return;
+      const video = videoRef.current;
+      if (video && video.readyState >= 2 && detectorRef.current) {
+        try {
+          const codes = await detectorRef.current.detect(video);
+          if (codes.length > 0 && !pausedRef.current) {
+            pausedRef.current = true;
+            setResult(codes[0].rawValue);
+            setStatus('result');
+            return;
+          }
+        } catch {}
+      }
+      rafRef.current = requestAnimationFrame(loop);
+    };
+    rafRef.current = requestAnimationFrame(loop);
+  }, []);
+
+  useEffect(() => {
+    if (!('BarcodeDetector' in window)) { setStatus('unsupported'); return; }
+
+    detectorRef.current = new BarcodeDetector({ formats: ['qr_code'] });
+
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false })
+      .then(stream => {
+        streamRef.current = stream;
+        const v = videoRef.current;
+        if (!v) return;
+        v.srcObject = stream;
+        v.onloadedmetadata = () => {
+          v.play().then(() => { setStatus('scanning'); runLoop(); }).catch(() => setStatus('error'));
+        };
+      })
+      .catch(() => setStatus('error'));
+
+    return () => {
+      pausedRef.current = true;
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      streamRef.current?.getTracks().forEach(t => t.stop());
+    };
+  }, [runLoop]);
+
+  const close = () => {
+    pausedRef.current = true;
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    streamRef.current?.getTracks().forEach(t => t.stop());
+    onClose();
+  };
+
+  const scanAgain = () => {
+    setResult(null);
+    setStatus('scanning');
+    pausedRef.current = false;
+    runLoop();
+  };
+
+  const isStickerDrop = result && (result.includes('sticker-drop.onrender.com') || result.includes('stickerdrop.com') || result.includes('localhost'));
+  const isURL = result && /^https?:\/\//i.test(result);
+
+  const cornerStyle = (corner) => {
+    const base = { position:'absolute', width:28, height:28, border:'3px solid #7c3aed' };
+    if (corner === 'tl') return { ...base, top:14, left:14, borderRight:'none', borderBottom:'none', borderRadius:'4px 0 0 0' };
+    if (corner === 'tr') return { ...base, top:14, right:14, borderLeft:'none', borderBottom:'none', borderRadius:'0 4px 0 0' };
+    if (corner === 'bl') return { ...base, bottom:14, left:14, borderRight:'none', borderTop:'none', borderRadius:'0 0 0 4px' };
+    return { ...base, bottom:14, right:14, borderLeft:'none', borderTop:'none', borderRadius:'0 0 4px 0' };
+  };
+
+  return (
+    <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.92)', backdropFilter:'blur(14px)', zIndex:400, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', padding:'1.25rem' }}>
+      <div style={{ width:'100%', maxWidth:'380px' }}>
+        <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'1rem' }}>
+          <div>
+            <h2 style={{ fontWeight:900, color:'#fff', fontSize:'1.15rem', margin:0 }}>📷 QR Scanner</h2>
+            <p style={{ color:'#475569', fontSize:'0.72rem', margin:0 }}>Scan any QR code — stays in this page</p>
+          </div>
+          <button onClick={close} style={{ background:'rgba(255,255,255,0.08)', border:'none', color:'#fff', width:'2.1rem', height:'2.1rem', borderRadius:'50%', cursor:'pointer', fontSize:'1.1rem', display:'flex', alignItems:'center', justifyContent:'center' }}>×</button>
+        </div>
+
+        {status === 'unsupported' && (
+          <div style={{ background:'rgba(244,63,94,0.1)', border:'1px solid rgba(244,63,94,0.3)', borderRadius:'1.25rem', padding:'1.75rem', textAlign:'center' }}>
+            <div style={{ fontSize:'3rem', marginBottom:'0.75rem' }}>😔</div>
+            <p style={{ color:'#fb7185', fontWeight:800, fontSize:'0.92rem', marginBottom:'0.4rem' }}>Not supported on this browser</p>
+            <p style={{ color:'#64748b', fontSize:'0.78rem', lineHeight:1.5 }}>Try Chrome or Safari 17+ on your phone. Edge works too.</p>
+          </div>
+        )}
+
+        {status === 'error' && (
+          <div style={{ background:'rgba(244,63,94,0.1)', border:'1px solid rgba(244,63,94,0.3)', borderRadius:'1.25rem', padding:'1.75rem', textAlign:'center' }}>
+            <div style={{ fontSize:'3rem', marginBottom:'0.75rem' }}>🚫</div>
+            <p style={{ color:'#fb7185', fontWeight:800, fontSize:'0.92rem', marginBottom:'0.4rem' }}>Camera access denied</p>
+            <p style={{ color:'#64748b', fontSize:'0.78rem', lineHeight:1.5 }}>Allow camera access in your browser settings, then try again.</p>
+          </div>
+        )}
+
+        {(status === 'starting' || status === 'scanning') && (
+          <div>
+            <div style={{ position:'relative', borderRadius:'1.25rem', overflow:'hidden', background:'#000', aspectRatio:'1', marginBottom:'0.75rem' }}>
+              <video ref={videoRef} autoPlay playsInline muted style={{ width:'100%', height:'100%', objectFit:'cover', display:'block' }} />
+              <div style={{ position:'absolute', inset:0, pointerEvents:'none' }}>
+                <div style={cornerStyle('tl')} />
+                <div style={cornerStyle('tr')} />
+                <div style={cornerStyle('bl')} />
+                <div style={cornerStyle('br')} />
+                <div style={{ position:'absolute', top:'50%', left:'10%', right:'10%', height:'2px', background:'linear-gradient(90deg,transparent,#7c3aed,transparent)', transform:'translateY(-50%)', animation:'qrScanLine 2s ease-in-out infinite' }} />
+              </div>
+              {status === 'starting' && (
+                <div style={{ position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', background:'rgba(0,0,0,0.55)' }}>
+                  <p style={{ color:'#fff', fontWeight:700, fontSize:'0.85rem' }}>Starting camera…</p>
+                </div>
+              )}
+            </div>
+            <p style={{ textAlign:'center', color:'#475569', fontSize:'0.78rem' }}>
+              {status === 'scanning' ? 'Hold a QR code steady in frame' : 'Requesting camera…'}
+            </p>
+          </div>
+        )}
+
+        {status === 'result' && (
+          <div style={{ background:'rgba(16,185,129,0.08)', border:'1px solid rgba(16,185,129,0.35)', borderRadius:'1.25rem', padding:'1.25rem', textAlign:'center' }}>
+            <div style={{ fontSize:'2.75rem', marginBottom:'0.6rem' }}>{isStickerDrop ? '🎨' : '✅'}</div>
+            <p style={{ color:'#34d399', fontWeight:900, fontSize:'0.92rem', marginBottom:'0.6rem' }}>
+              {isStickerDrop ? 'StickerDrop link found!' : 'QR Code scanned!'}
+            </p>
+            <div style={{ background:'rgba(0,0,0,0.35)', borderRadius:'0.65rem', padding:'0.6rem 0.75rem', marginBottom:'1rem', wordBreak:'break-all', fontSize:'0.72rem', color:'#94a3b8', fontFamily:'monospace', textAlign:'left' }}>
+              {result}
+            </div>
+
+            {isStickerDrop ? (
+              <a href={result} onClick={close} style={{ display:'block', padding:'0.75rem', borderRadius:'0.85rem', background:'linear-gradient(135deg,#7c3aed,#ec4899)', color:'#fff', fontWeight:900, fontSize:'0.92rem', textDecoration:'none', marginBottom:'0.5rem' }}>
+                🎨 Open in StickerDrop
+              </a>
+            ) : isURL ? (
+              <a href={result} target="_blank" rel="noreferrer" onClick={close} style={{ display:'block', padding:'0.75rem', borderRadius:'0.85rem', background:'linear-gradient(135deg,#0ea5e9,#6366f1)', color:'#fff', fontWeight:900, fontSize:'0.92rem', textDecoration:'none', marginBottom:'0.5rem' }}>
+                🔗 Open Link
+              </a>
+            ) : (
+              <button onClick={() => navigator.clipboard?.writeText(result)} style={{ width:'100%', padding:'0.75rem', borderRadius:'0.85rem', background:'rgba(255,255,255,0.08)', border:'1px solid rgba(255,255,255,0.15)', color:'#fff', fontWeight:800, fontSize:'0.92rem', cursor:'pointer', marginBottom:'0.5rem' }}>
+                📋 Copy Text
+              </button>
+            )}
+
+            <button onClick={scanAgain} style={{ width:'100%', padding:'0.6rem', borderRadius:'0.75rem', background:'transparent', border:'1px solid rgba(255,255,255,0.1)', color:'#64748b', fontWeight:700, fontSize:'0.82rem', cursor:'pointer' }}>
+              📷 Scan Another
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
    MAIN STORE PAGE
 ════════════════════════════════════════════════════════════════════════════ */
 function StorePage() {
@@ -1386,6 +1551,7 @@ function StorePage() {
   });
   const [noteModal, setNoteModal]   = useState(null); // { sticker, packName }
   const [showHelp, setShowHelp]     = useState(false);
+  const [showScanner, setShowScanner] = useState(false);
   const [hoveredCard, setHoveredCard] = useState(null); // sticker id
   const [ageVerified, setAgeVerified] = useState(() => localStorage.getItem('sd_age_ok') === '1');
   const [showAgeGate, setShowAgeGate] = useState(false);
@@ -1849,6 +2015,10 @@ function StorePage() {
               color:'#fff',
             }}>{icon}</button>
           ))}
+          <button onClick={() => setShowScanner(true)} title="Scan a QR code"
+            style={{ width:'32px', height:'32px', borderRadius:'50%', border:'1px solid rgba(124,58,237,0.4)', background:'rgba(124,58,237,0.12)', color:'#c4b5fd', cursor:'pointer', fontWeight:900, fontSize:'0.9rem', display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>
+            📷
+          </button>
           <button onClick={() => setShowHelp(true)} title="How it works"
             style={{ width:'32px', height:'32px', borderRadius:'50%', border:'1px solid rgba(255,255,255,0.15)', background:'rgba(255,255,255,0.06)', color:'#94a3b8', cursor:'pointer', fontWeight:900, fontSize:'0.85rem', display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>
             ?
@@ -2284,6 +2454,8 @@ function StorePage() {
       <footer style={{ textAlign:'center', padding:'2rem 1rem', color:'#1e293b', fontSize:'0.72rem', borderTop:'1px solid rgba(255,255,255,0.05)' }}>
         <strong style={{ color:'#334155' }}>StickerDrop.com</strong> — Drop Your Vibe · AI Stickers © 2026
       </footer>
+
+      {showScanner && <QRScannerModal onClose={() => setShowScanner(false)} />}
     </div>
   );
 }

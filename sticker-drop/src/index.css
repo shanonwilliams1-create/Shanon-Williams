@@ -58,6 +58,12 @@ body {
   100% { transform: translateY(-10px) scale(1.05); }
 }
 
+@keyframes qrScanLine {
+  0%   { top: 20%; opacity: 0.6; }
+  50%  { top: 80%; opacity: 1;   }
+  100% { top: 20%; opacity: 0.6; }
+}
+
 a { text-decoration: none; color: inherit; }
 button { font-family: inherit; }
 img { max-width: 100%; }
