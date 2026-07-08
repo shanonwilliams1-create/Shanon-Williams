@@ -854,6 +854,17 @@ export default function AttorneyDashboard() {
   const [msToggling, setMsToggling]                 = useState({}); // `${token}:${key}` → bool
   const [msDefs, setMsDefs]                         = useState([]);
 
+  // ── Settlement & Revenue Tracker (Feature 35) ────────────────────────────
+  const [leadRevenue, setLeadRevenue]       = useState({});  // token → revenue row | null
+  const [revenueEditing, setRevenueEditing] = useState({});  // token → draft obj
+  const [revenueSaving, setRevenueSaving]   = useState({});
+  const [revStats, setRevStats]             = useState({});
+  const [revByType, setRevByType]           = useState([]);
+  const [revByAtty, setRevByAtty]           = useState([]);
+  const [revTrend, setRevTrend]             = useState([]);
+  const [revFetched, setRevFetched]         = useState(false);
+  const [revLoading, setRevLoading]         = useState(false);
+
   // ── Quick Outreach from Lead Card (Feature 32) ────────────────────────────
   const [leadOutreach, setLeadOutreach]             = useState({}); // token → messages[]
   const [leadOutreachLoading, setLeadOutreachLoading] = useState({});
@@ -2825,6 +2836,61 @@ export default function AttorneyDashboard() {
     } catch { /* silent */ } finally {
       setMsToggling(prev => ({ ...prev, [mapKey]: false }));
     }
+  };
+
+  // ── Settlement & Revenue helpers (Feature 35) ────────────────────────────
+  const fetchLeadRevenue = async (token) => {
+    if (leadRevenue[token] !== undefined) return;
+    try {
+      const res  = await fetch(`/api/leads/${token}/revenue`, { credentials: 'include' });
+      const data = await res.json();
+      const row  = data.revenue || null;
+      setLeadRevenue(prev => ({ ...prev, [token]: row }));
+      setRevenueEditing(prev => ({
+        ...prev,
+        [token]: row
+          ? { ...row, settlement_amount: row.settlement_amount || '', verdict_amount: row.verdict_amount || '', expenses: row.expenses || '0', contingency_pct: row.contingency_pct || '33.33' }
+          : { resolution_type: 'pending', settlement_amount: '', verdict_amount: '', expenses: '0', contingency_pct: '33.33', resolution_date: '', notes: '' },
+      }));
+    } catch { /* silent */ }
+  };
+
+  const saveLeadRevenue = async (token) => {
+    setRevenueSaving(prev => ({ ...prev, [token]: true }));
+    try {
+      const draft = revenueEditing[token] || {};
+      const res   = await fetch(`/api/leads/${token}/revenue`, {
+        method: 'PUT', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(draft),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Save failed');
+      setLeadRevenue(prev => ({ ...prev, [token]: data.revenue }));
+      if (revFetched) { setRevFetched(false); fetchRevenueDashboard(); }
+    } catch (e) { alert(e.message); }
+    finally { setRevenueSaving(prev => ({ ...prev, [token]: false })); }
+  };
+
+  const computeNetRevenue = (draft) => {
+    const gross = parseFloat(draft?.settlement_amount || draft?.verdict_amount || 0);
+    const exp   = parseFloat(draft?.expenses || 0);
+    const pct   = parseFloat(draft?.contingency_pct || 33.33);
+    return Math.max(0, (gross - exp) * (pct / 100));
+  };
+
+  const fetchRevenueDashboard = async () => {
+    setRevLoading(true);
+    try {
+      const res  = await fetch('/api/enterprise/revenue', { credentials: 'include' });
+      const data = await res.json();
+      setRevStats(data.stats || {});
+      setRevByType(data.by_case_type || []);
+      setRevByAtty(data.by_attorney || []);
+      setRevTrend(data.monthly_trend || []);
+      setRevFetched(true);
+    } catch { /* silent */ }
+    finally { setRevLoading(false); }
   };
 
   // ── SOL Tracker helpers (Feature 31) ─────────────────────────────────────
@@ -8924,6 +8990,151 @@ export default function AttorneyDashboard() {
                           </div>
                         );
                       })()}
+
+                      {/* ── Settlement & Revenue Tracker (Feature 35) ── */}
+                      {(() => {
+                        const token   = lead.lead_token;
+                        const row     = leadRevenue[token];
+                        const draft   = revenueEditing[token] || { resolution_type: 'pending', settlement_amount: '', verdict_amount: '', expenses: '0', contingency_pct: '33.33', resolution_date: '', notes: '' };
+                        const loaded  = leadRevenue[token] !== undefined;
+                        const saving  = revenueSaving[token];
+                        const netPrev = row ? parseFloat(row.net_revenue || 0) : 0;
+                        const netLive = computeNetRevenue(draft);
+
+                        const RESOLUTION_TYPES = [
+                          { v: 'pending',    l: '⏳ Pending' },
+                          { v: 'settlement', l: '🤝 Settlement' },
+                          { v: 'verdict',    l: '⚖️ Verdict' },
+                          { v: 'dismissed',  l: '❌ Dismissed' },
+                        ];
+                        const fmt = (n) => `$${parseFloat(n||0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
+
+                        return (
+                          <div className="mt-3 bg-white rounded-xl border border-gray-100 p-4">
+                            <div className="flex items-center justify-between mb-3">
+                              <span className="text-sm font-bold text-gray-800">💰 Settlement & Revenue</span>
+                              {!loaded && (
+                                <button onClick={() => fetchLeadRevenue(token)}
+                                  className="text-xs text-violet-600 hover:text-violet-800 font-semibold underline">
+                                  Load
+                                </button>
+                              )}
+                              {loaded && row && row.resolution_type !== 'pending' && (
+                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                  row.resolution_type === 'settlement' ? 'bg-green-50 text-green-700' :
+                                  row.resolution_type === 'verdict'    ? 'bg-blue-50 text-blue-700' :
+                                  'bg-gray-100 text-gray-500'
+                                }`}>
+                                  {row.resolution_type.toUpperCase()}
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Summary when saved */}
+                            {loaded && row && row.resolution_type !== 'pending' && (
+                              <div className="grid grid-cols-3 gap-2 mb-3">
+                                {row.resolution_type === 'settlement' && (
+                                  <div className="bg-green-50 rounded-lg p-2 text-center">
+                                    <p className="text-[10px] text-green-600 font-medium">Settlement</p>
+                                    <p className="text-xs font-bold text-green-800">{fmt(row.settlement_amount)}</p>
+                                  </div>
+                                )}
+                                {row.resolution_type === 'verdict' && (
+                                  <div className="bg-blue-50 rounded-lg p-2 text-center">
+                                    <p className="text-[10px] text-blue-600 font-medium">Verdict</p>
+                                    <p className="text-xs font-bold text-blue-800">{fmt(row.verdict_amount)}</p>
+                                  </div>
+                                )}
+                                <div className="bg-gray-50 rounded-lg p-2 text-center">
+                                  <p className="text-[10px] text-gray-500 font-medium">Expenses</p>
+                                  <p className="text-xs font-bold text-gray-700">{fmt(row.expenses)}</p>
+                                </div>
+                                <div className="bg-violet-50 rounded-lg p-2 text-center">
+                                  <p className="text-[10px] text-violet-600 font-medium">Net Fee ({parseFloat(row.contingency_pct||33.33).toFixed(1)}%)</p>
+                                  <p className="text-xs font-bold text-violet-800">{fmt(row.net_revenue)}</p>
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Edit form */}
+                            {loaded && (
+                              <div className="space-y-2">
+                                <div className="grid grid-cols-2 gap-2">
+                                  <div>
+                                    <label className="text-[10px] text-gray-500 font-medium block mb-0.5">Resolution Type</label>
+                                    <select value={draft.resolution_type || 'pending'}
+                                      onChange={e => setRevenueEditing(prev => ({ ...prev, [token]: { ...draft, resolution_type: e.target.value } }))}
+                                      className="w-full text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white">
+                                      {RESOLUTION_TYPES.map(t => <option key={t.v} value={t.v}>{t.l}</option>)}
+                                    </select>
+                                  </div>
+                                  <div>
+                                    <label className="text-[10px] text-gray-500 font-medium block mb-0.5">Resolution Date</label>
+                                    <input type="date" value={draft.resolution_date || ''}
+                                      onChange={e => setRevenueEditing(prev => ({ ...prev, [token]: { ...draft, resolution_date: e.target.value } }))}
+                                      className="w-full text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white" />
+                                  </div>
+                                </div>
+
+                                {(draft.resolution_type === 'settlement' || draft.resolution_type === 'pending') && (
+                                  <div>
+                                    <label className="text-[10px] text-gray-500 font-medium block mb-0.5">Settlement Amount ($)</label>
+                                    <input type="number" min="0" step="1000" value={draft.settlement_amount || ''}
+                                      placeholder="0"
+                                      onChange={e => setRevenueEditing(prev => ({ ...prev, [token]: { ...draft, settlement_amount: e.target.value } }))}
+                                      className="w-full text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white" />
+                                  </div>
+                                )}
+                                {draft.resolution_type === 'verdict' && (
+                                  <div>
+                                    <label className="text-[10px] text-gray-500 font-medium block mb-0.5">Verdict Amount ($)</label>
+                                    <input type="number" min="0" step="1000" value={draft.verdict_amount || ''}
+                                      placeholder="0"
+                                      onChange={e => setRevenueEditing(prev => ({ ...prev, [token]: { ...draft, verdict_amount: e.target.value } }))}
+                                      className="w-full text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white" />
+                                  </div>
+                                )}
+
+                                <div className="grid grid-cols-2 gap-2">
+                                  <div>
+                                    <label className="text-[10px] text-gray-500 font-medium block mb-0.5">Expenses ($)</label>
+                                    <input type="number" min="0" value={draft.expenses || '0'}
+                                      onChange={e => setRevenueEditing(prev => ({ ...prev, [token]: { ...draft, expenses: e.target.value } }))}
+                                      className="w-full text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white" />
+                                  </div>
+                                  <div>
+                                    <label className="text-[10px] text-gray-500 font-medium block mb-0.5">Contingency %</label>
+                                    <input type="number" min="1" max="50" step="0.5" value={draft.contingency_pct || '33.33'}
+                                      onChange={e => setRevenueEditing(prev => ({ ...prev, [token]: { ...draft, contingency_pct: e.target.value } }))}
+                                      className="w-full text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white" />
+                                  </div>
+                                </div>
+
+                                {/* Live net preview */}
+                                {netLive > 0 && (
+                                  <div className="bg-violet-50 rounded-lg px-3 py-2 flex items-center justify-between">
+                                    <span className="text-[10px] text-violet-600 font-medium">Estimated Net Fee</span>
+                                    <span className="text-sm font-bold text-violet-800">{fmt(netLive)}</span>
+                                  </div>
+                                )}
+
+                                <div>
+                                  <label className="text-[10px] text-gray-500 font-medium block mb-0.5">Notes</label>
+                                  <textarea rows={2} value={draft.notes || ''}
+                                    onChange={e => setRevenueEditing(prev => ({ ...prev, [token]: { ...draft, notes: e.target.value } }))}
+                                    placeholder="Settlement details, carrier, policy limits…"
+                                    className="w-full text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white resize-none" />
+                                </div>
+
+                                <button onClick={() => saveLeadRevenue(token)} disabled={saving}
+                                  className="w-full py-1.5 bg-violet-600 text-white text-xs font-bold rounded-lg hover:bg-violet-700 disabled:opacity-50 transition">
+                                  {saving ? 'Saving…' : 'Save Revenue Record'}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
                 </div>
@@ -9454,6 +9665,7 @@ export default function AttorneyDashboard() {
                   { id: 'hotalerts', label: `🔥 Hot Alerts${hotUnresolved > 0 ? ` 🔴${hotUnresolved}` : ''}` },
                   { id: 'sol',       label: `⚖️ SOL Tracker${((solStats.critical||0)+(solStats.expired||0)) > 0 ? ` 🔴${(solStats.critical||0)+(solStats.expired||0)}` : solStats.total > 0 ? ` (${solStats.total})` : ''}` },
                   { id: 'milestones',label: `🏁 Milestones${msFunnel.length > 0 ? ` (${msFunnel.reduce((s,m)=>s+m.count,0)})` : ''}` },
+                  { id: 'revenue',   label: `💰 Revenue${parseFloat(revStats.total_net_revenue||0) > 0 ? ` ($${(parseFloat(revStats.total_net_revenue)/1000).toFixed(0)}K)` : revStats.total_records > 0 ? ` (${revStats.total_records})` : ''}` },
                   { id: 'report',      label: '📊 Report' },
                   { id: 'performance', label: '🏆 Performance' },
                   { id: 'escalation', label: `⚡ Escalation${escalationStale.length > 0 ? ` (${escalationStale.length})` : ''}` },
@@ -9519,6 +9731,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'hotalerts'   && !hotAlertsFetched)           fetchHotAlerts();
                     if (v.id === 'sol'         && !solFetched)                 fetchSolDeadlines();
                     if (v.id === 'milestones'  && !msFetched)                 fetchMilestoneFunnel();
+                    if (v.id === 'revenue'     && !revFetched)                fetchRevenueDashboard();
                     if (v.id === 'webhooks'     && !webhooksFetched)           fetchWebhooks();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
@@ -10411,6 +10624,160 @@ export default function AttorneyDashboard() {
                         ))}
                       </div>
                     </div>
+                  </div>
+                );
+              })()}
+
+              {/* ── Settlement & Revenue Tracker (Feature 35) ── */}
+              {enterpriseView === 'revenue' && (() => {
+                const fmtK = (n) => {
+                  const v = parseFloat(n || 0);
+                  if (v >= 1_000_000) return `$${(v/1_000_000).toFixed(1)}M`;
+                  if (v >= 1_000)     return `$${(v/1_000).toFixed(0)}K`;
+                  return `$${v.toFixed(0)}`;
+                };
+                const fmt = (n) => `$${parseFloat(n||0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
+                const maxTrend = revTrend.reduce((m,r) => Math.max(m, parseFloat(r.net_revenue||0)), 1);
+                const maxType  = revByType.reduce((m,r) => Math.max(m, parseFloat(r.total_net||0)), 1);
+
+                return (
+                  <div className="space-y-5">
+                    {/* Header */}
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h2 className="text-lg font-bold text-gray-900">💰 Settlement & Revenue Tracker</h2>
+                        <p className="text-xs text-gray-400 mt-0.5">Firm-wide settlement outcomes, fee revenue, and attorney performance</p>
+                      </div>
+                      <button onClick={() => { setRevFetched(false); fetchRevenueDashboard(); }}
+                        disabled={revLoading}
+                        className="text-xs px-3 py-1.5 bg-gray-100 text-gray-600 font-semibold rounded-lg hover:bg-gray-200 disabled:opacity-50 transition">
+                        {revLoading ? 'Refreshing…' : '↻ Refresh'}
+                      </button>
+                    </div>
+
+                    {revLoading && !revFetched ? (
+                      <div className="text-center py-16 text-gray-400">
+                        <div className="w-7 h-7 border-2 border-violet-400 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+                        <p className="text-sm">Loading revenue data…</p>
+                      </div>
+                    ) : (
+                      <>
+                        {/* KPI cards */}
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                          {[
+                            { label: 'Total Net Revenue', value: fmtK(revStats.total_net_revenue), sub: `${revStats.total_records||0} cases tracked`, color: 'violet' },
+                            { label: 'Settlements',       value: revStats.total_settlements||0,    sub: `Avg ${fmt(revStats.avg_settlement)}`,       color: 'green'  },
+                            { label: 'Verdicts',          value: revStats.total_verdicts||0,        sub: `${revStats.total_dismissed||0} dismissed`,    color: 'blue'   },
+                            { label: 'Avg Net Fee',       value: fmt(revStats.avg_net_revenue),     sub: 'Per closed case',                             color: 'amber'  },
+                          ].map(kpi => (
+                            <div key={kpi.label} className={`bg-${kpi.color}-50 rounded-xl p-4 border border-${kpi.color}-100`}>
+                              <p className={`text-xs text-${kpi.color}-600 font-medium mb-1`}>{kpi.label}</p>
+                              <p className={`text-xl font-bold text-${kpi.color}-800`}>{kpi.value}</p>
+                              <p className={`text-[10px] text-${kpi.color}-500 mt-0.5`}>{kpi.sub}</p>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                          {/* Monthly trend */}
+                          <div className="bg-white rounded-xl border border-gray-100 p-4">
+                            <h3 className="text-sm font-bold text-gray-800 mb-4">Monthly Net Revenue (12 mo)</h3>
+                            {revTrend.length === 0 ? (
+                              <p className="text-xs text-gray-400 text-center py-8">No closed cases with resolution dates yet.</p>
+                            ) : (
+                              <div className="space-y-2">
+                                {revTrend.map(row => (
+                                  <div key={row.month} className="flex items-center gap-2">
+                                    <span className="text-[10px] text-gray-400 w-14 shrink-0">{row.month}</span>
+                                    <div className="flex-1 bg-gray-100 rounded-full h-4 overflow-hidden">
+                                      <div className="h-4 bg-violet-500 rounded-full flex items-center justify-end pr-1.5 transition-all"
+                                        style={{ width: `${Math.max(4, (parseFloat(row.net_revenue||0) / maxTrend) * 100)}%` }}>
+                                        <span className="text-[8px] text-white font-bold">{fmtK(row.net_revenue)}</span>
+                                      </div>
+                                    </div>
+                                    <span className="text-[10px] text-gray-500 w-8 shrink-0 text-right">{row.cases}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* By case type */}
+                          <div className="bg-white rounded-xl border border-gray-100 p-4">
+                            <h3 className="text-sm font-bold text-gray-800 mb-4">Revenue by Case Type</h3>
+                            {revByType.length === 0 ? (
+                              <p className="text-xs text-gray-400 text-center py-8">No data yet.</p>
+                            ) : (
+                              <div className="space-y-2">
+                                {revByType.map(row => (
+                                  <div key={row.case_type} className="flex items-center gap-2">
+                                    <span className="text-[10px] text-gray-600 font-medium w-24 shrink-0 truncate capitalize">{row.case_type || 'Unknown'}</span>
+                                    <div className="flex-1 bg-gray-100 rounded-full h-3.5 overflow-hidden">
+                                      <div className="h-3.5 bg-green-500 rounded-full transition-all"
+                                        style={{ width: `${Math.max(4, (parseFloat(row.total_net||0) / maxType) * 100)}%` }} />
+                                    </div>
+                                    <span className="text-[10px] text-gray-500 w-14 shrink-0 text-right">{fmtK(row.total_net)}</span>
+                                    <span className="text-[10px] text-gray-400 w-6 shrink-0 text-right">{row.count}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Attorney leaderboard */}
+                        <div className="bg-white rounded-xl border border-gray-100 p-4">
+                          <h3 className="text-sm font-bold text-gray-800 mb-4">Attorney Revenue Leaderboard</h3>
+                          {revByAtty.length === 0 ? (
+                            <p className="text-xs text-gray-400 text-center py-6">No closed cases yet. Revenue data is tracked when attorneys save settlement or verdict records on lead cards.</p>
+                          ) : (
+                            <div className="overflow-x-auto">
+                              <table className="w-full text-xs">
+                                <thead>
+                                  <tr className="border-b border-gray-100">
+                                    <th className="text-left text-gray-400 font-medium pb-2 pr-3">#</th>
+                                    <th className="text-left text-gray-400 font-medium pb-2 pr-3">Attorney</th>
+                                    <th className="text-right text-gray-400 font-medium pb-2 pr-3">Cases</th>
+                                    <th className="text-right text-gray-400 font-medium pb-2 pr-3">Total Net</th>
+                                    <th className="text-right text-gray-400 font-medium pb-2">Avg Net</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {revByAtty.map((row, i) => (
+                                    <tr key={row.attorney_name} className="border-b border-gray-50 hover:bg-gray-50">
+                                      <td className="py-2 pr-3 text-gray-400 font-bold">{i + 1}</td>
+                                      <td className="py-2 pr-3">
+                                        <div className="flex items-center gap-2">
+                                          <div className="w-6 h-6 rounded-full bg-violet-100 text-violet-700 text-[10px] font-bold flex items-center justify-center shrink-0">
+                                            {(row.attorney_name || '?').charAt(0).toUpperCase()}
+                                          </div>
+                                          <span className="font-semibold text-gray-800">{row.attorney_name}</span>
+                                          {i === 0 && <span className="text-yellow-500 text-xs">🏆</span>}
+                                        </div>
+                                      </td>
+                                      <td className="py-2 pr-3 text-right text-gray-600 font-medium tabular-nums">{row.cases_closed}</td>
+                                      <td className="py-2 pr-3 text-right font-bold text-gray-900 tabular-nums">{fmtK(row.total_net)}</td>
+                                      <td className="py-2 text-right text-gray-500 tabular-nums">{fmtK(row.avg_net)}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Pending cases reminder */}
+                        {parseInt(revStats.total_pending || 0) > 0 && (
+                          <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
+                            <span className="text-xl">⏳</span>
+                            <div>
+                              <p className="text-sm font-bold text-amber-800">{revStats.total_pending} Pending Cases</p>
+                              <p className="text-xs text-amber-600 mt-0.5">These cases have revenue records but no resolution yet. Update them from the lead card as cases settle.</p>
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    )}
                   </div>
                 );
               })()}

@@ -24099,6 +24099,168 @@ app.get('/api/enterprise/milestones', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Settlement & Revenue Tracker (Feature 35) ────────────────────────────────
+
+async function ensureRevenueTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_case_revenue (
+      id                BIGSERIAL PRIMARY KEY,
+      lead_token        TEXT NOT NULL,
+      client_token      TEXT NOT NULL,
+      settlement_amount NUMERIC(14,2),
+      verdict_amount    NUMERIC(14,2),
+      expenses          NUMERIC(14,2) DEFAULT 0,
+      contingency_pct   NUMERIC(5,2)  DEFAULT 33.33,
+      net_revenue       NUMERIC(14,2),
+      resolution_type   TEXT DEFAULT 'pending',
+      resolution_date   DATE,
+      notes             TEXT,
+      attorney_token    TEXT,
+      attorney_name     TEXT,
+      created_at        TIMESTAMPTZ DEFAULT NOW(),
+      updated_at        TIMESTAMPTZ DEFAULT NOW(),
+      UNIQUE(lead_token)
+    )
+  `);
+}
+
+// GET /api/leads/:token/revenue
+app.get('/api/leads/:token/revenue', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { token } = req.params;
+    const r = await dbPool.query(
+      'SELECT * FROM intakeai_case_revenue WHERE lead_token=$1 AND client_token=$2',
+      [token, req.attorney.client_token]
+    );
+    res.json({ revenue: r.rows[0] || null });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// PUT /api/leads/:token/revenue
+app.put('/api/leads/:token/revenue', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { token } = req.params;
+    const { settlement_amount, verdict_amount, expenses, contingency_pct, resolution_type, resolution_date, notes } = req.body;
+    const grossAmt = parseFloat(settlement_amount || verdict_amount || 0);
+    const exp      = parseFloat(expenses || 0);
+    const pct      = parseFloat(contingency_pct || 33.33);
+    const net      = Math.max(0, (grossAmt - exp) * (pct / 100));
+
+    const r = await dbPool.query(`
+      INSERT INTO intakeai_case_revenue
+        (lead_token, client_token, settlement_amount, verdict_amount, expenses, contingency_pct, net_revenue,
+         resolution_type, resolution_date, notes, attorney_token, attorney_name, updated_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NOW())
+      ON CONFLICT (lead_token) DO UPDATE SET
+        settlement_amount = EXCLUDED.settlement_amount,
+        verdict_amount    = EXCLUDED.verdict_amount,
+        expenses          = EXCLUDED.expenses,
+        contingency_pct   = EXCLUDED.contingency_pct,
+        net_revenue       = EXCLUDED.net_revenue,
+        resolution_type   = EXCLUDED.resolution_type,
+        resolution_date   = EXCLUDED.resolution_date,
+        notes             = EXCLUDED.notes,
+        attorney_token    = EXCLUDED.attorney_token,
+        attorney_name     = EXCLUDED.attorney_name,
+        updated_at        = NOW()
+      RETURNING *
+    `, [
+      token, req.attorney.client_token,
+      settlement_amount || null, verdict_amount || null,
+      exp, pct, net,
+      resolution_type || 'pending',
+      resolution_date || null,
+      notes || null,
+      req.attorney.attorney_token, req.attorney.name,
+    ]);
+
+    logAuditReq(req, 'revenue_update', 'lead', `token=${token} type=${resolution_type} net=${net.toFixed(2)}`).catch(() => {});
+    logLeadActivity(token, req.attorney.client_token, 'note',
+      `Revenue updated: ${resolution_type === 'settlement' ? `Settlement $${parseFloat(settlement_amount||0).toLocaleString()}` : resolution_type === 'verdict' ? `Verdict $${parseFloat(verdict_amount||0).toLocaleString()}` : `Status: ${resolution_type}`}. Net fee: $${net.toLocaleString(undefined, { maximumFractionDigits: 0 })}.`,
+      { resolution_type, net_revenue: net },
+      req.attorney.attorney_token, req.attorney.name
+    ).catch(() => {});
+
+    res.json({ revenue: r.rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/enterprise/revenue
+app.get('/api/enterprise/revenue', requireAttorneyAuth, async (req, res) => {
+  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
+  try {
+    const ct = req.attorney.client_token;
+    const [statsR, byTypeR, byAttyR, trendR] = await Promise.all([
+      // overall stats
+      dbPool.query(`
+        SELECT
+          COUNT(*)                                                      AS total_records,
+          COUNT(*) FILTER (WHERE resolution_type='settlement')         AS total_settlements,
+          COUNT(*) FILTER (WHERE resolution_type='verdict')            AS total_verdicts,
+          COUNT(*) FILTER (WHERE resolution_type='dismissed')          AS total_dismissed,
+          COUNT(*) FILTER (WHERE resolution_type='pending')            AS total_pending,
+          COALESCE(SUM(settlement_amount) FILTER (WHERE resolution_type='settlement'), 0) AS gross_settlements,
+          COALESCE(SUM(verdict_amount)    FILTER (WHERE resolution_type='verdict'),    0) AS gross_verdicts,
+          COALESCE(SUM(net_revenue), 0)                                AS total_net_revenue,
+          COALESCE(AVG(settlement_amount) FILTER (WHERE resolution_type='settlement'), 0) AS avg_settlement,
+          COALESCE(AVG(net_revenue), 0)                                AS avg_net_revenue
+        FROM intakeai_case_revenue
+        WHERE client_token=$1
+      `, [ct]),
+      // by case type
+      dbPool.query(`
+        SELECT
+          l.case_type,
+          COUNT(*)                               AS count,
+          COALESCE(SUM(r.net_revenue),0)         AS total_net,
+          COALESCE(AVG(r.settlement_amount),0)   AS avg_settlement
+        FROM intakeai_case_revenue r
+        JOIN intakeai_leads l ON l.lead_token = r.lead_token
+        WHERE r.client_token=$1
+        GROUP BY l.case_type
+        ORDER BY total_net DESC
+        LIMIT 10
+      `, [ct]),
+      // by attorney leaderboard
+      dbPool.query(`
+        SELECT
+          r.attorney_name,
+          COUNT(*)                               AS cases_closed,
+          COALESCE(SUM(r.net_revenue),0)         AS total_net,
+          COALESCE(AVG(r.net_revenue),0)         AS avg_net,
+          COALESCE(SUM(r.settlement_amount),0)   AS total_settlements_value
+        FROM intakeai_case_revenue r
+        WHERE r.client_token=$1 AND r.attorney_name IS NOT NULL AND r.resolution_type != 'pending'
+        GROUP BY r.attorney_name
+        ORDER BY total_net DESC
+        LIMIT 15
+      `, [ct]),
+      // monthly trend (last 12 months)
+      dbPool.query(`
+        SELECT
+          TO_CHAR(resolution_date,'YYYY-MM')  AS month,
+          COUNT(*)                             AS cases,
+          COALESCE(SUM(net_revenue),0)         AS net_revenue,
+          COALESCE(SUM(settlement_amount),0)   AS gross_value
+        FROM intakeai_case_revenue
+        WHERE client_token=$1
+          AND resolution_date >= NOW() - INTERVAL '12 months'
+          AND resolution_type IN ('settlement','verdict')
+        GROUP BY month
+        ORDER BY month ASC
+      `, [ct]),
+    ]);
+
+    res.json({
+      stats:         statsR.rows[0],
+      by_case_type:  byTypeR.rows,
+      by_attorney:   byAttyR.rows,
+      monthly_trend: trendR.rows,
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Health check (Railway) ────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
@@ -24164,6 +24326,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureHotLeadAlertTables())
     .then(() => ensureSOLTable())
     .then(() => ensureMilestonesTable())
+    .then(() => ensureRevenueTable())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))
     .then(() => setTimeout(warmTtsCache, 15_000))
