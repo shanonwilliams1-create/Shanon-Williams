@@ -11757,6 +11757,10 @@ app.patch('/api/enterprise/leads/:token/reassign', requireAttorneyAuth, async (r
       { attorney_token: newToken || null },
       req.attorney.attorney_token, req.attorney.name
     ).catch(() => {});
+    if (newToken) {
+      const attyName = newAtty?.[0]?.name || null;
+      autoCreateTask({ clientToken: ct, leadToken: req.params.token, title: 'Make first contact', taskType: 'call', priority: 'high', assignedTo: newToken, assignedToName: attyName, dueHours: 4 });
+    }
     res.json({ ok: true, lead: rows[0] });
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -20970,6 +20974,228 @@ app.get('/api/enterprise/search/export', requireAttorneyAuth, async (req, res) =
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Smart Task Manager (Feature 27) ───────────────────────────────────────────
+
+async function ensureTaskTables() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_tasks (
+      id               SERIAL PRIMARY KEY,
+      client_token     TEXT NOT NULL,
+      lead_token       TEXT,
+      title            TEXT NOT NULL,
+      description      TEXT,
+      task_type        TEXT NOT NULL DEFAULT 'custom',
+      priority         TEXT NOT NULL DEFAULT 'medium',
+      status           TEXT NOT NULL DEFAULT 'open',
+      due_at           TIMESTAMPTZ,
+      assigned_to      TEXT,
+      assigned_to_name TEXT,
+      created_by       TEXT,
+      created_by_name  TEXT,
+      completed_at     TIMESTAMPTZ,
+      notes            TEXT,
+      auto_created     BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at       TIMESTAMPTZ DEFAULT NOW(),
+      updated_at       TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_tasks_client
+      ON intakeai_tasks(client_token, status, due_at ASC);
+    CREATE INDEX IF NOT EXISTS idx_tasks_assignee
+      ON intakeai_tasks(client_token, assigned_to, status, due_at ASC);
+    CREATE INDEX IF NOT EXISTS idx_tasks_lead
+      ON intakeai_tasks(lead_token, status);
+  `);
+}
+
+const TASK_TYPES     = ['call','follow_up','review_docs','send_outreach','schedule_appt','custom'];
+const TASK_PRIORITIES = ['low','medium','high','urgent'];
+const TASK_STATUSES   = ['open','in_progress','done','cancelled'];
+
+// Fire-and-forget helper: auto-create a task when a trigger fires
+async function autoCreateTask({ clientToken, leadToken, title, taskType = 'custom', priority = 'medium', assignedTo = null, assignedToName = null, dueHours = 24 }) {
+  if (!dbPool) return;
+  const dueAt = new Date(Date.now() + dueHours * 3600_000);
+  dbPool.query(
+    `INSERT INTO intakeai_tasks
+       (client_token, lead_token, title, task_type, priority, status, due_at, assigned_to, assigned_to_name, auto_created)
+     VALUES ($1,$2,$3,$4,$5,'open',$6,$7,$8,TRUE)`,
+    [clientToken, leadToken, title, taskType, priority, dueAt, assignedTo, assignedToName]
+  ).catch(() => {});
+}
+
+// GET /api/enterprise/tasks
+app.get('/api/enterprise/tasks', requireAttorneyAuth, async (req, res) => {
+  try {
+    if (!dbPool) return res.json({ tasks: [], total: 0 });
+    const ct     = req.attorney.client_token;
+    const limit  = Math.min(parseInt(req.query.limit) || 50, 200);
+    const offset = parseInt(req.query.offset) || 0;
+    const { status, priority, assigned_to, lead_token, overdue, mine } = req.query;
+
+    const conds  = ['t.client_token = $1'];
+    const params = [ct];
+    let pi = 2;
+
+    if (status && status !== 'all') {
+      const ss = status.split(',').map(s => s.trim()).filter(Boolean);
+      if (ss.length) { conds.push(`t.status = ANY($${pi}::text[])`); params.push(ss); pi++; }
+    }
+    if (priority && priority !== 'all') { conds.push(`t.priority = $${pi}`); params.push(priority); pi++; }
+    if (lead_token) { conds.push(`t.lead_token = $${pi}`); params.push(lead_token); pi++; }
+    if (mine === '1' || assigned_to === 'me') {
+      conds.push(`t.assigned_to = $${pi}`); params.push(req.attorney.attorney_token); pi++;
+    } else if (assigned_to && assigned_to !== 'all') {
+      conds.push(`t.assigned_to = $${pi}`); params.push(assigned_to); pi++;
+    }
+    if (overdue === '1') { conds.push(`t.due_at < NOW() AND t.status NOT IN ('done','cancelled')`); }
+
+    const where = conds.join(' AND ');
+    const { rows } = await dbPool.query(
+      `SELECT t.*,
+              l.caller_name, l.case_type, l.status AS lead_status
+       FROM intakeai_tasks t
+       LEFT JOIN intakeai_leads l ON l.lead_token = t.lead_token
+       WHERE ${where}
+       ORDER BY
+         CASE t.priority WHEN 'urgent' THEN 1 WHEN 'high' THEN 2 WHEN 'medium' THEN 3 ELSE 4 END,
+         t.due_at ASC NULLS LAST,
+         t.created_at DESC
+       LIMIT $${pi} OFFSET $${pi+1}`,
+      [...params, limit, offset]
+    );
+    const { rows: cnt } = await dbPool.query(
+      `SELECT COUNT(*) AS total FROM intakeai_tasks t WHERE ${where}`, params
+    );
+    const { rows: stats } = await dbPool.query(
+      `SELECT
+         COUNT(*) FILTER (WHERE status='open')                                AS open_count,
+         COUNT(*) FILTER (WHERE status='in_progress')                        AS in_progress_count,
+         COUNT(*) FILTER (WHERE status='done')                               AS done_count,
+         COUNT(*) FILTER (WHERE status NOT IN ('done','cancelled') AND due_at < NOW()) AS overdue_count,
+         COUNT(*) FILTER (WHERE status NOT IN ('done','cancelled') AND due_at::date = CURRENT_DATE) AS due_today_count
+       FROM intakeai_tasks WHERE client_token=$1`, [ct]
+    );
+    res.json({ tasks: rows, total: parseInt(cnt[0]?.total || 0), stats: stats[0] || {} });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/enterprise/tasks
+app.post('/api/enterprise/tasks', requireAttorneyAuth, async (req, res) => {
+  try {
+    if (!dbPool) return res.status(503).json({ error: 'Database unavailable' });
+    const ct  = req.attorney.client_token;
+    const { title, description, task_type, priority, due_at, assigned_to, assigned_to_name, lead_token, notes } = req.body;
+    if (!title?.trim()) return res.status(400).json({ error: 'Title is required' });
+    if (task_type && !TASK_TYPES.includes(task_type)) return res.status(400).json({ error: 'Invalid task type' });
+    if (priority  && !TASK_PRIORITIES.includes(priority)) return res.status(400).json({ error: 'Invalid priority' });
+
+    const { rows } = await dbPool.query(
+      `INSERT INTO intakeai_tasks
+         (client_token, lead_token, title, description, task_type, priority, status, due_at, assigned_to, assigned_to_name, created_by, created_by_name, notes)
+       VALUES ($1,$2,$3,$4,$5,$6,'open',$7,$8,$9,$10,$11,$12)
+       RETURNING *`,
+      [ct, lead_token||null, title.trim(), description||null,
+       task_type||'custom', priority||'medium', due_at||null,
+       assigned_to||null, assigned_to_name||null,
+       req.attorney.attorney_token, req.attorney.name, notes||null]
+    );
+    if (lead_token) {
+      logLeadActivity(lead_token, ct, 'note',
+        `✅ Task created: "${title}" (${priority||'medium'} priority)`,
+        { task_id: rows[0].id }, req.attorney.attorney_token, req.attorney.name
+      ).catch(() => {});
+    }
+    if (assigned_to && assigned_to !== req.attorney.attorney_token) {
+      pushNotification({ clientToken: ct, attorneyToken: assigned_to, type: 'task_assigned', title: `New task: ${title}`, body: `Due: ${due_at ? new Date(due_at).toLocaleDateString() : 'No deadline'}`, leadToken: lead_token || null, metadata: { task_id: rows[0].id } }).catch(() => {});
+    }
+    logAuditReq(req, 'task_created', 'task', `"${title}" assigned to ${assigned_to_name || assigned_to || 'unassigned'}`);
+    res.json({ task: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// PATCH /api/enterprise/tasks/:id
+app.patch('/api/enterprise/tasks/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    if (!dbPool) return res.status(503).json({ error: 'Database unavailable' });
+    const ct = req.attorney.client_token;
+    const allowed = ['title','description','task_type','priority','status','due_at','assigned_to','assigned_to_name','notes'];
+    const fields  = Object.entries(req.body).filter(([k]) => allowed.includes(k));
+    if (!fields.length) return res.status(400).json({ error: 'No valid fields' });
+
+    // Auto-set completed_at when status → done
+    const statusField = fields.find(([k]) => k === 'status');
+    if (statusField?.[1] === 'done') fields.push(['completed_at', new Date().toISOString()]);
+    if (statusField?.[1] && statusField[1] !== 'done') fields.push(['completed_at', null]);
+
+    const setClauses = fields.map(([k], i) => `${k} = $${i + 3}`).join(', ');
+    const vals       = fields.map(([, v]) => v);
+    const { rows }   = await dbPool.query(
+      `UPDATE intakeai_tasks SET ${setClauses}, updated_at=NOW() WHERE id=$1 AND client_token=$2 RETURNING *`,
+      [req.params.id, ct, ...vals]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Task not found' });
+
+    if (statusField?.[1] === 'done' && rows[0].lead_token) {
+      logLeadActivity(rows[0].lead_token, ct, 'note',
+        `✅ Task completed: "${rows[0].title}"`,
+        { task_id: rows[0].id }, req.attorney.attorney_token, req.attorney.name
+      ).catch(() => {});
+    }
+    // Notify new assignee if reassigned
+    const assignedField = fields.find(([k]) => k === 'assigned_to');
+    if (assignedField?.[1] && assignedField[1] !== req.attorney.attorney_token) {
+      pushNotification({ clientToken: ct, attorneyToken: assignedField[1], type: 'task_assigned', title: `Task reassigned: ${rows[0].title}`, leadToken: rows[0].lead_token || null, metadata: { task_id: rows[0].id } }).catch(() => {});
+    }
+    res.json({ task: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// DELETE /api/enterprise/tasks/:id
+app.delete('/api/enterprise/tasks/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    if (!dbPool) return res.status(503).json({ error: 'Database unavailable' });
+    const ct = req.attorney.client_token;
+    const { rows } = await dbPool.query(
+      `DELETE FROM intakeai_tasks WHERE id=$1 AND client_token=$2 RETURNING title, lead_token`, [req.params.id, ct]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Not found' });
+    logAuditReq(req, 'task_deleted', 'task', `"${rows[0].title}"`);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/tasks/mine — personal task list for current attorney
+app.get('/api/tasks/mine', requireAttorneyAuth, async (req, res) => {
+  try {
+    if (!dbPool) return res.json({ tasks: [], stats: {} });
+    const ct  = req.attorney.client_token;
+    const tok = req.attorney.attorney_token;
+    const { rows } = await dbPool.query(
+      `SELECT t.*, l.caller_name, l.case_type, l.status AS lead_status
+       FROM intakeai_tasks t
+       LEFT JOIN intakeai_leads l ON l.lead_token = t.lead_token
+       WHERE t.client_token=$1 AND t.assigned_to=$2 AND t.status NOT IN ('done','cancelled')
+       ORDER BY
+         CASE t.priority WHEN 'urgent' THEN 1 WHEN 'high' THEN 2 WHEN 'medium' THEN 3 ELSE 4 END,
+         t.due_at ASC NULLS LAST
+       LIMIT 50`,
+      [ct, tok]
+    );
+    const { rows: stats } = await dbPool.query(
+      `SELECT
+         COUNT(*) FILTER (WHERE status NOT IN ('done','cancelled'))                          AS open_count,
+         COUNT(*) FILTER (WHERE status NOT IN ('done','cancelled') AND due_at < NOW())       AS overdue_count,
+         COUNT(*) FILTER (WHERE status NOT IN ('done','cancelled') AND due_at::date = CURRENT_DATE) AS due_today_count
+       FROM intakeai_tasks WHERE client_token=$1 AND assigned_to=$2`, [ct, tok]
+    );
+    res.json({ tasks: rows, stats: stats[0] || {} });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Wire autoCreateTask into lead assignment
+// (called by existing PATCH /api/leads/:token after status changes)
+
 // ── CSV Lead Import (Feature 17) ──────────────────────────────────────────────
 
 async function ensureImportTables() {
@@ -22777,6 +23003,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureNotificationTables())
     .then(() => ensureReferralTables())
     .then(() => ensureDocumentTables())
+    .then(() => ensureTaskTables())
     .then(() => ensureImportTables())
     .then(() => ensureClientPortalTables())
     .then(() => ensureFormBuilderTables())

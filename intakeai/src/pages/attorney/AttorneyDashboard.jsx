@@ -794,6 +794,20 @@ export default function AttorneyDashboard() {
   const [docsLeadFilter, setDocsLeadFilter]     = useState('');
   const [docsUploading, setDocsUploading]       = useState({});
 
+  // ── Smart Task Manager (Feature 27) ──────────────────────────────────────
+  const [tasks, setTasks]                       = useState([]);
+  const [tasksTotal, setTasksTotal]             = useState(0);
+  const [taskStats, setTaskStats]               = useState({});
+  const [tasksFetched, setTasksFetched]         = useState(false);
+  const [tasksLoading, setTasksLoading]         = useState(false);
+  const [taskStatusFilter, setTaskStatusFilter] = useState('open,in_progress');
+  const [taskPrioFilter, setTaskPrioFilter]     = useState('all');
+  const [taskAssignFilter, setTaskAssignFilter] = useState('all');
+  const [taskCompose, setTaskCompose]           = useState(false);
+  const [taskEditing, setTaskEditing]           = useState(null);
+  const [taskSaving, setTaskSaving]             = useState(false);
+  const [taskDraft, setTaskDraft]               = useState({});
+
   // ── Advanced Lead Search (Feature 26) ─────────────────────────────────────
   const [srchQ, setSrchQ]                       = useState('');
   const [srchStatus, setSrchStatus]             = useState('all');
@@ -2658,6 +2672,62 @@ export default function AttorneyDashboard() {
     try {
       await fetch(`/api/documents/${docId}`, { method: 'DELETE', credentials: 'include' });
       fetchDocs();
+    } catch {}
+  };
+
+  // ── Smart Task Manager helpers (Feature 27) ────────────────────────────────
+  const fetchTasks = async (statusF, prioF, assignF) => {
+    setTasksLoading(true);
+    try {
+      const sf = statusF !== undefined ? statusF : taskStatusFilter;
+      const pf = prioF   !== undefined ? prioF   : taskPrioFilter;
+      const af = assignF !== undefined ? assignF : taskAssignFilter;
+      const qs = new URLSearchParams({ limit: 100, offset: 0 });
+      if (sf && sf !== 'all') qs.set('status', sf);
+      if (pf && pf !== 'all') qs.set('priority', pf);
+      if (af === 'me') qs.set('mine', '1');
+      else if (af && af !== 'all') qs.set('assigned_to', af);
+      const res  = await fetch(`/api/enterprise/tasks?${qs}`, { credentials: 'include' });
+      const data = await res.json();
+      setTasks(data.tasks || []);
+      setTasksTotal(data.total || 0);
+      setTaskStats(data.stats || {});
+      setTasksFetched(true);
+    } catch {} finally { setTasksLoading(false); }
+  };
+
+  const saveTask = async (payload) => {
+    setTaskSaving(true);
+    try {
+      const isEdit = payload.id;
+      const res = await fetch(isEdit ? `/api/enterprise/tasks/${payload.id}` : '/api/enterprise/tasks', {
+        method: isEdit ? 'PATCH' : 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Save failed');
+      setTaskCompose(false); setTaskEditing(null); setTaskDraft({});
+      fetchTasks();
+    } catch (e) { alert(e.message); } finally { setTaskSaving(false); }
+  };
+
+  const completeTask = async (id) => {
+    try {
+      await fetch(`/api/enterprise/tasks/${id}`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'done' }),
+      });
+      fetchTasks();
+    } catch {}
+  };
+
+  const deleteTask = async (id) => {
+    if (!confirm('Delete this task?')) return;
+    try {
+      await fetch(`/api/enterprise/tasks/${id}`, { method: 'DELETE', credentials: 'include' });
+      fetchTasks();
     } catch {}
   };
 
@@ -8303,6 +8373,7 @@ export default function AttorneyDashboard() {
                   { id: 'attorneys', label: '👥 Attorneys' },
                   { id: 'leads',     label: `📋 Lead Board${allLeadsTotal > 0 && enterpriseView === 'leads' ? ` (${allLeadsTotal})` : ''}` },
                   { id: 'search',    label: `🔍 Search${srchTotal > 0 && enterpriseView === 'search' ? ` (${srchTotal})` : ''}` },
+                  { id: 'tasks',     label: `✅ Tasks${taskStats.overdue_count > 0 ? ` 🔴${taskStats.overdue_count}` : tasksTotal > 0 && enterpriseView === 'tasks' ? ` (${tasksTotal})` : ''}` },
                   { id: 'report',      label: '📊 Report' },
                   { id: 'performance', label: '🏆 Performance' },
                   { id: 'escalation', label: `⚡ Escalation${escalationStale.length > 0 ? ` (${escalationStale.length})` : ''}` },
@@ -8363,6 +8434,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'roles'        && !rolesFetched)  { fetchRoles(); fetchRoleAttnys(); }
                     if (v.id === 'referrals'    && !referralFetched)          fetchReferrals();
                     if (v.id === 'documents'    && !docsFetched)               fetchDocs();
+                    if (v.id === 'tasks'        && !tasksFetched)               fetchTasks();
                     if (v.id === 'webhooks'     && !webhooksFetched)           fetchWebhooks();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
@@ -13739,6 +13811,241 @@ export default function AttorneyDashboard() {
                         </div>
                       </>
                     )}
+                  </div>
+                );
+              })()}
+
+              {/* ── Smart Task Manager (Feature 27) ── */}
+              {enterpriseView === 'tasks' && (() => {
+                const PRIO_COLORS = { urgent: 'bg-red-100 text-red-700 border-red-200', high: 'bg-orange-100 text-orange-700 border-orange-200', medium: 'bg-yellow-100 text-yellow-700 border-yellow-200', low: 'bg-gray-100 text-gray-500 border-gray-200' };
+                const PRIO_DOTS   = { urgent: 'bg-red-500', high: 'bg-orange-400', medium: 'bg-yellow-400', low: 'bg-gray-300' };
+                const TYPE_ICONS  = { call: '📞', follow_up: '🔔', review_docs: '📄', send_outreach: '📨', schedule_appt: '📅', custom: '✅' };
+                const TYPE_OPTS   = [['call','📞 Call'], ['follow_up','🔔 Follow-up'], ['review_docs','📄 Review Docs'], ['send_outreach','📨 Send Outreach'], ['schedule_appt','📅 Schedule Appt'], ['custom','✅ Custom']];
+                const PRIO_OPTS   = [['low','Low'], ['medium','Medium'], ['high','High'], ['urgent','Urgent']];
+                const STATUS_TABS = [['open,in_progress','Active'], ['open','Open'], ['in_progress','In Progress'], ['done','Completed'], ['cancelled','Cancelled'], ['all','All']];
+
+                const isOverdue = (t) => t.due_at && new Date(t.due_at) < new Date() && !['done','cancelled'].includes(t.status);
+                const fmtDue = (d) => {
+                  if (!d) return null;
+                  const dt = new Date(d);
+                  const now = new Date();
+                  const diff = dt - now;
+                  if (diff < 0) return { label: `Overdue ${Math.abs(Math.round(diff/3600000))}h`, cls: 'text-red-600 font-bold' };
+                  if (diff < 3600000) return { label: `Due in ${Math.round(diff/60000)}m`, cls: 'text-orange-500 font-bold' };
+                  if (diff < 86400000) return { label: `Due in ${Math.round(diff/3600000)}h`, cls: 'text-orange-500' };
+                  return { label: `Due ${dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`, cls: 'text-gray-400' };
+                };
+
+                const TaskModal = ({ editing }) => {
+                  const isEdit = !!editing;
+                  const init   = isEdit ? editing : { task_type: 'call', priority: 'medium', status: 'open', ...taskDraft };
+                  const [d, setD] = useState(init);
+                  return (
+                    <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={e => e.target === e.currentTarget && (setTaskCompose(false), setTaskEditing(null))}>
+                      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6 space-y-4">
+                        <h3 className="text-lg font-bold text-gray-900">{isEdit ? 'Edit Task' : 'New Task'}</h3>
+
+                        <div>
+                          <label className="text-xs font-semibold text-gray-600 block mb-1">Title <span className="text-red-500">*</span></label>
+                          <input value={d.title || ''} onChange={e => setD(p => ({ ...p, title: e.target.value }))}
+                            placeholder="e.g. Call back — left voicemail"
+                            className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <label className="text-xs font-semibold text-gray-600 block mb-1">Type</label>
+                            <select value={d.task_type || 'custom'} onChange={e => setD(p => ({ ...p, task_type: e.target.value }))}
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400">
+                              {TYPE_OPTS.map(([v,l]) => <option key={v} value={v}>{l}</option>)}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="text-xs font-semibold text-gray-600 block mb-1">Priority</label>
+                            <select value={d.priority || 'medium'} onChange={e => setD(p => ({ ...p, priority: e.target.value }))}
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400">
+                              {PRIO_OPTS.map(([v,l]) => <option key={v} value={v}>{l}</option>)}
+                            </select>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <label className="text-xs font-semibold text-gray-600 block mb-1">Due Date</label>
+                            <input type="datetime-local" value={d.due_at ? d.due_at.slice(0,16) : ''} onChange={e => setD(p => ({ ...p, due_at: e.target.value }))}
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                          </div>
+                          <div>
+                            <label className="text-xs font-semibold text-gray-600 block mb-1">Assign To (token)</label>
+                            <select value={d.assigned_to || ''} onChange={e => {
+                              const sel = enterpriseAttorneys.find(a => a.attorney_token === e.target.value);
+                              setD(p => ({ ...p, assigned_to: e.target.value || null, assigned_to_name: sel?.name || null }));
+                            }} className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400">
+                              <option value="">Unassigned</option>
+                              {(enterpriseAttorneys || []).map(a => <option key={a.attorney_token} value={a.attorney_token}>{a.name}</option>)}
+                            </select>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="text-xs font-semibold text-gray-600 block mb-1">Description / Notes</label>
+                          <textarea value={d.description || ''} onChange={e => setD(p => ({ ...p, description: e.target.value }))} rows={3}
+                            className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                        </div>
+
+                        {isEdit && (
+                          <div>
+                            <label className="text-xs font-semibold text-gray-600 block mb-1">Status</label>
+                            <select value={d.status || 'open'} onChange={e => setD(p => ({ ...p, status: e.target.value }))}
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400">
+                              {['open','in_progress','done','cancelled'].map(s => <option key={s} value={s}>{s.replace('_',' ')}</option>)}
+                            </select>
+                          </div>
+                        )}
+
+                        <div className="flex gap-2 pt-1">
+                          <button onClick={() => saveTask({ ...d, id: editing?.id })} disabled={!d.title?.trim() || taskSaving}
+                            className="flex-1 py-2.5 bg-violet-600 text-white font-bold text-sm rounded-xl hover:bg-violet-700 disabled:opacity-50 transition-all">
+                            {taskSaving ? 'Saving…' : isEdit ? 'Save Changes' : 'Create Task'}
+                          </button>
+                          <button onClick={() => { setTaskCompose(false); setTaskEditing(null); }}
+                            className="px-4 py-2.5 border border-gray-200 text-gray-600 text-sm font-semibold rounded-xl hover:bg-gray-50 transition-all">
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                };
+
+                return (
+                  <div className="space-y-5">
+                    {/* Header */}
+                    <div className="flex items-center justify-between gap-3 flex-wrap">
+                      <div>
+                        <h3 className="text-lg font-bold text-gray-900">Smart Task Manager</h3>
+                        <p className="text-sm text-gray-500 mt-0.5">Action items linked to leads, assigned to attorneys</p>
+                      </div>
+                      <button onClick={() => { setTaskDraft({}); setTaskCompose(true); }}
+                        className="flex items-center gap-1.5 px-4 py-2 bg-violet-600 text-white text-sm font-bold rounded-xl hover:bg-violet-700 transition-all shadow-sm">
+                        + New Task
+                      </button>
+                    </div>
+
+                    {/* Stats bar */}
+                    {taskStats && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        {[
+                          { label: 'Open',      value: taskStats.open_count      || 0, cls: 'text-gray-900' },
+                          { label: 'In Progress', value: taskStats.in_progress_count || 0, cls: 'text-blue-600' },
+                          { label: 'Overdue',   value: taskStats.overdue_count   || 0, cls: parseInt(taskStats.overdue_count) > 0 ? 'text-red-600 font-extrabold' : 'text-gray-400' },
+                          { label: 'Due Today', value: taskStats.due_today_count || 0, cls: parseInt(taskStats.due_today_count) > 0 ? 'text-orange-500 font-bold' : 'text-gray-400' },
+                        ].map(s => (
+                          <div key={s.label} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 text-center">
+                            <p className={`text-2xl font-extrabold tabular-nums ${s.cls}`}>{s.value}</p>
+                            <p className="text-xs text-gray-400 mt-0.5">{s.label}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Filters */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {/* Status tabs */}
+                      <div className="flex gap-1 bg-gray-100 p-1 rounded-xl">
+                        {STATUS_TABS.map(([v,l]) => (
+                          <button key={v} onClick={() => { setTaskStatusFilter(v); fetchTasks(v); }}
+                            className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${taskStatusFilter === v ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>
+                            {l}
+                          </button>
+                        ))}
+                      </div>
+                      <select value={taskPrioFilter} onChange={e => { setTaskPrioFilter(e.target.value); fetchTasks(undefined, e.target.value); }}
+                        className="border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-violet-400">
+                        <option value="all">All Priorities</option>
+                        {PRIO_OPTS.map(([v,l]) => <option key={v} value={v}>{l}</option>)}
+                      </select>
+                      <select value={taskAssignFilter} onChange={e => { setTaskAssignFilter(e.target.value); fetchTasks(undefined, undefined, e.target.value); }}
+                        className="border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-violet-400">
+                        <option value="all">All Attorneys</option>
+                        <option value="me">My Tasks</option>
+                        {(enterpriseAttorneys || []).map(a => <option key={a.attorney_token} value={a.attorney_token}>{a.name}</option>)}
+                      </select>
+                      <button onClick={() => fetchTasks()} className="text-xs px-2.5 py-1.5 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all">
+                        {tasksLoading ? '…' : '↻'}
+                      </button>
+                    </div>
+
+                    {/* Task list */}
+                    {tasksLoading ? (
+                      <div className="text-center py-12 text-gray-400">
+                        <div className="w-5 h-5 border-2 border-violet-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+                        Loading tasks…
+                      </div>
+                    ) : tasks.length === 0 ? (
+                      <div className="text-center py-16 bg-white rounded-2xl border border-gray-100">
+                        <div className="text-5xl mb-3">✅</div>
+                        <p className="text-gray-500 font-medium">No tasks here</p>
+                        <p className="text-sm text-gray-400 mt-1">Tasks auto-create on lead assignment, or add them manually.</p>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {tasks.map(task => {
+                          const due    = fmtDue(task.due_at);
+                          const overdue = isOverdue(task);
+                          return (
+                            <div key={task.id} className={`bg-white rounded-2xl border shadow-sm p-4 flex items-start gap-3 transition-all hover:shadow-md ${overdue ? 'border-red-200 bg-red-50/30' : 'border-gray-100'}`}>
+                              {/* Priority dot */}
+                              <div className="mt-1 shrink-0">
+                                <div className={`w-3 h-3 rounded-full ${PRIO_DOTS[task.priority] || 'bg-gray-300'}`} title={task.priority} />
+                              </div>
+
+                              {/* Content */}
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-start gap-2 flex-wrap">
+                                  <span className="text-base">{TYPE_ICONS[task.task_type] || '✅'}</span>
+                                  <p className={`text-sm font-semibold text-gray-900 ${task.status === 'done' ? 'line-through text-gray-400' : ''}`}>{task.title}</p>
+                                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full border font-semibold capitalize ${PRIO_COLORS[task.priority] || ''}`}>{task.priority}</span>
+                                  {task.auto_created && <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-600 font-semibold">auto</span>}
+                                </div>
+                                <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1.5 text-xs text-gray-400">
+                                  {task.assigned_to_name && <span>👤 {task.assigned_to_name}</span>}
+                                  {task.caller_name && <span>· 📋 {task.caller_name}{task.case_type ? ` — ${task.case_type}` : ''}</span>}
+                                  {due && <span className={due.cls}>· {due.label}</span>}
+                                  {task.description && <span className="text-gray-400 truncate max-w-xs">· {task.description}</span>}
+                                </div>
+                              </div>
+
+                              {/* Actions */}
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {task.status !== 'done' && task.status !== 'cancelled' && (
+                                  <button onClick={() => completeTask(task.id)}
+                                    className="text-xs px-2.5 py-1 bg-green-50 text-green-700 font-semibold rounded-lg hover:bg-green-100 transition-all whitespace-nowrap">
+                                    ✓ Done
+                                  </button>
+                                )}
+                                {task.caller_name && (
+                                  <button onClick={() => { setSelectedLead(task.lead_token); setView('lead'); }}
+                                    className="text-xs px-2.5 py-1 bg-violet-50 text-violet-700 font-semibold rounded-lg hover:bg-violet-100 transition-all">
+                                    Lead →
+                                  </button>
+                                )}
+                                <button onClick={() => setTaskEditing(task)}
+                                  className="text-xs px-2.5 py-1 bg-gray-50 text-gray-600 font-semibold rounded-lg hover:bg-gray-100 transition-all">
+                                  Edit
+                                </button>
+                                <button onClick={() => deleteTask(task.id)}
+                                  className="text-xs px-2.5 py-1 bg-red-50 text-red-500 font-semibold rounded-lg hover:bg-red-100 transition-all">
+                                  ✕
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {(taskCompose || taskEditing) && <TaskModal editing={taskEditing} />}
                   </div>
                 );
               })()}
