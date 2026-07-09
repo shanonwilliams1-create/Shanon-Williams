@@ -2543,9 +2543,15 @@ function buildMulawWav(mulawData) {
 // ID3v2 tags start with "ID3".  Catching this prevents us from wrapping
 // MP3 bytes in a MULAW WAV header and serving unintelligible static to Twilio.
 function looksLikeMp3(buf) {
-  if (buf.length < 3) return false;
-  if (buf[0] === 0xFF && (buf[1] & 0xE0) === 0xE0) return true; // MPEG sync
-  if (buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33) return true; // ID3
+  if (buf.length < 4) return false;
+  if (buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33) return true; // ID3 tag
+  // MPEG audio sync: validate all frame-header fields to avoid false positives on MULAW silence bytes
+  if (buf[0] === 0xFF && (buf[1] & 0xE0) === 0xE0) {
+    const layer    = (buf[1] & 0x06) >> 1;  // must not be reserved (00)
+    const bitrate  = (buf[2] & 0xF0) >> 4;  // must not be free (0) or invalid (15)
+    const sampRate = (buf[2] & 0x0C) >> 2;  // must not be reserved (3)
+    if (layer !== 0 && bitrate !== 0 && bitrate !== 0x0F && sampRate !== 3) return true;
+  }
   return false;
 }
 
@@ -2676,51 +2682,65 @@ function pcm16leToMulaw8(pcm) {
 
 async function fetchUlawTts(text) {
   if (!ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) throw new Error('ElevenLabs not configured');
-  const base    = `https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}`;
+  // Use the /stream endpoint (same as fetchTtsEntry) — more reliable format handling
+  const base    = `https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}/stream`;
   const headers = { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' };
   const voice_settings = { stability: 0.75, similarity_boost: 0.75, speed: 0.75 };
 
-  // First attempt: request ulaw_8000 directly
-  try {
+  const tryFetch = async (fmt) => {
     const r = await fetch(base, {
       method: 'POST', headers,
-      body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings, output_format: 'ulaw_8000' }),
+      body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings, output_format: fmt }),
     });
-    if (r.ok) {
-      const ct  = r.headers.get('content-type') || '';
-      const raw = Buffer.from(await r.arrayBuffer());
-      if (!ct.includes('mpeg') && !ct.includes('mp3') && !looksLikeMp3(raw)) {
-        // Unwrap RIFF/WAV container if present
-        if (raw.length >= 4 && raw.toString('ascii', 0, 4) === 'RIFF') {
-          console.log(`[ulaw-tts] ulaw_8000 RIFF OK bytes=${raw.length}`);
-          return raw.slice(wavDataOffset(raw));
-        }
-        console.log(`[ulaw-tts] ulaw_8000 raw OK bytes=${raw.length}`);
-        return raw;
-      }
-      console.warn(`[ulaw-tts] ulaw_8000 returned MP3 (ct="${ct}") — retrying with pcm_16000`);
-    } else {
-      console.warn(`[ulaw-tts] ulaw_8000 ${r.status} — retrying with pcm_16000`);
+    if (!r.ok) { console.warn(`[ulaw-tts] ${fmt} HTTP ${r.status}`); return null; }
+    const ct  = r.headers.get('content-type') || '';
+    const raw = Buffer.from(await r.arrayBuffer());
+    if (ct.includes('mpeg') || ct.includes('mp3') || looksLikeMp3(raw)) {
+      console.warn(`[ulaw-tts] ${fmt} returned MP3 (ct="${ct}")`);
+      return null;
     }
-  } catch (e) { console.warn(`[ulaw-tts] ulaw_8000 fetch error: ${e.message}`); }
+    return { raw, fmt };
+  };
 
-  // Fallback: request pcm_16000 and convert to raw μ-law 8kHz
-  const r2 = await fetch(base, {
-    method: 'POST', headers,
-    body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings, output_format: 'pcm_16000' }),
-  });
-  if (!r2.ok) { const e = await r2.text().catch(() => ''); throw new Error(`ElevenLabs ${r2.status}: ${e}`); }
-  const ct2  = r2.headers.get('content-type') || '';
-  const raw2 = Buffer.from(await r2.arrayBuffer());
-  if (ct2.includes('mpeg') || ct2.includes('mp3') || looksLikeMp3(raw2)) {
-    throw new Error('ElevenLabs returned MP3 on both ulaw_8000 and pcm_16000 attempts');
+  // Attempt 1: ulaw_8000 directly
+  let result = null;
+  try { result = await tryFetch('ulaw_8000'); } catch (e) { console.warn(`[ulaw-tts] ulaw attempt: ${e.message}`); }
+
+  // Attempt 2: pcm_16000 → encode to mulaw
+  if (!result) {
+    try { result = await tryFetch('pcm_16000'); } catch (e) { console.warn(`[ulaw-tts] pcm attempt: ${e.message}`); }
   }
-  // pcm_16000 may come as raw PCM or wrapped in a WAV container — unwrap if needed
-  const pcm = (raw2.length >= 4 && raw2.toString('ascii', 0, 4) === 'RIFF')
-    ? raw2.slice(wavDataOffset(raw2))
-    : raw2;
-  console.log(`[ulaw-tts] pcm_16000 OK bytes=${raw2.length} → converting to mulaw8`);
-  return pcm16leToMulaw8(pcm);
+
+  // Attempt 3: retry pcm_16000 after brief pause (ElevenLabs can have transient format failures)
+  if (!result) {
+    await new Promise(r => setTimeout(r, 800));
+    try { result = await tryFetch('pcm_16000'); } catch (e) { console.warn(`[ulaw-tts] pcm retry: ${e.message}`); }
+  }
+
+  if (!result) {
+    console.error(`[ulaw-tts] all attempts failed — sending 1s silence for: ${text.slice(0, 60)}`);
+    return Buffer.alloc(8000, 0xFF); // 1 second of MULAW silence (0xFF = quiet)
+  }
+
+  const { raw, fmt } = result;
+
+  if (fmt === 'ulaw_8000') {
+    if (raw.length >= 4 && raw.toString('ascii', 0, 4) === 'RIFF') {
+      const mulaw = raw.slice(wavDataOffset(raw));
+      console.log(`[ulaw-tts] ulaw_8000 RIFF → ${mulaw.length} bytes`);
+      return mulaw;
+    }
+    console.log(`[ulaw-tts] ulaw_8000 raw → ${raw.length} bytes`);
+    return raw;
+  } else {
+    // pcm_16000 → downsample 2:1 + encode to mulaw
+    const pcm = (raw.length >= 4 && raw.toString('ascii', 0, 4) === 'RIFF')
+      ? raw.slice(wavDataOffset(raw))
+      : raw;
+    const mulaw = pcm16leToMulaw8(pcm);
+    console.log(`[ulaw-tts] pcm_16000 → ${mulaw.length} bytes mulaw`);
+    return mulaw;
+  }
 }
 
 async function getUlawTts(text) {
