@@ -155,28 +155,43 @@ const ttsCache = new Map();
 // fall back to mp3_44100_64 if the plan doesn't support PCM.
 async function fetchTtsEntry(text) {
   const voice_settings = { stability: 0.75, similarity_boost: 0.75, speed: 0.75 };
+  const base    = `https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}/stream`;
+  const headers = { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' };
+  const body    = (fmt) => JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings, output_format: fmt });
+
+  // 1st choice: ulaw_8000 — G.711 μ-law 8kHz, the native phone codec.
+  //   Twilio plays this with ZERO transcoding → cleanest possible audio on calls.
   try {
-    const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}/stream`, {
-      method: 'POST',
-      headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings, output_format: 'pcm_16000' }),
-    });
+    const r = await fetch(base, { method: 'POST', headers, body: body('ulaw_8000') });
     if (r.ok) {
       const raw = Buffer.from(await r.arrayBuffer());
+      console.log(`[tts] ulaw_8000 OK (${raw.length} bytes) → MULAW WAV`);
+      return { buf: buildMulawWav(raw), mime: 'audio/wav' };
+    }
+    console.warn(`[tts] ulaw_8000 ${r.status} — trying pcm_16000`);
+  } catch (e) {
+    console.warn('[tts] ulaw_8000 error, trying pcm_16000:', e.message);
+  }
+
+  // 2nd choice: pcm_16000 — downsample 2:1 to 8kHz PCM WAV
+  try {
+    const r = await fetch(base, { method: 'POST', headers, body: body('pcm_16000') });
+    if (r.ok) {
+      const raw  = Buffer.from(await r.arrayBuffer());
       const pcm8k = downsample16kTo8k(raw);
+      console.log(`[tts] pcm_16000 OK (${raw.length} bytes) → 8kHz PCM WAV`);
       return { buf: buildPcm8kWav(pcm8k), mime: 'audio/wav' };
     }
     console.warn(`[tts] pcm_16000 ${r.status} — falling back to mp3`);
   } catch (e) {
     console.warn('[tts] pcm_16000 error, falling back to mp3:', e.message);
   }
-  const r2 = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}/stream`, {
-    method: 'POST',
-    headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings, output_format: 'mp3_44100_64' }),
-  });
-  if (!r2.ok) throw new Error(`ElevenLabs ${r2.status}: ${await r2.text()}`);
-  return { buf: Buffer.from(await r2.arrayBuffer()), mime: 'audio/mpeg' };
+
+  // Last resort: mp3_22050_32 — half the sample rate of mp3_44100, less Twilio transcoding
+  const r3 = await fetch(base, { method: 'POST', headers, body: body('mp3_22050_32') });
+  if (!r3.ok) throw new Error(`ElevenLabs ${r3.status}: ${await r3.text()}`);
+  console.warn('[tts] using mp3_22050_32 fallback — audio quality on calls may be reduced');
+  return { buf: Buffer.from(await r3.arrayBuffer()), mime: 'audio/mpeg' };
 }
 
 async function warmTtsCache() {
@@ -2513,7 +2528,7 @@ function downsample16kTo8k(pcm16) {
   return out;
 }
 
-// Standard PCM WAV at 8kHz mono — universally supported by Twilio <Play>
+// Standard PCM WAV at 8kHz mono — Twilio <Play> compatible
 function buildPcm8kWav(pcm8k) {
   const hdr = Buffer.allocUnsafe(44);
   hdr.write('RIFF', 0, 'ascii');
@@ -2530,6 +2545,25 @@ function buildPcm8kWav(pcm8k) {
   hdr.write('data', 36, 'ascii');
   hdr.writeUInt32LE(pcm8k.length, 40);
   return Buffer.concat([hdr, pcm8k]);
+}
+
+// G.711 μ-law WAV at 8kHz — native phone codec, Twilio plays with zero transcoding
+function buildMulawWav(mulawData) {
+  const hdr = Buffer.allocUnsafe(44);
+  hdr.write('RIFF', 0, 'ascii');
+  hdr.writeUInt32LE(36 + mulawData.length, 4);
+  hdr.write('WAVE', 8, 'ascii');
+  hdr.write('fmt ', 12, 'ascii');
+  hdr.writeUInt32LE(16, 16);
+  hdr.writeUInt16LE(7, 20);       // WAVE_FORMAT_MULAW
+  hdr.writeUInt16LE(1, 22);       // mono
+  hdr.writeUInt32LE(8000, 24);
+  hdr.writeUInt32LE(8000, 28);    // byte rate = 8000 * 1
+  hdr.writeUInt16LE(1, 32);       // block align (1 byte per μ-law sample)
+  hdr.writeUInt16LE(8, 34);       // 8-bit
+  hdr.write('data', 36, 'ascii');
+  hdr.writeUInt32LE(mulawData.length, 40);
+  return Buffer.concat([hdr, mulawData]);
 }
 
 app.get('/api/tts', async (req, res) => {
