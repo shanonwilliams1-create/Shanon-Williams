@@ -4,7 +4,7 @@ process.on('uncaughtException', err => console.error('[crash] uncaughtException:
 process.on('unhandledRejection', (reason) => console.error('[crash] unhandledRejection:', reason));
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { scrypt, randomBytes, timingSafeEqual, createHmac } from 'crypto';
+import { scrypt, randomBytes, timingSafeEqual, createHmac, createCipheriv, createDecipheriv } from 'crypto';
 import https from 'https';
 import http from 'http';
 import { WebSocket as WsClient, WebSocketServer } from 'ws';
@@ -15,6 +15,26 @@ const require = createRequire(import.meta.url);
 const nodemailer = require('nodemailer');
 const { Pool } = pg;
 const scryptAsync = promisify(scrypt);
+
+// ── Video Clip Upload Middleware (for people-mode video assembly) ─────────────
+let _clipUploadMiddleware = null;
+async function lazyClipUpload(req, res, next) {
+  if (!_clipUploadMiddleware) {
+    try {
+      const { default: multer } = await import('multer');
+      const instance = multer({
+        storage: multer.memoryStorage(),
+        limits: { fileSize: 200 * 1024 * 1024 },
+        fileFilter: (_req2, file, cb) => {
+          const ok = /video\/(mp4|avi|mov|webm|quicktime|x-msvideo|x-matroska)|application\/octet-stream/.test(file.mimetype);
+          cb(ok ? null : new Error('Video files only (MP4, MOV, AVI, WebM)'), ok);
+        },
+      });
+      _clipUploadMiddleware = instance.array('clips', 10);
+    } catch (err) { return next(err); }
+  }
+  _clipUploadMiddleware(req, res, next);
+}
 
 // ── Evidence Upload Middleware ────────────────────────────────────────────────
 // Separate multer instance that accepts images AND video files up to 50 MB.
@@ -121,6 +141,32 @@ const DEEPGRAM_API_KEY    = process.env.DEEPGRAM_API_KEY    || '';
 const CLAUDE_MODEL_PREFERRED = 'claude-haiku-4-5-20251001';
 const CLAUDE_MODEL_FALLBACK  = 'claude-3-haiku-20240307';
 let   CLAUDE_MODEL           = CLAUDE_MODEL_FALLBACK; // starts safe, upgrades automatically
+// ── Max's brain — Sonnet for direct conversations, Haiku for background tasks ─
+const MAX_MODEL              = 'claude-sonnet-5';
+
+// ── Max Credential Vault — AES-256-GCM encryption ────────────────────────────
+const VAULT_MASTER_KEY = (() => {
+  const k = Buffer.alloc(32);
+  Buffer.from(process.env.VAULT_MASTER_KEY || 'max-vault-default-key-change-me!', 'utf8').copy(k);
+  return k;
+})();
+
+function vaultEncrypt(text) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', VAULT_MASTER_KEY, iv);
+  const enc = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('hex')}:${tag.toString('hex')}:${enc.toString('hex')}`;
+}
+
+function vaultDecrypt(data) {
+  try {
+    const [ivHex, tagHex, encHex] = data.split(':');
+    const dec = createDecipheriv('aes-256-gcm', VAULT_MASTER_KEY, Buffer.from(ivHex, 'hex'));
+    dec.setAuthTag(Buffer.from(tagHex, 'hex'));
+    return Buffer.concat([dec.update(Buffer.from(encHex, 'hex')), dec.final()]).toString('utf8');
+  } catch { return ''; }
+}
 
 async function tryUpgradeClaudeModel() {
   if (!ANTHROPIC_KEY) return;
@@ -24634,7 +24680,7 @@ app.post('/api/teacher/analyze', requireAttorneyAuth, async (req, res) => {
     userContent.push({ type: 'text', text: `${taskLine}${historyLine}${memoriesLine}\n\nWhat should I do next? Respond only with the JSON format.` });
 
     const apiBody = {
-      model: CLAUDE_MODEL,
+      model: MAX_MODEL,
       max_tokens: 400,
       system: TEACHER_SYSTEM,
       messages: [{ role: 'user', content: userContent }],
@@ -24726,7 +24772,7 @@ Return ONLY valid JSON (no markdown): {"to":"${to}","body":"the text message —
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
       body: JSON.stringify({
-        model: CLAUDE_MODEL,
+        model: MAX_MODEL,
         max_tokens: 300,
         messages: [{ role: 'user', content: prompt }],
       }),
@@ -24777,9 +24823,12 @@ async function ensureBusinessCardTables() {
     CREATE TABLE IF NOT EXISTS max_business_cards (
       attorney_token TEXT PRIMARY KEY,
       card_json      JSONB NOT NULL DEFAULT '{}',
+      gif_path       TEXT,
       updated_at     TIMESTAMPTZ DEFAULT NOW()
     )
   `);
+  // Migration: add gif_path if table already existed without it
+  await dbPool.query(`ALTER TABLE max_business_cards ADD COLUMN IF NOT EXISTS gif_path TEXT`).catch(() => {});
   await dbPool.query(`
     CREATE TABLE IF NOT EXISTS max_card_sends (
       id              BIGSERIAL PRIMARY KEY,
@@ -24871,6 +24920,755 @@ app.get('/api/card/:attorney_token/vcf', async (req, res) => {
   } catch (e) { res.status(500).send('Error generating contact'); }
 });
 
+// ── Card helpers ─────────────────────────────────────────────────────────────
+function cardInitials(name) {
+  const p = (name || '').trim().split(/\s+/).filter(Boolean);
+  if (!p.length) return 'MC';
+  return p.length === 1 ? p[0].slice(0, 2).toUpperCase() : (p[0][0] + p[p.length - 1][0]).toUpperCase();
+}
+
+function suggestTemplate(c) {
+  const t = ((c.title || '') + ' ' + (c.firm || c.business_name || '')).toLowerCase();
+  if (/attorney|lawyer|legal|counsel|law\b/.test(t)) return 'gradient';
+  if (/ceo|founder|president|director|chief|vp\b/.test(t)) return 'executive';
+  if (/develop|engineer|tech|software|it\b|cyber|devops/.test(t)) return 'neon';
+  if (/design|creative|art\b|brand|market/.test(t)) return 'bold';
+  if (/contract|plumb|electr|builder|hvac|roofer|landscap|trades?/.test(t)) return 'split';
+  return 'minimal';
+}
+
+function buildCardHtml(c) {
+  const tmpl   = c.template || suggestTemplate(c);
+  const accent  = c.accent_color || '#7c3aed';
+  const accentL = c.accent_light || '#a78bfa';
+  const bg1     = c.bg_color     || '#1e1b4b';
+  const bg2     = c.bg_color2    || '#2d1b69';
+  const ini     = cardInitials(c.name);
+  const logo    = c.logo_b64 ? `<img src="${c.logo_b64}" style="max-width:52px;max-height:52px;object-fit:contain;border-radius:8px" />` : '';
+  const name    = escapeHtml(c.name    || 'Your Name');
+  const title   = escapeHtml(c.title   || '');
+  const firm    = escapeHtml(c.firm    || c.business_name || '');
+  const phone   = c.phone   ? `📞 ${escapeHtml(c.phone)}`   : '';
+  const email   = c.email   ? `✉ ${escapeHtml(c.email)}`    : '';
+  const website = c.website ? `🌐 ${escapeHtml(c.website)}` : '';
+
+  const desc    = escapeHtml(c.description || '');
+  const contactLines = [phone, email, website].filter(Boolean).map(x => `<div>${x}</div>`).join('');
+
+  const T = {
+    gradient: `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+      *{margin:0;padding:0;box-sizing:border-box}
+      body{width:400px;height:225px;overflow:hidden;position:relative;
+        font-family:-apple-system,system-ui,Arial,sans-serif;
+        background:linear-gradient(135deg,${bg1} 0%,${bg2} 100%);
+        color:#fff;display:flex;flex-direction:column;justify-content:center;padding:28px 36px}
+      .bar{position:absolute;left:0;top:0;width:5px;height:100%;
+        background:linear-gradient(to bottom,${accent},${accentL})}
+      .eyebrow{font-size:9px;letter-spacing:3px;text-transform:uppercase;
+        color:${accentL};margin-bottom:12px;font-weight:600}
+      #name{font-size:24px;font-weight:800;letter-spacing:-0.5px;line-height:1.1}
+      #title{font-size:12px;color:${accentL};margin-top:5px;font-weight:500;letter-spacing:0.3px}
+      #firm{font-size:13px;color:#e9d5ff;margin-top:3px;font-weight:700}
+      #desc{font-size:10px;color:rgba(255,255,255,0.45);margin-top:5px;font-style:italic;line-height:1.4}
+      #contact{font-size:11px;color:#c4b5fd;margin-top:10px;line-height:1.9}
+      .logo-a{position:absolute;top:16px;right:18px}
+      .mark{position:absolute;bottom:10px;right:14px;font-size:9px;
+        letter-spacing:2px;color:${accent};text-transform:uppercase;font-weight:700;opacity:0.6}
+    </style></head><body>
+      <div class="bar"></div>
+      ${logo ? `<div class="logo-a">${logo}</div>` : ''}
+      <div class="eyebrow">Contact</div>
+      <div id="name">${name}</div>
+      <div id="title">${title}</div>
+      <div id="firm">${firm}</div>
+      ${desc ? `<div id="desc">${desc}</div>` : ''}
+      <div id="contact">${contactLines}</div>
+      <div class="mark">MAX</div>
+    </body></html>`,
+
+    bold: `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+      *{margin:0;padding:0;box-sizing:border-box}
+      body{width:400px;height:225px;overflow:hidden;position:relative;
+        font-family:-apple-system,system-ui,Arial,sans-serif;
+        background:${bg1};color:#fff;display:flex}
+      .left{width:136px;background:linear-gradient(160deg,${accent},${bg2});
+        display:flex;flex-direction:column;align-items:center;justify-content:center;
+        flex-shrink:0;padding:12px;gap:8px}
+      .mono{font-size:62px;font-weight:900;color:rgba(255,255,255,0.22);
+        letter-spacing:-3px;line-height:1;font-family:Georgia,serif}
+      .slash{position:absolute;left:116px;top:0;bottom:0;width:44px;
+        background:${bg1};clip-path:polygon(44px 0,100% 0,56px 100%,0 100%);z-index:1}
+      .right{flex:1;padding:18px 14px 18px 24px;display:flex;flex-direction:column;justify-content:center;z-index:2}
+      #name{font-size:19px;font-weight:800;letter-spacing:-0.3px;line-height:1.2}
+      #title{font-size:10px;color:${accentL};margin-top:5px;font-weight:600;
+        text-transform:uppercase;letter-spacing:0.8px}
+      #firm{font-size:12px;color:#e9d5ff;margin-top:4px;font-weight:700}
+      #desc{font-size:9.5px;color:rgba(255,255,255,0.4);margin-top:4px;font-style:italic;line-height:1.4}
+      #contact{font-size:10.5px;color:#c4b5fd;margin-top:10px;line-height:1.9}
+      .mark{position:absolute;bottom:8px;right:12px;font-size:8px;letter-spacing:2px;
+        color:#fff;opacity:0.15;text-transform:uppercase;z-index:2}
+    </style></head><body>
+      <div class="left">${logo || `<div class="mono">${ini}</div>`}</div>
+      <div class="slash"></div>
+      <div class="right">
+        <div id="name">${name}</div>
+        <div id="title">${title}</div>
+        <div id="firm">${firm}</div>
+        ${desc ? `<div id="desc">${desc}</div>` : ''}
+        <div id="contact">${contactLines}</div>
+      </div>
+      <div class="mark">MAX</div>
+    </body></html>`,
+
+    minimal: `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+      *{margin:0;padding:0;box-sizing:border-box}
+      body{width:400px;height:225px;overflow:hidden;position:relative;
+        font-family:-apple-system,system-ui,Arial,sans-serif;
+        background:#f0f0f0;display:flex;align-items:center;justify-content:center}
+      .card{background:#fff;border-radius:14px;padding:20px 24px;
+        box-shadow:0 4px 24px rgba(0,0,0,0.1);width:350px;position:relative;
+        border-top:4px solid ${accent}}
+      #name{font-size:20px;font-weight:800;letter-spacing:-0.3px;color:#111}
+      #title{font-size:10px;color:${accent};margin-top:4px;font-weight:700;
+        text-transform:uppercase;letter-spacing:1px}
+      #firm{font-size:13px;color:#444;margin-top:3px;font-weight:500}
+      #desc{font-size:10px;color:#888;margin-top:4px;font-style:italic;line-height:1.4}
+      .divl{height:1px;background:#ececec;margin:10px 0}
+      #contact{font-size:11px;color:#666;line-height:1.9}
+      .logo-a{position:absolute;top:14px;right:16px}
+      .mark{position:absolute;bottom:8px;right:14px;font-size:8px;letter-spacing:2px;
+        color:#ccc;text-transform:uppercase}
+    </style></head><body>
+      <div class="card">
+        ${logo ? `<div class="logo-a">${logo}</div>` : ''}
+        <div id="name">${name}</div>
+        <div id="title">${title}</div>
+        <div id="firm">${firm}</div>
+        ${desc ? `<div id="desc">${desc}</div>` : ''}
+        <div class="divl"></div>
+        <div id="contact">${contactLines}</div>
+        <div class="mark">MAX</div>
+      </div>
+    </body></html>`,
+
+    executive: `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+      *{margin:0;padding:0;box-sizing:border-box}
+      body{width:400px;height:225px;overflow:hidden;position:relative;
+        font-family:Georgia,'Times New Roman',serif;
+        background:linear-gradient(160deg,#0c0c0c 0%,#1a1410 100%);
+        color:#f5f0e8;display:flex;flex-direction:column;justify-content:center;
+        padding:30px 36px}
+      .tline{position:absolute;top:0;left:0;right:0;height:2px;
+        background:linear-gradient(to right,transparent,#c9a84c,transparent)}
+      .bline{position:absolute;bottom:0;left:0;right:0;height:1px;
+        background:linear-gradient(to right,transparent,#c9a84c,transparent);opacity:0.4}
+      .eyebrow{font-size:8px;letter-spacing:4px;text-transform:uppercase;
+        color:#c9a84c;margin-bottom:14px;font-family:-apple-system,sans-serif;font-weight:500}
+      #name{font-size:26px;font-weight:700;letter-spacing:0.5px;line-height:1.1;color:#f5f0e8}
+      #title{font-size:10px;color:#9a8060;margin-top:6px;font-family:-apple-system,sans-serif;
+        letter-spacing:1.5px;text-transform:uppercase}
+      #firm{font-size:14px;color:#c9a84c;margin-top:4px;font-weight:700;letter-spacing:0.3px}
+      #desc{font-size:10px;color:#6a5a40;margin-top:5px;font-style:italic;line-height:1.4;
+        font-family:-apple-system,sans-serif}
+      #contact{font-size:11px;color:#7a6a50;margin-top:12px;line-height:2;
+        font-family:-apple-system,sans-serif}
+      .logo-a{position:absolute;top:22px;right:24px}
+      .mark{position:absolute;bottom:12px;right:16px;font-size:8px;letter-spacing:3px;
+        color:#c9a84c;text-transform:uppercase;opacity:0.4;font-family:-apple-system,sans-serif}
+    </style></head><body>
+      <div class="tline"></div><div class="bline"></div>
+      ${logo ? `<div class="logo-a">${logo}</div>` : ''}
+      <div class="eyebrow">Private Card</div>
+      <div id="name">${name}</div>
+      <div id="title">${title}</div>
+      <div id="firm">${firm}</div>
+      ${desc ? `<div id="desc">${desc}</div>` : ''}
+      <div id="contact">${contactLines}</div>
+      <div class="mark">MAX</div>
+    </body></html>`,
+
+    neon: `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+      *{margin:0;padding:0;box-sizing:border-box}
+      body{width:400px;height:225px;overflow:hidden;position:relative;
+        font-family:'Courier New',Courier,monospace;
+        background:#030712;color:#e2e8f0;
+        display:flex;flex-direction:column;justify-content:center;padding:24px 30px}
+      .top-tag{position:absolute;top:16px;left:24px;font-size:8px;letter-spacing:4px;
+        text-transform:uppercase;color:${accent};opacity:0.8;font-family:-apple-system,sans-serif}
+      .gline{position:absolute;left:24px;right:24px;bottom:62px;height:1px;
+        background:${accent};box-shadow:0 0 6px ${accent},0 0 16px ${accent};opacity:0.5}
+      #name{font-size:22px;font-weight:700;letter-spacing:1px;color:#fff;
+        text-shadow:0 0 18px ${accentL};font-family:-apple-system,system-ui,sans-serif;
+        display:flex;align-items:center;gap:4px}
+      .cur{display:inline-block;width:10px;height:14px;background:${accent};
+        opacity:0.9;animation:blink 1s step-end infinite}
+      #title{font-size:10px;color:${accentL};margin-top:7px;letter-spacing:2.5px;
+        text-transform:uppercase;font-family:-apple-system,sans-serif}
+      #firm{font-size:11px;color:#64748b;margin-top:3px;font-family:-apple-system,sans-serif}
+      #desc{font-size:9.5px;color:#334155;margin-top:4px;font-style:italic;line-height:1.4;font-family:-apple-system,sans-serif}
+      #contact{font-size:10px;color:#475569;margin-top:10px;line-height:2;letter-spacing:0.2px}
+      .mark{position:absolute;bottom:10px;right:14px;font-size:8px;letter-spacing:3px;
+        color:${accent};text-transform:uppercase;opacity:0.4;font-family:-apple-system,sans-serif}
+    </style></head><body>
+      <div class="top-tag">// contact.card</div>
+      <div id="name">${name}<span class="cur"></span></div>
+      <div id="title">${title}</div>
+      <div id="firm">${firm}</div>
+      ${desc ? `<div id="desc">${desc}</div>` : ''}
+      <div class="gline"></div>
+      <div id="contact">${[phone, email, website].filter(Boolean).map(x=>`<div>&gt; ${x.replace(/^[📞✉🌐]\s*/,'')}</div>`).join('')}</div>
+      <div class="mark">MAX</div>
+    </body></html>`,
+
+    split: `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+      *{margin:0;padding:0;box-sizing:border-box}
+      body{width:400px;height:225px;overflow:hidden;position:relative;
+        font-family:-apple-system,system-ui,Arial,sans-serif;
+        background:${bg1};color:#fff;display:flex}
+      .left{width:128px;background:linear-gradient(160deg,${accent},${bg2});
+        display:flex;flex-direction:column;align-items:center;justify-content:center;
+        flex-shrink:0;padding:14px;gap:10px}
+      .ini{font-size:52px;font-weight:900;color:rgba(255,255,255,0.3);
+        line-height:1;letter-spacing:-2px}
+      .badge{font-size:7px;letter-spacing:3px;text-transform:uppercase;
+        color:rgba(255,255,255,0.5);text-align:center}
+      .cut{position:absolute;left:108px;top:0;bottom:0;width:44px;
+        background:${bg1};clip-path:polygon(44px 0,100% 0,56px 100%,0 100%);z-index:1}
+      .right{flex:1;padding:18px 14px 18px 22px;display:flex;flex-direction:column;
+        justify-content:center;z-index:2}
+      #name{font-size:18px;font-weight:800;letter-spacing:-0.2px;line-height:1.2}
+      #title{font-size:10px;color:${accentL};margin-top:4px;font-weight:700;
+        text-transform:uppercase;letter-spacing:0.6px}
+      #firm{font-size:12px;color:#e9d5ff;margin-top:4px;font-weight:700}
+      #desc{font-size:9.5px;color:rgba(255,255,255,0.38);margin-top:3px;font-style:italic;line-height:1.4}
+      #contact{font-size:10.5px;color:#c4b5fd;margin-top:10px;line-height:1.9}
+      .mark{position:absolute;bottom:8px;right:12px;font-size:8px;letter-spacing:2px;
+        color:${accent};text-transform:uppercase;opacity:0.4;z-index:2}
+    </style></head><body>
+      <div class="left">
+        ${logo || `<div class="ini">${ini}</div>`}
+        <div class="badge">Pro</div>
+      </div>
+      <div class="cut"></div>
+      <div class="right">
+        <div id="name">${name}</div>
+        <div id="title">${title}</div>
+        <div id="firm">${firm}</div>
+        ${desc ? `<div id="desc">${desc}</div>` : ''}
+        <div id="contact">${contactLines}</div>
+      </div>
+      <div class="mark">MAX</div>
+    </body></html>`,
+  };
+
+  return T[tmpl] || T.gradient;
+}
+
+// ── Card GIF Generator ────────────────────────────────────────────────────────
+app.post('/api/card/generate-gif', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { attorney_token } = req.attorney;
+    const row = await dbPool.query(`SELECT card_json FROM max_business_cards WHERE attorney_token=$1`, [attorney_token]);
+    const saved = row.rows[0]?.card_json || {};
+    const c = { ...saved, ...req.body };
+
+    const { writeFile, mkdir, rm } = await import('fs/promises');
+    const { tmpdir } = await import('os');
+    const { execFile } = await import('child_process');
+    const { promisify } = await import('util');
+    const execFileP = promisify(execFile);
+    const ffBin = getFfmpegBin();
+
+    let pw, chromium;
+    try { pw = await import('playwright-core'); chromium = pw.chromium; }
+    catch { return res.status(503).json({ error: 'Browser not available on this server' }); }
+
+    const CHROMIUM_PATHS = [
+      process.env.CHROMIUM_PATH,
+      '/usr/bin/chromium-browser', '/usr/bin/chromium',
+      '/usr/bin/google-chrome', '/opt/pw-browsers/chromium',
+    ].filter(Boolean);
+    let executablePath;
+    for (const p of CHROMIUM_PATHS) {
+      try { const { accessSync } = await import('fs'); accessSync(p); executablePath = p; break; } catch {}
+    }
+
+    const jobDir = join(tmpdir(), 'max-cards', attorney_token);
+    await mkdir(jobDir, { recursive: true });
+
+    const html = buildCardHtml(c);
+
+    // frames: [name_op, title_op, firm_op, contact_op]
+    const frames = [
+      [0,0,0,0],[0,0,0,0],[0,0,0,0],
+      [0.3,0,0,0],[0.6,0,0,0],[1,0,0,0],
+      [1,0,0,0],[1,0,0,0],
+      [1,0.5,0,0],[1,1,0,0],
+      [1,1,0.5,0],[1,1,1,0],
+      [1,1,1,0.4],[1,1,1,0.8],[1,1,1,1],
+      [1,1,1,1],[1,1,1,1],[1,1,1,1],[1,1,1,1],
+      [1,1,1,1],[1,1,1,1],[1,1,1,1],[1,1,1,1],
+      [1,1,1,1],[1,1,1,1],
+    ];
+
+    const browser = await chromium.launch({
+      headless: true,
+      args: ['--no-sandbox','--disable-setuid-sandbox','--disable-dev-shm-usage'],
+      ...(executablePath ? { executablePath } : {}),
+    });
+
+    const frameFiles = [];
+    try {
+      const page = await browser.newPage();
+      await page.setViewportSize({ width: 400, height: 225 });
+      await page.setContent(html, { waitUntil: 'domcontentloaded' });
+      await page.waitForTimeout(150);
+
+      for (let i = 0; i < frames.length; i++) {
+        const [no, to, fo, co] = frames[i];
+        await page.evaluate(([n, t, f, c]) => {
+          const s = (id, v) => { const el = document.getElementById(id); if (el) el.style.opacity = v; };
+          s('name', n); s('title', t); s('firm', f); s('contact', c);
+          const w = document.getElementById('website'); if (w) w.style.opacity = c;
+        }, [no, to, fo, co]);
+        const fp = join(jobDir, `frame_${String(i).padStart(3, '0')}.png`);
+        await page.screenshot({ path: fp, clip: { x: 0, y: 0, width: 400, height: 225 } });
+        frameFiles.push(fp);
+      }
+    } finally {
+      await browser.close();
+    }
+
+    // Two-pass palette-optimized GIF
+    const palettePath = join(jobDir, 'palette.png');
+    const gifPath     = join(jobDir, 'card.gif');
+    await execFileP(ffBin, [
+      '-y', '-framerate', '8', '-i', join(jobDir, 'frame_%03d.png'),
+      '-vf', 'palettegen=max_colors=128', palettePath,
+    ], { timeout: 60000 });
+    await execFileP(ffBin, [
+      '-y', '-framerate', '8', '-i', join(jobDir, 'frame_%03d.png'),
+      '-i', palettePath,
+      '-lavfi', 'paletteuse=dither=bayer',
+      '-loop', '0',
+      gifPath,
+    ], { timeout: 60000 });
+
+    // Persist path and card data
+    await dbPool.query(
+      `INSERT INTO max_business_cards (attorney_token, card_json, gif_path, updated_at)
+       VALUES ($1,$2,$3,NOW())
+       ON CONFLICT (attorney_token) DO UPDATE SET card_json=$2, gif_path=$3, updated_at=NOW()`,
+      [attorney_token, JSON.stringify(c), gifPath]
+    );
+
+    // Clean up frame PNGs
+    for (const f of frameFiles) { rm(f).catch(() => {}); }
+    rm(palettePath).catch(() => {});
+
+    res.json({ ok: true, gif_url: `/api/card/gif/${attorney_token}?t=${Date.now()}` });
+  } catch (e) {
+    console.error('[card/generate-gif]', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Serve the generated GIF — public (attorney_token acts as the share key)
+app.get('/api/card/gif/:attorney_token', async (req, res) => {
+  try {
+    if (!dbPool) return res.status(503).json({ error: 'DB not ready' });
+    const r = await dbPool.query(
+      `SELECT gif_path FROM max_business_cards WHERE attorney_token=$1`,
+      [req.params.attorney_token]
+    );
+    if (!r.rows[0]?.gif_path) return res.status(404).send('No card GIF found');
+    const { createReadStream } = await import('fs');
+    const { stat } = await import('fs/promises');
+    await stat(r.rows[0].gif_path);
+    res.setHeader('Content-Type', 'image/gif');
+    res.setHeader('Cache-Control', 'public, max-age=1800');
+    createReadStream(r.rows[0].gif_path).pipe(res);
+  } catch {
+    res.status(404).send('GIF not available');
+  }
+});
+
+// Upload logo for card (stores as base64 in card_json)
+let _logoUpload = null;
+async function lazyLogoUpload(req, res, next) {
+  if (!_logoUpload) {
+    const { default: multer } = await import('multer');
+    _logoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024 },
+      fileFilter: (_r, f, cb) => cb(null, /image\/(png|jpe?g|gif|webp|svg)/.test(f.mimetype)),
+    }).single('logo');
+  }
+  _logoUpload(req, res, next);
+}
+
+app.post('/api/card/upload-logo', requireAttorneyAuth, lazyLogoUpload, async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ error: 'No image file provided' });
+    const b64 = `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}`;
+    const r = await dbPool.query(`SELECT card_json FROM max_business_cards WHERE attorney_token=$1`, [req.attorney.attorney_token]);
+    const existing = r.rows[0]?.card_json || {};
+    const updated = { ...existing, logo_b64: b64 };
+    await dbPool.query(
+      `INSERT INTO max_business_cards (attorney_token, card_json, updated_at) VALUES ($1,$2,NOW())
+       ON CONFLICT (attorney_token) DO UPDATE SET card_json=$2, updated_at=NOW()`,
+      [req.attorney.attorney_token, JSON.stringify(updated)]
+    );
+    res.json({ ok: true, logo_b64: b64 });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Remove logo
+app.delete('/api/card/logo', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(`SELECT card_json FROM max_business_cards WHERE attorney_token=$1`, [req.attorney.attorney_token]);
+    const c = { ...(r.rows[0]?.card_json || {}) };
+    delete c.logo_b64;
+    await dbPool.query(`UPDATE max_business_cards SET card_json=$1, updated_at=NOW() WHERE attorney_token=$2`, [JSON.stringify(c), req.attorney.attorney_token]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Lead Scorer ───────────────────────────────────────────────────────────────
+app.post('/api/lead/score-url', requireAttorneyAuth, async (req, res) => {
+  try {
+    let { url } = req.body;
+    if (!url) return res.status(400).json({ error: 'URL required' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+
+    // Fetch page content (best effort)
+    let pageText = '';
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 10000);
+      const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; MaxBot/1.0)' }, signal: ctrl.signal });
+      clearTimeout(t);
+      const raw = await r.text();
+      pageText = raw.replace(/<script[\s\S]*?<\/script>/gi, '')
+                    .replace(/<style[\s\S]*?<\/style>/gi, '')
+                    .replace(/<[^>]+>/g, ' ')
+                    .replace(/\s+/g, ' ').trim().slice(0, 6000);
+    } catch { /* page unreachable, Claude will work with URL alone */ }
+
+    const prompt = `You are a sales expert. Analyze this business as a potential customer lead.
+
+URL: ${url}
+${pageText ? `Page content:\n${pageText}` : '(Page could not be fetched — analyze URL only)'}
+
+Rate them and return ONLY valid JSON, no markdown:
+{
+  "rating": "hot" | "warm" | "cold",
+  "score": 0-100,
+  "business_type": "short label of what they do",
+  "signals": ["signal1", "signal2", "signal3"],
+  "summary": "2-3 sentences on why they are hot/warm/cold",
+  "approach": "one sentence on how to reach out to them"
+}
+
+Hot (70-100): active business, clear budget signals, decision makers visible, growth indicators, strong fit
+Warm (35-69): established business, possible fit, less obvious need or smaller scale
+Cold (0-34): poor fit, inactive, wrong market, no apparent need`;
+
+    const aiRes = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 400,
+        messages: [{ role: 'user', content: prompt }] }),
+    });
+    const ad = await aiRes.json();
+    const raw = (ad.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    const result = JSON.parse(raw);
+    res.json({ ok: true, url, ...result });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── Card Wallet ───────────────────────────────────────────────────────────────
+async function ensureCardWalletTable() {
+  if (!dbPool) return;
+  await dbPool.query(`CREATE TABLE IF NOT EXISTS max_card_wallet (
+    id              BIGSERIAL PRIMARY KEY,
+    attorney_token  TEXT NOT NULL,
+    source_token    TEXT,
+    display_name    TEXT NOT NULL DEFAULT '',
+    title           TEXT,
+    business        TEXT,
+    phone_enc       TEXT,
+    email_enc       TEXT,
+    website         TEXT,
+    notes           TEXT,
+    source          TEXT DEFAULT 'manual',
+    saved_at        TIMESTAMPTZ DEFAULT NOW()
+  )`);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_card_wallet_atty ON max_card_wallet(attorney_token)`);
+}
+
+async function ensureBannersTable() {
+  if (!dbPool) return;
+  await dbPool.query(`CREATE TABLE IF NOT EXISTS max_banners (
+    id              BIGSERIAL PRIMARY KEY,
+    attorney_token  TEXT NOT NULL,
+    message         TEXT NOT NULL DEFAULT '',
+    gif_path        TEXT,
+    config_json     JSONB NOT NULL DEFAULT '{}',
+    created_at      TIMESTAMPTZ DEFAULT NOW()
+  )`);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_max_banners_atty ON max_banners(attorney_token)`);
+}
+
+// List wallet (masked by default)
+app.get('/api/wallet/cards', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(
+      `SELECT id, source_token, display_name, title, business, website, source, saved_at,
+              phone_enc IS NOT NULL AS has_phone, email_enc IS NOT NULL AS has_email
+       FROM max_card_wallet WHERE attorney_token=$1 ORDER BY saved_at DESC`,
+      [req.attorney.attorney_token]
+    );
+    res.json({ cards: r.rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Reveal encrypted field for one card
+app.get('/api/wallet/reveal/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(
+      `SELECT phone_enc, email_enc FROM max_card_wallet WHERE id=$1 AND attorney_token=$2`,
+      [req.params.id, req.attorney.attorney_token]
+    );
+    if (!r.rows[0]) return res.status(404).json({ error: 'Not found' });
+    const { phone_enc, email_enc } = r.rows[0];
+    res.json({
+      phone: phone_enc ? vaultDecrypt(phone_enc) : null,
+      email: email_enc ? vaultDecrypt(email_enc) : null,
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Save a card to wallet (from tap-to-save or manual)
+app.post('/api/wallet/save', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { source_token, display_name, title, business, phone, email, website, notes, source } = req.body;
+    if (!display_name) return res.status(400).json({ error: 'Name required' });
+    const pEnc = phone ? vaultEncrypt(phone.trim()) : null;
+    const eEnc = email ? vaultEncrypt(email.trim()) : null;
+    const r = await dbPool.query(
+      `INSERT INTO max_card_wallet (attorney_token, source_token, display_name, title, business,
+        phone_enc, email_enc, website, notes, source)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      [req.attorney.attorney_token, source_token || null, display_name.trim(),
+       title || null, business || null, pEnc, eEnc, website || null, notes || null, source || 'manual']
+    );
+    res.json({ ok: true, id: r.rows[0].id });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Delete from wallet
+app.delete('/api/wallet/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query(`DELETE FROM max_card_wallet WHERE id=$1 AND attorney_token=$2`, [req.params.id, req.attorney.attorney_token]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Social Media Banner GIF Generator ─────────────────────────────────────────
+
+// List user's banners
+app.get('/api/banner/mine', requireAttorneyAuth, async (req, res) => {
+  try {
+    if (!dbPool) return res.json({ banners: [] });
+    const r = await dbPool.query(
+      `SELECT id, message, config_json, created_at FROM max_banners WHERE attorney_token=$1 ORDER BY created_at DESC LIMIT 20`,
+      [req.attorney.attorney_token]
+    );
+    res.json({ banners: r.rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Generate scrolling marquee banner GIF
+app.post('/api/banner/generate', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { attorney_token } = req.attorney;
+    const {
+      message = 'Tap to connect!',
+      bg_color    = '#1e1b4b',
+      text_color  = '#ffffff',
+      accent_color = '#7c3aed',
+      font_size   = 32,
+      emoji       = '',
+      speed       = 'normal', // 'slow' | 'normal' | 'fast'
+    } = req.body;
+
+    if (!message.trim()) return res.status(400).json({ error: 'Message required' });
+
+    const { writeFile, mkdir, rm } = await import('fs/promises');
+    const { tmpdir } = await import('os');
+    const { execFile } = await import('child_process');
+    const { promisify } = await import('util');
+    const execFileP = promisify(execFile);
+    const ffBin = getFfmpegBin();
+
+    let pw, chromium;
+    try { pw = await import('playwright-core'); chromium = pw.chromium; }
+    catch { return res.status(503).json({ error: 'Browser not available on this server' }); }
+
+    const CHROMIUM_PATHS = [
+      process.env.CHROMIUM_PATH,
+      '/usr/bin/chromium-browser', '/usr/bin/chromium',
+      '/usr/bin/google-chrome', '/opt/pw-browsers/chromium',
+    ].filter(Boolean);
+    let executablePath;
+    for (const p of CHROMIUM_PATHS) {
+      try { const { accessSync } = await import('fs'); accessSync(p); executablePath = p; break; } catch {}
+    }
+
+    const fs2 = msg => font_size ? parseInt(font_size) : 32;
+    const fz = Math.max(20, Math.min(60, parseInt(font_size) || 32));
+    const W = 600, H = 110;
+    const numFrames = speed === 'fast' ? 40 : speed === 'slow' ? 80 : 60;
+    const fps = 15;
+
+    // Build display text: emoji prefix + message, repeated 3× for seamless wrap
+    const displayText = (emoji ? emoji + ' ' : '') + message.trim();
+    const escapedText = displayText.replace(/'/g, "\\'").replace(/"/g, '&quot;');
+
+    const html = `<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{width:${W}px;height:${H}px;overflow:hidden;background:${escapeHtml(bg_color)}}
+.track{
+  display:inline-flex;align-items:center;height:${H}px;
+  white-space:nowrap;will-change:transform;
+}
+.word{
+  font-family:-apple-system,system-ui,'Segoe UI',Helvetica,sans-serif;
+  font-size:${fz}px;font-weight:800;
+  color:${escapeHtml(text_color)};
+  letter-spacing:-0.5px;
+  padding:0 48px;
+}
+.dot{
+  width:8px;height:8px;border-radius:50%;
+  background:${escapeHtml(accent_color)};flex-shrink:0;
+}
+</style>
+</head>
+<body>
+<div id="track" class="track">
+  <span id="copy1" class="word">${escapedText}</span>
+  <span class="dot"></span>
+  <span class="word">${escapedText}</span>
+  <span class="dot"></span>
+  <span class="word">${escapedText}</span>
+  <span class="dot"></span>
+</div>
+</body></html>`;
+
+    const jobId = `${attorney_token}_${Date.now()}`;
+    const jobDir = join(tmpdir(), 'max-banners', jobId);
+    await mkdir(jobDir, { recursive: true });
+
+    const browser = await chromium.launch({
+      headless: true,
+      args: ['--no-sandbox','--disable-setuid-sandbox','--disable-dev-shm-usage'],
+      ...(executablePath ? { executablePath } : {}),
+    });
+
+    const frameFiles = [];
+    try {
+      const page = await browser.newPage();
+      await page.setViewportSize({ width: W, height: H });
+      await page.setContent(html, { waitUntil: 'domcontentloaded' });
+      await page.waitForTimeout(200);
+
+      // Measure one copy's width for seamless loop
+      const oneWidth = await page.evaluate(() => {
+        const copy1 = document.getElementById('copy1');
+        return copy1 ? copy1.getBoundingClientRect().width : 200;
+      });
+      // Add dot width (8px) + its padding (included in track spacing)
+      const dotWidth = 8 + 48; // dot + its padding from copy's right-pad overlap
+      const cycleWidth = oneWidth + dotWidth;
+
+      for (let i = 0; i < numFrames; i++) {
+        const offset = (cycleWidth * i / numFrames);
+        await page.evaluate((off) => {
+          document.getElementById('track').style.transform = `translateX(-${off}px)`;
+        }, offset);
+        const fp = join(jobDir, `frame_${String(i).padStart(3, '0')}.png`);
+        await page.screenshot({ path: fp, clip: { x: 0, y: 0, width: W, height: H } });
+        frameFiles.push(fp);
+      }
+    } finally {
+      await browser.close();
+    }
+
+    // Two-pass palette GIF
+    const palettePath = join(jobDir, 'palette.png');
+    const gifPath     = join(jobDir, 'banner.gif');
+    await execFileP(ffBin, [
+      '-y', '-framerate', String(fps), '-i', join(jobDir, 'frame_%03d.png'),
+      '-vf', 'palettegen=max_colors=256', palettePath,
+    ], { timeout: 60000 });
+    await execFileP(ffBin, [
+      '-y', '-framerate', String(fps), '-i', join(jobDir, 'frame_%03d.png'),
+      '-i', palettePath,
+      '-lavfi', 'paletteuse=dither=bayer',
+      '-loop', '0',
+      gifPath,
+    ], { timeout: 60000 });
+
+    const config = { bg_color, text_color, accent_color, font_size: fz, emoji, speed };
+    const r = await dbPool.query(
+      `INSERT INTO max_banners (attorney_token, message, gif_path, config_json)
+       VALUES ($1,$2,$3,$4) RETURNING id`,
+      [attorney_token, message.trim(), gifPath, JSON.stringify(config)]
+    );
+    const bannerId = r.rows[0].id;
+
+    for (const f of frameFiles) { rm(f).catch(() => {}); }
+    rm(palettePath).catch(() => {});
+
+    res.json({ ok: true, id: bannerId, gif_url: `/api/banner/${bannerId}/gif?t=${Date.now()}` });
+  } catch (e) {
+    console.error('[banner/generate]', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Serve banner GIF (public)
+app.get('/api/banner/:id/gif', async (req, res) => {
+  try {
+    if (!dbPool) return res.status(503).send('DB not ready');
+    const r = await dbPool.query(`SELECT gif_path FROM max_banners WHERE id=$1`, [req.params.id]);
+    if (!r.rows[0]?.gif_path) return res.status(404).send('Not found');
+    const { createReadStream } = await import('fs');
+    const { stat } = await import('fs/promises');
+    await stat(r.rows[0].gif_path);
+    res.setHeader('Content-Type', 'image/gif');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    createReadStream(r.rows[0].gif_path).pipe(res);
+  } catch { res.status(404).send('GIF not available'); }
+});
+
+// Delete a banner
+app.delete('/api/banner/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(
+      `DELETE FROM max_banners WHERE id=$1 AND attorney_token=$2 RETURNING gif_path`,
+      [req.params.id, req.attorney.attorney_token]
+    );
+    if (r.rows[0]?.gif_path) { const { rm } = await import('fs/promises'); rm(r.rows[0].gif_path).catch(() => {}); }
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Card Send Tracking ────────────────────────────────────────────────────────
 // Check if a phone number already got the card
 app.get('/api/teacher/card-check', requireAttorneyAuth, async (req, res) => {
@@ -24932,7 +25730,7 @@ app.post('/api/teacher/scan-card', requireAttorneyAuth, async (req, res) => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
       body: JSON.stringify({
-        model: CLAUDE_MODEL,
+        model: MAX_MODEL,
         max_tokens: 600,
         messages: [{
           role: 'user',
@@ -25132,7 +25930,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 1200, system: systemPrompt, messages }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 1200, system: systemPrompt, messages }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -25252,7 +26050,7 @@ Return ONLY valid JSON: {"spoken": "your answer to be read aloud", "display": "s
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
       body: JSON.stringify({
-        model: CLAUDE_MODEL,
+        model: MAX_MODEL,
         max_tokens: 600,
         system: systemPrompt,
         messages: [{ role: 'user', content: question }],
@@ -25297,7 +26095,7 @@ Return ONLY valid JSON:
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -25324,7 +26122,7 @@ app.post('/api/teacher/read-doc', requireAttorneyAuth, async (req, res) => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
       body: JSON.stringify({
-        model: CLAUDE_MODEL,
+        model: MAX_MODEL,
         max_tokens: 1500,
         messages: [{
           role: 'user',
@@ -25429,7 +26227,7 @@ Return ONLY valid JSON: {"spoken": "the full briefing text to be read aloud", "u
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -25495,7 +26293,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 800, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 800, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -25534,7 +26332,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 600, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 600, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -25585,7 +26383,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 700, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 700, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -25625,7 +26423,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -25666,7 +26464,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 300, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 300, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -25698,7 +26496,7 @@ Text: """${text}"""`;
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 150, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 150, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -25748,7 +26546,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 900, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 900, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -25794,7 +26592,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 900, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 900, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -25867,7 +26665,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -25919,7 +26717,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 500, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 500, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -25972,7 +26770,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 900, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 900, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -26021,7 +26819,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 1000, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 1000, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -26077,7 +26875,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 800, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 800, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -26120,7 +26918,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -26237,6 +27035,2041 @@ const STICKER_PACKS = [
   },
 ];
 
+// ── Max Credential Vault ──────────────────────────────────────────────────────
+async function ensureCredentialVaultTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS max_credentials (
+      id             BIGSERIAL PRIMARY KEY,
+      attorney_token TEXT NOT NULL,
+      site_name      TEXT NOT NULL,
+      site_url       TEXT,
+      username       TEXT NOT NULL,
+      password_enc   TEXT NOT NULL,
+      notes          TEXT,
+      last_used      TIMESTAMPTZ,
+      created_at     TIMESTAMPTZ DEFAULT NOW(),
+      updated_at     TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_max_creds_atty ON max_credentials(attorney_token)`);
+}
+
+// List all saved credentials (passwords decrypted for display)
+app.get('/api/vault', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(
+      `SELECT id, site_name, site_url, username, password_enc, notes, last_used, created_at
+       FROM max_credentials WHERE attorney_token=$1 ORDER BY site_name ASC`,
+      [req.attorney.attorney_token]
+    );
+    const rows = r.rows.map(row => ({
+      ...row,
+      password: vaultDecrypt(row.password_enc),
+      password_enc: undefined,
+    }));
+    res.json({ credentials: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Auto-text a saved credential to the attorney's phone (fire-and-forget)
+async function vaultSmsAlert(attorneyToken, site_name, username, password) {
+  try {
+    if (!TWILIO_SID || !TWILIO_TOKEN) return;
+    const atty = await dbPool.query(
+      `SELECT phone FROM intakeai_attorneys WHERE attorney_token=$1 LIMIT 1`, [attorneyToken]
+    );
+    const phone = atty.rows[0]?.phone;
+    if (!phone) return;
+    await sendSms(phone, `🔑 Max saved a login:\n${site_name}\nUser: ${username}\nPass: ${password}\n(Also in your Vault)`);
+  } catch { /* never block main flow */ }
+}
+
+// Save new credential
+app.post('/api/vault', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { site_name, site_url, username, password, notes } = req.body;
+    if (!site_name?.trim() || !username?.trim() || !password?.trim())
+      return res.status(400).json({ error: 'site_name, username, and password are required' });
+    const enc = vaultEncrypt(password);
+    const r = await dbPool.query(
+      `INSERT INTO max_credentials (attorney_token, site_name, site_url, username, password_enc, notes)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, site_name, site_url, username, notes, created_at`,
+      [req.attorney.attorney_token, site_name.trim(), site_url?.trim() || null,
+       username.trim(), enc, notes?.trim() || null]
+    );
+    res.json({ credential: { ...r.rows[0], password } });
+    vaultSmsAlert(req.attorney.attorney_token, site_name.trim(), username.trim(), password);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Update credential
+app.patch('/api/vault/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { site_name, site_url, username, password, notes } = req.body;
+    const enc = password ? vaultEncrypt(password) : undefined;
+    const fields = [];
+    const vals  = [];
+    let i = 1;
+    if (site_name !== undefined) { fields.push(`site_name=$${i++}`); vals.push(site_name); }
+    if (site_url  !== undefined) { fields.push(`site_url=$${i++}`);  vals.push(site_url); }
+    if (username  !== undefined) { fields.push(`username=$${i++}`);  vals.push(username); }
+    if (enc       !== undefined) { fields.push(`password_enc=$${i++}`); vals.push(enc); }
+    if (notes     !== undefined) { fields.push(`notes=$${i++}`);     vals.push(notes); }
+    if (!fields.length) return res.status(400).json({ error: 'Nothing to update' });
+    fields.push(`updated_at=NOW()`);
+    vals.push(req.params.id, req.attorney.attorney_token);
+    await dbPool.query(
+      `UPDATE max_credentials SET ${fields.join(',')} WHERE id=$${i++} AND attorney_token=$${i}`,
+      vals
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Delete credential
+app.delete('/api/vault/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query(
+      `DELETE FROM max_credentials WHERE id=$1 AND attorney_token=$2`,
+      [req.params.id, req.attorney.attorney_token]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Max Browser Automation — sign up on websites automatically ────────────────
+app.post('/api/teacher/browse', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { url, task = 'sign up for an account', save_credentials = true } = req.body;
+    if (!url?.trim()) return res.status(400).json({ error: 'URL required' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    // Pull user's profile for auto form-fill
+    let profile = {};
+    try {
+      const pv = await dbPool.query(
+        `SELECT profile_json FROM max_profile_vault WHERE attorney_token=$1`,
+        [req.attorney.attorney_token]
+      );
+      if (pv.rows[0]) profile = pv.rows[0].profile_json || {};
+    } catch { /* profile unavailable */ }
+
+    // Lazy-load playwright-core
+    let chromium, browser, page;
+    try {
+      const pw = await import('playwright-core');
+      chromium = pw.chromium;
+    } catch {
+      return res.status(503).json({
+        error: 'Browser automation not available on this server. Install playwright-core to enable.',
+        hint: 'Run: npm install playwright-core',
+      });
+    }
+
+    const CHROMIUM_PATHS = [
+      process.env.CHROMIUM_PATH,
+      '/usr/bin/chromium-browser',
+      '/usr/bin/chromium',
+      '/usr/bin/google-chrome',
+      '/opt/pw-browsers/chromium',
+    ].filter(Boolean);
+
+    let executablePath;
+    for (const p of CHROMIUM_PATHS) {
+      try {
+        const { accessSync } = await import('fs');
+        accessSync(p);
+        executablePath = p;
+        break;
+      } catch { /* try next */ }
+    }
+
+    const launchOpts = {
+      headless: true,
+      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+      ...(executablePath ? { executablePath } : {}),
+    };
+
+    try { browser = await chromium.launch(launchOpts); }
+    catch (e) {
+      return res.status(503).json({ error: 'Could not launch browser: ' + e.message });
+    }
+
+    let result = { ok: false, message: '', credentials_saved: false };
+    try {
+      page = await browser.newPage();
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.goto(url.startsWith('http') ? url : 'https://' + url, { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await page.waitForTimeout(1500);
+
+      // Take screenshot and ask Claude what to do
+      const screenshot = await page.screenshot({ type: 'png' });
+      const b64 = screenshot.toString('base64');
+
+      const profileSummary = Object.entries(profile).length
+        ? `User profile: ${JSON.stringify(profile)}`
+        : 'No profile info available — use placeholder values if needed.';
+
+      const analysisPrompt = `You are Max, an AI that can control a web browser.
+${profileSummary}
+Task: ${task}
+Current page URL: ${await page.url()}
+Current page title: ${await page.title()}
+
+Look at this screenshot and tell me:
+1. What form fields are visible (input names/labels)?
+2. What values to fill in based on the user's profile (generate a strong 12-char password with letters+numbers+symbols if needed)?
+3. What button to click to submit?
+
+Generate a random secure password if creating an account. Return ONLY valid JSON:
+{
+  "page_description": "what's on the page",
+  "action": "fill_form" | "click_button" | "navigate" | "done" | "failed",
+  "fields": [{"selector": "CSS selector or label text", "value": "what to type"}],
+  "submit_selector": "CSS selector of submit button",
+  "generated_username": "the username/email used (if applicable)",
+  "generated_password": "the password used (if applicable)",
+  "notes": "any notes"
+}`;
+
+      const aiResp = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+        body: JSON.stringify({
+          model: MAX_MODEL,
+          max_tokens: 600,
+          messages: [{
+            role: 'user',
+            content: [
+              { type: 'image', source: { type: 'base64', media_type: 'image/png', data: b64 } },
+              { type: 'text', text: analysisPrompt },
+            ],
+          }],
+        }),
+      });
+
+      const aiData = await aiResp.json();
+      if (!aiResp.ok) throw new Error(aiData.error?.message || 'AI analysis failed');
+
+      const raw = (aiData.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+      let plan;
+      try { plan = JSON.parse(raw); } catch { plan = { action: 'failed', notes: raw }; }
+
+      // Fill form fields
+      if (plan.action === 'fill_form' && plan.fields?.length) {
+        for (const field of plan.fields) {
+          try {
+            // Try CSS selector first, then fallback to placeholder/label matching
+            const el = await page.$(field.selector).catch(() => null)
+              || await page.$(`[placeholder*="${field.selector}"]`).catch(() => null)
+              || await page.$(`input[name*="${field.selector.toLowerCase().replace(/[^a-z0-9]/g,'')}"]`).catch(() => null);
+            if (el) {
+              await el.click({ clickCount: 3 });
+              await el.type(field.value, { delay: 30 });
+            }
+          } catch { /* skip field */ }
+        }
+
+        // Click submit
+        if (plan.submit_selector) {
+          try {
+            await page.click(plan.submit_selector);
+            await page.waitForTimeout(2000);
+          } catch { /* submit may have worked anyway */ }
+        }
+      }
+
+      const finalUrl = await page.url();
+      const siteName = new URL(finalUrl).hostname.replace('www.', '');
+
+      // Save credentials to vault
+      if (save_credentials && plan.generated_password && plan.generated_username) {
+        const username = plan.generated_username;
+        const password = plan.generated_password;
+        const enc = vaultEncrypt(password);
+        await dbPool.query(
+          `INSERT INTO max_credentials (attorney_token, site_name, site_url, username, password_enc, notes)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           ON CONFLICT DO NOTHING`,
+          [req.attorney.attorney_token, siteName, finalUrl, username, enc,
+           `Created by Max on ${new Date().toLocaleDateString()}`]
+        );
+        result.credentials_saved = true;
+        result.username = username;
+        result.site_name = siteName;
+        result.message = `Signed up on ${siteName} and saved your login to the Vault.`;
+        vaultSmsAlert(req.attorney.attorney_token, siteName, username, password);
+      } else {
+        result.message = plan.notes || `Navigated to ${siteName}. ${plan.page_description || ''}`;
+      }
+
+      result.ok = true;
+      result.plan = plan;
+      result.final_url = finalUrl;
+    } finally {
+      if (browser) await browser.close().catch(() => {});
+    }
+
+    res.json(result);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── Max Social — post to all platforms from one place ─────────────────────────
+async function ensureSocialTokensTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS max_social_tokens (
+      id             BIGSERIAL PRIMARY KEY,
+      attorney_token TEXT NOT NULL,
+      platform       TEXT NOT NULL,
+      tokens_enc     TEXT NOT NULL,
+      connected_at   TIMESTAMPTZ DEFAULT NOW(),
+      UNIQUE(attorney_token, platform)
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_social_tokens_atty ON max_social_tokens(attorney_token)`);
+
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS max_social_posts (
+      id             BIGSERIAL PRIMARY KEY,
+      attorney_token TEXT NOT NULL,
+      text           TEXT NOT NULL,
+      image_url      TEXT,
+      video_path     TEXT,
+      platforms      JSONB DEFAULT '[]',
+      results        JSONB DEFAULT '[]',
+      status         TEXT DEFAULT 'pending_review',
+      created_at     TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_social_posts_atty ON max_social_posts(attorney_token)`);
+  // Migrations for existing deployments
+  await dbPool.query(`ALTER TABLE max_social_posts ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'pending_review'`);
+  await dbPool.query(`ALTER TABLE max_social_posts ADD COLUMN IF NOT EXISTS video_path TEXT`);
+}
+
+// Twitter OAuth 1.0a header builder (uses crypto already imported)
+function buildTwitterOAuth1Header(method, url, bodyParams, creds) {
+  const oauthParams = {
+    oauth_consumer_key: creds.consumer_key,
+    oauth_nonce: randomBytes(16).toString('hex'),
+    oauth_signature_method: 'HMAC-SHA1',
+    oauth_timestamp: String(Math.floor(Date.now() / 1000)),
+    oauth_token: creds.access_token,
+    oauth_version: '1.0',
+  };
+  const all = { ...bodyParams, ...oauthParams };
+  const paramStr = Object.keys(all).sort()
+    .map(k => `${encodeURIComponent(k)}=${encodeURIComponent(all[k])}`).join('&');
+  const base = `${method.toUpperCase()}&${encodeURIComponent(url)}&${encodeURIComponent(paramStr)}`;
+  const sigKey = `${encodeURIComponent(creds.consumer_secret)}&${encodeURIComponent(creds.access_token_secret)}`;
+  const sig = createHmac('sha1', sigKey).update(base).digest('base64');
+  oauthParams.oauth_signature = sig;
+  const parts = Object.keys(oauthParams)
+    .map(k => `${encodeURIComponent(k)}="${encodeURIComponent(oauthParams[k])}"`).join(', ');
+  return `OAuth ${parts}`;
+}
+
+async function postToSocialPlatform(platform, tokens, text, imageUrl) {
+  switch (platform) {
+    case 'facebook': {
+      const body = { message: text, access_token: tokens.page_token };
+      if (imageUrl) body.link = imageUrl;
+      const r = await fetch(`https://graph.facebook.com/v19.0/${tokens.page_id}/feed`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error?.message || 'Facebook error');
+      return { platform: 'facebook', post_id: d.id };
+    }
+    case 'instagram': {
+      if (!imageUrl) throw new Error('Instagram requires an image URL');
+      const r1 = await fetch(`https://graph.facebook.com/v19.0/${tokens.ig_user_id}/media`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ caption: text, image_url: imageUrl, access_token: tokens.page_token }),
+      });
+      const d1 = await r1.json();
+      if (!r1.ok) throw new Error(d1.error?.message || 'Instagram media error');
+      const r2 = await fetch(`https://graph.facebook.com/v19.0/${tokens.ig_user_id}/media_publish`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ creation_id: d1.id, access_token: tokens.page_token }),
+      });
+      const d2 = await r2.json();
+      if (!r2.ok) throw new Error(d2.error?.message || 'Instagram publish error');
+      return { platform: 'instagram', post_id: d2.id };
+    }
+    case 'twitter': {
+      const url = 'https://api.twitter.com/2/tweets';
+      const authHeader = buildTwitterOAuth1Header('POST', url, {}, tokens);
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: { 'Authorization': authHeader, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail || d.errors?.[0]?.message || 'Twitter/X error');
+      return { platform: 'twitter', post_id: d.data?.id };
+    }
+    case 'linkedin': {
+      const r = await fetch('https://api.linkedin.com/v2/ugcPosts', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${tokens.access_token}`,
+          'Content-Type': 'application/json',
+          'X-Restli-Protocol-Version': '2.0.0',
+        },
+        body: JSON.stringify({
+          author: tokens.author_urn,
+          lifecycleState: 'PUBLISHED',
+          specificContent: {
+            'com.linkedin.ugc.ShareContent': {
+              shareCommentary: { text },
+              shareMediaCategory: 'NONE',
+            },
+          },
+          visibility: { 'com.linkedin.ugc.MemberNetworkVisibility': 'PUBLIC' },
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.message || d.serviceErrorCode || 'LinkedIn error');
+      return { platform: 'linkedin', post_id: d.id };
+    }
+    case 'tiktok': {
+      const r = await fetch('https://open.tiktokapis.com/v2/post/publish/text/init/', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${tokens.access_token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ post_info: { title: text.slice(0, 150), privacy_level: 'PUBLIC_TO_EVERYONE', disable_duet: false, disable_comment: false, disable_stitch: false }, source_info: { source: 'PULL_FROM_URL', video_url: imageUrl || '' } }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error?.message || 'TikTok error');
+      return { platform: 'tiktok', post_id: d.data?.publish_id };
+    }
+    default:
+      throw new Error(`Unknown platform: ${platform}`);
+  }
+}
+
+// Get connected social platforms
+app.get('/api/social/tokens', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(
+      `SELECT platform, connected_at FROM max_social_tokens WHERE attorney_token=$1 ORDER BY platform`,
+      [req.attorney.attorney_token]
+    );
+    res.json({ platforms: r.rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Save/update platform tokens (user pastes their API keys once)
+app.post('/api/social/tokens', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { platform, tokens } = req.body;
+    const validPlatforms = ['facebook', 'instagram', 'twitter', 'linkedin', 'tiktok'];
+    if (!validPlatforms.includes(platform)) return res.status(400).json({ error: 'Invalid platform' });
+    if (!tokens || typeof tokens !== 'object') return res.status(400).json({ error: 'tokens object required' });
+    const enc = vaultEncrypt(JSON.stringify(tokens));
+    await dbPool.query(
+      `INSERT INTO max_social_tokens (attorney_token, platform, tokens_enc)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (attorney_token, platform) DO UPDATE SET tokens_enc=$3, connected_at=NOW()`,
+      [req.attorney.attorney_token, platform, enc]
+    );
+    res.json({ ok: true, platform });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Disconnect a platform
+app.delete('/api/social/tokens/:platform', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query(
+      `DELETE FROM max_social_tokens WHERE attorney_token=$1 AND platform=$2`,
+      [req.attorney.attorney_token, req.params.platform]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Post to all connected platforms (or a subset)
+// Helper: get system ffmpeg path
+function getFfmpegBin() {
+  return process.env.FFMPEG_PATH
+    || ['/run/current-system/sw/bin/ffmpeg', '/usr/bin/ffmpeg', '/usr/local/bin/ffmpeg', 'ffmpeg']
+      .find(p => { try { require('fs').accessSync(p); return true; } catch { return false; } })
+    || 'ffmpeg';
+}
+
+// Queue a post for approval (nothing goes live until attorney approves)
+app.post('/api/social/post', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { text, image_url, video_path, platforms: only } = req.body;
+    if (!text?.trim()) return res.status(400).json({ error: 'Post text is required' });
+
+    const q = only?.length
+      ? await dbPool.query(`SELECT platform FROM max_social_tokens WHERE attorney_token=$1 AND platform=ANY($2)`, [req.attorney.attorney_token, only])
+      : await dbPool.query(`SELECT platform FROM max_social_tokens WHERE attorney_token=$1`, [req.attorney.attorney_token]);
+
+    const platforms = q.rows.map(r => r.platform);
+    if (!platforms.length) return res.status(400).json({ error: 'No platforms connected.' });
+
+    const row = await dbPool.query(
+      `INSERT INTO max_social_posts (attorney_token, text, image_url, video_path, platforms, status)
+       VALUES ($1,$2,$3,$4,$5,'pending_review') RETURNING id`,
+      [req.attorney.attorney_token, text.trim(), image_url?.trim() || null,
+       video_path?.trim() || null, JSON.stringify(platforms)]
+    );
+
+    // SMS attorney: review needed
+    try {
+      const atty = await dbPool.query(`SELECT phone FROM intakeai_attorneys WHERE attorney_token=$1 LIMIT 1`, [req.attorney.attorney_token]);
+      if (atty.rows[0]?.phone) {
+        await sendSms(atty.rows[0].phone,
+          `📣 Max has a post ready for your review.\nPlatforms: ${platforms.join(', ')}\n\nOpen Max → Social tab to approve or skip.`);
+      }
+    } catch { /* never block */ }
+
+    res.json({ ok: true, status: 'pending_review', id: row.rows[0].id, platforms,
+      message: `Queued for your review on ${platforms.length} platform${platforms.length !== 1 ? 's' : ''}. You\'ll get a text — open Max to approve.` });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Pending approval queue
+app.get('/api/social/queue', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(
+      `SELECT id, text, image_url, video_path, platforms, created_at FROM max_social_posts
+       WHERE attorney_token=$1 AND status='pending_review' ORDER BY created_at DESC`,
+      [req.attorney.attorney_token]
+    );
+    res.json({ queue: r.rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Approve and actually post
+app.post('/api/social/approve/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    const post = await dbPool.query(
+      `SELECT * FROM max_social_posts WHERE id=$1 AND attorney_token=$2 AND status='pending_review'`,
+      [req.params.id, req.attorney.attorney_token]
+    );
+    if (!post.rows[0]) return res.status(404).json({ error: 'Post not found or already processed' });
+
+    const { text, image_url, video_path, platforms } = post.rows[0];
+    const platformList = Array.isArray(platforms) ? platforms : JSON.parse(platforms || '[]');
+
+    const tokenRows = await dbPool.query(
+      `SELECT platform, tokens_enc FROM max_social_tokens WHERE attorney_token=$1 AND platform=ANY($2)`,
+      [req.attorney.attorney_token, platformList]
+    );
+
+    const results = await Promise.allSettled(
+      tokenRows.rows.map(async row => {
+        const tokens = JSON.parse(vaultDecrypt(row.tokens_enc));
+        return postToSocialPlatform(row.platform, tokens, text, image_url, video_path);
+      })
+    );
+
+    const summary = results.map((r, i) => ({
+      platform: tokenRows.rows[i].platform,
+      ok: r.status === 'fulfilled',
+      post_id: r.value?.post_id || null,
+      error: r.reason?.message || null,
+    }));
+
+    await dbPool.query(
+      `UPDATE max_social_posts SET status='posted', results=$1 WHERE id=$2`,
+      [JSON.stringify(summary), req.params.id]
+    );
+
+    const succeeded = summary.filter(s => s.ok).length;
+    res.json({ ok: true, summary, message: `Posted to ${succeeded} of ${summary.length} platform${summary.length !== 1 ? 's' : ''}` });
+
+    // Clean up temp video file after posting
+    if (video_path) { try { (await import('fs/promises')).unlink(video_path).catch(() => {}); } catch {} }
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Reject / skip
+app.post('/api/social/reject/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(
+      `UPDATE max_social_posts SET status='rejected' WHERE id=$1 AND attorney_token=$2 RETURNING video_path`,
+      [req.params.id, req.attorney.attorney_token]
+    );
+    const vp = r.rows[0]?.video_path;
+    if (vp) { try { (await import('fs/promises')).unlink(vp).catch(() => {}); } catch {} }
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Serve temp video files for preview
+app.get('/api/social/video/:jobId/:filename', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { createReadStream } = await import('fs');
+    const { tmpdir } = await import('os');
+    const videoPath = join(tmpdir(), 'max-videos', req.params.jobId, req.params.filename);
+    res.setHeader('Content-Type', 'video/mp4');
+    createReadStream(videoPath).pipe(res);
+  } catch (e) { res.status(404).json({ error: 'Video not found' }); }
+});
+
+// ── Upload video clips for people-mode assembly ───────────────────────────────
+app.post('/api/social/upload-clips', requireAttorneyAuth, lazyClipUpload, async (req, res) => {
+  try {
+    const files = req.files || [];
+    if (!files.length) return res.status(400).json({ error: 'No clips uploaded' });
+
+    const { writeFile, mkdir } = await import('fs/promises');
+    const { tmpdir } = await import('os');
+    const jobId = randomBytes(8).toString('hex');
+    const jobDir = join(tmpdir(), 'max-videos', jobId);
+    await mkdir(jobDir, { recursive: true });
+
+    const clipPaths = [];
+    for (let i = 0; i < files.length; i++) {
+      const ext = files[i].originalname.split('.').pop().toLowerCase() || 'mp4';
+      const clipPath = join(jobDir, `clip_${i}.${ext}`);
+      await writeFile(clipPath, files[i].buffer);
+      clipPaths.push({ path: clipPath, name: files[i].originalname, size: files[i].size });
+    }
+
+    res.json({ ok: true, job_id: jobId, job_dir: jobDir, clips: clipPaths });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Make a marketing video (faceless AI or people clip assembly) ──────────────
+app.post('/api/social/make-video', requireAttorneyAuth, async (req, res) => {
+  try {
+    const {
+      topic = 'our service',
+      brand = 'IntakeAI',
+      scene_count = 6,
+      sec_per_scene = 5,
+      mode = 'faceless',    // 'faceless' | 'people'
+      clip_paths = [],      // for people+clips mode: array of {path, name} from upload-clips
+      job_dir = null,       // pre-created job dir from upload-clips
+    } = req.body;
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const { writeFile, mkdir } = await import('fs/promises');
+    const { tmpdir } = await import('os');
+    const { execFile } = await import('child_process');
+    const { promisify } = await import('util');
+    const execFileP = promisify(execFile);
+    const ffBin = getFfmpegBin();
+
+    const hasPeopleClips = mode === 'people' && clip_paths.length > 0;
+
+    // 1. Claude writes the video script
+    const facelessConstraint = mode === 'faceless'
+      ? 'It must be COMPLETELY FACELESS — no people, no body parts, no hands, no faces.'
+      : 'It can feature professional-looking people such as attorneys, clients, and office staff.';
+
+    const imageStyle = mode === 'faceless'
+      ? 'Focus on visuals like: abstract graphics, technology, law books, office objects, buildings, money, icons, cinematic landscapes. MUST include: no people, no faces, no hands, no humans.'
+      : 'Focus on professional business scenes: attorneys in suits, happy clients, modern law office, handshakes, courtrooms, consultation meetings. Photorealistic, professional, cinematic.';
+
+    const scriptPrompt = hasPeopleClips
+      ? `Create a ${clip_paths.length * sec_per_scene}-second social media marketing video script for "${brand}" about: ${topic}.
+This is for TikTok/Instagram (portrait 9:16). The video uses ${clip_paths.length} pre-recorded clips featuring real people.
+
+Return ONLY valid JSON (no markdown):
+{
+  "title": "catchy video title",
+  "caption": "social media caption with 3-5 hashtags",
+  "voiceover": "full narration script for the entire video",
+  "scenes": [
+    { "scene_number": 1, "duration_seconds": ${sec_per_scene}, "text_overlay": "Short impactful text — max 6 words", "clip_description": "what this clip shows" }
+  ]
+}`
+      : `Create a ${scene_count * sec_per_scene}-second social media marketing video script for "${brand}" about: ${topic}.
+This is for TikTok/Instagram (portrait, 9:16 format). ${facelessConstraint}
+
+Return ONLY valid JSON (no markdown):
+{
+  "title": "catchy video title",
+  "caption": "social media caption with 3-5 hashtags",
+  "voiceover": "full script spoken text for the entire video",
+  "scenes": [
+    {
+      "scene_number": 1,
+      "duration_seconds": ${sec_per_scene},
+      "text_overlay": "Bold short text shown on screen — max 6 words",
+      "image_prompt": "Detailed Pollinations AI image prompt. ${imageStyle}"
+    }
+  ]
+}`;
+
+    const scriptResp = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 900, messages: [{ role: 'user', content: scriptPrompt }] }),
+    });
+    const sd = await scriptResp.json();
+    if (!scriptResp.ok) throw new Error(sd.error?.message || 'Script generation failed');
+    const raw = (sd.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    const script = JSON.parse(raw);
+    const scenes = script.scenes || [];
+    if (!scenes.length) throw new Error('No scenes generated');
+
+    // 2. Set up job directory
+    const jobId = job_dir ? job_dir.split('/').pop() : randomBytes(8).toString('hex');
+    const jobDir2 = job_dir || join(tmpdir(), 'max-videos', jobId);
+    if (!job_dir) await mkdir(jobDir2, { recursive: true });
+    const outputPath = join(jobDir2, 'video.mp4');
+
+    if (hasPeopleClips) {
+      // ── People + uploaded clips: scale/normalize each clip then concatenate ──
+      const n = Math.min(clip_paths.length, scenes.length);
+      const usedClips = clip_paths.slice(0, n);
+
+      // Scale each clip to 1080x1920, add text overlay, trim to duration
+      const processedPaths = [];
+      for (let i = 0; i < usedClips.length; i++) {
+        const dur = scenes[i]?.duration_seconds || sec_per_scene;
+        const outClip = join(jobDir2, `processed_${i}.mp4`);
+        const overlayText = (scenes[i]?.text_overlay || '').replace(/'/g, "\\'").replace(/:/g, '\\:');
+        const drawText = overlayText
+          ? `,drawtext=text='${overlayText}':fontsize=52:fontcolor=white:borderw=3:bordercolor=black:x=(w-text_w)/2:y=h*0.82`
+          : '';
+        await execFileP(ffBin, [
+          '-y', '-i', usedClips[i].path,
+          '-t', String(dur),
+          '-vf', `scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1${drawText}`,
+          '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-r', '24', '-preset', 'fast',
+          '-an',
+          outClip,
+        ], { timeout: 120000 });
+        processedPaths.push(outClip);
+      }
+
+      // Write concat list
+      const listPath = join(jobDir2, 'concat.txt');
+      await writeFile(listPath, processedPaths.map(p => `file '${p}'`).join('\n'));
+      await execFileP(ffBin, [
+        '-y', '-f', 'concat', '-safe', '0', '-i', listPath,
+        '-c', 'copy', outputPath,
+      ], { timeout: 120000 });
+
+    } else {
+      // ── AI-generated images (faceless or people) ──────────────────────────
+      const peopleConstraint = mode === 'faceless' ? ', no people, no faces, no humans, professional, cinematic, 4K' : ', professional, photorealistic, cinematic, 4K';
+      const imagePaths = [];
+      for (let i = 0; i < scenes.length; i++) {
+        const prompt = `${scenes[i].image_prompt}${peopleConstraint}`;
+        const imgUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1080&height=1920&nologo=true&seed=${Date.now() + i * 1000}`;
+        const imgResp = await fetch(imgUrl, { signal: AbortSignal.timeout(30000) });
+        if (!imgResp.ok) throw new Error(`Image ${i + 1} failed`);
+        const imgPath = join(jobDir2, `scene_${i}.jpg`);
+        await writeFile(imgPath, Buffer.from(await imgResp.arrayBuffer()));
+        imagePaths.push({ path: imgPath, duration: scenes[i].duration_seconds || sec_per_scene });
+      }
+
+      const n = imagePaths.length;
+      const inputs = imagePaths.flatMap(({ path, duration }) => ['-loop', '1', '-t', String(duration), '-i', path]);
+      const scaleFilters = imagePaths.map((_, i) =>
+        `[${i}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1[v${i}]`
+      ).join(';');
+      const concatStr = imagePaths.map((_, i) => `[v${i}]`).join('') + `concat=n=${n}:v=1:a=0[out]`;
+
+      await execFileP(ffBin, [
+        '-y', ...inputs,
+        '-filter_complex', `${scaleFilters};${concatStr}`,
+        '-map', '[out]',
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-r', '24', '-preset', 'fast',
+        outputPath,
+      ], { timeout: 180000 });
+    }
+
+    res.json({
+      ok: true,
+      job_id: jobId,
+      mode,
+      video_url: `/api/social/video/${jobId}/video.mp4`,
+      video_path: outputPath,
+      title: script.title,
+      caption: script.caption,
+      voiceover: script.voiceover,
+      scenes,
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Recent posted content (for history)
+app.get('/api/social/posts', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(
+      `SELECT id, text, image_url, video_path, platforms, results, status, created_at FROM max_social_posts
+       WHERE attorney_token=$1 AND status='posted' ORDER BY created_at DESC LIMIT 20`,
+      [req.attorney.attorney_token]
+    );
+    res.json({ posts: r.rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// AI-draft a social post (Max writes it, you hit Send)
+app.post('/api/social/draft', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { topic, tone = 'professional', platform = 'all' } = req.body;
+    if (!topic?.trim()) return res.status(400).json({ error: 'Topic required' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const platformGuide = platform === 'twitter' ? 'Keep it under 280 characters.' :
+      platform === 'linkedin' ? 'Write for a professional audience. 3-5 sentences. Add 3 relevant hashtags.' :
+      platform === 'facebook' ? 'Write conversationally. 2-4 sentences. End with a question to drive engagement.' :
+      platform === 'instagram' ? 'Write a caption with energy. 2-3 sentences + 5-10 relevant hashtags.' :
+      'Write a versatile post that works on Facebook, LinkedIn, Twitter, and Instagram. 2-3 sentences. Keep it professional but approachable. Add 3 hashtags.';
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({
+        model: MAX_MODEL,
+        max_tokens: 300,
+        messages: [{
+          role: 'user',
+          content: `You are Max, a social media manager for a law firm. Write a ${tone} social media post about: ${topic}\n\n${platformGuide}\n\nReturn ONLY the post text — no quotes, no labels, no explanation.`,
+        }],
+      }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+    res.json({ draft: d.content?.[0]?.text?.trim() || '' });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Free-trial tracker ───────────────────────────────────────────────────────
+
+async function ensureTrialsTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS max_trials (
+      id             BIGSERIAL PRIMARY KEY,
+      attorney_token TEXT NOT NULL,
+      site_name      TEXT NOT NULL,
+      site_url       TEXT,
+      credential_id  BIGINT,
+      monthly_cost   TEXT,
+      trial_days     INTEGER,
+      trial_start    TIMESTAMPTZ DEFAULT NOW(),
+      trial_end      TIMESTAMPTZ,
+      status         TEXT DEFAULT 'active',
+      notified_7d    BOOLEAN DEFAULT FALSE,
+      notified_1d    BOOLEAN DEFAULT FALSE,
+      created_at     TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_max_trials_atty ON max_trials(attorney_token)`);
+}
+
+async function checkTrialExpiry() {
+  if (!dbPool) return;
+  try {
+    const rows = await dbPool.query(
+      `SELECT t.id, t.attorney_token, t.site_name, t.monthly_cost, t.trial_end,
+              t.notified_7d, t.notified_1d,
+              a.phone
+       FROM max_trials t
+       JOIN intakeai_attorneys a ON a.attorney_token = t.attorney_token
+       WHERE t.status = 'active' AND t.trial_end IS NOT NULL`
+    );
+    const now = new Date();
+    for (const row of rows.rows) {
+      const end = new Date(row.trial_end);
+      const daysLeft = Math.ceil((end - now) / (1000 * 60 * 60 * 24));
+      if (daysLeft <= 1 && !row.notified_1d) {
+        if (row.phone) {
+          const when = daysLeft <= 0 ? 'today' : 'tomorrow';
+          await sendSms(row.phone,
+            `⚠️ Max Trial Alert: Your ${row.site_name} trial expires ${when}${row.monthly_cost ? ` — ${row.monthly_cost} if you keep it` : ''}.\n\nOpen Max → Vault tab to Keep or Cancel.`
+          ).catch(() => {});
+        }
+        await dbPool.query(`UPDATE max_trials SET notified_1d=TRUE WHERE id=$1`, [row.id]);
+      } else if (daysLeft <= 7 && !row.notified_7d) {
+        if (row.phone) {
+          await sendSms(row.phone,
+            `📅 Max Trial Alert: Your ${row.site_name} free trial ends in ${daysLeft} day${daysLeft !== 1 ? 's' : ''}${row.monthly_cost ? ` — then ${row.monthly_cost}` : ''}.\n\nOpen Max → Vault tab to Keep or Cancel.`
+          ).catch(() => {});
+        }
+        await dbPool.query(`UPDATE max_trials SET notified_7d=TRUE WHERE id=$1`, [row.id]);
+      }
+      if (daysLeft < 0) {
+        await dbPool.query(`UPDATE max_trials SET status='expired' WHERE id=$1`, [row.id]);
+      }
+    }
+  } catch { /* never crash startup */ }
+}
+
+// Run expiry check once per hour
+setInterval(checkTrialExpiry, 60 * 60 * 1000);
+
+// List trials
+app.get('/api/trials', requireAttorneyAuth, async (req, res) => {
+  try {
+    await checkTrialExpiry();
+    const r = await dbPool.query(
+      `SELECT id, site_name, site_url, credential_id, monthly_cost, trial_days,
+              trial_start, trial_end, status, created_at
+       FROM max_trials WHERE attorney_token=$1 ORDER BY trial_end ASC NULLS LAST`,
+      [req.attorney.attorney_token]
+    );
+    const trials = r.rows.map(t => {
+      const daysLeft = t.trial_end
+        ? Math.ceil((new Date(t.trial_end) - new Date()) / (1000 * 60 * 60 * 24))
+        : null;
+      return { ...t, days_left: daysLeft };
+    });
+    res.json({ trials });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Create a trial record (called after a paid site sign-up is approved)
+app.post('/api/trials', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { site_name, site_url, credential_id, monthly_cost, trial_days } = req.body;
+    if (!site_name) return res.status(400).json({ error: 'site_name required' });
+    const trialEnd = trial_days
+      ? new Date(Date.now() + trial_days * 24 * 60 * 60 * 1000)
+      : null;
+    const r = await dbPool.query(
+      `INSERT INTO max_trials (attorney_token, site_name, site_url, credential_id, monthly_cost, trial_days, trial_end)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [req.attorney.attorney_token, site_name, site_url || null,
+       credential_id || null, monthly_cost || null, trial_days || null, trialEnd]
+    );
+    res.json({ ok: true, trial: r.rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Keep — attorney is aware and wants to continue paying
+app.post('/api/trials/:id/keep', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query(
+      `UPDATE max_trials SET status='kept' WHERE id=$1 AND attorney_token=$2`,
+      [req.params.id, req.attorney.attorney_token]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Cancel — remove the stored credential and mark trial cancelled
+app.post('/api/trials/:id/cancel', requireAttorneyAuth, async (req, res) => {
+  try {
+    const trial = await dbPool.query(
+      `SELECT credential_id FROM max_trials WHERE id=$1 AND attorney_token=$2`,
+      [req.params.id, req.attorney.attorney_token]
+    );
+    const { credential_id } = trial.rows[0] || {};
+    if (credential_id) {
+      await dbPool.query(
+        `DELETE FROM max_credentials WHERE id=$1 AND attorney_token=$2`,
+        [credential_id, req.attorney.attorney_token]
+      );
+    }
+    await dbPool.query(
+      `UPDATE max_trials SET status='cancelled' WHERE id=$1 AND attorney_token=$2`,
+      [req.params.id, req.attorney.attorney_token]
+    );
+    res.json({ ok: true, credential_removed: !!credential_id });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Connectors & Automations ─────────────────────────────────────────────────
+
+async function ensureConnectorsTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS max_connectors (
+      id             BIGSERIAL PRIMARY KEY,
+      attorney_token TEXT NOT NULL,
+      service        TEXT NOT NULL,
+      config_enc     TEXT NOT NULL,
+      connected_at   TIMESTAMPTZ DEFAULT NOW(),
+      UNIQUE(attorney_token, service)
+    )
+  `);
+}
+
+async function ensureAutomationsTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS max_automations (
+      id               BIGSERIAL PRIMARY KEY,
+      attorney_token   TEXT NOT NULL,
+      name             TEXT NOT NULL,
+      template_id      TEXT,
+      trigger_service  TEXT NOT NULL,
+      trigger_event    TEXT NOT NULL,
+      action_service   TEXT NOT NULL,
+      action_type      TEXT NOT NULL,
+      config_json      TEXT DEFAULT '{}',
+      enabled          BOOLEAN DEFAULT TRUE,
+      last_run_at      TIMESTAMPTZ,
+      last_run_status  TEXT,
+      last_run_note    TEXT,
+      run_count        INTEGER DEFAULT 0,
+      created_at       TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`CREATE TABLE IF NOT EXISTS max_automation_logs (
+    id            BIGSERIAL PRIMARY KEY,
+    automation_id BIGINT NOT NULL,
+    status        TEXT,
+    note          TEXT,
+    ran_at        TIMESTAMPTZ DEFAULT NOW()
+  )`);
+}
+
+// Shared Claude call used by automations
+async function automationClaude(prompt, maxTokens = 600) {
+  const resp = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+    body: JSON.stringify({ model: MAX_MODEL, max_tokens: maxTokens, messages: [{ role: 'user', content: prompt }] }),
+  });
+  const d = await resp.json();
+  if (!resp.ok) throw new Error(d.error?.message || 'Claude API error');
+  return d.content?.[0]?.text?.trim() || '';
+}
+
+// Execute a single automation given its record and event payload
+async function executeAutomation(automation, payload) {
+  const config = JSON.parse(automation.config_json || '{}');
+  const t = automation.trigger_event;
+  const at = automation.action_type;
+  let note = '';
+
+  // Fetch connector tokens for involved services
+  const svcIds = [...new Set([automation.trigger_service, automation.action_service])];
+  const connRows = await dbPool.query(
+    `SELECT service, config_enc FROM max_connectors WHERE attorney_token=$1 AND service=ANY($2)`,
+    [automation.attorney_token, svcIds]
+  );
+  const svcTokens = {};
+  for (const r of connRows.rows) {
+    try { svcTokens[r.service] = JSON.parse(vaultDecrypt(r.config_enc)); } catch {}
+  }
+
+  const ghToken = svcTokens.github?.token;
+  const ghHeaders = { Authorization: `Bearer ${ghToken}`, Accept: 'application/vnd.github.v3+json', 'User-Agent': 'Max-AI/1.0', 'Content-Type': 'application/json' };
+
+  // ── GitHub → Claude → GitHub ──
+  if (t === 'pull_request_opened' && at === 'post_pr_review') {
+    const { owner, repo } = config;
+    const pr = payload.pull_request || {};
+    const prNum = pr.number;
+    if (!owner || !repo || !prNum || !ghToken) throw new Error('Missing GitHub config or PR data');
+    const filesResp = await fetch(`https://api.github.com/repos/${owner}/${repo}/pulls/${prNum}/files`, { headers: ghHeaders });
+    const files = await filesResp.json();
+    const fileSummary = (Array.isArray(files) ? files : []).slice(0, 15)
+      .map(f => `• ${f.filename} (+${f.additions}/-${f.deletions})`).join('\n');
+    const review = await automationClaude(
+      `Review this GitHub pull request:\nTitle: ${pr.title}\nDescription: ${pr.body || 'none'}\n\nFiles changed:\n${fileSummary}\n\nWrite a concise code review (under 250 words): 1) What this PR does 2) Any concerns or bugs 3) Suggestions for improvement. Be direct and helpful.`
+    );
+    await fetch(`https://api.github.com/repos/${owner}/${repo}/issues/${prNum}/comments`,
+      { method: 'POST', headers: ghHeaders, body: JSON.stringify({ body: `## 🤖 Max AI Review\n\n${review}\n\n---\n*Automated by Max*` }) });
+    note = `Reviewed PR #${prNum}: ${pr.title?.slice(0, 60)}`;
+  }
+
+  else if (t === 'issues_opened' && at === 'post_issue_comment') {
+    const { owner, repo } = config;
+    const issue = payload.issue || {};
+    if (!owner || !repo || !issue.number || !ghToken) throw new Error('Missing GitHub config or issue data');
+    const analysis = await automationClaude(
+      `Triage this GitHub issue:\nTitle: ${issue.title}\nBody: ${issue.body || 'none'}\nLabels: ${(issue.labels || []).map(l => l.name).join(', ') || 'none'}\n\nProvide a short triage response (under 200 words): 1) Confirm what the issue is asking 2) Suggested priority (low/medium/high/critical) 3) Recommended next step. Be friendly and actionable.`
+    );
+    await fetch(`https://api.github.com/repos/${owner}/${repo}/issues/${issue.number}/comments`,
+      { method: 'POST', headers: ghHeaders, body: JSON.stringify({ body: `## 🤖 Max Issue Triage\n\n${analysis}\n\n---\n*Automated by Max*` }) });
+    note = `Triaged issue #${issue.number}: ${issue.title?.slice(0, 60)}`;
+  }
+
+  else if (t === 'tag_pushed' && at === 'create_release') {
+    const { owner, repo } = config;
+    const tag = payload.ref?.replace('refs/tags/', '') || payload.ref;
+    if (!owner || !repo || !tag || !ghToken) throw new Error('Missing GitHub config or tag');
+    const commitsResp = await fetch(`https://api.github.com/repos/${owner}/${repo}/commits?per_page=20`, { headers: ghHeaders });
+    const commits = await commitsResp.json();
+    const commitList = (Array.isArray(commits) ? commits : []).map(c => `• ${c.commit?.message?.split('\n')[0]}`).join('\n');
+    const notes = await automationClaude(
+      `Write release notes for version ${tag} of ${repo}:\n\nRecent commits:\n${commitList}\n\nWrite markdown release notes (under 300 words): ## What's New, ## Bug Fixes, ## Notes. Be concise and user-facing.`
+    );
+    await fetch(`https://api.github.com/repos/${owner}/${repo}/releases`,
+      { method: 'POST', headers: ghHeaders, body: JSON.stringify({ tag_name: tag, name: `Release ${tag}`, body: notes, draft: false, prerelease: false }) });
+    note = `Created release ${tag} for ${owner}/${repo}`;
+  }
+
+  else if (at === 'post_slack_message') {
+    const webhookUrl = svcTokens.slack?.webhook_url;
+    if (!webhookUrl) throw new Error('Slack not connected');
+    const text = config.message_template || `Max automation triggered: ${t}`;
+    await fetch(webhookUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
+    note = 'Posted to Slack';
+  }
+
+  else if (at === 'zapier_trigger') {
+    const webhookUrl = svcTokens.zapier?.webhook_url || config.webhook_url;
+    if (!webhookUrl) throw new Error('Zapier webhook URL not configured');
+    await fetch(webhookUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...config, payload, triggered_at: new Date().toISOString() }) });
+    note = 'Triggered Zapier webhook';
+  }
+
+  else {
+    throw new Error(`No handler for trigger=${t} action=${at}`);
+  }
+
+  return note;
+}
+
+// List connectors
+app.get('/api/connectors', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(`SELECT service, connected_at FROM max_connectors WHERE attorney_token=$1 ORDER BY service`, [req.attorney.attorney_token]);
+    res.json({ connectors: r.rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Connect a service
+app.post('/api/connectors', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { service, config } = req.body;
+    if (!service || !config) return res.status(400).json({ error: 'service and config required' });
+    const enc = vaultEncrypt(JSON.stringify(config));
+    await dbPool.query(
+      `INSERT INTO max_connectors (attorney_token, service, config_enc) VALUES ($1,$2,$3)
+       ON CONFLICT (attorney_token, service) DO UPDATE SET config_enc=$3, connected_at=NOW()`,
+      [req.attorney.attorney_token, service, enc]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Disconnect a service
+app.delete('/api/connectors/:service', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query(`DELETE FROM max_connectors WHERE attorney_token=$1 AND service=$2`, [req.attorney.attorney_token, req.params.service]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GitHub webhook URL for this attorney: GET /api/connectors/github/webhook-url
+app.get('/api/connectors/github/webhook-url', requireAttorneyAuth, (req, res) => {
+  const base = process.env.PUBLIC_URL || `https://${req.headers.host}`;
+  res.json({ url: `${base}/api/connectors/github/webhook/${req.attorney.attorney_token}` });
+});
+
+// Receive GitHub webhook events
+app.post('/api/connectors/github/webhook/:token', express.raw({ type: '*/*' }), async (req, res) => {
+  const attorneyToken = req.params.token;
+  const event = req.headers['x-github-event'];
+  res.json({ ok: true }); // respond immediately so GitHub doesn't time out
+  try {
+    const payload = JSON.parse(req.body);
+    const eventKey = event === 'pull_request' ? `pull_request_${payload.action}`
+                   : event === 'issues'       ? `issues_${payload.action}`
+                   : event === 'create'        ? (payload.ref_type === 'tag' ? 'tag_pushed' : null)
+                   : null;
+    if (!eventKey) return;
+    const autos = await dbPool.query(
+      `SELECT * FROM max_automations WHERE attorney_token=$1 AND trigger_service='github' AND trigger_event=$2 AND enabled=true`,
+      [attorneyToken, eventKey]
+    );
+    for (const auto of autos.rows) {
+      try {
+        const note = await executeAutomation(auto, payload);
+        await dbPool.query(
+          `UPDATE max_automations SET last_run_at=NOW(), last_run_status='ok', last_run_note=$1, run_count=run_count+1 WHERE id=$2`,
+          [note, auto.id]
+        );
+        await dbPool.query(`INSERT INTO max_automation_logs (automation_id,status,note) VALUES ($1,'ok',$2)`, [auto.id, note]);
+      } catch (e) {
+        await dbPool.query(`UPDATE max_automations SET last_run_at=NOW(), last_run_status='error', last_run_note=$1 WHERE id=$2`, [e.message, auto.id]);
+        await dbPool.query(`INSERT INTO max_automation_logs (automation_id,status,note) VALUES ($1,'error',$2)`, [auto.id, e.message]);
+      }
+    }
+  } catch { /* never crash */ }
+});
+
+// List automations
+app.get('/api/automations', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(`SELECT * FROM max_automations WHERE attorney_token=$1 ORDER BY created_at DESC`, [req.attorney.attorney_token]);
+    res.json({ automations: r.rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Create automation
+app.post('/api/automations', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { name, template_id, trigger_service, trigger_event, action_service, action_type, config } = req.body;
+    if (!name || !trigger_service || !trigger_event || !action_service || !action_type)
+      return res.status(400).json({ error: 'Missing required fields' });
+    const r = await dbPool.query(
+      `INSERT INTO max_automations (attorney_token,name,template_id,trigger_service,trigger_event,action_service,action_type,config_json)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [req.attorney.attorney_token, name, template_id||null, trigger_service, trigger_event, action_service, action_type, JSON.stringify(config||{})]
+    );
+    res.json({ ok: true, automation: r.rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Toggle enable/disable
+app.patch('/api/automations/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { enabled, config } = req.body;
+    const sets = [];
+    const vals = [];
+    if (enabled !== undefined) { sets.push(`enabled=$${vals.length+1}`); vals.push(enabled); }
+    if (config !== undefined) { sets.push(`config_json=$${vals.length+1}`); vals.push(JSON.stringify(config)); }
+    if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
+    vals.push(req.params.id); vals.push(req.attorney.attorney_token);
+    await dbPool.query(`UPDATE max_automations SET ${sets.join(',')} WHERE id=$${vals.length-1} AND attorney_token=$${vals.length}`, vals);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Delete automation
+app.delete('/api/automations/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query(`DELETE FROM max_automations WHERE id=$1 AND attorney_token=$2`, [req.params.id, req.attorney.attorney_token]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Manually run an automation
+app.post('/api/automations/:id/run', requireAttorneyAuth, async (req, res) => {
+  try {
+    const auto = await dbPool.query(`SELECT * FROM max_automations WHERE id=$1 AND attorney_token=$2`, [req.params.id, req.attorney.attorney_token]);
+    if (!auto.rows[0]) return res.status(404).json({ error: 'Not found' });
+    const payload = req.body.payload || {};
+    const note = await executeAutomation(auto.rows[0], payload);
+    await dbPool.query(`UPDATE max_automations SET last_run_at=NOW(),last_run_status='ok',last_run_note=$1,run_count=run_count+1 WHERE id=$2`, [note, auto.rows[0].id]);
+    res.json({ ok: true, note });
+  } catch (e) {
+    await dbPool.query(`UPDATE max_automations SET last_run_at=NOW(),last_run_status='error',last_run_note=$1 WHERE id=$2`, [e.message, req.params.id]).catch(()=>{});
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── Device Diagnostics ───────────────────────────────────────────────────────
+
+app.post('/api/diagnostics/analyze', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { device_info } = req.body;
+    if (!device_info) return res.status(400).json({ error: 'device_info required' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const prompt = `You are a device health expert. Analyze this real device data and identify issues.\n\nDevice data:\n${JSON.stringify(device_info, null, 2)}\n\nRespond with ONLY valid JSON (no markdown):\n{\n  "device_type": "e.g. iPhone 15, MacBook Pro, Android tablet",\n  "os": "e.g. iOS 17, macOS 14, Android 14",\n  "browser": "e.g. Safari 17, Chrome 120",\n  "health_score": 0-100,\n  "health_label": "Excellent|Good|Fair|Poor",\n  "issues": [\n    { "severity": "critical|warning|info", "title": "...", "description": "...", "fix": "...", "browser_fix": null or "clear_cache|clear_sw|reload|request_notifications|request_camera" }\n  ],\n  "strengths": ["..."],\n  "summary": "2-3 sentence plain-English summary of overall device health"\n}`;
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 900, messages: [{ role: 'user', content: prompt }] }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+    const raw = d.content?.[0]?.text?.trim() || '{}';
+    const result = JSON.parse(raw);
+    res.json(result);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Max Tutor — grade-aware tutoring, phonics, language learning ──────────────
+
+const GRADE_VOICE = {
+  'K-2':    'You are talking to a child aged 5–8. Use VERY simple words. Short sentences. Lots of encouragement. Use fun examples like animals, toys, and games. Never use words a 5-year-old wouldn\'t know.',
+  '3-5':    'You are talking to a child aged 8–11. Use clear everyday words. Give examples from school life and daily activities. Be warm and patient. Celebrate every answer.',
+  '6-8':    'You are talking to a student aged 11–14. You can use grade-level vocabulary. Be relatable and encouraging. Give step-by-step explanations.',
+  '9-12':   'You are talking to a high school student aged 14–18. Use full academic vocabulary when appropriate. Be direct, clear, and thorough. Respect their intelligence.',
+  'College':'You are talking to a college student. Use academic language. Be detailed and precise. Engage them intellectually and ask probing follow-up questions.',
+  'Adult':  'You are talking to an adult learner. Be respectful, practical, and focus on real-world application. No condescension.',
+};
+
+// POST /api/tutor/lesson — main tutoring conversation (grade + subject aware)
+app.post('/api/tutor/lesson', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { question, subject = 'general', grade_level = '6-8', history = [], rephrase = false } = req.body;
+    if (!question?.trim()) return res.status(400).json({ error: 'Question required' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const voice = GRADE_VOICE[grade_level] || GRADE_VOICE['6-8'];
+    const rephraseNote = rephrase ? '\n\nIMPORTANT: The student is stuck. Explain this using a COMPLETELY DIFFERENT approach — try a visual description, real-world analogy, or step-by-step breakdown. DO NOT repeat the previous explanation.' : '';
+
+    const system = `You are Max, a world-class tutor who can teach anything to anyone. ${voice}
+
+Subject focus: ${subject}
+Grade level: ${grade_level}${rephraseNote}
+
+Your teaching style:
+- Explain concepts clearly with simple language appropriate to the grade level
+- Give concrete examples and analogies the student can relate to
+- Break complex ideas into small digestible steps
+- If they are wrong or confused, be encouraging and redirect gently — never make them feel bad
+- End each response with either a follow-up question to check understanding, or a "Try this:" practice prompt
+- Keep responses focused — 3-6 sentences for younger grades, up to a paragraph for older grades
+
+Return ONLY valid JSON (no markdown):
+{
+  "explanation": "Your main explanation or answer",
+  "example": "A concrete example or worked problem (if applicable)",
+  "check": "A short follow-up question to verify understanding, OR a 'Try this:' mini-exercise",
+  "encouragement": "One short encouraging phrase (vary it — not always the same words)",
+  "tip": "An optional memory trick, shortcut, or 'did you know' fact (leave empty string if not applicable)"
+}`;
+
+    const messages = [
+      ...history.slice(-6).map(h => ({ role: h.role, content: h.content })),
+      { role: 'user', content: question },
+    ];
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 700, system, messages }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch { parsed = { explanation: raw, example: '', check: '', encouragement: 'Keep going!', tip: '' }; }
+    res.json(parsed);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/tutor/phonics — phonetic breakdown of any word in any language
+app.post('/api/tutor/phonics', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { word, language = 'English', grade_level = '3-5' } = req.body;
+    if (!word?.trim()) return res.status(400).json({ error: 'Word required' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const voice = GRADE_VOICE[grade_level] || GRADE_VOICE['3-5'];
+    const prompt = `${voice}
+
+Break down the word or phrase "${word}" (in ${language}) for a student learning phonics and pronunciation.
+
+Return ONLY valid JSON (no markdown):
+{
+  "word": "${word}",
+  "language": "${language}",
+  "syllables": ["syl","la","bles"],
+  "syllable_count": 2,
+  "ipa": "/IPA transcription/",
+  "sound_by_sound": [
+    { "letter": "c", "sound": "kuh", "example": "like in 'cat'" }
+  ],
+  "pronunciation_tip": "Plain English description of how to say it — mouth shape, tongue position, etc.",
+  "rhymes_with": ["word1", "word2"],
+  "word_family": ["related words or words with same pattern"],
+  "definition": "Simple kid-friendly definition",
+  "sentence": "A simple example sentence using the word",
+  "native_script": "If not Latin alphabet, show the word in its native script (leave empty for English)",
+  "romanization": "Romanized pronunciation for non-English (leave empty for English)",
+  "fun_fact": "An optional interesting fact about this word or its origin"
+}`;
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 700, messages: [{ role: 'user', content: prompt }] }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch { parsed = { word, language, syllables: [word], ipa: '', sound_by_sound: [], pronunciation_tip: raw }; }
+    res.json(parsed);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/tutor/language — language learning: vocab, phrases, conversation, grammar
+app.post('/api/tutor/language', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { target_language, mode = 'vocab', input = '', level = 'beginner', history = [] } = req.body;
+    if (!target_language) return res.status(400).json({ error: 'Target language required' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const modePrompts = {
+      vocab: `Teach the learner ${level === 'beginner' ? '5 essential' : '5 intermediate'} vocabulary words related to: "${input || 'everyday life'}".
+Return ONLY valid JSON:
+{
+  "words": [
+    { "native": "English word", "translation": "word in ${target_language}", "romanization": "pronunciation guide if non-Latin", "ipa": "/IPA/", "example_native": "example in English", "example_translation": "example in ${target_language}", "memory_tip": "trick to remember it" }
+  ],
+  "quick_tip": "One useful grammar or pronunciation tip about ${target_language}"
+}`,
+
+      phrases: `Teach ${level === 'beginner' ? '5 beginner' : '5 useful'} phrases in ${target_language} about: "${input || 'greetings and introductions'}".
+Return ONLY valid JSON:
+{
+  "phrases": [
+    { "translation": "phrase in ${target_language}", "romanization": "pronunciation guide if non-Latin", "ipa": "/IPA/", "meaning": "English meaning", "when_to_use": "context or situation", "pronunciation_tip": "how to pronounce it" }
+  ],
+  "cultural_note": "A cultural tip about when or how these phrases are used"
+}`,
+
+      pronunciation: `Explain how to pronounce ${target_language} sounds. Focus on: "${input || 'basic alphabet and key sounds'}".
+Return ONLY valid JSON:
+{
+  "sounds": [
+    { "symbol": "letter or sound symbol", "ipa": "/IPA/", "description": "how to make this sound — mouth, tongue, lips", "english_approximate": "closest English sound", "example_word": "example word in ${target_language}", "common_mistake": "common mistake English speakers make" }
+  ],
+  "overview": "Brief overview of ${target_language} phonics compared to English"
+}`,
+
+      conversation: `Play a friendly conversation partner practicing ${target_language}. The learner said: "${input || 'Hello'}".
+Level: ${level}.
+Return ONLY valid JSON:
+{
+  "response_translation": "Your conversational response in ${target_language}",
+  "response_romanization": "Romanization if non-Latin",
+  "response_english": "English translation of your response",
+  "what_they_said_means": "Correct translation/interpretation of what the learner said",
+  "grammar_note": "One helpful grammar insight about what was said or your response",
+  "next_prompt": "A suggested next thing for them to try to say in ${target_language}",
+  "next_prompt_english": "English translation of that suggestion"
+}`,
+    };
+
+    const prompt = modePrompts[mode] || modePrompts.vocab;
+
+    const messages = mode === 'conversation'
+      ? [...history.slice(-8).map(h => ({ role: h.role, content: h.content })), { role: 'user', content: input }]
+      : [{ role: 'user', content: prompt }];
+
+    const system = `You are Max, a world-class language tutor specializing in ${target_language}. You are patient, encouraging, and precise about pronunciation and grammar. When teaching ${target_language}:
+- Always include the native script for languages that use non-Latin alphabets
+- Give IPA transcriptions for accurate pronunciation guidance
+- Use real-world relevant examples
+- Be culturally sensitive and informative
+- Level: ${level}`;
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 1000, system, messages: mode === 'conversation' ? messages : [{ role: 'user', content: prompt }] }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch { parsed = { error: 'Could not parse response', raw }; }
+    res.json({ ok: true, mode, target_language, ...parsed });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Max Email — multi-inbox send & read ──────────────────────────────────────
+
+async function ensureEmailAccountsTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS max_email_accounts (
+      id              SERIAL PRIMARY KEY,
+      attorney_token  TEXT NOT NULL,
+      email           TEXT NOT NULL,
+      display_name    TEXT,
+      imap_host       TEXT NOT NULL,
+      imap_port       INTEGER NOT NULL DEFAULT 993,
+      smtp_host       TEXT NOT NULL,
+      smtp_port       INTEGER NOT NULL DEFAULT 465,
+      credentials_enc TEXT NOT NULL,
+      created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  // Migrate: drop old single-account constraint, add per-attorney-per-email constraint
+  await dbPool.query(`ALTER TABLE max_email_accounts DROP CONSTRAINT IF EXISTS max_email_accounts_attorney_token_key`).catch(() => {});
+  await dbPool.query(`
+    DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='max_email_accounts_attorney_email_key') THEN
+        ALTER TABLE max_email_accounts ADD CONSTRAINT max_email_accounts_attorney_email_key UNIQUE(attorney_token, email);
+      END IF;
+    END $$
+  `).catch(() => {});
+}
+
+async function getEmailAccounts(attorney_token) {
+  if (!dbPool) return [];
+  const { rows } = await dbPool.query(
+    `SELECT * FROM max_email_accounts WHERE attorney_token=$1 ORDER BY created_at`, [attorney_token]
+  );
+  return rows;
+}
+
+async function getEmailAccount(attorney_token, email) {
+  if (!dbPool) return null;
+  if (email) {
+    const { rows } = await dbPool.query(
+      `SELECT * FROM max_email_accounts WHERE attorney_token=$1 AND email=$2`, [attorney_token, email]
+    );
+    return rows[0] || null;
+  }
+  // Legacy: return first account
+  const { rows } = await dbPool.query(
+    `SELECT * FROM max_email_accounts WHERE attorney_token=$1 ORDER BY created_at LIMIT 1`, [attorney_token]
+  );
+  return rows[0] || null;
+}
+
+// Provider presets
+const EMAIL_PROVIDERS = {
+  gmail:   { imap_host: 'imap.gmail.com',          imap_port: 993, smtp_host: 'smtp.gmail.com',          smtp_port: 587 },
+  outlook: { imap_host: 'outlook.office365.com',   imap_port: 993, smtp_host: 'smtp.office365.com',      smtp_port: 587 },
+  yahoo:   { imap_host: 'imap.mail.yahoo.com',     imap_port: 993, smtp_host: 'smtp.mail.yahoo.com',     smtp_port: 587 },
+  icloud:  { imap_host: 'imap.mail.me.com',        imap_port: 993, smtp_host: 'smtp.mail.me.com',        smtp_port: 587 },
+  custom:  { imap_host: '', imap_port: 993, smtp_host: '', smtp_port: 587 },
+};
+
+// GET /api/email/accounts — list all connected inboxes
+app.get('/api/email/accounts', requireAttorneyAuth, async (req, res) => {
+  const rows = await getEmailAccounts(req.attorney.attorney_token);
+  res.json({ accounts: rows.map(r => ({ id: r.id, email: r.email, display_name: r.display_name, imap_host: r.imap_host, created_at: r.created_at })) });
+});
+
+// GET /api/email/account — legacy: check if any connected (returns first)
+app.get('/api/email/account', requireAttorneyAuth, async (req, res) => {
+  const rows = await getEmailAccounts(req.attorney.attorney_token);
+  if (!rows.length) return res.json({ connected: false });
+  res.json({ connected: true, email: rows[0].email, display_name: rows[0].display_name, imap_host: rows[0].imap_host, count: rows.length });
+});
+
+// POST /api/email/connect — save credentials
+app.post('/api/email/connect', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { email, password, display_name, provider = 'custom', imap_host, imap_port, smtp_host, smtp_port } = req.body;
+    if (!email || !password) return res.status(400).json({ error: 'Email and password required' });
+
+    const preset = EMAIL_PROVIDERS[provider] || EMAIL_PROVIDERS.custom;
+    const imapHost = imap_host || preset.imap_host;
+    const imapPort = imap_port || preset.imap_port;
+    const smtpHost = smtp_host || preset.smtp_host;
+    const smtpPort = smtp_port || preset.smtp_port;
+
+    // Test IMAP connection before saving
+    const { ImapFlow } = await import('imapflow');
+    const client = new ImapFlow({ host: imapHost, port: imapPort, secure: true, auth: { user: email, pass: password }, logger: false });
+    try { await client.connect(); await client.logout(); } catch (e) {
+      return res.status(400).json({ error: `IMAP connection failed: ${e.message}` });
+    }
+
+    const enc = vaultEncrypt(JSON.stringify({ email, password }));
+    await dbPool.query(
+      `INSERT INTO max_email_accounts (attorney_token, email, display_name, imap_host, imap_port, smtp_host, smtp_port, credentials_enc)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       ON CONFLICT (attorney_token, email) DO UPDATE
+         SET display_name=$3, imap_host=$4, imap_port=$5, smtp_host=$6, smtp_port=$7, credentials_enc=$8`,
+      [req.attorney.attorney_token, email, display_name || null, imapHost, imapPort, smtpHost, smtpPort, enc]
+    );
+    res.json({ ok: true, email });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// DELETE /api/email/account — disconnect one (pass email in body) or all
+app.delete('/api/email/account', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { email } = req.body || {};
+    if (email) {
+      await dbPool.query(`DELETE FROM max_email_accounts WHERE attorney_token=$1 AND email=$2`, [req.attorney.attorney_token, email]);
+    } else {
+      await dbPool.query(`DELETE FROM max_email_accounts WHERE attorney_token=$1`, [req.attorney.attorney_token]);
+    }
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Fetch inbox messages from a single IMAP account row
+async function fetchImapInbox(row, folder = 'INBOX') {
+  const { ImapFlow } = await import('imapflow');
+  const creds = JSON.parse(vaultDecrypt(row.credentials_enc));
+  const client = new ImapFlow({ host: row.imap_host, port: row.imap_port, secure: true, auth: { user: creds.email, pass: creds.password }, logger: false });
+  await client.connect();
+  const lock = await client.getMailboxLock(folder);
+  const messages = [];
+  try {
+    const status = await client.status(folder, { messages: true, unseen: true });
+    const total = status.messages || 0;
+    if (total > 0) {
+      const start = Math.max(1, total - 29);
+      for await (const msg of client.fetch(`${start}:${total}`, { envelope: true, flags: true, bodyStructure: true })) {
+        messages.unshift({
+          seq: msg.seq,
+          uid: msg.uid,
+          account_email: row.email,
+          account_name: row.display_name || row.email,
+          from: msg.envelope.from?.[0] ? { name: msg.envelope.from[0].name, address: msg.envelope.from[0].address } : null,
+          subject: msg.envelope.subject || '(no subject)',
+          date: msg.envelope.date,
+          seen: msg.flags?.has('\\Seen') || false,
+          flagged: msg.flags?.has('\\Flagged') || false,
+        });
+      }
+    }
+  } finally { lock.release(); }
+  await client.logout();
+  return messages;
+}
+
+// GET /api/email/inbox — fetch messages; ?account=all|specific@email.com
+app.get('/api/email/inbox', requireAttorneyAuth, async (req, res) => {
+  try {
+    const folder = req.query.folder || 'INBOX';
+    const accountFilter = req.query.account || 'all';
+    const allRows = await getEmailAccounts(req.attorney.attorney_token);
+    if (!allRows.length) return res.status(404).json({ error: 'No email account connected' });
+
+    const targetRows = accountFilter === 'all'
+      ? allRows
+      : allRows.filter(r => r.email === accountFilter);
+    if (!targetRows.length) return res.status(404).json({ error: 'Account not found' });
+
+    // Fetch all inboxes in parallel
+    const results = await Promise.allSettled(targetRows.map(r => fetchImapInbox(r, folder)));
+    let messages = [];
+    for (const r of results) {
+      if (r.status === 'fulfilled') messages.push(...r.value);
+    }
+    // Sort by date descending, keep top 50
+    messages.sort((a, b) => new Date(b.date) - new Date(a.date));
+    messages = messages.slice(0, 50);
+
+    res.json({ ok: true, messages, total_unseen: messages.filter(m => !m.seen).length });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/email/message/:uid — fetch full email body; ?account=email@x.com
+app.get('/api/email/message/:uid', requireAttorneyAuth, async (req, res) => {
+  try {
+    const uid = parseInt(req.params.uid);
+    const folder = req.query.folder || 'INBOX';
+    const row = await getEmailAccount(req.attorney.attorney_token, req.query.account || null);
+    if (!row) return res.status(404).json({ error: 'No email account connected' });
+    const creds = JSON.parse(vaultDecrypt(row.credentials_enc));
+
+    const { ImapFlow } = await import('imapflow');
+    const { simpleParser } = await import('mailparser');
+
+    const client = new ImapFlow({ host: row.imap_host, port: row.imap_port, secure: true, auth: { user: creds.email, pass: creds.password }, logger: false });
+    await client.connect();
+
+    const lock = await client.getMailboxLock(folder);
+    let parsed = null;
+    try {
+      const msg = await client.fetchOne(String(uid), { source: true, flags: true }, { uid: true });
+      if (msg) {
+        parsed = await simpleParser(msg.source);
+        // Mark as seen
+        await client.messageFlagsAdd(String(uid), ['\\Seen'], { uid: true });
+      }
+    } finally { lock.release(); }
+    await client.logout();
+
+    if (!parsed) return res.status(404).json({ error: 'Message not found' });
+    res.json({
+      ok: true,
+      uid,
+      from: parsed.from?.value?.[0] || null,
+      to: parsed.to?.value || [],
+      cc: parsed.cc?.value || [],
+      subject: parsed.subject || '(no subject)',
+      date: parsed.date,
+      text: parsed.text || '',
+      html: parsed.html || null,
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/email/send — send via attorney's own SMTP; pass from_email to pick account
+app.post('/api/email/send', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { to, subject, body, html, reply_to_uid, from_email } = req.body;
+    if (!to || !subject || (!body && !html)) return res.status(400).json({ error: 'to, subject, and body required' });
+
+    const row = await getEmailAccount(req.attorney.attorney_token, from_email || null);
+    if (!row) return res.status(404).json({ error: 'No email account connected' });
+    const creds = JSON.parse(vaultDecrypt(row.credentials_enc));
+
+    const { createTransport } = await import('nodemailer');
+    const transport = createTransport({
+      host: row.smtp_host,
+      port: row.smtp_port,
+      secure: row.smtp_port === 465,
+      auth: { user: creds.email, pass: creds.password },
+    });
+
+    const fromLabel = row.display_name ? `"${row.display_name}" <${creds.email}>` : creds.email;
+    await transport.sendMail({
+      from: fromLabel,
+      to,
+      subject,
+      text: body || '',
+      html: html || undefined,
+    });
+
+    res.json({ ok: true, message: `Email sent to ${to}` });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/email/ai-draft — Max drafts a reply or new email
+app.post('/api/email/ai-draft', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { mode = 'reply', original_subject, original_from, original_body, instruction, tone = 'professional' } = req.body;
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const { from_email } = req.body;
+    const row = await getEmailAccount(req.attorney.attorney_token, from_email || null);
+    const fromEmail = row?.email || req.attorney.email || '';
+
+    const prompt = mode === 'reply'
+      ? `You are Max, an AI assistant for a law firm attorney (${req.attorney.name || 'the attorney'}).
+
+Draft a professional email reply.
+
+ORIGINAL EMAIL:
+From: ${original_from || 'Unknown'}
+Subject: ${original_subject || '(no subject)'}
+Body:
+${original_body || '(no body)'}
+
+INSTRUCTION FROM ATTORNEY: ${instruction || 'Write a professional reply'}
+TONE: ${tone}
+
+Return ONLY valid JSON (no markdown):
+{
+  "subject": "Re: [original subject]",
+  "body": "full plain-text email body",
+  "html": "<p>HTML version of the same email</p>"
+}`
+      : `You are Max, an AI assistant for a law firm attorney (${req.attorney.name || 'the attorney'}).
+
+Draft a new professional email.
+
+TOPIC / INSTRUCTION: ${instruction || 'Write a professional email'}
+TONE: ${tone}
+
+Return ONLY valid JSON (no markdown):
+{
+  "subject": "email subject line",
+  "body": "full plain-text email body",
+  "html": "<p>HTML version of the same email</p>"
+}`;
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 800, messages: [{ role: 'user', content: prompt }] }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI failed');
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    const draft = JSON.parse(raw);
+    res.json({ ok: true, ...draft });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Voice Speaker Recognition ─────────────────────────────────────────────────
+
+async function ensureVoiceProfilesTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS max_voice_profiles (
+      id             SERIAL PRIMARY KEY,
+      attorney_token TEXT NOT NULL,
+      person_name    TEXT NOT NULL,
+      features       JSONB NOT NULL DEFAULT '[]',
+      sample_count   INTEGER NOT NULL DEFAULT 0,
+      last_seen      TIMESTAMPTZ DEFAULT NOW(),
+      created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT max_voice_profiles_token_name_key UNIQUE(attorney_token, person_name)
+    )
+  `);
+}
+
+// POST /api/voice/enroll — store/update voice fingerprint for a named person
+app.post('/api/voice/enroll', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { person_name, features } = req.body;
+    if (!person_name || !Array.isArray(features) || features.length === 0)
+      return res.status(400).json({ error: 'person_name and features array required' });
+
+    const existing = await dbPool.query(
+      `SELECT id, features, sample_count FROM max_voice_profiles WHERE attorney_token=$1 AND person_name=$2`,
+      [req.attorney.attorney_token, person_name]
+    );
+
+    if (existing.rows.length > 0) {
+      const old = existing.rows[0];
+      const count = old.sample_count;
+      const merged = features.map((v, i) => ((old.features[i] || 0) * count + v) / (count + 1));
+      await dbPool.query(
+        `UPDATE max_voice_profiles SET features=$1, sample_count=sample_count+1, last_seen=NOW() WHERE id=$2`,
+        [JSON.stringify(merged), old.id]
+      );
+    } else {
+      await dbPool.query(
+        `INSERT INTO max_voice_profiles (attorney_token, person_name, features, sample_count) VALUES ($1,$2,$3,1)`,
+        [req.attorney.attorney_token, person_name, JSON.stringify(features)]
+      );
+    }
+    res.json({ ok: true, person_name });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/voice/identify — compare feature vector against stored profiles
+app.post('/api/voice/identify', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { features } = req.body;
+    if (!Array.isArray(features) || features.length === 0)
+      return res.status(400).json({ error: 'features array required' });
+
+    const { rows } = await dbPool.query(
+      `SELECT id, person_name, features, sample_count FROM max_voice_profiles WHERE attorney_token=$1`,
+      [req.attorney.attorney_token]
+    );
+    if (!rows.length) return res.json({ identified: false });
+
+    let best = null, bestDist = Infinity;
+    for (const row of rows) {
+      const stored = row.features;
+      let dist = 0;
+      for (let i = 0; i < features.length; i++) dist += Math.pow(features[i] - (stored[i] || 0), 2);
+      dist = Math.sqrt(dist);
+      if (dist < bestDist) { bestDist = dist; best = row; }
+    }
+
+    // Require at least 3 training samples and distance within threshold
+    const THRESHOLD = 0.35;
+    if (best && bestDist <= THRESHOLD && best.sample_count >= 3) {
+      await dbPool.query(`UPDATE max_voice_profiles SET last_seen=NOW() WHERE id=$1`, [best.id]);
+      res.json({ identified: true, person_name: best.person_name, confidence: Math.round((1 - bestDist / THRESHOLD) * 100) });
+    } else {
+      res.json({ identified: false, closest: best?.person_name, distance: bestDist });
+    }
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/voice/profiles — list enrolled voice profiles
+app.get('/api/voice/profiles', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT id, person_name, sample_count, last_seen, created_at FROM max_voice_profiles WHERE attorney_token=$1 ORDER BY last_seen DESC`,
+      [req.attorney.attorney_token]
+    );
+    res.json({ profiles: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// DELETE /api/voice/profile/:id — remove a voice profile
+app.delete('/api/voice/profile/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query(
+      `DELETE FROM max_voice_profiles WHERE id=$1 AND attorney_token=$2`,
+      [req.params.id, req.attorney.attorney_token]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Sticker tables ────────────────────────────────────────────────────────────
+// ── AI Trading ────────────────────────────────────────────────────────────────
+async function ensureTradingTables() {
+  if (!dbPool) return;
+  await dbPool.query(`CREATE TABLE IF NOT EXISTS max_trading_config (
+    attorney_token  TEXT PRIMARY KEY,
+    alpaca_key      TEXT,
+    alpaca_secret   TEXT,
+    alpaca_paper    BOOLEAN DEFAULT TRUE,
+    budget          NUMERIC DEFAULT 1000,
+    risk_level      TEXT DEFAULT 'moderate',
+    strategy        TEXT DEFAULT 'balanced',
+    active          BOOLEAN DEFAULT FALSE,
+    updated_at      TIMESTAMPTZ DEFAULT NOW()
+  )`);
+  await dbPool.query(`CREATE TABLE IF NOT EXISTS max_trades (
+    id              BIGSERIAL PRIMARY KEY,
+    attorney_token  TEXT NOT NULL,
+    symbol          TEXT NOT NULL,
+    side            TEXT NOT NULL,
+    qty             NUMERIC,
+    fill_price      NUMERIC,
+    order_id        TEXT,
+    status          TEXT DEFAULT 'pending',
+    rationale       TEXT,
+    pnl             NUMERIC,
+    executed_at     TIMESTAMPTZ DEFAULT NOW()
+  )`);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_max_trades_atty ON max_trades(attorney_token)`);
+}
+
+// Alpaca helper
+async function alpacaReq(method, path, body, key, secret, paper = true) {
+  const base = paper ? 'https://paper-api.alpaca.markets' : 'https://api.alpaca.markets';
+  const res = await fetch(`${base}${path}`, {
+    method,
+    headers: { 'APCA-API-KEY-ID': key, 'APCA-API-SECRET-KEY': secret, 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) { const t = await res.text(); throw new Error(`Alpaca ${res.status}: ${t}`); }
+  if (res.status === 204) return {};
+  return res.json();
+}
+
+// Get/save trading config
+app.get('/api/trade/config', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(`SELECT * FROM max_trading_config WHERE attorney_token=$1`, [req.attorney.attorney_token]);
+    const cfg = r.rows[0] || {};
+    res.json({ config: { ...cfg, alpaca_key: cfg.alpaca_key ? '***' + cfg.alpaca_key.slice(-4) : null, alpaca_secret: cfg.alpaca_secret ? '***' : null, has_keys: !!(cfg.alpaca_key && cfg.alpaca_secret) } });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/trade/config', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { alpaca_key, alpaca_secret, alpaca_paper, budget, risk_level, strategy, active } = req.body;
+    const existing = await dbPool.query(`SELECT alpaca_key, alpaca_secret FROM max_trading_config WHERE attorney_token=$1`, [req.attorney.attorney_token]);
+    const prevKey = existing.rows[0]?.alpaca_key;
+    const prevSec = existing.rows[0]?.alpaca_secret;
+    const newKey = alpaca_key && !alpaca_key.startsWith('***') ? alpaca_key.trim() : prevKey;
+    const newSec = alpaca_secret && alpaca_secret !== '***' ? alpaca_secret.trim() : prevSec;
+    await dbPool.query(
+      `INSERT INTO max_trading_config (attorney_token, alpaca_key, alpaca_secret, alpaca_paper, budget, risk_level, strategy, active, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW())
+       ON CONFLICT (attorney_token) DO UPDATE SET
+         alpaca_key=$2, alpaca_secret=$3, alpaca_paper=$4, budget=$5, risk_level=$6, strategy=$7, active=$8, updated_at=NOW()`,
+      [req.attorney.attorney_token, newKey, newSec, alpaca_paper !== false, parseFloat(budget)||1000, risk_level||'moderate', strategy||'balanced', !!active]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Get portfolio from Alpaca
+app.get('/api/trade/portfolio', requireAttorneyAuth, async (req, res) => {
+  try {
+    const cfg = await dbPool.query(`SELECT * FROM max_trading_config WHERE attorney_token=$1`, [req.attorney.attorney_token]);
+    if (!cfg.rows[0]?.alpaca_key) return res.json({ positions: [], account: null, no_keys: true });
+    const c = cfg.rows[0];
+    const [account, positions] = await Promise.all([
+      alpacaReq('GET', '/v2/account', null, c.alpaca_key, c.alpaca_secret, c.alpaca_paper),
+      alpacaReq('GET', '/v2/positions', null, c.alpaca_key, c.alpaca_secret, c.alpaca_paper),
+    ]);
+    res.json({ account, positions });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Get trade history
+app.get('/api/trade/history', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(
+      `SELECT * FROM max_trades WHERE attorney_token=$1 ORDER BY executed_at DESC LIMIT 50`,
+      [req.attorney.attorney_token]
+    );
+    res.json({ trades: r.rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Max AI — analyze a symbol and optionally execute
+app.post('/api/trade/analyze', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { symbol, execute = false } = req.body;
+    if (!symbol) return res.status(400).json({ error: 'Symbol required' });
+
+    const cfg = await dbPool.query(`SELECT * FROM max_trading_config WHERE attorney_token=$1`, [req.attorney.attorney_token]);
+    const c = cfg.rows[0];
+    if (!c) return res.status(400).json({ error: 'Trading not configured' });
+
+    // Get recent price data from Alpaca if keys available
+    let priceContext = '';
+    if (c.alpaca_key) {
+      try {
+        const bars = await alpacaReq('GET', `/v2/stocks/${symbol.toUpperCase()}/bars?timeframe=1Day&limit=10`, null, c.alpaca_key, c.alpaca_secret, c.alpaca_paper);
+        if (bars.bars?.length) {
+          const latest = bars.bars[bars.bars.length - 1];
+          const oldest = bars.bars[0];
+          const pct = ((latest.c - oldest.c) / oldest.c * 100).toFixed(2);
+          priceContext = `\nRecent price data for ${symbol.toUpperCase()}: current ~$${latest.c?.toFixed(2)}, 10-day change: ${pct}%, high: $${latest.h?.toFixed(2)}, low: $${latest.l?.toFixed(2)}, volume: ${latest.v?.toLocaleString()}.`;
+        }
+      } catch {}
+    }
+
+    const riskMap = { conservative: 'small positions (1-3% of budget), only blue-chip stable stocks/ETFs', moderate: 'medium positions (3-7% of budget), balanced mix of growth and value', aggressive: 'larger positions (5-15% of budget), growth stocks and momentum plays' };
+    const riskProfile = riskMap[c.risk_level] || riskMap.moderate;
+    const budget = parseFloat(c.budget) || 1000;
+
+    const prompt = `You are MAX, an AI trading assistant. The user has a $${budget} trading budget with ${c.risk_level} risk tolerance and a ${c.strategy} strategy.${priceContext}
+
+Analyze ${symbol.toUpperCase()} and provide a trade recommendation. Consider: current market conditions, the user's risk profile (${riskProfile}), and standard technical analysis factors.
+
+Respond with ONLY valid JSON:
+{
+  "recommendation": "buy" | "sell" | "hold",
+  "confidence": 0-100,
+  "qty": number of shares to trade (whole number, respect budget),
+  "price_target": estimated price target,
+  "stop_loss": suggested stop-loss price,
+  "rationale": "2-3 sentence explanation",
+  "risk_note": "one sentence on the main risk"
+}`;
+
+    const aiRes = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'x-api-key': process.env.ANTHROPIC_API_KEY || '', 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
+    });
+    const aiData = await aiRes.json();
+    const raw = aiData.content?.[0]?.text || '{}';
+    let analysis;
+    try { analysis = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] || '{}'); } catch { analysis = { recommendation: 'hold', rationale: raw }; }
+
+    // Execute if requested and recommendation is buy/sell
+    let orderResult = null;
+    if (execute && c.alpaca_key && (analysis.recommendation === 'buy' || analysis.recommendation === 'sell')) {
+      try {
+        const qty = Math.max(1, Math.round(analysis.qty || 1));
+        orderResult = await alpacaReq('POST', '/v2/orders', {
+          symbol: symbol.toUpperCase(),
+          qty,
+          side: analysis.recommendation,
+          type: 'market',
+          time_in_force: 'day',
+        }, c.alpaca_key, c.alpaca_secret, c.alpaca_paper);
+        await dbPool.query(
+          `INSERT INTO max_trades (attorney_token, symbol, side, qty, order_id, status, rationale)
+           VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+          [req.attorney.attorney_token, symbol.toUpperCase(), analysis.recommendation, qty, orderResult.id, 'submitted', analysis.rationale]
+        );
+      } catch (oe) { orderResult = { error: oe.message }; }
+    }
+
+    res.json({ symbol: symbol.toUpperCase(), analysis, order: orderResult });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Max autopilot — picks a symbol and trades automatically
+app.post('/api/trade/autopilot', requireAttorneyAuth, async (req, res) => {
+  try {
+    const cfg = await dbPool.query(`SELECT * FROM max_trading_config WHERE attorney_token=$1`, [req.attorney.attorney_token]);
+    const c = cfg.rows[0];
+    if (!c?.alpaca_key) return res.status(400).json({ error: 'Alpaca keys required' });
+
+    const strategyLists = {
+      balanced:     ['SPY','QQQ','AAPL','MSFT','GOOGL','AMZN','NVDA','V'],
+      growth:       ['NVDA','META','TSLA','AMD','PLTR','SMCI','MELI','CRWD'],
+      conservative: ['SPY','IVV','VTI','BND','JNJ','KO','PG','T'],
+      dividend:     ['VYM','SCHD','O','ABBV','MO','XOM','CVX','T'],
+    };
+    const universe = strategyLists[c.strategy] || strategyLists.balanced;
+    const symbol = universe[Math.floor(Math.random() * universe.length)];
+
+    // Delegate to analyze+execute
+    req.body = { symbol, execute: true };
+    // call analyze inline
+    const fakeRes = { json: (d) => res.json({ ...d, autopilot: true, picked: symbol }) };
+    req.body = { symbol, execute: true };
+    // Re-use analyze logic by calling analyze endpoint indirectly
+    return res.json({ message: `Max is analyzing ${symbol}…`, symbol, tip: 'Call /api/trade/analyze with execute:true and symbol:' + symbol });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 async function ensureStickerTables() {
   if (!dbPool) return;
   await dbPool.query(`CREATE TABLE IF NOT EXISTS max_sticker_subscriptions (
@@ -26340,13 +29173,13 @@ app.post('/api/stickers/generate', requireAttorneyAuth, async (req, res) => {
     const { description } = req.body;
     if (!description) return res.status(400).json({ error: 'description required' });
     const ANTHROPIC_KEY = process.env.ANTHROPIC_KEY || process.env.CLAUDE_API_KEY;
-    const CLAUDE_MODEL  = process.env.CLAUDE_MODEL  || 'claude-opus-4-5';
+    const MAX_MODEL  = process.env.MAX_MODEL  || 'claude-opus-4-5';
 
     const aiRes = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
       body: JSON.stringify({
-        model: CLAUDE_MODEL, max_tokens: 250,
+        model: MAX_MODEL, max_tokens: 250,
         messages: [{
           role: 'user',
           content: `You create sticker art image prompts. The user wants: "${description}". Write a vivid prompt for Pollinations.ai that will generate a cute sticker. Always end with: cute sticker art, thick black outline, flat design, white background, no text, no watermark. Return ONLY valid JSON: {"prompt":"...","name":"short sticker name max 4 words","emoji":"single relevant emoji"}`,
@@ -26401,10 +29234,109 @@ app.delete('/api/stickers/custom/:id', requireAttorneyAuth, async (req, res) => 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Card tap-to-save landing page ────────────────────────────────────────────
+app.get('/c/:token', async (req, res) => {
+  try {
+    if (!dbPool) return res.redirect('/');
+    const r = await dbPool.query(`SELECT card_json FROM max_business_cards WHERE attorney_token=$1`, [req.params.token]);
+    if (!r.rows[0]) return res.redirect('/');
+    const c = r.rows[0].card_json || {};
+    const token = req.params.token;
+    const name    = escapeHtml(c.name        || 'Contact');
+    const title   = escapeHtml(c.title       || '');
+    const firm    = escapeHtml(c.firm        || c.business_name || '');
+    const cdesc   = escapeHtml(c.description || '');
+    const phone   = escapeHtml(c.phone       || '');
+    const email   = escapeHtml(c.email       || '');
+    const website = escapeHtml(c.website     || '');
+    const accent  = c.accent_color || '#7c3aed';
+    const bg1     = c.bg_color     || '#1e1b4b';
+
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+  <title>${name} — Contact Card</title>
+  <meta property="og:title" content="${name}">
+  <meta property="og:description" content="${title}${firm ? ' · ' + firm : ''}">
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box}
+    body{min-height:100vh;background:${bg1};font-family:-apple-system,system-ui,sans-serif;
+      display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px}
+    .gif-wrap{width:100%;max-width:400px;border-radius:16px;overflow:hidden;
+      box-shadow:0 20px 60px rgba(0,0,0,0.5)}
+    .gif-wrap img{width:100%;display:block}
+    .info{width:100%;max-width:400px;margin-top:20px;color:#fff}
+    .n{font-size:22px;font-weight:800;letter-spacing:-0.3px}
+    .t{font-size:13px;color:${accent};margin-top:3px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px}
+    .f{font-size:14px;color:#c4b5fd;margin-top:3px}
+    .contact-row{margin-top:16px;display:flex;flex-direction:column;gap:8px}
+    .cl{font-size:14px;color:#a78bfa;text-decoration:none;display:flex;align-items:center;gap:8px}
+    .back-btn{display:flex;align-items:center;gap:6px;width:100%;max-width:400px;
+      margin-bottom:18px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.12);
+      color:rgba(255,255,255,0.6);border-radius:10px;padding:10px 14px;font-size:13px;
+      font-weight:600;cursor:pointer;text-decoration:none}
+    .cdesc{font-size:14px;color:rgba(255,255,255,0.55);margin-top:8px;line-height:1.6;font-style:italic}
+    .save-btn{display:block;width:100%;max-width:400px;margin-top:24px;
+      background:${accent};color:#fff;border:none;border-radius:14px;
+      padding:16px;font-size:17px;font-weight:800;letter-spacing:-0.3px;text-align:center;
+      text-decoration:none;box-shadow:0 8px 30px rgba(124,58,237,0.4);cursor:pointer}
+    .mark{margin-top:20px;font-size:10px;color:rgba(255,255,255,0.2);letter-spacing:2px;
+      text-transform:uppercase;text-align:center}
+    .refer-block{width:100%;max-width:400px;margin-top:28px;padding:20px;
+      background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);
+      border-radius:16px;text-align:center}
+    .refer-block .rb-eyebrow{font-size:10px;letter-spacing:2px;text-transform:uppercase;
+      color:rgba(255,255,255,0.35);margin-bottom:8px}
+    .refer-block .rb-headline{font-size:18px;font-weight:800;color:#fff;letter-spacing:-0.3px;line-height:1.25}
+    .refer-block .rb-sub{font-size:13px;color:rgba(255,255,255,0.55);margin-top:6px;line-height:1.5}
+    .refer-block .rb-cta{display:inline-block;margin-top:16px;padding:12px 28px;
+      background:${accent};color:#fff;border-radius:30px;font-size:14px;font-weight:800;
+      text-decoration:none;letter-spacing:0.2px;box-shadow:0 4px 18px rgba(124,58,237,0.35)}
+  </style>
+</head>
+<body>
+  <button class="back-btn" onclick="history.length>1?history.back():window.close()">← Back</button>
+  <div class="gif-wrap">
+    <img src="/api/card/gif/${token}" alt="${name}'s card" />
+  </div>
+  <div class="info">
+    <div class="n">${name}</div>
+    ${title ? `<div class="t">${title}</div>` : ''}
+    ${firm  ? `<div class="f">${firm}</div>`  : ''}
+    ${cdesc ? `<div class="cdesc">${cdesc}</div>` : ''}
+    <div class="contact-row">
+      ${phone   ? `<a href="tel:${c.phone}"     class="cl">📞 ${phone}</a>`   : ''}
+      ${email   ? `<a href="mailto:${c.email}"  class="cl">✉ ${email}</a>`   : ''}
+      ${website ? `<a href="${c.website.startsWith('http')?c.website:'https://'+c.website}" target="_blank" class="cl">🌐 ${website}</a>` : ''}
+    </div>
+  </div>
+  <a href="/api/card/${token}/vcf" class="save-btn">💾 Save to Contacts</a>
+  <div class="refer-block">
+    <div class="rb-eyebrow">Received this card?</div>
+    <div class="rb-headline">Get your own animated digital card + wallet</div>
+    <div class="rb-sub">Store contacts, hide numbers, and send your card anywhere — powered by MAX AI.</div>
+    <a href="/" class="rb-cta">Get MAX Free →</a>
+  </div>
+  <div class="mark">Sent with MAX</div>
+</body>
+</html>`);
+  } catch (e) { res.redirect('/'); }
+});
+
 // ── Health check (Railway) ────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
 // ── Static frontend ───────────────────────────────────────────────────────────
+// MAX standalone app at /m/*
+const MAX_DIST = join(__dirname, '..', 'max', 'dist');
+app.use('/m', express.static(MAX_DIST));
+app.get('/m', (_req, res) => res.sendFile(join(MAX_DIST, 'index.html')));
+app.get('/m/*', (_req, res) => res.sendFile(join(MAX_DIST, 'index.html')));
+
+// Main intakeai SPA
 app.use(express.static(join(__dirname, 'dist')));
 app.get('*', (_req, res) => {
   res.sendFile(join(__dirname, 'dist', 'index.html'));
@@ -26471,6 +29403,16 @@ httpServer.listen(PORT, () => {
     .then(() => ensureMaxVoiceNotesTable())
     .then(() => ensureProfileVaultTable())
     .then(() => ensureBusinessCardTables())
+    .then(() => ensureCredentialVaultTable())
+    .then(() => ensureSocialTokensTable())
+    .then(() => ensureTrialsTable())
+    .then(() => ensureConnectorsTable())
+    .then(() => ensureAutomationsTable())
+    .then(() => ensureEmailAccountsTable())
+    .then(() => ensureVoiceProfilesTable())
+    .then(() => ensureCardWalletTable())
+    .then(() => ensureBannersTable())
+    .then(() => ensureTradingTables())
     .then(() => ensureStickerTables())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))

@@ -1,11 +1,12 @@
 {
-  "name": "IntakeAI Attorney Dashboard",
-  "short_name": "IntakeAI",
-  "description": "AI-powered legal client intake — manage leads, view intake summaries, and get instant alerts.",
-  "start_url": "/dashboard",
+  "name": "Max by IntakeAI",
+  "short_name": "Max",
+  "description": "Your AI legal intake assistant — always on, always ready.",
+  "start_url": "/max",
+  "scope": "/",
   "display": "standalone",
-  "orientation": "portrait",
-  "background_color": "#4c1d95",
+  "orientation": "portrait-primary",
+  "background_color": "#1e1b4b",
   "theme_color": "#7c3aed",
   "categories": ["business", "productivity"],
   "icons": [
@@ -22,12 +23,21 @@
       "purpose": "any maskable"
     }
   ],
-  "screenshots": [],
   "shortcuts": [
     {
+      "name": "Max Teacher",
+      "url": "/attorney/dashboard?tab=teacher",
+      "description": "Open Max Teacher"
+    },
+    {
       "name": "New Leads",
-      "url": "/dashboard",
+      "url": "/attorney/dashboard?tab=new",
       "description": "View new intake leads"
+    },
+    {
+      "name": "Bot Fleet",
+      "url": "/attorney/dashboard?tab=fleet",
+      "description": "Manage bots"
     }
   ]
 }

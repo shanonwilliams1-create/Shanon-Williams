@@ -1,0 +1,5387 @@
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
+
+// ── Deepgram voice helper ─────────────────────────────────────────────────────
+// onFeatures(avg) is optional — called with [rms, zcr, pitch] after each final transcript
+async function startDeepgramVoice(onTranscript, onState, onFeatures) {
+  try {
+    const r = await fetch('/api/deepgram/token', { credentials: 'include' });
+    if (!r.ok) throw new Error('token');
+    const { token } = await r.json();
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+
+    // Web Audio feature extraction
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+    const src = audioCtx.createMediaStreamSource(stream);
+    const analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 2048;
+    src.connect(analyser);
+    const bufLen = analyser.fftSize;
+    const buf = new Float32Array(bufLen);
+    let featureBuf = [];
+
+    const extractFeatures = () => {
+      analyser.getFloatTimeDomainData(buf);
+      // RMS energy
+      let sum = 0;
+      for (let i = 0; i < bufLen; i++) sum += buf[i] * buf[i];
+      const rms = Math.sqrt(sum / bufLen);
+      // Zero-crossing rate
+      let zcr = 0;
+      for (let i = 1; i < bufLen; i++) if ((buf[i] >= 0) !== (buf[i - 1] >= 0)) zcr++;
+      const zcrN = zcr / bufLen;
+      // Pitch via autocorrelation
+      const sr = audioCtx.sampleRate;
+      const minLag = Math.floor(sr / 400), maxLag = Math.floor(sr / 80);
+      let maxC = 0, pitch = 0;
+      for (let lag = minLag; lag < Math.min(maxLag, bufLen - 1); lag++) {
+        let c = 0;
+        for (let i = 0; i < bufLen - lag; i++) c += buf[i] * buf[i + lag];
+        if (c > maxC) { maxC = c; pitch = sr / lag; }
+      }
+      return [rms, zcrN, pitch / 500];
+    };
+
+    const featInterval = setInterval(() => {
+      const f = extractFeatures();
+      if (f[0] > 0.01) { featureBuf.push(f); if (featureBuf.length > 40) featureBuf.shift(); }
+    }, 100);
+
+    const params = new URLSearchParams({
+      model: 'nova-2', language: 'en-US', smart_format: 'true',
+      punctuate: 'true', interim_results: 'false', endpointing: '600',
+    });
+    const ws = new WebSocket(`wss://api.deepgram.com/v1/listen?${params}`, ['token', token]);
+    let rec = null;
+    ws.onopen = () => {
+      onState('listening');
+      rec = new MediaRecorder(stream, { mimeType: MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/ogg' });
+      rec.ondataavailable = e => { if (e.data.size > 0 && ws.readyState === 1) ws.send(e.data); };
+      rec.start(250);
+    };
+    ws.onmessage = e => {
+      try {
+        const d = JSON.parse(e.data);
+        const t = d?.channel?.alternatives?.[0]?.transcript;
+        if (t && d.is_final) {
+          if (onFeatures && featureBuf.length >= 5) {
+            const avg = featureBuf.reduce((a, f) => [a[0] + f[0], a[1] + f[1], a[2] + f[2]], [0, 0, 0])
+              .map(v => v / featureBuf.length);
+            onFeatures(avg);
+          }
+          featureBuf = [];
+          onTranscript(t);
+        }
+      } catch {}
+    };
+    ws.onerror = () => onState('idle');
+    ws.onclose = () => {
+      clearInterval(featInterval);
+      audioCtx.close().catch(() => {});
+      stream.getTracks().forEach(t => t.stop());
+      onState('idle');
+    };
+    return () => {
+      clearInterval(featInterval);
+      audioCtx.close().catch(() => {});
+      rec?.stop();
+      ws.close();
+      stream.getTracks().forEach(t => t.stop());
+    };
+  } catch {
+    onState('idle');
+    return () => {};
+  }
+}
+
+// ── Spin component ────────────────────────────────────────────────────────────
+const Spin = ({ size = 16 }) => (
+  <span style={{
+    display: 'inline-block', width: size, height: size, borderRadius: '50%',
+    border: `2px solid rgba(255,255,255,0.3)`, borderTopColor: '#fff',
+    animation: 'spin 0.7s linear infinite',
+  }} />
+);
+
+// ── TeacherTab ────────────────────────────────────────────────────────────────
+function TeacherTab({ attorney }) {
+  const audioRef = useRef(null);
+
+  // Router
+  const [routerInput, setRouterInput]   = useState('');
+  const [routerLoading, setRouterLoading] = useState(false);
+  const [routerResult, setRouterResult]   = useState(null);
+
+  // General ask
+  const [askQ, setAskQ]         = useState('');
+  const [askLoading, setAskLoading] = useState(false);
+  const [askResult, setAskResult]   = useState('');
+  const [askOpen, setAskOpen]     = useState(false);
+
+  // Write assistant
+  const [writeOpen, setWriteOpen]     = useState(false);
+  const [writeType, setWriteType]     = useState('email');
+  const [writeTone, setWriteTone]     = useState('professional');
+  const [writeSubject, setWriteSubject] = useState('');
+  const [writeBody, setWriteBody]     = useState('');
+  const [writeLoading, setWriteLoading] = useState(false);
+  const [writeResult, setWriteResult]   = useState('');
+
+  // Memories
+  const [memories, setMemories]         = useState([]);
+  const [memoriesOpen, setMemoriesOpen] = useState(false);
+
+  // Voice notes
+  const [notes, setNotes]             = useState([]);
+  const [notesOpen, setNotesOpen]     = useState(false);
+  const [newNote, setNewNote]         = useState('');
+  const [noteSaving, setNoteSaving]   = useState(false);
+
+  // Voice mic state
+  const [listening, setListening]     = useState(false);
+  const stopVoiceRef = useRef(null);
+
+  // Voice speaker recognition
+  const [speakerName, setSpeakerName]   = useState(null);    // identified name or null
+  const [askingName, setAskingName]     = useState(false);   // prompt for name
+  const [nameInput, setNameInput]       = useState('');
+  const [enrolling, setEnrolling]       = useState(false);
+  const [voiceFeatures, setVoiceFeatures] = useState([]);    // collected feature vectors
+  const [utteranceCount, setUtteranceCount] = useState(0);
+  const [voiceProfiles, setVoiceProfiles] = useState([]);
+  const [showProfiles, setShowProfiles] = useState(false);
+  const pendingIdentifyRef = useRef(false);
+
+  const fetchMemories = useCallback(async () => {
+    const r = await fetch('/api/teacher/memories', { credentials: 'include' }).catch(() => null);
+    if (r?.ok) { const d = await r.json(); setMemories(d.memories || []); }
+  }, []);
+
+  const fetchNotes = useCallback(async () => {
+    const r = await fetch('/api/teacher/notes', { credentials: 'include' }).catch(() => null);
+    if (r?.ok) { const d = await r.json(); setNotes(d.notes || []); }
+  }, []);
+
+  const deleteMemory = async id => {
+    await fetch(`/api/teacher/memory/${id}`, { method: 'DELETE', credentials: 'include' }).catch(() => {});
+    setMemories(m => m.filter(x => x.id !== id));
+  };
+
+  const deleteNote = async id => {
+    await fetch(`/api/teacher/notes/${id}`, { method: 'DELETE', credentials: 'include' }).catch(() => {});
+    setNotes(n => n.filter(x => x.id !== id));
+  };
+
+  const saveNote = async () => {
+    if (!newNote.trim()) return;
+    setNoteSaving(true);
+    const r = await fetch('/api/teacher/notes', {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: newNote }),
+    }).catch(() => null);
+    if (r?.ok) {
+      setNewNote('');
+      fetchNotes();
+    }
+    setNoteSaving(false);
+  };
+
+  const fetchVoiceProfiles = useCallback(async () => {
+    const r = await fetch('/api/voice/profiles', { credentials: 'include' }).catch(() => null);
+    if (r?.ok) { const d = await r.json(); setVoiceProfiles(d.profiles || []); }
+  }, []);
+
+  const identifyVoice = async (features) => {
+    if (pendingIdentifyRef.current || speakerName) return;
+    pendingIdentifyRef.current = true;
+    try {
+      const r = await fetch('/api/voice/identify', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ features }),
+      });
+      const d = await r.json();
+      if (d.identified) {
+        setSpeakerName(d.person_name);
+        setAskResult(`Welcome back, ${d.person_name}! How can I help you today?`);
+        setAskOpen(true);
+      } else {
+        // After 2+ utterances and still unknown, ask for name
+        setAskingName(true);
+      }
+    } catch {} finally { pendingIdentifyRef.current = false; }
+  };
+
+  const handleVoiceFeatures = (features) => {
+    setVoiceFeatures(prev => {
+      const next = [...prev, features];
+      if (next.length >= 5 && !pendingIdentifyRef.current && !speakerName) {
+        const avg = next.reduce((a, f) => [a[0] + f[0], a[1] + f[1], a[2] + f[2]], [0, 0, 0])
+          .map(v => v / next.length);
+        identifyVoice(avg);
+      }
+      return next.slice(-30);
+    });
+  };
+
+  const enrollSpeaker = async () => {
+    if (!nameInput.trim()) return;
+    setEnrolling(true);
+    try {
+      const avg = voiceFeatures.length
+        ? voiceFeatures.reduce((a, f) => [a[0] + f[0], a[1] + f[1], a[2] + f[2]], [0, 0, 0])
+            .map(v => v / voiceFeatures.length)
+        : [0, 0, 0];
+      const r = await fetch('/api/voice/enroll', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ person_name: nameInput.trim(), features: avg }),
+      });
+      if (r.ok) {
+        setSpeakerName(nameInput.trim());
+        setAskingName(false);
+        setNameInput('');
+        setAskResult(`Nice to meet you, ${nameInput.trim()}! I'll remember your voice from now on. How can I help you?`);
+        setAskOpen(true);
+        fetchVoiceProfiles();
+      }
+    } catch {} finally { setEnrolling(false); }
+  };
+
+  const deleteVoiceProfile = async (id) => {
+    await fetch(`/api/voice/profile/${id}`, { method: 'DELETE', credentials: 'include' }).catch(() => {});
+    setVoiceProfiles(p => p.filter(x => x.id !== id));
+    setShowProfiles(false);
+  };
+
+  const handleRoute = async () => {
+    if (!routerInput.trim() || routerLoading) return;
+    setRouterLoading(true); setRouterResult(null); setAskResult('');
+    try {
+      const r = await fetch('/api/teacher/route', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: routerInput }),
+      });
+      if (r.ok) {
+        const d = await r.json();
+        setRouterResult(d);
+        // Route to sub-sections
+        if (d.action === 'ask' || !d.action) {
+          setAskQ(d.params?.question || routerInput);
+          setAskOpen(true);
+        } else if (d.action === 'write') {
+          setWriteSubject(d.params?.subject || routerInput);
+          setWriteOpen(true);
+        }
+      }
+    } catch {}
+    setRouterLoading(false);
+  };
+
+  const handleAsk = async () => {
+    if (!askQ.trim() || askLoading) return;
+    setAskLoading(true); setAskResult('');
+    try {
+      const r = await fetch('/api/teacher/ask', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: askQ }),
+      });
+      if (r.ok) { const d = await r.json(); setAskResult(d.answer || d.response || ''); }
+    } catch {}
+    setAskLoading(false);
+  };
+
+  const handleWrite = async () => {
+    if (!writeSubject.trim() || writeLoading) return;
+    setWriteLoading(true); setWriteResult('');
+    try {
+      const r = await fetch('/api/teacher/write', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: writeType, tone: writeTone, subject: writeSubject, body: writeBody }),
+      });
+      if (r.ok) { const d = await r.json(); setWriteResult(d.text || d.body || d.result || ''); }
+    } catch {}
+    setWriteLoading(false);
+  };
+
+  const toggleVoice = async () => {
+    if (listening) {
+      stopVoiceRef.current?.();
+      stopVoiceRef.current = null;
+      setListening(false);
+      return;
+    }
+    setListening(true);
+    stopVoiceRef.current = await startDeepgramVoice(
+      t => {
+        setRouterInput(prev => prev ? prev + ' ' + t : t);
+        setUtteranceCount(c => c + 1);
+      },
+      s => { if (s === 'idle') setListening(false); },
+      handleVoiceFeatures
+    );
+  };
+
+  useEffect(() => {
+    fetchMemories();
+    fetchNotes();
+    fetchVoiceProfiles();
+  }, [fetchMemories, fetchNotes, fetchVoiceProfiles]);
+
+  const QUICK = [
+    'Write me an email', 'Quiz me on math', 'How do I get more clients?',
+    'Fix my writing', 'Calculate my fee', 'Help me start a business',
+  ];
+
+  return (
+    <div style={{ maxWidth: 680, margin: '0 auto', padding: '16px 0', display: 'flex', flexDirection: 'column', gap: 16 }}>
+
+      {/* Header */}
+      <div style={{
+        background: 'linear-gradient(135deg, #7c3aed, #4c1d95)',
+        borderRadius: 20, padding: 20, color: '#fff',
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <div style={{
+            width: 56, height: 56, borderRadius: 16,
+            background: 'rgba(255,255,255,0.2)', display: 'flex', alignItems: 'center',
+            justifyContent: 'center', fontSize: 32, flexShrink: 0,
+          }}>👨‍🏫</div>
+          <div>
+            <div style={{ fontWeight: 800, fontSize: 18 }}>Max Teacher</div>
+            <div style={{ fontSize: 13, color: '#c4b5fd', marginTop: 2 }}>
+              Tell Max anything — he'll pick the right tool
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Voice Speaker Banner ── */}
+      {speakerName && (
+        <div style={{ background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 14, padding: '10px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span style={{ fontSize: 22 }}>👋</span>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 13, color: '#15803d' }}>Welcome back, {speakerName}!</div>
+              <div style={{ fontSize: 11, color: '#16a34a' }}>Max recognized your voice</div>
+            </div>
+          </div>
+          <button onClick={() => setShowProfiles(v => !v)} style={{ background: 'none', border: 'none', fontSize: 11, color: '#16a34a', cursor: 'pointer', fontWeight: 600, textDecoration: 'underline' }}>
+            Manage voices
+          </button>
+        </div>
+      )}
+
+      {/* Ask for name if unknown voice */}
+      {askingName && !speakerName && (
+        <div style={{ background: '#eff6ff', border: '1px solid #93c5fd', borderRadius: 14, padding: '14px 16px' }}>
+          <div style={{ fontWeight: 700, fontSize: 13, color: '#1d4ed8', marginBottom: 8 }}>🎤 Who's there?</div>
+          <p style={{ margin: '0 0 10px', fontSize: 12, color: '#1e40af' }}>I don't recognize your voice yet. Tell me your name and I'll remember you!</p>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input
+              value={nameInput} onChange={e => setNameInput(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && enrollSpeaker()}
+              placeholder="Your name…"
+              style={{ flex: 1, padding: '8px 12px', border: '1px solid #93c5fd', borderRadius: 10, fontSize: 13, outline: 'none' }}
+            />
+            <button onClick={enrollSpeaker} disabled={enrolling || !nameInput.trim()} style={{ background: '#2563eb', color: '#fff', border: 'none', borderRadius: 10, padding: '8px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer', opacity: enrolling ? 0.6 : 1 }}>
+              {enrolling ? '⏳' : 'Remember me'}
+            </button>
+            <button onClick={() => setAskingName(false)} style={{ background: 'none', border: 'none', fontSize: 18, cursor: 'pointer', color: '#93c5fd' }}>✕</button>
+          </div>
+        </div>
+      )}
+
+      {/* Voice profiles manager */}
+      {showProfiles && (
+        <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 14, padding: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+            <div style={{ fontWeight: 700, fontSize: 14 }}>🎤 Recognized Voices</div>
+            <button onClick={() => setShowProfiles(false)} style={{ background: 'none', border: 'none', fontSize: 18, cursor: 'pointer', color: '#9ca3af' }}>✕</button>
+          </div>
+          {voiceProfiles.length === 0 ? (
+            <div style={{ fontSize: 12, color: '#9ca3af', textAlign: 'center', padding: 12 }}>No voices enrolled yet</div>
+          ) : voiceProfiles.map(p => (
+            <div key={p.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #f3f4f6' }}>
+              <div>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>{p.person_name}</div>
+                <div style={{ fontSize: 11, color: '#9ca3af' }}>{p.sample_count} voice samples · last seen {new Date(p.last_seen).toLocaleDateString()}</div>
+              </div>
+              <button onClick={() => deleteVoiceProfile(p.id)} style={{ background: '#fef2f2', border: 'none', borderRadius: 8, padding: '4px 10px', fontSize: 12, color: '#b91c1c', cursor: 'pointer' }}>Remove</button>
+            </div>
+          ))}
+          <button onClick={() => { setAskingName(true); setShowProfiles(false); }} style={{ marginTop: 12, background: '#eff6ff', border: '1px solid #93c5fd', borderRadius: 10, padding: '8px 14px', fontSize: 12, color: '#1d4ed8', fontWeight: 600, cursor: 'pointer', width: '100%' }}>
+            + Enroll new voice
+          </button>
+        </div>
+      )}
+
+      {/* ── Legal Disclaimer ── */}
+      <div style={{
+        background: '#fefce8', border: '2px solid #fbbf24', borderRadius: 14,
+        padding: '14px 16px',
+      }}>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+          <span style={{ fontSize: 20, flexShrink: 0 }}>⚖️</span>
+          <div>
+            <div style={{ fontWeight: 800, fontSize: 13, color: '#92400e', marginBottom: 4 }}>
+              FOR LICENSED ATTORNEYS ONLY — INFORMATIONAL PURPOSES ONLY
+            </div>
+            <p style={{ margin: 0, fontSize: 12, color: '#78350f', lineHeight: 1.6 }}>
+              Max is an AI assistant designed exclusively for use by licensed attorneys.
+              Nothing Max says constitutes legal advice, creates an attorney-client relationship,
+              or should be relied upon as a substitute for the independent professional judgment
+              of a licensed attorney. All responses are for <strong>informational and training
+              purposes only</strong>. Do not share Max's output directly with clients as legal advice.
+              Always review, verify, and apply your own professional judgment before acting on
+              anything Max provides.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Smart Router */}
+      <div style={{ background: '#fff', borderRadius: 16, border: '1px solid #e5e7eb', padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ fontWeight: 700, fontSize: 14, color: '#111' }}>🤖 Just tell Max what you need</div>
+
+        <div style={{ display: 'flex', gap: 8 }}>
+          <input
+            value={routerInput} onChange={e => setRouterInput(e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && handleRoute()}
+            placeholder='e.g. "write me an email" or "quiz me on math"'
+            style={{
+              flex: 1, padding: '10px 14px', border: '1px solid #d1d5db',
+              borderRadius: 12, fontSize: 14, outline: 'none', background: '#f9fafb',
+            }}
+          />
+          <button onClick={toggleVoice} style={{
+            width: 42, height: 42, borderRadius: 12, border: 'none', flexShrink: 0,
+            background: listening ? '#ef4444' : '#ede9fe', color: listening ? '#fff' : '#7c3aed',
+            fontSize: 18, display: 'flex', alignItems: 'center', justifyContent: 'center',
+          }}>{listening ? '⏹' : '🎤'}</button>
+        </div>
+
+        {/* Chips */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {QUICK.map(s => (
+            <button key={s} onClick={() => setRouterInput(s)} style={{
+              fontSize: 12, padding: '4px 10px', borderRadius: 20,
+              border: '1px solid #ddd6fe', background: '#f5f3ff', color: '#7c3aed',
+              fontWeight: 500,
+            }}>{s}</button>
+          ))}
+        </div>
+
+        <button onClick={handleRoute} disabled={!routerInput.trim() || routerLoading} style={{
+          background: '#7c3aed', color: '#fff', border: 'none', borderRadius: 12,
+          padding: '12px 0', fontWeight: 700, fontSize: 14, opacity: (!routerInput.trim() || routerLoading) ? 0.5 : 1,
+          display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+        }}>
+          {routerLoading ? <><Spin /> Max is thinking…</> : "🤖 Ask Max — He'll Take It From Here"}
+        </button>
+
+        {routerResult && !routerResult.error && (
+          <div style={{ display: 'flex', gap: 10, background: '#f5f3ff', border: '1px solid #ddd6fe', borderRadius: 12, padding: 12 }}>
+            <span style={{ fontSize: 20, flexShrink: 0 }}>👨‍🏫</span>
+            <p style={{ fontSize: 13, color: '#5b21b6', margin: 0 }}>{routerResult.spoken || routerResult.message}</p>
+          </div>
+        )}
+      </div>
+
+      {/* Ask Max (direct Q&A) */}
+      <div style={{ background: '#fff', borderRadius: 16, border: '1px solid #e5e7eb', overflow: 'hidden' }}>
+        <button onClick={() => setAskOpen(v => !v)} style={{
+          width: '100%', padding: '14px 18px', background: 'none', border: 'none',
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+          fontWeight: 700, fontSize: 14, color: '#111',
+        }}>
+          <span>💬 Ask Max anything</span>
+          <span style={{ color: '#9ca3af', fontSize: 18 }}>{askOpen ? '▲' : '▼'}</span>
+        </button>
+        {askOpen && (
+          <div style={{ padding: '0 18px 18px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <textarea
+              value={askQ} onChange={e => setAskQ(e.target.value)}
+              placeholder="Ask Max any question…"
+              rows={3}
+              style={{
+                width: '100%', padding: '10px 12px', border: '1px solid #d1d5db',
+                borderRadius: 12, fontSize: 14, resize: 'vertical', outline: 'none',
+              }}
+            />
+            <button onClick={handleAsk} disabled={!askQ.trim() || askLoading} style={{
+              background: '#7c3aed', color: '#fff', border: 'none', borderRadius: 10,
+              padding: '10px 0', fontWeight: 600, fontSize: 14,
+              opacity: (!askQ.trim() || askLoading) ? 0.5 : 1,
+              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+            }}>
+              {askLoading ? <><Spin /> Thinking…</> : 'Ask Max'}
+            </button>
+            {askResult && (
+              <div style={{
+                background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 12,
+                padding: 14, fontSize: 14, color: '#166534', whiteSpace: 'pre-wrap', lineHeight: 1.6,
+              }}>{askResult}</div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Write assistant */}
+      <div style={{ background: '#fff', borderRadius: 16, border: '1px solid #e5e7eb', overflow: 'hidden' }}>
+        <button onClick={() => setWriteOpen(v => !v)} style={{
+          width: '100%', padding: '14px 18px', background: 'none', border: 'none',
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+          fontWeight: 700, fontSize: 14, color: '#111',
+        }}>
+          <span>✍️ Write something</span>
+          <span style={{ color: '#9ca3af', fontSize: 18 }}>{writeOpen ? '▲' : '▼'}</span>
+        </button>
+        {writeOpen && (
+          <div style={{ padding: '0 18px 18px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <select value={writeType} onChange={e => setWriteType(e.target.value)} style={{
+                flex: 1, padding: '8px 10px', border: '1px solid #d1d5db', borderRadius: 10, fontSize: 13,
+              }}>
+                <option value="email">Email</option>
+                <option value="letter">Letter</option>
+                <option value="text">Text message</option>
+                <option value="post">Social post</option>
+                <option value="bio">Bio</option>
+                <option value="other">Other</option>
+              </select>
+              <select value={writeTone} onChange={e => setWriteTone(e.target.value)} style={{
+                flex: 1, padding: '8px 10px', border: '1px solid #d1d5db', borderRadius: 10, fontSize: 13,
+              }}>
+                <option value="professional">Professional</option>
+                <option value="friendly">Friendly</option>
+                <option value="formal">Formal</option>
+                <option value="casual">Casual</option>
+              </select>
+            </div>
+            <input
+              value={writeSubject} onChange={e => setWriteSubject(e.target.value)}
+              placeholder="What should Max write about?"
+              style={{
+                padding: '10px 12px', border: '1px solid #d1d5db',
+                borderRadius: 12, fontSize: 14, outline: 'none',
+              }}
+            />
+            <textarea
+              value={writeBody} onChange={e => setWriteBody(e.target.value)}
+              placeholder="Any extra details or context (optional)"
+              rows={2}
+              style={{
+                padding: '10px 12px', border: '1px solid #d1d5db',
+                borderRadius: 12, fontSize: 14, resize: 'vertical', outline: 'none',
+              }}
+            />
+            <button onClick={handleWrite} disabled={!writeSubject.trim() || writeLoading} style={{
+              background: '#7c3aed', color: '#fff', border: 'none', borderRadius: 10,
+              padding: '10px 0', fontWeight: 600, fontSize: 14,
+              opacity: (!writeSubject.trim() || writeLoading) ? 0.5 : 1,
+              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+            }}>
+              {writeLoading ? <><Spin /> Writing…</> : 'Write it'}
+            </button>
+            {writeResult && (
+              <div style={{ position: 'relative' }}>
+                <div style={{
+                  background: '#fafafa', border: '1px solid #e5e7eb', borderRadius: 12,
+                  padding: 14, fontSize: 14, color: '#111', whiteSpace: 'pre-wrap', lineHeight: 1.7,
+                }}>{writeResult}</div>
+                <button onClick={() => navigator.clipboard.writeText(writeResult)} style={{
+                  position: 'absolute', top: 8, right: 8, background: '#7c3aed', color: '#fff',
+                  border: 'none', borderRadius: 8, padding: '4px 10px', fontSize: 11, fontWeight: 600,
+                }}>Copy</button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Memories */}
+      <div style={{ background: '#fff', borderRadius: 16, border: '1px solid #e5e7eb', overflow: 'hidden' }}>
+        <button onClick={() => { setMemoriesOpen(v => !v); fetchMemories(); }} style={{
+          width: '100%', padding: '14px 18px', background: 'none', border: 'none',
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+          fontWeight: 700, fontSize: 14, color: '#111',
+        }}>
+          <span>🧠 Max's memories ({memories.length})</span>
+          <span style={{ color: '#9ca3af', fontSize: 18 }}>{memoriesOpen ? '▲' : '▼'}</span>
+        </button>
+        {memoriesOpen && (
+          <div style={{ padding: '0 18px 18px' }}>
+            {memories.length === 0 ? (
+              <p style={{ fontSize: 13, color: '#9ca3af', textAlign: 'center', padding: '12px 0' }}>
+                No memories yet — Max will remember things about you as you use him.
+              </p>
+            ) : memories.map(m => (
+              <div key={m.id} style={{
+                display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start',
+                padding: '10px 0', borderBottom: '1px solid #f3f4f6',
+              }}>
+                <p style={{ fontSize: 13, color: '#374151', margin: 0, flex: 1 }}>{m.content}</p>
+                <button onClick={() => deleteMemory(m.id)} style={{
+                  border: 'none', background: 'none', color: '#d1d5db', fontSize: 16,
+                  flexShrink: 0, marginLeft: 8, padding: '2px 4px',
+                }}>✕</button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Voice notes */}
+      <div style={{ background: '#fff', borderRadius: 16, border: '1px solid #e5e7eb', overflow: 'hidden' }}>
+        <button onClick={() => { setNotesOpen(v => !v); fetchNotes(); }} style={{
+          width: '100%', padding: '14px 18px', background: 'none', border: 'none',
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+          fontWeight: 700, fontSize: 14, color: '#111',
+        }}>
+          <span>📝 Notes ({notes.length})</span>
+          <span style={{ color: '#9ca3af', fontSize: 18 }}>{notesOpen ? '▲' : '▼'}</span>
+        </button>
+        {notesOpen && (
+          <div style={{ padding: '0 18px 18px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                value={newNote} onChange={e => setNewNote(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && saveNote()}
+                placeholder="Add a note…"
+                style={{
+                  flex: 1, padding: '9px 12px', border: '1px solid #d1d5db',
+                  borderRadius: 10, fontSize: 13, outline: 'none',
+                }}
+              />
+              <button onClick={saveNote} disabled={noteSaving || !newNote.trim()} style={{
+                background: '#7c3aed', color: '#fff', border: 'none', borderRadius: 10,
+                padding: '9px 16px', fontWeight: 600, fontSize: 13,
+                opacity: (noteSaving || !newNote.trim()) ? 0.5 : 1,
+              }}>Save</button>
+            </div>
+            {notes.map(n => (
+              <div key={n.id} style={{
+                display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start',
+                background: '#fafafa', border: '1px solid #f3f4f6',
+                borderRadius: 10, padding: '10px 12px',
+              }}>
+                <p style={{ fontSize: 13, color: '#374151', margin: 0, flex: 1, whiteSpace: 'pre-wrap' }}>{n.content}</p>
+                <button onClick={() => deleteNote(n.id)} style={{
+                  border: 'none', background: 'none', color: '#d1d5db', fontSize: 16,
+                  flexShrink: 0, marginLeft: 8,
+                }}>✕</button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Law firm accounts Max can set up automatically
+// paid: true  →  permission required + trial tracked automatically
+const LAW_FIRM_PACK = [
+  { name: 'Google Business Profile', url: 'https://business.google.com',                      task: 'create a new Google Business Profile for my law firm' },
+  { name: 'Yelp for Business',        url: 'https://biz.yelp.com/signup',                      task: 'sign up for a Yelp for Business account for my law firm' },
+  { name: 'Avvo',                     url: 'https://www.avvo.com/lawyers/signup',               task: 'create a free attorney profile on Avvo', paid: true, trial_days: 30, monthly_cost: '$100–200/mo', note: 'Free profile available; premium placement requires billing info' },
+  { name: 'FindLaw',                  url: 'https://lawyers.findlaw.com/signup',                task: 'create an attorney listing on FindLaw',  paid: true, trial_days: 30, monthly_cost: '$50+/mo',     note: 'Lead generation plans require a credit card' },
+  { name: 'Justia',                   url: 'https://www.justia.com/lawyers/claim-profile',      task: 'claim or create a lawyer profile on Justia' },
+  { name: 'Super Lawyers',            url: 'https://www.superlawyers.com/attorney/registration', task: 'register an attorney profile on Super Lawyers', paid: true, trial_days: 14, monthly_cost: '$60+/mo', note: 'Premium badge requires a subscription after the trial' },
+  { name: 'LinkedIn',                 url: 'https://www.linkedin.com/signup',                   task: 'create a LinkedIn account for my law firm' },
+  { name: 'Facebook Business',        url: 'https://www.facebook.com/pages/create',             task: 'create a Facebook Business page for my law firm' },
+];
+
+// Push a credential into the browser's built-in password manager (→ iCloud Keychain on iPhone Safari)
+async function pushToKeychain(siteUrl, username, password, siteName) {
+  if (!window.PasswordCredential) return false;
+  try {
+    const cred = new window.PasswordCredential({ id: username, password, name: siteName });
+    await navigator.credentials.store(cred);
+    return true;
+  } catch { return false; }
+}
+
+// ── VaultTab — credential vault + browser automation ─────────────────────────
+function VaultTab({ onBadgeChange }) {
+  const [creds, setCreds]           = useState([]);
+  const [loading, setLoading]       = useState(false);
+  const [showPw, setShowPw]         = useState({});
+  const [copied, setCopied]         = useState({});
+  const [keychainSaved, setKeychainSaved] = useState({});
+  const [addOpen, setAddOpen]       = useState(false);
+  const [browseOpen, setBrowseOpen] = useState(false);
+  const [packOpen, setPackOpen]     = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState(null);
+
+  // Add form
+  const [addSite, setAddSite]   = useState('');
+  const [addUrl, setAddUrl]     = useState('');
+  const [addUser, setAddUser]   = useState('');
+  const [addPw, setAddPw]       = useState('');
+  const [addNotes, setAddNotes] = useState('');
+  const [addSaving, setAddSaving] = useState(false);
+
+  // Browse
+  const [browseUrl, setBrowseUrl]   = useState('');
+  const [browseTask, setBrowseTask] = useState('sign me up for an account');
+  const [browseBusy, setBrowseBusy] = useState(false);
+  const [browseResult, setBrowseResult] = useState(null);
+  // After a browse succeeds → offer trial tracking
+  const [browseTrialOpen, setBrowseTrialOpen] = useState(false);
+  const [browseTrialDays, setBrowseTrialDays] = useState('');
+  const [browseTrialCost, setBrowseTrialCost] = useState('');
+  const [browseTrialSaving, setBrowseTrialSaving] = useState(false);
+
+  // Law firm pack
+  const [packQueue, setPackQueue]     = useState([]);   // items queued to run
+  const [packStatus, setPackStatus]   = useState({});   // name → 'pending'|'running'|'done'|'error'
+  const [packRunning, setPackRunning] = useState(false);
+  // Permission gate for paid sites
+  const [permModal, setPermModal]     = useState(null);  // { items: [...paid items], onConfirm }
+
+  // Trial tracker
+  const [trials, setTrials]           = useState([]);
+  const [trialAction, setTrialAction] = useState({}); // id → 'keeping'|'cancelling'
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const [cr, tr] = await Promise.all([
+        fetch('/api/vault',   { credentials: 'include' }),
+        fetch('/api/trials',  { credentials: 'include' }),
+      ]);
+      if (cr.ok) { const d = await cr.json(); setCreds(d.credentials || []); }
+      if (tr.ok) {
+        const d = await tr.json();
+        const active = (d.trials || []).filter(t => t.status === 'active' || t.status === 'expiring');
+        setTrials(d.trials || []);
+        const expiring = (d.trials || []).filter(t => t.status === 'active' && t.days_left !== null && t.days_left <= 7).length;
+        onBadgeChange?.(expiring);
+      }
+    } catch { /* ignore */ } finally { setLoading(false); }
+  };
+
+  useEffect(() => { load(); }, []);
+
+  const copyText = (id, text) => {
+    navigator.clipboard.writeText(text).catch(() => {});
+    setCopied(v => ({ ...v, [id]: true }));
+    setTimeout(() => setCopied(v => ({ ...v, [id]: false })), 1500);
+  };
+
+  const saveToPhone = async (c) => {
+    const ok = await pushToKeychain(c.site_url || `https://${c.site_name}`, c.username, c.password, c.site_name);
+    if (ok) {
+      setKeychainSaved(v => ({ ...v, [c.id]: true }));
+    } else {
+      // Keychain API unavailable — copy both so user can add manually
+      navigator.clipboard.writeText(`${c.username}\t${c.password}`).catch(() => {});
+      alert(`Copied username + password for ${c.site_name}.\n\nIn Safari: open Settings → Passwords → + to add manually.`);
+    }
+  };
+
+  const addCred = async e => {
+    e.preventDefault();
+    if (!addSite || !addUser || !addPw) return;
+    setAddSaving(true);
+    try {
+      const r = await fetch('/api/vault', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ site_name: addSite, site_url: addUrl, username: addUser, password: addPw, notes: addNotes }),
+      });
+      if (r.ok) {
+        setAddOpen(false);
+        setAddSite(''); setAddUrl(''); setAddUser(''); setAddPw(''); setAddNotes('');
+        load();
+        // Offer to save to iPhone right away
+        pushToKeychain(addUrl || `https://${addSite}`, addUser, addPw, addSite).catch(() => {});
+      }
+    } catch { /* ignore */ } finally { setAddSaving(false); }
+  };
+
+  const deleteCred = async id => {
+    try {
+      await fetch(`/api/vault/${id}`, { method: 'DELETE', credentials: 'include' });
+      setCreds(c => c.filter(x => x.id !== id));
+      setDeleteConfirm(null);
+    } catch { /* ignore */ }
+  };
+
+  const browse = async e => {
+    e.preventDefault();
+    if (!browseUrl) return;
+    setBrowseBusy(true);
+    setBrowseResult(null);
+    try {
+      const r = await fetch('/api/teacher/browse', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: browseUrl, task: browseTask }),
+      });
+      const d = await r.json();
+      setBrowseResult(d);
+      if (d.credentials_saved) {
+        load();
+        // Auto-push to keychain
+        pushToKeychain(browseUrl, d.username || '', d.plan?.generated_password || '', d.site_name || '').catch(() => {});
+      }
+    } catch (e) { setBrowseResult({ error: e.message }); } finally { setBrowseBusy(false); }
+  };
+
+  // Create a trial record after a successful paid sign-up
+  const createTrial = async (item, credentialId) => {
+    await fetch('/api/trials', {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        site_name: item.name,
+        site_url: item.url,
+        credential_id: credentialId || null,
+        monthly_cost: item.monthly_cost || null,
+        trial_days: item.trial_days || null,
+      }),
+    }).catch(() => {});
+  };
+
+  // Run law firm pack items one by one
+  const runPack = async (selected, permittedPaid = new Set()) => {
+    if (!selected.length) return;
+    setPackRunning(true);
+    const statusInit = {};
+    selected.forEach(s => { statusInit[s.name] = 'pending'; });
+    setPackStatus(statusInit);
+
+    for (const item of selected) {
+      if (item.paid && !permittedPaid.has(item.name)) {
+        setPackStatus(v => ({ ...v, [item.name]: 'skipped' }));
+        continue;
+      }
+      setPackStatus(v => ({ ...v, [item.name]: 'running' }));
+      try {
+        const r = await fetch('/api/teacher/browse', {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: item.url, task: item.task }),
+        });
+        const d = await r.json();
+        if (d.credentials_saved) {
+          pushToKeychain(item.url, d.username || '', d.plan?.generated_password || '', item.name).catch(() => {});
+          if (item.paid) createTrial(item, d.credential_id || null);
+        }
+        setPackStatus(v => ({ ...v, [item.name]: d.ok ? 'done' : 'error' }));
+      } catch { setPackStatus(v => ({ ...v, [item.name]: 'error' })); }
+    }
+    load();
+    setPackRunning(false);
+  };
+
+  // Start pack — check for paid sites first
+  const startPack = () => {
+    const selected = LAW_FIRM_PACK.filter(i => packQueue.includes(i.name));
+    const paidItems = selected.filter(i => i.paid);
+    if (paidItems.length) {
+      setPermModal({
+        items: paidItems,
+        onConfirm: (approved) => {
+          setPermModal(null);
+          const permitted = new Set(approved.map(i => i.name));
+          runPack(selected, permitted);
+        },
+        onCancel: () => {
+          setPermModal(null);
+          runPack(selected, new Set()); // run free sites only
+        },
+      });
+    } else {
+      runPack(selected, new Set());
+    }
+  };
+
+  // Trial keep / cancel
+  const keepTrial = async (id) => {
+    setTrialAction(v => ({ ...v, [id]: 'keeping' }));
+    await fetch(`/api/trials/${id}/keep`, { method: 'POST', credentials: 'include' }).catch(() => {});
+    load();
+    setTrialAction(v => { const n = { ...v }; delete n[id]; return n; });
+  };
+
+  const cancelTrial = async (id) => {
+    setTrialAction(v => ({ ...v, [id]: 'cancelling' }));
+    await fetch(`/api/trials/${id}/cancel`, { method: 'POST', credentials: 'include' }).catch(() => {});
+    load();
+    setTrialAction(v => { const n = { ...v }; delete n[id]; return n; });
+  };
+
+  const saveBrowseTrial = async () => {
+    if (!browseResult?.site_name) return;
+    setBrowseTrialSaving(true);
+    await fetch('/api/trials', {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        site_name: browseResult.site_name,
+        site_url: browseUrl,
+        credential_id: browseResult.credential_id || null,
+        monthly_cost: browseTrialCost || null,
+        trial_days: browseTrialDays ? parseInt(browseTrialDays, 10) : null,
+      }),
+    }).catch(() => {});
+    setBrowseTrialOpen(false); setBrowseTrialDays(''); setBrowseTrialCost('');
+    setBrowseTrialSaving(false);
+    load();
+  };
+
+  const S = {
+    card: {
+      background: '#fff', borderRadius: 14, padding: '14px 16px',
+      border: '1px solid #e5e7eb', marginBottom: 10,
+      boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+    },
+    label: { fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: 0.5 },
+    input: {
+      width: '100%', padding: '9px 12px', border: '1px solid #d1d5db',
+      borderRadius: 10, fontSize: 14, outline: 'none',
+    },
+    btn: (color = '#7c3aed') => ({
+      background: color, color: '#fff', border: 'none', borderRadius: 10,
+      padding: '9px 18px', fontSize: 13, fontWeight: 700, cursor: 'pointer',
+    }),
+  };
+
+  const hasKeychain = typeof window !== 'undefined' && !!window.PasswordCredential;
+
+  // Active trials (show all that aren't kept/cancelled)
+  const activeTrials = trials.filter(t => t.status === 'active' || t.status === 'expiring');
+
+  return (
+    <div style={{ paddingTop: 20 }}>
+
+      {/* ── Permission modal for paid sites ── */}
+      {permModal && (
+        <div style={{
+          position: 'fixed', inset: 0, zIndex: 200,
+          background: 'rgba(0,0,0,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20,
+        }}>
+          <div style={{ background: '#fff', borderRadius: 18, padding: 24, maxWidth: 400, width: '100%', boxShadow: '0 24px 80px rgba(0,0,0,0.4)' }}>
+            <h3 style={{ margin: '0 0 6px', fontSize: 17, fontWeight: 800 }}>💳 Paid Sites — Permission Required</h3>
+            <p style={{ margin: '0 0 14px', fontSize: 13, color: '#374151' }}>
+              These sites may charge money. Max found {permModal.items.length} in your selection.
+              Grant permission for each one you're OK with, or skip them.
+            </p>
+            {permModal.items.map(item => (
+              <div key={item.name} style={{
+                borderRadius: 10, padding: '10px 14px', marginBottom: 8,
+                background: '#fffbeb', border: '1px solid #fde68a',
+              }}>
+                <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 2 }}>{item.name}</div>
+                <div style={{ fontSize: 12, color: '#92400e', marginBottom: 2 }}>{item.note}</div>
+                <div style={{ fontSize: 12, color: '#6b7280' }}>
+                  {item.trial_days && <span>{item.trial_days}-day free trial · </span>}
+                  {item.monthly_cost && <span>then {item.monthly_cost}</span>}
+                </div>
+              </div>
+            ))}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 16 }}>
+              <button
+                onClick={() => permModal.onConfirm(permModal.items)}
+                style={{ ...S.btn('#d97706'), width: '100%', padding: '11px 0', fontSize: 14 }}>
+                ✅ Yes — Max can sign up for all of these
+              </button>
+              <button
+                onClick={permModal.onCancel}
+                style={{ ...S.btn('#6b7280'), width: '100%', padding: '11px 0', fontSize: 14 }}>
+                Skip paid sites — free ones only
+              </button>
+              <button
+                onClick={() => setPermModal(null)}
+                style={{ background: 'none', border: 'none', color: '#9ca3af', fontSize: 13, cursor: 'pointer', padding: '4px 0' }}>
+                Cancel everything
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Active trial tracker ── */}
+      {activeTrials.length > 0 && (
+        <div style={{ marginBottom: 20 }}>
+          <h3 style={{ margin: '0 0 10px', fontSize: 14, fontWeight: 700, color: '#111', display: 'flex', alignItems: 'center', gap: 8 }}>
+            ⏰ Free Trials
+            {activeTrials.filter(t => t.days_left !== null && t.days_left <= 7).length > 0 && (
+              <span style={{ background: '#f59e0b', color: '#fff', borderRadius: 20, padding: '1px 9px', fontSize: 11, fontWeight: 800 }}>
+                {activeTrials.filter(t => t.days_left !== null && t.days_left <= 7).length} expiring soon
+              </span>
+            )}
+          </h3>
+          {activeTrials.map(t => {
+            const urgent = t.days_left !== null && t.days_left <= 7;
+            const acting = trialAction[t.id];
+            return (
+              <div key={t.id} style={{
+                ...S.card,
+                border: `2px solid ${urgent ? '#f59e0b' : '#e5e7eb'}`,
+                background: urgent ? '#fffbeb' : '#fff',
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 6 }}>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: 14 }}>{t.site_name}</div>
+                    {t.monthly_cost && (
+                      <div style={{ fontSize: 12, color: '#6b7280', marginTop: 2 }}>
+                        {t.monthly_cost} after trial
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    {t.days_left !== null ? (
+                      <div style={{ fontWeight: 800, fontSize: 15, color: urgent ? '#d97706' : '#374151' }}>
+                        {t.days_left <= 0 ? 'Today!' : `${t.days_left}d left`}
+                      </div>
+                    ) : t.trial_end ? (
+                      <div style={{ fontSize: 12, color: '#6b7280' }}>
+                        Ends {new Date(t.trial_end).toLocaleDateString()}
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: 12, color: '#9ca3af' }}>No end date</div>
+                    )}
+                  </div>
+                </div>
+                {urgent && (
+                  <p style={{ margin: '0 0 8px', fontSize: 12, color: '#92400e', fontWeight: 600 }}>
+                    Do you want to keep this subscription or cancel it?
+                  </p>
+                )}
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    onClick={() => keepTrial(t.id)}
+                    disabled={!!acting}
+                    style={{ ...S.btn('#16a34a'), flex: 1, fontSize: 12, padding: '7px 0', opacity: acting ? 0.6 : 1 }}>
+                    {acting === 'keeping' ? 'Saving…' : '✅ Keep it'}
+                  </button>
+                  <button
+                    onClick={() => cancelTrial(t.id)}
+                    disabled={!!acting}
+                    style={{ ...S.btn('#dc2626'), flex: 1, fontSize: 12, padding: '7px 0', opacity: acting ? 0.6 : 1 }}>
+                    {acting === 'cancelling' ? 'Removing…' : '❌ Cancel & remove'}
+                  </button>
+                </div>
+                <p style={{ margin: '6px 0 0', fontSize: 10, color: '#9ca3af' }}>
+                  Started {new Date(t.trial_start).toLocaleDateString()}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Header row */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+        <div>
+          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>🔑 Vault</h2>
+          <p style={{ margin: '2px 0 0', fontSize: 12, color: '#6b7280' }}>
+            {creds.length} saved login{creds.length !== 1 ? 's' : ''} — encrypted end-to-end
+          </p>
+        </div>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          <button onClick={() => { setPackOpen(v => !v); setBrowseOpen(false); setAddOpen(false); }}
+            style={{ ...S.btn('#0f766e'), padding: '7px 12px', fontSize: 11 }}>
+            🏛️ Firm Setup
+          </button>
+          <button onClick={() => { setBrowseOpen(v => !v); setPackOpen(false); setAddOpen(false); }}
+            style={{ ...S.btn('#059669'), padding: '7px 12px', fontSize: 11 }}>
+            🌐 Auto Sign-Up
+          </button>
+          <button onClick={() => { setAddOpen(v => !v); setPackOpen(false); setBrowseOpen(false); }}
+            style={{ ...S.btn(), padding: '7px 12px', fontSize: 11 }}>
+            + Add
+          </button>
+        </div>
+      </div>
+
+      {/* Law firm starter pack */}
+      {packOpen && (
+        <div style={{ ...S.card, border: '1px solid #99f6e4', background: '#f0fdfa', marginBottom: 16 }}>
+          <p style={{ margin: '0 0 4px', fontSize: 14, fontWeight: 700, color: '#134e4a' }}>
+            🏛️ Law Firm Starter Pack
+          </p>
+          <p style={{ margin: '0 0 12px', fontSize: 12, color: '#115e59' }}>
+            Max signs your firm up for all these accounts automatically. Credentials saved to Vault + pushed to your iPhone.
+          </p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 12 }}>
+            {LAW_FIRM_PACK.map(item => {
+              const st = packStatus[item.name];
+              const checked = packQueue.includes(item.name);
+              return (
+                <label key={item.name} style={{
+                  display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px',
+                  borderRadius: 8, background: '#fff', border: '1px solid #d1fae5',
+                  cursor: packRunning ? 'default' : 'pointer',
+                }}>
+                  <input type="checkbox" checked={checked} disabled={packRunning}
+                    onChange={() => setPackQueue(q => checked ? q.filter(n => n !== item.name) : [...q, item.name])}
+                  />
+                  <span style={{ flex: 1, fontSize: 13, fontWeight: 500 }}>{item.name}</span>
+                  <span style={{ fontSize: 11, color: item.paid ? '#d97706' : '#6b7280' }}>
+                    {item.paid ? '💳 trial' : ''}
+                  </span>
+                  <span style={{ fontSize: 12 }}>
+                    {st === 'running' ? '⏳' : st === 'done' ? '✅' : st === 'error' ? '❌' : st === 'skipped' ? '⏭️' : st === 'pending' ? '⌛' : ''}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button onClick={() => setPackQueue(LAW_FIRM_PACK.map(i => i.name))} disabled={packRunning}
+              style={{ ...S.btn('#0f766e'), fontSize: 12, padding: '7px 14px', flex: 1 }}>
+              Select All
+            </button>
+            <button
+              onClick={startPack}
+              disabled={packRunning || !packQueue.length}
+              style={{ ...S.btn('#059669'), fontSize: 12, padding: '7px 14px', flex: 2, opacity: (!packQueue.length || packRunning) ? 0.5 : 1 }}>
+              {packRunning ? '⏳ Max is working…' : `🚀 Set Up ${packQueue.length} Account${packQueue.length !== 1 ? 's' : ''}`}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Single site browser automation */}
+      {browseOpen && (
+        <div style={{ ...S.card, border: '1px solid #d1fae5', background: '#f0fdf4', marginBottom: 16 }}>
+          <p style={{ margin: '0 0 12px', fontSize: 13, fontWeight: 600, color: '#065f46' }}>
+            🤖 Max opens the website, fills the form, saves your login automatically.
+          </p>
+          <form onSubmit={browse} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div>
+              <label style={S.label}>Website URL</label>
+              <input style={S.input} placeholder="e.g. yelp.com or https://example.com/signup"
+                value={browseUrl} onChange={e => setBrowseUrl(e.target.value)} required />
+            </div>
+            <div>
+              <label style={S.label}>Task for Max</label>
+              <input style={S.input} placeholder="sign me up for an account"
+                value={browseTask} onChange={e => setBrowseTask(e.target.value)} />
+            </div>
+            <button type="submit" disabled={browseBusy} style={{ ...S.btn('#059669'), opacity: browseBusy ? 0.6 : 1 }}>
+              {browseBusy ? '⏳ Max is working…' : '🚀 Go — Max handles it'}
+            </button>
+          </form>
+          {browseResult && (
+            <div style={{ marginTop: 12 }}>
+              <div style={{ padding: '10px 14px', borderRadius: 10, fontSize: 13,
+                background: browseResult.error ? '#fef2f2' : '#ecfdf5',
+                color: browseResult.error ? '#b91c1c' : '#065f46',
+                border: `1px solid ${browseResult.error ? '#fecaca' : '#a7f3d0'}`,
+              }}>
+                {browseResult.error
+                  ? `❌ ${browseResult.error}${browseResult.hint ? ' — ' + browseResult.hint : ''}`
+                  : browseResult.credentials_saved
+                    ? `✅ Signed up on ${browseResult.site_name} — login saved to Vault${hasKeychain ? ' + iPhone' : ''}!`
+                    : `ℹ️ ${browseResult.message || 'Done'}`
+                }
+              </div>
+              {/* Trial tracking offer — shown after any successful sign-up */}
+              {browseResult.credentials_saved && !browseTrialOpen && (
+                <button onClick={() => setBrowseTrialOpen(true)}
+                  style={{ marginTop: 8, fontSize: 12, color: '#d97706', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 8, padding: '6px 12px', fontWeight: 600, cursor: 'pointer' }}>
+                  💳 Is this a free trial? Track it →
+                </button>
+              )}
+              {browseTrialOpen && (
+                <div style={{ marginTop: 8, padding: '12px 14px', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 10 }}>
+                  <p style={{ margin: '0 0 8px', fontSize: 12, fontWeight: 700, color: '#92400e' }}>
+                    Max will remind you before the trial ends and ask if you want to keep it or cancel.
+                  </p>
+                  <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+                    <div style={{ flex: 1 }}>
+                      <label style={S.label}>Trial length (days)</label>
+                      <input style={S.input} type="number" placeholder="30" value={browseTrialDays} onChange={e => setBrowseTrialDays(e.target.value)} />
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <label style={S.label}>Monthly cost after trial</label>
+                      <input style={S.input} placeholder="$49/mo" value={browseTrialCost} onChange={e => setBrowseTrialCost(e.target.value)} />
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button onClick={saveBrowseTrial} disabled={browseTrialSaving}
+                      style={{ ...S.btn('#d97706'), flex: 1, fontSize: 12, opacity: browseTrialSaving ? 0.6 : 1 }}>
+                      {browseTrialSaving ? 'Saving…' : '⏰ Track this trial'}
+                    </button>
+                    <button onClick={() => setBrowseTrialOpen(false)}
+                      style={{ ...S.btn('#6b7280'), padding: '9px 14px', fontSize: 12 }}>
+                      Skip
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Add credential form */}
+      {addOpen && (
+        <div style={{ ...S.card, border: '1px solid #ddd6fe', background: '#faf5ff', marginBottom: 16 }}>
+          <h3 style={{ margin: '0 0 12px', fontSize: 14, fontWeight: 700 }}>Add Login Manually</h3>
+          <form onSubmit={addCred} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <div>
+                <label style={S.label}>Site Name *</label>
+                <input style={S.input} placeholder="Yelp" value={addSite} onChange={e => setAddSite(e.target.value)} required />
+              </div>
+              <div>
+                <label style={S.label}>URL</label>
+                <input style={S.input} placeholder="https://yelp.com" value={addUrl} onChange={e => setAddUrl(e.target.value)} />
+              </div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <div>
+                <label style={S.label}>Username / Email *</label>
+                <input style={S.input} placeholder="you@email.com" value={addUser} onChange={e => setAddUser(e.target.value)} required />
+              </div>
+              <div>
+                <label style={S.label}>Password *</label>
+                <input style={S.input} type="password" placeholder="••••••••" value={addPw} onChange={e => setAddPw(e.target.value)} required />
+              </div>
+            </div>
+            <div>
+              <label style={S.label}>Notes</label>
+              <input style={S.input} placeholder="optional notes" value={addNotes} onChange={e => setAddNotes(e.target.value)} />
+            </div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="submit" disabled={addSaving} style={{ ...S.btn(), flex: 1, opacity: addSaving ? 0.6 : 1 }}>
+                {addSaving ? 'Saving…' : 'Save to Vault'}
+              </button>
+              <button type="button" onClick={() => setAddOpen(false)} style={{ ...S.btn('#6b7280'), flex: 1 }}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Credential list */}
+      {loading && <div style={{ textAlign: 'center', padding: 40, color: '#9ca3af' }}>Loading vault…</div>}
+      {!loading && creds.length === 0 && (
+        <div style={{ textAlign: 'center', padding: 48, color: '#9ca3af' }}>
+          <div style={{ fontSize: 40, marginBottom: 12 }}>🔐</div>
+          <p style={{ margin: 0, fontSize: 14 }}>Vault is empty.</p>
+          <p style={{ margin: '6px 0 0', fontSize: 13 }}>
+            Tap <strong>Firm Setup</strong> and Max signs your firm up for all the key accounts — no typing required.
+          </p>
+        </div>
+      )}
+      {creds.map(c => (
+        <div key={c.id} style={S.card}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                <span style={{ fontSize: 16 }}>🔑</span>
+                <strong style={{ fontSize: 15 }}>{c.site_name}</strong>
+                {c.site_url && (
+                  <a href={c.site_url} target="_blank" rel="noreferrer"
+                    style={{ fontSize: 11, color: '#7c3aed', textDecoration: 'none' }}>↗ open</a>
+                )}
+              </div>
+
+              {/* Username */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                <span style={{ ...S.label, minWidth: 68 }}>Username</span>
+                <span style={{ fontSize: 13, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {c.username}
+                </span>
+                <button onClick={() => copyText(`u-${c.id}`, c.username)} style={{
+                  background: 'none', border: '1px solid #e5e7eb', borderRadius: 6,
+                  padding: '2px 8px', fontSize: 11, cursor: 'pointer',
+                  color: copied[`u-${c.id}`] ? '#059669' : '#6b7280',
+                }}>
+                  {copied[`u-${c.id}`] ? '✓' : 'Copy'}
+                </button>
+              </div>
+
+              {/* Password */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ ...S.label, minWidth: 68 }}>Password</span>
+                <span style={{ fontSize: 13, flex: 1, fontFamily: 'monospace', letterSpacing: showPw[c.id] ? 0 : 2 }}>
+                  {showPw[c.id] ? c.password : '••••••••'}
+                </span>
+                <button onClick={() => setShowPw(v => ({ ...v, [c.id]: !v[c.id] }))} style={{
+                  background: 'none', border: '1px solid #e5e7eb', borderRadius: 6,
+                  padding: '2px 8px', fontSize: 11, color: '#6b7280', cursor: 'pointer',
+                }}>
+                  {showPw[c.id] ? 'Hide' : 'Show'}
+                </button>
+                <button onClick={() => copyText(`p-${c.id}`, c.password)} style={{
+                  background: 'none', border: '1px solid #e5e7eb', borderRadius: 6,
+                  padding: '2px 8px', fontSize: 11, cursor: 'pointer',
+                  color: copied[`p-${c.id}`] ? '#059669' : '#6b7280',
+                }}>
+                  {copied[`p-${c.id}`] ? '✓' : 'Copy'}
+                </button>
+              </div>
+
+              {/* Save to iPhone button */}
+              <div style={{ marginTop: 8 }}>
+                {keychainSaved[c.id] ? (
+                  <span style={{ fontSize: 11, color: '#059669', fontWeight: 600 }}>✅ Saved to iPhone passwords</span>
+                ) : (
+                  <button onClick={() => saveToPhone(c)} style={{
+                    background: 'none', border: '1px solid #d1d5db', borderRadius: 8,
+                    padding: '4px 10px', fontSize: 11, color: '#374151', cursor: 'pointer',
+                    display: 'inline-flex', alignItems: 'center', gap: 4,
+                  }}>
+                    📱 Save to iPhone
+                  </button>
+                )}
+              </div>
+
+              {c.notes && (
+                <p style={{ margin: '6px 0 0', fontSize: 12, color: '#9ca3af' }}>{c.notes}</p>
+              )}
+            </div>
+
+            {/* Delete */}
+            <div style={{ marginLeft: 8, flexShrink: 0 }}>
+              {deleteConfirm === c.id ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <button onClick={() => deleteCred(c.id)} style={{ ...S.btn('#dc2626'), padding: '4px 10px', fontSize: 11 }}>
+                    Delete
+                  </button>
+                  <button onClick={() => setDeleteConfirm(null)} style={{ ...S.btn('#6b7280'), padding: '4px 10px', fontSize: 11 }}>
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button onClick={() => setDeleteConfirm(c.id)} style={{
+                  background: 'none', border: 'none', color: '#d1d5db', fontSize: 18, cursor: 'pointer', padding: 4,
+                }}>✕</button>
+              )}
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// Platform metadata
+const PLATFORMS = [
+  {
+    id: 'facebook', label: 'Facebook', emoji: '📘', color: '#1877F2',
+    fields: [
+      { key: 'page_id',    label: 'Page ID',          placeholder: '123456789012345' },
+      { key: 'page_token', label: 'Page Access Token', placeholder: 'EAABwzLixnjYBAB...', secret: true },
+    ],
+    help: 'Get these from Meta for Developers → Your App → Tools → Graph API Explorer → select your Page.',
+  },
+  {
+    id: 'instagram', label: 'Instagram', emoji: '📸', color: '#E1306C',
+    fields: [
+      { key: 'ig_user_id', label: 'Instagram Business ID', placeholder: '17841234567890' },
+      { key: 'page_token', label: 'Page Access Token',     placeholder: 'EAABwzLixnjYBAB...', secret: true },
+    ],
+    help: 'Instagram uses the same token as your Facebook Page. You need an Instagram Business account connected to your Facebook Page.',
+  },
+  {
+    id: 'twitter', label: 'X / Twitter', emoji: '🐦', color: '#000',
+    fields: [
+      { key: 'consumer_key',        label: 'API Key',               placeholder: 'aBcDeFgH...' },
+      { key: 'consumer_secret',     label: 'API Secret',            placeholder: 'xYzWwww...', secret: true },
+      { key: 'access_token',        label: 'Access Token',          placeholder: '1234567-aBcD...' },
+      { key: 'access_token_secret', label: 'Access Token Secret',   placeholder: 'qRsTuVwX...', secret: true },
+    ],
+    help: 'Get all 4 keys from developer.x.com → Your App → Keys and tokens.',
+  },
+  {
+    id: 'linkedin', label: 'LinkedIn', emoji: '💼', color: '#0A66C2',
+    fields: [
+      { key: 'access_token', label: 'Access Token',  placeholder: 'AQVy...', secret: true },
+      { key: 'author_urn',   label: 'Author URN',    placeholder: 'urn:li:organization:12345 or urn:li:person:xxxx' },
+    ],
+    help: 'Get an access token from LinkedIn Developers → Auth → OAuth 2.0 tools. Your URN is your LinkedIn profile/company ID.',
+  },
+  {
+    id: 'tiktok', label: 'TikTok', emoji: '🎵', color: '#010101',
+    fields: [
+      { key: 'access_token', label: 'Access Token', placeholder: 'act.xxxxxyyyyyyy...', secret: true },
+    ],
+    help: 'Get an access token from developers.tiktok.com → Your App → Manage → Auth.',
+  },
+];
+
+// ── TutorTab — all grades, phonics, foreign language learning ────────────────
+const GRADE_LEVELS = [
+  { id: 'K-2',    label: 'K–2',     emoji: '🐣', desc: 'Ages 5–8' },
+  { id: '3-5',    label: '3–5',     emoji: '🌟', desc: 'Ages 8–11' },
+  { id: '6-8',    label: '6–8',     emoji: '📚', desc: 'Ages 11–14' },
+  { id: '9-12',   label: '9–12',    emoji: '🎓', desc: 'Ages 14–18' },
+  { id: 'College',label: 'College', emoji: '🏛️', desc: 'University' },
+  { id: 'Adult',  label: 'Adult',   emoji: '👤', desc: 'Lifelong learner' },
+];
+
+const SUBJECTS = [
+  { id: 'math',       label: 'Math',        emoji: '🔢' },
+  { id: 'reading',    label: 'Reading',     emoji: '📖' },
+  { id: 'science',    label: 'Science',     emoji: '🔬' },
+  { id: 'history',    label: 'History',     emoji: '🌍' },
+  { id: 'english',    label: 'English',     emoji: '✍️' },
+  { id: 'programming',label: 'Coding',      emoji: '💻' },
+  { id: 'biology',    label: 'Biology',     emoji: '🧬' },
+  { id: 'chemistry',  label: 'Chemistry',   emoji: '⚗️' },
+  { id: 'physics',    label: 'Physics',     emoji: '⚡' },
+  { id: 'algebra',    label: 'Algebra',     emoji: '📐' },
+  { id: 'geometry',   label: 'Geometry',    emoji: '📏' },
+  { id: 'calculus',   label: 'Calculus',    emoji: '∫' },
+  { id: 'statistics', label: 'Stats',       emoji: '📊' },
+  { id: 'test_prep',  label: 'Test Prep',   emoji: '📝' },
+  { id: 'art',        label: 'Art/Music',   emoji: '🎨' },
+  { id: 'general',    label: 'General',     emoji: '🤖' },
+];
+
+const LANGUAGES = [
+  'Spanish','French','German','Italian','Portuguese','Mandarin Chinese',
+  'Japanese','Korean','Arabic','Russian','Hindi','Vietnamese','Tagalog',
+  'Greek','Latin','Turkish','Polish','Dutch','Hebrew','Swahili',
+];
+
+const BREAK_ALERTS = [
+  { minutes: 25, color: '#fbbf24', bg: '#fefce8', msg: "You've been studying for 25 minutes — nice work! 🌟 A short 5-minute break helps your brain lock in what you learned." },
+  { minutes: 45, color: '#f97316', bg: '#fff7ed', msg: "45 minutes of focused learning! 🧠 Your brain needs a break now to move things into long-term memory." },
+  { minutes: 60, color: '#ef4444', bg: '#fef2f2', msg: "1 hour straight! ⏰ Take a real break — walk around, drink some water. You've earned it and your brain will thank you." },
+];
+
+function TutorTab() {
+  // Mode: tutor | phonics | language
+  const [mode, setMode]           = useState('tutor');
+  const [grade, setGrade]         = useState('6-8');
+  const [subject, setSubject]     = useState('math');
+  const [setupDone, setSetupDone] = useState(false);
+
+  // Tutor chat
+  const [messages, setMessages]   = useState([]);
+  const [input, setInput]         = useState('');
+  const [loading, setLoading]     = useState(false);
+  const [quizMode, setQuizMode]   = useState(false);
+  const [currentQuiz, setCurrentQuiz] = useState(null);
+  const [quizAnswer, setQuizAnswer] = useState('');
+  const [quizResult, setQuizResult] = useState(null);
+  const [checkingAnswer, setCheckingAnswer] = useState(false);
+
+  // Phonics
+  const [phonicsWord, setPhonicWord] = useState('');
+  const [phonicsLang, setPhonicLang] = useState('English');
+  const [phonicsResult, setPhonicResult] = useState(null);
+  const [phonicsLoading, setPhonicLoading] = useState(false);
+
+  // Language learning
+  const [targetLang, setTargetLang]   = useState('Spanish');
+  const [langMode, setLangMode]       = useState('vocab');
+  const [langLevel, setLangLevel]     = useState('beginner');
+  const [langInput, setLangInput]     = useState('');
+  const [langHistory, setLangHistory] = useState([]);
+  const [langResult, setLangResult]   = useState(null);
+  const [langLoading, setLangLoading] = useState(false);
+
+  // Study timer
+  const [sessionStart, setSessionStart] = useState(null);
+  const [elapsedMin, setElapsedMin]     = useState(0);
+  const [onBreak, setOnBreak]           = useState(false);
+  const [breakLeft, setBreakLeft]       = useState(0);
+  const [alertDismissed, setAlertDismissed] = useState({});
+  const breakTimerRef = useRef(null);
+  const sessionTimerRef = useRef(null);
+
+  const chatEndRef = useRef(null);
+
+  // Study timer tick
+  useEffect(() => {
+    if (!sessionStart || onBreak) return;
+    sessionTimerRef.current = setInterval(() => {
+      setElapsedMin(Math.floor((Date.now() - sessionStart) / 60000));
+    }, 10000);
+    return () => clearInterval(sessionTimerRef.current);
+  }, [sessionStart, onBreak]);
+
+  // Scroll chat to bottom
+  useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
+
+  const startBreak = () => {
+    setOnBreak(true);
+    setBreakLeft(5 * 60);
+    clearInterval(sessionTimerRef.current);
+    breakTimerRef.current = setInterval(() => {
+      setBreakLeft(prev => {
+        if (prev <= 1) {
+          clearInterval(breakTimerRef.current);
+          setOnBreak(false);
+          setSessionStart(Date.now());
+          setElapsedMin(0);
+          setAlertDismissed({});
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+  };
+
+  const activeAlert = !onBreak && BREAK_ALERTS.slice().reverse().find(a => elapsedMin >= a.minutes && !alertDismissed[a.minutes]);
+
+  const S = {
+    card: { background: '#fff', borderRadius: 14, padding: '14px 16px', border: '1px solid #e5e7eb', marginBottom: 10 },
+    btn: (c = '#7c3aed') => ({ background: c, color: '#fff', border: 'none', borderRadius: 10, padding: '9px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }),
+    input: { width: '100%', padding: '9px 12px', border: '1px solid #d1d5db', borderRadius: 10, fontSize: 14, outline: 'none', boxSizing: 'border-box' },
+    label: { fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: 0.5, display: 'block', marginBottom: 4 },
+    pill: (sel) => ({
+      padding: '6px 12px', borderRadius: 20, fontSize: 12, fontWeight: 700, cursor: 'pointer',
+      border: `2px solid ${sel ? '#7c3aed' : '#e5e7eb'}`,
+      background: sel ? '#ede9fe' : '#fff',
+      color: sel ? '#5b21b6' : '#6b7280',
+    }),
+  };
+
+  // ── Setup screen ──────────────────────────────────────────────────────────
+  if (!setupDone) return (
+    <div style={{ paddingTop: 20 }}>
+      <div style={{ background: 'linear-gradient(135deg, #7c3aed, #1d4ed8)', borderRadius: 20, padding: 20, color: '#fff', marginBottom: 16 }}>
+        <div style={{ fontSize: 40, marginBottom: 6 }}>🎒</div>
+        <div style={{ fontWeight: 800, fontSize: 20 }}>Max Tutor</div>
+        <div style={{ fontSize: 13, color: '#c4b5fd', marginTop: 2 }}>
+          Any subject · Any grade · Any language · Never gets tired of explaining
+        </div>
+      </div>
+
+      {/* Mode selector */}
+      <div style={{ ...S.card }}>
+        <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10 }}>What do you want to do?</div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {[
+            { id: 'tutor',    emoji: '📚', label: 'Tutor Me', desc: 'Ask anything — Max explains, quizzes, and coaches' },
+            { id: 'phonics',  emoji: '🔤', label: 'Phonics',  desc: 'Learn to read & pronounce words in any language' },
+            { id: 'language', emoji: '🌐', label: 'Learn a Language', desc: 'Vocab, phrases, pronunciation, conversation practice' },
+          ].map(m => (
+            <button key={m.id} onClick={() => setMode(m.id)} style={{
+              display: 'flex', alignItems: 'center', gap: 12,
+              border: `2px solid ${mode === m.id ? '#7c3aed' : '#e5e7eb'}`,
+              background: mode === m.id ? '#faf5ff' : '#fff',
+              borderRadius: 12, padding: '12px 14px', cursor: 'pointer', textAlign: 'left',
+            }}>
+              <span style={{ fontSize: 28 }}>{m.emoji}</span>
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 14, color: '#111' }}>{m.label}</div>
+                <div style={{ fontSize: 11, color: '#6b7280' }}>{m.desc}</div>
+              </div>
+              {mode === m.id && <span style={{ marginLeft: 'auto', color: '#7c3aed', fontSize: 18 }}>✓</span>}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Grade selector (for tutor + phonics) */}
+      {mode !== 'language' && (
+        <div style={S.card}>
+          <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10 }}>Grade / Level</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 8 }}>
+            {GRADE_LEVELS.map(g => (
+              <button key={g.id} onClick={() => setGrade(g.id)} style={{
+                border: `2px solid ${grade === g.id ? '#7c3aed' : '#e5e7eb'}`,
+                background: grade === g.id ? '#ede9fe' : '#fff',
+                borderRadius: 10, padding: '10px 6px', cursor: 'pointer', textAlign: 'center',
+              }}>
+                <div style={{ fontSize: 22 }}>{g.emoji}</div>
+                <div style={{ fontSize: 12, fontWeight: 700, color: grade === g.id ? '#5b21b6' : '#111' }}>{g.label}</div>
+                <div style={{ fontSize: 10, color: '#9ca3af' }}>{g.desc}</div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Subject (tutor mode) */}
+      {mode === 'tutor' && (
+        <div style={S.card}>
+          <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10 }}>Subject</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {SUBJECTS.map(s => (
+              <button key={s.id} onClick={() => setSubject(s.id)} style={{
+                ...S.pill(subject === s.id), display: 'flex', alignItems: 'center', gap: 4,
+              }}>
+                {s.emoji} {s.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Language selector */}
+      {mode === 'language' && (
+        <div style={S.card}>
+          <label style={S.label}>Which language do you want to learn?</label>
+          <select style={{ ...S.input, marginBottom: 10 }} value={targetLang} onChange={e => setTargetLang(e.target.value)}>
+            {LANGUAGES.map(l => <option key={l} value={l}>{l}</option>)}
+          </select>
+          <label style={S.label}>Your level</label>
+          <div style={{ display: 'flex', gap: 6 }}>
+            {['beginner','intermediate','advanced'].map(lv => (
+              <button key={lv} onClick={() => setLangLevel(lv)} style={{ ...S.pill(langLevel === lv), flex: 1, textTransform: 'capitalize' }}>{lv}</button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <button onClick={() => setSetupDone(true)} style={{ ...S.btn(), width: '100%', padding: '13px 0', fontSize: 15 }}>
+        🚀 Start Learning
+      </button>
+    </div>
+  );
+
+  // ── Break screen ──────────────────────────────────────────────────────────
+  if (onBreak) return (
+    <div style={{ paddingTop: 60, textAlign: 'center' }}>
+      <div style={{ fontSize: 64, marginBottom: 12 }}>☕</div>
+      <h2 style={{ margin: '0 0 8px', fontWeight: 800, fontSize: 22 }}>Break Time!</h2>
+      <p style={{ color: '#6b7280', fontSize: 14, marginBottom: 20 }}>
+        Your brain is processing what you learned.<br />Relax — come back refreshed.
+      </p>
+      <div style={{
+        display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+        width: 100, height: 100, borderRadius: '50%',
+        background: 'linear-gradient(135deg, #7c3aed, #1d4ed8)',
+        color: '#fff', fontSize: 24, fontWeight: 800, marginBottom: 20,
+      }}>
+        {Math.floor(breakLeft / 60)}:{String(breakLeft % 60).padStart(2, '0')}
+      </div>
+      <p style={{ color: '#9ca3af', fontSize: 12 }}>Timer will auto-resume</p>
+      <button onClick={() => { clearInterval(breakTimerRef.current); setOnBreak(false); setSessionStart(Date.now()); setElapsedMin(0); setAlertDismissed({}); }} style={{ ...S.btn(), marginTop: 12 }}>
+        I'm Ready — Back to Learning
+      </button>
+    </div>
+  );
+
+  // ── Phonics mode ──────────────────────────────────────────────────────────
+  if (mode === 'phonics') {
+    const runPhonics = async () => {
+      if (!phonicsWord.trim()) return;
+      setPhonicLoading(true); setPhonicResult(null);
+      try {
+        const r = await fetch('/api/tutor/phonics', {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ word: phonicsWord, language: phonicsLang, grade_level: grade }),
+        });
+        const d = await r.json();
+        if (r.ok) setPhonicResult(d);
+        else alert(d.error);
+      } catch {} finally { setPhonicLoading(false); }
+    };
+
+    return (
+      <div style={{ paddingTop: 20 }}>
+        <button onClick={() => setSetupDone(false)} style={{ background: 'none', border: 'none', fontSize: 13, fontWeight: 700, color: '#7c3aed', cursor: 'pointer', marginBottom: 12 }}>← Change settings</button>
+        <h2 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 700 }}>🔤 Phonics</h2>
+        <p style={{ margin: '0 0 14px', fontSize: 12, color: '#6b7280' }}>Type any word — Max breaks it down sound by sound.</p>
+
+        <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+          <div style={{ flex: 1 }}>
+            <label style={S.label}>Language</label>
+            <select style={S.input} value={phonicsLang} onChange={e => setPhonicLang(e.target.value)}>
+              <option value="English">English</option>
+              {LANGUAGES.map(l => <option key={l} value={l}>{l}</option>)}
+            </select>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
+          <input style={{ ...S.input, flex: 1, fontSize: 18 }} value={phonicsWord} onChange={e => setPhonicWord(e.target.value)}
+            placeholder="Type a word…" onKeyDown={e => e.key === 'Enter' && runPhonics()} disabled={phonicsLoading} />
+          <button onClick={runPhonics} disabled={phonicsLoading || !phonicsWord.trim()} style={{ ...S.btn(), opacity: phonicsLoading || !phonicsWord.trim() ? 0.4 : 1 }}>
+            {phonicsLoading ? '⏳' : '🔍'}
+          </button>
+        </div>
+
+        {phonicsResult && (
+          <div style={S.card}>
+            {/* Word header */}
+            <div style={{ textAlign: 'center', marginBottom: 14 }}>
+              <div style={{ fontSize: 36, fontWeight: 800, color: '#5b21b6' }}>{phonicsResult.word}</div>
+              {phonicsResult.native_script && <div style={{ fontSize: 28, color: '#7c3aed', marginTop: 4 }}>{phonicsResult.native_script}</div>}
+              {phonicsResult.romanization && <div style={{ fontSize: 14, color: '#6b7280', fontStyle: 'italic' }}>{phonicsResult.romanization}</div>}
+              <div style={{ fontSize: 13, color: '#9ca3af', fontFamily: 'monospace' }}>{phonicsResult.ipa}</div>
+            </div>
+
+            {/* Syllables */}
+            <div style={{ marginBottom: 12 }}>
+              <div style={S.label}>Syllables ({phonicsResult.syllable_count})</div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {(phonicsResult.syllables || []).map((syl, i) => (
+                  <span key={i} style={{ background: i % 2 === 0 ? '#ede9fe' : '#dbeafe', color: i % 2 === 0 ? '#5b21b6' : '#1d4ed8', borderRadius: 8, padding: '4px 10px', fontWeight: 700, fontSize: 16 }}>{syl}</span>
+                ))}
+              </div>
+            </div>
+
+            {/* Sound by sound */}
+            {phonicsResult.sound_by_sound?.length > 0 && (
+              <div style={{ marginBottom: 12 }}>
+                <div style={S.label}>Sound by Sound</div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {phonicsResult.sound_by_sound.map((s, i) => (
+                    <div key={i} style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 10, padding: '6px 10px', textAlign: 'center', minWidth: 52 }}>
+                      <div style={{ fontSize: 18, fontWeight: 800, color: '#111' }}>{s.letter}</div>
+                      <div style={{ fontSize: 11, color: '#5b21b6', fontWeight: 600 }}>{s.sound}</div>
+                      <div style={{ fontSize: 9, color: '#9ca3af' }}>{s.example}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Pronunciation tip */}
+            <div style={{ background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 10, padding: '10px 12px', marginBottom: 10 }}>
+              <div style={S.label}>How to say it</div>
+              <p style={{ margin: 0, fontSize: 13, color: '#15803d', lineHeight: 1.6 }}>{phonicsResult.pronunciation_tip}</p>
+            </div>
+
+            {/* Definition & example */}
+            {phonicsResult.definition && (
+              <div style={{ marginBottom: 8 }}>
+                <div style={S.label}>What it means</div>
+                <p style={{ margin: '0 0 4px', fontSize: 13, color: '#374151' }}>{phonicsResult.definition}</p>
+                {phonicsResult.sentence && <p style={{ margin: 0, fontSize: 12, color: '#6b7280', fontStyle: 'italic' }}>"{phonicsResult.sentence}"</p>}
+              </div>
+            )}
+
+            {/* Rhymes + word family */}
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 8 }}>
+              {phonicsResult.rhymes_with?.length > 0 && (
+                <div>
+                  <div style={S.label}>Rhymes with</div>
+                  <div style={{ fontSize: 12, color: '#374151' }}>{phonicsResult.rhymes_with.join(', ')}</div>
+                </div>
+              )}
+              {phonicsResult.word_family?.length > 0 && (
+                <div>
+                  <div style={S.label}>Word family</div>
+                  <div style={{ fontSize: 12, color: '#374151' }}>{phonicsResult.word_family.join(', ')}</div>
+                </div>
+              )}
+            </div>
+
+            {phonicsResult.fun_fact && (
+              <div style={{ background: '#fefce8', border: '1px solid #fde047', borderRadius: 10, padding: '8px 12px', fontSize: 12, color: '#713f12' }}>
+                💡 {phonicsResult.fun_fact}
+              </div>
+            )}
+
+            <button onClick={() => { setPhonicWord(''); setPhonicResult(null); }} style={{ ...S.btn('#6b7280'), width: '100%', marginTop: 12 }}>Try another word</button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ── Language Learning mode ─────────────────────────────────────────────────
+  if (mode === 'language') {
+    const runLanguage = async () => {
+      setLangLoading(true); setLangResult(null);
+      try {
+        const body = { target_language: targetLang, mode: langMode, level: langLevel, input: langInput };
+        if (langMode === 'conversation') {
+          body.history = langHistory;
+        }
+        const r = await fetch('/api/tutor/language', {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        const d = await r.json();
+        if (r.ok) {
+          setLangResult(d);
+          if (langMode === 'conversation') {
+            setLangHistory(prev => [...prev, { role: 'user', content: langInput }, { role: 'assistant', content: d.response_translation || '' }]);
+          }
+        } else alert(d.error);
+      } catch {} finally { setLangLoading(false); }
+    };
+
+    return (
+      <div style={{ paddingTop: 20 }}>
+        <button onClick={() => setSetupDone(false)} style={{ background: 'none', border: 'none', fontSize: 13, fontWeight: 700, color: '#7c3aed', cursor: 'pointer', marginBottom: 12 }}>← Change language</button>
+
+        <div style={{ background: 'linear-gradient(135deg, #1d4ed8, #7c3aed)', borderRadius: 16, padding: '14px 16px', color: '#fff', marginBottom: 14 }}>
+          <div style={{ fontWeight: 800, fontSize: 17 }}>🌐 Learning {targetLang}</div>
+          <div style={{ fontSize: 12, color: '#bfdbfe', marginTop: 2 }}>Level: {langLevel} · Change in setup</div>
+        </div>
+
+        {/* Mode tabs */}
+        <div style={{ display: 'flex', gap: 6, marginBottom: 14, overflowX: 'auto' }}>
+          {[
+            { id: 'vocab',        label: '📝 Vocab' },
+            { id: 'phrases',      label: '💬 Phrases' },
+            { id: 'pronunciation',label: '🔊 Sounds' },
+            { id: 'conversation', label: '🗣️ Chat' },
+          ].map(m => (
+            <button key={m.id} onClick={() => { setLangMode(m.id); setLangResult(null); setLangInput(''); }} style={{ ...S.pill(langMode === m.id), whiteSpace: 'nowrap' }}>{m.label}</button>
+          ))}
+        </div>
+
+        {/* Input */}
+        <div style={{ ...S.card }}>
+          <label style={S.label}>
+            {langMode === 'vocab' ? 'Topic for vocabulary (e.g. "food", "travel", "family")' :
+             langMode === 'phrases' ? 'Situation (e.g. "at a restaurant", "asking directions")' :
+             langMode === 'pronunciation' ? 'Sounds to focus on (e.g. "vowels", "r sounds", leave blank for basics")' :
+             `Say something in ${targetLang} (or English to start)`}
+          </label>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input style={{ ...S.input, flex: 1 }} value={langInput} onChange={e => setLangInput(e.target.value)}
+              placeholder={langMode === 'conversation' ? `Type in ${targetLang} or English…` : 'Topic or phrase…'}
+              onKeyDown={e => e.key === 'Enter' && runLanguage()} disabled={langLoading} />
+            <button onClick={runLanguage} disabled={langLoading} style={{ ...S.btn(), opacity: langLoading ? 0.5 : 1 }}>
+              {langLoading ? '⏳' : '→'}
+            </button>
+          </div>
+          {langMode === 'conversation' && langHistory.length > 0 && (
+            <button onClick={() => { setLangHistory([]); setLangResult(null); }} style={{ marginTop: 6, background: 'none', border: 'none', fontSize: 11, color: '#9ca3af', cursor: 'pointer' }}>Reset conversation</button>
+          )}
+        </div>
+
+        {/* Results */}
+        {langResult && (
+          <div style={S.card}>
+            {/* Vocab mode */}
+            {langMode === 'vocab' && langResult.words?.map((w, i) => (
+              <div key={i} style={{ borderBottom: i < langResult.words.length - 1 ? '1px solid #f3f4f6' : 'none', paddingBottom: 12, marginBottom: 12 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                  <div>
+                    <span style={{ fontSize: 18, fontWeight: 800, color: '#5b21b6' }}>{w.translation}</span>
+                    {w.romanization && <span style={{ fontSize: 12, color: '#9ca3af', marginLeft: 6, fontStyle: 'italic' }}>{w.romanization}</span>}
+                    <div style={{ fontSize: 11, fontFamily: 'monospace', color: '#7c3aed' }}>{w.ipa}</div>
+                  </div>
+                  <span style={{ fontSize: 14, color: '#6b7280', fontWeight: 600 }}>{w.native}</span>
+                </div>
+                <div style={{ fontSize: 12, color: '#374151', marginTop: 4, fontStyle: 'italic' }}>{w.example_translation}</div>
+                <div style={{ fontSize: 11, color: '#9ca3af' }}>{w.example_native}</div>
+                {w.memory_tip && <div style={{ fontSize: 11, color: '#059669', marginTop: 4 }}>💡 {w.memory_tip}</div>}
+              </div>
+            ))}
+            {langMode === 'vocab' && langResult.quick_tip && (
+              <div style={{ background: '#faf5ff', borderRadius: 10, padding: '8px 12px', fontSize: 12, color: '#5b21b6', marginTop: 4 }}>⚡ {langResult.quick_tip}</div>
+            )}
+
+            {/* Phrases mode */}
+            {langMode === 'phrases' && langResult.phrases?.map((p, i) => (
+              <div key={i} style={{ borderBottom: i < langResult.phrases.length - 1 ? '1px solid #f3f4f6' : 'none', paddingBottom: 12, marginBottom: 12 }}>
+                <div style={{ fontSize: 17, fontWeight: 800, color: '#5b21b6' }}>{p.translation}</div>
+                {p.romanization && <div style={{ fontSize: 12, color: '#9ca3af', fontStyle: 'italic' }}>{p.romanization}</div>}
+                <div style={{ fontSize: 11, fontFamily: 'monospace', color: '#7c3aed' }}>{p.ipa}</div>
+                <div style={{ fontSize: 13, color: '#374151', marginTop: 4 }}>"{p.meaning}"</div>
+                <div style={{ fontSize: 11, color: '#6b7280', marginTop: 2 }}>📍 {p.when_to_use}</div>
+                {p.pronunciation_tip && <div style={{ fontSize: 11, color: '#059669', marginTop: 2 }}>🔊 {p.pronunciation_tip}</div>}
+              </div>
+            ))}
+            {langMode === 'phrases' && langResult.cultural_note && (
+              <div style={{ background: '#fef9c3', borderRadius: 10, padding: '8px 12px', fontSize: 12, color: '#713f12', marginTop: 4 }}>🌍 {langResult.cultural_note}</div>
+            )}
+
+            {/* Pronunciation mode */}
+            {langMode === 'pronunciation' && (
+              <>
+                {langResult.overview && <p style={{ fontSize: 13, color: '#374151', marginBottom: 12, lineHeight: 1.6 }}>{langResult.overview}</p>}
+                {langResult.sounds?.map((s, i) => (
+                  <div key={i} style={{ display: 'flex', gap: 10, borderBottom: i < langResult.sounds.length - 1 ? '1px solid #f3f4f6' : 'none', paddingBottom: 10, marginBottom: 10 }}>
+                    <div style={{ background: '#ede9fe', borderRadius: 10, width: 48, height: 48, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, fontWeight: 800, color: '#5b21b6', flexShrink: 0 }}>{s.symbol}</div>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: 12, fontFamily: 'monospace', color: '#7c3aed' }}>{s.ipa}</div>
+                      <div style={{ fontSize: 12, color: '#374151', marginTop: 2 }}>{s.description}</div>
+                      <div style={{ fontSize: 11, color: '#6b7280', marginTop: 1 }}>≈ English "{s.english_approximate}" · e.g. <em>{s.example_word}</em></div>
+                      {s.common_mistake && <div style={{ fontSize: 11, color: '#b91c1c', marginTop: 1 }}>⚠️ {s.common_mistake}</div>}
+                    </div>
+                  </div>
+                ))}
+              </>
+            )}
+
+            {/* Conversation mode */}
+            {langMode === 'conversation' && (
+              <>
+                <div style={{ background: '#ede9fe', borderRadius: 12, padding: '10px 14px', marginBottom: 10 }}>
+                  <div style={{ fontSize: 17, fontWeight: 800, color: '#5b21b6' }}>{langResult.response_translation}</div>
+                  {langResult.response_romanization && <div style={{ fontSize: 12, color: '#9ca3af', fontStyle: 'italic' }}>{langResult.response_romanization}</div>}
+                  <div style={{ fontSize: 12, color: '#6b7280', marginTop: 4 }}>"{langResult.response_english}"</div>
+                </div>
+                {langResult.what_they_said_means && <div style={{ fontSize: 12, color: '#374151', marginBottom: 6 }}>✅ You said: "{langResult.what_they_said_means}"</div>}
+                {langResult.grammar_note && <div style={{ fontSize: 12, color: '#059669', marginBottom: 8 }}>📖 {langResult.grammar_note}</div>}
+                {langResult.next_prompt && (
+                  <div style={{ background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 10, padding: '8px 12px' }}>
+                    <div style={{ fontSize: 11, color: '#15803d', fontWeight: 700, marginBottom: 2 }}>Try saying:</div>
+                    <div style={{ fontSize: 14, fontWeight: 700, color: '#166534' }}>{langResult.next_prompt}</div>
+                    <div style={{ fontSize: 11, color: '#6b7280' }}>({langResult.next_prompt_english})</div>
+                    <button onClick={() => setLangInput(langResult.next_prompt)} style={{ ...S.btn('#15803d'), padding: '5px 12px', fontSize: 11, marginTop: 6 }}>Use this as my next line</button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ── Tutor chat mode ───────────────────────────────────────────────────────
+  const subjectMeta = SUBJECTS.find(s => s.id === subject);
+  const gradeMeta   = GRADE_LEVELS.find(g => g.id === grade);
+
+  const askTutor = async (text, rephrase = false) => {
+    if (!text?.trim()) return;
+    const userMsg = { role: 'user', content: text };
+    setMessages(prev => [...prev, userMsg]);
+    setInput('');
+    setLoading(true);
+    if (!sessionStart) setSessionStart(Date.now());
+    try {
+      const r = await fetch('/api/tutor/lesson', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          question: text,
+          subject,
+          grade_level: grade,
+          rephrase,
+          history: messages.slice(-8).map(m => ({ role: m.role, content: m.content })),
+        }),
+      });
+      const d = await r.json();
+      if (r.ok) {
+        setMessages(prev => [...prev, { role: 'assistant', content: d.explanation, example: d.example, check: d.check, encouragement: d.encouragement, tip: d.tip }]);
+      } else {
+        setMessages(prev => [...prev, { role: 'assistant', content: d.error || 'Something went wrong', error: true }]);
+      }
+    } catch (e) {
+      setMessages(prev => [...prev, { role: 'assistant', content: e.message, error: true }]);
+    } finally { setLoading(false); }
+  };
+
+  const runQuiz = async () => {
+    setQuizMode(true); setCurrentQuiz(null); setQuizAnswer(''); setQuizResult(null);
+    setLoading(true);
+    try {
+      const r = await fetch('/api/teacher/study-question', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ subject, grade, topic: '' }),
+      });
+      const d = await r.json();
+      if (r.ok) setCurrentQuiz(d);
+    } catch {} finally { setLoading(false); }
+  };
+
+  const checkAnswer = async () => {
+    if (!currentQuiz || !quizAnswer.trim()) return;
+    setCheckingAnswer(true); setQuizResult(null);
+    try {
+      const r = await fetch('/api/teacher/study-check', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: currentQuiz.question, correct_answer: currentQuiz.correct_answer, student_answer: quizAnswer }),
+      });
+      const d = await r.json();
+      if (r.ok) setQuizResult(d);
+    } catch {} finally { setCheckingAnswer(false); }
+  };
+
+  return (
+    <div style={{ paddingTop: 20 }}>
+      {/* Header */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span style={{ fontSize: 20 }}>{subjectMeta?.emoji}</span>
+            <span style={{ fontWeight: 800, fontSize: 16 }}>{subjectMeta?.label}</span>
+            <span style={{ fontSize: 11, color: '#9ca3af', background: '#f3f4f6', borderRadius: 6, padding: '2px 6px' }}>{gradeMeta?.emoji} {grade}</span>
+          </div>
+          {sessionStart && !onBreak && (
+            <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 2 }}>
+              ⏱ Studying {elapsedMin}m
+            </div>
+          )}
+        </div>
+        <button onClick={() => setSetupDone(false)} style={{ background: 'none', border: '1px solid #e5e7eb', borderRadius: 8, padding: '5px 10px', fontSize: 11, cursor: 'pointer', color: '#6b7280' }}>
+          ⚙️ Change
+        </button>
+      </div>
+
+      {/* Break alert */}
+      {activeAlert && (
+        <div style={{ background: activeAlert.bg, border: `2px solid ${activeAlert.color}`, borderRadius: 14, padding: '12px 14px', marginBottom: 10 }}>
+          <div style={{ fontSize: 13, color: '#374151', lineHeight: 1.5, marginBottom: 8 }}>{activeAlert.msg}</div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button onClick={startBreak} style={{ ...S.btn(activeAlert.color), padding: '7px 14px', fontSize: 12 }}>☕ Take a 5-min Break</button>
+            <button onClick={() => setAlertDismissed(prev => ({ ...prev, [activeAlert.minutes]: true }))} style={{ ...S.btn('#6b7280'), padding: '7px 12px', fontSize: 12 }}>Keep Going</button>
+          </div>
+        </div>
+      )}
+
+      {/* Quiz mode */}
+      {quizMode && (
+        <div style={{ ...S.card, border: '2px solid #7c3aed', background: '#faf5ff', marginBottom: 14 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <div style={{ fontWeight: 800, fontSize: 14, color: '#5b21b6' }}>📝 Quiz Question</div>
+            <button onClick={() => { setQuizMode(false); setCurrentQuiz(null); setQuizResult(null); }} style={{ background: 'none', border: 'none', color: '#9ca3af', cursor: 'pointer', fontSize: 18 }}>✕</button>
+          </div>
+          {!currentQuiz && loading && <div style={{ color: '#9ca3af', fontSize: 13 }}>⏳ Generating question…</div>}
+          {currentQuiz && (
+            <>
+              <p style={{ margin: '0 0 10px', fontSize: 14, fontWeight: 600, color: '#111', lineHeight: 1.5 }}>{currentQuiz.question}</p>
+              {quizResult ? (
+                <div style={{ background: quizResult.correct ? '#f0fdf4' : '#fef2f2', border: `1px solid ${quizResult.correct ? '#86efac' : '#fecaca'}`, borderRadius: 10, padding: '10px 12px' }}>
+                  <div style={{ fontWeight: 800, color: quizResult.correct ? '#15803d' : '#b91c1c', marginBottom: 4 }}>{quizResult.correct ? '✅ Correct!' : '❌ Not quite'}</div>
+                  <p style={{ margin: '0 0 6px', fontSize: 13, color: '#374151' }}>{quizResult.feedback}</p>
+                  {quizResult.explanation && <p style={{ margin: 0, fontSize: 12, color: '#6b7280' }}>{quizResult.explanation}</p>}
+                  <button onClick={runQuiz} style={{ ...S.btn(), marginTop: 10 }}>Next Question</button>
+                </div>
+              ) : (
+                <>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input style={{ ...S.input, flex: 1 }} value={quizAnswer} onChange={e => setQuizAnswer(e.target.value)}
+                      placeholder="Your answer…" onKeyDown={e => e.key === 'Enter' && checkAnswer()} disabled={checkingAnswer} />
+                    <button onClick={checkAnswer} disabled={checkingAnswer || !quizAnswer.trim()} style={{ ...S.btn(), opacity: checkingAnswer ? 0.6 : 1 }}>Check</button>
+                  </div>
+                  {currentQuiz.hint && (
+                    <details style={{ marginTop: 8 }}>
+                      <summary style={{ fontSize: 11, color: '#7c3aed', cursor: 'pointer', fontWeight: 600 }}>💡 Show hint</summary>
+                      <p style={{ margin: '4px 0 0', fontSize: 12, color: '#374151' }}>{currentQuiz.hint}</p>
+                    </details>
+                  )}
+                </>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Chat messages */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 12 }}>
+        {messages.length === 0 && (
+          <div style={{ ...S.card, textAlign: 'center', padding: 24, color: '#9ca3af' }}>
+            <div style={{ fontSize: 36, marginBottom: 8 }}>{subjectMeta?.emoji || '📚'}</div>
+            <div style={{ fontSize: 14, fontWeight: 600, color: '#374151', marginBottom: 4 }}>Ask Max anything about {subjectMeta?.label}</div>
+            <div style={{ fontSize: 12 }}>Type a question, or tap "Quiz Me" to practice</div>
+          </div>
+        )}
+        {messages.map((msg, i) => (
+          <div key={i} style={{
+            alignSelf: msg.role === 'user' ? 'flex-end' : 'flex-start',
+            maxWidth: '88%',
+          }}>
+            {msg.role === 'user' ? (
+              <div style={{ background: '#7c3aed', color: '#fff', borderRadius: '18px 18px 4px 18px', padding: '10px 14px', fontSize: 14, lineHeight: 1.5 }}>
+                {msg.content}
+              </div>
+            ) : (
+              <div style={{ background: msg.error ? '#fef2f2' : '#fff', border: `1px solid ${msg.error ? '#fecaca' : '#e5e7eb'}`, borderRadius: '4px 18px 18px 18px', padding: '12px 14px' }}>
+                {msg.encouragement && <div style={{ fontSize: 12, color: '#059669', fontWeight: 700, marginBottom: 6 }}>{msg.encouragement}</div>}
+                <p style={{ margin: '0 0 8px', fontSize: 14, color: '#111', lineHeight: 1.6 }}>{msg.content}</p>
+                {msg.example && (
+                  <div style={{ background: '#faf5ff', borderRadius: 8, padding: '8px 10px', marginBottom: 6, fontSize: 13, color: '#374151' }}>
+                    <strong>Example:</strong> {msg.example}
+                  </div>
+                )}
+                {msg.tip && (
+                  <div style={{ fontSize: 12, color: '#d97706', marginBottom: 6 }}>💡 {msg.tip}</div>
+                )}
+                {msg.check && (
+                  <div style={{ background: '#f0fdf4', borderRadius: 8, padding: '7px 10px', fontSize: 12, color: '#15803d', fontWeight: 600 }}>
+                    {msg.check}
+                  </div>
+                )}
+                {i === messages.length - 1 && msg.role === 'assistant' && !msg.error && (
+                  <button onClick={() => askTutor(messages[messages.length - 2]?.content, true)}
+                    style={{ marginTop: 8, background: 'none', border: '1px solid #d1d5db', borderRadius: 8, padding: '4px 10px', fontSize: 11, color: '#6b7280', cursor: 'pointer' }}>
+                    🔄 Explain it differently
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        ))}
+        {loading && !quizMode && (
+          <div style={{ alignSelf: 'flex-start', background: '#f3f4f6', borderRadius: '4px 18px 18px 18px', padding: '10px 14px', fontSize: 13, color: '#9ca3af' }}>
+            Max is thinking…
+          </div>
+        )}
+        <div ref={chatEndRef} />
+      </div>
+
+      {/* Input bar */}
+      <div style={{ position: 'sticky', bottom: 0, background: '#f9fafb', paddingTop: 8 }}>
+        <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+          <input style={{ ...S.input, flex: 1 }} value={input} onChange={e => setInput(e.target.value)}
+            placeholder={`Ask Max about ${subjectMeta?.label || 'anything'}…`}
+            onKeyDown={e => e.key === 'Enter' && !e.shiftKey && askTutor(input)}
+            disabled={loading} />
+          <button onClick={() => askTutor(input)} disabled={loading || !input.trim()} style={{ ...S.btn(), opacity: loading || !input.trim() ? 0.4 : 1 }}>→</button>
+        </div>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button onClick={runQuiz} disabled={loading} style={{ ...S.btn('#059669'), flex: 1, fontSize: 12, padding: '7px 0', opacity: loading ? 0.5 : 1 }}>
+            📝 Quiz Me
+          </button>
+          {sessionStart && (
+            <button onClick={startBreak} style={{ ...S.btn('#6b7280'), padding: '7px 12px', fontSize: 12 }}>☕ Break</button>
+          )}
+          <button onClick={() => { setMessages([]); setSessionStart(null); setElapsedMin(0); setAlertDismissed({}); }} style={{ ...S.btn('#6b7280'), padding: '7px 12px', fontSize: 12 }}>🔄</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── EmailTab — multi-inbox send & read ───────────────────────────────────────
+const EMAIL_PROVIDERS = [
+  { id: 'gmail',   label: 'Gmail',   emoji: '📧', hint: 'Use an App Password (Google Account → Security → App Passwords)' },
+  { id: 'outlook', label: 'Outlook', emoji: '📨', hint: 'Use your Microsoft account password or App Password' },
+  { id: 'yahoo',   label: 'Yahoo',   emoji: '📬', hint: 'Use an App Password (Yahoo Security → Generate App Password)' },
+  { id: 'icloud',  label: 'iCloud',  emoji: '☁️', hint: 'Use an App-Specific Password (appleid.apple.com)' },
+  { id: 'custom',  label: 'Custom',  emoji: '⚙️', hint: 'Enter your IMAP/SMTP server settings manually' },
+];
+
+const ACCT_COLORS = ['#7c3aed','#0ea5e9','#16a34a','#dc2626','#d97706','#db2777'];
+
+function EmailTab() {
+  const [accounts, setAccounts]     = useState(null);   // null=loading, []=none
+  const [activeAcct, setActiveAcct] = useState('all');  // 'all' or email string
+  const [inbox, setInbox]           = useState([]);
+  const [unread, setUnread]         = useState(0);
+  const [loading, setLoading]       = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+
+  // Connect form
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [provider, setProvider]       = useState('gmail');
+  const [formEmail, setFormEmail]     = useState('');
+  const [formPass, setFormPass]       = useState('');
+  const [formName, setFormName]       = useState('');
+  const [showPass, setShowPass]       = useState(false);
+  const [connecting, setConnecting]   = useState(false);
+  const [connectErr, setConnectErr]   = useState('');
+
+  // Reading a message
+  const [openMsg, setOpenMsg]       = useState(null);
+  const [msgLoading, setMsgLoading] = useState(false);
+
+  // Compose / reply
+  const [compose, setCompose]       = useState(null);
+  const [fromEmail, setFromEmail]   = useState('');
+  const [sending, setSending]       = useState(false);
+  const [sendResult, setSendResult] = useState('');
+
+  // AI draft
+  const [drafting, setDrafting]     = useState(false);
+
+  const S = {
+    card: { background: '#fff', borderRadius: 14, padding: '14px 16px', border: '1px solid #e5e7eb', marginBottom: 10 },
+    btn: (c = '#7c3aed') => ({ background: c, color: '#fff', border: 'none', borderRadius: 10, padding: '9px 18px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }),
+    input: { width: '100%', padding: '9px 12px', border: '1px solid #d1d5db', borderRadius: 10, fontSize: 14, outline: 'none', boxSizing: 'border-box' },
+    label: { fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: 0.5, display: 'block', marginBottom: 4 },
+  };
+
+  const acctColor = email => {
+    if (!accounts) return ACCT_COLORS[0];
+    const idx = accounts.findIndex(a => a.email === email);
+    return ACCT_COLORS[idx % ACCT_COLORS.length] || ACCT_COLORS[0];
+  };
+
+  const load = async (quiet = false, acct = activeAcct) => {
+    if (!quiet) setLoading(true); else setRefreshing(true);
+    try {
+      const ar = await fetch('/api/email/accounts', { credentials: 'include' });
+      const ad = await ar.json();
+      const acctList = ad.accounts || [];
+      setAccounts(acctList);
+      if (!acctList.length) { setLoading(false); setRefreshing(false); return; }
+      if (fromEmail === '' && acctList.length) setFromEmail(acctList[0].email);
+
+      const param = acct === 'all' ? 'all' : acct;
+      const ir = await fetch(`/api/email/inbox?account=${encodeURIComponent(param)}`, { credentials: 'include' });
+      if (ir.ok) {
+        const id = await ir.json();
+        setInbox(id.messages || []);
+        setUnread(id.total_unseen || 0);
+      }
+    } catch {} finally { setLoading(false); setRefreshing(false); }
+  };
+
+  useEffect(() => { load(); }, []);
+
+  const switchAccount = async acct => {
+    setActiveAcct(acct);
+    setInbox([]);
+    await load(true, acct);
+  };
+
+  const connect = async e => {
+    e.preventDefault();
+    setConnecting(true); setConnectErr('');
+    try {
+      const r = await fetch('/api/email/connect', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: formEmail, password: formPass, display_name: formName, provider }),
+      });
+      const d = await r.json();
+      if (r.ok) {
+        setConnectOpen(false);
+        setFormEmail(''); setFormPass(''); setFormName('');
+        load();
+      } else setConnectErr(d.error || 'Connection failed');
+    } catch (err) { setConnectErr(err.message); } finally { setConnecting(false); }
+  };
+
+  const disconnect = async email => {
+    if (!confirm(`Disconnect ${email}?`)) return;
+    await fetch('/api/email/account', {
+      method: 'DELETE', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    });
+    load();
+  };
+
+  const openMessage = async msg => {
+    setMsgLoading(true); setOpenMsg(null);
+    try {
+      const acctParam = msg.account_email ? `?account=${encodeURIComponent(msg.account_email)}` : '';
+      const r = await fetch(`/api/email/message/${msg.uid}${acctParam}`, { credentials: 'include' });
+      if (r.ok) {
+        const d = await r.json();
+        setOpenMsg({ ...d, account_email: msg.account_email });
+        setInbox(prev => prev.map(m => (m.uid === msg.uid && m.account_email === msg.account_email) ? { ...m, seen: true } : m));
+        setUnread(prev => Math.max(0, prev - (msg.seen ? 0 : 1)));
+      }
+    } catch {} finally { setMsgLoading(false); }
+  };
+
+  const startReply = () => {
+    if (!openMsg) return;
+    setFromEmail(openMsg.account_email || (accounts?.[0]?.email ?? ''));
+    setCompose({
+      to: openMsg.from?.address || '',
+      subject: openMsg.subject?.startsWith('Re:') ? openMsg.subject : `Re: ${openMsg.subject}`,
+      body: `\n\n---\nOn ${new Date(openMsg.date).toLocaleString()}, ${openMsg.from?.name || openMsg.from?.address} wrote:\n${openMsg.text || ''}`,
+      replyUid: openMsg.uid,
+    });
+  };
+
+  const startCompose = () => {
+    if (accounts?.length) setFromEmail(accounts[0].email);
+    setCompose({ to: '', subject: '', body: '' });
+  };
+
+  const aiDraft = async () => {
+    setDrafting(true);
+    try {
+      const r = await fetch('/api/email/ai-draft', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(
+          openMsg
+            ? { mode: 'reply', original_subject: openMsg.subject, original_from: openMsg.from?.address, original_body: openMsg.text, instruction: 'Write a professional reply', from_email: fromEmail }
+            : { mode: 'compose', instruction: compose?.subject || 'Write a professional email', from_email: fromEmail }
+        ),
+      });
+      const d = await r.json();
+      if (r.ok) {
+        if (!compose) setCompose({ to: openMsg?.from?.address || '', subject: d.subject, body: d.body });
+        else setCompose(prev => ({ ...prev, body: d.body }));
+      }
+    } catch {} finally { setDrafting(false); }
+  };
+
+  const send = async () => {
+    if (!compose?.to || !compose?.subject) return;
+    setSending(true); setSendResult('');
+    try {
+      const r = await fetch('/api/email/send', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to: compose.to, subject: compose.subject, body: compose.body, from_email: fromEmail }),
+      });
+      const d = await r.json();
+      if (r.ok) { setSendResult('✅ Sent!'); setTimeout(() => { setCompose(null); setSendResult(''); }, 1500); }
+      else setSendResult(d.error || 'Send failed');
+    } catch (err) { setSendResult(err.message); } finally { setSending(false); }
+  };
+
+  const providerMeta = EMAIL_PROVIDERS.find(p => p.id === provider);
+
+  if (loading) return <div style={{ textAlign: 'center', padding: 60, color: '#9ca3af' }}>Loading…</div>;
+
+  // ── Connect modal ──
+  const ConnectModal = () => (
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 200, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+      <div style={{ background: '#fff', borderRadius: '20px 20px 0 0', width: '100%', maxWidth: 520, padding: 24, maxHeight: '90vh', overflowY: 'auto' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+          <h3 style={{ margin: 0, fontWeight: 800, fontSize: 17 }}>Connect Email Inbox</h3>
+          <button onClick={() => setConnectOpen(false)} style={{ background: 'none', border: 'none', fontSize: 22, cursor: 'pointer', color: '#6b7280' }}>✕</button>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: 6, marginBottom: 16 }}>
+          {EMAIL_PROVIDERS.map(p => (
+            <button key={p.id} onClick={() => setProvider(p.id)} style={{
+              border: `2px solid ${provider === p.id ? '#7c3aed' : '#e5e7eb'}`,
+              background: provider === p.id ? '#ede9fe' : '#fff',
+              borderRadius: 10, padding: '8px 4px', cursor: 'pointer', textAlign: 'center',
+            }}>
+              <div style={{ fontSize: 20 }}>{p.emoji}</div>
+              <div style={{ fontSize: 10, fontWeight: 700, color: provider === p.id ? '#5b21b6' : '#374151', marginTop: 2 }}>{p.label}</div>
+            </button>
+          ))}
+        </div>
+        {providerMeta?.hint && (
+          <div style={{ background: '#fef9c3', border: '1px solid #fde047', borderRadius: 10, padding: '8px 12px', fontSize: 11, color: '#713f12', marginBottom: 14 }}>
+            💡 {providerMeta.hint}
+          </div>
+        )}
+        <form onSubmit={connect} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div><label style={S.label}>Your Name (shown in sent emails)</label>
+            <input style={S.input} placeholder="Jane Smith" value={formName} onChange={e => setFormName(e.target.value)} /></div>
+          <div><label style={S.label}>Email Address</label>
+            <input style={S.input} type="email" required placeholder="you@gmail.com" value={formEmail} onChange={e => setFormEmail(e.target.value)} /></div>
+          <div><label style={S.label}>Password / App Password</label>
+            <div style={{ position: 'relative' }}>
+              <input style={{ ...S.input, paddingRight: 40 }} type={showPass ? 'text' : 'password'} required placeholder="••••••••••••" value={formPass} onChange={e => setFormPass(e.target.value)} />
+              <button type="button" onClick={() => setShowPass(v => !v)} style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', fontSize: 16, cursor: 'pointer' }}>{showPass ? '🙈' : '👁️'}</button>
+            </div>
+          </div>
+          {connectErr && <div style={{ color: '#b91c1c', fontSize: 12, background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '8px 12px' }}>{connectErr}</div>}
+          <button type="submit" disabled={connecting} style={{ ...S.btn(), opacity: connecting ? 0.6 : 1, marginTop: 4 }}>
+            {connecting ? '⏳ Connecting…' : '🔗 Connect & Test'}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+
+  // ── No accounts at all ──
+  if (!accounts || accounts.length === 0) return (
+    <div style={{ paddingTop: 20 }}>
+      <h2 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 700 }}>📬 Email</h2>
+      <p style={{ margin: '0 0 20px', fontSize: 12, color: '#6b7280' }}>Connect all your inboxes — Max reads, drafts, and sends from any of them.</p>
+      <div style={{ ...S.card, textAlign: 'center', padding: 32 }}>
+        <div style={{ fontSize: 48, marginBottom: 12 }}>📭</div>
+        <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 6 }}>No email connected</div>
+        <p style={{ fontSize: 12, color: '#6b7280', marginBottom: 20 }}>Connect Gmail, Outlook, Yahoo, iCloud, or any IMAP account.</p>
+        <button onClick={() => setConnectOpen(true)} style={S.btn()}>+ Connect Inbox</button>
+      </div>
+      {connectOpen && <ConnectModal />}
+    </div>
+  );
+
+  // ── Compose / reply area ──
+  const ComposeArea = ({ compact = false }) => compose && (
+    <div style={{ ...S.card, border: '2px solid #7c3aed', background: '#faf5ff', marginBottom: 16 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+        <div style={{ fontWeight: 700, fontSize: 13, color: '#5b21b6' }}>✉️ {compose.replyUid ? 'Reply' : 'New Email'}</div>
+        <button onClick={aiDraft} disabled={drafting} style={{ ...S.btn('#059669'), padding: '5px 12px', fontSize: 11, opacity: drafting ? 0.6 : 1 }}>
+          {drafting ? '⏳…' : '🤖 Max Draft'}
+        </button>
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {accounts.length > 1 && (
+          <div>
+            <label style={S.label}>From</label>
+            <select style={{ ...S.input, appearance: 'auto' }} value={fromEmail} onChange={e => setFromEmail(e.target.value)}>
+              {accounts.map(a => (
+                <option key={a.email} value={a.email}>{a.display_name ? `${a.display_name} <${a.email}>` : a.email}</option>
+              ))}
+            </select>
+          </div>
+        )}
+        <div><label style={S.label}>To</label>
+          <input style={S.input} value={compose.to} onChange={e => setCompose(p => ({ ...p, to: e.target.value }))} placeholder="recipient@email.com" /></div>
+        <div><label style={S.label}>Subject</label>
+          <input style={S.input} value={compose.subject} onChange={e => setCompose(p => ({ ...p, subject: e.target.value }))} placeholder="Subject" /></div>
+        <div><label style={S.label}>Body</label>
+          <textarea style={{ ...S.input, minHeight: compact ? 120 : 160, resize: 'vertical' }} value={compose.body} onChange={e => setCompose(p => ({ ...p, body: e.target.value }))} placeholder="Write your email here, or tap 🤖 Max Draft…" /></div>
+        {sendResult && <div style={{ fontSize: 12, fontWeight: 700, color: sendResult.startsWith('✅') ? '#16a34a' : '#b91c1c' }}>{sendResult}</div>}
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button onClick={send} disabled={sending} style={{ ...S.btn(), flex: 1, opacity: sending ? 0.6 : 1 }}>{sending ? '⏳ Sending…' : '🚀 Send'}</button>
+          <button onClick={() => setCompose(null)} style={{ ...S.btn('#6b7280'), padding: '9px 14px' }}>✕</button>
+        </div>
+      </div>
+    </div>
+  );
+
+  // ── Message open ──
+  if (openMsg) return (
+    <div style={{ paddingTop: 20 }}>
+      <button onClick={() => setOpenMsg(null)} style={{ background: 'none', border: 'none', fontSize: 13, fontWeight: 700, color: '#7c3aed', cursor: 'pointer', marginBottom: 12 }}>← Back to Inbox</button>
+      <div style={S.card}>
+        {openMsg.account_email && (
+          <div style={{ fontSize: 10, fontWeight: 700, color: acctColor(openMsg.account_email), marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+            ● {openMsg.account_email}
+          </div>
+        )}
+        <h3 style={{ margin: '0 0 4px', fontSize: 15, fontWeight: 800, lineHeight: 1.4 }}>{openMsg.subject}</h3>
+        <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 8 }}>
+          From: <strong>{openMsg.from?.name || openMsg.from?.address}</strong> &lt;{openMsg.from?.address}&gt;<br />
+          {new Date(openMsg.date).toLocaleString()}
+        </div>
+        <div style={{ borderTop: '1px solid #f3f4f6', paddingTop: 12, fontSize: 13, lineHeight: 1.7, color: '#1f2937', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+          {openMsg.text || '(no text content)'}
+        </div>
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+        <button onClick={startReply} style={S.btn()}>↩ Reply</button>
+        <button onClick={aiDraft} disabled={drafting} style={{ ...S.btn('#059669'), opacity: drafting ? 0.6 : 1 }}>
+          {drafting ? '⏳ Drafting…' : '🤖 Max Draft Reply'}
+        </button>
+      </div>
+      <ComposeArea />
+    </div>
+  );
+
+  // ── Inbox ──
+  return (
+    <div style={{ paddingTop: 20 }}>
+      {/* Header row */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
+        <div>
+          <h2 style={{ margin: '0 0 2px', fontSize: 18, fontWeight: 700 }}>
+            📬 Inbox
+            {unread > 0 && <span style={{ marginLeft: 8, background: '#ef4444', color: '#fff', borderRadius: 20, padding: '1px 9px', fontSize: 12, fontWeight: 800 }}>{unread}</span>}
+          </h2>
+        </div>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button onClick={startCompose} style={{ ...S.btn(), padding: '8px 14px', fontSize: 12 }}>✏️ Compose</button>
+          <button onClick={() => load(true)} disabled={refreshing} style={{ ...S.btn('#6b7280'), padding: '8px 12px', fontSize: 12, opacity: refreshing ? 0.5 : 1 }}>🔄</button>
+          <button onClick={() => setConnectOpen(true)} style={{ ...S.btn('#059669'), padding: '8px 12px', fontSize: 12 }}>+ Add</button>
+        </div>
+      </div>
+
+      {/* Account selector tabs */}
+      <div style={{ display: 'flex', gap: 6, marginBottom: 14, overflowX: 'auto', paddingBottom: 2 }}>
+        <button onClick={() => switchAccount('all')} style={{
+          flexShrink: 0, padding: '5px 14px', borderRadius: 20, border: 'none', fontSize: 12, fontWeight: 600, cursor: 'pointer',
+          background: activeAcct === 'all' ? '#7c3aed' : '#f3f4f6', color: activeAcct === 'all' ? '#fff' : '#374151',
+        }}>All inboxes</button>
+        {accounts.map((a, i) => (
+          <button key={a.email} onClick={() => switchAccount(a.email)} style={{
+            flexShrink: 0, padding: '5px 14px', borderRadius: 20, border: 'none', fontSize: 12, fontWeight: 600, cursor: 'pointer',
+            background: activeAcct === a.email ? ACCT_COLORS[i % ACCT_COLORS.length] : '#f3f4f6',
+            color: activeAcct === a.email ? '#fff' : '#374151',
+          }}>
+            {a.display_name || a.email.split('@')[0]}
+          </button>
+        ))}
+      </div>
+
+      {/* Compose drawer */}
+      {compose && !openMsg && <ComposeArea compact />}
+
+      {msgLoading && <div style={{ textAlign: 'center', padding: 20, color: '#9ca3af', fontSize: 13 }}>⏳ Loading message…</div>}
+
+      {inbox.length === 0 ? (
+        <div style={{ ...S.card, textAlign: 'center', padding: 32, color: '#9ca3af' }}>
+          <div style={{ fontSize: 36, marginBottom: 8 }}>📭</div>
+          <div>No messages</div>
+        </div>
+      ) : (
+        inbox.map((msg, i) => (
+          <div key={`${msg.account_email}-${msg.uid}-${i}`} onClick={() => openMessage(msg)} style={{
+            ...S.card, cursor: 'pointer', padding: '12px 14px',
+            borderLeft: msg.seen ? '1px solid #e5e7eb' : `4px solid ${acctColor(msg.account_email || '')}`,
+            background: msg.seen ? '#fff' : '#faf5ff',
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                {activeAcct === 'all' && msg.account_email && (
+                  <div style={{ fontSize: 9, fontWeight: 700, color: acctColor(msg.account_email), textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 2 }}>
+                    ● {msg.account_email}
+                  </div>
+                )}
+                <div style={{ fontSize: 13, fontWeight: msg.seen ? 500 : 800, color: '#111', marginBottom: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {msg.from?.name || msg.from?.address || 'Unknown'}
+                </div>
+                <div style={{ fontSize: 12, color: msg.seen ? '#6b7280' : '#111', fontWeight: msg.seen ? 400 : 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {msg.subject}
+                </div>
+              </div>
+              <div style={{ fontSize: 10, color: '#9ca3af', flexShrink: 0 }}>
+                {new Date(msg.date).toLocaleDateString()}
+              </div>
+            </div>
+          </div>
+        ))
+      )}
+
+      {/* Account management */}
+      <div style={{ marginTop: 20, borderTop: '1px solid #f3f4f6', paddingTop: 14 }}>
+        <div style={{ fontSize: 11, fontWeight: 700, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 10 }}>Connected Inboxes</div>
+        {accounts.map((a, i) => (
+          <div key={a.email} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid #f3f4f6' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div style={{ width: 8, height: 8, borderRadius: '50%', background: ACCT_COLORS[i % ACCT_COLORS.length], flexShrink: 0 }} />
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 600 }}>{a.display_name || a.email}</div>
+                {a.display_name && <div style={{ fontSize: 11, color: '#9ca3af' }}>{a.email}</div>}
+              </div>
+            </div>
+            <button onClick={() => disconnect(a.email)} style={{ background: 'none', border: 'none', fontSize: 11, color: '#9ca3af', cursor: 'pointer', textDecoration: 'underline' }}>Disconnect</button>
+          </div>
+        ))}
+      </div>
+
+      {connectOpen && <ConnectModal />}
+    </div>
+  );
+}
+
+// ── BannerTab — scrolling social media comment banner GIF ────────────────────
+function BannerTab() {
+  const [message, setMessage]       = useState('Tap to connect with me!');
+  const [emoji, setEmoji]           = useState('🔥');
+  const [bgColor, setBgColor]       = useState('#1e1b4b');
+  const [textColor, setTextColor]   = useState('#ffffff');
+  const [accentColor, setAccentColor] = useState('#7c3aed');
+  const [fontSize, setFontSize]     = useState(32);
+  const [speed, setSpeed]           = useState('normal');
+  const [generating, setGenerating] = useState(false);
+  const [gifUrl, setGifUrl]         = useState(null);
+  const [bannerId, setBannerId]     = useState(null);
+  const [banners, setBanners]       = useState([]);
+  const [err, setErr]               = useState('');
+
+  const EMOJI_OPTS = ['🔥','⚡','✨','💎','🚀','👑','💼','🤝','📲','🎯','🌟','💬',''];
+  const BG_PRESETS = [
+    { label: 'Deep Purple', bg: '#1e1b4b', text: '#ffffff', accent: '#7c3aed' },
+    { label: 'Midnight',    bg: '#0f172a', text: '#ffffff', accent: '#38bdf8' },
+    { label: 'Forest',      bg: '#052e16', text: '#ffffff', accent: '#22c55e' },
+    { label: 'Rose Gold',   bg: '#1c0a0a', text: '#fff7ed', accent: '#f43f5e' },
+    { label: 'Gold Black',  bg: '#111827', text: '#fbbf24', accent: '#f59e0b' },
+    { label: 'White Clean', bg: '#f8fafc', text: '#1e293b', accent: '#6366f1' },
+  ];
+
+  const loadBanners = async () => {
+    try {
+      const r = await fetch('/api/banner/mine', { credentials: 'include' });
+      if (r.ok) { const d = await r.json(); setBanners(d.banners || []); }
+    } catch {}
+  };
+
+  useState(() => { loadBanners(); }, []);
+
+  const generate = async () => {
+    if (!message.trim()) return;
+    setErr(''); setGenerating(true); setGifUrl(null);
+    try {
+      const r = await fetch('/api/banner/generate', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message, emoji, bg_color: bgColor, text_color: textColor, accent_color: accentColor, font_size: fontSize, speed }),
+      });
+      const d = await r.json();
+      if (!r.ok) { setErr(d.error || 'Generation failed'); return; }
+      setGifUrl(d.gif_url); setBannerId(d.id);
+      await loadBanners();
+    } catch (e) { setErr(e.message); }
+    finally { setGenerating(false); }
+  };
+
+  const deleteBanner = async (id) => {
+    try {
+      await fetch(`/api/banner/${id}`, { method: 'DELETE', credentials: 'include' });
+      setBanners(b => b.filter(x => x.id !== id));
+      if (id === bannerId) { setGifUrl(null); setBannerId(null); }
+    } catch {}
+  };
+
+  const applyPreset = (p) => { setBgColor(p.bg); setTextColor(p.text); setAccentColor(p.accent); };
+
+  return (
+    <div style={{ paddingTop: 16 }}>
+      <div style={{ marginBottom: 20 }}>
+        <h2 style={{ fontSize: 20, fontWeight: 800, color: '#1e1b4b', margin: 0 }}>Social Banner GIF</h2>
+        <p style={{ fontSize: 13, color: '#6b7280', marginTop: 4 }}>
+          A looping scrolling GIF — drop it in comments to catch every eye.
+        </p>
+      </div>
+
+      {err && (
+        <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 10, padding: '10px 14px', fontSize: 13, color: '#b91c1c', marginBottom: 14 }}>{err}</div>
+      )}
+
+      {/* Message input */}
+      <div style={{ marginBottom: 14 }}>
+        <label style={{ fontSize: 12, fontWeight: 700, color: '#374151', display: 'block', marginBottom: 5 }}>Message Text</label>
+        <input
+          value={message} onChange={e => setMessage(e.target.value)} maxLength={80}
+          placeholder="Tap to connect with me!"
+          style={{ width: '100%', padding: '10px 12px', border: '1px solid #d1d5db', borderRadius: 10, fontSize: 14 }}
+        />
+        <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 3 }}>{message.length}/80 characters</div>
+      </div>
+
+      {/* Emoji prefix */}
+      <div style={{ marginBottom: 14 }}>
+        <label style={{ fontSize: 12, fontWeight: 700, color: '#374151', display: 'block', marginBottom: 6 }}>Emoji Prefix</label>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {EMOJI_OPTS.map(e => (
+            <button key={e || 'none'} onClick={() => setEmoji(e)}
+              style={{ padding: '6px 10px', borderRadius: 8, border: `2px solid ${emoji === e ? '#7c3aed' : '#e5e7eb'}`,
+                background: emoji === e ? '#f5f3ff' : '#fff', fontSize: e ? 20 : 13, cursor: 'pointer',
+                color: e ? 'inherit' : '#9ca3af', fontWeight: e ? 'normal' : 600 }}>
+              {e || 'None'}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Color presets */}
+      <div style={{ marginBottom: 14 }}>
+        <label style={{ fontSize: 12, fontWeight: 700, color: '#374151', display: 'block', marginBottom: 6 }}>Color Theme</label>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 8 }}>
+          {BG_PRESETS.map(p => (
+            <button key={p.label} onClick={() => applyPreset(p)}
+              style={{ padding: '8px 6px', borderRadius: 10,
+                border: `2px solid ${bgColor === p.bg ? '#7c3aed' : '#e5e7eb'}`,
+                background: p.bg, cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: p.text }}>{p.label}</span>
+              <div style={{ width: 16, height: 6, borderRadius: 3, background: p.accent }} />
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Font size + speed */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
+        <div>
+          <label style={{ fontSize: 12, fontWeight: 700, color: '#374151', display: 'block', marginBottom: 5 }}>Text Size: {fontSize}px</label>
+          <input type="range" min={20} max={52} step={2} value={fontSize} onChange={e => setFontSize(Number(e.target.value))}
+            style={{ width: '100%' }} />
+        </div>
+        <div>
+          <label style={{ fontSize: 12, fontWeight: 700, color: '#374151', display: 'block', marginBottom: 5 }}>Scroll Speed</label>
+          <select value={speed} onChange={e => setSpeed(e.target.value)}
+            style={{ width: '100%', padding: '8px 10px', border: '1px solid #d1d5db', borderRadius: 8, fontSize: 14 }}>
+            <option value="slow">Slow</option>
+            <option value="normal">Normal</option>
+            <option value="fast">Fast</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Preview of text */}
+      <div style={{ marginBottom: 16, borderRadius: 12, overflow: 'hidden', border: '1px solid #e5e7eb' }}>
+        <div style={{
+          background: bgColor, height: 60, display: 'flex', alignItems: 'center',
+          padding: '0 16px', overflow: 'hidden', whiteSpace: 'nowrap',
+        }}>
+          <span style={{ fontSize: Math.min(fontSize, 32), fontWeight: 800, color: textColor, letterSpacing: '-0.3px' }}>
+            {emoji && emoji + ' '}{message || 'Your message here...'}
+            <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: accentColor, margin: '0 24px', verticalAlign: 'middle' }} />
+            {emoji && emoji + ' '}{message || 'Your message here...'}
+          </span>
+        </div>
+      </div>
+
+      <button onClick={generate} disabled={generating || !message.trim()}
+        style={{ width: '100%', background: generating ? '#8b5cf6' : '#7c3aed', color: '#fff',
+          border: 'none', borderRadius: 12, padding: '14px 0', fontSize: 15, fontWeight: 800,
+          opacity: generating ? 0.75 : 1, cursor: generating ? 'not-allowed' : 'pointer',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+        {generating ? '⏳ Generating GIF…' : '🎬 Generate Banner GIF'}
+      </button>
+      {generating && (
+        <p style={{ fontSize: 12, color: '#9ca3af', textAlign: 'center', marginTop: 8 }}>
+          Rendering frames and encoding… takes ~20 seconds.
+        </p>
+      )}
+
+      {/* GIF Preview */}
+      {gifUrl && (
+        <div style={{ marginTop: 20, background: '#fff', border: '1px solid #e5e7eb', borderRadius: 14, padding: 16 }}>
+          <div style={{ fontSize: 13, fontWeight: 700, color: '#374151', marginBottom: 10 }}>Your Banner GIF</div>
+          <img src={gifUrl} alt="Banner GIF" style={{ width: '100%', borderRadius: 8, display: 'block' }} />
+          <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+            <a href={gifUrl} download={`banner_${bannerId}.gif`}
+              style={{ flex: 1, background: '#7c3aed', color: '#fff', borderRadius: 10, padding: '10px 0',
+                fontSize: 13, fontWeight: 700, textAlign: 'center', textDecoration: 'none' }}>
+              ⬇ Download GIF
+            </a>
+            <button onClick={() => { navigator.clipboard?.writeText(window.location.origin + gifUrl); }}
+              style={{ flex: 1, background: '#f3f4f6', border: 'none', borderRadius: 10, padding: '10px 0',
+                fontSize: 13, fontWeight: 700, cursor: 'pointer', color: '#374151' }}>
+              📋 Copy Link
+            </button>
+          </div>
+          <p style={{ fontSize: 11, color: '#9ca3af', marginTop: 8, lineHeight: 1.5 }}>
+            Post this GIF as a comment on social media — it loops forever to grab attention.
+          </p>
+        </div>
+      )}
+
+      {/* Past banners */}
+      {banners.length > 0 && (
+        <div style={{ marginTop: 24 }}>
+          <div style={{ fontSize: 13, fontWeight: 700, color: '#374151', marginBottom: 10 }}>Past Banners</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {banners.map(b => (
+              <div key={b.id} style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 10, padding: '10px 12px',
+                display: 'flex', alignItems: 'center', gap: 10 }}>
+                <img src={`/api/banner/${b.id}/gif`} alt="" style={{ height: 36, borderRadius: 4, flexShrink: 0 }} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: '#1e1b4b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.message}</div>
+                  <div style={{ fontSize: 11, color: '#9ca3af' }}>{new Date(b.created_at).toLocaleDateString()}</div>
+                </div>
+                <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                  <a href={`/api/banner/${b.id}/gif`} download={`banner_${b.id}.gif`}
+                    style={{ padding: '5px 8px', background: '#f3f4f6', borderRadius: 7, fontSize: 12, textDecoration: 'none', color: '#374151' }}>
+                    ⬇
+                  </a>
+                  <button onClick={() => deleteBanner(b.id)}
+                    style={{ padding: '5px 8px', background: '#fef2f2', border: 'none', borderRadius: 7, fontSize: 12, cursor: 'pointer', color: '#b91c1c' }}>
+                    ✕
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── SocialTab — post everywhere at once ──────────────────────────────────────
+function SocialTab({ onBadgeChange }) {
+  const [connected, setConnected]     = useState([]);   // [{platform, connected_at}]
+  const [posts, setPosts]             = useState([]);
+  const [queue, setQueue]             = useState([]);   // pending_review posts
+  const [loading, setLoading]         = useState(true);
+  const [connectOpen, setConnectOpen] = useState(null); // platform id
+  const [tokenForm, setTokenForm]     = useState({});
+  const [saving, setSaving]           = useState(false);
+  const [disconnecting, setDisconnecting] = useState(null);
+
+  // Post composer
+  const [postText, setPostText]       = useState('');
+  const [imageUrl, setImageUrl]       = useState('');
+  const [targets, setTargets]         = useState([]);   // selected platforms
+  const [posting, setPosting]         = useState(false);
+  const [postResult, setPostResult]   = useState(null);
+
+  // AI draft
+  const [draftTopic, setDraftTopic]   = useState('');
+  const [drafting, setDrafting]       = useState(false);
+
+  // Video maker
+  const [videoMode, setVideoMode]     = useState('faceless'); // 'faceless' | 'people'
+  const [videoTopic, setVideoTopic]   = useState('');
+  const [videoBrand, setVideoBrand]   = useState('');
+  const [makingVideo, setMakingVideo] = useState(false);
+  const [videoPreview, setVideoPreview] = useState(null);
+  const [videoProgress, setVideoProgress] = useState('');
+  const [clipFiles, setClipFiles]     = useState([]);   // File[] staged for upload
+  const [uploadedClips, setUploadedClips] = useState(null); // { job_id, job_dir, clips }
+  const [uploadingClips, setUploadingClips] = useState(false);
+
+  // Queue actions
+  const [approvingId, setApprovingId] = useState(null);
+  const [rejectingId, setRejectingId] = useState(null);
+  const [approveResult, setApproveResult] = useState({}); // id → summary
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const [tokR, postR, queueR] = await Promise.all([
+        fetch('/api/social/tokens', { credentials: 'include' }),
+        fetch('/api/social/posts',  { credentials: 'include' }),
+        fetch('/api/social/queue',  { credentials: 'include' }),
+      ]);
+      if (tokR.ok)   { const d = await tokR.json();   setConnected(d.platforms || []); }
+      if (postR.ok)  { const d = await postR.json();  setPosts(d.posts || []); }
+      if (queueR.ok) { const d = await queueR.json(); const q = d.queue || []; setQueue(q); onBadgeChange?.(q.length); }
+    } catch { /* ignore */ } finally { setLoading(false); }
+  };
+
+  useEffect(() => { load(); }, []);
+
+  // Auto-select all connected platforms when list changes
+  useEffect(() => { setTargets(connected.map(c => c.platform)); }, [connected]);
+
+  const connectedIds = new Set(connected.map(c => c.platform));
+
+  const saveTokens = async e => {
+    e.preventDefault();
+    if (!connectOpen) return;
+    setSaving(true);
+    try {
+      const r = await fetch('/api/social/tokens', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ platform: connectOpen, tokens: tokenForm }),
+      });
+      if (r.ok) { setConnectOpen(null); setTokenForm({}); load(); }
+    } catch { /* ignore */ } finally { setSaving(false); }
+  };
+
+  const disconnect = async platform => {
+    setDisconnecting(platform);
+    try {
+      await fetch(`/api/social/tokens/${platform}`, { method: 'DELETE', credentials: 'include' });
+      load();
+    } catch { /* ignore */ } finally { setDisconnecting(null); }
+  };
+
+  const draft = async () => {
+    if (!draftTopic.trim()) return;
+    setDrafting(true);
+    try {
+      const r = await fetch('/api/social/draft', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topic: draftTopic }),
+      });
+      const d = await r.json();
+      if (r.ok && d.draft) setPostText(d.draft);
+    } catch { /* ignore */ } finally { setDrafting(false); }
+  };
+
+  const uploadClips = async (files) => {
+    if (!files.length) return;
+    setUploadingClips(true);
+    try {
+      const fd = new FormData();
+      files.forEach(f => fd.append('clips', f));
+      const r = await fetch('/api/social/upload-clips', { method: 'POST', credentials: 'include', body: fd });
+      const d = await r.json();
+      if (r.ok) setUploadedClips(d);
+      else alert(d.error || 'Clip upload failed');
+    } catch (e) { alert(e.message); } finally { setUploadingClips(false); }
+  };
+
+  const makeVideo = async () => {
+    if (!videoTopic.trim()) return;
+    setMakingVideo(true);
+    setVideoPreview(null);
+    setVideoProgress('Writing script with Max…');
+    try {
+      const hasPeopleClips = videoMode === 'people' && uploadedClips?.clips?.length;
+      setVideoProgress(hasPeopleClips ? 'Assembling your clips…' : 'Generating AI images & building video…');
+      const body = {
+        topic: videoTopic,
+        brand: videoBrand.trim() || 'IntakeAI',
+        mode: videoMode,
+        ...(hasPeopleClips ? {
+          clip_paths: uploadedClips.clips,
+          job_dir: uploadedClips.job_dir,
+        } : {}),
+      };
+      const r = await fetch('/api/social/make-video', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const d = await r.json();
+      if (r.ok) { setVideoPreview(d); setVideoProgress(''); }
+      else { setVideoProgress(''); alert(d.error || 'Video generation failed — check that ffmpeg is installed.'); }
+    } catch (e) { setVideoProgress(''); alert(e.message); } finally { setMakingVideo(false); }
+  };
+
+  const queueVideoPost = async () => {
+    if (!videoPreview) return;
+    setPosting(true);
+    setPostResult(null);
+    try {
+      const r = await fetch('/api/social/post', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: videoPreview.caption,
+          video_path: videoPreview.video_path,
+          platforms: targets.length ? targets : connected.map(c => c.platform),
+        }),
+      });
+      const d = await r.json();
+      setPostResult(d);
+      if (d.ok) { setVideoPreview(null); setVideoTopic(''); setVideoBrand(''); setClipFiles([]); setUploadedClips(null); load(); }
+    } catch (e) { setPostResult({ error: e.message }); } finally { setPosting(false); }
+  };
+
+  const approve = async (id) => {
+    setApprovingId(id);
+    try {
+      const r = await fetch(`/api/social/approve/${id}`, { method: 'POST', credentials: 'include' });
+      const d = await r.json();
+      setApproveResult(prev => ({ ...prev, [id]: d }));
+      load();
+    } catch {} finally { setApprovingId(null); }
+  };
+
+  const rejectPost = async (id) => {
+    setRejectingId(id);
+    try {
+      await fetch(`/api/social/reject/${id}`, { method: 'POST', credentials: 'include' });
+      load();
+    } catch {} finally { setRejectingId(null); }
+  };
+
+  const post = async () => {
+    if (!postText.trim() || !targets.length) return;
+    setPosting(true);
+    setPostResult(null);
+    try {
+      const r = await fetch('/api/social/post', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: postText, image_url: imageUrl || undefined, platforms: targets }),
+      });
+      const d = await r.json();
+      setPostResult(d);
+      if (d.ok) { setPostText(''); setImageUrl(''); setDraftTopic(''); load(); }
+    } catch (e) { setPostResult({ error: e.message }); } finally { setPosting(false); }
+  };
+
+  const S = {
+    card: { background: '#fff', borderRadius: 14, padding: '14px 16px', border: '1px solid #e5e7eb', marginBottom: 10, boxShadow: '0 1px 3px rgba(0,0,0,0.05)' },
+    label: { fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: 0.5 },
+    input: { width: '100%', padding: '9px 12px', border: '1px solid #d1d5db', borderRadius: 10, fontSize: 14, outline: 'none' },
+    btn: (color = '#7c3aed') => ({ background: color, color: '#fff', border: 'none', borderRadius: 10, padding: '9px 18px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }),
+  };
+
+  if (loading) return <div style={{ textAlign: 'center', padding: 60, color: '#9ca3af' }}>Loading…</div>;
+
+  const activePlatform = PLATFORMS.find(p => p.id === connectOpen);
+
+  return (
+    <div style={{ paddingTop: 20 }}>
+      <h2 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 700 }}>📣 Social Media</h2>
+      <p style={{ margin: '0 0 16px', fontSize: 12, color: '#6b7280' }}>
+        Write once — Max posts to every platform at the same time.
+      </p>
+
+      {/* ── Pending approval queue ── */}
+      {queue.length > 0 && (
+        <div style={{ marginBottom: 24 }}>
+          <h3 style={{ margin: '0 0 10px', fontSize: 14, fontWeight: 700, color: '#111', display: 'flex', alignItems: 'center', gap: 8 }}>
+            🔔 Waiting for Your Approval
+            <span style={{ background: '#ef4444', color: '#fff', borderRadius: 20, padding: '1px 9px', fontSize: 12, fontWeight: 800 }}>{queue.length}</span>
+          </h3>
+          {queue.map(item => {
+            const pList = Array.isArray(item.platforms) ? item.platforms : JSON.parse(item.platforms || '[]');
+            const result = approveResult[item.id];
+            return (
+              <div key={item.id} style={{ ...S.card, border: '2px solid #fbbf24', background: '#fffbeb' }}>
+                {/* Video preview */}
+                {item.video_path && (
+                  <video
+                    src={`/api/social/video/${item.video_path.split('/').slice(-2).join('/')}`}
+                    controls
+                    playsInline
+                    style={{ width: '100%', borderRadius: 10, marginBottom: 10, maxHeight: 320, background: '#000' }}
+                  />
+                )}
+
+                {/* Post text */}
+                <p style={{ margin: '0 0 8px', fontSize: 13, color: '#111', lineHeight: 1.5 }}>{item.text}</p>
+
+                {/* Platforms */}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 10 }}>
+                  {pList.map(pl => {
+                    const meta = PLATFORMS.find(x => x.id === pl);
+                    return (
+                      <span key={pl} style={{
+                        fontSize: 11, padding: '2px 8px', borderRadius: 10, fontWeight: 600,
+                        background: `${meta?.color || '#7c3aed'}20`, color: meta?.color || '#7c3aed',
+                      }}>
+                        {meta?.emoji} {pl}
+                      </span>
+                    );
+                  })}
+                </div>
+
+                {/* Approve result */}
+                {result && (
+                  <div style={{ marginBottom: 8 }}>
+                    {(result.summary || []).map(s => (
+                      <div key={s.platform} style={{
+                        display: 'flex', alignItems: 'center', gap: 6, padding: '4px 8px',
+                        borderRadius: 7, marginBottom: 3, fontSize: 11,
+                        background: s.ok ? '#f0fdf4' : '#fef2f2', color: s.ok ? '#065f46' : '#b91c1c',
+                      }}>
+                        <span>{s.ok ? '✅' : '❌'}</span>
+                        <span style={{ fontWeight: 600, textTransform: 'capitalize' }}>{s.platform}</span>
+                        {s.error && <span style={{ opacity: 0.7 }}>— {s.error}</span>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Action buttons */}
+                {!result && (
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                      onClick={() => approve(item.id)}
+                      disabled={approvingId === item.id}
+                      style={{ ...S.btn('#16a34a'), flex: 1, opacity: approvingId === item.id ? 0.6 : 1 }}>
+                      {approvingId === item.id ? 'Posting…' : '✅ Post it'}
+                    </button>
+                    <button
+                      onClick={() => rejectPost(item.id)}
+                      disabled={rejectingId === item.id}
+                      style={{ ...S.btn('#6b7280'), flex: 1, opacity: rejectingId === item.id ? 0.6 : 1 }}>
+                      {rejectingId === item.id ? 'Removing…' : '❌ Skip'}
+                    </button>
+                  </div>
+                )}
+
+                <p style={{ margin: '6px 0 0', fontSize: 10, color: '#9ca3af' }}>{new Date(item.created_at).toLocaleString()}</p>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ── Make a video ── */}
+      {connected.length > 0 && (
+        <div style={{ ...S.card, border: '2px solid #7c3aed', background: '#faf5ff', marginBottom: 20 }}>
+          <h3 style={{ margin: '0 0 4px', fontSize: 15, fontWeight: 700, color: '#5b21b6' }}>🎬 Make a Video</h3>
+          <p style={{ margin: '0 0 10px', fontSize: 11, color: '#7c3aed' }}>
+            Max writes the script, builds the video, and queues it for your approval.
+          </p>
+
+          {/* Mode toggle */}
+          <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
+            {[
+              { id: 'faceless', label: '🚫👤 Faceless', desc: 'AI images only — no people' },
+              { id: 'people',   label: '👥 With People', desc: 'Upload clips or AI with people' },
+            ].map(m => (
+              <button key={m.id} onClick={() => { setVideoMode(m.id); setClipFiles([]); setUploadedClips(null); }}
+                style={{
+                  flex: 1, padding: '8px 10px', borderRadius: 10, fontSize: 12, fontWeight: 700,
+                  border: `2px solid ${videoMode === m.id ? '#7c3aed' : '#e5e7eb'}`,
+                  background: videoMode === m.id ? '#ede9fe' : '#fff',
+                  color: videoMode === m.id ? '#5b21b6' : '#6b7280', cursor: 'pointer',
+                }}>
+                {m.label}
+                <div style={{ fontSize: 10, fontWeight: 400, marginTop: 2, color: videoMode === m.id ? '#7c3aed' : '#9ca3af' }}>{m.desc}</div>
+              </button>
+            ))}
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div>
+              <label style={S.label}>What's the video about?</label>
+              <input
+                style={S.input}
+                placeholder="e.g. 'IntakeAI helps law firms get more clients with AI intake'"
+                value={videoTopic}
+                onChange={e => setVideoTopic(e.target.value)}
+                disabled={makingVideo}
+              />
+            </div>
+            <div>
+              <label style={S.label}>Brand / Firm name</label>
+              <input
+                style={S.input}
+                placeholder="IntakeAI  (leave blank to use IntakeAI)"
+                value={videoBrand}
+                onChange={e => setVideoBrand(e.target.value)}
+                disabled={makingVideo}
+              />
+            </div>
+
+            {/* People mode — clip upload */}
+            {videoMode === 'people' && (
+              <div>
+                <label style={S.label}>Upload clips (optional — or Max uses AI-generated people)</label>
+                <div style={{
+                  border: '2px dashed #c4b5fd', borderRadius: 10, padding: 14,
+                  background: '#f5f3ff', textAlign: 'center',
+                }}>
+                  <input
+                    type="file" accept="video/*" multiple id="clip-upload"
+                    style={{ display: 'none' }}
+                    onChange={e => {
+                      const files = Array.from(e.target.files || []);
+                      setClipFiles(files);
+                      setUploadedClips(null);
+                      if (files.length) uploadClips(files);
+                    }}
+                    disabled={uploadingClips || makingVideo}
+                  />
+                  <label htmlFor="clip-upload" style={{ cursor: 'pointer', display: 'block' }}>
+                    <div style={{ fontSize: 28, marginBottom: 4 }}>📹</div>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: '#5b21b6' }}>
+                      {uploadingClips ? 'Uploading…' : 'Tap to select video clips'}
+                    </div>
+                    <div style={{ fontSize: 10, color: '#7c3aed', marginTop: 2 }}>
+                      Add clips of your team, clients, or anyone — just not yourself!
+                    </div>
+                  </label>
+                </div>
+                {clipFiles.length > 0 && (
+                  <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    {clipFiles.map((f, i) => (
+                      <div key={i} style={{
+                        display: 'flex', alignItems: 'center', gap: 8,
+                        background: uploadedClips ? '#f0fdf4' : '#fafafa',
+                        border: `1px solid ${uploadedClips ? '#86efac' : '#e5e7eb'}`,
+                        borderRadius: 8, padding: '5px 10px', fontSize: 11,
+                      }}>
+                        <span>{uploadedClips ? '✅' : '⏳'}</span>
+                        <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
+                        <span style={{ color: '#9ca3af' }}>{(f.size / 1024 / 1024).toFixed(1)} MB</span>
+                      </div>
+                    ))}
+                    {uploadedClips && (
+                      <div style={{ fontSize: 11, color: '#16a34a', fontWeight: 600, paddingLeft: 4 }}>
+                        ✅ {uploadedClips.clips.length} clip{uploadedClips.clips.length > 1 ? 's' : ''} ready — Max will assemble them
+                      </div>
+                    )}
+                  </div>
+                )}
+                {clipFiles.length === 0 && (
+                  <p style={{ margin: '6px 0 0', fontSize: 10, color: '#9ca3af', textAlign: 'center' }}>
+                    No clips? No problem — Max will generate professional AI visuals with people instead.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {makingVideo && (
+              <div style={{
+                padding: '10px 14px', background: '#ede9fe', borderRadius: 10,
+                fontSize: 12, color: '#5b21b6', fontWeight: 600,
+                display: 'flex', alignItems: 'center', gap: 8,
+              }}>
+                <span style={{ animation: 'spin 1s linear infinite', display: 'inline-block' }}>⏳</span>
+                {videoProgress || 'Generating…  (this takes ~30–60 seconds)'}
+              </div>
+            )}
+
+            {!makingVideo && (
+              <button
+                onClick={makeVideo}
+                disabled={!videoTopic.trim() || uploadingClips}
+                style={{ ...S.btn('#7c3aed'), opacity: (!videoTopic.trim() || uploadingClips) ? 0.4 : 1 }}>
+                🎬 {videoMode === 'faceless' ? 'Make Faceless Video' : 'Make Video'}
+              </button>
+            )}
+          </div>
+
+          {/* Video preview after generation */}
+          {videoPreview && !makingVideo && (
+            <div style={{ marginTop: 14 }}>
+              <video
+                src={videoPreview.video_url}
+                controls
+                playsInline
+                autoPlay
+                muted
+                style={{ width: '100%', borderRadius: 10, background: '#000', maxHeight: 340 }}
+              />
+              <h4 style={{ margin: '10px 0 4px', fontSize: 13, fontWeight: 700 }}>{videoPreview.title}</h4>
+              <p style={{ margin: '0 0 10px', fontSize: 12, color: '#374151', lineHeight: 1.5 }}>{videoPreview.caption}</p>
+
+              {/* Platform selector */}
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+                {connected.map(c => {
+                  const meta = PLATFORMS.find(p => p.id === c.platform);
+                  const sel = targets.includes(c.platform);
+                  return (
+                    <button key={c.platform}
+                      onClick={() => setTargets(t => sel ? t.filter(x => x !== c.platform) : [...t, c.platform])}
+                      style={{
+                        padding: '4px 11px', borderRadius: 20, fontSize: 11, fontWeight: 600, cursor: 'pointer',
+                        border: `2px solid ${sel ? meta?.color || '#7c3aed' : '#e5e7eb'}`,
+                        background: sel ? `${meta?.color || '#7c3aed'}15` : '#fff',
+                        color: sel ? (meta?.color || '#7c3aed') : '#9ca3af',
+                      }}>
+                      {meta?.emoji} {meta?.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  onClick={queueVideoPost}
+                  disabled={posting || !(targets.length || connected.length)}
+                  style={{ ...S.btn('#7c3aed'), flex: 1, opacity: posting ? 0.6 : 1 }}>
+                  {posting ? '⏳ Queuing…' : '🚀 Queue for Approval'}
+                </button>
+                <button
+                  onClick={() => setVideoPreview(null)}
+                  style={{ ...S.btn('#6b7280'), padding: '9px 14px' }}>
+                  ✕
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Platform connection grid */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 8, marginBottom: 20 }}>
+        {PLATFORMS.map(p => {
+          const isOn = connectedIds.has(p.id);
+          return (
+            <div key={p.id} style={{
+              borderRadius: 12, padding: '12px 14px', border: `2px solid ${isOn ? p.color : '#e5e7eb'}`,
+              background: isOn ? `${p.color}10` : '#fff', cursor: 'pointer',
+              display: 'flex', flexDirection: 'column', gap: 4,
+            }}
+              onClick={() => isOn ? null : setConnectOpen(p.id)}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: 20 }}>{p.emoji}</span>
+                {isOn
+                  ? <span style={{ fontSize: 10, background: p.color, color: '#fff', borderRadius: 6, padding: '1px 6px', fontWeight: 700 }}>ON</span>
+                  : <span style={{ fontSize: 10, color: '#9ca3af', fontWeight: 600 }}>+ Connect</span>
+                }
+              </div>
+              <span style={{ fontSize: 12, fontWeight: 600, color: isOn ? p.color : '#374151' }}>{p.label}</span>
+              {isOn && (
+                <button onClick={e => { e.stopPropagation(); disconnect(p.id); }}
+                  style={{ fontSize: 10, color: '#9ca3af', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left', padding: 0 }}>
+                  {disconnecting === p.id ? 'Disconnecting…' : 'Disconnect'}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Connect platform modal */}
+      {connectOpen && activePlatform && (
+        <div style={{ ...S.card, border: `2px solid ${activePlatform.color}`, marginBottom: 20 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+            <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>
+              {activePlatform.emoji} Connect {activePlatform.label}
+            </h3>
+            <button onClick={() => { setConnectOpen(null); setTokenForm({}); }}
+              style={{ background: 'none', border: 'none', color: '#9ca3af', fontSize: 18, cursor: 'pointer' }}>✕</button>
+          </div>
+          <p style={{ margin: '0 0 12px', fontSize: 12, color: '#6b7280' }}>{activePlatform.help}</p>
+          <form onSubmit={saveTokens} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {activePlatform.fields.map(f => (
+              <div key={f.key}>
+                <label style={S.label}>{f.label}</label>
+                <input
+                  style={S.input}
+                  type={f.secret ? 'password' : 'text'}
+                  placeholder={f.placeholder}
+                  required
+                  value={tokenForm[f.key] || ''}
+                  onChange={e => setTokenForm(v => ({ ...v, [f.key]: e.target.value }))}
+                />
+              </div>
+            ))}
+            <button type="submit" disabled={saving}
+              style={{ ...S.btn(activePlatform.color), opacity: saving ? 0.6 : 1 }}>
+              {saving ? 'Saving…' : `Connect ${activePlatform.label}`}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Post composer — only show when at least one platform is connected */}
+      {connected.length > 0 ? (
+        <div style={S.card}>
+          <h3 style={{ margin: '0 0 12px', fontSize: 15, fontWeight: 700 }}>✍️ Write a Post</h3>
+
+          {/* AI draft helper */}
+          <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+            <input style={{ ...S.input, flex: 1 }}
+              placeholder="Topic — e.g. 'we won a big case' or 'free consultation this week'"
+              value={draftTopic} onChange={e => setDraftTopic(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && draft()}
+            />
+            <button onClick={draft} disabled={drafting || !draftTopic.trim()}
+              style={{ ...S.btn(), padding: '9px 14px', fontSize: 12, whiteSpace: 'nowrap', opacity: (!draftTopic.trim() || drafting) ? 0.5 : 1 }}>
+              {drafting ? '⏳' : '✨ Max writes it'}
+            </button>
+          </div>
+
+          <textarea
+            rows={4}
+            style={{ ...S.input, resize: 'vertical', fontFamily: 'inherit', lineHeight: 1.5 }}
+            placeholder="Your post text — or let Max write it above…"
+            value={postText}
+            onChange={e => setPostText(e.target.value)}
+          />
+
+          <input style={{ ...S.input, marginTop: 8 }}
+            placeholder="Image URL (optional — required for Instagram)"
+            value={imageUrl} onChange={e => setImageUrl(e.target.value)}
+          />
+
+          {/* Platform selector */}
+          <div style={{ marginTop: 10, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {connected.map(c => {
+              const meta = PLATFORMS.find(p => p.id === c.platform);
+              const sel = targets.includes(c.platform);
+              return (
+                <button key={c.platform}
+                  onClick={() => setTargets(t => sel ? t.filter(x => x !== c.platform) : [...t, c.platform])}
+                  style={{
+                    padding: '5px 12px', borderRadius: 20, fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                    border: `2px solid ${sel ? meta?.color || '#7c3aed' : '#e5e7eb'}`,
+                    background: sel ? `${meta?.color || '#7c3aed'}15` : '#fff',
+                    color: sel ? (meta?.color || '#7c3aed') : '#9ca3af',
+                  }}>
+                  {meta?.emoji} {meta?.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <button onClick={post} disabled={posting || !postText.trim() || !targets.length}
+            style={{
+              ...S.btn(), marginTop: 12, width: '100%',
+              opacity: (posting || !postText.trim() || !targets.length) ? 0.5 : 1,
+            }}>
+            {posting ? '⏳ Posting…' : `🚀 Post to ${targets.length} Platform${targets.length !== 1 ? 's' : ''}`}
+          </button>
+
+          {postResult && (
+            <div style={{
+              marginTop: 10, padding: '10px 14px', borderRadius: 10, fontSize: 13,
+              background: postResult.ok ? '#f0fdf4' : '#fef2f2',
+              color: postResult.ok ? '#065f46' : '#b91c1c',
+              border: `1px solid ${postResult.ok ? '#bbf7d0' : '#fecaca'}`,
+            }}>
+              {postResult.message || postResult.error || (postResult.ok ? 'Queued for review.' : 'Something went wrong.')}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div style={{ textAlign: 'center', padding: '32px 16px', color: '#9ca3af' }}>
+          <div style={{ fontSize: 36, marginBottom: 8 }}>📣</div>
+          <p style={{ margin: 0, fontSize: 14 }}>Connect a platform above to start posting.</p>
+        </div>
+      )}
+
+      {/* Recent posts */}
+      {posts.length > 0 && (
+        <div style={{ marginTop: 24 }}>
+          <h3 style={{ margin: '0 0 10px', fontSize: 14, fontWeight: 700, color: '#374151' }}>Recent Posts</h3>
+          {posts.slice(0, 5).map(p => (
+            <div key={p.id} style={{ ...S.card, padding: '10px 14px' }}>
+              <p style={{ margin: '0 0 6px', fontSize: 13, color: '#111' }}>{p.text.length > 100 ? p.text.slice(0, 100) + '…' : p.text}</p>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {(p.results || []).map(r => (
+                  <span key={r.platform} style={{
+                    fontSize: 10, padding: '2px 7px', borderRadius: 10, fontWeight: 600,
+                    background: r.ok ? '#dcfce7' : '#fee2e2',
+                    color: r.ok ? '#166534' : '#991b1b',
+                  }}>
+                    {PLATFORMS.find(x => x.id === r.platform)?.emoji} {r.platform} {r.ok ? '✓' : '✗'}
+                  </span>
+                ))}
+              </div>
+              <p style={{ margin: '4px 0 0', fontSize: 10, color: '#9ca3af' }}>{new Date(p.created_at).toLocaleString()}</p>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Connectors catalog ───────────────────────────────────────────────────────
+const CONNECTOR_CATALOG = [
+  { id: 'github',   name: 'GitHub',          emoji: '🐙', color: '#24292e',
+    desc: 'Review PRs, triage issues, generate release notes',
+    fields: [
+      { key: 'token', label: 'Personal Access Token', secret: true, placeholder: 'ghp_...' },
+      { key: 'repo',  label: 'Repository (owner/repo)', placeholder: 'acme/my-app' },
+    ],
+    help: 'github.com/settings/tokens → generate token with repo + pull_requests + issues scope',
+  },
+  { id: 'slack',    name: 'Slack',           emoji: '💬', color: '#4A154B',
+    desc: 'Post messages, daily digests, and alerts to a Slack channel',
+    fields: [{ key: 'webhook_url', label: 'Incoming Webhook URL', secret: true, placeholder: 'https://hooks.slack.com/services/...' }],
+    help: 'api.slack.com/apps → create app → Incoming Webhooks → Add New Webhook to Workspace',
+  },
+  { id: 'notion',   name: 'Notion',          emoji: '📝', color: '#333',
+    desc: 'Log cases, notes, and data to a Notion database',
+    fields: [
+      { key: 'api_key',    label: 'Integration Token', secret: true, placeholder: 'secret_...' },
+      { key: 'database_id',label: 'Database ID', placeholder: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' },
+    ],
+    help: 'notion.so/my-integrations → create integration, then share your database with it',
+  },
+  { id: 'gmail',    name: 'Gmail',           emoji: '📧', color: '#EA4335',
+    desc: 'Send automated emails and follow-ups',
+    fields: [
+      { key: 'email',        label: 'Gmail address', placeholder: 'you@gmail.com' },
+      { key: 'app_password', label: 'App Password', secret: true, placeholder: 'xxxx xxxx xxxx xxxx' },
+    ],
+    help: 'Enable 2-Step Verification → myaccount.google.com/apppasswords → create App Password',
+  },
+  { id: 'zapier',   name: 'Zapier',          emoji: '⚡', color: '#FF4A00',
+    desc: 'Trigger any Zapier automation from Max',
+    fields: [{ key: 'webhook_url', label: 'Webhook URL', placeholder: 'https://hooks.zapier.com/hooks/catch/...' }],
+    help: 'zapier.com → New Zap → Trigger: Webhooks by Zapier → Catch Hook → copy URL',
+  },
+  { id: 'airtable', name: 'Airtable',        emoji: '📊', color: '#18BFFF',
+    desc: 'Log leads, cases, and contacts to a spreadsheet',
+    fields: [
+      { key: 'api_key',    label: 'Personal Access Token', secret: true, placeholder: 'pat...' },
+      { key: 'base_id',    label: 'Base ID', placeholder: 'appXXXXXXXXXXXXXX' },
+      { key: 'table_name', label: 'Table Name', placeholder: 'Leads' },
+    ],
+    help: 'airtable.com/create/tokens → create token with data.records:write scope',
+  },
+  { id: 'calendar', name: 'Google Calendar', emoji: '📅', color: '#1976D2',
+    desc: 'Create appointments and deadline reminders automatically',
+    fields: [{ key: 'calendar_id', label: 'Calendar ID', placeholder: 'primary or email@gmail.com' }],
+    help: 'Google Calendar settings → Integrate calendar → Calendar ID',
+  },
+];
+
+const AUTOMATION_TEMPLATES = [
+  { id: 'github_pr_review',    emoji: '🔍', name: 'Claude reviews PRs',       desc: 'When a PR is opened, Claude posts a code review comment', trigger_service: 'github', trigger_event: 'pull_request_opened', action_service: 'github', action_type: 'post_pr_review',     requires: ['github'],           configFields: [] },
+  { id: 'github_issue_triage', emoji: '🏷️', name: 'Claude triages issues',    desc: 'When an issue is created, Claude analyzes it and suggests next steps', trigger_service: 'github', trigger_event: 'issues_opened', action_service: 'github', action_type: 'post_issue_comment', requires: ['github'],           configFields: [] },
+  { id: 'github_release_notes',emoji: '📦', name: 'Auto release notes',       desc: 'When a tag is pushed, Claude writes release notes from commits', trigger_service: 'github', trigger_event: 'tag_pushed', action_service: 'github', action_type: 'create_release',    requires: ['github'],           configFields: [] },
+  { id: 'slack_alert',         emoji: '🔔', name: 'Slack alert on event',     desc: 'Post a Slack message when a GitHub event happens', trigger_service: 'github', trigger_event: 'pull_request_opened', action_service: 'slack', action_type: 'post_slack_message', requires: ['github', 'slack'],  configFields: [{ key: 'message_template', label: 'Message', placeholder: 'New PR opened on GitHub' }] },
+  { id: 'zapier_on_issue',     emoji: '⚡', name: 'Zapier on new issue',      desc: 'Trigger a Zapier automation when a GitHub issue is opened', trigger_service: 'github', trigger_event: 'issues_opened', action_service: 'zapier', action_type: 'zapier_trigger',     requires: ['github', 'zapier'], configFields: [] },
+];
+
+// ── ConnectorsTab ─────────────────────────────────────────────────────────────
+function ConnectorsTab() {
+  const [connected, setConnected]   = useState([]);
+  const [automations, setAutomations] = useState([]);
+  const [loading, setLoading]       = useState(true);
+  const [connectOpen, setConnectOpen] = useState(null); // connector id
+  const [tokenForm, setTokenForm]   = useState({});
+  const [saving, setSaving]         = useState(false);
+  const [disconnecting, setDisconnecting] = useState(null);
+  const [addAutoOpen, setAddAutoOpen] = useState(false);
+  const [selectedTemplate, setSelectedTemplate] = useState(null);
+  const [autoConfig, setAutoConfig] = useState({});
+  const [savingAuto, setSavingAuto] = useState(false);
+  const [deletingAuto, setDeletingAuto] = useState(null);
+  const [runningAuto, setRunningAuto] = useState(null);
+  const [runResult, setRunResult]   = useState({});
+  const [webhookUrl, setWebhookUrl] = useState('');
+  const [togglingAuto, setTogglingAuto] = useState(null);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const [cr, ar] = await Promise.all([
+        fetch('/api/connectors', { credentials: 'include' }),
+        fetch('/api/automations', { credentials: 'include' }),
+      ]);
+      if (cr.ok) { const d = await cr.json(); setConnected(d.connectors || []); }
+      if (ar.ok) { const d = await ar.json(); setAutomations(d.automations || []); }
+    } catch {} finally { setLoading(false); }
+  };
+
+  useEffect(() => {
+    load();
+    fetch('/api/connectors/github/webhook-url', { credentials: 'include' })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (d?.url) setWebhookUrl(d.url); })
+      .catch(() => {});
+  }, []);
+
+  const connectedIds = new Set(connected.map(c => c.service));
+
+  const saveConnector = async e => {
+    e.preventDefault();
+    if (!connectOpen) return;
+    setSaving(true);
+    try {
+      const r = await fetch('/api/connectors', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ service: connectOpen, config: tokenForm }),
+      });
+      if (r.ok) { setConnectOpen(null); setTokenForm({}); load(); }
+    } catch {} finally { setSaving(false); }
+  };
+
+  const disconnect = async service => {
+    setDisconnecting(service);
+    try {
+      await fetch(`/api/connectors/${service}`, { method: 'DELETE', credentials: 'include' });
+      load();
+    } catch {} finally { setDisconnecting(null); }
+  };
+
+  const saveAutomation = async () => {
+    if (!selectedTemplate) return;
+    setSavingAuto(true);
+    try {
+      const tmpl = AUTOMATION_TEMPLATES.find(t => t.id === selectedTemplate);
+      const r = await fetch('/api/automations', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: tmpl.name,
+          template_id: tmpl.id,
+          trigger_service: tmpl.trigger_service,
+          trigger_event: tmpl.trigger_event,
+          action_service: tmpl.action_service,
+          action_type: tmpl.action_type,
+          config: autoConfig,
+        }),
+      });
+      if (r.ok) { setAddAutoOpen(false); setSelectedTemplate(null); setAutoConfig({}); load(); }
+    } catch {} finally { setSavingAuto(false); }
+  };
+
+  const deleteAuto = async id => {
+    setDeletingAuto(id);
+    try {
+      await fetch(`/api/automations/${id}`, { method: 'DELETE', credentials: 'include' });
+      load();
+    } catch {} finally { setDeletingAuto(null); }
+  };
+
+  const toggleAuto = async (id, enabled) => {
+    setTogglingAuto(id);
+    try {
+      await fetch(`/api/automations/${id}`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled }),
+      });
+      load();
+    } catch {} finally { setTogglingAuto(null); }
+  };
+
+  const runAuto = async id => {
+    setRunningAuto(id);
+    setRunResult(v => ({ ...v, [id]: null }));
+    try {
+      const r = await fetch(`/api/automations/${id}/run`, {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ payload: {} }),
+      });
+      const d = await r.json();
+      setRunResult(v => ({ ...v, [id]: d }));
+    } catch (e) { setRunResult(v => ({ ...v, [id]: { error: e.message } })); } finally { setRunningAuto(null); }
+  };
+
+  const S = {
+    card: { background: '#fff', borderRadius: 14, padding: '14px 16px', border: '1px solid #e5e7eb', marginBottom: 10, boxShadow: '0 1px 3px rgba(0,0,0,0.05)' },
+    label: { fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: 0.5, display: 'block', marginBottom: 4 },
+    input: { width: '100%', padding: '9px 12px', border: '1px solid #d1d5db', borderRadius: 10, fontSize: 14, outline: 'none', boxSizing: 'border-box' },
+    btn: (color = '#7c3aed') => ({ background: color, color: '#fff', border: 'none', borderRadius: 10, padding: '9px 18px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }),
+  };
+
+  const activeCatalog = connectOpen ? CONNECTOR_CATALOG.find(c => c.id === connectOpen) : null;
+  const availableTemplates = AUTOMATION_TEMPLATES.filter(t => t.requires.every(r => connectedIds.has(r)));
+
+  if (loading) return <div style={{ textAlign: 'center', padding: 60, color: '#9ca3af' }}>Loading…</div>;
+
+  return (
+    <div style={{ paddingTop: 20 }}>
+      <h2 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 700 }}>🔌 Connectors</h2>
+      <p style={{ margin: '0 0 16px', fontSize: 12, color: '#6b7280' }}>
+        Link apps together — Max acts as the brain in the middle.
+      </p>
+
+      {/* Service grid */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px,1fr))', gap: 8, marginBottom: 20 }}>
+        {CONNECTOR_CATALOG.map(c => {
+          const isOn = connectedIds.has(c.id);
+          return (
+            <div key={c.id} onClick={() => isOn ? null : setConnectOpen(c.id)}
+              style={{ borderRadius: 12, padding: '12px 14px', cursor: isOn ? 'default' : 'pointer',
+                border: `2px solid ${isOn ? c.color : '#e5e7eb'}`, background: isOn ? `${c.color}12` : '#fff' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                <span style={{ fontSize: 22 }}>{c.emoji}</span>
+                {isOn
+                  ? <span style={{ fontSize: 10, background: c.color, color: '#fff', borderRadius: 6, padding: '1px 6px', fontWeight: 700 }}>ON</span>
+                  : <span style={{ fontSize: 10, color: '#9ca3af', fontWeight: 600 }}>+ Connect</span>}
+              </div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: isOn ? c.color : '#374151' }}>{c.name}</div>
+              {isOn && (
+                <button onClick={e => { e.stopPropagation(); disconnect(c.id); }}
+                  style={{ fontSize: 10, color: '#9ca3af', background: 'none', border: 'none', cursor: 'pointer', padding: 0, marginTop: 4 }}>
+                  {disconnecting === c.id ? 'Removing…' : 'Disconnect'}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Connect modal */}
+      {connectOpen && activeCatalog && (
+        <div style={{ ...S.card, border: `2px solid ${activeCatalog.color}`, marginBottom: 20 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+            <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>{activeCatalog.emoji} Connect {activeCatalog.name}</h3>
+            <button onClick={() => { setConnectOpen(null); setTokenForm({}); }} style={{ background: 'none', border: 'none', fontSize: 18, color: '#9ca3af', cursor: 'pointer' }}>✕</button>
+          </div>
+          <p style={{ margin: '0 0 12px', fontSize: 12, color: '#6b7280' }}>{activeCatalog.help}</p>
+          <form onSubmit={saveConnector} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {activeCatalog.fields.map(f => (
+              <div key={f.key}>
+                <label style={S.label}>{f.label}</label>
+                <input style={S.input} type={f.secret ? 'password' : 'text'} placeholder={f.placeholder} required
+                  value={tokenForm[f.key] || ''} onChange={e => setTokenForm(v => ({ ...v, [f.key]: e.target.value }))} />
+              </div>
+            ))}
+            <button type="submit" disabled={saving} style={{ ...S.btn(activeCatalog.color), opacity: saving ? 0.6 : 1 }}>
+              {saving ? 'Saving…' : `Connect ${activeCatalog.name}`}
+            </button>
+          </form>
+          {/* GitHub webhook URL */}
+          {connectOpen === 'github' && webhookUrl && (
+            <div style={{ marginTop: 12, padding: '10px 12px', background: '#f3f4f6', borderRadius: 10, fontSize: 11, color: '#374151' }}>
+              <div style={{ fontWeight: 700, marginBottom: 4 }}>📡 Your GitHub Webhook URL</div>
+              <div style={{ wordBreak: 'break-all', fontFamily: 'monospace', fontSize: 10, color: '#6b7280', marginBottom: 6 }}>{webhookUrl}</div>
+              <div style={{ color: '#6b7280' }}>Add this in your GitHub repo → Settings → Webhooks → Add webhook (Content type: application/json)</div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Automations section */}
+      <div style={{ marginBottom: 20 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+          <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>⚡ Automations</h3>
+          {connectedIds.size > 0 && (
+            <button onClick={() => setAddAutoOpen(v => !v)} style={{ ...S.btn(), padding: '6px 12px', fontSize: 12 }}>
+              + Add
+            </button>
+          )}
+        </div>
+
+        {/* Add automation panel */}
+        {addAutoOpen && (
+          <div style={{ ...S.card, border: '2px solid #7c3aed', background: '#faf5ff', marginBottom: 12 }}>
+            <h4 style={{ margin: '0 0 12px', fontSize: 14, fontWeight: 700 }}>Choose an automation</h4>
+            {availableTemplates.length === 0 ? (
+              <p style={{ fontSize: 13, color: '#6b7280', margin: 0 }}>
+                Connect more services above to unlock automation templates.<br />
+                For example: connect GitHub to get PR reviews and issue triage.
+              </p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
+                {availableTemplates.map(t => (
+                  <label key={t.id} style={{
+                    display: 'flex', gap: 10, alignItems: 'flex-start', padding: '10px 12px',
+                    borderRadius: 10, cursor: 'pointer',
+                    border: `2px solid ${selectedTemplate === t.id ? '#7c3aed' : '#e5e7eb'}`,
+                    background: selectedTemplate === t.id ? '#f5f3ff' : '#fff',
+                  }}>
+                    <input type="radio" name="template" value={t.id} checked={selectedTemplate === t.id}
+                      onChange={() => { setSelectedTemplate(t.id); setAutoConfig({}); }} style={{ marginTop: 2 }} />
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: 13 }}>{t.emoji} {t.name}</div>
+                      <div style={{ fontSize: 12, color: '#6b7280', marginTop: 2 }}>{t.desc}</div>
+                      <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 2 }}>
+                        {t.trigger_service} → {t.action_service}
+                      </div>
+                    </div>
+                  </label>
+                ))}
+              </div>
+            )}
+            {/* Extra config fields for the selected template */}
+            {selectedTemplate && (() => {
+              const tmpl = AUTOMATION_TEMPLATES.find(t => t.id === selectedTemplate);
+              const needsRepo = ['github'].includes(tmpl?.trigger_service) && !tokenForm.repo;
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {tmpl?.configFields?.map(f => (
+                    <div key={f.key}>
+                      <label style={S.label}>{f.label}</label>
+                      <input style={S.input} placeholder={f.placeholder}
+                        value={autoConfig[f.key] || ''} onChange={e => setAutoConfig(v => ({ ...v, [f.key]: e.target.value }))} />
+                    </div>
+                  ))}
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button onClick={saveAutomation} disabled={savingAuto || !selectedTemplate}
+                      style={{ ...S.btn(), flex: 1, opacity: (!selectedTemplate || savingAuto) ? 0.5 : 1 }}>
+                      {savingAuto ? 'Saving…' : 'Add Automation'}
+                    </button>
+                    <button onClick={() => { setAddAutoOpen(false); setSelectedTemplate(null); setAutoConfig({}); }}
+                      style={{ ...S.btn('#6b7280'), padding: '9px 14px' }}>Cancel</button>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        )}
+
+        {/* Active automations list */}
+        {automations.length === 0 ? (
+          connectedIds.size === 0 ? (
+            <div style={{ textAlign: 'center', padding: '28px 0', color: '#9ca3af', fontSize: 13 }}>
+              <div style={{ fontSize: 32, marginBottom: 8 }}>🔌</div>
+              Connect a service above to start building automations.
+            </div>
+          ) : (
+            <div style={{ textAlign: 'center', padding: '28px 0', color: '#9ca3af', fontSize: 13 }}>
+              No automations yet. Click <strong>+ Add</strong> to create one.
+            </div>
+          )
+        ) : (
+          automations.map(a => {
+            const result = runResult[a.id];
+            return (
+              <div key={a.id} style={{ ...S.card, opacity: a.enabled ? 1 : 0.6 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontWeight: 700, fontSize: 14 }}>
+                      {AUTOMATION_TEMPLATES.find(t => t.id === a.template_id)?.emoji || '⚡'} {a.name}
+                    </div>
+                    <div style={{ fontSize: 12, color: '#6b7280', marginTop: 2 }}>
+                      {a.trigger_service} → {a.action_service} · {a.run_count} run{a.run_count !== 1 ? 's' : ''}
+                    </div>
+                    {a.last_run_at && (
+                      <div style={{ fontSize: 11, color: a.last_run_status === 'error' ? '#dc2626' : '#16a34a', marginTop: 2 }}>
+                        {a.last_run_status === 'error' ? '❌' : '✅'} {a.last_run_note?.slice(0, 80) || a.last_run_status} · {new Date(a.last_run_at).toLocaleString()}
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 8 }}>
+                    <button onClick={() => toggleAuto(a.id, !a.enabled)} disabled={togglingAuto === a.id}
+                      style={{ fontSize: 11, padding: '4px 10px', borderRadius: 8, border: 'none', cursor: 'pointer', fontWeight: 700,
+                        background: a.enabled ? '#dcfce7' : '#f3f4f6', color: a.enabled ? '#166534' : '#6b7280' }}>
+                      {a.enabled ? 'ON' : 'OFF'}
+                    </button>
+                    <button onClick={() => runAuto(a.id)} disabled={runningAuto === a.id}
+                      style={{ fontSize: 11, padding: '4px 10px', borderRadius: 8, border: 'none', cursor: 'pointer',
+                        background: '#ede9fe', color: '#5b21b6', fontWeight: 700 }}>
+                      {runningAuto === a.id ? '⏳' : '▶ Run'}
+                    </button>
+                    <button onClick={() => deleteAuto(a.id)} disabled={deletingAuto === a.id}
+                      style={{ fontSize: 11, padding: '4px 10px', borderRadius: 8, border: 'none', cursor: 'pointer',
+                        background: '#fee2e2', color: '#991b1b', fontWeight: 700 }}>
+                      {deletingAuto === a.id ? '…' : '✕'}
+                    </button>
+                  </div>
+                </div>
+                {result && (
+                  <div style={{ marginTop: 8, padding: '6px 10px', borderRadius: 8, fontSize: 12,
+                    background: result.ok ? '#f0fdf4' : '#fef2f2', color: result.ok ? '#065f46' : '#b91c1c' }}>
+                    {result.ok ? `✅ ${result.note}` : `❌ ${result.error}`}
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* GitHub webhook setup callout when GitHub is connected */}
+      {connectedIds.has('github') && webhookUrl && (
+        <div style={{ ...S.card, background: '#f0fdf4', border: '1px solid #bbf7d0' }}>
+          <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 6 }}>📡 GitHub Webhook Setup</div>
+          <p style={{ margin: '0 0 8px', fontSize: 12, color: '#374151' }}>
+            Add this URL as a webhook in each GitHub repo you want Max to watch.
+            Go to the repo → Settings → Webhooks → Add webhook.
+          </p>
+          <div style={{ fontFamily: 'monospace', fontSize: 11, background: '#fff', padding: '6px 10px', borderRadius: 8,
+            border: '1px solid #d1fae5', wordBreak: 'break-all', color: '#065f46', marginBottom: 8 }}>
+            {webhookUrl}
+          </div>
+          <button onClick={() => navigator.clipboard.writeText(webhookUrl).catch(()=>{})}
+            style={{ ...S.btn('#16a34a'), fontSize: 12, padding: '6px 14px' }}>
+            Copy URL
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── DiagnosticsTab ────────────────────────────────────────────────────────────
+function DiagnosticsTab() {
+  const [running, setRunning]     = useState(false);
+  const [result, setResult]       = useState(null);
+  const [error, setError]         = useState(null);
+  const [fixing, setFixing]       = useState({});
+  const [fixDone, setFixDone]     = useState({});
+
+  const collectDeviceInfo = async () => {
+    const info = {
+      userAgent: navigator.userAgent,
+      platform: navigator.platform,
+      language: navigator.language,
+      online: navigator.onLine,
+      cookiesEnabled: navigator.cookieEnabled,
+      hardwareConcurrency: navigator.hardwareConcurrency,
+      deviceMemory: navigator.deviceMemory,
+      screen: {
+        width: screen.width, height: screen.height,
+        colorDepth: screen.colorDepth, pixelRatio: window.devicePixelRatio,
+        orientation: screen.orientation?.type,
+      },
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      connection: navigator.connection ? {
+        effectiveType: navigator.connection.effectiveType,
+        downlink: navigator.connection.downlink,
+        rtt: navigator.connection.rtt,
+        saveData: navigator.connection.saveData,
+      } : null,
+      memory: (typeof performance !== 'undefined' && performance.memory) ? {
+        usedJSHeapMB: Math.round(performance.memory.usedJSHeapSize / 1048576),
+        totalJSHeapMB: Math.round(performance.memory.totalJSHeapSize / 1048576),
+        limitMB: Math.round(performance.memory.jsHeapSizeLimit / 1048576),
+      } : null,
+      loadTimeMs: (typeof performance !== 'undefined' && performance.timing)
+        ? performance.timing.loadEventEnd - performance.timing.navigationStart : null,
+      capabilities: {
+        serviceWorker: 'serviceWorker' in navigator,
+        webGL: !!document.createElement('canvas').getContext('webgl'),
+        webGL2: !!document.createElement('canvas').getContext('webgl2'),
+        notifications: 'Notification' in window,
+        notificationPermission: window.Notification?.permission,
+        geolocation: 'geolocation' in navigator,
+        bluetooth: 'bluetooth' in navigator,
+        usb: 'usb' in navigator,
+        indexedDB: 'indexedDB' in window,
+        pwa: window.matchMedia('(display-mode: standalone)').matches,
+        touchScreen: 'ontouchstart' in window,
+      },
+      pwa: {
+        installed: window.matchMedia('(display-mode: standalone)').matches,
+        serviceWorkerActive: false,
+      },
+    };
+
+    // Battery
+    try {
+      const bat = await navigator.getBattery?.();
+      if (bat) info.battery = { level: Math.round(bat.level * 100), charging: bat.charging, chargingTime: bat.chargingTime };
+    } catch {}
+
+    // Storage
+    try {
+      const est = await navigator.storage?.estimate();
+      if (est) info.storage = { usedMB: Math.round(est.usage / 1048576), quotaMB: Math.round(est.quota / 1048576), usedPercent: Math.round((est.usage / est.quota) * 100) };
+    } catch {}
+
+    // Service worker
+    try {
+      const regs = await navigator.serviceWorker?.getRegistrations();
+      info.pwa.serviceWorkerActive = (regs?.length || 0) > 0;
+      info.pwa.swCount = regs?.length || 0;
+    } catch {}
+
+    // GPU info via WebGL
+    try {
+      const gl = document.createElement('canvas').getContext('webgl');
+      if (gl) {
+        const dbgInfo = gl.getExtension('WEBGL_debug_renderer_info');
+        if (dbgInfo) {
+          info.gpu = { renderer: gl.getParameter(dbgInfo.UNMASKED_RENDERER_WEBGL), vendor: gl.getParameter(dbgInfo.UNMASKED_VENDOR_WEBGL) };
+        }
+      }
+    } catch {}
+
+    return info;
+  };
+
+  const runDiagnostics = async () => {
+    setRunning(true);
+    setResult(null);
+    setError(null);
+    setFixDone({});
+    try {
+      const device_info = await collectDeviceInfo();
+      const r = await fetch('/api/diagnostics/analyze', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ device_info }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Analysis failed');
+      setResult(d);
+    } catch (e) { setError(e.message); } finally { setRunning(false); }
+  };
+
+  const applyBrowserFix = async (fixId, label) => {
+    setFixing(v => ({ ...v, [fixId]: true }));
+    try {
+      switch (fixId) {
+        case 'clear_cache':
+          localStorage.clear();
+          sessionStorage.clear();
+          break;
+        case 'clear_sw':
+          const regs = await navigator.serviceWorker?.getRegistrations() || [];
+          await Promise.all(regs.map(r => r.unregister()));
+          const keys = await caches?.keys() || [];
+          await Promise.all(keys.map(k => caches.delete(k)));
+          break;
+        case 'reload':
+          window.location.reload(true);
+          return;
+        case 'request_notifications':
+          await Notification.requestPermission();
+          break;
+        case 'request_camera':
+          await navigator.mediaDevices?.getUserMedia({ video: true });
+          break;
+        default:
+          break;
+      }
+      setFixDone(v => ({ ...v, [fixId]: true }));
+    } catch (e) { alert(`Could not apply fix: ${e.message}`); }
+    setFixing(v => ({ ...v, [fixId]: false }));
+  };
+
+  const severityColor = s => s === 'critical' ? '#dc2626' : s === 'warning' ? '#d97706' : '#2563eb';
+  const severityBg    = s => s === 'critical' ? '#fef2f2' : s === 'warning' ? '#fffbeb' : '#eff6ff';
+  const severityBorder= s => s === 'critical' ? '#fecaca' : s === 'warning' ? '#fde68a' : '#bfdbfe';
+  const scoreColor    = n => n >= 80 ? '#16a34a' : n >= 60 ? '#d97706' : '#dc2626';
+
+  return (
+    <div style={{ paddingTop: 20 }}>
+      <h2 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 700 }}>🔬 Diagnose Device</h2>
+      <p style={{ margin: '0 0 20px', fontSize: 12, color: '#6b7280' }}>
+        Max scans your current device, finds problems, and fixes what it can right here.
+      </p>
+
+      <button onClick={runDiagnostics} disabled={running} style={{
+        width: '100%', padding: '14px 0', borderRadius: 14, border: 'none',
+        background: running ? '#8b5cf6' : '#7c3aed', color: '#fff',
+        fontSize: 16, fontWeight: 800, cursor: running ? 'default' : 'pointer',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10,
+        opacity: running ? 0.8 : 1, marginBottom: 20,
+      }}>
+        {running ? (
+          <>
+            <span style={{ animation: 'spin 1s linear infinite', display: 'inline-block' }}>⏳</span>
+            Scanning device…
+          </>
+        ) : result ? '🔄 Scan Again' : '🔬 Scan This Device'}
+      </button>
+
+      {error && (
+        <div style={{ padding: '12px 16px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 12, color: '#b91c1c', fontSize: 13, marginBottom: 16 }}>
+          ❌ {error}
+        </div>
+      )}
+
+      {result && (
+        <div>
+          {/* Health score card */}
+          <div style={{
+            background: '#fff', borderRadius: 16, padding: '20px 20px', marginBottom: 16,
+            border: '1px solid #e5e7eb', boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
+            display: 'flex', alignItems: 'center', gap: 20,
+          }}>
+            <div style={{ textAlign: 'center', minWidth: 72 }}>
+              <div style={{ fontSize: 40, fontWeight: 900, color: scoreColor(result.health_score), lineHeight: 1 }}>
+                {result.health_score}
+              </div>
+              <div style={{ fontSize: 11, fontWeight: 700, color: scoreColor(result.health_score), marginTop: 2 }}>
+                {result.health_label}
+              </div>
+            </div>
+            <div style={{ flex: 1 }}>
+              <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>{result.device_type}</div>
+              <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 4 }}>{result.os} · {result.browser}</div>
+              <div style={{ fontSize: 13, color: '#374151', lineHeight: 1.5 }}>{result.summary}</div>
+            </div>
+          </div>
+
+          {/* Strengths */}
+          {result.strengths?.length > 0 && (
+            <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 12, padding: '12px 16px', marginBottom: 14 }}>
+              <div style={{ fontWeight: 700, fontSize: 13, color: '#166534', marginBottom: 6 }}>✅ Looking good</div>
+              {result.strengths.map((s, i) => (
+                <div key={i} style={{ fontSize: 12, color: '#166534', marginBottom: 3 }}>• {s}</div>
+              ))}
+            </div>
+          )}
+
+          {/* Issues */}
+          {result.issues?.length > 0 && (
+            <div>
+              <h3 style={{ margin: '0 0 10px', fontSize: 14, fontWeight: 700 }}>
+                {result.issues.length === 0 ? 'No issues found' : `${result.issues.length} issue${result.issues.length !== 1 ? 's' : ''} found`}
+              </h3>
+              {result.issues.map((issue, i) => (
+                <div key={i} style={{
+                  background: severityBg(issue.severity),
+                  border: `1px solid ${severityBorder(issue.severity)}`,
+                  borderRadius: 12, padding: '12px 14px', marginBottom: 10,
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                    <span style={{ fontSize: 10, fontWeight: 800, padding: '2px 7px', borderRadius: 6,
+                      background: severityColor(issue.severity), color: '#fff', textTransform: 'uppercase' }}>
+                      {issue.severity}
+                    </span>
+                    <span style={{ fontWeight: 700, fontSize: 14, color: '#111' }}>{issue.title}</span>
+                  </div>
+                  <p style={{ margin: '0 0 6px', fontSize: 13, color: '#374151', lineHeight: 1.5 }}>{issue.description}</p>
+                  <div style={{ fontSize: 12, color: '#6b7280', marginBottom: issue.browser_fix ? 8 : 0 }}>
+                    💡 {issue.fix}
+                  </div>
+                  {issue.browser_fix && !fixDone[issue.browser_fix] && (
+                    <button
+                      onClick={() => applyBrowserFix(issue.browser_fix, issue.title)}
+                      disabled={fixing[issue.browser_fix]}
+                      style={{
+                        marginTop: 4, fontSize: 12, fontWeight: 700, padding: '6px 14px', borderRadius: 8,
+                        border: 'none', cursor: 'pointer',
+                        background: severityColor(issue.severity), color: '#fff',
+                        opacity: fixing[issue.browser_fix] ? 0.6 : 1,
+                      }}>
+                      {fixing[issue.browser_fix] ? 'Fixing…' : '🔧 Fix it now'}
+                    </button>
+                  )}
+                  {fixDone[issue.browser_fix] && (
+                    <div style={{ marginTop: 4, fontSize: 12, color: '#16a34a', fontWeight: 600 }}>✅ Fixed!</div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {result.issues?.length === 0 && (
+            <div style={{ textAlign: 'center', padding: '28px 0', color: '#16a34a', fontSize: 14, fontWeight: 700 }}>
+              🎉 No issues found — device looks healthy!
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── FleetTab ──────────────────────────────────────────────────────────────────
+function FleetTab() {
+  const [bots, setBots]         = useState([]);
+  const [loading, setLoading]   = useState(false);
+  const [patch, setPatch]       = useState({});   // clientId → json string
+  const [saving, setSaving]     = useState({});
+  const [roamData, setRoamData] = useState({});   // clientId → { roamUrl, qrUrl }
+  const [roamOpen, setRoamOpen] = useState(null);
+  const [copied, setCopied]     = useState({});
+
+  const fetchFleet = useCallback(async () => {
+    setLoading(true);
+    try {
+      const r = await fetch('/api/fleet', { credentials: 'include' });
+      if (r.ok) { const d = await r.json(); setBots(d.bots || d || []); }
+    } catch {} finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { fetchFleet(); }, [fetchFleet]);
+
+  const saveConfig = async (clientId) => {
+    const raw = patch[clientId];
+    let cfg;
+    try { cfg = JSON.parse(raw); } catch { alert('Invalid JSON'); return; }
+    setSaving(s => ({ ...s, [clientId]: true }));
+    await fetch(`/api/fleet/config/${clientId}`, {
+      method: 'PATCH', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cfg),
+    }).catch(() => {});
+    setSaving(s => ({ ...s, [clientId]: false }));
+    setPatch(p => { const n = { ...p }; delete n[clientId]; return n; });
+    fetchFleet();
+  };
+
+  const generateRoam = async (clientId) => {
+    const r = await fetch(`/api/fleet/roam-link/${clientId}`, { credentials: 'include' }).catch(() => null);
+    if (r?.ok) {
+      const d = await r.json();
+      setRoamData(rd => ({ ...rd, [clientId]: d }));
+      setRoamOpen(clientId);
+    }
+  };
+
+  const copyUrl = (clientId, url) => {
+    navigator.clipboard.writeText(url).catch(() => {});
+    setCopied(c => ({ ...c, [clientId]: true }));
+    setTimeout(() => setCopied(c => ({ ...c, [clientId]: false })), 2000);
+  };
+
+  return (
+    <div style={{ maxWidth: 680, margin: '0 auto', padding: '16px 0' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+        <div>
+          <div style={{ fontWeight: 800, fontSize: 18, color: '#111' }}>🤖 Bot Fleet</div>
+          <div style={{ fontSize: 13, color: '#6b7280', marginTop: 2 }}>Every $250 install phones home here. Click to reprogram remotely.</div>
+        </div>
+        <button onClick={fetchFleet} style={{
+          background: '#f3f4f6', border: 'none', borderRadius: 10, padding: '7px 14px', fontSize: 13, color: '#374151',
+        }}>↻ Refresh</button>
+      </div>
+
+      {loading && (
+        <div style={{ textAlign: 'center', padding: 40, color: '#9ca3af', fontSize: 14 }}>Loading fleet…</div>
+      )}
+
+      {!loading && bots.length === 0 && (
+        <div style={{
+          textAlign: 'center', padding: 40, background: '#fff', borderRadius: 16,
+          border: '1px solid #e5e7eb',
+        }}>
+          <div style={{ fontSize: 40, marginBottom: 12 }}>🤖</div>
+          <p style={{ fontWeight: 600, color: '#374151', margin: 0 }}>No bots yet</p>
+          <p style={{ fontSize: 13, color: '#9ca3af', marginTop: 6 }}>Each $250 install shows up here on first load.</p>
+        </div>
+      )}
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {bots.map(bot => {
+          const editing = patch[bot.clientId] !== undefined;
+          const rd = roamData[bot.clientId];
+          return (
+            <div key={bot.clientId} style={{
+              background: '#fff', borderRadius: 16, border: '1px solid #e5e7eb',
+              overflow: 'hidden', boxShadow: '0 1px 4px rgba(0,0,0,0.04)',
+            }}>
+              {/* Bot header */}
+              <div style={{ padding: '14px 16px', borderBottom: '1px solid #f3f4f6', display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div style={{
+                  width: 44, height: 44, borderRadius: 12, flexShrink: 0,
+                  background: '#ede9fe', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22,
+                }}>
+                  {bot.config?.avatarUrl ? <img src={bot.config.avatarUrl} alt="" style={{ width: '100%', height: '100%', borderRadius: 12, objectFit: 'cover' }} /> : '🤖'}
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: 15, color: '#111', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {bot.config?.ownerName || bot.name || bot.clientId}
+                  </div>
+                  <div style={{ fontSize: 12, color: '#9ca3af', marginTop: 2 }}>ID: {bot.clientId}</div>
+                </div>
+                <span style={{
+                  fontSize: 11, fontWeight: 600, padding: '3px 8px', borderRadius: 20,
+                  background: bot.active ? '#dcfce7' : '#f3f4f6',
+                  color: bot.active ? '#15803d' : '#9ca3af',
+                }}>{bot.active ? 'Active' : 'Inactive'}</span>
+              </div>
+
+              {/* Actions */}
+              <div style={{ padding: '12px 16px', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button onClick={() => generateRoam(bot.clientId)} style={{
+                  background: '#ede9fe', color: '#7c3aed', border: 'none', borderRadius: 10,
+                  padding: '7px 14px', fontSize: 12, fontWeight: 600,
+                }}>🔗 Roam Link</button>
+                <button onClick={() => setPatch(p => ({
+                  ...p,
+                  [bot.clientId]: p[bot.clientId] !== undefined
+                    ? undefined
+                    : JSON.stringify(bot.config || {}, null, 2),
+                }))} style={{
+                  background: editing ? '#fef3c7' : '#f3f4f6', color: editing ? '#92400e' : '#374151',
+                  border: 'none', borderRadius: 10, padding: '7px 14px', fontSize: 12, fontWeight: 600,
+                }}>{editing ? 'Cancel edit' : '⚙️ Reprogram'}</button>
+              </div>
+
+              {/* Roam panel */}
+              {roamOpen === bot.clientId && rd && (
+                <div style={{ margin: '0 16px 14px', background: '#f5f3ff', border: '1px solid #ddd6fe', borderRadius: 12, padding: 14 }}>
+                  <p style={{ fontSize: 12, fontWeight: 700, color: '#5b21b6', margin: '0 0 8px' }}>Roam link — send to any device</p>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <input readOnly value={rd.roamUrl || rd.url || ''} style={{
+                      flex: 1, padding: '7px 10px', border: '1px solid #ddd6fe', borderRadius: 8,
+                      fontSize: 12, background: '#fff', outline: 'none', color: '#374151',
+                    }} />
+                    <button onClick={() => copyUrl(bot.clientId, rd.roamUrl || rd.url || '')} style={{
+                      background: copied[bot.clientId] ? '#059669' : '#7c3aed', color: '#fff',
+                      border: 'none', borderRadius: 8, padding: '7px 14px', fontSize: 12, fontWeight: 600, flexShrink: 0,
+                    }}>{copied[bot.clientId] ? '✓ Copied' : 'Copy'}</button>
+                  </div>
+                  {rd.qrUrl && <img src={rd.qrUrl} alt="QR code" style={{ width: 100, height: 100, marginTop: 10, borderRadius: 8 }} />}
+                </div>
+              )}
+
+              {/* Config editor */}
+              {editing && (
+                <div style={{ margin: '0 16px 14px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <textarea
+                    value={patch[bot.clientId]} onChange={e => setPatch(p => ({ ...p, [bot.clientId]: e.target.value }))}
+                    rows={8}
+                    style={{
+                      width: '100%', padding: '10px 12px', border: '1px solid #d1d5db',
+                      borderRadius: 12, fontSize: 12, fontFamily: 'monospace', resize: 'vertical', outline: 'none',
+                    }}
+                  />
+                  <button onClick={() => saveConfig(bot.clientId)} disabled={saving[bot.clientId]} style={{
+                    background: '#7c3aed', color: '#fff', border: 'none', borderRadius: 10,
+                    padding: '9px 0', fontWeight: 600, fontSize: 13,
+                    opacity: saving[bot.clientId] ? 0.6 : 1,
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+                  }}>
+                    {saving[bot.clientId] ? <><Spin />Saving…</> : 'Save config ($35 reprogram)'}
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ── BriefingTab ───────────────────────────────────────────────────────────────
+
+// ── TradeTab — MAX AI Trading ─────────────────────────────────────────────────
+function TradeTab() {
+  const RISK_LEVELS = ['conservative', 'moderate', 'aggressive'];
+  const STRATEGIES  = [
+    { id: 'balanced',     label: 'Balanced',     desc: 'Mix of growth & stability' },
+    { id: 'growth',       label: 'Growth',        desc: 'High-growth tech stocks' },
+    { id: 'conservative', label: 'Conservative',  desc: 'Blue chips & ETFs only' },
+    { id: 'dividend',     label: 'Dividend',      desc: 'Income-generating holdings' },
+  ];
+
+  const [cfg, setCfg]             = useState({ alpaca_key: '', alpaca_secret: '', alpaca_paper: true, budget: 1000, risk_level: 'moderate', strategy: 'balanced', active: false });
+  const [hasKeys, setHasKeys]     = useState(false);
+  const [savingCfg, setSavingCfg] = useState(false);
+  const [cfgMsg, setCfgMsg]       = useState('');
+  const [portfolio, setPortfolio] = useState(null);
+  const [history, setHistory]     = useState([]);
+  const [section, setSection]     = useState('overview'); // 'overview' | 'analyze' | 'config'
+
+  // Analyze state
+  const [symbol, setSymbol]       = useState('');
+  const [analyzing, setAnalyzing] = useState(false);
+  const [analysis, setAnalysis]   = useState(null);
+  const [executing, setExecuting] = useState(false);
+  const [execResult, setExecResult] = useState(null);
+
+  const load = async () => {
+    try {
+      const [cfgR, portR, histR] = await Promise.all([
+        fetch('/api/trade/config',    { credentials: 'include' }),
+        fetch('/api/trade/portfolio', { credentials: 'include' }),
+        fetch('/api/trade/history',   { credentials: 'include' }),
+      ]);
+      if (cfgR.ok)  { const d = await cfgR.json();  setCfg(c => ({ ...c, ...d.config, alpaca_key: '', alpaca_secret: '' })); setHasKeys(!!d.config?.has_keys); }
+      if (portR.ok) { const d = await portR.json();  setPortfolio(d); }
+      if (histR.ok) { const d = await histR.json();  setHistory(d.trades || []); }
+    } catch {}
+  };
+
+  useState(() => { load(); }, []);
+
+  const saveCfg = async () => {
+    setSavingCfg(true); setCfgMsg('');
+    try {
+      const r = await fetch('/api/trade/config', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(cfg),
+      });
+      const d = await r.json();
+      setCfgMsg(r.ok ? 'Settings saved!' : d.error || 'Save failed');
+      if (r.ok) { setHasKeys(true); await load(); }
+    } catch { setCfgMsg('Network error'); }
+    setSavingCfg(false);
+    setTimeout(() => setCfgMsg(''), 3000);
+  };
+
+  const runAnalysis = async (exec = false) => {
+    if (!symbol.trim()) return;
+    if (exec) { setExecuting(true); } else { setAnalyzing(true); setAnalysis(null); }
+    try {
+      const r = await fetch('/api/trade/analyze', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ symbol: symbol.trim().toUpperCase(), execute: exec }),
+      });
+      const d = await r.json();
+      if (r.ok) {
+        setAnalysis(d.analysis);
+        if (exec && d.order) { setExecResult(d.order); await load(); }
+      } else { setAnalysis({ rationale: d.error || 'Analysis failed' }); }
+    } catch (e) { setAnalysis({ rationale: e.message }); }
+    setAnalyzing(false); setExecuting(false);
+  };
+
+  const recColor = r => r === 'buy' ? '#16a34a' : r === 'sell' ? '#dc2626' : '#9ca3af';
+  const pnlColor = v => parseFloat(v) >= 0 ? '#16a34a' : '#dc2626';
+  const fmtMoney = v => v != null ? '$' + parseFloat(v).toFixed(2) : '—';
+
+  const account = portfolio?.account;
+  const positions = portfolio?.positions || [];
+
+  const navBtn = (id, label) => (
+    <button key={id} onClick={() => setSection(id)}
+      style={{ padding: '8px 14px', borderRadius: 20, border: 'none', cursor: 'pointer', fontSize: 13, fontWeight: 600,
+        background: section === id ? '#7c3aed' : '#f3f4f6', color: section === id ? '#fff' : '#374151' }}>
+      {label}
+    </button>
+  );
+
+  return (
+    <div style={{ paddingTop: 16, display: 'flex', flexDirection: 'column', gap: 16 }}>
+
+      {/* Hero */}
+      <div style={{ background: 'linear-gradient(135deg,#0f172a,#1e1b4b)', borderRadius: 16, padding: '20px 22px', color: '#fff' }}>
+        <div style={{ fontSize: 28, marginBottom: 6 }}>📈</div>
+        <div style={{ fontWeight: 800, fontSize: 18 }}>MAX Trader</div>
+        <div style={{ fontSize: 13, color: '#94a3b8', marginTop: 4 }}>
+          Give MAX your Alpaca account and let AI analyze markets, pick positions, and execute trades for you.
+        </div>
+        {!hasKeys && (
+          <button onClick={() => setSection('config')}
+            style={{ marginTop: 12, background: '#7c3aed', border: 'none', color: '#fff', borderRadius: 8, padding: '8px 18px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
+            Connect Alpaca →
+          </button>
+        )}
+        {cfg.alpaca_paper && hasKeys && (
+          <div style={{ marginTop: 10, fontSize: 11, color: '#f59e0b', fontWeight: 600, background: 'rgba(245,158,11,0.15)', borderRadius: 6, padding: '4px 10px', display: 'inline-block' }}>
+            📋 PAPER TRADING — practice mode, no real money
+          </div>
+        )}
+      </div>
+
+      {/* Nav */}
+      <div style={{ display: 'flex', gap: 8 }}>
+        {navBtn('overview', '📊 Portfolio')}
+        {navBtn('analyze',  '🤖 Analyze')}
+        {navBtn('config',   '⚙️ Settings')}
+      </div>
+
+      {/* ── Overview ── */}
+      {section === 'overview' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {portfolio?.no_keys ? (
+            <div style={{ background: '#fff', borderRadius: 14, padding: 20, textAlign: 'center', boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
+              <div style={{ fontSize: 40, marginBottom: 8 }}>🔑</div>
+              <div style={{ fontWeight: 700, color: '#374151', marginBottom: 4 }}>No Alpaca Keys Set</div>
+              <div style={{ fontSize: 13, color: '#9ca3af' }}>Connect your Alpaca account in Settings to see live portfolio data.</div>
+            </div>
+          ) : account ? (
+            <>
+              {/* Account summary */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                {[
+                  { label: 'Portfolio Value', value: fmtMoney(account.portfolio_value) },
+                  { label: 'Buying Power',    value: fmtMoney(account.buying_power) },
+                  { label: 'Cash',            value: fmtMoney(account.cash) },
+                  { label: 'Today\'s P&L',   value: fmtMoney(account.equity - account.last_equity), colored: true },
+                ].map(({ label, value, colored }) => (
+                  <div key={label} style={{ background: '#fff', borderRadius: 12, padding: '14px 16px', boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
+                    <div style={{ fontSize: 11, color: '#9ca3af', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' }}>{label}</div>
+                    <div style={{ fontSize: 20, fontWeight: 800, marginTop: 4, color: colored ? pnlColor(account.equity - account.last_equity) : '#111' }}>{value}</div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Positions */}
+              {positions.length > 0 && (
+                <div style={{ background: '#fff', borderRadius: 14, padding: '16px', boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
+                  <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12 }}>Open Positions</div>
+                  {positions.map(p => (
+                    <div key={p.symbol} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid #f3f4f6' }}>
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: 15 }}>{p.symbol}</div>
+                        <div style={{ fontSize: 12, color: '#9ca3af' }}>{p.qty} shares @ {fmtMoney(p.avg_entry_price)}</div>
+                      </div>
+                      <div style={{ textAlign: 'right' }}>
+                        <div style={{ fontWeight: 700, fontSize: 15 }}>{fmtMoney(p.market_value)}</div>
+                        <div style={{ fontSize: 12, color: pnlColor(p.unrealized_pl), fontWeight: 600 }}>
+                          {parseFloat(p.unrealized_pl) >= 0 ? '+' : ''}{fmtMoney(p.unrealized_pl)} ({parseFloat(p.unrealized_plpc * 100).toFixed(2)}%)
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {positions.length === 0 && (
+                <div style={{ background: '#fff', borderRadius: 12, padding: 16, textAlign: 'center', color: '#9ca3af', fontSize: 13 }}>
+                  No open positions yet. Use Analyze to find trades.
+                </div>
+              )}
+            </>
+          ) : (
+            <div style={{ textAlign: 'center', padding: 20, color: '#9ca3af', fontSize: 13 }}>Loading portfolio…</div>
+          )}
+
+          {/* Trade history */}
+          {history.length > 0 && (
+            <div style={{ background: '#fff', borderRadius: 14, padding: '16px', boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
+              <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10 }}>Recent Trades</div>
+              {history.slice(0, 10).map(t => (
+                <div key={t.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #f3f4f6', fontSize: 13 }}>
+                  <div>
+                    <span style={{ fontWeight: 700 }}>{t.symbol}</span>
+                    <span style={{ marginLeft: 8, color: recColor(t.side), fontWeight: 600, textTransform: 'uppercase', fontSize: 11 }}>{t.side}</span>
+                    <span style={{ marginLeft: 6, color: '#9ca3af' }}>×{t.qty}</span>
+                  </div>
+                  <div style={{ color: '#9ca3af' }}>{new Date(t.executed_at).toLocaleDateString()}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── Analyze ── */}
+      {section === 'analyze' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ background: '#fff', borderRadius: 14, padding: 18, boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
+            <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 12 }}>AI Market Analysis</div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input value={symbol} onChange={e => setSymbol(e.target.value.toUpperCase())} placeholder="AAPL, TSLA, SPY…"
+                style={{ flex: 1, padding: '10px 14px', border: '1px solid #d1d5db', borderRadius: 10, fontSize: 15, fontWeight: 700, letterSpacing: 1 }}
+                onKeyDown={e => e.key === 'Enter' && runAnalysis(false)}
+              />
+              <button onClick={() => runAnalysis(false)} disabled={analyzing || !symbol.trim()}
+                style={{ padding: '10px 18px', background: '#7c3aed', color: '#fff', border: 'none', borderRadius: 10, fontWeight: 700, cursor: 'pointer', opacity: analyzing ? 0.7 : 1 }}>
+                {analyzing ? '…' : 'Analyze'}
+              </button>
+            </div>
+            <p style={{ fontSize: 12, color: '#9ca3af', marginTop: 8 }}>Enter any stock or ETF ticker. MAX will analyze and give a buy/sell/hold recommendation.</p>
+          </div>
+
+          {analysis && (
+            <div style={{ background: '#fff', borderRadius: 14, padding: 18, boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
+              {analysis.recommendation && (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+                    <div style={{ background: recColor(analysis.recommendation), color: '#fff', borderRadius: 10, padding: '8px 18px', fontWeight: 900, fontSize: 18, textTransform: 'uppercase', letterSpacing: 1 }}>
+                      {analysis.recommendation}
+                    </div>
+                    <div>
+                      <div style={{ fontWeight: 800, fontSize: 22 }}>{symbol}</div>
+                      <div style={{ fontSize: 12, color: '#9ca3af' }}>Confidence: {analysis.confidence}%</div>
+                    </div>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 14 }}>
+                    <div style={{ background: '#f9fafb', borderRadius: 8, padding: '10px 14px' }}>
+                      <div style={{ fontSize: 11, color: '#9ca3af', fontWeight: 600 }}>Suggested Qty</div>
+                      <div style={{ fontWeight: 800, fontSize: 18 }}>{analysis.qty || '—'} shares</div>
+                    </div>
+                    <div style={{ background: '#f9fafb', borderRadius: 8, padding: '10px 14px' }}>
+                      <div style={{ fontSize: 11, color: '#9ca3af', fontWeight: 600 }}>Price Target</div>
+                      <div style={{ fontWeight: 800, fontSize: 18 }}>{fmtMoney(analysis.price_target)}</div>
+                    </div>
+                    <div style={{ background: '#f9fafb', borderRadius: 8, padding: '10px 14px' }}>
+                      <div style={{ fontSize: 11, color: '#9ca3af', fontWeight: 600 }}>Stop Loss</div>
+                      <div style={{ fontWeight: 800, fontSize: 18, color: '#dc2626' }}>{fmtMoney(analysis.stop_loss)}</div>
+                    </div>
+                    <div style={{ background: '#f9fafb', borderRadius: 8, padding: '10px 14px' }}>
+                      <div style={{ fontSize: 11, color: '#9ca3af', fontWeight: 600 }}>Mode</div>
+                      <div style={{ fontWeight: 700, fontSize: 13, color: cfg.alpaca_paper ? '#d97706' : '#16a34a' }}>{cfg.alpaca_paper ? 'Paper' : 'Live'}</div>
+                    </div>
+                  </div>
+                  <div style={{ fontSize: 13, color: '#374151', lineHeight: 1.6, marginBottom: 10 }}>{analysis.rationale}</div>
+                  {analysis.risk_note && (
+                    <div style={{ fontSize: 12, color: '#d97706', background: '#fffbeb', borderRadius: 8, padding: '8px 12px', marginBottom: 14 }}>
+                      ⚠️ {analysis.risk_note}
+                    </div>
+                  )}
+                  {hasKeys && analysis.recommendation !== 'hold' && (
+                    <button onClick={() => runAnalysis(true)} disabled={executing}
+                      style={{ width: '100%', background: executing ? '#9ca3af' : recColor(analysis.recommendation), color: '#fff', border: 'none', borderRadius: 10, padding: '13px 0', fontWeight: 800, fontSize: 15, cursor: 'pointer', opacity: executing ? 0.7 : 1 }}>
+                      {executing ? 'Placing Order…' : `✅ Execute ${analysis.recommendation?.toUpperCase()} ${analysis.qty} shares of ${symbol}`}
+                    </button>
+                  )}
+                  {execResult && (
+                    <div style={{ marginTop: 10, background: execResult.error ? '#fef2f2' : '#f0fdf4', borderRadius: 8, padding: '10px 14px', fontSize: 13, color: execResult.error ? '#b91c1c' : '#16a34a', fontWeight: 600 }}>
+                      {execResult.error ? '❌ ' + execResult.error : '✅ Order submitted — ID: ' + execResult.id}
+                    </div>
+                  )}
+                </>
+              )}
+              {!analysis.recommendation && analysis.rationale && (
+                <div style={{ fontSize: 13, color: '#374151' }}>{analysis.rationale}</div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── Config ── */}
+      {section === 'config' && (
+        <div style={{ background: '#fff', borderRadius: 14, padding: 18, boxShadow: '0 1px 4px rgba(0,0,0,0.07)', display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ fontWeight: 700, fontSize: 15 }}>Alpaca Connection</div>
+
+          <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 10, padding: 12, fontSize: 12, color: '#166534', lineHeight: 1.6 }}>
+            <strong>Get free Alpaca keys:</strong> Sign up at <strong>alpaca.markets</strong> → go to API Keys → create a key. Use <strong>Paper Trading</strong> to practice risk-free with fake money first.
+          </div>
+
+          {[['alpaca_key', 'Alpaca API Key ID', 'PK...'], ['alpaca_secret', 'Alpaca API Secret', '••••••']].map(([k, label, ph]) => (
+            <div key={k}>
+              <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#374151', marginBottom: 4 }}>{label}</label>
+              <input type="password" value={cfg[k] || ''} onChange={e => setCfg(c => ({ ...c, [k]: e.target.value }))} placeholder={hasKeys && !cfg[k] ? '(saved — enter new to change)' : ph}
+                style={{ width: '100%', padding: '10px 12px', border: '1px solid #d1d5db', borderRadius: 8, fontSize: 14 }} />
+            </div>
+          ))}
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <input type="checkbox" id="paper" checked={!!cfg.alpaca_paper} onChange={e => setCfg(c => ({ ...c, alpaca_paper: e.target.checked }))} style={{ width: 18, height: 18 }} />
+            <label htmlFor="paper" style={{ fontSize: 14, color: '#374151', fontWeight: 600 }}>Paper Trading (recommended for getting started)</label>
+          </div>
+
+          <div>
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#374151', marginBottom: 4 }}>Trading Budget ($)</label>
+            <input type="number" min={100} max={100000} value={cfg.budget || 1000} onChange={e => setCfg(c => ({ ...c, budget: e.target.value }))}
+              style={{ width: '100%', padding: '10px 12px', border: '1px solid #d1d5db', borderRadius: 8, fontSize: 14 }} />
+          </div>
+
+          <div>
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#374151', marginBottom: 8 }}>Risk Level</label>
+            <div style={{ display: 'flex', gap: 8 }}>
+              {RISK_LEVELS.map(r => (
+                <button key={r} onClick={() => setCfg(c => ({ ...c, risk_level: r }))}
+                  style={{ flex: 1, padding: '8px 0', borderRadius: 8, border: `2px solid ${cfg.risk_level === r ? '#7c3aed' : '#e5e7eb'}`,
+                    background: cfg.risk_level === r ? '#f5f3ff' : '#fff', fontWeight: 700, fontSize: 12, cursor: 'pointer', textTransform: 'capitalize', color: cfg.risk_level === r ? '#7c3aed' : '#374151' }}>
+                  {r}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#374151', marginBottom: 8 }}>Strategy</label>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              {STRATEGIES.map(s => (
+                <button key={s.id} onClick={() => setCfg(c => ({ ...c, strategy: s.id }))}
+                  style={{ padding: '10px 8px', borderRadius: 10, border: `2px solid ${cfg.strategy === s.id ? '#7c3aed' : '#e5e7eb'}`,
+                    background: cfg.strategy === s.id ? '#f5f3ff' : '#fff', cursor: 'pointer', textAlign: 'left' }}>
+                  <div style={{ fontWeight: 700, fontSize: 13, color: cfg.strategy === s.id ? '#7c3aed' : '#111' }}>{s.label}</div>
+                  <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 2 }}>{s.desc}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ fontSize: 11, color: '#ef4444', background: '#fef2f2', borderRadius: 8, padding: '10px 12px', lineHeight: 1.5 }}>
+            ⚠️ <strong>Risk disclaimer:</strong> AI trading involves risk. Markets can go up or down. Only allocate money you can afford to lose. Paper trading first is strongly recommended.
+          </div>
+
+          {cfgMsg && <div style={{ fontSize: 13, fontWeight: 600, color: cfgMsg.includes('saved') ? '#16a34a' : '#dc2626' }}>{cfgMsg}</div>}
+
+          <button onClick={saveCfg} disabled={savingCfg}
+            style={{ background: '#7c3aed', color: '#fff', border: 'none', borderRadius: 12, padding: '13px 0', fontSize: 15, fontWeight: 800, cursor: 'pointer', opacity: savingCfg ? 0.7 : 1 }}>
+            {savingCfg ? 'Saving…' : 'Save Settings'}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Card Tab ──────────────────────────────────────────────────────────────────
+function CardTab() {
+  const TEMPLATES = [
+    { id: 'gradient',  label: 'Professional', desc: 'Accent bar, gradient',         bg: '#1e1b4b', acc: '#7c3aed' },
+    { id: 'bold',      label: 'Bold',         desc: 'Big initials / logo left',     bg: '#1a1a2e', acc: '#e11d48' },
+    { id: 'minimal',   label: 'Minimal',      desc: 'White card, clean lines',      bg: '#f0f0f0', acc: '#0ea5e9' },
+    { id: 'executive', label: 'Executive',    desc: 'Dark & gold, serif type',      bg: '#0c0c0c', acc: '#c9a84c' },
+    { id: 'neon',      label: 'Tech / Neon',  desc: 'Terminal aesthetic, glow',     bg: '#030712', acc: '#22d3ee' },
+    { id: 'split',     label: 'Split',        desc: 'Diagonal cut, logo panel',     bg: '#1e1b4b', acc: '#7c3aed' },
+  ];
+
+  const ACCENTS = [
+    { label: 'Purple', accent: '#7c3aed', accentL: '#a78bfa', bg1: '#1e1b4b', bg2: '#2d1b69' },
+    { label: 'Blue',   accent: '#2563eb', accentL: '#60a5fa', bg1: '#0f172a', bg2: '#1e3a5f' },
+    { label: 'Green',  accent: '#16a34a', accentL: '#4ade80', bg1: '#052e16', bg2: '#14532d' },
+    { label: 'Crimson',accent: '#dc2626', accentL: '#f87171', bg1: '#1c0a0a', bg2: '#450a0a' },
+    { label: 'Gold',   accent: '#d97706', accentL: '#fbbf24', bg1: '#1c1100', bg2: '#44280a' },
+    { label: 'Rose',   accent: '#db2777', accentL: '#f472b6', bg1: '#1a0010', bg2: '#500724' },
+    { label: 'Cyan',   accent: '#0891b2', accentL: '#22d3ee', bg1: '#0c1a2e', bg2: '#0c2340' },
+    { label: 'Slate',  accent: '#475569', accentL: '#94a3b8', bg1: '#0f172a', bg2: '#1e293b' },
+  ];
+
+  const [card, setCard] = useState({
+    name: '', title: '', firm: '', description: '', phone: '', email: '', website: '',
+    accent_color: '#7c3aed', accent_light: '#a78bfa',
+    bg_color: '#1e1b4b', bg_color2: '#2d1b69',
+    template: '',
+  });
+  const [attyToken, setAttyToken]   = useState('');
+  const [gifUrl, setGifUrl]         = useState(null);
+  const [generating, setGenerating] = useState(false);
+  const [saving, setSaving]         = useState(false);
+  const [msg, setMsg]               = useState('');
+  const [gifTs, setGifTs]           = useState(Date.now());
+  const [logoPreview, setLogoPreview] = useState(null);
+  const [logoUploading, setLogoUploading] = useState(false);
+  const logoInputRef = useRef(null);
+
+  // Lead scorer state
+  const [scoreUrl, setScoreUrl]   = useState('');
+  const [scoring, setScoring]     = useState(false);
+  const [scoreResult, setScoreResult] = useState(null);
+  const [shareUrl, setShareUrl]   = useState('');
+
+  useEffect(() => {
+    fetch('/api/attorney/me', { credentials: 'include' })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (d?.attorney_token) { setAttyToken(d.attorney_token); setShareUrl(window.location.origin + '/c/' + d.attorney_token); } })
+      .catch(() => {});
+    fetch('/api/teacher/my-card', { credentials: 'include' })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => {
+        if (d?.card) {
+          setCard(c => ({ ...c, ...d.card }));
+          if (d.card.logo_b64) setLogoPreview(d.card.logo_b64);
+        }
+      }).catch(() => {});
+  }, []);
+
+  // Try loading existing GIF once we have the token
+  useEffect(() => {
+    if (!attyToken) return;
+    const url = `/api/card/gif/${attyToken}?t=${Date.now()}`;
+    const img = new Image();
+    img.onload = () => setGifUrl(url);
+    img.onerror = () => {};
+    img.src = url;
+  }, [attyToken]);
+
+  const field = (key, label, placeholder, type = 'text') => (
+    <div>
+      <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: '#6b7280', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.5px' }}>{label}</label>
+      <input
+        type={type} value={card[key] || ''} placeholder={placeholder}
+        onChange={e => setCard(c => ({ ...c, [key]: e.target.value }))}
+        style={{ width: '100%', padding: '9px 12px', border: '1px solid #e5e7eb', borderRadius: 8, fontSize: 14, outline: 'none' }}
+      />
+    </div>
+  );
+
+  const saveCard = async () => {
+    setSaving(true); setMsg('');
+    const r = await fetch('/api/teacher/my-card', {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ card }),
+    }).catch(() => null);
+    setSaving(false);
+    setMsg(r?.ok ? 'Saved!' : 'Save failed');
+    setTimeout(() => setMsg(''), 2000);
+  };
+
+  const generateGif = async () => {
+    setGenerating(true); setMsg('Building your card — hang tight…');
+    const payload = { ...card };
+    if (logoPreview) payload.logo_b64 = logoPreview;
+    const r = await fetch('/api/card/generate-gif', {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }).catch(() => null);
+    setGenerating(false);
+    if (r?.ok) {
+      const d = await r.json();
+      const ts = Date.now(); setGifTs(ts);
+      setGifUrl(d.gif_url.split('?')[0] + '?t=' + ts);
+      setMsg('Your card is ready!');
+    } else {
+      const d = await r?.json().catch(() => ({}));
+      setMsg('Generation failed — ' + (d.error || 'try again'));
+    }
+    setTimeout(() => setMsg(''), 5000);
+  };
+
+  const uploadLogo = async e => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setLogoUploading(true);
+    const fd = new FormData(); fd.append('logo', file);
+    const r = await fetch('/api/card/upload-logo', { method: 'POST', credentials: 'include', body: fd }).catch(() => null);
+    if (r?.ok) { const d = await r.json(); setLogoPreview(d.logo_b64); setCard(c => ({ ...c, logo_b64: d.logo_b64 })); }
+    setLogoUploading(false);
+  };
+
+  const removeLogo = async () => {
+    await fetch('/api/card/logo', { method: 'DELETE', credentials: 'include' }).catch(() => {});
+    setLogoPreview(null); setCard(c => { const n = { ...c }; delete n.logo_b64; return n; });
+  };
+
+  const copyShare = () => {
+    if (!shareUrl) return;
+    navigator.clipboard?.writeText(shareUrl).then(() => { setMsg('Share link copied!'); setTimeout(() => setMsg(''), 2500); });
+  };
+
+  const runScore = async () => {
+    if (!scoreUrl.trim()) return;
+    setScoring(true); setScoreResult(null);
+    const r = await fetch('/api/lead/score-url', {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: scoreUrl.trim() }),
+    }).catch(() => null);
+    setScoring(false);
+    if (r?.ok) setScoreResult(await r.json());
+    else setScoreResult({ error: 'Could not analyze — check the URL and try again' });
+  };
+
+  const RATING_COLOR = { hot: '#dc2626', warm: '#d97706', cold: '#6b7280' };
+  const RATING_BG    = { hot: '#fff1f1', warm: '#fffbeb', cold: '#f9fafb' };
+  const RATING_EMOJI = { hot: '🔥', warm: '🟡', cold: '🧊' };
+
+  return (
+    <div style={{ maxWidth: 580, margin: '0 auto', padding: '16px 0', display: 'flex', flexDirection: 'column', gap: 16 }}>
+
+      {/* Header */}
+      <div style={{ background: 'linear-gradient(135deg,#0c0c1a,#1e1b4b)', borderRadius: 16, padding: '20px 22px', color: '#fff' }}>
+        <div style={{ fontSize: 26, marginBottom: 6 }}>🪪</div>
+        <div style={{ fontWeight: 800, fontSize: 18 }}>Animated Business Card</div>
+        <div style={{ fontSize: 13, color: '#c4b5fd', marginTop: 4 }}>
+          A GIF that plays automatically in email, iMessage, and WhatsApp. Tap it → save to contacts.
+        </div>
+        {shareUrl && (
+          <button onClick={copyShare} style={{ marginTop: 12, background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.2)', color: '#c4b5fd', borderRadius: 8, padding: '6px 14px', fontSize: 12, fontWeight: 600 }}>
+            Copy share link
+          </button>
+        )}
+      </div>
+
+      {/* Card info */}
+      <div style={{ background: '#fff', borderRadius: 14, padding: '18px 16px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ fontWeight: 700, fontSize: 15, color: '#111' }}>Your Info</div>
+        {field('name',    'Full Name',     'Jane Smith')}
+        {field('title',   'Title / Role',  'CEO · Contractor · Attorney')}
+        {field('firm',    'Business Name', 'Smith & Associates')}
+        <div>
+          <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: '#6b7280', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Tagline / Description</label>
+          <textarea
+            value={card.description || ''} maxLength={120}
+            placeholder="Licensed in TX · 15 years experience · Free consultations"
+            onChange={e => setCard(c => ({ ...c, description: e.target.value }))}
+            style={{ width: '100%', padding: '9px 12px', border: '1px solid #e5e7eb', borderRadius: 8, fontSize: 13, outline: 'none', resize: 'none', height: 60, lineHeight: 1.5 }}
+          />
+          <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 2 }}>{(card.description||'').length}/120</div>
+        </div>
+        {field('phone',   'Phone',         '(555) 123-4567', 'tel')}
+        {field('email',   'Email',         'jane@example.com', 'email')}
+        {field('website', 'Website',       'example.com')}
+      </div>
+
+      {/* Logo upload */}
+      <div style={{ background: '#fff', borderRadius: 14, padding: '16px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
+        <div style={{ fontWeight: 700, fontSize: 15, color: '#111', marginBottom: 10 }}>Logo (optional)</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          {logoPreview ? (
+            <img src={logoPreview} alt="logo" style={{ width: 56, height: 56, objectFit: 'contain', borderRadius: 10, border: '1px solid #e5e7eb' }} />
+          ) : (
+            <div style={{ width: 56, height: 56, background: '#f3f4f6', borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, color: '#9ca3af' }}>🖼</div>
+          )}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <input ref={logoInputRef} type="file" accept="image/*" onChange={uploadLogo} style={{ display: 'none' }} />
+            <button onClick={() => logoInputRef.current?.click()} disabled={logoUploading}
+              style={{ padding: '7px 16px', background: '#f3f4f6', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 600, color: '#374151' }}>
+              {logoUploading ? 'Uploading…' : logoPreview ? 'Change logo' : 'Upload logo'}
+            </button>
+            {logoPreview && (
+              <button onClick={removeLogo} style={{ padding: '5px 14px', background: 'none', border: '1px solid #fee2e2', borderRadius: 8, fontSize: 12, fontWeight: 600, color: '#dc2626' }}>Remove</button>
+            )}
+          </div>
+        </div>
+        <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 8 }}>PNG, JPG, SVG — max 2 MB. Replaces the initials block on Bold & Split templates.</div>
+      </div>
+
+      {/* Template picker */}
+      <div style={{ background: '#fff', borderRadius: 14, padding: '18px 16px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
+        <div style={{ fontWeight: 700, fontSize: 15, color: '#111', marginBottom: 4 }}>Card Style</div>
+        <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 12 }}>Leave blank to let Max choose based on your profession.</div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          {TEMPLATES.map(t => (
+            <button key={t.id} onClick={() => setCard(c => ({ ...c, template: c.template === t.id ? '' : t.id }))}
+              style={{
+                padding: '10px 12px', borderRadius: 10, border: '2px solid',
+                borderColor: card.template === t.id ? '#7c3aed' : '#e5e7eb',
+                background: card.template === t.id ? '#faf5ff' : '#f9fafb',
+                textAlign: 'left', display: 'flex', alignItems: 'center', gap: 10,
+              }}>
+              <div style={{ width: 28, height: 18, borderRadius: 4, background: t.bg, flexShrink: 0, border: `3px solid ${t.acc}` }} />
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 700, color: card.template === t.id ? '#7c3aed' : '#111' }}>{t.label}</div>
+                <div style={{ fontSize: 10, color: '#9ca3af' }}>{t.desc}</div>
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Accent color */}
+      <div style={{ background: '#fff', borderRadius: 14, padding: '16px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
+        <div style={{ fontWeight: 700, fontSize: 15, color: '#111', marginBottom: 10 }}>Accent Color</div>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {ACCENTS.map(p => (
+            <button key={p.label} onClick={() => setCard(c => ({ ...c, accent_color: p.accent, accent_light: p.accentL, bg_color: p.bg1, bg_color2: p.bg2 }))}
+              title={p.label}
+              style={{
+                width: 32, height: 32, borderRadius: '50%', border: '3px solid',
+                borderColor: card.accent_color === p.accent ? '#111' : 'transparent',
+                background: p.accent, outline: 'none',
+              }}
+            />
+          ))}
+        </div>
+      </div>
+
+      {/* GIF Preview */}
+      {gifUrl && (
+        <div style={{ background: '#fff', borderRadius: 14, padding: '16px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
+          <div style={{ fontWeight: 700, fontSize: 15, color: '#111', marginBottom: 10 }}>Your Card</div>
+          <img key={gifTs} src={gifUrl} alt="card" onError={() => setGifUrl(null)}
+            style={{ width: '100%', maxWidth: 400, borderRadius: 10, boxShadow: '0 4px 20px rgba(0,0,0,0.12)', display: 'block' }} />
+          <div style={{ marginTop: 12, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <a href={gifUrl.split('?')[0]} download="my-card.gif"
+              style={{ background: '#7c3aed', color: '#fff', borderRadius: 10, padding: '8px 18px', fontSize: 13, fontWeight: 700, textDecoration: 'none' }}>
+              Download GIF
+            </a>
+            {shareUrl && (
+              <a href={shareUrl} target="_blank" rel="noreferrer"
+                style={{ background: '#f3f4f6', color: '#374151', borderRadius: 10, padding: '8px 18px', fontSize: 13, fontWeight: 700, textDecoration: 'none' }}>
+                Preview share page
+              </a>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Generate / Save buttons */}
+      <div style={{ display: 'flex', gap: 10 }}>
+        <button onClick={saveCard} disabled={saving}
+          style={{ flex: 1, padding: '12px 0', background: '#f3f4f6', color: '#374151', border: 'none', borderRadius: 10, fontWeight: 700, fontSize: 14 }}>
+          {saving ? 'Saving…' : 'Save Info'}
+        </button>
+        <button onClick={generateGif} disabled={generating}
+          style={{ flex: 2, padding: '12px 0', background: generating ? '#8b5cf6' : '#7c3aed', color: '#fff', border: 'none', borderRadius: 10, fontWeight: 700, fontSize: 14, opacity: generating ? 0.8 : 1 }}>
+          {generating ? '✨ Building…' : gifUrl ? '🔄 Regenerate' : '✨ Generate My Card'}
+        </button>
+      </div>
+
+      {msg && (
+        <div style={{ background: msg.includes('fail') || msg.includes('error') ? '#fff1f2' : '#f0fdf4', border: `1px solid ${msg.includes('fail') || msg.includes('error') ? '#fecdd3' : '#86efac'}`, borderRadius: 10, padding: '10px 14px', fontSize: 13, color: msg.includes('fail') || msg.includes('error') ? '#be123c' : '#166534', textAlign: 'center' }}>
+          {msg}
+        </div>
+      )}
+
+      {/* ── Lead Scorer ──────────────────────────────────────────────────────── */}
+      <div style={{ background: '#fff', borderRadius: 14, padding: '18px 16px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
+        <div style={{ fontWeight: 700, fontSize: 15, color: '#111', marginBottom: 4 }}>Lead Scorer</div>
+        <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 12 }}>Paste a website or social profile — Max rates them hot, warm, or cold.</div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <input
+            value={scoreUrl} onChange={e => setScoreUrl(e.target.value)}
+            placeholder="website.com or @handle"
+            onKeyDown={e => e.key === 'Enter' && runScore()}
+            style={{ flex: 1, padding: '9px 12px', border: '1px solid #e5e7eb', borderRadius: 8, fontSize: 14, outline: 'none' }}
+          />
+          <button onClick={runScore} disabled={scoring || !scoreUrl.trim()}
+            style={{ padding: '9px 16px', background: scoring ? '#e5e7eb' : '#111', color: scoring ? '#9ca3af' : '#fff', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 700 }}>
+            {scoring ? '…' : 'Score'}
+          </button>
+        </div>
+
+        {scoreResult && !scoreResult.error && (
+          <div style={{ marginTop: 14, background: RATING_BG[scoreResult.rating] || '#f9fafb', borderRadius: 10, padding: '14px', border: `1px solid ${RATING_COLOR[scoreResult.rating] || '#e5e7eb'}20` }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+              <span style={{ fontSize: 22 }}>{RATING_EMOJI[scoreResult.rating] || '•'}</span>
+              <div>
+                <div style={{ fontWeight: 800, fontSize: 16, color: RATING_COLOR[scoreResult.rating] || '#111', textTransform: 'capitalize' }}>
+                  {scoreResult.rating} Lead
+                </div>
+                <div style={{ fontSize: 11, color: '#6b7280' }}>{scoreResult.business_type} · Score {scoreResult.score}/100</div>
+              </div>
+            </div>
+            <div style={{ fontSize: 13, color: '#374151', lineHeight: 1.6, marginBottom: 8 }}>{scoreResult.summary}</div>
+            {scoreResult.signals?.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                {scoreResult.signals.map((s, i) => (
+                  <span key={i} style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 20, padding: '3px 10px', fontSize: 11, color: '#374151' }}>{s}</span>
+                ))}
+              </div>
+            )}
+            {scoreResult.approach && (
+              <div style={{ fontSize: 12, color: '#7c3aed', fontStyle: 'italic', borderTop: '1px solid #e5e7eb', paddingTop: 8 }}>
+                Approach: {scoreResult.approach}
+              </div>
+            )}
+          </div>
+        )}
+        {scoreResult?.error && (
+          <div style={{ marginTop: 10, fontSize: 13, color: '#dc2626', background: '#fff1f2', borderRadius: 8, padding: '10px 12px' }}>{scoreResult.error}</div>
+        )}
+      </div>
+
+      {/* How it works */}
+      <div style={{ background: '#faf5ff', borderRadius: 14, padding: '16px', fontSize: 13, color: '#4c1d95', lineHeight: 1.8 }}>
+        <div style={{ fontWeight: 700, marginBottom: 6 }}>How sharing works</div>
+        <div>1. Fill in your info, upload a logo, pick a style</div>
+        <div>2. Hit <strong>Generate</strong> — about 15 seconds</div>
+        <div>3. Attach the GIF to your email signature — it plays on open</div>
+        <div>4. Recipient taps the GIF → lands on your share page → hits Save to Contacts</div>
+        <div style={{ marginTop: 8, color: '#7c3aed' }}>Max attaches it to messages he sends on your behalf automatically.</div>
+      </div>
+    </div>
+  );
+}
+
+// ── Wallet Tab (hidden — "Memo Pad" disguise) ─────────────────────────────────
+function WalletTab() {
+  const [cards, setCards]         = useState([]);
+  const [loading, setLoading]     = useState(true);
+  const [revealed, setRevealed]   = useState({});
+  const [showAdd, setShowAdd]     = useState(false);
+  const [deleting, setDeleting]   = useState(null);
+  const [form, setForm]           = useState({ display_name: '', title: '', business: '', phone: '', email: '', website: '', notes: '' });
+  const [saving, setSaving]       = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const r = await fetch('/api/wallet/cards', { credentials: 'include' }).catch(() => null);
+    if (r?.ok) { const d = await r.json(); setCards(d.cards || []); }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const reveal = async id => {
+    if (revealed[id]) { setRevealed(r => { const n = { ...r }; delete n[id]; return n; }); return; }
+    const r = await fetch(`/api/wallet/reveal/${id}`, { credentials: 'include' }).catch(() => null);
+    if (r?.ok) { const d = await r.json(); setRevealed(rv => ({ ...rv, [id]: d })); }
+  };
+
+  const del = async id => {
+    setDeleting(id);
+    await fetch(`/api/wallet/${id}`, { method: 'DELETE', credentials: 'include' }).catch(() => {});
+    setCards(c => c.filter(x => x.id !== id)); setDeleting(null);
+  };
+
+  const saveCard = async () => {
+    if (!form.display_name.trim()) return;
+    setSaving(true);
+    const r = await fetch('/api/wallet/save', {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...form, source: 'manual' }),
+    }).catch(() => null);
+    if (r?.ok) { setShowAdd(false); setForm({ display_name: '', title: '', business: '', phone: '', email: '', website: '', notes: '' }); load(); }
+    setSaving(false);
+  };
+
+  return (
+    <div style={{ maxWidth: 580, margin: '0 auto', padding: '16px 0', display: 'flex', flexDirection: 'column', gap: 14 }}>
+
+      {/* Disguised header — looks like a plain notes app */}
+      <div style={{ background: '#f5f5f0', borderRadius: 14, padding: '16px 18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div>
+          <div style={{ fontWeight: 700, fontSize: 16, color: '#1a1a1a', letterSpacing: '-0.3px' }}>Memo Pad</div>
+          <div style={{ fontSize: 11, color: '#888', marginTop: 1 }}>{cards.length} memo{cards.length !== 1 ? 's' : ''}</div>
+        </div>
+        <button onClick={() => setShowAdd(v => !v)} style={{ background: '#1a1a1a', color: '#fff', border: 'none', borderRadius: 10, padding: '8px 14px', fontSize: 13, fontWeight: 700 }}>
+          {showAdd ? 'Cancel' : '+ Add'}
+        </button>
+      </div>
+
+      {/* Add form */}
+      {showAdd && (
+        <div style={{ background: '#fffef5', borderRadius: 14, padding: '16px', border: '1px solid #e5e7eb', display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {[
+            ['display_name', 'Name *', 'Full name'],
+            ['title',        'Title',  'Job title'],
+            ['business',     'Business', 'Company name'],
+            ['phone',        'Phone',  '(555) 000-0000'],
+            ['email',        'Email',  'email@example.com'],
+            ['website',      'Website', 'website.com'],
+            ['notes',        'Notes',  'Where you met, context…'],
+          ].map(([k, l, p]) => (
+            <div key={k}>
+              <div style={{ fontSize: 10, fontWeight: 700, color: '#888', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 3 }}>{l}</div>
+              <input value={form[k] || ''} onChange={e => setForm(f => ({ ...f, [k]: e.target.value }))} placeholder={p}
+                style={{ width: '100%', padding: '8px 10px', border: '1px solid #e5e7eb', borderRadius: 8, fontSize: 13, outline: 'none', background: '#fff' }} />
+            </div>
+          ))}
+          <button onClick={saveCard} disabled={saving || !form.display_name.trim()}
+            style={{ marginTop: 4, padding: '10px', background: '#1a1a1a', color: '#fff', border: 'none', borderRadius: 10, fontWeight: 700, fontSize: 14 }}>
+            {saving ? 'Saving…' : 'Save Memo'}
+          </button>
+        </div>
+      )}
+
+      {/* Card list */}
+      {loading ? (
+        <div style={{ textAlign: 'center', color: '#9ca3af', padding: 32 }}>Loading…</div>
+      ) : cards.length === 0 ? (
+        <div style={{ textAlign: 'center', color: '#9ca3af', padding: 32, fontSize: 13 }}>
+          No memos yet — add a contact or save a received card.
+        </div>
+      ) : cards.map(c => (
+        <div key={c.id} style={{ background: '#fffef5', borderRadius: 14, padding: '14px 16px', border: '1px solid #e9e8e0' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 15, color: '#1a1a1a' }}>{c.display_name}</div>
+              {c.title    && <div style={{ fontSize: 12, color: '#6b7280', marginTop: 1 }}>{c.title}</div>}
+              {c.business && <div style={{ fontSize: 12, color: '#6b7280' }}>{c.business}</div>}
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+              {(c.has_phone || c.has_email) && (
+                <button onClick={() => reveal(c.id)}
+                  style={{ fontSize: 11, fontWeight: 700, color: '#1a1a1a', background: revealed[c.id] ? '#f3f4f6' : '#e5e7eb', border: 'none', borderRadius: 8, padding: '5px 10px' }}>
+                  {revealed[c.id] ? 'Hide' : 'Reveal'}
+                </button>
+              )}
+              <button onClick={() => del(c.id)} disabled={deleting === c.id}
+                style={{ fontSize: 11, color: '#dc2626', background: 'none', border: 'none', padding: '5px 6px', fontWeight: 700 }}>
+                ✕
+              </button>
+            </div>
+          </div>
+
+          {revealed[c.id] && (
+            <div style={{ marginTop: 10, background: '#f9f9f5', borderRadius: 8, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+              {revealed[c.id].phone && <a href={`tel:${revealed[c.id].phone}`} style={{ fontSize: 13, color: '#374151', textDecoration: 'none' }}>📞 {revealed[c.id].phone}</a>}
+              {revealed[c.id].email && <a href={`mailto:${revealed[c.id].email}`} style={{ fontSize: 13, color: '#374151', textDecoration: 'none' }}>✉ {revealed[c.id].email}</a>}
+            </div>
+          )}
+
+          {!revealed[c.id] && (c.has_phone || c.has_email) && (
+            <div style={{ marginTop: 8, fontSize: 12, color: '#bbb', letterSpacing: 3 }}>••••••••••••</div>
+          )}
+
+          {c.website && <div style={{ marginTop: 6, fontSize: 12, color: '#6b7280' }}>🌐 {c.website}</div>}
+
+          <div style={{ marginTop: 8, fontSize: 10, color: '#bbb' }}>
+            {c.source} · {new Date(c.saved_at).toLocaleDateString()}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function BriefingTab({ attorney }) {
+  const [stats, setStats]           = useState(null);
+  const [briefing, setBriefing]     = useState(null);
+  const [briefingLoading, setBriefingLoading] = useState(false);
+
+  const fetchStats = useCallback(async () => {
+    const r = await fetch('/api/stats', { credentials: 'include' }).catch(() => null);
+    if (r?.ok) { const d = await r.json(); setStats(d); }
+  }, []);
+
+  const fetchBriefing = useCallback(async () => {
+    setBriefingLoading(true);
+    const r = await fetch('/api/teacher/morning-briefing', { credentials: 'include' }).catch(() => null);
+    if (r?.ok) { const d = await r.json(); setBriefing(d); }
+    setBriefingLoading(false);
+  }, []);
+
+  useEffect(() => { fetchStats(); fetchBriefing(); }, [fetchStats, fetchBriefing]);
+
+  const STAT_CARDS = stats ? [
+    { label: 'New leads', value: stats.new_count ?? '—', color: '#7c3aed' },
+    { label: 'My leads', value: stats.my_claimed ?? '—', color: '#2563eb' },
+    { label: 'This week', value: stats.this_week ?? '—', color: '#059669' },
+    { label: 'My week', value: stats.my_week ?? '—', color: '#ea580c' },
+  ] : [];
+
+  return (
+    <div style={{ maxWidth: 680, margin: '0 auto', padding: '16px 0', display: 'flex', flexDirection: 'column', gap: 16 }}>
+
+      {/* Greeting */}
+      <div style={{
+        background: 'linear-gradient(135deg, #1e1b4b, #4c1d95)',
+        borderRadius: 20, padding: 20, color: '#fff',
+      }}>
+        <div style={{ fontSize: 22, fontWeight: 800 }}>
+          Good {new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 17 ? 'afternoon' : 'evening'}, {attorney?.name?.split(' ')[0] || 'there'} 👋
+        </div>
+        <div style={{ fontSize: 14, color: '#c4b5fd', marginTop: 4 }}>
+          {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
+        </div>
+      </div>
+
+      {/* Stat cards */}
+      {STAT_CARDS.length > 0 && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 10 }}>
+          {STAT_CARDS.map(c => (
+            <div key={c.label} style={{
+              background: '#fff', borderRadius: 14, border: '1px solid #e5e7eb', padding: '14px 16px',
+            }}>
+              <div style={{ fontSize: 11, fontWeight: 700, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: 0.5 }}>{c.label}</div>
+              <div style={{ fontSize: 30, fontWeight: 800, color: c.color, marginTop: 4 }}>{c.value}</div>
+            </div>
+          ))}
+        </div>
+      )}
+      {!stats && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 10 }}>
+          {[1,2,3,4].map(i => (
+            <div key={i} style={{
+              background: '#f3f4f6', borderRadius: 14, height: 82,
+              animation: 'pulse 1.5s ease-in-out infinite',
+            }} />
+          ))}
+        </div>
+      )}
+
+      {/* Morning briefing */}
+      <div style={{ background: '#fff', borderRadius: 16, border: '1px solid #e5e7eb', padding: 18 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 15, color: '#111' }}>
+            🌅 Morning Briefing
+          </div>
+          <button onClick={fetchBriefing} disabled={briefingLoading} style={{
+            background: 'none', border: 'none', fontSize: 12, color: '#9ca3af', cursor: 'pointer',
+          }}>{briefingLoading ? '…' : '↻ Refresh'}</button>
+        </div>
+
+        {briefingLoading && !briefing && (
+          <div style={{ fontSize: 13, color: '#9ca3af', textAlign: 'center', padding: '16px 0' }}>
+            Loading your briefing…
+          </div>
+        )}
+
+        {briefing && (() => {
+          const urgent = (briefing.tasks_overdue || [])
+            .concat(briefing.sol_urgent || [])
+            .concat(briefing.hot_alerts || []);
+          const today  = briefing.tasks_today || [];
+          const uncontacted = briefing.uncontacted || [];
+          const totalItems = urgent.length + today.length + uncontacted.length;
+
+          if (totalItems === 0) return (
+            <div style={{ fontSize: 13, color: '#059669', fontWeight: 500 }}>
+              ✅ You're all caught up — no overdue tasks, no urgent deadlines, no uncontacted leads.
+            </div>
+          );
+
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {urgent.length > 0 && (
+                <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 12, padding: 12 }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: '#b91c1c', marginBottom: 8 }}>🔴 Urgent ({urgent.length})</div>
+                  {urgent.map((item, i) => (
+                    <div key={i} style={{ fontSize: 13, color: '#7f1d1d', padding: '4px 0', borderBottom: i < urgent.length - 1 ? '1px solid #fee2e2' : 'none' }}>
+                      {item.title || item.name || item.note || JSON.stringify(item)}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {today.length > 0 && (
+                <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 12, padding: 12 }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: '#92400e', marginBottom: 8 }}>📋 Today ({today.length})</div>
+                  {today.map((item, i) => (
+                    <div key={i} style={{ fontSize: 13, color: '#78350f', padding: '4px 0', borderBottom: i < today.length - 1 ? '1px solid #fde68a' : 'none' }}>
+                      {item.title || item.name || item.note || JSON.stringify(item)}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {uncontacted.length > 0 && (
+                <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 12, padding: 12 }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: '#1d4ed8', marginBottom: 8 }}>👤 Uncontacted leads ({uncontacted.length})</div>
+                  {uncontacted.slice(0, 5).map((item, i) => (
+                    <div key={i} style={{ fontSize: 13, color: '#1e40af', padding: '4px 0', borderBottom: i < Math.min(uncontacted.length, 5) - 1 ? '1px solid #bfdbfe' : 'none' }}>
+                      {item.name || item.client_name || JSON.stringify(item)}
+                    </div>
+                  ))}
+                  {uncontacted.length > 5 && <div style={{ fontSize: 12, color: '#93c5fd', marginTop: 4 }}>+{uncontacted.length - 5} more</div>}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+      </div>
+    </div>
+  );
+}
+
+// ── MaxDashboard (root) ───────────────────────────────────────────────────────
+export default function MaxDashboard() {
+  const nav = useNavigate();
+  const [attorney, setAttorney]   = useState(null);
+  const [pwaPrompt, setPwaPrompt] = useState(null);
+  const [installed, setInstalled] = useState(false);
+  const [tab, setTab]             = useState(
+    () => new URLSearchParams(window.location.search).get('tab') || 'teacher'
+  );
+
+  useEffect(() => {
+    fetch('/api/attorney/me', { credentials: 'include' })
+      .then(r => { if (r.status === 401) { nav('/login'); return null; } return r.json(); })
+      .then(d => { if (d) setAttorney(d); })
+      .catch(() => nav('/login'));
+
+    // Pre-load badge counts so they show before opening the tabs
+    fetch('/api/social/queue', { credentials: 'include' })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (d) setSocialBadge((d.queue || []).length); })
+      .catch(() => {});
+    fetch('/api/trials', { credentials: 'include' })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (d) setVaultBadge((d.trials || []).filter(t => t.status === 'active' && t.days_left !== null && t.days_left <= 7).length); })
+      .catch(() => {});
+
+    const handler = e => { e.preventDefault(); setPwaPrompt(e); };
+    window.addEventListener('beforeinstallprompt', handler);
+    window.addEventListener('appinstalled', () => setInstalled(true));
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, [nav]);
+
+  const install = async () => {
+    if (!pwaPrompt) return;
+    pwaPrompt.prompt();
+    const { outcome } = await pwaPrompt.userChoice;
+    if (outcome === 'accepted') { setPwaPrompt(null); setInstalled(true); }
+  };
+
+  const logout = async () => {
+    await fetch('/api/attorney/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
+    nav('/login');
+  };
+
+  const [socialBadge, setSocialBadge] = useState(0);
+  const [vaultBadge, setVaultBadge]   = useState(0);
+  const [walletUnlocked, setWalletUnlocked] = useState(false);
+  const walletTaps = useRef(0);
+  const walletTimer = useRef(null);
+
+  const handleLogoTap = () => {
+    walletTaps.current += 1;
+    clearTimeout(walletTimer.current);
+    if (walletTaps.current >= 5) {
+      walletTaps.current = 0;
+      setWalletUnlocked(v => !v);
+      if (!walletUnlocked) setTab('wallet');
+    } else {
+      walletTimer.current = setTimeout(() => { walletTaps.current = 0; }, 1800);
+    }
+  };
+
+  const TABS = [
+    { id: 'teacher',     icon: '👨‍🏫', label: 'Max'       },
+    { id: 'briefing',    icon: '📋', label: 'Briefing'  },
+    { id: 'tutor',       icon: '🎒', label: 'Tutor'     },
+    { id: 'email',       icon: '📬', label: 'Email'     },
+    { id: 'social',      icon: '📣', label: 'Social'    },
+    { id: 'banner',      icon: '📢', label: 'Banner'    },
+    { id: 'trade',       icon: '📈', label: 'Trade'     },
+    { id: 'card',        icon: '🪪', label: 'Card'      },
+    { id: 'vault',       icon: '🔑', label: 'Vault'     },
+    { id: 'connectors',  icon: '🔌', label: 'Connect'   },
+    { id: 'diagnostics', icon: '🔬', label: 'Diagnose'  },
+    { id: 'fleet',       icon: '🤖', label: 'Fleet'     },
+    ...(walletUnlocked ? [{ id: 'wallet', icon: '🗒️', label: 'Memo Pad' }] : []),
+  ];
+
+  if (!attorney) return (
+    <div style={{
+      minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center',
+      background: 'linear-gradient(135deg, #1e1b4b, #4c1d95)',
+    }}>
+      <div style={{ fontSize: 40, animation: 'spin 1s linear infinite' }}>🤖</div>
+    </div>
+  );
+
+  return (
+    <div style={{ minHeight: '100vh', background: '#f9fafb' }}>
+      <style>{`
+        @keyframes spin { to { transform: rotate(360deg); } }
+        @keyframes pulse { 0%,100%{opacity:1}50%{opacity:0.5} }
+        div::-webkit-scrollbar { display: none; }
+      `}</style>
+
+      {/* Top bar */}
+      <div style={{
+        position: 'sticky', top: 0, zIndex: 50,
+        background: '#fff', borderBottom: '1px solid #e5e7eb',
+        padding: '10px 16px',
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <span style={{ fontSize: 24, cursor: 'default', userSelect: 'none' }} onClick={handleLogoTap}>🤖</span>
+          <span style={{ fontWeight: 800, fontSize: 17, color: '#111' }}>Max</span>
+        </div>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          {!installed && pwaPrompt && (
+            <button onClick={install} style={{
+              background: '#7c3aed', color: '#fff', border: 'none',
+              borderRadius: 10, padding: '6px 14px', fontSize: 12, fontWeight: 600,
+            }}>Install</button>
+          )}
+          <button onClick={logout} style={{
+            background: 'none', border: 'none', color: '#9ca3af', fontSize: 12, fontWeight: 500,
+          }}>Sign out</button>
+        </div>
+      </div>
+
+      {/* Tab bar — horizontally scrollable so all 7 tabs fit on any screen */}
+      <div style={{
+        background: '#fff', borderBottom: '1px solid #e5e7eb',
+        overflowX: 'auto', WebkitOverflowScrolling: 'touch',
+        scrollbarWidth: 'none', padding: '6px 12px',
+      }}>
+        <div style={{
+          display: 'flex', background: '#f3f4f6', borderRadius: 12, padding: 4, gap: 2,
+          minWidth: 'max-content',
+        }}>
+          {TABS.map(t => (
+            <button key={t.id} onClick={() => setTab(t.id)} style={{
+              padding: '7px 13px', borderRadius: 10, border: 'none', fontWeight: 600, fontSize: 12,
+              background: tab === t.id ? '#fff' : 'transparent',
+              color: tab === t.id ? '#111' : '#9ca3af',
+              boxShadow: tab === t.id ? '0 1px 4px rgba(0,0,0,0.08)' : 'none',
+              transition: 'all 0.15s', whiteSpace: 'nowrap',
+              display: 'flex', alignItems: 'center', gap: 4, position: 'relative',
+            }}>
+              <span>{t.icon}</span>
+              <span>{t.label}</span>
+              {t.id === 'social' && socialBadge > 0 && (
+                <span style={{
+                  position: 'absolute', top: 2, right: 2,
+                  background: '#ef4444', color: '#fff',
+                  borderRadius: '50%', width: 16, height: 16,
+                  fontSize: 10, fontWeight: 800,
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  lineHeight: 1,
+                }}>{socialBadge > 9 ? '9+' : socialBadge}</span>
+              )}
+              {t.id === 'vault' && vaultBadge > 0 && (
+                <span style={{
+                  position: 'absolute', top: 2, right: 2,
+                  background: '#f59e0b', color: '#fff',
+                  borderRadius: '50%', width: 16, height: 16,
+                  fontSize: 10, fontWeight: 800,
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  lineHeight: 1,
+                }}>{vaultBadge > 9 ? '9+' : vaultBadge}</span>
+              )}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Page content */}
+      <div style={{ padding: '0 16px', maxWidth: 720, margin: '0 auto' }}>
+        {tab === 'teacher'  && <TeacherTab  attorney={attorney} />}
+        {tab === 'briefing' && <BriefingTab attorney={attorney} />}
+        {tab === 'tutor'       && <TutorTab />}
+        {tab === 'email'       && <EmailTab />}
+        {tab === 'social'      && <SocialTab onBadgeChange={setSocialBadge} />}
+        {tab === 'banner'      && <BannerTab />}
+        {tab === 'trade'       && <TradeTab />}
+        {tab === 'card'        && <CardTab />}
+        {tab === 'wallet'      && <WalletTab />}
+        {tab === 'vault'       && <VaultTab onBadgeChange={setVaultBadge} />}
+        {tab === 'connectors'  && <ConnectorsTab />}
+        {tab === 'diagnostics' && <DiagnosticsTab />}
+        {tab === 'fleet'       && <FleetTab />}
+      </div>
+
+      {/* Bottom safe area on mobile */}
+      <div style={{ height: 32 }} />
+    </div>
+  );
+}
