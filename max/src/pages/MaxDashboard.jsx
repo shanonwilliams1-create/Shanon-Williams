@@ -1214,6 +1214,731 @@ const PLATFORMS = [
   },
 ];
 
+// ── TutorTab — all grades, phonics, foreign language learning ────────────────
+const GRADE_LEVELS = [
+  { id: 'K-2',    label: 'K–2',     emoji: '🐣', desc: 'Ages 5–8' },
+  { id: '3-5',    label: '3–5',     emoji: '🌟', desc: 'Ages 8–11' },
+  { id: '6-8',    label: '6–8',     emoji: '📚', desc: 'Ages 11–14' },
+  { id: '9-12',   label: '9–12',    emoji: '🎓', desc: 'Ages 14–18' },
+  { id: 'College',label: 'College', emoji: '🏛️', desc: 'University' },
+  { id: 'Adult',  label: 'Adult',   emoji: '👤', desc: 'Lifelong learner' },
+];
+
+const SUBJECTS = [
+  { id: 'math',       label: 'Math',        emoji: '🔢' },
+  { id: 'reading',    label: 'Reading',     emoji: '📖' },
+  { id: 'science',    label: 'Science',     emoji: '🔬' },
+  { id: 'history',    label: 'History',     emoji: '🌍' },
+  { id: 'english',    label: 'English',     emoji: '✍️' },
+  { id: 'programming',label: 'Coding',      emoji: '💻' },
+  { id: 'biology',    label: 'Biology',     emoji: '🧬' },
+  { id: 'chemistry',  label: 'Chemistry',   emoji: '⚗️' },
+  { id: 'physics',    label: 'Physics',     emoji: '⚡' },
+  { id: 'algebra',    label: 'Algebra',     emoji: '📐' },
+  { id: 'geometry',   label: 'Geometry',    emoji: '📏' },
+  { id: 'calculus',   label: 'Calculus',    emoji: '∫' },
+  { id: 'statistics', label: 'Stats',       emoji: '📊' },
+  { id: 'test_prep',  label: 'Test Prep',   emoji: '📝' },
+  { id: 'art',        label: 'Art/Music',   emoji: '🎨' },
+  { id: 'general',    label: 'General',     emoji: '🤖' },
+];
+
+const LANGUAGES = [
+  'Spanish','French','German','Italian','Portuguese','Mandarin Chinese',
+  'Japanese','Korean','Arabic','Russian','Hindi','Vietnamese','Tagalog',
+  'Greek','Latin','Turkish','Polish','Dutch','Hebrew','Swahili',
+];
+
+const BREAK_ALERTS = [
+  { minutes: 25, color: '#fbbf24', bg: '#fefce8', msg: "You've been studying for 25 minutes — nice work! 🌟 A short 5-minute break helps your brain lock in what you learned." },
+  { minutes: 45, color: '#f97316', bg: '#fff7ed', msg: "45 minutes of focused learning! 🧠 Your brain needs a break now to move things into long-term memory." },
+  { minutes: 60, color: '#ef4444', bg: '#fef2f2', msg: "1 hour straight! ⏰ Take a real break — walk around, drink some water. You've earned it and your brain will thank you." },
+];
+
+function TutorTab() {
+  // Mode: tutor | phonics | language
+  const [mode, setMode]           = useState('tutor');
+  const [grade, setGrade]         = useState('6-8');
+  const [subject, setSubject]     = useState('math');
+  const [setupDone, setSetupDone] = useState(false);
+
+  // Tutor chat
+  const [messages, setMessages]   = useState([]);
+  const [input, setInput]         = useState('');
+  const [loading, setLoading]     = useState(false);
+  const [quizMode, setQuizMode]   = useState(false);
+  const [currentQuiz, setCurrentQuiz] = useState(null);
+  const [quizAnswer, setQuizAnswer] = useState('');
+  const [quizResult, setQuizResult] = useState(null);
+  const [checkingAnswer, setCheckingAnswer] = useState(false);
+
+  // Phonics
+  const [phonicsWord, setPhonicWord] = useState('');
+  const [phonicsLang, setPhonicLang] = useState('English');
+  const [phonicsResult, setPhonicResult] = useState(null);
+  const [phonicsLoading, setPhonicLoading] = useState(false);
+
+  // Language learning
+  const [targetLang, setTargetLang]   = useState('Spanish');
+  const [langMode, setLangMode]       = useState('vocab');
+  const [langLevel, setLangLevel]     = useState('beginner');
+  const [langInput, setLangInput]     = useState('');
+  const [langHistory, setLangHistory] = useState([]);
+  const [langResult, setLangResult]   = useState(null);
+  const [langLoading, setLangLoading] = useState(false);
+
+  // Study timer
+  const [sessionStart, setSessionStart] = useState(null);
+  const [elapsedMin, setElapsedMin]     = useState(0);
+  const [onBreak, setOnBreak]           = useState(false);
+  const [breakLeft, setBreakLeft]       = useState(0);
+  const [alertDismissed, setAlertDismissed] = useState({});
+  const breakTimerRef = useRef(null);
+  const sessionTimerRef = useRef(null);
+
+  const chatEndRef = useRef(null);
+
+  // Study timer tick
+  useEffect(() => {
+    if (!sessionStart || onBreak) return;
+    sessionTimerRef.current = setInterval(() => {
+      setElapsedMin(Math.floor((Date.now() - sessionStart) / 60000));
+    }, 10000);
+    return () => clearInterval(sessionTimerRef.current);
+  }, [sessionStart, onBreak]);
+
+  // Scroll chat to bottom
+  useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
+
+  const startBreak = () => {
+    setOnBreak(true);
+    setBreakLeft(5 * 60);
+    clearInterval(sessionTimerRef.current);
+    breakTimerRef.current = setInterval(() => {
+      setBreakLeft(prev => {
+        if (prev <= 1) {
+          clearInterval(breakTimerRef.current);
+          setOnBreak(false);
+          setSessionStart(Date.now());
+          setElapsedMin(0);
+          setAlertDismissed({});
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+  };
+
+  const activeAlert = !onBreak && BREAK_ALERTS.slice().reverse().find(a => elapsedMin >= a.minutes && !alertDismissed[a.minutes]);
+
+  const S = {
+    card: { background: '#fff', borderRadius: 14, padding: '14px 16px', border: '1px solid #e5e7eb', marginBottom: 10 },
+    btn: (c = '#7c3aed') => ({ background: c, color: '#fff', border: 'none', borderRadius: 10, padding: '9px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }),
+    input: { width: '100%', padding: '9px 12px', border: '1px solid #d1d5db', borderRadius: 10, fontSize: 14, outline: 'none', boxSizing: 'border-box' },
+    label: { fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: 0.5, display: 'block', marginBottom: 4 },
+    pill: (sel) => ({
+      padding: '6px 12px', borderRadius: 20, fontSize: 12, fontWeight: 700, cursor: 'pointer',
+      border: `2px solid ${sel ? '#7c3aed' : '#e5e7eb'}`,
+      background: sel ? '#ede9fe' : '#fff',
+      color: sel ? '#5b21b6' : '#6b7280',
+    }),
+  };
+
+  // ── Setup screen ──────────────────────────────────────────────────────────
+  if (!setupDone) return (
+    <div style={{ paddingTop: 20 }}>
+      <div style={{ background: 'linear-gradient(135deg, #7c3aed, #1d4ed8)', borderRadius: 20, padding: 20, color: '#fff', marginBottom: 16 }}>
+        <div style={{ fontSize: 40, marginBottom: 6 }}>🎒</div>
+        <div style={{ fontWeight: 800, fontSize: 20 }}>Max Tutor</div>
+        <div style={{ fontSize: 13, color: '#c4b5fd', marginTop: 2 }}>
+          Any subject · Any grade · Any language · Never gets tired of explaining
+        </div>
+      </div>
+
+      {/* Mode selector */}
+      <div style={{ ...S.card }}>
+        <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10 }}>What do you want to do?</div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {[
+            { id: 'tutor',    emoji: '📚', label: 'Tutor Me', desc: 'Ask anything — Max explains, quizzes, and coaches' },
+            { id: 'phonics',  emoji: '🔤', label: 'Phonics',  desc: 'Learn to read & pronounce words in any language' },
+            { id: 'language', emoji: '🌐', label: 'Learn a Language', desc: 'Vocab, phrases, pronunciation, conversation practice' },
+          ].map(m => (
+            <button key={m.id} onClick={() => setMode(m.id)} style={{
+              display: 'flex', alignItems: 'center', gap: 12,
+              border: `2px solid ${mode === m.id ? '#7c3aed' : '#e5e7eb'}`,
+              background: mode === m.id ? '#faf5ff' : '#fff',
+              borderRadius: 12, padding: '12px 14px', cursor: 'pointer', textAlign: 'left',
+            }}>
+              <span style={{ fontSize: 28 }}>{m.emoji}</span>
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 14, color: '#111' }}>{m.label}</div>
+                <div style={{ fontSize: 11, color: '#6b7280' }}>{m.desc}</div>
+              </div>
+              {mode === m.id && <span style={{ marginLeft: 'auto', color: '#7c3aed', fontSize: 18 }}>✓</span>}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Grade selector (for tutor + phonics) */}
+      {mode !== 'language' && (
+        <div style={S.card}>
+          <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10 }}>Grade / Level</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 8 }}>
+            {GRADE_LEVELS.map(g => (
+              <button key={g.id} onClick={() => setGrade(g.id)} style={{
+                border: `2px solid ${grade === g.id ? '#7c3aed' : '#e5e7eb'}`,
+                background: grade === g.id ? '#ede9fe' : '#fff',
+                borderRadius: 10, padding: '10px 6px', cursor: 'pointer', textAlign: 'center',
+              }}>
+                <div style={{ fontSize: 22 }}>{g.emoji}</div>
+                <div style={{ fontSize: 12, fontWeight: 700, color: grade === g.id ? '#5b21b6' : '#111' }}>{g.label}</div>
+                <div style={{ fontSize: 10, color: '#9ca3af' }}>{g.desc}</div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Subject (tutor mode) */}
+      {mode === 'tutor' && (
+        <div style={S.card}>
+          <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10 }}>Subject</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {SUBJECTS.map(s => (
+              <button key={s.id} onClick={() => setSubject(s.id)} style={{
+                ...S.pill(subject === s.id), display: 'flex', alignItems: 'center', gap: 4,
+              }}>
+                {s.emoji} {s.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Language selector */}
+      {mode === 'language' && (
+        <div style={S.card}>
+          <label style={S.label}>Which language do you want to learn?</label>
+          <select style={{ ...S.input, marginBottom: 10 }} value={targetLang} onChange={e => setTargetLang(e.target.value)}>
+            {LANGUAGES.map(l => <option key={l} value={l}>{l}</option>)}
+          </select>
+          <label style={S.label}>Your level</label>
+          <div style={{ display: 'flex', gap: 6 }}>
+            {['beginner','intermediate','advanced'].map(lv => (
+              <button key={lv} onClick={() => setLangLevel(lv)} style={{ ...S.pill(langLevel === lv), flex: 1, textTransform: 'capitalize' }}>{lv}</button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <button onClick={() => setSetupDone(true)} style={{ ...S.btn(), width: '100%', padding: '13px 0', fontSize: 15 }}>
+        🚀 Start Learning
+      </button>
+    </div>
+  );
+
+  // ── Break screen ──────────────────────────────────────────────────────────
+  if (onBreak) return (
+    <div style={{ paddingTop: 60, textAlign: 'center' }}>
+      <div style={{ fontSize: 64, marginBottom: 12 }}>☕</div>
+      <h2 style={{ margin: '0 0 8px', fontWeight: 800, fontSize: 22 }}>Break Time!</h2>
+      <p style={{ color: '#6b7280', fontSize: 14, marginBottom: 20 }}>
+        Your brain is processing what you learned.<br />Relax — come back refreshed.
+      </p>
+      <div style={{
+        display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+        width: 100, height: 100, borderRadius: '50%',
+        background: 'linear-gradient(135deg, #7c3aed, #1d4ed8)',
+        color: '#fff', fontSize: 24, fontWeight: 800, marginBottom: 20,
+      }}>
+        {Math.floor(breakLeft / 60)}:{String(breakLeft % 60).padStart(2, '0')}
+      </div>
+      <p style={{ color: '#9ca3af', fontSize: 12 }}>Timer will auto-resume</p>
+      <button onClick={() => { clearInterval(breakTimerRef.current); setOnBreak(false); setSessionStart(Date.now()); setElapsedMin(0); setAlertDismissed({}); }} style={{ ...S.btn(), marginTop: 12 }}>
+        I'm Ready — Back to Learning
+      </button>
+    </div>
+  );
+
+  // ── Phonics mode ──────────────────────────────────────────────────────────
+  if (mode === 'phonics') {
+    const runPhonics = async () => {
+      if (!phonicsWord.trim()) return;
+      setPhonicLoading(true); setPhonicResult(null);
+      try {
+        const r = await fetch('/api/tutor/phonics', {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ word: phonicsWord, language: phonicsLang, grade_level: grade }),
+        });
+        const d = await r.json();
+        if (r.ok) setPhonicResult(d);
+        else alert(d.error);
+      } catch {} finally { setPhonicLoading(false); }
+    };
+
+    return (
+      <div style={{ paddingTop: 20 }}>
+        <button onClick={() => setSetupDone(false)} style={{ background: 'none', border: 'none', fontSize: 13, fontWeight: 700, color: '#7c3aed', cursor: 'pointer', marginBottom: 12 }}>← Change settings</button>
+        <h2 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 700 }}>🔤 Phonics</h2>
+        <p style={{ margin: '0 0 14px', fontSize: 12, color: '#6b7280' }}>Type any word — Max breaks it down sound by sound.</p>
+
+        <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+          <div style={{ flex: 1 }}>
+            <label style={S.label}>Language</label>
+            <select style={S.input} value={phonicsLang} onChange={e => setPhonicLang(e.target.value)}>
+              <option value="English">English</option>
+              {LANGUAGES.map(l => <option key={l} value={l}>{l}</option>)}
+            </select>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
+          <input style={{ ...S.input, flex: 1, fontSize: 18 }} value={phonicsWord} onChange={e => setPhonicWord(e.target.value)}
+            placeholder="Type a word…" onKeyDown={e => e.key === 'Enter' && runPhonics()} disabled={phonicsLoading} />
+          <button onClick={runPhonics} disabled={phonicsLoading || !phonicsWord.trim()} style={{ ...S.btn(), opacity: phonicsLoading || !phonicsWord.trim() ? 0.4 : 1 }}>
+            {phonicsLoading ? '⏳' : '🔍'}
+          </button>
+        </div>
+
+        {phonicsResult && (
+          <div style={S.card}>
+            {/* Word header */}
+            <div style={{ textAlign: 'center', marginBottom: 14 }}>
+              <div style={{ fontSize: 36, fontWeight: 800, color: '#5b21b6' }}>{phonicsResult.word}</div>
+              {phonicsResult.native_script && <div style={{ fontSize: 28, color: '#7c3aed', marginTop: 4 }}>{phonicsResult.native_script}</div>}
+              {phonicsResult.romanization && <div style={{ fontSize: 14, color: '#6b7280', fontStyle: 'italic' }}>{phonicsResult.romanization}</div>}
+              <div style={{ fontSize: 13, color: '#9ca3af', fontFamily: 'monospace' }}>{phonicsResult.ipa}</div>
+            </div>
+
+            {/* Syllables */}
+            <div style={{ marginBottom: 12 }}>
+              <div style={S.label}>Syllables ({phonicsResult.syllable_count})</div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {(phonicsResult.syllables || []).map((syl, i) => (
+                  <span key={i} style={{ background: i % 2 === 0 ? '#ede9fe' : '#dbeafe', color: i % 2 === 0 ? '#5b21b6' : '#1d4ed8', borderRadius: 8, padding: '4px 10px', fontWeight: 700, fontSize: 16 }}>{syl}</span>
+                ))}
+              </div>
+            </div>
+
+            {/* Sound by sound */}
+            {phonicsResult.sound_by_sound?.length > 0 && (
+              <div style={{ marginBottom: 12 }}>
+                <div style={S.label}>Sound by Sound</div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {phonicsResult.sound_by_sound.map((s, i) => (
+                    <div key={i} style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 10, padding: '6px 10px', textAlign: 'center', minWidth: 52 }}>
+                      <div style={{ fontSize: 18, fontWeight: 800, color: '#111' }}>{s.letter}</div>
+                      <div style={{ fontSize: 11, color: '#5b21b6', fontWeight: 600 }}>{s.sound}</div>
+                      <div style={{ fontSize: 9, color: '#9ca3af' }}>{s.example}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Pronunciation tip */}
+            <div style={{ background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 10, padding: '10px 12px', marginBottom: 10 }}>
+              <div style={S.label}>How to say it</div>
+              <p style={{ margin: 0, fontSize: 13, color: '#15803d', lineHeight: 1.6 }}>{phonicsResult.pronunciation_tip}</p>
+            </div>
+
+            {/* Definition & example */}
+            {phonicsResult.definition && (
+              <div style={{ marginBottom: 8 }}>
+                <div style={S.label}>What it means</div>
+                <p style={{ margin: '0 0 4px', fontSize: 13, color: '#374151' }}>{phonicsResult.definition}</p>
+                {phonicsResult.sentence && <p style={{ margin: 0, fontSize: 12, color: '#6b7280', fontStyle: 'italic' }}>"{phonicsResult.sentence}"</p>}
+              </div>
+            )}
+
+            {/* Rhymes + word family */}
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 8 }}>
+              {phonicsResult.rhymes_with?.length > 0 && (
+                <div>
+                  <div style={S.label}>Rhymes with</div>
+                  <div style={{ fontSize: 12, color: '#374151' }}>{phonicsResult.rhymes_with.join(', ')}</div>
+                </div>
+              )}
+              {phonicsResult.word_family?.length > 0 && (
+                <div>
+                  <div style={S.label}>Word family</div>
+                  <div style={{ fontSize: 12, color: '#374151' }}>{phonicsResult.word_family.join(', ')}</div>
+                </div>
+              )}
+            </div>
+
+            {phonicsResult.fun_fact && (
+              <div style={{ background: '#fefce8', border: '1px solid #fde047', borderRadius: 10, padding: '8px 12px', fontSize: 12, color: '#713f12' }}>
+                💡 {phonicsResult.fun_fact}
+              </div>
+            )}
+
+            <button onClick={() => { setPhonicWord(''); setPhonicResult(null); }} style={{ ...S.btn('#6b7280'), width: '100%', marginTop: 12 }}>Try another word</button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ── Language Learning mode ─────────────────────────────────────────────────
+  if (mode === 'language') {
+    const runLanguage = async () => {
+      setLangLoading(true); setLangResult(null);
+      try {
+        const body = { target_language: targetLang, mode: langMode, level: langLevel, input: langInput };
+        if (langMode === 'conversation') {
+          body.history = langHistory;
+        }
+        const r = await fetch('/api/tutor/language', {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        const d = await r.json();
+        if (r.ok) {
+          setLangResult(d);
+          if (langMode === 'conversation') {
+            setLangHistory(prev => [...prev, { role: 'user', content: langInput }, { role: 'assistant', content: d.response_translation || '' }]);
+          }
+        } else alert(d.error);
+      } catch {} finally { setLangLoading(false); }
+    };
+
+    return (
+      <div style={{ paddingTop: 20 }}>
+        <button onClick={() => setSetupDone(false)} style={{ background: 'none', border: 'none', fontSize: 13, fontWeight: 700, color: '#7c3aed', cursor: 'pointer', marginBottom: 12 }}>← Change language</button>
+
+        <div style={{ background: 'linear-gradient(135deg, #1d4ed8, #7c3aed)', borderRadius: 16, padding: '14px 16px', color: '#fff', marginBottom: 14 }}>
+          <div style={{ fontWeight: 800, fontSize: 17 }}>🌐 Learning {targetLang}</div>
+          <div style={{ fontSize: 12, color: '#bfdbfe', marginTop: 2 }}>Level: {langLevel} · Change in setup</div>
+        </div>
+
+        {/* Mode tabs */}
+        <div style={{ display: 'flex', gap: 6, marginBottom: 14, overflowX: 'auto' }}>
+          {[
+            { id: 'vocab',        label: '📝 Vocab' },
+            { id: 'phrases',      label: '💬 Phrases' },
+            { id: 'pronunciation',label: '🔊 Sounds' },
+            { id: 'conversation', label: '🗣️ Chat' },
+          ].map(m => (
+            <button key={m.id} onClick={() => { setLangMode(m.id); setLangResult(null); setLangInput(''); }} style={{ ...S.pill(langMode === m.id), whiteSpace: 'nowrap' }}>{m.label}</button>
+          ))}
+        </div>
+
+        {/* Input */}
+        <div style={{ ...S.card }}>
+          <label style={S.label}>
+            {langMode === 'vocab' ? 'Topic for vocabulary (e.g. "food", "travel", "family")' :
+             langMode === 'phrases' ? 'Situation (e.g. "at a restaurant", "asking directions")' :
+             langMode === 'pronunciation' ? 'Sounds to focus on (e.g. "vowels", "r sounds", leave blank for basics")' :
+             `Say something in ${targetLang} (or English to start)`}
+          </label>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input style={{ ...S.input, flex: 1 }} value={langInput} onChange={e => setLangInput(e.target.value)}
+              placeholder={langMode === 'conversation' ? `Type in ${targetLang} or English…` : 'Topic or phrase…'}
+              onKeyDown={e => e.key === 'Enter' && runLanguage()} disabled={langLoading} />
+            <button onClick={runLanguage} disabled={langLoading} style={{ ...S.btn(), opacity: langLoading ? 0.5 : 1 }}>
+              {langLoading ? '⏳' : '→'}
+            </button>
+          </div>
+          {langMode === 'conversation' && langHistory.length > 0 && (
+            <button onClick={() => { setLangHistory([]); setLangResult(null); }} style={{ marginTop: 6, background: 'none', border: 'none', fontSize: 11, color: '#9ca3af', cursor: 'pointer' }}>Reset conversation</button>
+          )}
+        </div>
+
+        {/* Results */}
+        {langResult && (
+          <div style={S.card}>
+            {/* Vocab mode */}
+            {langMode === 'vocab' && langResult.words?.map((w, i) => (
+              <div key={i} style={{ borderBottom: i < langResult.words.length - 1 ? '1px solid #f3f4f6' : 'none', paddingBottom: 12, marginBottom: 12 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                  <div>
+                    <span style={{ fontSize: 18, fontWeight: 800, color: '#5b21b6' }}>{w.translation}</span>
+                    {w.romanization && <span style={{ fontSize: 12, color: '#9ca3af', marginLeft: 6, fontStyle: 'italic' }}>{w.romanization}</span>}
+                    <div style={{ fontSize: 11, fontFamily: 'monospace', color: '#7c3aed' }}>{w.ipa}</div>
+                  </div>
+                  <span style={{ fontSize: 14, color: '#6b7280', fontWeight: 600 }}>{w.native}</span>
+                </div>
+                <div style={{ fontSize: 12, color: '#374151', marginTop: 4, fontStyle: 'italic' }}>{w.example_translation}</div>
+                <div style={{ fontSize: 11, color: '#9ca3af' }}>{w.example_native}</div>
+                {w.memory_tip && <div style={{ fontSize: 11, color: '#059669', marginTop: 4 }}>💡 {w.memory_tip}</div>}
+              </div>
+            ))}
+            {langMode === 'vocab' && langResult.quick_tip && (
+              <div style={{ background: '#faf5ff', borderRadius: 10, padding: '8px 12px', fontSize: 12, color: '#5b21b6', marginTop: 4 }}>⚡ {langResult.quick_tip}</div>
+            )}
+
+            {/* Phrases mode */}
+            {langMode === 'phrases' && langResult.phrases?.map((p, i) => (
+              <div key={i} style={{ borderBottom: i < langResult.phrases.length - 1 ? '1px solid #f3f4f6' : 'none', paddingBottom: 12, marginBottom: 12 }}>
+                <div style={{ fontSize: 17, fontWeight: 800, color: '#5b21b6' }}>{p.translation}</div>
+                {p.romanization && <div style={{ fontSize: 12, color: '#9ca3af', fontStyle: 'italic' }}>{p.romanization}</div>}
+                <div style={{ fontSize: 11, fontFamily: 'monospace', color: '#7c3aed' }}>{p.ipa}</div>
+                <div style={{ fontSize: 13, color: '#374151', marginTop: 4 }}>"{p.meaning}"</div>
+                <div style={{ fontSize: 11, color: '#6b7280', marginTop: 2 }}>📍 {p.when_to_use}</div>
+                {p.pronunciation_tip && <div style={{ fontSize: 11, color: '#059669', marginTop: 2 }}>🔊 {p.pronunciation_tip}</div>}
+              </div>
+            ))}
+            {langMode === 'phrases' && langResult.cultural_note && (
+              <div style={{ background: '#fef9c3', borderRadius: 10, padding: '8px 12px', fontSize: 12, color: '#713f12', marginTop: 4 }}>🌍 {langResult.cultural_note}</div>
+            )}
+
+            {/* Pronunciation mode */}
+            {langMode === 'pronunciation' && (
+              <>
+                {langResult.overview && <p style={{ fontSize: 13, color: '#374151', marginBottom: 12, lineHeight: 1.6 }}>{langResult.overview}</p>}
+                {langResult.sounds?.map((s, i) => (
+                  <div key={i} style={{ display: 'flex', gap: 10, borderBottom: i < langResult.sounds.length - 1 ? '1px solid #f3f4f6' : 'none', paddingBottom: 10, marginBottom: 10 }}>
+                    <div style={{ background: '#ede9fe', borderRadius: 10, width: 48, height: 48, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, fontWeight: 800, color: '#5b21b6', flexShrink: 0 }}>{s.symbol}</div>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: 12, fontFamily: 'monospace', color: '#7c3aed' }}>{s.ipa}</div>
+                      <div style={{ fontSize: 12, color: '#374151', marginTop: 2 }}>{s.description}</div>
+                      <div style={{ fontSize: 11, color: '#6b7280', marginTop: 1 }}>≈ English "{s.english_approximate}" · e.g. <em>{s.example_word}</em></div>
+                      {s.common_mistake && <div style={{ fontSize: 11, color: '#b91c1c', marginTop: 1 }}>⚠️ {s.common_mistake}</div>}
+                    </div>
+                  </div>
+                ))}
+              </>
+            )}
+
+            {/* Conversation mode */}
+            {langMode === 'conversation' && (
+              <>
+                <div style={{ background: '#ede9fe', borderRadius: 12, padding: '10px 14px', marginBottom: 10 }}>
+                  <div style={{ fontSize: 17, fontWeight: 800, color: '#5b21b6' }}>{langResult.response_translation}</div>
+                  {langResult.response_romanization && <div style={{ fontSize: 12, color: '#9ca3af', fontStyle: 'italic' }}>{langResult.response_romanization}</div>}
+                  <div style={{ fontSize: 12, color: '#6b7280', marginTop: 4 }}>"{langResult.response_english}"</div>
+                </div>
+                {langResult.what_they_said_means && <div style={{ fontSize: 12, color: '#374151', marginBottom: 6 }}>✅ You said: "{langResult.what_they_said_means}"</div>}
+                {langResult.grammar_note && <div style={{ fontSize: 12, color: '#059669', marginBottom: 8 }}>📖 {langResult.grammar_note}</div>}
+                {langResult.next_prompt && (
+                  <div style={{ background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 10, padding: '8px 12px' }}>
+                    <div style={{ fontSize: 11, color: '#15803d', fontWeight: 700, marginBottom: 2 }}>Try saying:</div>
+                    <div style={{ fontSize: 14, fontWeight: 700, color: '#166534' }}>{langResult.next_prompt}</div>
+                    <div style={{ fontSize: 11, color: '#6b7280' }}>({langResult.next_prompt_english})</div>
+                    <button onClick={() => setLangInput(langResult.next_prompt)} style={{ ...S.btn('#15803d'), padding: '5px 12px', fontSize: 11, marginTop: 6 }}>Use this as my next line</button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ── Tutor chat mode ───────────────────────────────────────────────────────
+  const subjectMeta = SUBJECTS.find(s => s.id === subject);
+  const gradeMeta   = GRADE_LEVELS.find(g => g.id === grade);
+
+  const askTutor = async (text, rephrase = false) => {
+    if (!text?.trim()) return;
+    const userMsg = { role: 'user', content: text };
+    setMessages(prev => [...prev, userMsg]);
+    setInput('');
+    setLoading(true);
+    if (!sessionStart) setSessionStart(Date.now());
+    try {
+      const r = await fetch('/api/tutor/lesson', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          question: text,
+          subject,
+          grade_level: grade,
+          rephrase,
+          history: messages.slice(-8).map(m => ({ role: m.role, content: m.content })),
+        }),
+      });
+      const d = await r.json();
+      if (r.ok) {
+        setMessages(prev => [...prev, { role: 'assistant', content: d.explanation, example: d.example, check: d.check, encouragement: d.encouragement, tip: d.tip }]);
+      } else {
+        setMessages(prev => [...prev, { role: 'assistant', content: d.error || 'Something went wrong', error: true }]);
+      }
+    } catch (e) {
+      setMessages(prev => [...prev, { role: 'assistant', content: e.message, error: true }]);
+    } finally { setLoading(false); }
+  };
+
+  const runQuiz = async () => {
+    setQuizMode(true); setCurrentQuiz(null); setQuizAnswer(''); setQuizResult(null);
+    setLoading(true);
+    try {
+      const r = await fetch('/api/teacher/study-question', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ subject, grade, topic: '' }),
+      });
+      const d = await r.json();
+      if (r.ok) setCurrentQuiz(d);
+    } catch {} finally { setLoading(false); }
+  };
+
+  const checkAnswer = async () => {
+    if (!currentQuiz || !quizAnswer.trim()) return;
+    setCheckingAnswer(true); setQuizResult(null);
+    try {
+      const r = await fetch('/api/teacher/study-check', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: currentQuiz.question, correct_answer: currentQuiz.correct_answer, student_answer: quizAnswer }),
+      });
+      const d = await r.json();
+      if (r.ok) setQuizResult(d);
+    } catch {} finally { setCheckingAnswer(false); }
+  };
+
+  return (
+    <div style={{ paddingTop: 20 }}>
+      {/* Header */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span style={{ fontSize: 20 }}>{subjectMeta?.emoji}</span>
+            <span style={{ fontWeight: 800, fontSize: 16 }}>{subjectMeta?.label}</span>
+            <span style={{ fontSize: 11, color: '#9ca3af', background: '#f3f4f6', borderRadius: 6, padding: '2px 6px' }}>{gradeMeta?.emoji} {grade}</span>
+          </div>
+          {sessionStart && !onBreak && (
+            <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 2 }}>
+              ⏱ Studying {elapsedMin}m
+            </div>
+          )}
+        </div>
+        <button onClick={() => setSetupDone(false)} style={{ background: 'none', border: '1px solid #e5e7eb', borderRadius: 8, padding: '5px 10px', fontSize: 11, cursor: 'pointer', color: '#6b7280' }}>
+          ⚙️ Change
+        </button>
+      </div>
+
+      {/* Break alert */}
+      {activeAlert && (
+        <div style={{ background: activeAlert.bg, border: `2px solid ${activeAlert.color}`, borderRadius: 14, padding: '12px 14px', marginBottom: 10 }}>
+          <div style={{ fontSize: 13, color: '#374151', lineHeight: 1.5, marginBottom: 8 }}>{activeAlert.msg}</div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button onClick={startBreak} style={{ ...S.btn(activeAlert.color), padding: '7px 14px', fontSize: 12 }}>☕ Take a 5-min Break</button>
+            <button onClick={() => setAlertDismissed(prev => ({ ...prev, [activeAlert.minutes]: true }))} style={{ ...S.btn('#6b7280'), padding: '7px 12px', fontSize: 12 }}>Keep Going</button>
+          </div>
+        </div>
+      )}
+
+      {/* Quiz mode */}
+      {quizMode && (
+        <div style={{ ...S.card, border: '2px solid #7c3aed', background: '#faf5ff', marginBottom: 14 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <div style={{ fontWeight: 800, fontSize: 14, color: '#5b21b6' }}>📝 Quiz Question</div>
+            <button onClick={() => { setQuizMode(false); setCurrentQuiz(null); setQuizResult(null); }} style={{ background: 'none', border: 'none', color: '#9ca3af', cursor: 'pointer', fontSize: 18 }}>✕</button>
+          </div>
+          {!currentQuiz && loading && <div style={{ color: '#9ca3af', fontSize: 13 }}>⏳ Generating question…</div>}
+          {currentQuiz && (
+            <>
+              <p style={{ margin: '0 0 10px', fontSize: 14, fontWeight: 600, color: '#111', lineHeight: 1.5 }}>{currentQuiz.question}</p>
+              {quizResult ? (
+                <div style={{ background: quizResult.correct ? '#f0fdf4' : '#fef2f2', border: `1px solid ${quizResult.correct ? '#86efac' : '#fecaca'}`, borderRadius: 10, padding: '10px 12px' }}>
+                  <div style={{ fontWeight: 800, color: quizResult.correct ? '#15803d' : '#b91c1c', marginBottom: 4 }}>{quizResult.correct ? '✅ Correct!' : '❌ Not quite'}</div>
+                  <p style={{ margin: '0 0 6px', fontSize: 13, color: '#374151' }}>{quizResult.feedback}</p>
+                  {quizResult.explanation && <p style={{ margin: 0, fontSize: 12, color: '#6b7280' }}>{quizResult.explanation}</p>}
+                  <button onClick={runQuiz} style={{ ...S.btn(), marginTop: 10 }}>Next Question</button>
+                </div>
+              ) : (
+                <>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input style={{ ...S.input, flex: 1 }} value={quizAnswer} onChange={e => setQuizAnswer(e.target.value)}
+                      placeholder="Your answer…" onKeyDown={e => e.key === 'Enter' && checkAnswer()} disabled={checkingAnswer} />
+                    <button onClick={checkAnswer} disabled={checkingAnswer || !quizAnswer.trim()} style={{ ...S.btn(), opacity: checkingAnswer ? 0.6 : 1 }}>Check</button>
+                  </div>
+                  {currentQuiz.hint && (
+                    <details style={{ marginTop: 8 }}>
+                      <summary style={{ fontSize: 11, color: '#7c3aed', cursor: 'pointer', fontWeight: 600 }}>💡 Show hint</summary>
+                      <p style={{ margin: '4px 0 0', fontSize: 12, color: '#374151' }}>{currentQuiz.hint}</p>
+                    </details>
+                  )}
+                </>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Chat messages */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 12 }}>
+        {messages.length === 0 && (
+          <div style={{ ...S.card, textAlign: 'center', padding: 24, color: '#9ca3af' }}>
+            <div style={{ fontSize: 36, marginBottom: 8 }}>{subjectMeta?.emoji || '📚'}</div>
+            <div style={{ fontSize: 14, fontWeight: 600, color: '#374151', marginBottom: 4 }}>Ask Max anything about {subjectMeta?.label}</div>
+            <div style={{ fontSize: 12 }}>Type a question, or tap "Quiz Me" to practice</div>
+          </div>
+        )}
+        {messages.map((msg, i) => (
+          <div key={i} style={{
+            alignSelf: msg.role === 'user' ? 'flex-end' : 'flex-start',
+            maxWidth: '88%',
+          }}>
+            {msg.role === 'user' ? (
+              <div style={{ background: '#7c3aed', color: '#fff', borderRadius: '18px 18px 4px 18px', padding: '10px 14px', fontSize: 14, lineHeight: 1.5 }}>
+                {msg.content}
+              </div>
+            ) : (
+              <div style={{ background: msg.error ? '#fef2f2' : '#fff', border: `1px solid ${msg.error ? '#fecaca' : '#e5e7eb'}`, borderRadius: '4px 18px 18px 18px', padding: '12px 14px' }}>
+                {msg.encouragement && <div style={{ fontSize: 12, color: '#059669', fontWeight: 700, marginBottom: 6 }}>{msg.encouragement}</div>}
+                <p style={{ margin: '0 0 8px', fontSize: 14, color: '#111', lineHeight: 1.6 }}>{msg.content}</p>
+                {msg.example && (
+                  <div style={{ background: '#faf5ff', borderRadius: 8, padding: '8px 10px', marginBottom: 6, fontSize: 13, color: '#374151' }}>
+                    <strong>Example:</strong> {msg.example}
+                  </div>
+                )}
+                {msg.tip && (
+                  <div style={{ fontSize: 12, color: '#d97706', marginBottom: 6 }}>💡 {msg.tip}</div>
+                )}
+                {msg.check && (
+                  <div style={{ background: '#f0fdf4', borderRadius: 8, padding: '7px 10px', fontSize: 12, color: '#15803d', fontWeight: 600 }}>
+                    {msg.check}
+                  </div>
+                )}
+                {i === messages.length - 1 && msg.role === 'assistant' && !msg.error && (
+                  <button onClick={() => askTutor(messages[messages.length - 2]?.content, true)}
+                    style={{ marginTop: 8, background: 'none', border: '1px solid #d1d5db', borderRadius: 8, padding: '4px 10px', fontSize: 11, color: '#6b7280', cursor: 'pointer' }}>
+                    🔄 Explain it differently
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        ))}
+        {loading && !quizMode && (
+          <div style={{ alignSelf: 'flex-start', background: '#f3f4f6', borderRadius: '4px 18px 18px 18px', padding: '10px 14px', fontSize: 13, color: '#9ca3af' }}>
+            Max is thinking…
+          </div>
+        )}
+        <div ref={chatEndRef} />
+      </div>
+
+      {/* Input bar */}
+      <div style={{ position: 'sticky', bottom: 0, background: '#f9fafb', paddingTop: 8 }}>
+        <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+          <input style={{ ...S.input, flex: 1 }} value={input} onChange={e => setInput(e.target.value)}
+            placeholder={`Ask Max about ${subjectMeta?.label || 'anything'}…`}
+            onKeyDown={e => e.key === 'Enter' && !e.shiftKey && askTutor(input)}
+            disabled={loading} />
+          <button onClick={() => askTutor(input)} disabled={loading || !input.trim()} style={{ ...S.btn(), opacity: loading || !input.trim() ? 0.4 : 1 }}>→</button>
+        </div>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button onClick={runQuiz} disabled={loading} style={{ ...S.btn('#059669'), flex: 1, fontSize: 12, padding: '7px 0', opacity: loading ? 0.5 : 1 }}>
+            📝 Quiz Me
+          </button>
+          {sessionStart && (
+            <button onClick={startBreak} style={{ ...S.btn('#6b7280'), padding: '7px 12px', fontSize: 12 }}>☕ Break</button>
+          )}
+          <button onClick={() => { setMessages([]); setSessionStart(null); setElapsedMin(0); setAlertDismissed({}); }} style={{ ...S.btn('#6b7280'), padding: '7px 12px', fontSize: 12 }}>🔄</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── EmailTab — send & read inbox ─────────────────────────────────────────────
 const EMAIL_PROVIDERS = [
   { id: 'gmail',   label: 'Gmail',   emoji: '📧', hint: 'Use an App Password (Google Account → Security → App Passwords)' },
@@ -3235,6 +3960,7 @@ export default function MaxDashboard() {
   const TABS = [
     { id: 'teacher',     icon: '👨‍🏫', label: 'Max'       },
     { id: 'briefing',    icon: '📋', label: 'Briefing'  },
+    { id: 'tutor',       icon: '🎒', label: 'Tutor'     },
     { id: 'email',       icon: '📬', label: 'Email'     },
     { id: 'social',      icon: '📣', label: 'Social'    },
     { id: 'vault',       icon: '🔑', label: 'Vault'     },
@@ -3334,6 +4060,7 @@ export default function MaxDashboard() {
       <div style={{ padding: '0 16px', maxWidth: 720, margin: '0 auto' }}>
         {tab === 'teacher'  && <TeacherTab  attorney={attorney} />}
         {tab === 'briefing' && <BriefingTab attorney={attorney} />}
+        {tab === 'tutor'       && <TutorTab />}
         {tab === 'email'       && <EmailTab />}
         {tab === 'social'      && <SocialTab onBadgeChange={setSocialBadge} />}
         {tab === 'vault'       && <VaultTab onBadgeChange={setVaultBadge} />}

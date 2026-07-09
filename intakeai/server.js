@@ -27524,6 +27524,190 @@ app.post('/api/diagnostics/analyze', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Max Tutor — grade-aware tutoring, phonics, language learning ──────────────
+
+const GRADE_VOICE = {
+  'K-2':    'You are talking to a child aged 5–8. Use VERY simple words. Short sentences. Lots of encouragement. Use fun examples like animals, toys, and games. Never use words a 5-year-old wouldn\'t know.',
+  '3-5':    'You are talking to a child aged 8–11. Use clear everyday words. Give examples from school life and daily activities. Be warm and patient. Celebrate every answer.',
+  '6-8':    'You are talking to a student aged 11–14. You can use grade-level vocabulary. Be relatable and encouraging. Give step-by-step explanations.',
+  '9-12':   'You are talking to a high school student aged 14–18. Use full academic vocabulary when appropriate. Be direct, clear, and thorough. Respect their intelligence.',
+  'College':'You are talking to a college student. Use academic language. Be detailed and precise. Engage them intellectually and ask probing follow-up questions.',
+  'Adult':  'You are talking to an adult learner. Be respectful, practical, and focus on real-world application. No condescension.',
+};
+
+// POST /api/tutor/lesson — main tutoring conversation (grade + subject aware)
+app.post('/api/tutor/lesson', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { question, subject = 'general', grade_level = '6-8', history = [], rephrase = false } = req.body;
+    if (!question?.trim()) return res.status(400).json({ error: 'Question required' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const voice = GRADE_VOICE[grade_level] || GRADE_VOICE['6-8'];
+    const rephraseNote = rephrase ? '\n\nIMPORTANT: The student is stuck. Explain this using a COMPLETELY DIFFERENT approach — try a visual description, real-world analogy, or step-by-step breakdown. DO NOT repeat the previous explanation.' : '';
+
+    const system = `You are Max, a world-class tutor who can teach anything to anyone. ${voice}
+
+Subject focus: ${subject}
+Grade level: ${grade_level}${rephraseNote}
+
+Your teaching style:
+- Explain concepts clearly with simple language appropriate to the grade level
+- Give concrete examples and analogies the student can relate to
+- Break complex ideas into small digestible steps
+- If they are wrong or confused, be encouraging and redirect gently — never make them feel bad
+- End each response with either a follow-up question to check understanding, or a "Try this:" practice prompt
+- Keep responses focused — 3-6 sentences for younger grades, up to a paragraph for older grades
+
+Return ONLY valid JSON (no markdown):
+{
+  "explanation": "Your main explanation or answer",
+  "example": "A concrete example or worked problem (if applicable)",
+  "check": "A short follow-up question to verify understanding, OR a 'Try this:' mini-exercise",
+  "encouragement": "One short encouraging phrase (vary it — not always the same words)",
+  "tip": "An optional memory trick, shortcut, or 'did you know' fact (leave empty string if not applicable)"
+}`;
+
+    const messages = [
+      ...history.slice(-6).map(h => ({ role: h.role, content: h.content })),
+      { role: 'user', content: question },
+    ];
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 700, system, messages }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch { parsed = { explanation: raw, example: '', check: '', encouragement: 'Keep going!', tip: '' }; }
+    res.json(parsed);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/tutor/phonics — phonetic breakdown of any word in any language
+app.post('/api/tutor/phonics', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { word, language = 'English', grade_level = '3-5' } = req.body;
+    if (!word?.trim()) return res.status(400).json({ error: 'Word required' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const voice = GRADE_VOICE[grade_level] || GRADE_VOICE['3-5'];
+    const prompt = `${voice}
+
+Break down the word or phrase "${word}" (in ${language}) for a student learning phonics and pronunciation.
+
+Return ONLY valid JSON (no markdown):
+{
+  "word": "${word}",
+  "language": "${language}",
+  "syllables": ["syl","la","bles"],
+  "syllable_count": 2,
+  "ipa": "/IPA transcription/",
+  "sound_by_sound": [
+    { "letter": "c", "sound": "kuh", "example": "like in 'cat'" }
+  ],
+  "pronunciation_tip": "Plain English description of how to say it — mouth shape, tongue position, etc.",
+  "rhymes_with": ["word1", "word2"],
+  "word_family": ["related words or words with same pattern"],
+  "definition": "Simple kid-friendly definition",
+  "sentence": "A simple example sentence using the word",
+  "native_script": "If not Latin alphabet, show the word in its native script (leave empty for English)",
+  "romanization": "Romanized pronunciation for non-English (leave empty for English)",
+  "fun_fact": "An optional interesting fact about this word or its origin"
+}`;
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 700, messages: [{ role: 'user', content: prompt }] }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch { parsed = { word, language, syllables: [word], ipa: '', sound_by_sound: [], pronunciation_tip: raw }; }
+    res.json(parsed);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/tutor/language — language learning: vocab, phrases, conversation, grammar
+app.post('/api/tutor/language', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { target_language, mode = 'vocab', input = '', level = 'beginner', history = [] } = req.body;
+    if (!target_language) return res.status(400).json({ error: 'Target language required' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const modePrompts = {
+      vocab: `Teach the learner ${level === 'beginner' ? '5 essential' : '5 intermediate'} vocabulary words related to: "${input || 'everyday life'}".
+Return ONLY valid JSON:
+{
+  "words": [
+    { "native": "English word", "translation": "word in ${target_language}", "romanization": "pronunciation guide if non-Latin", "ipa": "/IPA/", "example_native": "example in English", "example_translation": "example in ${target_language}", "memory_tip": "trick to remember it" }
+  ],
+  "quick_tip": "One useful grammar or pronunciation tip about ${target_language}"
+}`,
+
+      phrases: `Teach ${level === 'beginner' ? '5 beginner' : '5 useful'} phrases in ${target_language} about: "${input || 'greetings and introductions'}".
+Return ONLY valid JSON:
+{
+  "phrases": [
+    { "translation": "phrase in ${target_language}", "romanization": "pronunciation guide if non-Latin", "ipa": "/IPA/", "meaning": "English meaning", "when_to_use": "context or situation", "pronunciation_tip": "how to pronounce it" }
+  ],
+  "cultural_note": "A cultural tip about when or how these phrases are used"
+}`,
+
+      pronunciation: `Explain how to pronounce ${target_language} sounds. Focus on: "${input || 'basic alphabet and key sounds'}".
+Return ONLY valid JSON:
+{
+  "sounds": [
+    { "symbol": "letter or sound symbol", "ipa": "/IPA/", "description": "how to make this sound — mouth, tongue, lips", "english_approximate": "closest English sound", "example_word": "example word in ${target_language}", "common_mistake": "common mistake English speakers make" }
+  ],
+  "overview": "Brief overview of ${target_language} phonics compared to English"
+}`,
+
+      conversation: `Play a friendly conversation partner practicing ${target_language}. The learner said: "${input || 'Hello'}".
+Level: ${level}.
+Return ONLY valid JSON:
+{
+  "response_translation": "Your conversational response in ${target_language}",
+  "response_romanization": "Romanization if non-Latin",
+  "response_english": "English translation of your response",
+  "what_they_said_means": "Correct translation/interpretation of what the learner said",
+  "grammar_note": "One helpful grammar insight about what was said or your response",
+  "next_prompt": "A suggested next thing for them to try to say in ${target_language}",
+  "next_prompt_english": "English translation of that suggestion"
+}`,
+    };
+
+    const prompt = modePrompts[mode] || modePrompts.vocab;
+
+    const messages = mode === 'conversation'
+      ? [...history.slice(-8).map(h => ({ role: h.role, content: h.content })), { role: 'user', content: input }]
+      : [{ role: 'user', content: prompt }];
+
+    const system = `You are Max, a world-class language tutor specializing in ${target_language}. You are patient, encouraging, and precise about pronunciation and grammar. When teaching ${target_language}:
+- Always include the native script for languages that use non-Latin alphabets
+- Give IPA transcriptions for accurate pronunciation guidance
+- Use real-world relevant examples
+- Be culturally sensitive and informative
+- Level: ${level}`;
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 1000, system, messages: mode === 'conversation' ? messages : [{ role: 'user', content: prompt }] }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch { parsed = { error: 'Could not parse response', raw }; }
+    res.json({ ok: true, mode, target_language, ...parsed });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Max Email — send & read inbox ────────────────────────────────────────────
 
 async function ensureEmailAccountsTable() {
