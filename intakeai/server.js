@@ -2538,42 +2538,64 @@ function buildMulawWav(mulawData) {
 // Priority: ulaw_8000 (detect WAV vs raw, serve accordingly) →
 //           pcm_16000 (downsample to 8kHz, standard PCM WAV) →
 //           mp3_44100_64 (last resort, Twilio transcodes)
+// Returns true when buf looks like an MPEG/MP3 bitstream rather than the
+// MULAW or PCM we requested.  MP3 frames start with FF Ex/Fx sync words;
+// ID3v2 tags start with "ID3".  Catching this prevents us from wrapping
+// MP3 bytes in a MULAW WAV header and serving unintelligible static to Twilio.
+function looksLikeMp3(buf) {
+  if (buf.length < 3) return false;
+  if (buf[0] === 0xFF && (buf[1] & 0xE0) === 0xE0) return true; // MPEG sync
+  if (buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33) return true; // ID3
+  return false;
+}
+
 async function fetchTtsEntry(text) {
   const voice_settings = { stability: 0.75, similarity_boost: 0.75, speed: 0.75 };
   const base    = `https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}/stream`;
   const headers = { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' };
   const body    = (fmt) => JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings, output_format: fmt });
 
-  // 1st: ulaw_8000 — ElevenLabs may return raw μ-law bytes OR a MULAW WAV container.
-  // Detect by checking for RIFF header so we never double-wrap a WAV file.
+  // 1st: ulaw_8000 — native G.711 μ-law, no conversion needed.
+  // ElevenLabs occasionally returns MP3 even when ulaw_8000 is requested; detect
+  // that by Content-Type header and by inspecting the first bytes, then fall through.
   try {
     const r = await fetch(base, { method: 'POST', headers, body: body('ulaw_8000') });
     if (r.ok) {
+      const ct  = r.headers.get('content-type') || '';
       const raw = Buffer.from(await r.arrayBuffer());
-      const isWav = raw.length >= 4 && raw.toString('ascii', 0, 4) === 'RIFF';
-      console.log(`[tts] ulaw_8000 OK bytes=${raw.length} isWav=${isWav}`);
-      return { buf: isWav ? raw : buildMulawWav(raw), mime: 'audio/wav' };
+      if (!ct.includes('mpeg') && !ct.includes('mp3') && !looksLikeMp3(raw)) {
+        const isWav = raw.length >= 4 && raw.toString('ascii', 0, 4) === 'RIFF';
+        console.log(`[tts] ulaw_8000 OK bytes=${raw.length} isWav=${isWav}`);
+        return { buf: isWav ? raw : buildMulawWav(raw), mime: 'audio/wav' };
+      }
+      console.warn(`[tts] ulaw_8000 returned MP3 (ct="${ct}") — falling back to pcm_16000`);
+    } else {
+      console.warn(`[tts] ulaw_8000 ${r.status}`);
     }
-    console.warn(`[tts] ulaw_8000 ${r.status}`);
   } catch (e) { console.warn('[tts] ulaw_8000:', e.message); }
 
   // 2nd: pcm_16000 → downsample to 8kHz → standard PCM WAV (format tag 1, most compatible)
   try {
     const r = await fetch(base, { method: 'POST', headers, body: body('pcm_16000') });
     if (r.ok) {
-      const raw   = Buffer.from(await r.arrayBuffer());
-      const pcm8k = downsample16kTo8k(raw);
-      console.log(`[tts] pcm_16000 OK bytes=${raw.length} → pcm8k ${pcm8k.length} bytes`);
-      return { buf: buildPcm8kWav(pcm8k), mime: 'audio/wav' };
+      const ct  = r.headers.get('content-type') || '';
+      const raw = Buffer.from(await r.arrayBuffer());
+      if (!ct.includes('mpeg') && !ct.includes('mp3') && !looksLikeMp3(raw)) {
+        const pcm8k = downsample16kTo8k(raw);
+        console.log(`[tts] pcm_16000 OK bytes=${raw.length} → pcm8k ${pcm8k.length} bytes`);
+        return { buf: buildPcm8kWav(pcm8k), mime: 'audio/wav' };
+      }
+      console.warn(`[tts] pcm_16000 returned MP3 (ct="${ct}") — falling back to mp3`);
+    } else {
+      console.warn(`[tts] pcm_16000 ${r.status}`);
     }
-    console.warn(`[tts] pcm_16000 ${r.status}`);
   } catch (e) { console.warn('[tts] pcm_16000:', e.message); }
 
-  // Last resort: mp3_44100_64 — available on all ElevenLabs plans
+  // Last resort: mp3_44100_64 — Twilio's <Play> handles MP3 natively
   const r3 = await fetch(base, { method: 'POST', headers, body: body('mp3_44100_64') });
   if (!r3.ok) throw new Error(`ElevenLabs ${r3.status}: ${await r3.text()}`);
   const buf = Buffer.from(await r3.arrayBuffer());
-  console.warn(`[tts] mp3_44100_64 fallback bytes=${buf.length}`);
+  console.log(`[tts] mp3_44100_64 fallback bytes=${buf.length}`);
   return { buf, mime: 'audio/mpeg' };
 }
 
@@ -4987,8 +5009,8 @@ app.post('/api/phone/inbound', async (req, res) => {
     }).catch(e => console.warn('[rec] start error:', e.message));
   }
 
-  // ── Media Streams path: disabled — Railway proxy doesn't pass WS upgrades ──
-  if (false && DEEPGRAM_API_KEY && ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID) {
+  // ── Media Streams path: Deepgram STT + ElevenLabs TTS over WebSocket ──
+  if (DEEPGRAM_API_KEY && ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID) {
     const wsBase = APP_URL.startsWith('https://') ? APP_URL.replace('https://', 'wss://') : APP_URL.replace('http://', 'ws://');
     const streamQs = new URLSearchParams({ token: clientToken, forward: forwardTo, tz, open, close, mode, lang, from }).toString();
     const streamUrl = `${wsBase}/api/phone/stream?${streamQs}`.replace(/&/g, '&amp;');
