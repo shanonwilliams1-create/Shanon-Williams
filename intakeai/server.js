@@ -121,6 +121,8 @@ const DEEPGRAM_API_KEY    = process.env.DEEPGRAM_API_KEY    || '';
 const CLAUDE_MODEL_PREFERRED = 'claude-haiku-4-5-20251001';
 const CLAUDE_MODEL_FALLBACK  = 'claude-3-haiku-20240307';
 let   CLAUDE_MODEL           = CLAUDE_MODEL_FALLBACK; // starts safe, upgrades automatically
+// ── Max's brain — Sonnet for direct conversations, Haiku for background tasks ─
+const MAX_MODEL              = 'claude-sonnet-5';
 
 async function tryUpgradeClaudeModel() {
   if (!ANTHROPIC_KEY) return;
@@ -24634,7 +24636,7 @@ app.post('/api/teacher/analyze', requireAttorneyAuth, async (req, res) => {
     userContent.push({ type: 'text', text: `${taskLine}${historyLine}${memoriesLine}\n\nWhat should I do next? Respond only with the JSON format.` });
 
     const apiBody = {
-      model: CLAUDE_MODEL,
+      model: MAX_MODEL,
       max_tokens: 400,
       system: TEACHER_SYSTEM,
       messages: [{ role: 'user', content: userContent }],
@@ -24726,7 +24728,7 @@ Return ONLY valid JSON (no markdown): {"to":"${to}","body":"the text message —
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
       body: JSON.stringify({
-        model: CLAUDE_MODEL,
+        model: MAX_MODEL,
         max_tokens: 300,
         messages: [{ role: 'user', content: prompt }],
       }),
@@ -24932,7 +24934,7 @@ app.post('/api/teacher/scan-card', requireAttorneyAuth, async (req, res) => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
       body: JSON.stringify({
-        model: CLAUDE_MODEL,
+        model: MAX_MODEL,
         max_tokens: 600,
         messages: [{
           role: 'user',
@@ -25132,7 +25134,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 1200, system: systemPrompt, messages }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 1200, system: systemPrompt, messages }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -25252,7 +25254,7 @@ Return ONLY valid JSON: {"spoken": "your answer to be read aloud", "display": "s
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
       body: JSON.stringify({
-        model: CLAUDE_MODEL,
+        model: MAX_MODEL,
         max_tokens: 600,
         system: systemPrompt,
         messages: [{ role: 'user', content: question }],
@@ -25297,7 +25299,7 @@ Return ONLY valid JSON:
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -25324,7 +25326,7 @@ app.post('/api/teacher/read-doc', requireAttorneyAuth, async (req, res) => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
       body: JSON.stringify({
-        model: CLAUDE_MODEL,
+        model: MAX_MODEL,
         max_tokens: 1500,
         messages: [{
           role: 'user',
@@ -25429,7 +25431,7 @@ Return ONLY valid JSON: {"spoken": "the full briefing text to be read aloud", "u
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -25495,7 +25497,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 800, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 800, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -25534,7 +25536,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 600, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 600, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -25585,7 +25587,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 700, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 700, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -25625,7 +25627,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -25666,7 +25668,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 300, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 300, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -25698,7 +25700,7 @@ Text: """${text}"""`;
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 150, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 150, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -25748,7 +25750,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 900, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 900, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -25794,7 +25796,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 900, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 900, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -25867,7 +25869,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -25919,7 +25921,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 500, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 500, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -25972,7 +25974,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 900, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 900, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -26021,7 +26023,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 1000, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 1000, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -26077,7 +26079,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 800, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 800, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -26120,7 +26122,7 @@ Return ONLY valid JSON (no markdown):
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error?.message || 'AI error');
@@ -26340,13 +26342,13 @@ app.post('/api/stickers/generate', requireAttorneyAuth, async (req, res) => {
     const { description } = req.body;
     if (!description) return res.status(400).json({ error: 'description required' });
     const ANTHROPIC_KEY = process.env.ANTHROPIC_KEY || process.env.CLAUDE_API_KEY;
-    const CLAUDE_MODEL  = process.env.CLAUDE_MODEL  || 'claude-opus-4-5';
+    const MAX_MODEL  = process.env.MAX_MODEL  || 'claude-opus-4-5';
 
     const aiRes = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
       body: JSON.stringify({
-        model: CLAUDE_MODEL, max_tokens: 250,
+        model: MAX_MODEL, max_tokens: 250,
         messages: [{
           role: 'user',
           content: `You create sticker art image prompts. The user wants: "${description}". Write a vivid prompt for Pollinations.ai that will generate a cute sticker. Always end with: cute sticker art, thick black outline, flat design, white background, no text, no watermark. Return ONLY valid JSON: {"prompt":"...","name":"short sticker name max 4 words","emoji":"single relevant emoji"}`,
