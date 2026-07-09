@@ -5311,6 +5311,518 @@ function FoodTab() {
   );
 }
 
+// ── Explain Tab (Universal Complexity Translator) ─────────────────────────────
+function ExplainTab() {
+  const [mode, setMode] = useState('paste'); // 'paste' | 'question'
+  const [content, setContent] = useState('');
+  const [question, setQuestion] = useState('');
+  const [level, setLevel] = useState('adult');
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState(null);
+
+  const LEVELS = [
+    { id: 'kid',     label: '🧒 Kid',     sub: '5th grade' },
+    { id: 'teen',    label: '🎒 Teen',    sub: '8th grade' },
+    { id: 'adult',   label: '👤 Adult',   sub: 'Plain English' },
+    { id: 'college', label: '🎓 College', sub: 'Nuanced' },
+    { id: 'expert',  label: '🔬 Expert',  sub: 'Technical' },
+  ];
+
+  async function run() {
+    setLoading(true); setResult(null);
+    try {
+      const r = await fetch('/api/explain', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: mode === 'paste' ? content : undefined, question: mode === 'question' ? question : undefined, level }),
+      });
+      setResult(await r.json());
+    } catch { setResult({ error: 'Failed. Try again.' }); }
+    setLoading(false);
+  }
+
+  const inp = { width: '100%', border: '1.5px solid #e2e8f0', borderRadius: '0.7rem', padding: '0.7rem 0.9rem', fontSize: '0.9rem', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit' };
+
+  return (
+    <div style={{ paddingTop: '1rem' }}>
+      <div style={{ marginBottom: '1rem' }}>
+        <h2 style={{ margin: '0 0 0.2rem', fontSize: '1.2rem', fontWeight: 800 }}>🔎 Explain It</h2>
+        <p style={{ margin: 0, fontSize: '0.78rem', color: '#64748b' }}>Paste anything confusing. MAX explains it at your level — and says when it's unsure.</p>
+      </div>
+
+      {!result && (
+        <>
+          {/* Mode toggle */}
+          <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem' }}>
+            {[['paste','📋 Paste text'],['question','❓ Ask a question']].map(([id, lbl]) => (
+              <button key={id} onClick={() => setMode(id)} style={{ flex: 1, background: mode === id ? '#1e1b4b' : '#f1f5f9', color: mode === id ? '#fff' : '#475569', border: 'none', borderRadius: '0.6rem', padding: '0.5rem', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer' }}>{lbl}</button>
+            ))}
+          </div>
+
+          {mode === 'paste'
+            ? <textarea value={content} onChange={e => setContent(e.target.value)} placeholder="Paste a legal clause, medical report, tax form, code, contract, article — anything confusing…" style={{ ...inp, minHeight: 130, resize: 'vertical', marginBottom: '0.75rem' }} />
+            : <input value={question} onChange={e => setQuestion(e.target.value)} onKeyDown={e => e.key === 'Enter' && run()} placeholder="What do you want explained? e.g. What is a variable rate mortgage?" style={{ ...inp, marginBottom: '0.75rem' }} />
+          }
+
+          {/* Level selector */}
+          <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.4rem' }}>Explain it like I'm…</div>
+          <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.9rem' }}>
+            {LEVELS.map(l => (
+              <button key={l.id} onClick={() => setLevel(l.id)} style={{ background: level === l.id ? '#1e1b4b' : '#f1f5f9', color: level === l.id ? '#fff' : '#475569', border: '1.5px solid', borderColor: level === l.id ? '#1e1b4b' : '#e2e8f0', borderRadius: '0.6rem', padding: '0.4rem 0.7rem', cursor: 'pointer', textAlign: 'center' }}>
+                <div style={{ fontWeight: 800, fontSize: '0.82rem' }}>{l.label}</div>
+                <div style={{ fontSize: '0.65rem', opacity: 0.7 }}>{l.sub}</div>
+              </button>
+            ))}
+          </div>
+
+          <button onClick={run} disabled={loading || (!content.trim() && !question.trim())} style={{ width: '100%', background: 'linear-gradient(135deg, #1e1b4b, #7c3aed)', color: '#fff', border: 'none', borderRadius: '0.7rem', padding: '0.7rem', fontWeight: 800, fontSize: '0.9rem', cursor: 'pointer' }}>
+            {loading ? 'Translating…' : '🔎 Explain This →'}
+          </button>
+        </>
+      )}
+
+      {loading && <div style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}><div style={{ fontSize: '2rem', animation: 'pulse 1.5s infinite', marginBottom: '0.5rem' }}>🧠</div><p style={{ margin: 0, fontWeight: 700 }}>Reading carefully…</p></div>}
+
+      {result && !result.error && (
+        <div>
+          {/* Confidence + uncertainty banner */}
+          {(result.uncertain_parts?.length > 0 || result.confidence < 80) && (
+            <div style={{ background: '#fff7ed', border: '1.5px solid #fde68a', borderRadius: '1rem', padding: '0.85rem 1rem', marginBottom: '0.75rem' }}>
+              <div style={{ fontWeight: 800, fontSize: '0.82rem', color: '#92400e', marginBottom: '0.35rem' }}>🤔 MAX isn't fully certain about these parts</div>
+              {result.uncertain_parts?.map((u, i) => <div key={i} style={{ fontSize: '0.8rem', color: '#78350f', marginBottom: '0.2rem', lineHeight: 1.45 }}>• {u}</div>)}
+              <div style={{ fontSize: '0.72rem', color: '#92400e', marginTop: '0.4rem', fontWeight: 600 }}>Confidence: {result.confidence}% — verify anything critical before acting on it.</div>
+            </div>
+          )}
+
+          {/* Summary */}
+          <div style={{ background: 'linear-gradient(135deg, #0f172a, #1e1b4b)', borderRadius: '1rem', padding: '1rem 1.1rem', marginBottom: '0.75rem', color: '#fff' }}>
+            <div style={{ fontSize: '0.7rem', color: 'rgba(255,255,255,0.5)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.3rem' }}>The Short Version</div>
+            <div style={{ fontSize: '0.9rem', lineHeight: 1.55 }}>{result.summary}</div>
+          </div>
+
+          {/* Full explanation */}
+          <div style={{ background: '#fff', border: '1.5px solid #e2e8f0', borderRadius: '1rem', padding: '1rem 1.1rem', marginBottom: '0.75rem' }}>
+            <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.5rem' }}>Full Explanation</div>
+            <div style={{ fontSize: '0.87rem', color: '#1e293b', lineHeight: 1.7, whiteSpace: 'pre-wrap' }}>{result.explanation}</div>
+          </div>
+
+          {/* Key terms */}
+          {result.key_terms?.length > 0 && (
+            <div style={{ background: '#f0f9ff', border: '1.5px solid #bae6fd', borderRadius: '1rem', padding: '0.9rem 1rem', marginBottom: '0.75rem' }}>
+              <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#0369a1', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.5rem' }}>Key Terms</div>
+              {result.key_terms.map((t, i) => (
+                <div key={i} style={{ marginBottom: '0.35rem' }}>
+                  <span style={{ fontWeight: 800, fontSize: '0.82rem', color: '#0c4a6e' }}>{t.term}: </span>
+                  <span style={{ fontSize: '0.82rem', color: '#334155' }}>{t.means}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Watch out + How to verify */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem', marginBottom: '0.75rem' }}>
+            {result.watch_out_for?.length > 0 && (
+              <div style={{ background: '#fef2f2', border: '1.5px solid #fca5a5', borderRadius: '1rem', padding: '0.85rem' }}>
+                <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#dc2626', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.4rem' }}>⚠️ Watch Out</div>
+                {result.watch_out_for.map((w, i) => <div key={i} style={{ fontSize: '0.77rem', color: '#991b1b', lineHeight: 1.4, marginBottom: '0.2rem' }}>• {w}</div>)}
+              </div>
+            )}
+            {result.how_to_verify?.length > 0 && (
+              <div style={{ background: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '1rem', padding: '0.85rem' }}>
+                <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#15803d', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.4rem' }}>✅ Verify With</div>
+                {result.how_to_verify.map((v, i) => <div key={i} style={{ fontSize: '0.77rem', color: '#166534', lineHeight: 1.4, marginBottom: '0.2rem' }}>• {v}</div>)}
+              </div>
+            )}
+          </div>
+
+          <button onClick={() => setResult(null)} style={{ width: '100%', background: '#f1f5f9', border: 'none', borderRadius: '0.7rem', padding: '0.65rem', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer', color: '#374151' }}>← Explain Something Else</button>
+        </div>
+      )}
+      {result?.error && <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '0.9rem', padding: '0.9rem', color: '#dc2626', fontSize: '0.85rem' }}>{result.error} <button onClick={() => setResult(null)} style={{ border: 'none', background: 'none', color: '#dc2626', cursor: 'pointer', fontWeight: 700 }}>Try again</button></div>}
+    </div>
+  );
+}
+
+// ── Negotiate Tab ──────────────────────────────────────────────────────────────
+function NegotiateTab() {
+  const [form, setForm] = useState({ situation: '', your_goal: '', their_position: '', context: '' });
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState(null);
+
+  const EXAMPLES = [
+    { situation: 'Salary negotiation for a new job offer', your_goal: '15% above their initial offer', their_position: 'They gave me an offer 10% below what I was expecting' },
+    { situation: 'Negotiating the price of a used car at a dealership', your_goal: 'Get $3,000 off the sticker price', their_position: 'The salesperson said the price is "firm"' },
+    { situation: 'Asking my landlord to fix issues before renewing my lease', your_goal: 'Get repairs done and keep rent the same', their_position: 'They want to raise rent 8%' },
+  ];
+
+  async function run() {
+    setLoading(true); setResult(null);
+    try {
+      const r = await fetch('/api/negotiate', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) });
+      setResult(await r.json());
+    } catch { setResult({ error: 'Failed. Try again.' }); }
+    setLoading(false);
+  }
+
+  const inp = (key, placeholder, multiline) => ({
+    value: form[key], onChange: e => setForm(f => ({ ...f, [key]: e.target.value })), placeholder,
+    style: { width: '100%', border: '1.5px solid #e2e8f0', borderRadius: '0.6rem', padding: '0.65rem 0.8rem', fontSize: '0.88rem', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit', resize: multiline ? 'vertical' : 'none', ...(multiline ? { minHeight: 70 } : {}) },
+  });
+
+  return (
+    <div style={{ paddingTop: '1rem' }}>
+      <div style={{ marginBottom: '1rem' }}>
+        <h2 style={{ margin: '0 0 0.2rem', fontSize: '1.2rem', fontWeight: 800 }}>🤝 Negotiate</h2>
+        <p style={{ margin: 0, fontSize: '0.78rem', color: '#64748b' }}>Salary, car, contract, rent — MAX builds your full strategy.</p>
+      </div>
+
+      {!result && (
+        <>
+          <div style={{ background: '#fff', borderRadius: '1rem', padding: '1rem', boxShadow: '0 1px 6px rgba(0,0,0,0.07)', marginBottom: '0.75rem' }}>
+            <div style={{ display: 'grid', gap: '0.6rem' }}>
+              <div><div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', marginBottom: '0.25rem' }}>What are you negotiating?</div><textarea {...inp('situation', 'e.g. Salary negotiation for a software engineering job at a startup', true)} /></div>
+              <div><div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', marginBottom: '0.25rem' }}>Your goal</div><input {...inp('your_goal', 'e.g. Get $10k more than their initial offer')} /></div>
+              <div><div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', marginBottom: '0.25rem' }}>What you know about their position (optional)</div><input {...inp('their_position', 'e.g. They said the budget is tight but really want to hire me')} /></div>
+              <div><div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', marginBottom: '0.25rem' }}>Any other context (optional)</div><input {...inp('context', 'e.g. I have a competing offer from another company')} /></div>
+            </div>
+            <button onClick={run} disabled={loading || !form.situation.trim()} style={{ width: '100%', marginTop: '0.75rem', background: 'linear-gradient(135deg, #14532d, #16a34a)', color: '#fff', border: 'none', borderRadius: '0.7rem', padding: '0.7rem', fontWeight: 800, fontSize: '0.9rem', cursor: 'pointer' }}>
+              {loading ? 'Building strategy…' : '🤝 Build My Strategy →'}
+            </button>
+          </div>
+
+          <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.4rem' }}>Quick starts</div>
+          {EXAMPLES.map((ex, i) => (
+            <button key={i} onClick={() => setForm(f => ({ ...f, ...ex }))} style={{ display: 'block', width: '100%', textAlign: 'left', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.7rem', padding: '0.6rem 0.85rem', marginBottom: '0.4rem', cursor: 'pointer', fontSize: '0.82rem', color: '#334155' }}>
+              🤝 {ex.situation}
+            </button>
+          ))}
+        </>
+      )}
+
+      {loading && <div style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}><div style={{ fontSize: '2rem', animation: 'pulse 1.5s infinite', marginBottom: '0.5rem' }}>⚖️</div><p style={{ margin: 0, fontWeight: 700 }}>Reading the room…</p></div>}
+
+      {result && !result.error && (
+        <div>
+          {/* Power read */}
+          <div style={{ background: 'linear-gradient(135deg, #14532d, #16a34a)', borderRadius: '1rem', padding: '1rem 1.1rem', marginBottom: '0.75rem', color: '#fff' }}>
+            <div style={{ fontSize: '0.7rem', color: 'rgba(255,255,255,0.6)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.3rem' }}>Power Read</div>
+            <div style={{ fontSize: '0.88rem', lineHeight: 1.5 }}>{result.power_read}</div>
+            {result.hidden_leverage && <div style={{ marginTop: '0.5rem', background: 'rgba(255,255,255,0.15)', borderRadius: '0.6rem', padding: '0.5rem 0.7rem', fontSize: '0.78rem' }}>💡 {result.hidden_leverage}</div>}
+          </div>
+
+          {/* Moves */}
+          {[
+            { label: '🎯 Your Opening Move', value: result.opening_move, bg: '#fff', border: '#e2e8f0' },
+            { label: '↩️ Their Likely Response', value: result.their_likely_response, bg: '#fef9c3', border: '#fde047', italic: true },
+            { label: '✅ Your Counter', value: result.your_counter, bg: '#f0fdf4', border: '#86efac' },
+            { label: '🚶 Walk Away When…', value: result.walk_away_point, bg: '#fef2f2', border: '#fca5a5' },
+          ].map((s, i) => s.value && (
+            <div key={i} style={{ background: s.bg, border: `1.5px solid ${s.border}`, borderRadius: '0.9rem', padding: '0.85rem 1rem', marginBottom: '0.55rem' }}>
+              <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.35rem' }}>{s.label}</div>
+              <div style={{ fontSize: '0.85rem', color: '#1e293b', lineHeight: 1.5, fontStyle: s.italic ? 'italic' : 'normal' }}>{s.value}</div>
+            </div>
+          ))}
+
+          {/* Phrases */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem', marginBottom: '0.75rem' }}>
+            {result.use_these_phrases?.length > 0 && (
+              <div style={{ background: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '1rem', padding: '0.85rem' }}>
+                <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#15803d', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.4rem' }}>✅ Use These</div>
+                {result.use_these_phrases.map((p, i) => <div key={i} style={{ fontSize: '0.77rem', color: '#166534', lineHeight: 1.4, marginBottom: '0.25rem', fontStyle: 'italic' }}>"{p}"</div>)}
+              </div>
+            )}
+            {result.never_say?.length > 0 && (
+              <div style={{ background: '#fef2f2', border: '1.5px solid #fca5a5', borderRadius: '1rem', padding: '0.85rem' }}>
+                <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#dc2626', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.4rem' }}>🚫 Never Say</div>
+                {result.never_say.map((p, i) => <div key={i} style={{ fontSize: '0.77rem', color: '#991b1b', lineHeight: 1.4, marginBottom: '0.25rem' }}>• {p}</div>)}
+              </div>
+            )}
+          </div>
+
+          {/* Red lines */}
+          {result.red_lines?.length > 0 && (
+            <div style={{ background: '#fff7ed', border: '1.5px solid #fed7aa', borderRadius: '1rem', padding: '0.9rem 1rem', marginBottom: '0.75rem' }}>
+              <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#c2410c', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.4rem' }}>🛑 Red Lines — Don't Agree To These</div>
+              {result.red_lines.map((r, i) => <div key={i} style={{ fontSize: '0.8rem', color: '#9a3412', lineHeight: 1.45, marginBottom: '0.2rem' }}>• {r}</div>)}
+            </div>
+          )}
+
+          <button onClick={() => setResult(null)} style={{ width: '100%', background: '#f1f5f9', border: 'none', borderRadius: '0.7rem', padding: '0.65rem', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer', color: '#374151' }}>← New Negotiation</button>
+        </div>
+      )}
+      {result?.error && <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '0.9rem', padding: '0.9rem', color: '#dc2626', fontSize: '0.85rem' }}>{result.error}</div>}
+    </div>
+  );
+}
+
+// ── What If Tab (Decision Time Machine) ───────────────────────────────────────
+function WhatIfTab() {
+  const [form, setForm] = useState({ decision: '', current_situation: '', context: '' });
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState(null);
+  const [openPeriod, setOpenPeriod] = useState('1_month');
+
+  async function run() {
+    setLoading(true); setResult(null);
+    try {
+      const r = await fetch('/api/whatif', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) });
+      setResult(await r.json());
+    } catch { setResult({ error: 'Failed. Try again.' }); }
+    setLoading(false);
+  }
+
+  const PERIODS = [
+    { id: '1_week', label: '1 Week' },
+    { id: '1_month', label: '1 Month' },
+    { id: '6_months', label: '6 Months' },
+    { id: '1_year', label: '1 Year' },
+  ];
+  const SCENARIO_COLORS = { best: '#16a34a', likely: '#2563eb', worst: '#dc2626' };
+  const SCENARIO_BG = { best: '#f0fdf4', likely: '#eff6ff', worst: '#fef2f2' };
+  const SCENARIO_LABELS = { best: '🚀 Best Case', likely: '📊 Most Likely', worst: '⚠️ Worst Case' };
+
+  return (
+    <div style={{ paddingTop: '1rem' }}>
+      <div style={{ marginBottom: '1rem' }}>
+        <h2 style={{ margin: '0 0 0.2rem', fontSize: '1.2rem', fontWeight: 800 }}>⏳ What If</h2>
+        <p style={{ margin: 0, fontSize: '0.78rem', color: '#64748b' }}>Describe a decision. MAX projects what happens over time — before you commit.</p>
+      </div>
+
+      {!result && (
+        <div style={{ background: '#fff', borderRadius: '1rem', padding: '1rem', boxShadow: '0 1px 6px rgba(0,0,0,0.07)' }}>
+          <div style={{ display: 'grid', gap: '0.6rem' }}>
+            <div>
+              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', marginBottom: '0.25rem' }}>What decision are you considering?</div>
+              <textarea value={form.decision} onChange={e => setForm(f => ({ ...f, decision: e.target.value }))} placeholder="e.g. Quit my job and start a freelance business&#10;e.g. Take out a $30k loan to buy equipment&#10;e.g. Move to a new city for a relationship" style={{ width: '100%', border: '1.5px solid #e2e8f0', borderRadius: '0.6rem', padding: '0.65rem 0.8rem', fontSize: '0.88rem', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit', resize: 'vertical', minHeight: 90 }} />
+            </div>
+            <div>
+              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', marginBottom: '0.25rem' }}>Your current situation (optional)</div>
+              <input value={form.current_situation} onChange={e => setForm(f => ({ ...f, current_situation: e.target.value }))} placeholder="e.g. Married, two kids, $15k savings, currently making $75k/yr" style={{ width: '100%', border: '1.5px solid #e2e8f0', borderRadius: '0.6rem', padding: '0.65rem 0.8rem', fontSize: '0.88rem', outline: 'none', boxSizing: 'border-box' }} />
+            </div>
+            <div>
+              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', marginBottom: '0.25rem' }}>Additional context (optional)</div>
+              <input value={form.context} onChange={e => setForm(f => ({ ...f, context: e.target.value }))} placeholder="e.g. I already have 3 potential clients lined up" style={{ width: '100%', border: '1.5px solid #e2e8f0', borderRadius: '0.6rem', padding: '0.65rem 0.8rem', fontSize: '0.88rem', outline: 'none', boxSizing: 'border-box' }} />
+            </div>
+          </div>
+          <button onClick={run} disabled={loading || !form.decision.trim()} style={{ width: '100%', marginTop: '0.75rem', background: 'linear-gradient(135deg, #1e1b4b, #4f46e5)', color: '#fff', border: 'none', borderRadius: '0.7rem', padding: '0.7rem', fontWeight: 800, fontSize: '0.9rem', cursor: 'pointer' }}>
+            {loading ? 'Projecting futures…' : '⏳ Project Outcomes →'}
+          </button>
+        </div>
+      )}
+
+      {loading && <div style={{ textAlign: 'center', padding: '2rem 1rem', marginTop: '0.75rem', color: '#64748b' }}><div style={{ fontSize: '2rem', animation: 'spin 2s linear infinite', marginBottom: '0.5rem' }}>⏳</div><p style={{ margin: 0, fontWeight: 700 }}>Running your futures…</p><p style={{ margin: '0.25rem 0 0', fontSize: '0.78rem' }}>Best case, likely, and worst case.</p></div>}
+
+      {result && !result.error && (
+        <div>
+          {/* Decision + tradeoff */}
+          <div style={{ background: 'linear-gradient(135deg, #1e1b4b, #312e81)', borderRadius: '1rem', padding: '1rem 1.2rem', marginBottom: '0.75rem', color: '#fff' }}>
+            <div style={{ fontSize: '0.7rem', color: 'rgba(255,255,255,0.5)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.25rem' }}>The Decision</div>
+            <div style={{ fontWeight: 800, fontSize: '0.92rem', marginBottom: '0.5rem' }}>{result.decision_summary}</div>
+            <div style={{ fontSize: '0.7rem', color: 'rgba(255,255,255,0.5)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.2rem' }}>The Real Tradeoff</div>
+            <div style={{ fontSize: '0.83rem', color: 'rgba(255,255,255,0.85)', lineHeight: 1.5 }}>{result.the_real_tradeoff}</div>
+          </div>
+
+          {/* Timeline nav */}
+          <div style={{ display: 'flex', gap: '0.4rem', marginBottom: '0.6rem' }}>
+            {PERIODS.map(p => (
+              <button key={p.id} onClick={() => setOpenPeriod(p.id)} style={{ flex: 1, background: openPeriod === p.id ? '#1e1b4b' : '#f1f5f9', color: openPeriod === p.id ? '#fff' : '#475569', border: 'none', borderRadius: '0.6rem', padding: '0.45rem 0.3rem', fontWeight: 700, fontSize: '0.75rem', cursor: 'pointer' }}>{p.label}</button>
+            ))}
+          </div>
+
+          {/* Scenario cards */}
+          {result.timeline?.[openPeriod] && (
+            <div style={{ display: 'grid', gap: '0.5rem', marginBottom: '0.75rem' }}>
+              {['best','likely','worst'].map(s => (
+                <div key={s} style={{ background: SCENARIO_BG[s], border: `1.5px solid`, borderColor: `${SCENARIO_COLORS[s]}40`, borderLeft: `4px solid ${SCENARIO_COLORS[s]}`, borderRadius: '0.9rem', padding: '0.8rem 1rem' }}>
+                  <div style={{ fontSize: '0.72rem', fontWeight: 800, color: SCENARIO_COLORS[s], textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.3rem' }}>{SCENARIO_LABELS[s]}</div>
+                  <div style={{ fontSize: '0.85rem', color: '#1e293b', lineHeight: 1.5 }}>{result.timeline[openPeriod][s]}</div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Pivotal variable */}
+          {result.pivotal_variable && (
+            <div style={{ background: '#faf5ff', border: '1.5px solid #e9d5ff', borderRadius: '1rem', padding: '0.9rem 1rem', marginBottom: '0.6rem' }}>
+              <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#7c3aed', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.3rem' }}>🎯 The Variable That Changes Everything</div>
+              <div style={{ fontSize: '0.85rem', color: '#4c1d95', lineHeight: 1.5 }}>{result.pivotal_variable}</div>
+            </div>
+          )}
+
+          {/* What if you wait */}
+          {result.what_if_you_wait && (
+            <div style={{ background: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '1rem', padding: '0.9rem 1rem', marginBottom: '0.6rem' }}>
+              <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.3rem' }}>⏸ If You Wait 30 Days…</div>
+              <div style={{ fontSize: '0.85rem', color: '#334155', lineHeight: 1.5 }}>{result.what_if_you_wait}</div>
+            </div>
+          )}
+
+          {/* MAX recommendation */}
+          {result.max_recommendation && (
+            <div style={{ background: '#0f172a', borderRadius: '1rem', padding: '0.9rem 1rem', marginBottom: '0.75rem', color: '#fff' }}>
+              <div style={{ fontSize: '0.7rem', fontWeight: 800, color: 'rgba(255,255,255,0.45)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.3rem' }}>MAX's Call</div>
+              <div style={{ fontSize: '0.88rem', lineHeight: 1.55, color: 'rgba(255,255,255,0.9)' }}>{result.max_recommendation}</div>
+            </div>
+          )}
+
+          {/* Irreversible elements */}
+          {result.irreversible_elements?.length > 0 && (
+            <div style={{ background: '#fff7ed', border: '1.5px solid #fed7aa', borderRadius: '1rem', padding: '0.85rem 1rem', marginBottom: '0.75rem' }}>
+              <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#c2410c', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.4rem' }}>🔒 Can't Undo</div>
+              {result.irreversible_elements.map((e, i) => <div key={i} style={{ fontSize: '0.8rem', color: '#9a3412', lineHeight: 1.4, marginBottom: '0.2rem' }}>• {e}</div>)}
+            </div>
+          )}
+
+          <button onClick={() => { setResult(null); setForm({ decision: '', current_situation: '', context: '' }); }} style={{ width: '100%', background: '#f1f5f9', border: 'none', borderRadius: '0.7rem', padding: '0.65rem', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer', color: '#374151' }}>← Try Another Decision</button>
+        </div>
+      )}
+      {result?.error && <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '0.9rem', padding: '0.9rem', color: '#dc2626', fontSize: '0.85rem', marginTop: '0.75rem' }}>{result.error}</div>}
+    </div>
+  );
+}
+
+// ── Invent Tab (Invention Engine) ─────────────────────────────────────────────
+function InventTab() {
+  const [mode, setMode] = useState('problem'); // 'problem' | 'combine'
+  const [problem, setProblem] = useState('');
+  const [fieldA, setFieldA] = useState('');
+  const [fieldB, setFieldB] = useState('');
+  const [context, setContext] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState(null);
+  const [expanded, setExpanded] = useState(null);
+
+  const FEASIBILITY_CONFIG = {
+    high:            { label: 'High',            color: '#16a34a', bg: '#f0fdf4' },
+    medium:          { label: 'Medium',          color: '#d97706', bg: '#fff7ed' },
+    low:             { label: 'Low',             color: '#dc2626', bg: '#fef2f2' },
+    very_speculative:{ label: 'Very Speculative', color: '#7c3aed', bg: '#faf5ff' },
+  };
+
+  async function run() {
+    setLoading(true); setResult(null); setExpanded(null);
+    try {
+      const r = await fetch('/api/invent', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ problem: mode === 'problem' ? problem : undefined, field_a: mode === 'combine' ? fieldA : undefined, field_b: mode === 'combine' ? fieldB : undefined, context }),
+      });
+      const d = await r.json();
+      setResult(d);
+      setExpanded(0);
+    } catch { setResult({ error: 'Failed. Try again.' }); }
+    setLoading(false);
+  }
+
+  const EXAMPLES_PROBLEM = [
+    'People forget to take their medication consistently',
+    'Small restaurants waste a lot of food every night',
+    'Remote workers feel isolated and disconnected from their team',
+  ];
+  const EXAMPLES_COMBINE = [
+    ['Beekeeping', 'Technology'],
+    ['Sleep science', 'Interior design'],
+    ['Ancient philosophy', 'App development'],
+  ];
+
+  const inp = { border: '1.5px solid #e2e8f0', borderRadius: '0.6rem', padding: '0.65rem 0.8rem', fontSize: '0.88rem', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit', width: '100%' };
+
+  return (
+    <div style={{ paddingTop: '1rem' }}>
+      <div style={{ marginBottom: '1rem' }}>
+        <h2 style={{ margin: '0 0 0.2rem', fontSize: '1.2rem', fontWeight: 800 }}>⚗️ Invent</h2>
+        <p style={{ margin: 0, fontSize: '0.78rem', color: '#64748b' }}>MAX combines ideas across fields to generate novel concepts — and labels what's proven vs. speculative.</p>
+      </div>
+
+      {!result && (
+        <>
+          <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem' }}>
+            {[['problem','🔧 Solve a problem'],['combine','⚡ Combine fields']].map(([id, lbl]) => (
+              <button key={id} onClick={() => setMode(id)} style={{ flex: 1, background: mode === id ? '#1e1b4b' : '#f1f5f9', color: mode === id ? '#fff' : '#475569', border: 'none', borderRadius: '0.6rem', padding: '0.5rem', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer' }}>{lbl}</button>
+            ))}
+          </div>
+
+          <div style={{ background: '#fff', borderRadius: '1rem', padding: '1rem', boxShadow: '0 1px 6px rgba(0,0,0,0.07)', marginBottom: '0.75rem' }}>
+            {mode === 'problem' ? (
+              <textarea value={problem} onChange={e => setProblem(e.target.value)} placeholder="Describe the problem you want to solve…&#10;&#10;e.g. People forget to take medication&#10;e.g. Small restaurants waste too much food&#10;e.g. Kids struggle to stay focused while studying" style={{ ...inp, minHeight: 100, resize: 'vertical', marginBottom: '0.5rem' }} />
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                <div><div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#64748b', marginBottom: '0.2rem' }}>Field A</div><input value={fieldA} onChange={e => setFieldA(e.target.value)} placeholder="e.g. Drones" style={inp} /></div>
+                <div><div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#64748b', marginBottom: '0.2rem' }}>Field B</div><input value={fieldB} onChange={e => setFieldB(e.target.value)} placeholder="e.g. Mental health" style={inp} /></div>
+              </div>
+            )}
+            <input value={context} onChange={e => setContext(e.target.value)} placeholder="Context (optional) — industry, constraints, target market…" style={{ ...inp, marginBottom: '0.75rem' }} />
+            <button onClick={run} disabled={loading || (mode === 'problem' ? !problem.trim() : !fieldA.trim())} style={{ width: '100%', background: 'linear-gradient(135deg, #1e1b4b, #7c3aed)', color: '#fff', border: 'none', borderRadius: '0.7rem', padding: '0.7rem', fontWeight: 800, fontSize: '0.9rem', cursor: 'pointer' }}>
+              {loading ? 'Inventing…' : '⚗️ Generate Ideas →'}
+            </button>
+          </div>
+
+          <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.4rem' }}>Try combining…</div>
+          {EXAMPLES_COMBINE.map(([a, b], i) => (
+            <button key={i} onClick={() => { setMode('combine'); setFieldA(a); setFieldB(b); }} style={{ display: 'block', width: '100%', textAlign: 'left', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.7rem', padding: '0.55rem 0.85rem', marginBottom: '0.35rem', cursor: 'pointer', fontSize: '0.82rem', color: '#334155' }}>
+              ⚡ {a} + {b}
+            </button>
+          ))}
+        </>
+      )}
+
+      {loading && <div style={{ textAlign: 'center', padding: '2rem', marginTop: '0.75rem' }}><div style={{ fontSize: '2.5rem', animation: 'spin 2s linear infinite', marginBottom: '0.5rem' }}>⚗️</div><p style={{ margin: 0, fontWeight: 700, color: '#1e293b' }}>Combining ideas across fields…</p><p style={{ margin: '0.25rem 0 0', fontSize: '0.78rem', color: '#64748b' }}>MAX is thinking across disciplines.</p></div>}
+
+      {result && !result.error && (
+        <div>
+          {/* Unexpected connection */}
+          {result.unexpected_connection && (
+            <div style={{ background: 'linear-gradient(135deg, #1e1b4b, #7c3aed)', borderRadius: '1rem', padding: '1rem 1.1rem', marginBottom: '0.75rem', color: '#fff' }}>
+              <div style={{ fontSize: '0.7rem', color: 'rgba(255,255,255,0.5)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.3rem' }}>⚡ Unexpected Connection</div>
+              <div style={{ fontSize: '0.88rem', lineHeight: 1.55 }}>{result.unexpected_connection}</div>
+            </div>
+          )}
+
+          {/* Invention cards */}
+          {(result.inventions || []).map((inv, i) => {
+            const fc = FEASIBILITY_CONFIG[inv.feasibility] || FEASIBILITY_CONFIG.medium;
+            const isOpen = expanded === i;
+            return (
+              <div key={i} style={{ background: '#fff', borderRadius: '1rem', marginBottom: '0.65rem', boxShadow: '0 1px 6px rgba(0,0,0,0.07)', overflow: 'hidden' }}>
+                <div onClick={() => setExpanded(isOpen ? null : i)} style={{ padding: '1rem 1.1rem', cursor: 'pointer' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontWeight: 900, fontSize: '0.95rem', color: '#1e293b' }}>{inv.name}</div>
+                      <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.15rem', fontStyle: 'italic' }}>{inv.tagline}</div>
+                    </div>
+                    <div style={{ background: fc.bg, color: fc.color, border: `1.5px solid ${fc.color}30`, borderRadius: '2rem', padding: '0.2rem 0.6rem', fontSize: '0.7rem', fontWeight: 700, flexShrink: 0 }}>{fc.label}</div>
+                  </div>
+                </div>
+                {isOpen && (
+                  <div style={{ borderTop: '1px solid #f1f5f9', padding: '0.85rem 1.1rem' }}>
+                    <div style={{ fontSize: '0.84rem', color: '#334155', lineHeight: 1.65, whiteSpace: 'pre-wrap', marginBottom: '0.75rem' }}>{inv.concept}</div>
+                    {[
+                      { label: '🔗 Inspired By', val: inv.inspired_by },
+                      { label: '🏪 Closest Existing', val: inv.what_exists_already },
+                      { label: '✨ What\'s New', val: inv.what_is_new },
+                      { label: '🎯 Feasibility', val: inv.feasibility_reason },
+                      { label: '👣 First Step', val: inv.first_step, highlight: true },
+                    ].filter(s => s.val).map((s, j) => (
+                      <div key={j} style={{ marginBottom: '0.5rem', background: s.highlight ? '#f0fdf4' : '#f8fafc', borderRadius: '0.6rem', padding: '0.55rem 0.7rem' }}>
+                        <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#475569', marginBottom: '0.15rem' }}>{s.label}</div>
+                        <div style={{ fontSize: '0.81rem', color: '#1e293b', lineHeight: 1.45 }}>{s.val}</div>
+                      </div>
+                    ))}
+                    <div style={{ fontSize: '0.68rem', color: '#94a3b8', fontStyle: 'italic', marginTop: '0.25rem' }}>Labels in the concept: [FACT] = proven · [POSSIBLE] = feasible but unbuilt · [SPECULATIVE] = unproven · [NEEDS RESEARCH] = MAX uncertain</div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          <button onClick={() => { setResult(null); setProblem(''); setFieldA(''); setFieldB(''); setContext(''); }} style={{ width: '100%', background: '#f1f5f9', border: 'none', borderRadius: '0.7rem', padding: '0.65rem', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer', color: '#374151' }}>← Invent Something Else</button>
+        </div>
+      )}
+      {result?.error && <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '0.9rem', padding: '0.9rem', color: '#dc2626', fontSize: '0.85rem', marginTop: '0.75rem' }}>{result.error}</div>}
+    </div>
+  );
+}
+
 // ── Life Dashboard Tab ────────────────────────────────────────────────────────
 function LifeTab() {
   const [data, setData] = useState(null);
@@ -7400,6 +7912,10 @@ export default function MaxDashboard() {
     { id: 'life',        icon: '🌐', label: 'Life'      },
     { id: 'mission',     icon: '🚀', label: 'Mission'   },
     { id: 'idea',        icon: '💡', label: 'Ideas'     },
+    { id: 'explain',     icon: '🔎', label: 'Explain'   },
+    { id: 'negotiate',   icon: '🤝', label: 'Negotiate' },
+    { id: 'whatif',      icon: '⏳', label: 'What If'   },
+    { id: 'invent',      icon: '⚗️', label: 'Invent'    },
     { id: 'brief',       icon: '☀️', label: 'Brief'     },
     { id: 'memory',      icon: '🧠', label: 'Memory'    },
     { id: 'projects',    icon: '🗂', label: 'Projects'  },

@@ -30213,6 +30213,211 @@ Return ONLY valid JSON (no markdown, no explanation outside the JSON):
   }
 });
 
+/* ── Explain It (Universal Complexity Translator) ─────────────────────────── */
+app.post('/api/explain', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { content, level = 'adult', question } = req.body;
+    if (!content && !question) return res.status(400).json({ error: 'content or question required' });
+
+    const LEVELS = {
+      kid:     'a 10-year-old child (5th grade). Use simple words, short sentences, fun analogies.',
+      teen:    'a 14-year-old teenager (8th grade). Plain language, some technical terms okay if explained.',
+      adult:   'an average adult with no specialist knowledge. Clear, direct, no jargon.',
+      college: 'a college graduate who is smart but not a specialist in this field. Can handle nuance.',
+      expert:  'a domain expert. Use correct technical terminology. Be precise and thorough.',
+    };
+
+    const prompt = `You are MAX, a universal complexity translator. Your job is to explain things at exactly the right level — and to be honest when you're uncertain.
+
+${question ? `The person wants to understand: "${question}"` : `Here is the content to explain:\n\n${content}`}
+
+Explain this to ${LEVELS[level] || LEVELS.adult}
+
+Return ONLY valid JSON:
+{
+  "summary": "The core point in 1-2 sentences at the chosen level",
+  "explanation": "Full explanation at the chosen level. Use paragraphs. Be thorough.",
+  "key_terms": [{"term": "word", "means": "plain-language definition"}],
+  "uncertain_parts": ["anything MAX is not fully confident about — quote the specific part and explain the uncertainty"],
+  "how_to_verify": ["specific step to verify or learn more — real sources, not vague advice"],
+  "watch_out_for": ["a hidden implication or risk that a non-expert might miss"],
+  "confidence": 85
+}
+
+CRITICAL: If you are not sure about something, say so explicitly in uncertain_parts. Never guess and present it as fact. It is better to say "I'm not certain about X — here's how to verify" than to get it wrong.`;
+
+    const ai = await import('@anthropic-ai/sdk');
+    const client = new ai.default({ apiKey: process.env.ANTHROPIC_API_KEY });
+    const msg = await client.messages.create({ model: MAX_MODEL, max_tokens: 1200, messages: [{ role: 'user', content: prompt }] });
+
+    let result;
+    try {
+      const raw = msg.content[0].text.trim().replace(/^```json\s*/,'').replace(/```$/,'').trim();
+      result = JSON.parse(raw);
+    } catch { return res.status(500).json({ error: 'Could not parse explanation.' }); }
+
+    if (req.attorney?.token) logActivity(req.attorney.token, 'explain', 'Explained content', (question || content || '').slice(0, 80));
+    res.json(result);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+/* ── Negotiate (Negotiation Assistant) ────────────────────────────────────── */
+app.post('/api/negotiate', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { situation, your_goal, their_position, context } = req.body;
+    if (!situation) return res.status(400).json({ error: 'situation required' });
+
+    const token = req.attorney.token;
+    const { rows: mem } = dbPool
+      ? await dbPool.query('SELECT key, value FROM max_memory WHERE attorney_token=$1 LIMIT 15', [token])
+      : { rows: [] };
+    const memCtx = mem.length ? mem.map(m => `${m.key}: ${m.value}`).join(', ') : '';
+
+    const prompt = `You are MAX, a negotiation strategist. The person needs help preparing for a real negotiation.
+
+Situation: ${situation}
+Their goal: ${your_goal || 'Not specified — infer from context'}
+What they know about the other side: ${their_position || 'Not specified'}
+Additional context: ${context || 'None'}
+${memCtx ? `About this person: ${memCtx}` : ''}
+
+Return ONLY valid JSON:
+{
+  "type": "salary|purchase|contract|business_deal|customer|other",
+  "power_read": "Who has more leverage right now and why — be honest even if it's not them",
+  "opening_move": "Exactly what to say or offer first — specific, not vague",
+  "their_likely_response": "What they will probably say back — be realistic",
+  "your_counter": "How to respond to their counter — specific language",
+  "red_lines": ["things not to agree to no matter what — with reasons"],
+  "use_these_phrases": ["actual phrases that work in this type of negotiation"],
+  "never_say": ["phrases that weaken your position — with brief explanation why"],
+  "walk_away_point": "The exact condition under which walking away is the right move",
+  "hidden_leverage": "Something this person may have that they haven't considered",
+  "confidence": 82
+}`;
+
+    const ai = await import('@anthropic-ai/sdk');
+    const client = new ai.default({ apiKey: process.env.ANTHROPIC_API_KEY });
+    const msg = await client.messages.create({ model: MAX_MODEL, max_tokens: 1000, messages: [{ role: 'user', content: prompt }] });
+
+    let result;
+    try {
+      const raw = msg.content[0].text.trim().replace(/^```json\s*/,'').replace(/```$/,'').trim();
+      result = JSON.parse(raw);
+    } catch { return res.status(500).json({ error: 'Could not parse strategy.' }); }
+
+    logActivity(token, 'negotiate', 'Built negotiation strategy', situation.slice(0, 80));
+    res.json(result);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+/* ── What If (Decision Time Machine) ─────────────────────────────────────── */
+app.post('/api/whatif', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { decision, current_situation, context } = req.body;
+    if (!decision) return res.status(400).json({ error: 'decision required' });
+
+    const token = req.attorney.token;
+    const { rows: mem } = dbPool
+      ? await dbPool.query('SELECT key, value FROM max_memory WHERE attorney_token=$1 LIMIT 15', [token])
+      : { rows: [] };
+    const memCtx = mem.length ? mem.map(m => `${m.key}: ${m.value}`).join(', ') : '';
+
+    const prompt = `You are MAX. Someone is about to make a significant decision and wants to see the likely consequences projected forward in time.
+
+Decision being considered: "${decision}"
+Current situation: ${current_situation || 'Not specified'}
+Context: ${context || 'None'}
+${memCtx ? `About this person: ${memCtx}` : ''}
+
+Project the realistic consequences. Be specific, not generic. Use what you know about this person.
+
+Return ONLY valid JSON:
+{
+  "decision_summary": "One sentence summarizing what they're deciding",
+  "the_real_tradeoff": "What they're actually trading — the core tension in this decision",
+  "timeline": {
+    "1_week":  { "best": "...", "likely": "...", "worst": "..." },
+    "1_month": { "best": "...", "likely": "...", "worst": "..." },
+    "6_months":{ "best": "...", "likely": "...", "worst": "..." },
+    "1_year":  { "best": "...", "likely": "...", "worst": "..." }
+  },
+  "pivotal_variable": "The one factor that determines which scenario plays out — and how to influence it",
+  "irreversible_elements": ["things that cannot be undone once this decision is made"],
+  "what_if_you_wait": "What happens if they delay this decision by 30 days instead of deciding now",
+  "max_recommendation": "direct: what MAX thinks is the right move and why",
+  "confidence": 78
+}`;
+
+    const ai = await import('@anthropic-ai/sdk');
+    const client = new ai.default({ apiKey: process.env.ANTHROPIC_API_KEY });
+    const msg = await client.messages.create({ model: MAX_MODEL, max_tokens: 1100, messages: [{ role: 'user', content: prompt }] });
+
+    let result;
+    try {
+      const raw = msg.content[0].text.trim().replace(/^```json\s*/,'').replace(/```$/,'').trim();
+      result = JSON.parse(raw);
+    } catch { return res.status(500).json({ error: 'Could not parse projection.' }); }
+
+    logActivity(token, 'whatif', 'Projected decision outcomes', decision.slice(0, 80));
+    res.json(result);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+/* ── Invent (Invention Engine) ────────────────────────────────────────────── */
+app.post('/api/invent', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { problem, field_a, field_b, context } = req.body;
+    if (!problem && !field_a) return res.status(400).json({ error: 'problem or fields required' });
+
+    const prompt = `You are MAX, an invention engine. Your job is to generate genuinely novel ideas by combining concepts, spotting gaps, and thinking across disciplines.
+
+${problem ? `Problem to solve: "${problem}"` : ''}
+${field_a ? `Combine these fields: "${field_a}" + "${field_b || 'general innovation'}"` : ''}
+${context ? `Additional context: ${context}` : ''}
+
+Generate 3-4 distinct, genuinely novel ideas. Be creative but grounded.
+
+CRITICAL RULE: For every claim, label it clearly:
+- [FACT] = established, verified, already exists
+- [POSSIBLE] = technically feasible, not yet built
+- [SPECULATIVE] = interesting hypothesis, unproven
+- [NEEDS RESEARCH] = MAX doesn't know enough to be sure
+
+Return ONLY valid JSON:
+{
+  "inventions": [
+    {
+      "name": "Short memorable name",
+      "tagline": "One punchy sentence",
+      "concept": "What it is and how it works — with labels on every major claim",
+      "inspired_by": "What existing things this combines or builds on",
+      "what_exists_already": "The closest thing currently available",
+      "what_is_new": "The specific gap or leap this idea represents",
+      "feasibility": "high|medium|low|very_speculative",
+      "feasibility_reason": "Why MAX rated it that way",
+      "first_step": "The single smallest action to test or explore this idea"
+    }
+  ],
+  "unexpected_connection": "An insight MAX noticed while thinking about this — something surprising that connects the fields in a non-obvious way",
+  "confidence": 70
+}`;
+
+    const ai = await import('@anthropic-ai/sdk');
+    const client = new ai.default({ apiKey: process.env.ANTHROPIC_API_KEY });
+    const msg = await client.messages.create({ model: MAX_MODEL, max_tokens: 1200, messages: [{ role: 'user', content: prompt }] });
+
+    let result;
+    try {
+      const raw = msg.content[0].text.trim().replace(/^```json\s*/,'').replace(/```$/,'').trim();
+      result = JSON.parse(raw);
+    } catch { return res.status(500).json({ error: 'Could not parse inventions.' }); }
+
+    if (req.attorney?.token) logActivity(req.attorney.token, 'invent', 'Generated invention ideas', (problem || `${field_a} + ${field_b}`).slice(0, 80));
+    res.json(result);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 /* ── Activity Log ──────────────────────────────────────────────────────────── */
 async function ensureActivityLogTable() {
   if (!dbPool) return;
