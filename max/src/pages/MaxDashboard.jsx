@@ -5311,6 +5311,213 @@ function FoodTab() {
   );
 }
 
+// ── Idea Tab ──────────────────────────────────────────────────────────────────
+function IdeaTab() {
+  const [idea, setIdea] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState(null);
+  const [followupAnswers, setFollowupAnswers] = useState({});
+  const [followupMode, setFollowupMode] = useState(false);
+  const [deepLoading, setDeepLoading] = useState(false);
+  const resultRef = React.useRef(null);
+
+  const VERDICT_CONFIG = {
+    go:    { label: 'Go For It',   color: '#16a34a', bg: 'linear-gradient(135deg, #14532d, #16a34a)', icon: '🚀' },
+    maybe: { label: 'Think Twice', color: '#d97706', bg: 'linear-gradient(135deg, #78350f, #d97706)', icon: '🤔' },
+    pass:  { label: 'Hard Pass',   color: '#dc2626', bg: 'linear-gradient(135deg, #7f1d1d, #dc2626)', icon: '🛑' },
+  };
+
+  async function evaluate(isDeepDive = false) {
+    if (!idea.trim()) return;
+    isDeepDive ? setDeepLoading(true) : setLoading(true);
+    setResult(null);
+    try {
+      const r = await fetch('/api/idea/evaluate', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          idea,
+          followup_answers: isDeepDive ? followupAnswers : undefined,
+        }),
+      });
+      const d = await r.json();
+      setResult(d);
+      setFollowupMode(false);
+      setTimeout(() => resultRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
+    } catch {
+      setResult({ error: 'Something went wrong. Try again.' });
+    }
+    isDeepDive ? setDeepLoading(false) : setLoading(false);
+  }
+
+  function reset() {
+    setIdea(''); setResult(null); setFollowupAnswers({}); setFollowupMode(false);
+  }
+
+  const vc = result ? (VERDICT_CONFIG[result.verdict] || VERDICT_CONFIG.maybe) : null;
+
+  return (
+    <div style={{ paddingTop: '1rem' }}>
+      <div style={{ marginBottom: '1rem' }}>
+        <h2 style={{ margin: '0 0 0.2rem', fontSize: '1.2rem', fontWeight: 800 }}>💡 Idea Advisor</h2>
+        <p style={{ margin: 0, fontSize: '0.78rem', color: '#64748b' }}>MAX gives you the honest truth — not hype.</p>
+      </div>
+
+      {/* Input */}
+      {!result && (
+        <div style={{ background: '#fff', borderRadius: '1rem', padding: '1rem', boxShadow: '0 1px 6px rgba(0,0,0,0.07)', marginBottom: '1rem' }}>
+          <textarea
+            value={idea}
+            onChange={e => setIdea(e.target.value)}
+            placeholder="Describe your idea…&#10;&#10;e.g. I want to start a food truck that sells gourmet grilled cheese sandwiches downtown&#10;e.g. I'm thinking about quitting my job to sell digital templates online&#10;e.g. Building an app that connects dog owners with local dog walkers"
+            style={{ width: '100%', border: 'none', outline: 'none', resize: 'none', fontSize: '0.92rem', lineHeight: 1.65, color: '#1e293b', background: 'transparent', fontFamily: 'inherit', minHeight: 130, boxSizing: 'border-box' }}
+          />
+          <div style={{ borderTop: '1px solid #f1f5f9', paddingTop: '0.75rem', marginTop: '0.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>MAX will be direct. No cheerleading.</span>
+            <button
+              onClick={() => evaluate(false)}
+              disabled={!idea.trim() || loading}
+              style={{ background: idea.trim() ? 'linear-gradient(135deg, #1e1b4b, #7c3aed)' : '#e2e8f0', color: idea.trim() ? '#fff' : '#94a3b8', border: 'none', borderRadius: '0.7rem', padding: '0.6rem 1.3rem', fontWeight: 800, fontSize: '0.9rem', cursor: idea.trim() ? 'pointer' : 'default' }}
+            >
+              {loading ? 'Thinking…' : 'Evaluate →'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {loading && (
+        <div style={{ background: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '1rem', padding: '2rem', textAlign: 'center', color: '#64748b' }}>
+          <div style={{ fontSize: '2rem', marginBottom: '0.5rem', animation: 'pulse 1.5s infinite' }}>🧠</div>
+          <p style={{ margin: 0, fontWeight: 700, color: '#1e293b' }}>MAX is thinking honestly…</p>
+          <p style={{ margin: '0.25rem 0 0', fontSize: '0.78rem' }}>No sugarcoating.</p>
+        </div>
+      )}
+
+      {/* Results */}
+      {result && !result.error && (
+        <div ref={resultRef}>
+          {/* Verdict hero */}
+          <div style={{ background: vc.bg, borderRadius: '1.25rem', padding: '1.25rem 1.5rem', marginBottom: '1rem', color: '#fff' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.4rem' }}>
+              <span style={{ fontSize: '1.6rem' }}>{vc.icon}</span>
+              <div>
+                <div style={{ fontSize: '0.7rem', color: 'rgba(255,255,255,0.65)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em' }}>MAX's Verdict</div>
+                <div style={{ fontSize: '1.3rem', fontWeight: 900 }}>{vc.label}</div>
+              </div>
+              <div style={{ marginLeft: 'auto', textAlign: 'right' }}>
+                <div style={{ fontSize: '2.2rem', fontWeight: 900, lineHeight: 1 }}>{result.score}<span style={{ fontSize: '1rem', opacity: 0.7 }}>/10</span></div>
+              </div>
+            </div>
+            <div style={{ fontSize: '0.9rem', fontWeight: 600, color: 'rgba(255,255,255,0.92)', lineHeight: 1.4, marginBottom: '0.35rem' }}>{result.verdict_headline}</div>
+            {result.score_reason && <div style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.7)' }}>{result.score_reason}</div>}
+          </div>
+
+          {/* MAX's Take */}
+          {result.max_take && (
+            <div style={{ background: '#1e1b4b', borderRadius: '1rem', padding: '1rem 1.1rem', marginBottom: '0.75rem', color: '#fff' }}>
+              <div style={{ fontSize: '0.7rem', color: 'rgba(255,255,255,0.5)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.4rem' }}>MAX's Take</div>
+              <div style={{ fontSize: '0.88rem', lineHeight: 1.65, color: 'rgba(255,255,255,0.9)' }}>{result.max_take}</div>
+            </div>
+          )}
+
+          {/* The Real Question */}
+          {result.the_real_question && (
+            <div style={{ background: '#fffbeb', border: '1.5px solid #fde68a', borderRadius: '1rem', padding: '0.9rem 1.1rem', marginBottom: '0.75rem' }}>
+              <div style={{ fontSize: '0.7rem', fontWeight: 700, color: '#92400e', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.35rem' }}>The Real Question</div>
+              <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#1e293b', lineHeight: 1.5 }}>"{result.the_real_question}"</div>
+            </div>
+          )}
+
+          {/* Pros and Cons side by side */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem', marginBottom: '0.75rem' }}>
+            {/* Pros */}
+            <div style={{ background: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '1rem', padding: '0.9rem' }}>
+              <div style={{ fontWeight: 800, fontSize: '0.82rem', color: '#15803d', marginBottom: '0.5rem' }}>✅ Pros</div>
+              {(result.pros || []).map((p, i) => (
+                <div key={i} style={{ fontSize: '0.78rem', color: '#166534', lineHeight: 1.45, marginBottom: '0.35rem', paddingLeft: '0.6rem', borderLeft: '2px solid #86efac' }}>{p}</div>
+              ))}
+            </div>
+            {/* Cons */}
+            <div style={{ background: '#fef2f2', border: '1.5px solid #fca5a5', borderRadius: '1rem', padding: '0.9rem' }}>
+              <div style={{ fontWeight: 800, fontSize: '0.82rem', color: '#dc2626', marginBottom: '0.5rem' }}>❌ Cons</div>
+              {(result.cons || []).map((c, i) => (
+                <div key={i} style={{ fontSize: '0.78rem', color: '#991b1b', lineHeight: 1.45, marginBottom: '0.35rem', paddingLeft: '0.6rem', borderLeft: '2px solid #fca5a5' }}>{c}</div>
+              ))}
+            </div>
+          </div>
+
+          {/* Risks */}
+          {(result.risks || []).length > 0 && (
+            <div style={{ background: '#fff7ed', border: '1.5px solid #fed7aa', borderRadius: '1rem', padding: '0.9rem 1rem', marginBottom: '0.75rem' }}>
+              <div style={{ fontWeight: 800, fontSize: '0.82rem', color: '#c2410c', marginBottom: '0.5rem' }}>⚠️ Risks to Know</div>
+              {result.risks.map((r, i) => (
+                <div key={i} style={{ fontSize: '0.8rem', color: '#9a3412', lineHeight: 1.5, marginBottom: '0.3rem' }}>• {r}</div>
+              ))}
+            </div>
+          )}
+
+          {/* Follow-up questions */}
+          {(result.follow_up_questions || []).length > 0 && !followupMode && (
+            <div style={{ background: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '1rem', padding: '0.9rem 1rem', marginBottom: '0.75rem' }}>
+              <div style={{ fontWeight: 800, fontSize: '0.82rem', color: '#1e293b', marginBottom: '0.4rem' }}>🤔 MAX wants to know more</div>
+              {result.follow_up_questions.map((q, i) => (
+                <div key={i} style={{ fontSize: '0.8rem', color: '#475569', marginBottom: '0.25rem' }}>• {q}</div>
+              ))}
+              <button
+                onClick={() => setFollowupMode(true)}
+                style={{ background: '#1e1b4b', color: '#fff', border: 'none', borderRadius: '0.6rem', padding: '0.45rem 0.9rem', fontWeight: 700, fontSize: '0.78rem', cursor: 'pointer', marginTop: '0.6rem' }}
+              >
+                Answer &amp; get deeper analysis →
+              </button>
+            </div>
+          )}
+
+          {/* Follow-up answer form */}
+          {followupMode && (result.follow_up_questions || []).length > 0 && (
+            <div style={{ background: '#f8fafc', border: '1.5px solid #c7d2fe', borderRadius: '1rem', padding: '1rem', marginBottom: '0.75rem' }}>
+              <div style={{ fontWeight: 800, fontSize: '0.88rem', color: '#1e293b', marginBottom: '0.75rem' }}>Answer MAX's questions for a deeper read:</div>
+              {result.follow_up_questions.map((q, i) => (
+                <div key={i} style={{ marginBottom: '0.75rem' }}>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '0.3rem' }}>{q}</div>
+                  <input
+                    value={followupAnswers[q] || ''}
+                    onChange={e => setFollowupAnswers(a => ({ ...a, [q]: e.target.value }))}
+                    placeholder="Your answer…"
+                    style={{ width: '100%', border: '1.5px solid #e2e8f0', borderRadius: '0.6rem', padding: '0.55rem 0.75rem', fontSize: '0.85rem', outline: 'none', boxSizing: 'border-box' }}
+                  />
+                </div>
+              ))}
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <button
+                  onClick={() => evaluate(true)}
+                  disabled={deepLoading}
+                  style={{ background: 'linear-gradient(135deg, #1e1b4b, #7c3aed)', color: '#fff', border: 'none', borderRadius: '0.6rem', padding: '0.6rem 1.1rem', fontWeight: 800, fontSize: '0.85rem', cursor: 'pointer' }}
+                >
+                  {deepLoading ? 'Re-evaluating…' : '🔍 Go deeper'}
+                </button>
+                <button onClick={() => setFollowupMode(false)} style={{ background: '#e2e8f0', border: 'none', borderRadius: '0.6rem', padding: '0.6rem 0.9rem', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer', color: '#374151' }}>Cancel</button>
+              </div>
+            </div>
+          )}
+
+          {/* Actions */}
+          <button onClick={reset} style={{ background: 'linear-gradient(135deg, #1e1b4b, #7c3aed)', color: '#fff', border: 'none', borderRadius: '0.7rem', padding: '0.7rem 1.2rem', fontWeight: 800, fontSize: '0.9rem', cursor: 'pointer', width: '100%' }}>
+            💡 Evaluate Another Idea
+          </button>
+        </div>
+      )}
+
+      {result?.error && (
+        <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '1rem', padding: '1rem', color: '#dc2626', fontSize: '0.85rem', marginBottom: '0.75rem' }}>
+          {result.error}
+          <button onClick={reset} style={{ display: 'block', marginTop: '0.5rem', background: 'none', border: 'none', color: '#dc2626', textDecoration: 'underline', cursor: 'pointer', fontSize: '0.82rem' }}>Try again</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── Mission Tab (Autonomous Agent) ────────────────────────────────────────────
 function MissionTab() {
   const [phase, setPhase] = useState('input'); // input | clarifying | running | needs_approval | complete | error
@@ -6999,6 +7206,7 @@ export default function MaxDashboard() {
   const TABS = [
     { id: 'teacher',     icon: '👨‍🏫', label: 'Max'       },
     { id: 'mission',     icon: '🚀', label: 'Mission'   },
+    { id: 'idea',        icon: '💡', label: 'Ideas'     },
     { id: 'brief',       icon: '☀️', label: 'Brief'     },
     { id: 'memory',      icon: '🧠', label: 'Memory'    },
     { id: 'projects',    icon: '🗂', label: 'Projects'  },
@@ -7114,6 +7322,7 @@ export default function MaxDashboard() {
       <div style={{ padding: '0 16px', maxWidth: 720, margin: '0 auto' }}>
         {tab === 'teacher'  && <TeacherTab  attorney={attorney} />}
         {tab === 'mission'  && <MissionTab />}
+        {tab === 'idea'     && <IdeaTab />}
         {tab === 'brief'    && <DailyBriefTab />}
         {tab === 'memory'   && <MemoryTab />}
         {tab === 'projects' && <ProjectsTab />}

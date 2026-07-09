@@ -30151,6 +30151,68 @@ Tool meanings:
   }
 });
 
+/* ── Idea Evaluator ────────────────────────────────────────────────────────── */
+app.post('/api/idea/evaluate', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { idea, followup_answers } = req.body;
+    if (!idea) return res.status(400).json({ error: 'idea required' });
+
+    const token = req.attorney.token;
+    const { rows: mem } = dbPool
+      ? await dbPool.query('SELECT key, value FROM max_memory WHERE attorney_token=$1 LIMIT 20', [token])
+      : { rows: [] };
+    const memCtx = mem.length ? mem.map(m => `${m.key}: ${m.value}`).join(', ') : '';
+
+    const followupCtx = followup_answers && Object.keys(followup_answers).length > 0
+      ? `\n\nAdditional context from the person:\n${Object.entries(followup_answers).map(([q,a]) => `Q: ${q}\nA: ${a}`).join('\n')}`
+      : '';
+
+    const prompt = `You are MAX — an honest, direct advisor. Someone just shared an idea with you. Your job is to give them the real picture: what's strong about it, what's weak, what risks exist, and whether they should actually pursue it.
+
+Be honest, not a cheerleader. If the idea is weak, say so clearly. If it's strong, say that too. Don't sugarcoat.
+
+The idea:
+"${idea}"
+${followupCtx}
+${memCtx ? `\nContext about this person: ${memCtx}` : ''}
+
+Return ONLY valid JSON (no markdown, no explanation outside the JSON):
+{
+  "title": "Short name for this idea (3-6 words)",
+  "verdict": "go" | "maybe" | "pass",
+  "verdict_headline": "One punchy sentence — your honest call",
+  "score": 1-10,
+  "score_reason": "One sentence explaining the score",
+  "pros": ["concrete pro 1", "concrete pro 2", "concrete pro 3"],
+  "cons": ["concrete con 1", "concrete con 2", "concrete con 3"],
+  "risks": ["risk 1", "risk 2"],
+  "the_real_question": "The one question this person needs to honestly answer before deciding — phrased directly, like a sharp advisor would ask it",
+  "max_take": "2-3 sentences. Your honest, direct opinion. Would you do this? Why or why not? Speak plainly — no corporate hedging.",
+  "follow_up_questions": ["question 1?", "question 2?"]
+}`;
+
+    const ai = await import('@anthropic-ai/sdk');
+    const client = new ai.default({ apiKey: process.env.ANTHROPIC_API_KEY });
+    const msg = await client.messages.create({
+      model: MAX_MODEL,
+      max_tokens: 900,
+      messages: [{ role: 'user', content: prompt }],
+    });
+
+    let result;
+    try {
+      const raw = msg.content[0].text.trim().replace(/^```json\s*/,'').replace(/```$/,'').trim();
+      result = JSON.parse(raw);
+    } catch {
+      return res.status(500).json({ error: 'Could not parse evaluation. Try again.' });
+    }
+
+    res.json(result);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 async function ensureStickerTables() {
   if (!dbPool) return;
   await dbPool.query(`CREATE TABLE IF NOT EXISTS max_sticker_subscriptions (
