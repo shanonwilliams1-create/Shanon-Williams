@@ -24920,6 +24920,236 @@ app.get('/api/card/:attorney_token/vcf', async (req, res) => {
   } catch (e) { res.status(500).send('Error generating contact'); }
 });
 
+// ── Card helpers ─────────────────────────────────────────────────────────────
+function cardInitials(name) {
+  const p = (name || '').trim().split(/\s+/).filter(Boolean);
+  if (!p.length) return 'MC';
+  return p.length === 1 ? p[0].slice(0, 2).toUpperCase() : (p[0][0] + p[p.length - 1][0]).toUpperCase();
+}
+
+function suggestTemplate(c) {
+  const t = ((c.title || '') + ' ' + (c.firm || c.business_name || '')).toLowerCase();
+  if (/attorney|lawyer|legal|counsel|law\b/.test(t)) return 'gradient';
+  if (/ceo|founder|president|director|chief|vp\b/.test(t)) return 'executive';
+  if (/develop|engineer|tech|software|it\b|cyber|devops/.test(t)) return 'neon';
+  if (/design|creative|art\b|brand|market/.test(t)) return 'bold';
+  if (/contract|plumb|electr|builder|hvac|roofer|landscap|trades?/.test(t)) return 'split';
+  return 'minimal';
+}
+
+function buildCardHtml(c) {
+  const tmpl   = c.template || suggestTemplate(c);
+  const accent  = c.accent_color || '#7c3aed';
+  const accentL = c.accent_light || '#a78bfa';
+  const bg1     = c.bg_color     || '#1e1b4b';
+  const bg2     = c.bg_color2    || '#2d1b69';
+  const ini     = cardInitials(c.name);
+  const logo    = c.logo_b64 ? `<img src="${c.logo_b64}" style="max-width:52px;max-height:52px;object-fit:contain;border-radius:8px" />` : '';
+  const name    = escapeHtml(c.name    || 'Your Name');
+  const title   = escapeHtml(c.title   || '');
+  const firm    = escapeHtml(c.firm    || c.business_name || '');
+  const phone   = c.phone   ? `📞 ${escapeHtml(c.phone)}`   : '';
+  const email   = c.email   ? `✉ ${escapeHtml(c.email)}`    : '';
+  const website = c.website ? `🌐 ${escapeHtml(c.website)}` : '';
+
+  const contactLines = [phone, email, website].filter(Boolean).map(x => `<div>${x}</div>`).join('');
+
+  const T = {
+    gradient: `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+      *{margin:0;padding:0;box-sizing:border-box}
+      body{width:400px;height:225px;overflow:hidden;position:relative;
+        font-family:-apple-system,system-ui,Arial,sans-serif;
+        background:linear-gradient(135deg,${bg1} 0%,${bg2} 100%);
+        color:#fff;display:flex;flex-direction:column;justify-content:center;padding:28px 36px}
+      .bar{position:absolute;left:0;top:0;width:5px;height:100%;
+        background:linear-gradient(to bottom,${accent},${accentL})}
+      .eyebrow{font-size:9px;letter-spacing:3px;text-transform:uppercase;
+        color:${accentL};margin-bottom:12px;font-weight:600}
+      #name{font-size:24px;font-weight:800;letter-spacing:-0.5px;line-height:1.1}
+      #title{font-size:12px;color:${accentL};margin-top:5px;font-weight:500;letter-spacing:0.3px}
+      #firm{font-size:13px;color:#e9d5ff;margin-top:3px;font-weight:700}
+      #contact{font-size:11px;color:#c4b5fd;margin-top:14px;line-height:1.9}
+      .logo-a{position:absolute;top:16px;right:18px}
+      .mark{position:absolute;bottom:10px;right:14px;font-size:9px;
+        letter-spacing:2px;color:${accent};text-transform:uppercase;font-weight:700;opacity:0.6}
+    </style></head><body>
+      <div class="bar"></div>
+      ${logo ? `<div class="logo-a">${logo}</div>` : ''}
+      <div class="eyebrow">Contact</div>
+      <div id="name">${name}</div>
+      <div id="title">${title}</div>
+      <div id="firm">${firm}</div>
+      <div id="contact">${contactLines}</div>
+      <div class="mark">MAX</div>
+    </body></html>`,
+
+    bold: `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+      *{margin:0;padding:0;box-sizing:border-box}
+      body{width:400px;height:225px;overflow:hidden;position:relative;
+        font-family:-apple-system,system-ui,Arial,sans-serif;
+        background:${bg1};color:#fff;display:flex}
+      .left{width:136px;background:linear-gradient(160deg,${accent},${bg2});
+        display:flex;flex-direction:column;align-items:center;justify-content:center;
+        flex-shrink:0;padding:12px;gap:8px}
+      .mono{font-size:62px;font-weight:900;color:rgba(255,255,255,0.22);
+        letter-spacing:-3px;line-height:1;font-family:Georgia,serif}
+      .slash{position:absolute;left:116px;top:0;bottom:0;width:44px;
+        background:${bg1};clip-path:polygon(44px 0,100% 0,56px 100%,0 100%);z-index:1}
+      .right{flex:1;padding:18px 14px 18px 24px;display:flex;flex-direction:column;justify-content:center;z-index:2}
+      #name{font-size:19px;font-weight:800;letter-spacing:-0.3px;line-height:1.2}
+      #title{font-size:10px;color:${accentL};margin-top:5px;font-weight:600;
+        text-transform:uppercase;letter-spacing:0.8px}
+      #firm{font-size:12px;color:#e9d5ff;margin-top:4px;font-weight:700}
+      #contact{font-size:10.5px;color:#c4b5fd;margin-top:12px;line-height:1.9}
+      .mark{position:absolute;bottom:8px;right:12px;font-size:8px;letter-spacing:2px;
+        color:#fff;opacity:0.15;text-transform:uppercase;z-index:2}
+    </style></head><body>
+      <div class="left">${logo || `<div class="mono">${ini}</div>`}</div>
+      <div class="slash"></div>
+      <div class="right">
+        <div id="name">${name}</div>
+        <div id="title">${title}</div>
+        <div id="firm">${firm}</div>
+        <div id="contact">${contactLines}</div>
+      </div>
+      <div class="mark">MAX</div>
+    </body></html>`,
+
+    minimal: `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+      *{margin:0;padding:0;box-sizing:border-box}
+      body{width:400px;height:225px;overflow:hidden;position:relative;
+        font-family:-apple-system,system-ui,Arial,sans-serif;
+        background:#f0f0f0;display:flex;align-items:center;justify-content:center}
+      .card{background:#fff;border-radius:14px;padding:20px 24px;
+        box-shadow:0 4px 24px rgba(0,0,0,0.1);width:350px;position:relative;
+        border-top:4px solid ${accent}}
+      #name{font-size:20px;font-weight:800;letter-spacing:-0.3px;color:#111}
+      #title{font-size:10px;color:${accent};margin-top:4px;font-weight:700;
+        text-transform:uppercase;letter-spacing:1px}
+      #firm{font-size:13px;color:#444;margin-top:3px;font-weight:500}
+      .divl{height:1px;background:#ececec;margin:12px 0}
+      #contact{font-size:11px;color:#666;line-height:1.9}
+      .logo-a{position:absolute;top:14px;right:16px}
+      .mark{position:absolute;bottom:8px;right:14px;font-size:8px;letter-spacing:2px;
+        color:#ccc;text-transform:uppercase}
+    </style></head><body>
+      <div class="card">
+        ${logo ? `<div class="logo-a">${logo}</div>` : ''}
+        <div id="name">${name}</div>
+        <div id="title">${title}</div>
+        <div id="firm">${firm}</div>
+        <div class="divl"></div>
+        <div id="contact">${contactLines}</div>
+        <div class="mark">MAX</div>
+      </div>
+    </body></html>`,
+
+    executive: `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+      *{margin:0;padding:0;box-sizing:border-box}
+      body{width:400px;height:225px;overflow:hidden;position:relative;
+        font-family:Georgia,'Times New Roman',serif;
+        background:linear-gradient(160deg,#0c0c0c 0%,#1a1410 100%);
+        color:#f5f0e8;display:flex;flex-direction:column;justify-content:center;
+        padding:30px 36px}
+      .tline{position:absolute;top:0;left:0;right:0;height:2px;
+        background:linear-gradient(to right,transparent,#c9a84c,transparent)}
+      .bline{position:absolute;bottom:0;left:0;right:0;height:1px;
+        background:linear-gradient(to right,transparent,#c9a84c,transparent);opacity:0.4}
+      .eyebrow{font-size:8px;letter-spacing:4px;text-transform:uppercase;
+        color:#c9a84c;margin-bottom:14px;font-family:-apple-system,sans-serif;font-weight:500}
+      #name{font-size:26px;font-weight:700;letter-spacing:0.5px;line-height:1.1;color:#f5f0e8}
+      #title{font-size:10px;color:#9a8060;margin-top:6px;font-family:-apple-system,sans-serif;
+        letter-spacing:1.5px;text-transform:uppercase}
+      #firm{font-size:14px;color:#c9a84c;margin-top:4px;font-weight:700;letter-spacing:0.3px}
+      #contact{font-size:11px;color:#7a6a50;margin-top:16px;line-height:2;
+        font-family:-apple-system,sans-serif}
+      .logo-a{position:absolute;top:22px;right:24px}
+      .mark{position:absolute;bottom:12px;right:16px;font-size:8px;letter-spacing:3px;
+        color:#c9a84c;text-transform:uppercase;opacity:0.4;font-family:-apple-system,sans-serif}
+    </style></head><body>
+      <div class="tline"></div><div class="bline"></div>
+      ${logo ? `<div class="logo-a">${logo}</div>` : ''}
+      <div class="eyebrow">Private Card</div>
+      <div id="name">${name}</div>
+      <div id="title">${title}</div>
+      <div id="firm">${firm}</div>
+      <div id="contact">${contactLines}</div>
+      <div class="mark">MAX</div>
+    </body></html>`,
+
+    neon: `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+      *{margin:0;padding:0;box-sizing:border-box}
+      body{width:400px;height:225px;overflow:hidden;position:relative;
+        font-family:'Courier New',Courier,monospace;
+        background:#030712;color:#e2e8f0;
+        display:flex;flex-direction:column;justify-content:center;padding:24px 30px}
+      .top-tag{position:absolute;top:16px;left:24px;font-size:8px;letter-spacing:4px;
+        text-transform:uppercase;color:${accent};opacity:0.8;font-family:-apple-system,sans-serif}
+      .gline{position:absolute;left:24px;right:24px;bottom:62px;height:1px;
+        background:${accent};box-shadow:0 0 6px ${accent},0 0 16px ${accent};opacity:0.5}
+      #name{font-size:22px;font-weight:700;letter-spacing:1px;color:#fff;
+        text-shadow:0 0 18px ${accentL};font-family:-apple-system,system-ui,sans-serif;
+        display:flex;align-items:center;gap:4px}
+      .cur{display:inline-block;width:10px;height:14px;background:${accent};
+        opacity:0.9;animation:blink 1s step-end infinite}
+      #title{font-size:10px;color:${accentL};margin-top:7px;letter-spacing:2.5px;
+        text-transform:uppercase;font-family:-apple-system,sans-serif}
+      #firm{font-size:11px;color:#64748b;margin-top:3px;font-family:-apple-system,sans-serif}
+      #contact{font-size:10px;color:#475569;margin-top:14px;line-height:2;letter-spacing:0.2px}
+      .mark{position:absolute;bottom:10px;right:14px;font-size:8px;letter-spacing:3px;
+        color:${accent};text-transform:uppercase;opacity:0.4;font-family:-apple-system,sans-serif}
+    </style></head><body>
+      <div class="top-tag">// contact.card</div>
+      <div id="name">${name}<span class="cur"></span></div>
+      <div id="title">${title}</div>
+      <div id="firm">${firm}</div>
+      <div class="gline"></div>
+      <div id="contact">${[phone, email, website].filter(Boolean).map(x=>`<div>&gt; ${x.replace(/^[📞✉🌐]\s*/,'')}</div>`).join('')}</div>
+      <div class="mark">MAX</div>
+    </body></html>`,
+
+    split: `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+      *{margin:0;padding:0;box-sizing:border-box}
+      body{width:400px;height:225px;overflow:hidden;position:relative;
+        font-family:-apple-system,system-ui,Arial,sans-serif;
+        background:${bg1};color:#fff;display:flex}
+      .left{width:128px;background:linear-gradient(160deg,${accent},${bg2});
+        display:flex;flex-direction:column;align-items:center;justify-content:center;
+        flex-shrink:0;padding:14px;gap:10px}
+      .ini{font-size:52px;font-weight:900;color:rgba(255,255,255,0.3);
+        line-height:1;letter-spacing:-2px}
+      .badge{font-size:7px;letter-spacing:3px;text-transform:uppercase;
+        color:rgba(255,255,255,0.5);text-align:center}
+      .cut{position:absolute;left:108px;top:0;bottom:0;width:44px;
+        background:${bg1};clip-path:polygon(44px 0,100% 0,56px 100%,0 100%);z-index:1}
+      .right{flex:1;padding:18px 14px 18px 22px;display:flex;flex-direction:column;
+        justify-content:center;z-index:2}
+      #name{font-size:18px;font-weight:800;letter-spacing:-0.2px;line-height:1.2}
+      #title{font-size:10px;color:${accentL};margin-top:4px;font-weight:700;
+        text-transform:uppercase;letter-spacing:0.6px}
+      #firm{font-size:12px;color:#e9d5ff;margin-top:4px;font-weight:700}
+      #contact{font-size:10.5px;color:#c4b5fd;margin-top:12px;line-height:1.9}
+      .mark{position:absolute;bottom:8px;right:12px;font-size:8px;letter-spacing:2px;
+        color:${accent};text-transform:uppercase;opacity:0.4;z-index:2}
+    </style></head><body>
+      <div class="left">
+        ${logo || `<div class="ini">${ini}</div>`}
+        <div class="badge">Pro</div>
+      </div>
+      <div class="cut"></div>
+      <div class="right">
+        <div id="name">${name}</div>
+        <div id="title">${title}</div>
+        <div id="firm">${firm}</div>
+        <div id="contact">${contactLines}</div>
+      </div>
+      <div class="mark">MAX</div>
+    </body></html>`,
+  };
+
+  return T[tmpl] || T.gradient;
+}
+
 // ── Card GIF Generator ────────────────────────────────────────────────────────
 app.post('/api/card/generate-gif', requireAttorneyAuth, async (req, res) => {
   try {
@@ -24952,52 +25182,17 @@ app.post('/api/card/generate-gif', requireAttorneyAuth, async (req, res) => {
     const jobDir = join(tmpdir(), 'max-cards', attorney_token);
     await mkdir(jobDir, { recursive: true });
 
-    const accent  = c.accent_color  || '#7c3aed';
-    const accentL = c.accent_light  || '#a78bfa';
-    const bg1     = c.bg_color      || '#1e1b4b';
-    const bg2     = c.bg_color2     || '#2d1b69';
-
-    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
-      *{margin:0;padding:0;box-sizing:border-box}
-      body{width:400px;height:225px;overflow:hidden;position:relative;
-        font-family:-apple-system,system-ui,Arial,sans-serif;
-        background:linear-gradient(135deg,${bg1} 0%,${bg2} 100%);
-        color:#fff;display:flex;flex-direction:column;justify-content:center;padding:28px 36px}
-      .bar{position:absolute;left:0;top:0;width:5px;height:100%;
-        background:linear-gradient(to bottom,${accent},${accentL})}
-      .eyebrow{font-size:9px;letter-spacing:3px;text-transform:uppercase;
-        color:${accentL};margin-bottom:12px;font-weight:600}
-      .name{font-size:24px;font-weight:800;letter-spacing:-0.5px;line-height:1.1}
-      .title{font-size:12px;color:${accentL};margin-top:5px;font-weight:500;letter-spacing:0.3px}
-      .firm{font-size:13px;color:#e9d5ff;margin-top:3px;font-weight:700}
-      .contact{font-size:11px;color:#c4b5fd;margin-top:14px;line-height:1.9}
-      .contact div{margin-bottom:1px}
-      .website{font-size:10px;color:${accentL};margin-top:6px;opacity:0.8}
-      .mark{position:absolute;bottom:10px;right:14px;font-size:9px;
-        letter-spacing:2px;color:${accent};text-transform:uppercase;font-weight:700;opacity:0.6}
-    </style></head><body>
-      <div class="bar"></div>
-      <div class="eyebrow">Contact</div>
-      <div id="name" class="name">${escapeHtml(c.name || 'Your Name')}</div>
-      <div id="title" class="title">${escapeHtml(c.title || '')}</div>
-      <div id="firm" class="firm">${escapeHtml(c.firm || c.business_name || '')}</div>
-      <div id="contact" class="contact">
-        ${c.phone ? `<div>📞 ${escapeHtml(c.phone)}</div>` : ''}
-        ${c.email ? `<div>✉ ${escapeHtml(c.email)}</div>` : ''}
-      </div>
-      ${c.website ? `<div id="website" class="website">${escapeHtml(c.website)}</div>` : ''}
-      <div class="mark">MAX</div>
-    </body></html>`;
+    const html = buildCardHtml(c);
 
     // frames: [name_op, title_op, firm_op, contact_op]
     const frames = [
-      [0,0,0,0],[0,0,0,0],[0,0,0,0],               // blank hold
-      [0.3,0,0,0],[0.6,0,0,0],[1,0,0,0],            // name fade in
-      [1,0,0,0],[1,0,0,0],                           // name hold
-      [1,0.5,0,0],[1,1,0,0],                         // title fade in
-      [1,1,0.5,0],[1,1,1,0],                         // firm fade in
-      [1,1,1,0.4],[1,1,1,0.8],[1,1,1,1],            // contact fade in
-      [1,1,1,1],[1,1,1,1],[1,1,1,1],[1,1,1,1],      // full hold
+      [0,0,0,0],[0,0,0,0],[0,0,0,0],
+      [0.3,0,0,0],[0.6,0,0,0],[1,0,0,0],
+      [1,0,0,0],[1,0,0,0],
+      [1,0.5,0,0],[1,1,0,0],
+      [1,1,0.5,0],[1,1,1,0],
+      [1,1,1,0.4],[1,1,1,0.8],[1,1,1,1],
+      [1,1,1,1],[1,1,1,1],[1,1,1,1],[1,1,1,1],
       [1,1,1,1],[1,1,1,1],[1,1,1,1],[1,1,1,1],
       [1,1,1,1],[1,1,1,1],
     ];
@@ -25082,6 +25277,176 @@ app.get('/api/card/gif/:attorney_token', async (req, res) => {
   } catch {
     res.status(404).send('GIF not available');
   }
+});
+
+// Upload logo for card (stores as base64 in card_json)
+let _logoUpload = null;
+async function lazyLogoUpload(req, res, next) {
+  if (!_logoUpload) {
+    const { default: multer } = await import('multer');
+    _logoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024 },
+      fileFilter: (_r, f, cb) => cb(null, /image\/(png|jpe?g|gif|webp|svg)/.test(f.mimetype)),
+    }).single('logo');
+  }
+  _logoUpload(req, res, next);
+}
+
+app.post('/api/card/upload-logo', requireAttorneyAuth, lazyLogoUpload, async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ error: 'No image file provided' });
+    const b64 = `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}`;
+    const r = await dbPool.query(`SELECT card_json FROM max_business_cards WHERE attorney_token=$1`, [req.attorney.attorney_token]);
+    const existing = r.rows[0]?.card_json || {};
+    const updated = { ...existing, logo_b64: b64 };
+    await dbPool.query(
+      `INSERT INTO max_business_cards (attorney_token, card_json, updated_at) VALUES ($1,$2,NOW())
+       ON CONFLICT (attorney_token) DO UPDATE SET card_json=$2, updated_at=NOW()`,
+      [req.attorney.attorney_token, JSON.stringify(updated)]
+    );
+    res.json({ ok: true, logo_b64: b64 });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Remove logo
+app.delete('/api/card/logo', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(`SELECT card_json FROM max_business_cards WHERE attorney_token=$1`, [req.attorney.attorney_token]);
+    const c = { ...(r.rows[0]?.card_json || {}) };
+    delete c.logo_b64;
+    await dbPool.query(`UPDATE max_business_cards SET card_json=$1, updated_at=NOW() WHERE attorney_token=$2`, [JSON.stringify(c), req.attorney.attorney_token]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Lead Scorer ───────────────────────────────────────────────────────────────
+app.post('/api/lead/score-url', requireAttorneyAuth, async (req, res) => {
+  try {
+    let { url } = req.body;
+    if (!url) return res.status(400).json({ error: 'URL required' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+
+    // Fetch page content (best effort)
+    let pageText = '';
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 10000);
+      const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; MaxBot/1.0)' }, signal: ctrl.signal });
+      clearTimeout(t);
+      const raw = await r.text();
+      pageText = raw.replace(/<script[\s\S]*?<\/script>/gi, '')
+                    .replace(/<style[\s\S]*?<\/style>/gi, '')
+                    .replace(/<[^>]+>/g, ' ')
+                    .replace(/\s+/g, ' ').trim().slice(0, 6000);
+    } catch { /* page unreachable, Claude will work with URL alone */ }
+
+    const prompt = `You are a sales expert. Analyze this business as a potential customer lead.
+
+URL: ${url}
+${pageText ? `Page content:\n${pageText}` : '(Page could not be fetched — analyze URL only)'}
+
+Rate them and return ONLY valid JSON, no markdown:
+{
+  "rating": "hot" | "warm" | "cold",
+  "score": 0-100,
+  "business_type": "short label of what they do",
+  "signals": ["signal1", "signal2", "signal3"],
+  "summary": "2-3 sentences on why they are hot/warm/cold",
+  "approach": "one sentence on how to reach out to them"
+}
+
+Hot (70-100): active business, clear budget signals, decision makers visible, growth indicators, strong fit
+Warm (35-69): established business, possible fit, less obvious need or smaller scale
+Cold (0-34): poor fit, inactive, wrong market, no apparent need`;
+
+    const aiRes = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 400,
+        messages: [{ role: 'user', content: prompt }] }),
+    });
+    const ad = await aiRes.json();
+    const raw = (ad.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    const result = JSON.parse(raw);
+    res.json({ ok: true, url, ...result });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── Card Wallet ───────────────────────────────────────────────────────────────
+async function ensureCardWalletTable() {
+  if (!dbPool) return;
+  await dbPool.query(`CREATE TABLE IF NOT EXISTS max_card_wallet (
+    id              BIGSERIAL PRIMARY KEY,
+    attorney_token  TEXT NOT NULL,
+    source_token    TEXT,
+    display_name    TEXT NOT NULL DEFAULT '',
+    title           TEXT,
+    business        TEXT,
+    phone_enc       TEXT,
+    email_enc       TEXT,
+    website         TEXT,
+    notes           TEXT,
+    source          TEXT DEFAULT 'manual',
+    saved_at        TIMESTAMPTZ DEFAULT NOW()
+  )`);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_card_wallet_atty ON max_card_wallet(attorney_token)`);
+}
+
+// List wallet (masked by default)
+app.get('/api/wallet/cards', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(
+      `SELECT id, source_token, display_name, title, business, website, source, saved_at,
+              phone_enc IS NOT NULL AS has_phone, email_enc IS NOT NULL AS has_email
+       FROM max_card_wallet WHERE attorney_token=$1 ORDER BY saved_at DESC`,
+      [req.attorney.attorney_token]
+    );
+    res.json({ cards: r.rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Reveal encrypted field for one card
+app.get('/api/wallet/reveal/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(
+      `SELECT phone_enc, email_enc FROM max_card_wallet WHERE id=$1 AND attorney_token=$2`,
+      [req.params.id, req.attorney.attorney_token]
+    );
+    if (!r.rows[0]) return res.status(404).json({ error: 'Not found' });
+    const { phone_enc, email_enc } = r.rows[0];
+    res.json({
+      phone: phone_enc ? vaultDecrypt(phone_enc) : null,
+      email: email_enc ? vaultDecrypt(email_enc) : null,
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Save a card to wallet (from tap-to-save or manual)
+app.post('/api/wallet/save', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { source_token, display_name, title, business, phone, email, website, notes, source } = req.body;
+    if (!display_name) return res.status(400).json({ error: 'Name required' });
+    const pEnc = phone ? vaultEncrypt(phone.trim()) : null;
+    const eEnc = email ? vaultEncrypt(email.trim()) : null;
+    const r = await dbPool.query(
+      `INSERT INTO max_card_wallet (attorney_token, source_token, display_name, title, business,
+        phone_enc, email_enc, website, notes, source)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      [req.attorney.attorney_token, source_token || null, display_name.trim(),
+       title || null, business || null, pEnc, eEnc, website || null, notes || null, source || 'manual']
+    );
+    res.json({ ok: true, id: r.rows[0].id });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Delete from wallet
+app.delete('/api/wallet/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query(`DELETE FROM max_card_wallet WHERE id=$1 AND attorney_token=$2`, [req.params.id, req.attorney.attorney_token]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 // ── Card Send Tracking ────────────────────────────────────────────────────────
@@ -28450,6 +28815,74 @@ app.delete('/api/stickers/custom/:id', requireAttorneyAuth, async (req, res) => 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Card tap-to-save landing page ────────────────────────────────────────────
+app.get('/c/:token', async (req, res) => {
+  try {
+    if (!dbPool) return res.redirect('/');
+    const r = await dbPool.query(`SELECT card_json FROM max_business_cards WHERE attorney_token=$1`, [req.params.token]);
+    if (!r.rows[0]) return res.redirect('/');
+    const c = r.rows[0].card_json || {};
+    const token = req.params.token;
+    const name    = escapeHtml(c.name    || 'Contact');
+    const title   = escapeHtml(c.title   || '');
+    const firm    = escapeHtml(c.firm    || c.business_name || '');
+    const phone   = escapeHtml(c.phone   || '');
+    const email   = escapeHtml(c.email   || '');
+    const website = escapeHtml(c.website || '');
+    const accent  = c.accent_color || '#7c3aed';
+    const bg1     = c.bg_color     || '#1e1b4b';
+
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+  <title>${name} — Contact Card</title>
+  <meta property="og:title" content="${name}">
+  <meta property="og:description" content="${title}${firm ? ' · ' + firm : ''}">
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box}
+    body{min-height:100vh;background:${bg1};font-family:-apple-system,system-ui,sans-serif;
+      display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px}
+    .gif-wrap{width:100%;max-width:400px;border-radius:16px;overflow:hidden;
+      box-shadow:0 20px 60px rgba(0,0,0,0.5)}
+    .gif-wrap img{width:100%;display:block}
+    .info{width:100%;max-width:400px;margin-top:20px;color:#fff}
+    .n{font-size:22px;font-weight:800;letter-spacing:-0.3px}
+    .t{font-size:13px;color:${accent};margin-top:3px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px}
+    .f{font-size:14px;color:#c4b5fd;margin-top:3px}
+    .contact-row{margin-top:16px;display:flex;flex-direction:column;gap:8px}
+    .cl{font-size:14px;color:#a78bfa;text-decoration:none;display:flex;align-items:center;gap:8px}
+    .save-btn{display:block;width:100%;max-width:400px;margin-top:24px;
+      background:${accent};color:#fff;border:none;border-radius:14px;
+      padding:16px;font-size:17px;font-weight:800;letter-spacing:-0.3px;text-align:center;
+      text-decoration:none;box-shadow:0 8px 30px rgba(124,58,237,0.4);cursor:pointer}
+    .mark{margin-top:20px;font-size:10px;color:rgba(255,255,255,0.2);letter-spacing:2px;
+      text-transform:uppercase;text-align:center}
+  </style>
+</head>
+<body>
+  <div class="gif-wrap">
+    <img src="/api/card/gif/${token}" alt="${name}'s card" />
+  </div>
+  <div class="info">
+    <div class="n">${name}</div>
+    ${title ? `<div class="t">${title}</div>` : ''}
+    ${firm  ? `<div class="f">${firm}</div>`  : ''}
+    <div class="contact-row">
+      ${phone   ? `<a href="tel:${c.phone}"     class="cl">📞 ${phone}</a>`   : ''}
+      ${email   ? `<a href="mailto:${c.email}"  class="cl">✉ ${email}</a>`   : ''}
+      ${website ? `<a href="${c.website.startsWith('http')?c.website:'https://'+c.website}" target="_blank" class="cl">🌐 ${website}</a>` : ''}
+    </div>
+  </div>
+  <a href="/api/card/${token}/vcf" class="save-btn">💾 Save to Contacts</a>
+  <div class="mark">Sent with MAX</div>
+</body>
+</html>`);
+  } catch (e) { res.redirect('/'); }
+});
+
 // ── Health check (Railway) ────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
@@ -28527,6 +28960,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureAutomationsTable())
     .then(() => ensureEmailAccountsTable())
     .then(() => ensureVoiceProfilesTable())
+    .then(() => ensureCardWalletTable())
     .then(() => ensureStickerTables())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))

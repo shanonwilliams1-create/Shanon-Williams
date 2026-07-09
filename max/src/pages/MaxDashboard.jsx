@@ -4018,51 +4018,72 @@ function FleetTab() {
 // ── BriefingTab ───────────────────────────────────────────────────────────────
 // ── Card Tab ──────────────────────────────────────────────────────────────────
 function CardTab() {
-  const ACCENT_PRESETS = [
+  const TEMPLATES = [
+    { id: 'gradient',  label: 'Professional', desc: 'Accent bar, gradient',         bg: '#1e1b4b', acc: '#7c3aed' },
+    { id: 'bold',      label: 'Bold',         desc: 'Big initials / logo left',     bg: '#1a1a2e', acc: '#e11d48' },
+    { id: 'minimal',   label: 'Minimal',      desc: 'White card, clean lines',      bg: '#f0f0f0', acc: '#0ea5e9' },
+    { id: 'executive', label: 'Executive',    desc: 'Dark & gold, serif type',      bg: '#0c0c0c', acc: '#c9a84c' },
+    { id: 'neon',      label: 'Tech / Neon',  desc: 'Terminal aesthetic, glow',     bg: '#030712', acc: '#22d3ee' },
+    { id: 'split',     label: 'Split',        desc: 'Diagonal cut, logo panel',     bg: '#1e1b4b', acc: '#7c3aed' },
+  ];
+
+  const ACCENTS = [
     { label: 'Purple', accent: '#7c3aed', accentL: '#a78bfa', bg1: '#1e1b4b', bg2: '#2d1b69' },
     { label: 'Blue',   accent: '#2563eb', accentL: '#60a5fa', bg1: '#0f172a', bg2: '#1e3a5f' },
     { label: 'Green',  accent: '#16a34a', accentL: '#4ade80', bg1: '#052e16', bg2: '#14532d' },
-    { label: 'Red',    accent: '#dc2626', accentL: '#f87171', bg1: '#1c0a0a', bg2: '#450a0a' },
+    { label: 'Crimson',accent: '#dc2626', accentL: '#f87171', bg1: '#1c0a0a', bg2: '#450a0a' },
     { label: 'Gold',   accent: '#d97706', accentL: '#fbbf24', bg1: '#1c1100', bg2: '#44280a' },
     { label: 'Rose',   accent: '#db2777', accentL: '#f472b6', bg1: '#1a0010', bg2: '#500724' },
+    { label: 'Cyan',   accent: '#0891b2', accentL: '#22d3ee', bg1: '#0c1a2e', bg2: '#0c2340' },
+    { label: 'Slate',  accent: '#475569', accentL: '#94a3b8', bg1: '#0f172a', bg2: '#1e293b' },
   ];
 
   const [card, setCard] = useState({
     name: '', title: '', firm: '', phone: '', email: '', website: '',
     accent_color: '#7c3aed', accent_light: '#a78bfa',
     bg_color: '#1e1b4b', bg_color2: '#2d1b69',
+    template: '',
   });
-  const [gifUrl, setGifUrl]       = useState(null);
+  const [attyToken, setAttyToken]   = useState('');
+  const [gifUrl, setGifUrl]         = useState(null);
   const [generating, setGenerating] = useState(false);
-  const [saving, setSaving]       = useState(false);
-  const [msg, setMsg]             = useState('');
-  const [gifTs, setGifTs]         = useState(Date.now());
+  const [saving, setSaving]         = useState(false);
+  const [msg, setMsg]               = useState('');
+  const [gifTs, setGifTs]           = useState(Date.now());
+  const [logoPreview, setLogoPreview] = useState(null);
+  const [logoUploading, setLogoUploading] = useState(false);
+  const logoInputRef = useRef(null);
+
+  // Lead scorer state
+  const [scoreUrl, setScoreUrl]   = useState('');
+  const [scoring, setScoring]     = useState(false);
+  const [scoreResult, setScoreResult] = useState(null);
+  const [shareUrl, setShareUrl]   = useState('');
 
   useEffect(() => {
+    fetch('/api/attorney/me', { credentials: 'include' })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (d?.attorney_token) { setAttyToken(d.attorney_token); setShareUrl(window.location.origin + '/c/' + d.attorney_token); } })
+      .catch(() => {});
     fetch('/api/teacher/my-card', { credentials: 'include' })
       .then(r => r.ok ? r.json() : null)
       .then(d => {
         if (d?.card) {
           setCard(c => ({ ...c, ...d.card }));
-          if (d.card.gif_path || d.card.has_gif) {
-            setGifUrl(`/api/card/gif/${encodeURIComponent(d.attorney_token || '')}`);
-          }
-        }
-      }).catch(() => {});
-    // Check if a GIF already exists by fetching the profile
-    fetch('/api/teacher/my-card', { credentials: 'include' })
-      .then(r => r.ok ? r.json() : null)
-      .then(async d => {
-        if (!d?.card) return;
-        // Check if gif exists via the public endpoint
-        const attyRes = await fetch('/api/attorney/me', { credentials: 'include' }).catch(() => null);
-        if (!attyRes?.ok) return;
-        const atty = await attyRes.json();
-        if (atty?.attorney_token) {
-          setGifUrl(`/api/card/gif/${atty.attorney_token}?t=${Date.now()}`);
+          if (d.card.logo_b64) setLogoPreview(d.card.logo_b64);
         }
       }).catch(() => {});
   }, []);
+
+  // Try loading existing GIF once we have the token
+  useEffect(() => {
+    if (!attyToken) return;
+    const url = `/api/card/gif/${attyToken}?t=${Date.now()}`;
+    const img = new Image();
+    img.onload = () => setGifUrl(url);
+    img.onerror = () => {};
+    img.src = url;
+  }, [attyToken]);
 
   const field = (key, label, placeholder, type = 'text') => (
     <div>
@@ -4088,123 +4109,384 @@ function CardTab() {
   };
 
   const generateGif = async () => {
-    setGenerating(true); setMsg('Generating your card…');
+    setGenerating(true); setMsg('Building your card — hang tight…');
+    const payload = { ...card };
+    if (logoPreview) payload.logo_b64 = logoPreview;
     const r = await fetch('/api/card/generate-gif', {
       method: 'POST', credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(card),
+      body: JSON.stringify(payload),
     }).catch(() => null);
     setGenerating(false);
     if (r?.ok) {
       const d = await r.json();
-      setGifTs(Date.now());
-      setGifUrl(d.gif_url + '&t=' + Date.now());
-      setMsg('Card ready!');
+      const ts = Date.now(); setGifTs(ts);
+      setGifUrl(d.gif_url.split('?')[0] + '?t=' + ts);
+      setMsg('Your card is ready!');
     } else {
-      setMsg('Generation failed — try again');
+      const d = await r?.json().catch(() => ({}));
+      setMsg('Generation failed — ' + (d.error || 'try again'));
     }
-    setTimeout(() => setMsg(''), 4000);
+    setTimeout(() => setMsg(''), 5000);
   };
 
-  const copyGifUrl = () => {
-    const url = window.location.origin + `/api/card/gif/${encodeURIComponent(card.attorney_token || '')}`;
-    navigator.clipboard?.writeText(url).then(() => { setMsg('Link copied!'); setTimeout(() => setMsg(''), 2000); });
+  const uploadLogo = async e => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setLogoUploading(true);
+    const fd = new FormData(); fd.append('logo', file);
+    const r = await fetch('/api/card/upload-logo', { method: 'POST', credentials: 'include', body: fd }).catch(() => null);
+    if (r?.ok) { const d = await r.json(); setLogoPreview(d.logo_b64); setCard(c => ({ ...c, logo_b64: d.logo_b64 })); }
+    setLogoUploading(false);
   };
+
+  const removeLogo = async () => {
+    await fetch('/api/card/logo', { method: 'DELETE', credentials: 'include' }).catch(() => {});
+    setLogoPreview(null); setCard(c => { const n = { ...c }; delete n.logo_b64; return n; });
+  };
+
+  const copyShare = () => {
+    if (!shareUrl) return;
+    navigator.clipboard?.writeText(shareUrl).then(() => { setMsg('Share link copied!'); setTimeout(() => setMsg(''), 2500); });
+  };
+
+  const runScore = async () => {
+    if (!scoreUrl.trim()) return;
+    setScoring(true); setScoreResult(null);
+    const r = await fetch('/api/lead/score-url', {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: scoreUrl.trim() }),
+    }).catch(() => null);
+    setScoring(false);
+    if (r?.ok) setScoreResult(await r.json());
+    else setScoreResult({ error: 'Could not analyze — check the URL and try again' });
+  };
+
+  const RATING_COLOR = { hot: '#dc2626', warm: '#d97706', cold: '#6b7280' };
+  const RATING_BG    = { hot: '#fff1f1', warm: '#fffbeb', cold: '#f9fafb' };
+  const RATING_EMOJI = { hot: '🔥', warm: '🟡', cold: '🧊' };
 
   return (
     <div style={{ maxWidth: 580, margin: '0 auto', padding: '16px 0', display: 'flex', flexDirection: 'column', gap: 16 }}>
 
       {/* Header */}
-      <div style={{ background: 'linear-gradient(135deg,#1e1b4b,#4c1d95)', borderRadius: 16, padding: '20px 22px', color: '#fff' }}>
-        <div style={{ fontSize: 28, marginBottom: 6 }}>🪪</div>
+      <div style={{ background: 'linear-gradient(135deg,#0c0c1a,#1e1b4b)', borderRadius: 16, padding: '20px 22px', color: '#fff' }}>
+        <div style={{ fontSize: 26, marginBottom: 6 }}>🪪</div>
         <div style={{ fontWeight: 800, fontSize: 18 }}>Animated Business Card</div>
         <div style={{ fontSize: 13, color: '#c4b5fd', marginTop: 4 }}>
-          A GIF that plays automatically in email, iMessage, and WhatsApp — no taps needed.
+          A GIF that plays automatically in email, iMessage, and WhatsApp. Tap it → save to contacts.
         </div>
+        {shareUrl && (
+          <button onClick={copyShare} style={{ marginTop: 12, background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.2)', color: '#c4b5fd', borderRadius: 8, padding: '6px 14px', fontSize: 12, fontWeight: 600 }}>
+            Copy share link
+          </button>
+        )}
       </div>
 
-      {/* Card info fields */}
+      {/* Card info */}
       <div style={{ background: '#fff', borderRadius: 14, padding: '18px 16px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)', display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div style={{ fontWeight: 700, fontSize: 15, color: '#111', marginBottom: 2 }}>Your Info</div>
+        <div style={{ fontWeight: 700, fontSize: 15, color: '#111' }}>Your Info</div>
         {field('name',    'Full Name',     'Jane Smith')}
-        {field('title',   'Title',         'Senior Attorney')}
+        {field('title',   'Title / Role',  'CEO · Contractor · Attorney')}
         {field('firm',    'Business Name', 'Smith & Associates')}
         {field('phone',   'Phone',         '(555) 123-4567', 'tel')}
-        {field('email',   'Email',         'jane@smith.law',  'email')}
-        {field('website', 'Website',       'smith.law')}
+        {field('email',   'Email',         'jane@example.com', 'email')}
+        {field('website', 'Website',       'example.com')}
       </div>
 
-      {/* Theme picker */}
+      {/* Logo upload */}
+      <div style={{ background: '#fff', borderRadius: 14, padding: '16px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
+        <div style={{ fontWeight: 700, fontSize: 15, color: '#111', marginBottom: 10 }}>Logo (optional)</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          {logoPreview ? (
+            <img src={logoPreview} alt="logo" style={{ width: 56, height: 56, objectFit: 'contain', borderRadius: 10, border: '1px solid #e5e7eb' }} />
+          ) : (
+            <div style={{ width: 56, height: 56, background: '#f3f4f6', borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, color: '#9ca3af' }}>🖼</div>
+          )}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <input ref={logoInputRef} type="file" accept="image/*" onChange={uploadLogo} style={{ display: 'none' }} />
+            <button onClick={() => logoInputRef.current?.click()} disabled={logoUploading}
+              style={{ padding: '7px 16px', background: '#f3f4f6', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 600, color: '#374151' }}>
+              {logoUploading ? 'Uploading…' : logoPreview ? 'Change logo' : 'Upload logo'}
+            </button>
+            {logoPreview && (
+              <button onClick={removeLogo} style={{ padding: '5px 14px', background: 'none', border: '1px solid #fee2e2', borderRadius: 8, fontSize: 12, fontWeight: 600, color: '#dc2626' }}>Remove</button>
+            )}
+          </div>
+        </div>
+        <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 8 }}>PNG, JPG, SVG — max 2 MB. Replaces the initials block on Bold & Split templates.</div>
+      </div>
+
+      {/* Template picker */}
       <div style={{ background: '#fff', borderRadius: 14, padding: '18px 16px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
-        <div style={{ fontWeight: 700, fontSize: 15, color: '#111', marginBottom: 12 }}>Theme</div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {ACCENT_PRESETS.map(p => (
-            <button key={p.label} onClick={() => setCard(c => ({ ...c, accent_color: p.accent, accent_light: p.accentL, bg_color: p.bg1, bg_color2: p.bg2 }))}
+        <div style={{ fontWeight: 700, fontSize: 15, color: '#111', marginBottom: 4 }}>Card Style</div>
+        <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 12 }}>Leave blank to let Max choose based on your profession.</div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          {TEMPLATES.map(t => (
+            <button key={t.id} onClick={() => setCard(c => ({ ...c, template: c.template === t.id ? '' : t.id }))}
               style={{
-                padding: '7px 14px', borderRadius: 20, border: '2px solid',
-                borderColor: card.accent_color === p.accent ? p.accent : '#e5e7eb',
-                background: card.accent_color === p.accent ? p.accent : '#f9fafb',
-                color: card.accent_color === p.accent ? '#fff' : '#374151',
-                fontSize: 13, fontWeight: 600,
+                padding: '10px 12px', borderRadius: 10, border: '2px solid',
+                borderColor: card.template === t.id ? '#7c3aed' : '#e5e7eb',
+                background: card.template === t.id ? '#faf5ff' : '#f9fafb',
+                textAlign: 'left', display: 'flex', alignItems: 'center', gap: 10,
               }}>
-              <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: p.accent, marginRight: 6, verticalAlign: 'middle' }} />
-              {p.label}
+              <div style={{ width: 28, height: 18, borderRadius: 4, background: t.bg, flexShrink: 0, border: `3px solid ${t.acc}` }} />
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 700, color: card.template === t.id ? '#7c3aed' : '#111' }}>{t.label}</div>
+                <div style={{ fontSize: 10, color: '#9ca3af' }}>{t.desc}</div>
+              </div>
             </button>
           ))}
         </div>
       </div>
 
-      {/* Preview area */}
+      {/* Accent color */}
+      <div style={{ background: '#fff', borderRadius: 14, padding: '16px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
+        <div style={{ fontWeight: 700, fontSize: 15, color: '#111', marginBottom: 10 }}>Accent Color</div>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {ACCENTS.map(p => (
+            <button key={p.label} onClick={() => setCard(c => ({ ...c, accent_color: p.accent, accent_light: p.accentL, bg_color: p.bg1, bg_color2: p.bg2 }))}
+              title={p.label}
+              style={{
+                width: 32, height: 32, borderRadius: '50%', border: '3px solid',
+                borderColor: card.accent_color === p.accent ? '#111' : 'transparent',
+                background: p.accent, outline: 'none',
+              }}
+            />
+          ))}
+        </div>
+      </div>
+
+      {/* GIF Preview */}
       {gifUrl && (
-        <div style={{ background: '#fff', borderRadius: 14, padding: '18px 16px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)', textAlign: 'center' }}>
-          <div style={{ fontWeight: 700, fontSize: 15, color: '#111', marginBottom: 12, textAlign: 'left' }}>Preview</div>
-          <img
-            key={gifTs}
-            src={gifUrl}
-            alt="Business card GIF"
-            onError={() => setGifUrl(null)}
-            style={{ width: '100%', maxWidth: 400, borderRadius: 10, boxShadow: '0 4px 20px rgba(0,0,0,0.15)' }}
-          />
-          <div style={{ marginTop: 12, display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+        <div style={{ background: '#fff', borderRadius: 14, padding: '16px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
+          <div style={{ fontWeight: 700, fontSize: 15, color: '#111', marginBottom: 10 }}>Your Card</div>
+          <img key={gifTs} src={gifUrl} alt="card" onError={() => setGifUrl(null)}
+            style={{ width: '100%', maxWidth: 400, borderRadius: 10, boxShadow: '0 4px 20px rgba(0,0,0,0.12)', display: 'block' }} />
+          <div style={{ marginTop: 12, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <a href={gifUrl.split('?')[0]} download="my-card.gif"
-              style={{ background: '#7c3aed', color: '#fff', borderRadius: 10, padding: '8px 18px', fontSize: 13, fontWeight: 600, textDecoration: 'none' }}>
+              style={{ background: '#7c3aed', color: '#fff', borderRadius: 10, padding: '8px 18px', fontSize: 13, fontWeight: 700, textDecoration: 'none' }}>
               Download GIF
             </a>
-            <button onClick={() => { setMsg('Attach this GIF to your emails to share it automatically.'); setTimeout(() => setMsg(''), 4000); }}
-              style={{ background: '#f3f4f6', color: '#374151', border: 'none', borderRadius: 10, padding: '8px 18px', fontSize: 13, fontWeight: 600 }}>
-              How to Share
-            </button>
+            {shareUrl && (
+              <a href={shareUrl} target="_blank" rel="noreferrer"
+                style={{ background: '#f3f4f6', color: '#374151', borderRadius: 10, padding: '8px 18px', fontSize: 13, fontWeight: 700, textDecoration: 'none' }}>
+                Preview share page
+              </a>
+            )}
           </div>
         </div>
       )}
 
-      {/* Action buttons */}
+      {/* Generate / Save buttons */}
       <div style={{ display: 'flex', gap: 10 }}>
         <button onClick={saveCard} disabled={saving}
-          style={{ flex: 1, padding: '12px 0', background: saving ? '#e5e7eb' : '#f3f4f6', color: '#374151', border: 'none', borderRadius: 10, fontWeight: 700, fontSize: 14 }}>
+          style={{ flex: 1, padding: '12px 0', background: '#f3f4f6', color: '#374151', border: 'none', borderRadius: 10, fontWeight: 700, fontSize: 14 }}>
           {saving ? 'Saving…' : 'Save Info'}
         </button>
         <button onClick={generateGif} disabled={generating}
           style={{ flex: 2, padding: '12px 0', background: generating ? '#8b5cf6' : '#7c3aed', color: '#fff', border: 'none', borderRadius: 10, fontWeight: 700, fontSize: 14, opacity: generating ? 0.8 : 1 }}>
-          {generating ? '✨ Building card…' : gifUrl ? '🔄 Regenerate GIF' : '✨ Generate My Card'}
+          {generating ? '✨ Building…' : gifUrl ? '🔄 Regenerate' : '✨ Generate My Card'}
         </button>
       </div>
 
       {msg && (
-        <div style={{ background: msg.includes('fail') || msg.includes('Attach') ? '#fef3c7' : '#f0fdf4', border: `1px solid ${msg.includes('fail') ? '#fbbf24' : '#86efac'}`, borderRadius: 10, padding: '10px 14px', fontSize: 13, color: msg.includes('fail') ? '#92400e' : '#166534', textAlign: 'center' }}>
+        <div style={{ background: msg.includes('fail') || msg.includes('error') ? '#fff1f2' : '#f0fdf4', border: `1px solid ${msg.includes('fail') || msg.includes('error') ? '#fecdd3' : '#86efac'}`, borderRadius: 10, padding: '10px 14px', fontSize: 13, color: msg.includes('fail') || msg.includes('error') ? '#be123c' : '#166534', textAlign: 'center' }}>
           {msg}
         </div>
       )}
 
-      {/* Instructions */}
-      <div style={{ background: '#faf5ff', borderRadius: 14, padding: '16px', fontSize: 13, color: '#4c1d95', lineHeight: 1.7 }}>
-        <div style={{ fontWeight: 700, marginBottom: 6 }}>How it works</div>
-        <div>1. Fill in your info and pick a theme</div>
-        <div>2. Hit <strong>Generate My Card</strong> — takes about 15 seconds</div>
-        <div>3. Download the GIF and attach it to your email signature</div>
-        <div>4. Anyone who gets your email sees your card play automatically — no link, no tap, no steps</div>
-        <div style={{ marginTop: 8, color: '#7c3aed' }}>Max can also attach it to messages he sends on your behalf.</div>
+      {/* ── Lead Scorer ──────────────────────────────────────────────────────── */}
+      <div style={{ background: '#fff', borderRadius: 14, padding: '18px 16px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
+        <div style={{ fontWeight: 700, fontSize: 15, color: '#111', marginBottom: 4 }}>Lead Scorer</div>
+        <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 12 }}>Paste a website or social profile — Max rates them hot, warm, or cold.</div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <input
+            value={scoreUrl} onChange={e => setScoreUrl(e.target.value)}
+            placeholder="website.com or @handle"
+            onKeyDown={e => e.key === 'Enter' && runScore()}
+            style={{ flex: 1, padding: '9px 12px', border: '1px solid #e5e7eb', borderRadius: 8, fontSize: 14, outline: 'none' }}
+          />
+          <button onClick={runScore} disabled={scoring || !scoreUrl.trim()}
+            style={{ padding: '9px 16px', background: scoring ? '#e5e7eb' : '#111', color: scoring ? '#9ca3af' : '#fff', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 700 }}>
+            {scoring ? '…' : 'Score'}
+          </button>
+        </div>
+
+        {scoreResult && !scoreResult.error && (
+          <div style={{ marginTop: 14, background: RATING_BG[scoreResult.rating] || '#f9fafb', borderRadius: 10, padding: '14px', border: `1px solid ${RATING_COLOR[scoreResult.rating] || '#e5e7eb'}20` }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+              <span style={{ fontSize: 22 }}>{RATING_EMOJI[scoreResult.rating] || '•'}</span>
+              <div>
+                <div style={{ fontWeight: 800, fontSize: 16, color: RATING_COLOR[scoreResult.rating] || '#111', textTransform: 'capitalize' }}>
+                  {scoreResult.rating} Lead
+                </div>
+                <div style={{ fontSize: 11, color: '#6b7280' }}>{scoreResult.business_type} · Score {scoreResult.score}/100</div>
+              </div>
+            </div>
+            <div style={{ fontSize: 13, color: '#374151', lineHeight: 1.6, marginBottom: 8 }}>{scoreResult.summary}</div>
+            {scoreResult.signals?.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                {scoreResult.signals.map((s, i) => (
+                  <span key={i} style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 20, padding: '3px 10px', fontSize: 11, color: '#374151' }}>{s}</span>
+                ))}
+              </div>
+            )}
+            {scoreResult.approach && (
+              <div style={{ fontSize: 12, color: '#7c3aed', fontStyle: 'italic', borderTop: '1px solid #e5e7eb', paddingTop: 8 }}>
+                Approach: {scoreResult.approach}
+              </div>
+            )}
+          </div>
+        )}
+        {scoreResult?.error && (
+          <div style={{ marginTop: 10, fontSize: 13, color: '#dc2626', background: '#fff1f2', borderRadius: 8, padding: '10px 12px' }}>{scoreResult.error}</div>
+        )}
       </div>
+
+      {/* How it works */}
+      <div style={{ background: '#faf5ff', borderRadius: 14, padding: '16px', fontSize: 13, color: '#4c1d95', lineHeight: 1.8 }}>
+        <div style={{ fontWeight: 700, marginBottom: 6 }}>How sharing works</div>
+        <div>1. Fill in your info, upload a logo, pick a style</div>
+        <div>2. Hit <strong>Generate</strong> — about 15 seconds</div>
+        <div>3. Attach the GIF to your email signature — it plays on open</div>
+        <div>4. Recipient taps the GIF → lands on your share page → hits Save to Contacts</div>
+        <div style={{ marginTop: 8, color: '#7c3aed' }}>Max attaches it to messages he sends on your behalf automatically.</div>
+      </div>
+    </div>
+  );
+}
+
+// ── Wallet Tab (hidden — "Memo Pad" disguise) ─────────────────────────────────
+function WalletTab() {
+  const [cards, setCards]         = useState([]);
+  const [loading, setLoading]     = useState(true);
+  const [revealed, setRevealed]   = useState({});
+  const [showAdd, setShowAdd]     = useState(false);
+  const [deleting, setDeleting]   = useState(null);
+  const [form, setForm]           = useState({ display_name: '', title: '', business: '', phone: '', email: '', website: '', notes: '' });
+  const [saving, setSaving]       = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const r = await fetch('/api/wallet/cards', { credentials: 'include' }).catch(() => null);
+    if (r?.ok) { const d = await r.json(); setCards(d.cards || []); }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const reveal = async id => {
+    if (revealed[id]) { setRevealed(r => { const n = { ...r }; delete n[id]; return n; }); return; }
+    const r = await fetch(`/api/wallet/reveal/${id}`, { credentials: 'include' }).catch(() => null);
+    if (r?.ok) { const d = await r.json(); setRevealed(rv => ({ ...rv, [id]: d })); }
+  };
+
+  const del = async id => {
+    setDeleting(id);
+    await fetch(`/api/wallet/${id}`, { method: 'DELETE', credentials: 'include' }).catch(() => {});
+    setCards(c => c.filter(x => x.id !== id)); setDeleting(null);
+  };
+
+  const saveCard = async () => {
+    if (!form.display_name.trim()) return;
+    setSaving(true);
+    const r = await fetch('/api/wallet/save', {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...form, source: 'manual' }),
+    }).catch(() => null);
+    if (r?.ok) { setShowAdd(false); setForm({ display_name: '', title: '', business: '', phone: '', email: '', website: '', notes: '' }); load(); }
+    setSaving(false);
+  };
+
+  return (
+    <div style={{ maxWidth: 580, margin: '0 auto', padding: '16px 0', display: 'flex', flexDirection: 'column', gap: 14 }}>
+
+      {/* Disguised header — looks like a plain notes app */}
+      <div style={{ background: '#f5f5f0', borderRadius: 14, padding: '16px 18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div>
+          <div style={{ fontWeight: 700, fontSize: 16, color: '#1a1a1a', letterSpacing: '-0.3px' }}>Memo Pad</div>
+          <div style={{ fontSize: 11, color: '#888', marginTop: 1 }}>{cards.length} memo{cards.length !== 1 ? 's' : ''}</div>
+        </div>
+        <button onClick={() => setShowAdd(v => !v)} style={{ background: '#1a1a1a', color: '#fff', border: 'none', borderRadius: 10, padding: '8px 14px', fontSize: 13, fontWeight: 700 }}>
+          {showAdd ? 'Cancel' : '+ Add'}
+        </button>
+      </div>
+
+      {/* Add form */}
+      {showAdd && (
+        <div style={{ background: '#fffef5', borderRadius: 14, padding: '16px', border: '1px solid #e5e7eb', display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {[
+            ['display_name', 'Name *', 'Full name'],
+            ['title',        'Title',  'Job title'],
+            ['business',     'Business', 'Company name'],
+            ['phone',        'Phone',  '(555) 000-0000'],
+            ['email',        'Email',  'email@example.com'],
+            ['website',      'Website', 'website.com'],
+            ['notes',        'Notes',  'Where you met, context…'],
+          ].map(([k, l, p]) => (
+            <div key={k}>
+              <div style={{ fontSize: 10, fontWeight: 700, color: '#888', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 3 }}>{l}</div>
+              <input value={form[k] || ''} onChange={e => setForm(f => ({ ...f, [k]: e.target.value }))} placeholder={p}
+                style={{ width: '100%', padding: '8px 10px', border: '1px solid #e5e7eb', borderRadius: 8, fontSize: 13, outline: 'none', background: '#fff' }} />
+            </div>
+          ))}
+          <button onClick={saveCard} disabled={saving || !form.display_name.trim()}
+            style={{ marginTop: 4, padding: '10px', background: '#1a1a1a', color: '#fff', border: 'none', borderRadius: 10, fontWeight: 700, fontSize: 14 }}>
+            {saving ? 'Saving…' : 'Save Memo'}
+          </button>
+        </div>
+      )}
+
+      {/* Card list */}
+      {loading ? (
+        <div style={{ textAlign: 'center', color: '#9ca3af', padding: 32 }}>Loading…</div>
+      ) : cards.length === 0 ? (
+        <div style={{ textAlign: 'center', color: '#9ca3af', padding: 32, fontSize: 13 }}>
+          No memos yet — add a contact or save a received card.
+        </div>
+      ) : cards.map(c => (
+        <div key={c.id} style={{ background: '#fffef5', borderRadius: 14, padding: '14px 16px', border: '1px solid #e9e8e0' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 15, color: '#1a1a1a' }}>{c.display_name}</div>
+              {c.title    && <div style={{ fontSize: 12, color: '#6b7280', marginTop: 1 }}>{c.title}</div>}
+              {c.business && <div style={{ fontSize: 12, color: '#6b7280' }}>{c.business}</div>}
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+              {(c.has_phone || c.has_email) && (
+                <button onClick={() => reveal(c.id)}
+                  style={{ fontSize: 11, fontWeight: 700, color: '#1a1a1a', background: revealed[c.id] ? '#f3f4f6' : '#e5e7eb', border: 'none', borderRadius: 8, padding: '5px 10px' }}>
+                  {revealed[c.id] ? 'Hide' : 'Reveal'}
+                </button>
+              )}
+              <button onClick={() => del(c.id)} disabled={deleting === c.id}
+                style={{ fontSize: 11, color: '#dc2626', background: 'none', border: 'none', padding: '5px 6px', fontWeight: 700 }}>
+                ✕
+              </button>
+            </div>
+          </div>
+
+          {revealed[c.id] && (
+            <div style={{ marginTop: 10, background: '#f9f9f5', borderRadius: 8, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+              {revealed[c.id].phone && <a href={`tel:${revealed[c.id].phone}`} style={{ fontSize: 13, color: '#374151', textDecoration: 'none' }}>📞 {revealed[c.id].phone}</a>}
+              {revealed[c.id].email && <a href={`mailto:${revealed[c.id].email}`} style={{ fontSize: 13, color: '#374151', textDecoration: 'none' }}>✉ {revealed[c.id].email}</a>}
+            </div>
+          )}
+
+          {!revealed[c.id] && (c.has_phone || c.has_email) && (
+            <div style={{ marginTop: 8, fontSize: 12, color: '#bbb', letterSpacing: 3 }}>••••••••••••</div>
+          )}
+
+          {c.website && <div style={{ marginTop: 6, fontSize: 12, color: '#6b7280' }}>🌐 {c.website}</div>}
+
+          <div style={{ marginTop: 8, fontSize: 10, color: '#bbb' }}>
+            {c.source} · {new Date(c.saved_at).toLocaleDateString()}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -4393,6 +4675,21 @@ export default function MaxDashboard() {
 
   const [socialBadge, setSocialBadge] = useState(0);
   const [vaultBadge, setVaultBadge]   = useState(0);
+  const [walletUnlocked, setWalletUnlocked] = useState(false);
+  const walletTaps = useRef(0);
+  const walletTimer = useRef(null);
+
+  const handleLogoTap = () => {
+    walletTaps.current += 1;
+    clearTimeout(walletTimer.current);
+    if (walletTaps.current >= 5) {
+      walletTaps.current = 0;
+      setWalletUnlocked(v => !v);
+      if (!walletUnlocked) setTab('wallet');
+    } else {
+      walletTimer.current = setTimeout(() => { walletTaps.current = 0; }, 1800);
+    }
+  };
 
   const TABS = [
     { id: 'teacher',     icon: '👨‍🏫', label: 'Max'       },
@@ -4405,6 +4702,7 @@ export default function MaxDashboard() {
     { id: 'connectors',  icon: '🔌', label: 'Connect'   },
     { id: 'diagnostics', icon: '🔬', label: 'Diagnose'  },
     { id: 'fleet',       icon: '🤖', label: 'Fleet'     },
+    ...(walletUnlocked ? [{ id: 'wallet', icon: '🗒️', label: 'Memo Pad' }] : []),
   ];
 
   if (!attorney) return (
@@ -4432,7 +4730,7 @@ export default function MaxDashboard() {
         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span style={{ fontSize: 24 }}>🤖</span>
+          <span style={{ fontSize: 24, cursor: 'default', userSelect: 'none' }} onClick={handleLogoTap}>🤖</span>
           <span style={{ fontWeight: 800, fontSize: 17, color: '#111' }}>Max</span>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -4502,6 +4800,7 @@ export default function MaxDashboard() {
         {tab === 'email'       && <EmailTab />}
         {tab === 'social'      && <SocialTab onBadgeChange={setSocialBadge} />}
         {tab === 'card'        && <CardTab />}
+        {tab === 'wallet'      && <WalletTab />}
         {tab === 'vault'       && <VaultTab onBadgeChange={setVaultBadge} />}
         {tab === 'connectors'  && <ConnectorsTab />}
         {tab === 'diagnostics' && <DiagnosticsTab />}
