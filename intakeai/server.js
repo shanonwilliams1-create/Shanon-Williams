@@ -2695,7 +2695,7 @@ async function fetchUlawTts(text) {
     if (!r.ok) { console.warn(`[ulaw-tts] ${fmt} HTTP ${r.status}`); return null; }
     const ct  = r.headers.get('content-type') || '';
     const raw = Buffer.from(await r.arrayBuffer());
-    if (ct.includes('mpeg') || ct.includes('mp3') || looksLikeMp3(raw)) {
+    if (ct.includes('mpeg') || ct.includes('mp3')) {
       console.warn(`[ulaw-tts] ${fmt} returned MP3 (ct="${ct}")`);
       return null;
     }
