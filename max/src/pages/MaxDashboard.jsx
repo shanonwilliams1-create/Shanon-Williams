@@ -5311,6 +5311,255 @@ function FoodTab() {
   );
 }
 
+// ── Mission Tab (Autonomous Agent) ────────────────────────────────────────────
+function MissionTab() {
+  const [phase, setPhase] = useState('input'); // input | clarifying | running | needs_approval | complete | error
+  const [goal, setGoal] = useState('');
+  const [questions, setQuestions] = useState([]);
+  const [answers, setAnswers] = useState({});
+  const [log, setLog] = useState([]);
+  const [needsApproval, setNeedsApproval] = useState([]);
+  const [summary, setSummary] = useState('');
+  const [planSummary, setPlanSummary] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [approved, setApproved] = useState([]);
+  const logRef = React.useRef(null);
+
+  // Example missions the user can tap
+  const EXAMPLES = [
+    'Write a business plan for my plumbing company',
+    'Plan my kitchen renovation project',
+    'Help me prepare for a job interview at a tech company',
+    'Research the best CRM tools for small contractors',
+    'Create a social media strategy for my landscaping business',
+    'Draft a professional email to follow up with a client who hasn\'t paid',
+    'Build a weekly budget plan for a family of 4',
+    'Research electric vehicles under $40,000',
+  ];
+
+  async function runAgent(currentPhase = 'start', currentAnswers = {}) {
+    setLoading(true);
+    if (currentPhase === 'start') setPhase('running');
+    try {
+      const r = await fetch('/api/agent/run', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          goal,
+          answers: currentAnswers,
+          approved,
+          phase: currentPhase,
+        }),
+      });
+      const d = await r.json();
+      if (d.phase === 'clarify') {
+        setQuestions(d.questions || []);
+        setAnswers({});
+        setPhase('clarifying');
+      } else if (d.phase === 'complete' || d.phase === 'needs_approval') {
+        setLog(d.log || []);
+        setNeedsApproval(d.needs_approval || []);
+        setSummary(d.summary || '');
+        setPlanSummary(d.plan_summary || '');
+        setPhase(d.phase);
+        setTimeout(() => logRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
+      } else if (d.phase === 'error') {
+        setSummary(d.error || 'Something went wrong.');
+        setPhase('error');
+      }
+    } catch {
+      setSummary('Connection error. Please try again.');
+      setPhase('error');
+    }
+    setLoading(false);
+  }
+
+  function handleApprove(stepId) {
+    const next = [...approved, stepId];
+    setApproved(next);
+    const remaining = needsApproval.filter(s => !next.includes(s.id));
+    setNeedsApproval(remaining);
+    if (remaining.length === 0) {
+      // re-run with all approved
+      runAgent('start', answers);
+    }
+  }
+
+  function reset() {
+    setPhase('input'); setGoal(''); setQuestions([]); setAnswers({});
+    setLog([]); setNeedsApproval([]); setSummary(''); setPlanSummary(''); setApproved([]);
+  }
+
+  const TOOL_ICONS = {
+    research: '🔍', draft: '✍️', analyze: '🧠', save_note: '📝',
+    save_memory: '🧠', create_project: '🗂', email_draft: '📬',
+    web_action: '🌐', human: '👤',
+  };
+  const STATUS_ICON = { done: '✅', error: '❌', pending_approval: '⏳', human_required: '👤' };
+  const STATUS_COLOR = { done: '#22c55e', error: '#ef4444', pending_approval: '#f59e0b', human_required: '#94a3b8' };
+
+  return (
+    <div style={{ paddingTop: '1rem' }}>
+      {/* Header */}
+      <div style={{ marginBottom: '1.25rem' }}>
+        <h2 style={{ margin: '0 0 0.2rem', fontSize: '1.25rem', fontWeight: 800 }}>🚀 Mission Mode</h2>
+        <p style={{ margin: 0, fontSize: '0.78rem', color: '#64748b' }}>Give MAX a goal. It plans, executes, and reports back.</p>
+      </div>
+
+      {/* ── INPUT PHASE ── */}
+      {phase === 'input' && (
+        <div>
+          <div style={{ background: '#fff', borderRadius: '1rem', padding: '1rem', boxShadow: '0 1px 6px rgba(0,0,0,0.07)', marginBottom: '1rem' }}>
+            <textarea
+              value={goal}
+              onChange={e => setGoal(e.target.value)}
+              placeholder="Tell MAX what you want to accomplish…&#10;&#10;e.g. Build a website for my plumbing company&#10;e.g. Plan my kitchen renovation&#10;e.g. Draft a follow-up email to a client who hasn't paid"
+              style={{ width: '100%', border: 'none', outline: 'none', resize: 'none', fontSize: '0.95rem', lineHeight: 1.6, color: '#1e293b', background: 'transparent', fontFamily: 'inherit', minHeight: 100, boxSizing: 'border-box' }}
+            />
+            <div style={{ borderTop: '1px solid #f1f5f9', paddingTop: '0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.25rem' }}>
+              <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>MAX will ask only what it needs, then get to work.</span>
+              <button
+                onClick={() => runAgent('start')}
+                disabled={!goal.trim() || loading}
+                style={{ background: goal.trim() ? 'linear-gradient(135deg, #7c3aed, #4f46e5)' : '#e2e8f0', color: goal.trim() ? '#fff' : '#94a3b8', border: 'none', borderRadius: '0.7rem', padding: '0.6rem 1.2rem', fontWeight: 800, fontSize: '0.9rem', cursor: goal.trim() ? 'pointer' : 'default', transition: 'all 0.2s' }}
+              >
+                Launch →
+              </button>
+            </div>
+          </div>
+
+          {/* Example missions */}
+          <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.5rem' }}>Try asking MAX to…</div>
+          <div style={{ display: 'grid', gap: '0.4rem' }}>
+            {EXAMPLES.map((ex, i) => (
+              <button key={i} onClick={() => setGoal(ex)} style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.7rem', padding: '0.55rem 0.85rem', textAlign: 'left', fontSize: '0.82rem', color: '#334155', cursor: 'pointer', transition: 'background 0.15s' }}>
+                {ex}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ── RUNNING PHASE ── */}
+      {phase === 'running' && (
+        <div style={{ background: 'linear-gradient(135deg, #1e1b4b, #4c1d95)', borderRadius: '1.25rem', padding: '2rem', textAlign: 'center', color: '#fff' }}>
+          <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem', animation: 'spin 2s linear infinite' }}>⚙️</div>
+          <p style={{ margin: 0, fontWeight: 800, fontSize: '1.05rem' }}>MAX is working on it…</p>
+          <p style={{ margin: '0.4rem 0 0', fontSize: '0.82rem', color: 'rgba(255,255,255,0.7)', lineHeight: 1.5, maxWidth: 280, marginLeft: 'auto', marginRight: 'auto' }}>{goal}</p>
+        </div>
+      )}
+
+      {/* ── CLARIFYING PHASE ── */}
+      {phase === 'clarifying' && (
+        <div>
+          <div style={{ background: 'linear-gradient(135deg, #0c4a6e, #0ea5e9)', borderRadius: '1rem', padding: '1rem 1.2rem', marginBottom: '1rem', color: '#fff' }}>
+            <div style={{ fontWeight: 700, fontSize: '0.95rem', marginBottom: '0.25rem' }}>MAX has a couple of quick questions</div>
+            <div style={{ fontSize: '0.8rem', color: 'rgba(255,255,255,0.8)' }}>{goal}</div>
+          </div>
+          <div style={{ display: 'grid', gap: '0.75rem', marginBottom: '1rem' }}>
+            {questions.map((q, i) => (
+              <div key={i} style={{ background: '#fff', borderRadius: '0.9rem', padding: '0.9rem 1rem', boxShadow: '0 1px 6px rgba(0,0,0,0.07)' }}>
+                <div style={{ fontWeight: 700, fontSize: '0.85rem', color: '#1e293b', marginBottom: '0.5rem' }}>{q}</div>
+                <input
+                  value={answers[q] || ''}
+                  onChange={e => setAnswers(a => ({ ...a, [q]: e.target.value }))}
+                  placeholder="Your answer…"
+                  style={{ width: '100%', border: '1.5px solid #e2e8f0', borderRadius: '0.6rem', padding: '0.55rem 0.75rem', fontSize: '0.88rem', outline: 'none', boxSizing: 'border-box' }}
+                />
+              </div>
+            ))}
+          </div>
+          <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <button
+              onClick={() => { setPhase('running'); runAgent('clarify', answers); }}
+              disabled={loading || questions.some(q => !answers[q]?.trim())}
+              style={{ flex: 1, background: 'linear-gradient(135deg, #7c3aed, #4f46e5)', color: '#fff', border: 'none', borderRadius: '0.7rem', padding: '0.7rem', fontWeight: 800, fontSize: '0.9rem', cursor: 'pointer' }}
+            >
+              {loading ? 'Working…' : 'Let MAX proceed →'}
+            </button>
+            <button onClick={reset} style={{ background: '#e2e8f0', border: 'none', borderRadius: '0.7rem', padding: '0.7rem 1rem', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer', color: '#374151' }}>Cancel</button>
+          </div>
+        </div>
+      )}
+
+      {/* ── RESULTS (complete or needs_approval) ── */}
+      {(phase === 'complete' || phase === 'needs_approval') && (
+        <div ref={logRef}>
+          {/* Status bar */}
+          <div style={{ background: phase === 'complete' ? 'linear-gradient(135deg, #14532d, #16a34a)' : 'linear-gradient(135deg, #78350f, #f59e0b)', borderRadius: '1rem', padding: '1rem 1.2rem', marginBottom: '1rem', color: '#fff' }}>
+            <div style={{ fontWeight: 800, fontSize: '0.95rem', marginBottom: '0.15rem' }}>
+              {phase === 'complete' ? '✅ Mission Complete' : '⏳ Waiting on Your Approval'}
+            </div>
+            <div style={{ fontSize: '0.82rem', color: 'rgba(255,255,255,0.85)', lineHeight: 1.5 }}>{summary}</div>
+          </div>
+
+          {/* Goal recap */}
+          <div style={{ fontSize: '0.75rem', color: '#94a3b8', fontWeight: 600, marginBottom: '0.5rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Goal</div>
+          <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#1e293b', marginBottom: '1rem', padding: '0.5rem 0.75rem', background: '#f8fafc', borderRadius: '0.6rem' }}>{goal}</div>
+
+          {/* Approval items */}
+          {needsApproval.length > 0 && (
+            <div style={{ marginBottom: '1rem' }}>
+              <div style={{ fontSize: '0.75rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.5rem' }}>Needs Your Go-Ahead</div>
+              {needsApproval.map(step => (
+                <div key={step.id} style={{ background: '#fffbeb', border: '1.5px solid #fde68a', borderRadius: '1rem', padding: '0.9rem 1rem', marginBottom: '0.6rem' }}>
+                  <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start', justifyContent: 'space-between' }}>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#1e293b' }}>{TOOL_ICONS[step.tool] || '•'} {step.title}</div>
+                      <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.2rem' }}>{step.description}</div>
+                      {step.params?.content && (
+                        <div style={{ marginTop: '0.5rem', background: '#fff', border: '1px solid #e2e8f0', borderRadius: '0.6rem', padding: '0.6rem 0.75rem', fontSize: '0.78rem', color: '#334155', whiteSpace: 'pre-wrap', lineHeight: 1.5, maxHeight: 120, overflow: 'auto' }}>{step.params.content}</div>
+                      )}
+                    </div>
+                    <button onClick={() => handleApprove(step.id)} style={{ background: '#16a34a', color: '#fff', border: 'none', borderRadius: '0.6rem', padding: '0.5rem 0.9rem', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer', flexShrink: 0 }}>Approve</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Execution log */}
+          <div style={{ fontSize: '0.75rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.5rem' }}>What MAX Did</div>
+          {log.map((step, i) => (
+            <details key={i} style={{ background: '#fff', borderRadius: '0.9rem', marginBottom: '0.5rem', boxShadow: '0 1px 6px rgba(0,0,0,0.06)', overflow: 'hidden' }}>
+              <summary style={{ padding: '0.85rem 1rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.6rem', listStyle: 'none', userSelect: 'none' }}>
+                <span style={{ fontSize: '1rem' }}>{STATUS_ICON[step.status] || '•'}</span>
+                <span style={{ fontSize: '0.88rem', fontWeight: 700, color: '#1e293b', flex: 1 }}>
+                  {TOOL_ICONS[step.tool] || '•'} {step.title}
+                </span>
+                <span style={{ fontSize: '0.7rem', fontWeight: 600, color: STATUS_COLOR[step.status] || '#94a3b8', background: `${STATUS_COLOR[step.status]}18` || '#f1f5f9', padding: '0.15rem 0.5rem', borderRadius: '2rem' }}>
+                  {step.status === 'done' ? 'Done' : step.status === 'pending_approval' ? 'Pending' : step.status === 'human_required' ? 'Your action' : 'Error'}
+                </span>
+              </summary>
+              <div style={{ borderTop: '1px solid #f1f5f9', padding: '0.75rem 1rem' }}>
+                <div style={{ fontSize: '0.78rem', color: '#64748b', marginBottom: step.result ? '0.5rem' : 0 }}>{step.description}</div>
+                {step.result && (
+                  <div style={{ fontSize: '0.82rem', color: '#1e293b', lineHeight: 1.65, whiteSpace: 'pre-wrap', background: '#f8fafc', borderRadius: '0.6rem', padding: '0.65rem 0.8rem' }}>
+                    {step.result}
+                  </div>
+                )}
+              </div>
+            </details>
+          ))}
+
+          <button onClick={reset} style={{ background: 'linear-gradient(135deg, #7c3aed, #4f46e5)', color: '#fff', border: 'none', borderRadius: '0.7rem', padding: '0.7rem 1.2rem', fontWeight: 800, fontSize: '0.9rem', cursor: 'pointer', width: '100%', marginTop: '0.5rem' }}>
+            🚀 New Mission
+          </button>
+        </div>
+      )}
+
+      {/* ── ERROR ── */}
+      {phase === 'error' && (
+        <div>
+          <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '1rem', padding: '1rem', color: '#dc2626', marginBottom: '1rem' }}>{summary}</div>
+          <button onClick={reset} style={{ background: '#e2e8f0', border: 'none', borderRadius: '0.7rem', padding: '0.65rem 1.2rem', fontWeight: 700, fontSize: '0.88rem', cursor: 'pointer', color: '#374151' }}>← Try Again</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── Memory Tab ────────────────────────────────────────────────────────────────
 function MemoryTab() {
   const [memories, setMemories] = useState([]);
@@ -6749,6 +6998,7 @@ export default function MaxDashboard() {
 
   const TABS = [
     { id: 'teacher',     icon: '👨‍🏫', label: 'Max'       },
+    { id: 'mission',     icon: '🚀', label: 'Mission'   },
     { id: 'brief',       icon: '☀️', label: 'Brief'     },
     { id: 'memory',      icon: '🧠', label: 'Memory'    },
     { id: 'projects',    icon: '🗂', label: 'Projects'  },
@@ -6863,6 +7113,7 @@ export default function MaxDashboard() {
       {/* Page content */}
       <div style={{ padding: '0 16px', maxWidth: 720, margin: '0 auto' }}>
         {tab === 'teacher'  && <TeacherTab  attorney={attorney} />}
+        {tab === 'mission'  && <MissionTab />}
         {tab === 'brief'    && <DailyBriefTab />}
         {tab === 'memory'   && <MemoryTab />}
         {tab === 'projects' && <ProjectsTab />}

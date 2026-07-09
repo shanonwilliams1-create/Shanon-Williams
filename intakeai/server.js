@@ -29943,6 +29943,214 @@ Keep it conversational, like a trusted assistant checking in. 150-200 words max.
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+/* ── Mission Mode (Autonomous Agent) ──────────────────────────────────────── */
+// POST /api/agent/run
+// body: { goal, answers?, approved? }
+// Phases: 'clarify' → user answers questions → 'execute'
+// Approved is an array of step ids the user has approved for execution
+
+app.post('/api/agent/run', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { goal, answers, approved = [], phase = 'start' } = req.body;
+    if (!goal) return res.status(400).json({ error: 'goal required' });
+
+    const ai = await import('@anthropic-ai/sdk');
+    const client = new ai.default({ apiKey: process.env.ANTHROPIC_API_KEY });
+    const token = req.attorney.token;
+
+    // Load memory to personalize agent behavior
+    const { rows: mem } = dbPool
+      ? await dbPool.query('SELECT key, value FROM max_memory WHERE attorney_token=$1', [token])
+      : { rows: [] };
+    const memCtx = mem.length ? mem.map(m => `${m.key}: ${m.value}`).join('\n') : 'None yet';
+
+    /* ── Phase 1: Clarify or Plan ── */
+    if (phase === 'start' || phase === 'clarify') {
+      const answerCtx = answers && Object.keys(answers).length > 0
+        ? `\nUser answered clarifying questions:\n${Object.entries(answers).map(([q,a])=>`Q: ${q}\nA: ${a}`).join('\n')}`
+        : '';
+
+      const planPrompt = `You are MAX, an autonomous AI assistant. A user has given you this goal:
+"${goal}"
+${answerCtx}
+
+What MAX knows about this user:
+${memCtx}
+
+Your job: decide if you can proceed with planning, or if you need 1-2 quick clarifying questions first.
+
+Rules:
+- If the goal is clear enough to plan (you have enough context), return a plan immediately. Don't ask questions if you can make reasonable assumptions.
+- If critical information is genuinely missing (e.g. "build me a website" without knowing the business name), ask 1-2 questions max. Never more.
+- Questions should be short, direct, answerable in a sentence.
+
+Return a JSON object (and ONLY valid JSON, no markdown):
+{
+  "needs_clarification": true/false,
+  "questions": ["question 1?", "question 2?"],  // only if needs_clarification: true
+  "plan": [  // only if needs_clarification: false
+    {
+      "id": "step_1",
+      "title": "Brief step title",
+      "description": "What MAX will do here",
+      "tool": "research|draft|analyze|save_note|save_memory|create_project|email_draft|web_action|human",
+      "params": { "topic": "...", "content": "...", "note_title": "..." },
+      "auto": true,  // MAX executes this without asking
+      "requires_approval": false  // set true for: sending emails, making purchases, public posts
+    }
+  ],
+  "summary": "One sentence describing the overall approach"
+}
+
+Tool meanings:
+- research: MAX searches the web for information (auto)
+- draft: MAX writes content — copy, emails, plans, scripts (auto)
+- analyze: MAX thinks through a problem or data (auto)
+- save_note: MAX saves something to Notes (auto)
+- save_memory: MAX learns something about the user (auto)
+- create_project: MAX creates a tracked project with tasks (auto)
+- email_draft: MAX drafts an email for the user to review (requires_approval: true)
+- web_action: MAX takes an action on the web — post, submit, purchase (requires_approval: true)
+- human: Something only the human can do — MAX explains what and why (auto: false, just explains)`;
+
+      const planMsg = await client.messages.create({
+        model: MAX_MODEL,
+        max_tokens: 1500,
+        messages: [{ role: 'user', content: planPrompt }],
+      });
+
+      let parsed;
+      try {
+        const raw = planMsg.content[0].text.trim().replace(/^```json\s*/,'').replace(/```$/,'').trim();
+        parsed = JSON.parse(raw);
+      } catch {
+        return res.json({ phase: 'error', error: 'Could not parse plan. Try rephrasing your goal.' });
+      }
+
+      if (parsed.needs_clarification) {
+        return res.json({ phase: 'clarify', questions: parsed.questions || [], goal });
+      }
+
+      // Has a plan — execute auto steps immediately
+      const plan = parsed.plan || [];
+      const log = [];
+      const needsApproval = [];
+
+      for (const step of plan) {
+        if (step.requires_approval && !approved.includes(step.id)) {
+          needsApproval.push(step);
+          log.push({ ...step, status: 'pending_approval' });
+          continue;
+        }
+        if (!step.auto && step.tool === 'human') {
+          log.push({ ...step, status: 'human_required' });
+          continue;
+        }
+
+        // Execute the step
+        try {
+          let result = '';
+          if (step.tool === 'research') {
+            // Inline research via Claude (no Playwright in this sync path — summarize from knowledge)
+            const rMsg = await client.messages.create({
+              model: MAX_MODEL,
+              max_tokens: 600,
+              messages: [{ role: 'user', content: `Research this topic concisely for a user completing this goal: "${goal}"\n\nTopic: ${step.params?.topic || step.title}\n\nProvide: key facts, best practices, and 2-3 concrete recommendations. Be specific and actionable. 150 words max.` }],
+            });
+            result = rMsg.content[0].text;
+          } else if (step.tool === 'draft') {
+            const dMsg = await client.messages.create({
+              model: MAX_MODEL,
+              max_tokens: 800,
+              messages: [{ role: 'user', content: `The user's goal: "${goal}"\n\nDraft task: ${step.description}\n\nContext about user:\n${memCtx}\n\nWrite this professionally and completely. Ready to use as-is.` }],
+            });
+            result = dMsg.content[0].text;
+          } else if (step.tool === 'analyze') {
+            const aMsg = await client.messages.create({
+              model: MAX_MODEL,
+              max_tokens: 600,
+              messages: [{ role: 'user', content: `User goal: "${goal}"\n\nAnalysis task: ${step.description}\n\nUser context:\n${memCtx}\n\nProvide a sharp, actionable analysis. 150 words max.` }],
+            });
+            result = aMsg.content[0].text;
+          } else if (step.tool === 'save_note' && dbPool) {
+            const noteTitle = step.params?.note_title || step.title;
+            const noteBody = step.params?.content || step.description;
+            await dbPool.query(
+              'INSERT INTO max_notes (attorney_token, title, body, tags) VALUES ($1,$2,$3,$4)',
+              [token, noteTitle, noteBody, ['mission', 'auto-saved']]
+            );
+            result = `Saved note: "${noteTitle}"`;
+          } else if (step.tool === 'save_memory' && dbPool) {
+            const mKey = step.params?.key || step.title;
+            const mVal = step.params?.value || step.description;
+            await dbPool.query(
+              'INSERT INTO max_memory (attorney_token, key, value, category) VALUES ($1,$2,$3,$4) ON CONFLICT (attorney_token, key) DO UPDATE SET value=$3, updated_at=NOW()',
+              [token, mKey, mVal, 'goals']
+            );
+            result = `Remembered: ${mKey} = ${mVal}`;
+          } else if (step.tool === 'create_project' && dbPool) {
+            const projTitle = step.params?.title || goal;
+            const projDesc = step.params?.description || step.description;
+            const breakdown = await client.messages.create({
+              model: MAX_MODEL,
+              max_tokens: 600,
+              messages: [{ role: 'user', content: `Break this project into 4-7 concrete, actionable tasks:\nProject: ${projTitle}\nDescription: ${projDesc}\n\nReturn JSON: { "tasks": ["task 1", "task 2", ...] }` }],
+            });
+            let tasks = [];
+            try {
+              const raw = breakdown.content[0].text.trim().replace(/^```json\s*/,'').replace(/```$/,'').trim();
+              tasks = JSON.parse(raw).tasks || [];
+            } catch {}
+            const { rows: [proj] } = await dbPool.query(
+              'INSERT INTO max_projects (attorney_token, title, description, status) VALUES ($1,$2,$3,$4) RETURNING id',
+              [token, projTitle, projDesc, 'active']
+            );
+            for (let i = 0; i < tasks.length; i++) {
+              await dbPool.query(
+                'INSERT INTO max_project_tasks (project_id, attorney_token, title, sort_order) VALUES ($1,$2,$3,$4)',
+                [proj.id, token, tasks[i], i]
+              );
+            }
+            result = `Created project "${projTitle}" with ${tasks.length} tasks.`;
+          } else if (step.tool === 'email_draft') {
+            result = step.params?.content || step.description;
+          } else {
+            result = step.description;
+          }
+          log.push({ ...step, status: 'done', result });
+        } catch (e) {
+          log.push({ ...step, status: 'error', result: e.message });
+        }
+      }
+
+      // Generate final summary
+      const doneCnt = log.filter(s => s.status === 'done').length;
+      const summaryMsg = await client.messages.create({
+        model: MAX_MODEL,
+        max_tokens: 200,
+        messages: [{
+          role: 'user',
+          content: `Mission: "${goal}"\nCompleted ${doneCnt} of ${plan.length} steps.\nSteps done: ${log.filter(s=>s.status==='done').map(s=>s.title).join(', ')}\n${needsApproval.length > 0 ? `Waiting for approval: ${needsApproval.map(s=>s.title).join(', ')}` : ''}\n\nWrite a 2-3 sentence status update from MAX to the user. Be direct — say what was done, what's ready, and what needs their input. No fluff.`,
+        }],
+      });
+
+      return res.json({
+        phase: needsApproval.length > 0 ? 'needs_approval' : 'complete',
+        goal,
+        summary: summaryMsg.content[0].text,
+        log,
+        needs_approval: needsApproval,
+        plan_summary: parsed.summary,
+      });
+    }
+
+    res.status(400).json({ error: 'Unknown phase' });
+  } catch (e) {
+    console.error('Agent run error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
 async function ensureStickerTables() {
   if (!dbPool) return;
   await dbPool.query(`CREATE TABLE IF NOT EXISTS max_sticker_subscriptions (
