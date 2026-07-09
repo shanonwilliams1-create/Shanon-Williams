@@ -2481,24 +2481,6 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
 // ── ElevenLabs TTS proxy — Twilio <Play> fetches audio from here ─────────────
 
 
-// G.711 μ-law WAV at 8kHz — native phone codec, Twilio plays with zero transcoding
-function buildMulawWav(mulawData) {
-  const hdr = Buffer.allocUnsafe(44);
-  hdr.write('RIFF', 0, 'ascii');
-  hdr.writeUInt32LE(36 + mulawData.length, 4);
-  hdr.write('WAVE', 8, 'ascii');
-  hdr.write('fmt ', 12, 'ascii');
-  hdr.writeUInt32LE(16, 16);
-  hdr.writeUInt16LE(7, 20);       // WAVE_FORMAT_MULAW
-  hdr.writeUInt16LE(1, 22);       // mono
-  hdr.writeUInt32LE(8000, 24);
-  hdr.writeUInt32LE(8000, 28);    // byte rate = 8000 * 1
-  hdr.writeUInt16LE(1, 32);       // block align (1 byte per μ-law sample)
-  hdr.writeUInt16LE(8, 34);       // 8-bit
-  hdr.write('data', 36, 'ascii');
-  hdr.writeUInt32LE(mulawData.length, 40);
-  return Buffer.concat([hdr, mulawData]);
-}
 
 // Convert pcm_16000 (16-bit LE mono 16kHz) → 8kHz μ-law:
 // average pairs of samples (2:1 decimation with box filter) then G.711 encode
@@ -2522,25 +2504,26 @@ async function fetchTtsEntry(text) {
   const headers = { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' };
   const body    = (fmt) => JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings, output_format: fmt });
 
-  // 1st: ulaw_8000 — ElevenLabs outputs native 8kHz μ-law; Twilio plays with zero transcoding
+  // 1st: ulaw_8000 — raw G.711 μ-law from ElevenLabs; serve as audio/basic (no WAV wrapper)
+  // Twilio natively plays audio/basic as 8kHz mono μ-law with zero transcoding.
   try {
     const r = await fetch(base, { method: 'POST', headers, body: body('ulaw_8000') });
     if (r.ok) {
       const raw = Buffer.from(await r.arrayBuffer());
       console.log(`[tts] ulaw_8000 OK bytes=${raw.length}`);
-      return { buf: buildMulawWav(raw), mime: 'audio/wav' };
+      return { buf: raw, mime: 'audio/basic' };
     }
     console.warn(`[tts] ulaw_8000 ${r.status}`);
   } catch (e) { console.warn('[tts] ulaw_8000:', e.message); }
 
-  // 2nd: pcm_16000 — we convert to μ-law ourselves; still zero Twilio transcoding
+  // 2nd: pcm_16000 — convert to μ-law ourselves; also serve as audio/basic
   try {
     const r = await fetch(base, { method: 'POST', headers, body: body('pcm_16000') });
     if (r.ok) {
       const raw  = Buffer.from(await r.arrayBuffer());
       const ulaw = pcm16kToMulawBuf(raw);
-      console.log(`[tts] pcm_16000 OK bytes=${raw.length} → MULAW WAV`);
-      return { buf: buildMulawWav(ulaw), mime: 'audio/wav' };
+      console.log(`[tts] pcm_16000 OK bytes=${raw.length} → μ-law ${ulaw.length} bytes`);
+      return { buf: ulaw, mime: 'audio/basic' };
     }
     console.warn(`[tts] pcm_16000 ${r.status}`);
   } catch (e) { console.warn('[tts] pcm_16000:', e.message); }
