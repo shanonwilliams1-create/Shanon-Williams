@@ -2615,29 +2615,16 @@ const phoneSessions = new Map();
 // ── Media Streams — ElevenLabs pcm_16000 → mulaw 8kHz + Deepgram STT ────────
 const ulawTtsCache = new Map();
 
-// G.711 mu-law encoder (ITU-T)
-function linearToMulaw(sample) {
-  const BIAS = 0x84;
-  const CLIP = 32635;
-  let sign = 0;
-  if (sample < 0) { sign = 0x80; sample = -sample; }
-  if (sample > CLIP) sample = CLIP;
-  sample += BIAS;
-  let exp = 7;
-  for (let mask = 0x4000; (sample & mask) === 0 && exp > 0; mask >>= 1) exp--;
-  return (~(sign | (exp << 4) | ((sample >> (exp + 3)) & 0x0F))) & 0xFF;
-}
-
-// Convert raw 16-bit signed LE PCM at 16kHz → 8-bit mulaw at 8kHz
-function pcm16leToMulaw8(pcm) {
-  const out = Buffer.allocUnsafe(Math.floor(pcm.length / 4));
-  for (let i = 0; i < out.length; i++) {
-    const off = i * 4; // every other 16-bit sample = decimate 2:1
-    let s = (pcm[off + 1] << 8) | pcm[off];
-    if (s >= 0x8000) s -= 0x10000;
-    out[i] = linearToMulaw(s);
+// Walk a WAV/RIFF buffer and return the byte offset of the 'data' chunk payload.
+function wavDataOffset(buf) {
+  let off = 12; // skip RIFF(4) + size(4) + WAVE(4)
+  while (off + 8 <= buf.length) {
+    const tag = buf.toString('ascii', off, off + 4);
+    const sz  = buf.readUInt32LE(off + 4);
+    if (tag === 'data') return off + 8;
+    off += 8 + sz;
   }
-  return out;
+  return 44; // fallback: standard header length
 }
 
 async function fetchUlawTts(text) {
@@ -2649,11 +2636,16 @@ async function fetchUlawTts(text) {
       text,
       model_id: 'eleven_turbo_v2',
       voice_settings: { stability: 0.75, similarity_boost: 0.75, speed: 0.75 },
-      output_format: 'pcm_16000',
+      output_format: 'ulaw_8000',
     }),
   });
   if (!r.ok) { const e = await r.text().catch(() => ''); throw new Error(`ElevenLabs ${r.status}: ${e}`); }
-  return pcm16leToMulaw8(Buffer.from(await r.arrayBuffer()));
+  const raw = Buffer.from(await r.arrayBuffer());
+  // ElevenLabs may return either raw μ-law bytes or a RIFF/WAV container — unwrap if needed
+  if (raw.length >= 4 && raw.toString('ascii', 0, 4) === 'RIFF') {
+    return raw.slice(wavDataOffset(raw));
+  }
+  return raw;
 }
 
 async function getUlawTts(text) {
