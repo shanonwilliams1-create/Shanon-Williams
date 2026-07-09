@@ -148,63 +148,26 @@ async function tryUpgradeClaudeModel() {
   }
 }
 
-// phrase → { buf: Buffer, mime: string }  (WAV when pcm_16000 works, MP3 fallback)
-const ttsCache = new Map();
-
-// Fetch TTS from ElevenLabs: try pcm_16000→8kHz PCM WAV (zero Twilio transcoding),
-// fall back to mp3_44100_64 if the plan doesn't support PCM.
-async function fetchTtsEntry(text) {
-  const voice_settings = { stability: 0.75, similarity_boost: 0.75, speed: 0.75 };
-  const base    = `https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}/stream`;
-  const headers = { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' };
-  const body    = (fmt) => JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings, output_format: fmt });
-
-  // 1st choice: ulaw_8000 — G.711 μ-law 8kHz, the native phone codec.
-  //   Twilio plays this with ZERO transcoding → cleanest possible audio on calls.
-  try {
-    const r = await fetch(base, { method: 'POST', headers, body: body('ulaw_8000') });
-    if (r.ok) {
-      const raw = Buffer.from(await r.arrayBuffer());
-      console.log(`[tts] ulaw_8000 OK (${raw.length} bytes) → MULAW WAV`);
-      return { buf: buildMulawWav(raw), mime: 'audio/wav' };
-    }
-    console.warn(`[tts] ulaw_8000 ${r.status} — trying pcm_16000`);
-  } catch (e) {
-    console.warn('[tts] ulaw_8000 error, trying pcm_16000:', e.message);
-  }
-
-  // 2nd choice: pcm_16000 — average pairs → μ-law encode ourselves → MULAW WAV
-  //   Still zero Twilio transcoding; works on Creator tier and above
-  try {
-    const r = await fetch(base, { method: 'POST', headers, body: body('pcm_16000') });
-    if (r.ok) {
-      const raw  = Buffer.from(await r.arrayBuffer());
-      const ulaw = pcm16kToMulawBuf(raw);
-      console.log(`[tts] pcm_16000 OK (${raw.length} bytes) → MULAW WAV`);
-      return { buf: buildMulawWav(ulaw), mime: 'audio/wav' };
-    }
-    console.warn(`[tts] pcm_16000 ${r.status} — falling back to mp3`);
-  } catch (e) {
-    console.warn('[tts] pcm_16000 error, falling back to mp3:', e.message);
-  }
-
-  // Last resort: mp3_44100_64 — available on all plans; Twilio transcodes (may artifact)
-  const r3 = await fetch(base, { method: 'POST', headers, body: body('mp3_44100_64') });
-  if (!r3.ok) throw new Error(`ElevenLabs ${r3.status}: ${await r3.text()}`);
-  console.warn('[tts] mp3_44100_64 fallback — Twilio will transcode; quality on calls may vary');
-  return { buf: Buffer.from(await r3.arrayBuffer()), mime: 'audio/mpeg' };
-}
+const ttsCache = new Map(); // phrase → Buffer, avoids re-generating identical prompts
 
 async function warmTtsCache() {
   if (!ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) return;
   const phrases = [
+    // Rachel's opening greeting (no firm name — generic version used for demo / missing config)
     `Hello, thank you for calling. This call may be monitored or recorded for quality assurance purposes. I'm Rachel, your AI intake assistant. Briefly, what can I help you with today?`,
+    // Spanish opening greeting
     `Hola, gracias por llamar. Esta llamada puede ser monitoreada o grabada con fines de control de calidad. Soy Rachel, su asistente virtual. En pocas palabras, ¿en qué le puedo ayudar hoy?`,
+    // Routing prompt
     `Hi there! How can we help you today? You can speak with an attorney right now, schedule a phone consultation, or schedule an in-person visit. Just let me know which works best for you.`,
+    // Intake step 0 — case type
     `I want to make sure you get the right help. Can you tell me what type of legal matter this is? For example — a car accident, a criminal charge, a divorce, or an immigration issue.`,
+    // Intake step 2 — urgency (generic branch)
     `Thank you. Is this time-sensitive? For example, do you have a court date, were you recently arrested, or is there a deadline we need to know about?`,
+    // Intake step 3 — email
     `Almost done — one last thing. What is your email address? You can spell it out one letter at a time if that is easier. For example: J — O — H — N, at, G — M — A — I — L, dot, C — O — M.`,
+    // Generic fallback / hold phrase
     `Please hold for just a moment while I look into that.`,
+    // Didn't catch that
     `I'm sorry, I didn't quite catch that. Could you repeat that for me?`,
   ];
   let cached = 0;
@@ -214,7 +177,7 @@ async function warmTtsCache() {
       const entry = await fetchTtsEntry(text);
       ttsCache.set(text, entry);
       cached++;
-      console.log(`[tts-warm] Cached (${cached}/${phrases.length}): "${text.slice(0, 55)}…"`);
+      console.log(`[tts-warm] Cached (${cached}/${phrases.length}) [${entry.mime}]: "${text.slice(0, 55)}…"`);
     } catch (e) {
       console.error('[tts-warm] Failed:', e.message);
     }
@@ -2529,37 +2492,6 @@ function downsample16kTo8k(pcm16) {
   return out;
 }
 
-// Standard PCM WAV at 8kHz mono — Twilio <Play> compatible
-function buildPcm8kWav(pcm8k) {
-  const hdr = Buffer.allocUnsafe(44);
-  hdr.write('RIFF', 0, 'ascii');
-  hdr.writeUInt32LE(36 + pcm8k.length, 4);
-  hdr.write('WAVE', 8, 'ascii');
-  hdr.write('fmt ', 12, 'ascii');
-  hdr.writeUInt32LE(16, 16);
-  hdr.writeUInt16LE(1, 20);       // PCM
-  hdr.writeUInt16LE(1, 22);       // mono
-  hdr.writeUInt32LE(8000, 24);
-  hdr.writeUInt32LE(16000, 28);   // byte rate = 8000 * 2
-  hdr.writeUInt16LE(2, 32);       // block align
-  hdr.writeUInt16LE(16, 34);      // 16-bit
-  hdr.write('data', 36, 'ascii');
-  hdr.writeUInt32LE(pcm8k.length, 40);
-  return Buffer.concat([hdr, pcm8k]);
-}
-
-// Convert pcm_16000 (16-bit LE mono) to 8kHz μ-law: average pairs then G.711 encode
-function pcm16kToMulawBuf(pcm16) {
-  const n = Math.floor(pcm16.length / 4); // one output sample per pair of 16kHz samples
-  const out = Buffer.allocUnsafe(n);
-  for (let i = 0; i < n; i++) {
-    const s0 = pcm16.readInt16LE(i * 4);
-    const s1 = pcm16.readInt16LE(i * 4 + 2);
-    out[i] = linearToMulaw(Math.round((s0 + s1) / 2));
-  }
-  return out;
-}
-
 // G.711 μ-law WAV at 8kHz — native phone codec, Twilio plays with zero transcoding
 function buildMulawWav(mulawData) {
   const hdr = Buffer.allocUnsafe(44);
@@ -2579,28 +2511,84 @@ function buildMulawWav(mulawData) {
   return Buffer.concat([hdr, mulawData]);
 }
 
+// Convert pcm_16000 (16-bit LE mono 16kHz) → 8kHz μ-law:
+// average pairs of samples (2:1 decimation with box filter) then G.711 encode
+function pcm16kToMulawBuf(pcm16) {
+  const n = Math.floor(pcm16.length / 4);
+  const out = Buffer.allocUnsafe(n);
+  for (let i = 0; i < n; i++) {
+    const s0 = pcm16.readInt16LE(i * 4);
+    const s1 = pcm16.readInt16LE(i * 4 + 2);
+    out[i] = linearToMulaw(Math.round((s0 + s1) / 2));
+  }
+  return out;
+}
+
+// Fetch TTS from ElevenLabs — returns { buf: Buffer, mime: string }
+// Format priority: ulaw_8000 (zero Twilio transcoding) → pcm_16000 (we encode μ-law)
+//   → mp3_44100_64 (Twilio transcodes; last resort, all plans)
+async function fetchTtsEntry(text) {
+  const voice_settings = { stability: 0.75, similarity_boost: 0.75, speed: 0.75 };
+  const base    = `https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}/stream`;
+  const headers = { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' };
+  const body    = (fmt) => JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings, output_format: fmt });
+
+  // 1st: ulaw_8000 — ElevenLabs outputs native 8kHz μ-law; Twilio plays with zero transcoding
+  try {
+    const r = await fetch(base, { method: 'POST', headers, body: body('ulaw_8000') });
+    if (r.ok) {
+      const raw = Buffer.from(await r.arrayBuffer());
+      console.log(`[tts] ulaw_8000 OK bytes=${raw.length}`);
+      return { buf: buildMulawWav(raw), mime: 'audio/wav' };
+    }
+    console.warn(`[tts] ulaw_8000 ${r.status}`);
+  } catch (e) { console.warn('[tts] ulaw_8000:', e.message); }
+
+  // 2nd: pcm_16000 — we convert to μ-law ourselves; still zero Twilio transcoding
+  try {
+    const r = await fetch(base, { method: 'POST', headers, body: body('pcm_16000') });
+    if (r.ok) {
+      const raw  = Buffer.from(await r.arrayBuffer());
+      const ulaw = pcm16kToMulawBuf(raw);
+      console.log(`[tts] pcm_16000 OK bytes=${raw.length} → MULAW WAV`);
+      return { buf: buildMulawWav(ulaw), mime: 'audio/wav' };
+    }
+    console.warn(`[tts] pcm_16000 ${r.status}`);
+  } catch (e) { console.warn('[tts] pcm_16000:', e.message); }
+
+  // Last resort: mp3_44100_64 — available on all ElevenLabs plans
+  const r3 = await fetch(base, { method: 'POST', headers, body: body('mp3_44100_64') });
+  if (!r3.ok) throw new Error(`ElevenLabs ${r3.status}: ${await r3.text()}`);
+  const buf = Buffer.from(await r3.arrayBuffer());
+  console.warn(`[tts] mp3_44100_64 fallback bytes=${buf.length}`);
+  return { buf, mime: 'audio/mpeg' };
+}
+
 app.get('/api/tts', async (req, res) => {
   const text = (req.query.text || '').slice(0, 2000);
   if (!text) return res.status(404).end();
   if (!ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) return res.status(503).end();
 
-  const sendEntry = ({ buf, mime }) => {
-    res.setHeader('Content-Type', mime);
-    res.setHeader('Content-Length', buf.length);
+  const cached = ttsCache.get(text);
+  if (cached) {
+    res.setHeader('Content-Type', cached.mime);
+    res.setHeader('Content-Length', cached.buf.length);
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.setHeader('Accept-Ranges', 'none');
-    res.send(buf);
-  };
-
-  if (ttsCache.has(text)) return sendEntry(ttsCache.get(text));
+    return res.send(cached.buf);
+  }
 
   try {
     const entry = await fetchTtsEntry(text);
     if (ttsCache.size > 200) ttsCache.delete(ttsCache.keys().next().value);
     ttsCache.set(text, entry);
-    sendEntry(entry);
+    res.setHeader('Content-Type', entry.mime);
+    res.setHeader('Content-Length', entry.buf.length);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Accept-Ranges', 'none');
+    res.send(entry.buf);
   } catch (e) {
-    console.error('[tts]', e.message);
+    console.error('[tts] error:', e.message);
     if (!res.headersSent) res.status(500).end();
   }
 });
@@ -4991,9 +4979,7 @@ app.post('/api/phone/inbound', async (req, res) => {
     }).catch(e => console.warn('[rec] start error:', e.message));
   }
 
-  // ── Media Streams path: DISABLED — Railway's reverse proxy blocks WebSocket upgrades.
-  // Twilio's Connect<Stream> never reaches the server, leaving callers in silence.
-  // Use the Gather/<Play> path below (TTS served via /api/tts as 8kHz PCM WAV).
+  // ── Media Streams path: disabled — Railway proxy doesn't pass WS upgrades ──
   if (false && DEEPGRAM_API_KEY && ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID) {
     const wsBase = APP_URL.startsWith('https://') ? APP_URL.replace('https://', 'wss://') : APP_URL.replace('http://', 'ws://');
     const streamQs = new URLSearchParams({ token: clientToken, forward: forwardTo, tz, open, close, mode, lang, from }).toString();
@@ -5428,7 +5414,7 @@ app.post('/api/phone/recording-complete', async (req, res) => {
   }
 });
 
-// POST /api/phone/recording-ready — Twilio POSTs here when a full-call recording is available
+// POST /api/phone/recording-ready — Twilio calls this when a full-call recording is ready
 app.post('/api/phone/recording-ready', async (req, res) => {
   res.sendStatus(204);
   const callSid      = req.body?.CallSid          || '';
@@ -5437,76 +5423,51 @@ app.post('/api/phone/recording-ready', async (req, res) => {
   const duration     = parseInt(req.body?.RecordingDuration || '0', 10) || 0;
   if (!callSid || !recordingUrl) return;
   const mp3Url = recordingUrl.endsWith('.mp3') ? recordingUrl : recordingUrl + '.mp3';
-  console.log(`[rec] ready sid=...${callSid.slice(-6)} dur=${duration}s`);
   if (!dbPool) return;
   try {
-    const caller = callerRegistry.get(callSid);
+    // Look up the lead for this call to get caller info
     const { rows: leadRows } = await dbPool.query(
-      `SELECT caller_name, caller_phone, case_type, client_token FROM intakeai_leads WHERE call_sid=$1 LIMIT 1`,
-      [callSid]
+      `SELECT client_token, caller_phone, name, case_type FROM intakeai_leads WHERE call_sid=$1 LIMIT 1`, [callSid]
     ).catch(() => ({ rows: [] }));
     const lead = leadRows[0] || {};
     await dbPool.query(
       `INSERT INTO intakeai_call_recordings
-         (call_sid, client_token, caller_phone, caller_name, case_type, recording_url, recording_sid, duration_seconds)
+       (call_sid, client_token, caller_phone, caller_name, case_type, recording_url, recording_sid, duration_seconds)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-       ON CONFLICT (call_sid) DO UPDATE
-         SET recording_url=$6, recording_sid=$7, duration_seconds=$8`,
-      [
-        callSid,
-        lead.client_token || caller?.clientToken || null,
-        lead.caller_phone || caller?.phone       || null,
-        lead.caller_name  || caller?.name        || null,
-        lead.case_type    || null,
-        mp3Url, recordingSid, duration,
-      ]
+       ON CONFLICT (call_sid) DO UPDATE SET recording_url=$6, recording_sid=$7, duration_seconds=$8`,
+      [callSid, lead.client_token||null, lead.caller_phone||null, lead.name||null,
+       lead.case_type||null, mp3Url, recordingSid, duration]
     );
-    console.log(`[rec] saved sid=...${callSid.slice(-6)}`);
+    console.log(`[rec] saved callSid=...${callSid.slice(-6)} duration=${duration}s`);
   } catch (e) {
-    console.error('[rec] DB error:', e.message);
+    console.error('[rec] recording-ready DB error:', e.message);
   }
 });
 
-// GET /api/phone/recordings — list recordings for this firm (attorney-auth required)
+// GET /api/phone/recordings — list call recordings for the attorney's firm
 app.get('/api/phone/recordings', requireAttorneyAuth, async (req, res) => {
-  if (!dbPool) return res.status(503).json({ error: 'No database' });
-  const token = req.attorney.client_token;
-  const limit = Math.min(parseInt(req.query.limit, 10) || 50, 200);
-  try {
-    const { rows } = await dbPool.query(
-      `SELECT call_sid, caller_phone, caller_name, case_type, recording_url, recording_sid,
-              duration_seconds, created_at
-       FROM intakeai_call_recordings
-       WHERE client_token=$1
-       ORDER BY created_at DESC LIMIT $2`,
-      [token, limit]
-    );
-    res.json(rows);
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+  if (!dbPool) return res.json([]);
+  const { rows } = await dbPool.query(
+    `SELECT * FROM intakeai_call_recordings WHERE client_token=$1 ORDER BY created_at DESC LIMIT 100`,
+    [req.attorney.client_token]
+  ).catch(() => ({ rows: [] }));
+  res.json(rows);
 });
 
-// GET /api/phone/recordings/:callSid/audio — proxy Twilio audio (keeps credentials server-side)
+// GET /api/phone/recordings/:callSid/audio — proxy Twilio recording audio (attorney-auth)
 app.get('/api/phone/recordings/:callSid/audio', requireAttorneyAuth, async (req, res) => {
-  if (!dbPool) return res.status(503).json({ error: 'No database' });
-  const token   = req.attorney.client_token;
-  const callSid = req.params.callSid;
-  try {
-    const { rows } = await dbPool.query(
-      `SELECT recording_url FROM intakeai_call_recordings WHERE call_sid=$1 AND client_token=$2`,
-      [callSid, token]
-    );
-    if (!rows[0]?.recording_url) return res.status(404).json({ error: 'Recording not found' });
-    const auth = Buffer.from(`${TWILIO_SID}:${TWILIO_TOKEN}`).toString('base64');
-    const upstream = await fetch(rows[0].recording_url, { headers: { Authorization: `Basic ${auth}` } });
-    if (!upstream.ok) return res.status(502).json({ error: `Twilio ${upstream.status}` });
-    res.setHeader('Content-Type', 'audio/mpeg');
-    res.setHeader('Cache-Control', 'private, max-age=3600');
-    upstream.body.pipe(res);
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+  if (!dbPool) return res.status(503).end();
+  const { rows } = await dbPool.query(
+    `SELECT recording_url FROM intakeai_call_recordings WHERE call_sid=$1 AND client_token=$2`,
+    [req.params.callSid, req.attorney.client_token]
+  ).catch(() => ({ rows: [] }));
+  if (!rows.length || !rows[0].recording_url) return res.status(404).end();
+  const auth = Buffer.from(`${TWILIO_SID}:${TWILIO_TOKEN}`).toString('base64');
+  const upstream = await fetch(rows[0].recording_url, { headers: { Authorization: `Basic ${auth}` } });
+  if (!upstream.ok) return res.status(upstream.status).end();
+  res.setHeader('Content-Type', upstream.headers.get('content-type') || 'audio/mpeg');
+  const ab = await upstream.arrayBuffer();
+  res.send(Buffer.from(ab));
 });
 
 // POST /api/phone/status — Twilio calls this when a call ends (configure as Status Callback URL)
@@ -5542,6 +5503,7 @@ app.post('/api/phone/status', async (req, res) => {
       description:   session.description || null,
       urgency:       session.urgency     || null,
       score:         40,
+      call_sid:      callSid || null,
       source:        'phone-partial',
       attorneys:     session.attorneys   || [],
     });
@@ -7142,8 +7104,7 @@ async function saveLead(leadData) {
          normalizedScore, leadData.source||'phone',
          leadData.preferred_attorney||null,
          leadData.preferred_contact||null, leadData.caller_phone||null,
-         leadData.caller_state||null, resolvedOfficeId,
-         leadData.call_sid||null]
+         leadData.caller_state||null, resolvedOfficeId, leadData.call_sid||null]
       );
       // Log lead creation to activity timeline
       logLeadActivity(leadToken, leadData.client_token, 'created',
@@ -8279,28 +8240,6 @@ app.post('/api/attorney/verify-2fa', async (req, res) => {
   }
 });
 
-// POST /api/attorney/resend-2fa-email — resend the 2FA code to attorney email
-app.post('/api/attorney/resend-2fa-email', async (req, res) => {
-  const { tempToken } = req.body || {};
-  if (!tempToken) return res.status(400).json({ error: 'tempToken required' });
-  if (!dbPool) return res.status(503).json({ error: 'No database' });
-  try {
-    const { rows } = await dbPool.query(
-      `SELECT c.code, c.attorney_token, a.email FROM intakeai_2fa_codes c
-       JOIN intakeai_attorneys a ON a.attorney_token = c.attorney_token
-       WHERE c.temp_token=$1 AND c.used=FALSE AND c.expires_at > NOW()`,
-      [tempToken]
-    );
-    if (!rows.length) return res.status(401).json({ error: 'Code expired — please log in again' });
-    await sendNotification(rows[0].email, 'IntakeAI — Your Login Code',
-      `Your IntakeAI login code is: ${rows[0].code}\n\nThis code expires in 10 minutes. Do not share it with anyone.`
-    );
-    res.json({ ok: true });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
 // POST /api/attorney/logout
 app.post('/api/attorney/logout', async (req, res) => {
   const cookies = parseCookies(req);
@@ -8438,7 +8377,7 @@ app.post('/api/attorney/set-password', async (req, res) => {
     );
     await auditLog(rows[0].attorney_token, 'password_set', null, req.ip);
 
-    // Auto-login: create a session so the user goes straight to the dashboard (no 2FA needed)
+    // Auto-login: create a session so the user goes straight to the dashboard (no 2FA)
     const sessionToken = generateToken();
     const expires = new Date(Date.now() + 8 * 3600 * 1000).toISOString();
     await dbPool.query(
@@ -8450,6 +8389,28 @@ app.post('/api/attorney/set-password', async (req, res) => {
     await auditLog(rows[0].attorney_token, 'login_via_reset', null, req.ip);
 
     res.json({ ok: true, sessionCreated: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// POST /api/attorney/resend-2fa-email — resend the 2FA code to attorney email
+app.post('/api/attorney/resend-2fa-email', async (req, res) => {
+  const { tempToken } = req.body || {};
+  if (!tempToken) return res.status(400).json({ error: 'tempToken required' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT c.code, c.attorney_token, a.email FROM intakeai_2fa_codes c
+       JOIN intakeai_attorneys a ON a.attorney_token = c.attorney_token
+       WHERE c.temp_token=$1 AND c.used=FALSE AND c.expires_at > NOW()`,
+      [tempToken]
+    );
+    if (!rows.length) return res.status(401).json({ error: 'Code expired — please log in again' });
+    await sendNotification(rows[0].email, 'IntakeAI — Your Login Code',
+      `Your IntakeAI login code is: ${rows[0].code}\n\nThis code expires in 10 minutes. Do not share it with anyone.`
+    );
+    res.json({ ok: true });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -10728,6 +10689,21 @@ async function initDb() {
         created_at     TIMESTAMPTZ DEFAULT NOW()
       )
     `);
+    await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS call_sid TEXT`);
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS intakeai_call_recordings (
+        id               SERIAL PRIMARY KEY,
+        call_sid         TEXT UNIQUE NOT NULL,
+        client_token     TEXT,
+        caller_phone     TEXT,
+        caller_name      TEXT,
+        case_type        TEXT,
+        recording_url    TEXT,
+        recording_sid    TEXT,
+        duration_seconds INTEGER DEFAULT 0,
+        created_at       TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
     console.log('DB: all IntakeAI tables ready');
     await ensureAnalysisColumns();
     await dbPool.query(`
@@ -10907,22 +10883,6 @@ async function initDb() {
         key        TEXT PRIMARY KEY,
         value      TEXT NOT NULL,
         updated_at TIMESTAMPTZ DEFAULT NOW()
-      )
-    `);
-    // Call recordings — full call audio captured via Twilio recording API
-    await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS call_sid TEXT`);
-    await dbPool.query(`
-      CREATE TABLE IF NOT EXISTS intakeai_call_recordings (
-        id               SERIAL PRIMARY KEY,
-        call_sid         TEXT UNIQUE NOT NULL,
-        client_token     TEXT,
-        caller_phone     TEXT,
-        caller_name      TEXT,
-        case_type        TEXT,
-        recording_url    TEXT,
-        recording_sid    TEXT,
-        duration_seconds INTEGER DEFAULT 0,
-        created_at       TIMESTAMPTZ DEFAULT NOW()
       )
     `);
   } catch (e) {
