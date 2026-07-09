@@ -12,6 +12,7 @@ export default function SetPassword() {
   const [loading, setLoading]     = useState(false);
   const [error, setError]         = useState('');
   const [done, setDone]           = useState(false);
+  const [autoLogin, setAutoLogin] = useState(false);
 
   const rules = [
     { label: 'At least 8 characters',     ok: password.length >= 8 },
@@ -32,8 +33,9 @@ export default function SetPassword() {
       });
       const data = await res.json();
       if (!res.ok) { setError(data.error || 'Failed to set password'); return; }
+      setAutoLogin(!!data.sessionCreated);
       setDone(true);
-      setTimeout(() => nav('/attorney/login'), 2500);
+      setTimeout(() => nav(data.sessionCreated ? '/attorney/dashboard' : '/attorney/login'), 1500);
     } catch {
       setError('Network error — please try again.');
     } finally {
@@ -56,7 +58,9 @@ export default function SetPassword() {
           <Check size={28} className="text-green-600" />
         </div>
         <h2 className="text-xl font-bold text-gray-900 mb-2">Password set!</h2>
-        <p className="text-sm text-gray-500">Redirecting you to sign in…</p>
+        <p className="text-sm text-gray-500">
+          {autoLogin ? 'Taking you to your dashboard…' : 'Redirecting you to sign in…'}
+        </p>
       </div>
     </div>
   );

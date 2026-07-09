@@ -1220,6 +1220,10 @@ export default function AttorneyDashboard() {
   const [dndLoading, setDndLoading]     = useState(false);
   // Onboarding wizard (starter tier only, shown on first login)
   const [showWizard, setShowWizard]     = useState(false);
+  // Call recordings
+  const [recordings, setRecordings]         = useState([]);
+  const [recordingsFetched, setRecordingsFetched] = useState(false);
+  const [recordingsLoading, setRecordingsLoading] = useState(false);
 
   const fetchMe = useCallback(async () => {
     try {
@@ -1235,6 +1239,17 @@ export default function AttorneyDashboard() {
       nav('/attorney/login');
     }
   }, [nav]);
+
+  const fetchRecordings = useCallback(async () => {
+    setRecordingsLoading(true);
+    try {
+      const res = await fetch('/api/phone/recordings', { credentials: 'include' });
+      if (res.ok) { const d = await res.json(); setRecordings(d); }
+    } catch {} finally {
+      setRecordingsLoading(false);
+      setRecordingsFetched(true);
+    }
+  }, []);
 
   const fetchDnd = useCallback(async () => {
     try {
@@ -4867,8 +4882,9 @@ export default function AttorneyDashboard() {
   }, [fetchLeads, fetchVoicemails]);
 
   useEffect(() => {
-    if (tab === 'phone'    && !phoneFetched)         fetchPhoneSettings();
-    if (tab === 'billing'  && !billingFetched)      fetchBillingStatus();
+    if (tab === 'phone'      && !phoneFetched)      fetchPhoneSettings();
+    if (tab === 'recordings' && !recordingsFetched) fetchRecordings();
+    if (tab === 'billing'    && !billingFetched)    fetchBillingStatus();
     if (tab === 'fleet'    && !fleetFetched)         fetchFleet();
     if (tab === 'audit'    && !auditFetched)          fetchAudit();
     if (tab === 'audit'    && !activeFetched)         fetchActiveCases();
@@ -5206,8 +5222,9 @@ export default function AttorneyDashboard() {
                 { id: 'home',       label: '🏠 Home' },
                 { id: 'new',        label: `New (${leads.length})` },
                 { id: 'mine',       label: `My Leads (${myLeads.length})` },
-                { id: 'voicemail',  label: 'Voicemail', badge: unheardCount },
-                { id: 'phone',      label: '📞 Rachel' },
+                { id: 'voicemail',   label: 'Voicemail', badge: unheardCount },
+                { id: 'recordings',  label: '🎙️ Recordings' },
+                { id: 'phone',       label: '📞 Rachel' },
                 { id: 'widget',     label: '🟣 Widget' },
                 { id: 'vip',        label: 'VIP' },
                 { id: 'connectors', label: 'Connectors' },
@@ -5316,6 +5333,65 @@ export default function AttorneyDashboard() {
               ))}
             </div>
           )
+        )}
+
+        {/* Call Recordings tab */}
+        {tab === 'recordings' && (
+          <div>
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h2 className="text-lg font-bold text-gray-900">Call Recordings</h2>
+                <p className="text-sm text-gray-500 mt-0.5">Every call Rachel handles is recorded. Recordings appear here after the call ends.</p>
+              </div>
+              <button onClick={fetchRecordings}
+                className="flex items-center gap-1.5 text-xs text-gray-400 hover:text-gray-600 transition-colors">
+                <RefreshCw size={12} /> Refresh
+              </button>
+            </div>
+            {recordingsLoading ? (
+              <div className="text-center py-16 text-gray-400 text-sm">Loading recordings…</div>
+            ) : recordings.length === 0 ? (
+              <div className="text-center py-16">
+                <Phone size={32} className="mx-auto text-gray-300 mb-3" />
+                <p className="text-gray-500 text-sm font-medium">No recordings yet</p>
+                <p className="text-gray-400 text-xs mt-1">New recordings appear here after each call ends — usually within a minute.</p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {recordings.map(rec => (
+                  <div key={rec.call_sid} className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4">
+                    <div className="flex items-start justify-between gap-3 mb-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-full bg-violet-100 flex items-center justify-center flex-shrink-0">
+                          <Phone size={16} className="text-violet-600" />
+                        </div>
+                        <div>
+                          <p className="font-semibold text-gray-900">{rec.caller_name || 'Unknown caller'}</p>
+                          <p className="text-sm text-gray-500">{rec.caller_phone || 'No number'}</p>
+                          <div className="flex items-center gap-3 mt-1 text-xs text-gray-400">
+                            <span className="flex items-center gap-1"><Clock size={11} />{timeAgo(rec.created_at)}</span>
+                            {rec.duration_seconds > 0 && <span>{formatDuration(rec.duration_seconds)}</span>}
+                            {rec.case_type && <span className="capitalize">{rec.case_type.replace(/_/g,' ')}</span>}
+                          </div>
+                        </div>
+                      </div>
+                      {rec.caller_phone && (
+                        <a href={`tel:${rec.caller_phone}`}
+                          className="flex items-center gap-1.5 px-3 py-1.5 bg-green-50 hover:bg-green-100 border border-green-200 text-green-700 text-sm font-medium rounded-lg transition-colors flex-shrink-0">
+                          <Phone size={13} /> Call back
+                        </a>
+                      )}
+                    </div>
+                    <div className="rounded-xl bg-gray-50 border border-gray-200 p-3">
+                      <p className="text-xs font-semibold text-gray-500 mb-2">Call recording</p>
+                      <audio controls preload="none" className="w-full h-10"
+                        src={`/api/phone/recordings/${rec.call_sid}/audio`} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         )}
 
         {/* Rachel phone settings tab */}

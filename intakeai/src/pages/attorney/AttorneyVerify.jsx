@@ -11,6 +11,8 @@ export default function AttorneyVerify() {
   const [remember, setRemember]     = useState(false);
   const [loading, setLoading]       = useState(false);
   const [error, setError]           = useState('');
+  const [resendLoading, setResendLoading] = useState(false);
+  const [resendDone, setResendDone]       = useState(false);
   const refs = Array.from({ length: 6 }, () => useRef(null));
 
   const handleDigit = (i, val) => {
@@ -30,6 +32,20 @@ export default function AttorneyVerify() {
     if (pasted.length === 6) {
       setDigits(pasted.split(''));
       refs[5].current?.focus();
+    }
+  };
+
+  const resendEmail = async () => {
+    setResendLoading(true);
+    setResendDone(false);
+    try {
+      await fetch('/api/attorney/resend-2fa-email', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tempToken }),
+      });
+      setResendDone(true);
+    } catch { /* silent */ } finally {
+      setResendLoading(false);
     }
   };
 
@@ -105,8 +121,19 @@ export default function AttorneyVerify() {
             </button>
           </form>
 
+          <div className="mt-5 border-t border-gray-100 pt-4">
+            {resendDone ? (
+              <p className="text-xs text-green-600">Code sent to your email — check your inbox.</p>
+            ) : (
+              <button onClick={resendEmail} disabled={resendLoading}
+                className="text-sm text-violet-500 hover:text-violet-700 disabled:opacity-50">
+                {resendLoading ? 'Sending…' : "Didn't get it? Send code to email instead"}
+              </button>
+            )}
+          </div>
+
           <button onClick={() => nav('/attorney/login')}
-            className="mt-4 text-sm text-gray-400 hover:text-gray-600">
+            className="mt-3 text-sm text-gray-400 hover:text-gray-600">
             ← Back to login
           </button>
         </div>
