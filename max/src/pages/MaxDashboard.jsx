@@ -4575,6 +4575,580 @@ function TradeTab() {
   );
 }
 
+// ── Wishlist Tab ──────────────────────────────────────────────────────────────
+const WISH_PRIORITIES = ['need','want','nice'];
+const WISH_PRIORITY_LABELS = { need:'🔴 Need', want:'🟡 Want', nice:'🟢 Nice to Have' };
+
+function WishlistTab() {
+  const [items, setItems] = useState([]);
+  const [form, setForm] = useState({ name:'', description:'', price_est:'', priority:'want', url:'' });
+  const [adding, setAdding] = useState(false);
+  const [suggestion, setSuggestion] = useState(null);
+  const [sugLoading, setSugLoading] = useState(null);
+
+  useEffect(() => { loadItems(); }, []);
+
+  async function loadItems() {
+    const r = await fetch('/api/wishlist'); const d = await r.json();
+    if (Array.isArray(d)) setItems(d);
+  }
+
+  async function addItem() {
+    if (!form.name.trim()) return;
+    setAdding(true);
+    await fetch('/api/wishlist', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(form) });
+    setForm({ name:'', description:'', price_est:'', priority:'want', url:'' });
+    await loadItems(); setAdding(false);
+  }
+
+  async function toggleBought(id, bought) {
+    await fetch(`/api/wishlist/${id}`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ bought: !bought }) });
+    loadItems();
+  }
+
+  async function remove(id) {
+    await fetch(`/api/wishlist/${id}`, { method:'DELETE' }); loadItems();
+  }
+
+  async function suggest(item) {
+    setSugLoading(item.id); setSuggestion(null);
+    const r = await fetch(`/api/wishlist/${item.id}/suggest`, { method:'POST' });
+    const d = await r.json();
+    setSuggestion({ id: item.id, text: d.suggestion || d.error });
+    setSugLoading(null);
+  }
+
+  const inp = { width:'100%', padding:'0.6rem 0.8rem', borderRadius:'0.65rem', border:'1px solid rgba(255,255,255,0.1)', background:'rgba(255,255,255,0.05)', color:'#fff', fontSize:'0.85rem', outline:'none', boxSizing:'border-box' };
+
+  const active = items.filter(i => !i.bought);
+  const bought = items.filter(i => i.bought);
+
+  return (
+    <div style={{ maxWidth:520, margin:'0 auto', padding:'2rem 1.25rem 6rem' }}>
+      <div style={{ textAlign:'center', marginBottom:'1.5rem' }}>
+        <div style={{ fontSize:'2.5rem', marginBottom:'0.35rem' }}>🎁</div>
+        <h1 style={{ fontWeight:900, fontSize:'clamp(1.4rem,5vw,1.9rem)', margin:'0 0 0.3rem', background:'linear-gradient(90deg,#f472b6,#a78bfa)', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent' }}>Wish List</h1>
+        <p style={{ color:'#64748b', fontSize:'0.82rem', margin:0 }}>Tell MAX what you want — it'll help you find it cheaper.</p>
+      </div>
+
+      {/* Add form */}
+      <div style={{ background:'rgba(255,255,255,0.04)', border:'1px solid rgba(255,255,255,0.09)', borderRadius:'1.25rem', padding:'1.1rem', marginBottom:'1.25rem', display:'flex', flexDirection:'column', gap:'0.65rem' }}>
+        <input style={inp} placeholder="Item name" value={form.name} onChange={e => setForm(f=>({...f,name:e.target.value}))} />
+        <input style={inp} placeholder="Notes (optional)" value={form.description} onChange={e => setForm(f=>({...f,description:e.target.value}))} />
+        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'0.5rem' }}>
+          <input style={inp} placeholder="Budget $" type="number" value={form.price_est} onChange={e => setForm(f=>({...f,price_est:e.target.value}))} />
+          <select style={{ ...inp, appearance:'none' }} value={form.priority} onChange={e => setForm(f=>({...f,priority:e.target.value}))}>
+            {WISH_PRIORITIES.map(p => <option key={p} value={p}>{WISH_PRIORITY_LABELS[p]}</option>)}
+          </select>
+        </div>
+        <button onClick={addItem} disabled={adding || !form.name.trim()} style={{ padding:'0.7rem', borderRadius:'0.85rem', border:'none', background:'linear-gradient(135deg,#f472b6,#a78bfa)', color:'#fff', fontWeight:900, fontSize:'0.9rem', cursor:'pointer' }}>
+          {adding ? 'Adding…' : '+ Add to List'}
+        </button>
+      </div>
+
+      {/* Active items */}
+      {active.map(item => (
+        <div key={item.id} style={{ background:'rgba(255,255,255,0.03)', border:'1px solid rgba(255,255,255,0.08)', borderRadius:'1rem', padding:'0.9rem', marginBottom:'0.6rem' }}>
+          <div style={{ display:'flex', alignItems:'flex-start', gap:'0.75rem' }}>
+            <button onClick={() => toggleBought(item.id, item.bought)} style={{ width:22, height:22, borderRadius:6, border:'2px solid rgba(255,255,255,0.2)', background:'transparent', cursor:'pointer', flexShrink:0, marginTop:2 }} />
+            <div style={{ flex:1 }}>
+              <div style={{ fontWeight:700, color:'#f1f5f9', fontSize:'0.92rem' }}>{item.name}</div>
+              {item.description && <div style={{ fontSize:'0.78rem', color:'#64748b', marginTop:2 }}>{item.description}</div>}
+              <div style={{ display:'flex', gap:'0.5rem', marginTop:'0.4rem', flexWrap:'wrap' }}>
+                <span style={{ fontSize:'0.7rem', fontWeight:700, padding:'0.15rem 0.5rem', borderRadius:999, background:'rgba(255,255,255,0.07)', color:'#94a3b8' }}>{WISH_PRIORITY_LABELS[item.priority]}</span>
+                {item.price_est && <span style={{ fontSize:'0.7rem', color:'#10b981', fontWeight:700 }}>${parseFloat(item.price_est).toFixed(0)} budget</span>}
+              </div>
+            </div>
+            <div style={{ display:'flex', gap:'0.35rem', flexShrink:0 }}>
+              <button onClick={() => suggest(item)} disabled={sugLoading === item.id} style={{ padding:'0.3rem 0.55rem', borderRadius:'0.5rem', border:'1px solid rgba(167,139,250,0.3)', background:'rgba(167,139,250,0.1)', color:'#a78bfa', fontSize:'0.7rem', fontWeight:700, cursor:'pointer' }}>
+                {sugLoading === item.id ? '…' : '💡'}
+              </button>
+              <button onClick={() => remove(item.id)} style={{ padding:'0.3rem 0.5rem', borderRadius:'0.5rem', border:'none', background:'rgba(239,68,68,0.1)', color:'#f87171', fontSize:'0.7rem', cursor:'pointer' }}>✕</button>
+            </div>
+          </div>
+          {suggestion?.id === item.id && (
+            <div style={{ marginTop:'0.75rem', background:'rgba(167,139,250,0.08)', border:'1px solid rgba(167,139,250,0.2)', borderRadius:'0.75rem', padding:'0.75rem', fontSize:'0.8rem', color:'#cbd5e1', lineHeight:1.6, whiteSpace:'pre-wrap' }}>
+              {suggestion.text}
+            </div>
+          )}
+        </div>
+      ))}
+
+      {bought.length > 0 && (
+        <div style={{ marginTop:'1.25rem' }}>
+          <p style={{ fontSize:'0.68rem', fontWeight:800, color:'#374151', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'0.5rem' }}>Got It ✓</p>
+          {bought.map(item => (
+            <div key={item.id} style={{ display:'flex', alignItems:'center', gap:'0.6rem', padding:'0.5rem 0', borderBottom:'1px solid rgba(255,255,255,0.04)', opacity:0.45 }}>
+              <button onClick={() => toggleBought(item.id, item.bought)} style={{ width:18, height:18, borderRadius:4, border:'none', background:'#10b981', cursor:'pointer', flexShrink:0 }}>✓</button>
+              <span style={{ flex:1, color:'#64748b', fontSize:'0.85rem', textDecoration:'line-through' }}>{item.name}</span>
+              <button onClick={() => remove(item.id)} style={{ padding:'0.2rem 0.4rem', borderRadius:'0.4rem', border:'none', background:'transparent', color:'#475569', fontSize:'0.7rem', cursor:'pointer' }}>✕</button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {items.length === 0 && (
+        <div style={{ textAlign:'center', color:'#374151', fontSize:'0.85rem', padding:'3rem 0' }}>Your wish list is empty — add something!</div>
+      )}
+    </div>
+  );
+}
+
+// ── Interview Prep Tab ────────────────────────────────────────────────────────
+function InterviewTab() {
+  const [view, setView] = useState('prep'); // prep | mock
+  const [form, setForm] = useState({ job_title:'', company:'', job_description:'', background:'' });
+  const [prep, setPrep] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [mockQ, setMockQ] = useState('');
+  const [mockA, setMockA] = useState('');
+  const [feedback, setFeedback] = useState('');
+  const [fbLoading, setFbLoading] = useState(false);
+
+  const SAMPLE_QUESTIONS = [
+    'Tell me about yourself.',
+    'Why do you want to work here?',
+    'What\'s your greatest weakness?',
+    'Where do you see yourself in 5 years?',
+    'Tell me about a challenge you overcame.',
+    'Why are you leaving your current job?',
+    'What\'s your expected salary?',
+    'Why should we hire you?',
+  ];
+
+  async function generatePrep() {
+    if (!form.job_title.trim()) { alert('Enter the job title first.'); return; }
+    setLoading(true); setPrep('');
+    try {
+      const r = await fetch('/api/interview/prep', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(form) });
+      const d = await r.json();
+      setPrep(d.prep || d.error || 'Something went wrong.');
+    } catch { setPrep('Could not connect. Try again.'); }
+    setLoading(false);
+  }
+
+  async function getFeedback() {
+    if (!mockQ.trim() || !mockA.trim()) { alert('Enter a question and your answer.'); return; }
+    setFbLoading(true); setFeedback('');
+    try {
+      const r = await fetch('/api/interview/mock', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ job_title: form.job_title, question: mockQ, answer: mockA }) });
+      const d = await r.json();
+      setFeedback(d.feedback || d.error || 'Something went wrong.');
+    } catch { setFeedback('Could not connect.'); }
+    setFbLoading(false);
+  }
+
+  const inp = { width:'100%', padding:'0.65rem 0.85rem', borderRadius:'0.7rem', border:'1px solid rgba(255,255,255,0.1)', background:'rgba(255,255,255,0.05)', color:'#fff', fontSize:'0.86rem', outline:'none', boxSizing:'border-box' };
+  const lbl = { fontSize:'0.66rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', display:'block', marginBottom:'0.3rem' };
+
+  return (
+    <div style={{ maxWidth:560, margin:'0 auto', padding:'2rem 1.25rem 6rem' }}>
+      <div style={{ textAlign:'center', marginBottom:'1.5rem' }}>
+        <div style={{ fontSize:'2.5rem', marginBottom:'0.35rem' }}>💼</div>
+        <h1 style={{ fontWeight:900, fontSize:'clamp(1.4rem,5vw,1.9rem)', margin:'0 0 0.3rem', background:'linear-gradient(90deg,#38bdf8,#818cf8)', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent' }}>Interview Prep</h1>
+        <p style={{ color:'#64748b', fontSize:'0.82rem', margin:0 }}>Get ready. MAX coaches you like a pro.</p>
+      </div>
+
+      {/* Sub-tabs */}
+      <div style={{ display:'flex', gap:'0.5rem', marginBottom:'1.25rem' }}>
+        {[['prep','📋 Prep Guide'],['mock','🎤 Mock Interview']].map(([id,label]) => (
+          <button key={id} onClick={() => setView(id)} style={{ flex:1, padding:'0.6rem', borderRadius:'0.75rem', border:'none', background: view===id ? 'linear-gradient(135deg,#38bdf8,#818cf8)' : 'rgba(255,255,255,0.06)', color: view===id ? '#fff' : '#64748b', fontWeight:800, fontSize:'0.82rem', cursor:'pointer' }}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {view === 'prep' && (
+        <div style={{ display:'flex', flexDirection:'column', gap:'0.85rem' }}>
+          <div>
+            <label style={lbl}>Job Title *</label>
+            <input style={inp} placeholder="Software Engineer, Sales Manager…" value={form.job_title} onChange={e => setForm(f=>({...f,job_title:e.target.value}))} />
+          </div>
+          <div>
+            <label style={lbl}>Company</label>
+            <input style={inp} placeholder="Google, local startup, non-profit…" value={form.company} onChange={e => setForm(f=>({...f,company:e.target.value}))} />
+          </div>
+          <div>
+            <label style={lbl}>Job Description (paste it)</label>
+            <textarea style={{ ...inp, resize:'none', height:90, lineHeight:1.5 }} placeholder="Paste the job posting here for tailored prep…" value={form.job_description} onChange={e => setForm(f=>({...f,job_description:e.target.value}))} />
+          </div>
+          <div>
+            <label style={lbl}>Your Background (optional)</label>
+            <textarea style={{ ...inp, resize:'none', height:70, lineHeight:1.5 }} placeholder="Years of experience, key skills, past roles…" value={form.background} onChange={e => setForm(f=>({...f,background:e.target.value}))} />
+          </div>
+          <button onClick={generatePrep} disabled={loading} style={{ padding:'0.9rem', borderRadius:'1rem', border:'none', background: loading ? '#1e1e30' : 'linear-gradient(135deg,#38bdf8,#818cf8)', color: loading ? '#475569' : '#fff', fontWeight:900, fontSize:'0.95rem', cursor: loading ? 'default' : 'pointer' }}>
+            {loading ? '⏳ MAX is prepping you…' : '🚀 Generate Prep Guide'}
+          </button>
+          {prep && (
+            <div style={{ background:'rgba(56,189,248,0.07)', border:'1px solid rgba(56,189,248,0.2)', borderRadius:'1.25rem', padding:'1.25rem', fontSize:'0.83rem', color:'#cbd5e1', lineHeight:1.75, whiteSpace:'pre-wrap' }}>
+              {prep}
+            </div>
+          )}
+        </div>
+      )}
+
+      {view === 'mock' && (
+        <div style={{ display:'flex', flexDirection:'column', gap:'0.85rem' }}>
+          <p style={{ color:'#64748b', fontSize:'0.82rem', margin:0 }}>Pick a question or write your own, answer it, and MAX grades you.</p>
+          <div>
+            <label style={lbl}>Question</label>
+            <select style={{ ...inp, appearance:'none', marginBottom:'0.4rem' }} onChange={e => { if (e.target.value) setMockQ(e.target.value); }}>
+              <option value="">— Pick a common question —</option>
+              {SAMPLE_QUESTIONS.map(q => <option key={q} value={q}>{q}</option>)}
+            </select>
+            <input style={inp} placeholder="Or type your own question" value={mockQ} onChange={e => setMockQ(e.target.value)} />
+          </div>
+          <div>
+            <label style={lbl}>Your Answer</label>
+            <textarea style={{ ...inp, resize:'none', height:100, lineHeight:1.5 }} placeholder="Answer as if you're in the interview…" value={mockA} onChange={e => setMockA(e.target.value)} />
+          </div>
+          <button onClick={getFeedback} disabled={fbLoading} style={{ padding:'0.85rem', borderRadius:'1rem', border:'none', background: fbLoading ? '#1e1e30' : 'linear-gradient(135deg,#818cf8,#f472b6)', color: fbLoading ? '#475569' : '#fff', fontWeight:900, fontSize:'0.9rem', cursor: fbLoading ? 'default' : 'pointer' }}>
+            {fbLoading ? '⏳ Grading…' : '🎯 Get Feedback'}
+          </button>
+          {feedback && (
+            <div style={{ background:'rgba(129,140,248,0.08)', border:'1px solid rgba(129,140,248,0.2)', borderRadius:'1.25rem', padding:'1.25rem', fontSize:'0.83rem', color:'#cbd5e1', lineHeight:1.75, whiteSpace:'pre-wrap' }}>
+              {feedback}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Accounting Tab ────────────────────────────────────────────────────────────
+const ACCT_CATS = {
+  income:  ['Salary','Freelance','Business','Investment','Rental','Gift','Other Income'],
+  expense: ['Housing','Food','Transport','Utilities','Healthcare','Entertainment','Shopping','Education','Savings','Debt','Other'],
+};
+
+function AccountingTab() {
+  const [entries, setEntries] = useState([]);
+  const [summary, setSummary] = useState([]);
+  const [view, setView] = useState('dashboard'); // dashboard | add | history
+  const [form, setForm] = useState({ type:'expense', amount:'', category:'Food', description:'', entry_date:'' });
+  const [saving, setSaving] = useState(false);
+  const [currentMonth] = useState(() => new Date().toISOString().slice(0,7));
+
+  useEffect(() => { loadData(); }, []);
+
+  async function loadData() {
+    const [eRes, sRes] = await Promise.all([
+      fetch(`/api/accounting/entries?month=${currentMonth}`).then(r=>r.json()),
+      fetch('/api/accounting/summary').then(r=>r.json()),
+    ]);
+    if (Array.isArray(eRes)) setEntries(eRes);
+    if (Array.isArray(sRes)) setSummary(sRes);
+  }
+
+  async function addEntry() {
+    if (!form.amount || !form.category) return;
+    setSaving(true);
+    await fetch('/api/accounting/entries', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(form) });
+    setForm(f => ({ ...f, amount:'', description:'' }));
+    await loadData(); setSaving(false); setView('dashboard');
+  }
+
+  async function removeEntry(id) {
+    await fetch(`/api/accounting/entries/${id}`, { method:'DELETE' }); loadData();
+  }
+
+  const thisMonth = summary[0] || { income:0, expenses:0 };
+  const balance = parseFloat(thisMonth.income||0) - parseFloat(thisMonth.expenses||0);
+
+  const inp = { width:'100%', padding:'0.65rem 0.85rem', borderRadius:'0.7rem', border:'1px solid rgba(255,255,255,0.1)', background:'rgba(255,255,255,0.05)', color:'#fff', fontSize:'0.86rem', outline:'none', boxSizing:'border-box' };
+  const lbl = { fontSize:'0.66rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', display:'block', marginBottom:'0.3rem' };
+
+  return (
+    <div style={{ maxWidth:520, margin:'0 auto', padding:'2rem 1.25rem 6rem' }}>
+      <div style={{ textAlign:'center', marginBottom:'1.25rem' }}>
+        <div style={{ fontSize:'2.5rem', marginBottom:'0.35rem' }}>📊</div>
+        <h1 style={{ fontWeight:900, fontSize:'clamp(1.4rem,5vw,1.9rem)', margin:'0 0 0.3rem', background:'linear-gradient(90deg,#10b981,#38bdf8)', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent' }}>Accounting</h1>
+      </div>
+
+      {/* Sub-tabs */}
+      <div style={{ display:'flex', gap:'0.4rem', marginBottom:'1.25rem' }}>
+        {[['dashboard','📊'],['add','➕'],['history','📋']].map(([id,icon]) => (
+          <button key={id} onClick={() => setView(id)} style={{ flex:1, padding:'0.55rem', borderRadius:'0.7rem', border:'none', background: view===id ? 'linear-gradient(135deg,#10b981,#38bdf8)' : 'rgba(255,255,255,0.06)', color: view===id ? '#fff' : '#64748b', fontWeight:800, fontSize:'0.9rem', cursor:'pointer' }}>
+            {icon}
+          </button>
+        ))}
+      </div>
+
+      {view === 'dashboard' && (
+        <div style={{ display:'flex', flexDirection:'column', gap:'0.85rem' }}>
+          {/* Balance cards */}
+          <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:'0.5rem' }}>
+            {[
+              { label:'Income', value: parseFloat(thisMonth.income||0), color:'#10b981' },
+              { label:'Expenses', value: parseFloat(thisMonth.expenses||0), color:'#f87171' },
+              { label:'Balance', value: balance, color: balance >= 0 ? '#10b981' : '#f87171' },
+            ].map(c => (
+              <div key={c.label} style={{ background:'rgba(255,255,255,0.04)', border:'1px solid rgba(255,255,255,0.08)', borderRadius:'1rem', padding:'0.85rem 0.5rem', textAlign:'center' }}>
+                <div style={{ fontSize:'0.65rem', color:'#64748b', fontWeight:800, textTransform:'uppercase', letterSpacing:'0.05em', marginBottom:'0.3rem' }}>{c.label}</div>
+                <div style={{ fontSize:'1rem', fontWeight:900, color:c.color, fontVariantNumeric:'tabular-nums' }}>${Math.abs(c.value).toFixed(0)}</div>
+              </div>
+            ))}
+          </div>
+
+          {/* Monthly history */}
+          {summary.length > 0 && (
+            <div style={{ background:'rgba(255,255,255,0.03)', border:'1px solid rgba(255,255,255,0.07)', borderRadius:'1rem', padding:'0.9rem' }}>
+              <p style={{ fontSize:'0.68rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', margin:'0 0 0.65rem' }}>Monthly History</p>
+              {summary.map(m => {
+                const bal = parseFloat(m.income||0) - parseFloat(m.expenses||0);
+                return (
+                  <div key={m.month} style={{ display:'flex', alignItems:'center', gap:'0.5rem', padding:'0.4rem 0', borderBottom:'1px solid rgba(255,255,255,0.04)' }}>
+                    <span style={{ fontSize:'0.8rem', color:'#94a3b8', minWidth:60, fontVariantNumeric:'tabular-nums' }}>{m.month}</span>
+                    <span style={{ fontSize:'0.78rem', color:'#10b981', fontVariantNumeric:'tabular-nums', flex:1 }}>+${parseFloat(m.income||0).toFixed(0)}</span>
+                    <span style={{ fontSize:'0.78rem', color:'#f87171', fontVariantNumeric:'tabular-nums', flex:1 }}>-${parseFloat(m.expenses||0).toFixed(0)}</span>
+                    <span style={{ fontSize:'0.78rem', fontWeight:700, color: bal>=0 ? '#10b981' : '#f87171', fontVariantNumeric:'tabular-nums' }}>{bal>=0?'+':''}{bal.toFixed(0)}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* This month entries */}
+          {entries.slice(0,8).map(e => (
+            <div key={e.id} style={{ display:'flex', alignItems:'center', gap:'0.6rem', padding:'0.55rem 0.75rem', background:'rgba(255,255,255,0.03)', borderRadius:'0.75rem' }}>
+              <span style={{ fontSize:'1rem' }}>{e.type === 'income' ? '💚' : '🔴'}</span>
+              <div style={{ flex:1 }}>
+                <div style={{ fontSize:'0.83rem', color:'#f1f5f9', fontWeight:600 }}>{e.category}{e.description ? ` — ${e.description}` : ''}</div>
+                <div style={{ fontSize:'0.72rem', color:'#475569' }}>{e.entry_date}</div>
+              </div>
+              <span style={{ fontWeight:800, color: e.type==='income' ? '#10b981' : '#f87171', fontVariantNumeric:'tabular-nums', fontSize:'0.88rem' }}>
+                {e.type==='income'?'+':'-'}${parseFloat(e.amount).toFixed(2)}
+              </span>
+              <button onClick={() => removeEntry(e.id)} style={{ background:'none', border:'none', color:'#374151', cursor:'pointer', fontSize:'0.75rem' }}>✕</button>
+            </div>
+          ))}
+          {entries.length === 0 && <p style={{ textAlign:'center', color:'#374151', fontSize:'0.85rem', padding:'2rem 0' }}>No entries this month yet.</p>}
+        </div>
+      )}
+
+      {view === 'add' && (
+        <div style={{ display:'flex', flexDirection:'column', gap:'0.85rem' }}>
+          <div style={{ display:'flex', gap:'0.5rem' }}>
+            {['expense','income'].map(t => (
+              <button key={t} onClick={() => { setForm(f=>({...f, type:t, category: ACCT_CATS[t][0]})); }}
+                style={{ flex:1, padding:'0.6rem', borderRadius:'0.75rem', border:'none', background: form.type===t ? (t==='income'?'#10b981':'#ef4444') : 'rgba(255,255,255,0.06)', color:'#fff', fontWeight:800, fontSize:'0.85rem', cursor:'pointer' }}>
+                {t === 'income' ? '💚 Income' : '🔴 Expense'}
+              </button>
+            ))}
+          </div>
+          <div>
+            <label style={lbl}>Amount</label>
+            <input style={inp} type="number" placeholder="0.00" value={form.amount} onChange={e => setForm(f=>({...f,amount:e.target.value}))} />
+          </div>
+          <div>
+            <label style={lbl}>Category</label>
+            <select style={{ ...inp, appearance:'none' }} value={form.category} onChange={e => setForm(f=>({...f,category:e.target.value}))}>
+              {ACCT_CATS[form.type].map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </div>
+          <div>
+            <label style={lbl}>Description (optional)</label>
+            <input style={inp} placeholder="Grocery run, rent, etc." value={form.description} onChange={e => setForm(f=>({...f,description:e.target.value}))} />
+          </div>
+          <div>
+            <label style={lbl}>Date</label>
+            <input style={inp} type="date" value={form.entry_date || new Date().toISOString().slice(0,10)} onChange={e => setForm(f=>({...f,entry_date:e.target.value}))} />
+          </div>
+          <button onClick={addEntry} disabled={saving || !form.amount} style={{ padding:'0.85rem', borderRadius:'1rem', border:'none', background: saving ? '#1e1e30' : 'linear-gradient(135deg,#10b981,#38bdf8)', color: saving ? '#475569' : '#fff', fontWeight:900, fontSize:'0.92rem', cursor: saving ? 'default' : 'pointer' }}>
+            {saving ? 'Saving…' : 'Save Entry'}
+          </button>
+        </div>
+      )}
+
+      {view === 'history' && (
+        <div>
+          {entries.length === 0 && <p style={{ textAlign:'center', color:'#374151', fontSize:'0.85rem', padding:'2rem 0' }}>No entries this month.</p>}
+          {entries.map(e => (
+            <div key={e.id} style={{ display:'flex', alignItems:'center', gap:'0.6rem', padding:'0.6rem 0', borderBottom:'1px solid rgba(255,255,255,0.05)' }}>
+              <span style={{ fontSize:'0.9rem' }}>{e.type==='income'?'💚':'🔴'}</span>
+              <div style={{ flex:1 }}>
+                <div style={{ fontSize:'0.83rem', color:'#f1f5f9', fontWeight:600 }}>{e.category}{e.description ? ` — ${e.description}` : ''}</div>
+                <div style={{ fontSize:'0.7rem', color:'#475569' }}>{e.entry_date}</div>
+              </div>
+              <span style={{ fontWeight:800, color: e.type==='income'?'#10b981':'#f87171', fontVariantNumeric:'tabular-nums', fontSize:'0.85rem' }}>
+                {e.type==='income'?'+':'-'}${parseFloat(e.amount).toFixed(2)}
+              </span>
+              <button onClick={() => removeEntry(e.id)} style={{ background:'none', border:'none', color:'#374151', cursor:'pointer' }}>✕</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Grocery Tab ───────────────────────────────────────────────────────────────
+const GROCERY_CATS = ['Produce','Dairy','Meat','Bakery','Frozen','Beverages','Snacks','Household','Personal Care','Other'];
+
+function GroceryTab() {
+  const [items, setItems] = useState([]);
+  const [view, setView] = useState('list'); // list | store | coupons
+  const [newItem, setNewItem] = useState('');
+  const [newQty, setNewQty] = useState('');
+  const [newCat, setNewCat] = useState('Other');
+  const [storeName, setStoreName] = useState('');
+  const [coupons, setCoupons] = useState('');
+  const [couponLoading, setCouponLoading] = useState(false);
+
+  useEffect(() => { loadItems(); }, []);
+
+  async function loadItems() {
+    const r = await fetch('/api/grocery'); const d = await r.json();
+    if (Array.isArray(d)) setItems(d);
+  }
+
+  async function addItem() {
+    if (!newItem.trim()) return;
+    await fetch('/api/grocery', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ name: newItem.trim(), quantity: newQty || null, category: newCat }) });
+    setNewItem(''); setNewQty('');
+    loadItems();
+  }
+
+  async function toggle(id, checked) {
+    await fetch(`/api/grocery/${id}`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ checked: !checked }) });
+    loadItems();
+  }
+
+  async function remove(id) {
+    await fetch(`/api/grocery/${id}`, { method:'DELETE' }); loadItems();
+  }
+
+  async function uncheckAll() {
+    await fetch('/api/grocery/uncheck-all', { method:'POST' }); loadItems();
+  }
+
+  async function fetchCoupons() {
+    if (!storeName.trim()) { alert('Enter the store name first.'); return; }
+    setCouponLoading(true); setCoupons('');
+    const unchecked = items.filter(i => !i.checked).map(i => i.name);
+    const r = await fetch('/api/grocery/coupons', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ store: storeName, items: unchecked }) });
+    const d = await r.json();
+    setCoupons(d.coupons || d.error || 'No deals found.');
+    setCouponLoading(false);
+    setView('coupons');
+  }
+
+  const grouped = GROCERY_CATS.reduce((acc, cat) => {
+    const catItems = items.filter(i => i.category === cat && !i.checked);
+    if (catItems.length) acc[cat] = catItems;
+    return acc;
+  }, {});
+  const checked = items.filter(i => i.checked);
+  const total = items.length;
+  const doneCount = checked.length;
+
+  const inp = { padding:'0.6rem 0.8rem', borderRadius:'0.65rem', border:'1px solid rgba(255,255,255,0.1)', background:'rgba(255,255,255,0.05)', color:'#fff', fontSize:'0.85rem', outline:'none', boxSizing:'border-box' };
+
+  return (
+    <div style={{ maxWidth:520, margin:'0 auto', padding:'2rem 1.25rem 6rem' }}>
+      <div style={{ textAlign:'center', marginBottom:'1.25rem' }}>
+        <div style={{ fontSize:'2.5rem', marginBottom:'0.35rem' }}>🛒</div>
+        <h1 style={{ fontWeight:900, fontSize:'clamp(1.4rem,5vw,1.9rem)', margin:'0 0 0.3rem', background:'linear-gradient(90deg,#fbbf24,#10b981)', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent' }}>Grocery</h1>
+        {total > 0 && <p style={{ color:'#64748b', fontSize:'0.8rem', margin:0 }}>{doneCount}/{total} done</p>}
+      </div>
+
+      {/* Sub-tabs */}
+      <div style={{ display:'flex', gap:'0.4rem', marginBottom:'1.1rem' }}>
+        {[['list','🛒 List'],['store','🏪 At Store']].map(([id,label]) => (
+          <button key={id} onClick={() => setView(id)} style={{ flex:1, padding:'0.55rem', borderRadius:'0.7rem', border:'none', background: view===id||( view==='coupons'&&id==='store') ? 'linear-gradient(135deg,#fbbf24,#10b981)' : 'rgba(255,255,255,0.06)', color: view===id||( view==='coupons'&&id==='store') ? '#000' : '#64748b', fontWeight:800, fontSize:'0.82rem', cursor:'pointer' }}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* Add item row */}
+      {view === 'list' && (
+        <div style={{ display:'flex', gap:'0.4rem', marginBottom:'1rem', flexWrap:'wrap' }}>
+          <input style={{ ...inp, flex:2, minWidth:120 }} placeholder="Item name" value={newItem} onChange={e => setNewItem(e.target.value)} onKeyDown={e => e.key==='Enter' && addItem()} />
+          <input style={{ ...inp, width:60 }} placeholder="Qty" value={newQty} onChange={e => setNewQty(e.target.value)} />
+          <select style={{ ...inp, appearance:'none', flex:1, minWidth:90 }} value={newCat} onChange={e => setNewCat(e.target.value)}>
+            {GROCERY_CATS.map(c => <option key={c}>{c}</option>)}
+          </select>
+          <button onClick={addItem} style={{ padding:'0.6rem 1rem', borderRadius:'0.65rem', border:'none', background:'#fbbf24', color:'#000', fontWeight:900, fontSize:'0.85rem', cursor:'pointer', flexShrink:0 }}>+</button>
+        </div>
+      )}
+
+      {/* Grocery list grouped by category */}
+      {view === 'list' && (
+        <div>
+          {Object.entries(grouped).map(([cat, catItems]) => (
+            <div key={cat} style={{ marginBottom:'1rem' }}>
+              <p style={{ fontSize:'0.65rem', fontWeight:800, color:'#475569', textTransform:'uppercase', letterSpacing:'0.08em', margin:'0 0 0.4rem' }}>{cat}</p>
+              {catItems.map(item => (
+                <div key={item.id} style={{ display:'flex', alignItems:'center', gap:'0.6rem', padding:'0.55rem 0', borderBottom:'1px solid rgba(255,255,255,0.04)' }}>
+                  <button onClick={() => toggle(item.id, item.checked)} style={{ width:20, height:20, borderRadius:5, border:'2px solid rgba(255,255,255,0.2)', background:'transparent', cursor:'pointer', flexShrink:0 }} />
+                  <span style={{ flex:1, fontSize:'0.88rem', color:'#e2e8f0' }}>{item.name}{item.quantity ? ` (${item.quantity})` : ''}</span>
+                  <button onClick={() => remove(item.id)} style={{ background:'none', border:'none', color:'#374151', cursor:'pointer', fontSize:'0.75rem' }}>✕</button>
+                </div>
+              ))}
+            </div>
+          ))}
+
+          {checked.length > 0 && (
+            <div style={{ marginTop:'0.75rem' }}>
+              <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'0.4rem' }}>
+                <p style={{ fontSize:'0.65rem', fontWeight:800, color:'#374151', textTransform:'uppercase', letterSpacing:'0.08em', margin:0 }}>In Cart ✓</p>
+                <button onClick={uncheckAll} style={{ fontSize:'0.7rem', color:'#475569', background:'none', border:'none', cursor:'pointer', textDecoration:'underline' }}>Uncheck all</button>
+              </div>
+              {checked.map(item => (
+                <div key={item.id} style={{ display:'flex', alignItems:'center', gap:'0.6rem', padding:'0.45rem 0', opacity:0.45 }}>
+                  <button onClick={() => toggle(item.id, item.checked)} style={{ width:20, height:20, borderRadius:5, border:'none', background:'#10b981', cursor:'pointer', flexShrink:0, color:'#fff', fontSize:'0.7rem', fontWeight:900 }}>✓</button>
+                  <span style={{ flex:1, fontSize:'0.85rem', color:'#64748b', textDecoration:'line-through' }}>{item.name}</span>
+                  <button onClick={() => remove(item.id)} style={{ background:'none', border:'none', color:'#374151', cursor:'pointer', fontSize:'0.75rem' }}>✕</button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {items.length === 0 && <p style={{ textAlign:'center', color:'#374151', fontSize:'0.85rem', padding:'2.5rem 0' }}>List is empty — add your first item.</p>}
+        </div>
+      )}
+
+      {(view === 'store' || view === 'coupons') && (
+        <div style={{ display:'flex', flexDirection:'column', gap:'1rem' }}>
+          <div style={{ background:'rgba(251,191,36,0.08)', border:'1px solid rgba(251,191,36,0.25)', borderRadius:'1.1rem', padding:'1rem' }}>
+            <p style={{ fontSize:'0.7rem', fontWeight:800, color:'#92400e', textTransform:'uppercase', letterSpacing:'0.08em', margin:'0 0 0.5rem' }}>What store are you at?</p>
+            <div style={{ display:'flex', gap:'0.5rem' }}>
+              <input style={{ ...inp, flex:1 }} placeholder="Walmart, Target, Kroger…" value={storeName} onChange={e => setStoreName(e.target.value)} />
+              <button onClick={fetchCoupons} disabled={couponLoading} style={{ padding:'0.6rem 1rem', borderRadius:'0.7rem', border:'none', background: couponLoading ? '#1e1e30' : '#fbbf24', color: couponLoading ? '#475569' : '#000', fontWeight:900, fontSize:'0.82rem', cursor: couponLoading ? 'default' : 'pointer', flexShrink:0 }}>
+                {couponLoading ? '⏳' : '🏷️ Coupons'}
+              </button>
+            </div>
+          </div>
+
+          {/* Remaining items in store mode */}
+          <div>
+            <p style={{ fontSize:'0.68rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', margin:'0 0 0.5rem' }}>Still need ({items.filter(i=>!i.checked).length})</p>
+            {items.filter(i=>!i.checked).map(item => (
+              <div key={item.id} style={{ display:'flex', alignItems:'center', gap:'0.6rem', padding:'0.55rem 0.75rem', background:'rgba(255,255,255,0.03)', borderRadius:'0.75rem', marginBottom:'0.35rem' }}>
+                <button onClick={() => toggle(item.id, item.checked)} style={{ width:22, height:22, borderRadius:6, border:'2px solid rgba(251,191,36,0.4)', background:'transparent', cursor:'pointer', flexShrink:0 }} />
+                <span style={{ flex:1, fontSize:'0.88rem', color:'#e2e8f0' }}>{item.name}{item.quantity ? ` · ${item.quantity}` : ''}</span>
+                <span style={{ fontSize:'0.7rem', color:'#475569' }}>{item.category}</span>
+              </div>
+            ))}
+            {items.filter(i=>i.checked).length > 0 && (
+              <p style={{ fontSize:'0.78rem', color:'#10b981', marginTop:'0.5rem', textAlign:'center' }}>✓ {items.filter(i=>i.checked).length} item{items.filter(i=>i.checked).length!==1?'s':''} in cart</p>
+            )}
+          </div>
+
+          {coupons && (
+            <div style={{ background:'rgba(16,185,129,0.08)', border:'1px solid rgba(16,185,129,0.25)', borderRadius:'1.1rem', padding:'1.1rem', fontSize:'0.82rem', color:'#cbd5e1', lineHeight:1.7, whiteSpace:'pre-wrap' }}>
+              <p style={{ fontSize:'0.68rem', fontWeight:800, color:'#10b981', textTransform:'uppercase', letterSpacing:'0.08em', margin:'0 0 0.6rem' }}>🏷️ Deals at {storeName}</p>
+              {coupons}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── Food Tab ──────────────────────────────────────────────────────────────────
 function FoodTab() {
   const [view, setView] = useState('order'); // order | setup
@@ -5431,6 +6005,10 @@ export default function MaxDashboard() {
     { id: 'banner',      icon: '📢', label: 'Banner'    },
     { id: 'trade',       icon: '📈', label: 'Trade'     },
     { id: 'food',        icon: '🍔', label: 'Food'      },
+    { id: 'wishlist',    icon: '🎁', label: 'Wish List' },
+    { id: 'interview',   icon: '💼', label: 'Interview' },
+    { id: 'accounting',  icon: '📊', label: 'Money'     },
+    { id: 'grocery',     icon: '🛒', label: 'Grocery'   },
     { id: 'card',        icon: '🪪', label: 'Card'      },
     { id: 'vault',       icon: '🔑', label: 'Vault'     },
     { id: 'connectors',  icon: '🔌', label: 'Connect'   },
@@ -5536,6 +6114,10 @@ export default function MaxDashboard() {
         {tab === 'banner'      && <BannerTab />}
         {tab === 'trade'       && <TradeTab />}
         {tab === 'food'        && <FoodTab />}
+        {tab === 'wishlist'    && <WishlistTab />}
+        {tab === 'interview'   && <InterviewTab />}
+        {tab === 'accounting'  && <AccountingTab />}
+        {tab === 'grocery'     && <GroceryTab />}
         {tab === 'card'        && <CardTab />}
         {tab === 'wallet'      && <WalletTab />}
         {tab === 'vault'       && <VaultTab onBadgeChange={setVaultBadge} />}
