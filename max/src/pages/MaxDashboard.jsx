@@ -888,6 +888,335 @@ function VaultTab() {
   );
 }
 
+// Platform metadata
+const PLATFORMS = [
+  {
+    id: 'facebook', label: 'Facebook', emoji: '📘', color: '#1877F2',
+    fields: [
+      { key: 'page_id',    label: 'Page ID',          placeholder: '123456789012345' },
+      { key: 'page_token', label: 'Page Access Token', placeholder: 'EAABwzLixnjYBAB...', secret: true },
+    ],
+    help: 'Get these from Meta for Developers → Your App → Tools → Graph API Explorer → select your Page.',
+  },
+  {
+    id: 'instagram', label: 'Instagram', emoji: '📸', color: '#E1306C',
+    fields: [
+      { key: 'ig_user_id', label: 'Instagram Business ID', placeholder: '17841234567890' },
+      { key: 'page_token', label: 'Page Access Token',     placeholder: 'EAABwzLixnjYBAB...', secret: true },
+    ],
+    help: 'Instagram uses the same token as your Facebook Page. You need an Instagram Business account connected to your Facebook Page.',
+  },
+  {
+    id: 'twitter', label: 'X / Twitter', emoji: '🐦', color: '#000',
+    fields: [
+      { key: 'consumer_key',        label: 'API Key',               placeholder: 'aBcDeFgH...' },
+      { key: 'consumer_secret',     label: 'API Secret',            placeholder: 'xYzWwww...', secret: true },
+      { key: 'access_token',        label: 'Access Token',          placeholder: '1234567-aBcD...' },
+      { key: 'access_token_secret', label: 'Access Token Secret',   placeholder: 'qRsTuVwX...', secret: true },
+    ],
+    help: 'Get all 4 keys from developer.x.com → Your App → Keys and tokens.',
+  },
+  {
+    id: 'linkedin', label: 'LinkedIn', emoji: '💼', color: '#0A66C2',
+    fields: [
+      { key: 'access_token', label: 'Access Token',  placeholder: 'AQVy...', secret: true },
+      { key: 'author_urn',   label: 'Author URN',    placeholder: 'urn:li:organization:12345 or urn:li:person:xxxx' },
+    ],
+    help: 'Get an access token from LinkedIn Developers → Auth → OAuth 2.0 tools. Your URN is your LinkedIn profile/company ID.',
+  },
+  {
+    id: 'tiktok', label: 'TikTok', emoji: '🎵', color: '#010101',
+    fields: [
+      { key: 'access_token', label: 'Access Token', placeholder: 'act.xxxxxyyyyyyy...', secret: true },
+    ],
+    help: 'Get an access token from developers.tiktok.com → Your App → Manage → Auth.',
+  },
+];
+
+// ── SocialTab — post everywhere at once ──────────────────────────────────────
+function SocialTab() {
+  const [connected, setConnected]     = useState([]);   // [{platform, connected_at}]
+  const [posts, setPosts]             = useState([]);
+  const [loading, setLoading]         = useState(true);
+  const [connectOpen, setConnectOpen] = useState(null); // platform id
+  const [tokenForm, setTokenForm]     = useState({});
+  const [saving, setSaving]           = useState(false);
+  const [disconnecting, setDisconnecting] = useState(null);
+
+  // Post composer
+  const [postText, setPostText]       = useState('');
+  const [imageUrl, setImageUrl]       = useState('');
+  const [targets, setTargets]         = useState([]);   // selected platforms
+  const [posting, setPosting]         = useState(false);
+  const [postResult, setPostResult]   = useState(null);
+
+  // AI draft
+  const [draftTopic, setDraftTopic]   = useState('');
+  const [drafting, setDrafting]       = useState(false);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const [tokR, postR] = await Promise.all([
+        fetch('/api/social/tokens', { credentials: 'include' }),
+        fetch('/api/social/posts',  { credentials: 'include' }),
+      ]);
+      if (tokR.ok)  { const d = await tokR.json();  setConnected(d.platforms || []); }
+      if (postR.ok) { const d = await postR.json(); setPosts(d.posts || []); }
+    } catch { /* ignore */ } finally { setLoading(false); }
+  };
+
+  useEffect(() => { load(); }, []);
+
+  // Auto-select all connected platforms when list changes
+  useEffect(() => { setTargets(connected.map(c => c.platform)); }, [connected]);
+
+  const connectedIds = new Set(connected.map(c => c.platform));
+
+  const saveTokens = async e => {
+    e.preventDefault();
+    if (!connectOpen) return;
+    setSaving(true);
+    try {
+      const r = await fetch('/api/social/tokens', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ platform: connectOpen, tokens: tokenForm }),
+      });
+      if (r.ok) { setConnectOpen(null); setTokenForm({}); load(); }
+    } catch { /* ignore */ } finally { setSaving(false); }
+  };
+
+  const disconnect = async platform => {
+    setDisconnecting(platform);
+    try {
+      await fetch(`/api/social/tokens/${platform}`, { method: 'DELETE', credentials: 'include' });
+      load();
+    } catch { /* ignore */ } finally { setDisconnecting(null); }
+  };
+
+  const draft = async () => {
+    if (!draftTopic.trim()) return;
+    setDrafting(true);
+    try {
+      const r = await fetch('/api/social/draft', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topic: draftTopic }),
+      });
+      const d = await r.json();
+      if (r.ok && d.draft) setPostText(d.draft);
+    } catch { /* ignore */ } finally { setDrafting(false); }
+  };
+
+  const post = async () => {
+    if (!postText.trim() || !targets.length) return;
+    setPosting(true);
+    setPostResult(null);
+    try {
+      const r = await fetch('/api/social/post', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: postText, image_url: imageUrl || undefined, platforms: targets }),
+      });
+      const d = await r.json();
+      setPostResult(d);
+      if (d.ok) { setPostText(''); setImageUrl(''); setDraftTopic(''); load(); }
+    } catch (e) { setPostResult({ error: e.message }); } finally { setPosting(false); }
+  };
+
+  const S = {
+    card: { background: '#fff', borderRadius: 14, padding: '14px 16px', border: '1px solid #e5e7eb', marginBottom: 10, boxShadow: '0 1px 3px rgba(0,0,0,0.05)' },
+    label: { fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: 0.5 },
+    input: { width: '100%', padding: '9px 12px', border: '1px solid #d1d5db', borderRadius: 10, fontSize: 14, outline: 'none' },
+    btn: (color = '#7c3aed') => ({ background: color, color: '#fff', border: 'none', borderRadius: 10, padding: '9px 18px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }),
+  };
+
+  if (loading) return <div style={{ textAlign: 'center', padding: 60, color: '#9ca3af' }}>Loading…</div>;
+
+  const activePlatform = PLATFORMS.find(p => p.id === connectOpen);
+
+  return (
+    <div style={{ paddingTop: 20 }}>
+      <h2 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 700 }}>📣 Social Media</h2>
+      <p style={{ margin: '0 0 16px', fontSize: 12, color: '#6b7280' }}>
+        Write once — Max posts to every platform at the same time.
+      </p>
+
+      {/* Platform connection grid */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 8, marginBottom: 20 }}>
+        {PLATFORMS.map(p => {
+          const isOn = connectedIds.has(p.id);
+          return (
+            <div key={p.id} style={{
+              borderRadius: 12, padding: '12px 14px', border: `2px solid ${isOn ? p.color : '#e5e7eb'}`,
+              background: isOn ? `${p.color}10` : '#fff', cursor: 'pointer',
+              display: 'flex', flexDirection: 'column', gap: 4,
+            }}
+              onClick={() => isOn ? null : setConnectOpen(p.id)}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: 20 }}>{p.emoji}</span>
+                {isOn
+                  ? <span style={{ fontSize: 10, background: p.color, color: '#fff', borderRadius: 6, padding: '1px 6px', fontWeight: 700 }}>ON</span>
+                  : <span style={{ fontSize: 10, color: '#9ca3af', fontWeight: 600 }}>+ Connect</span>
+                }
+              </div>
+              <span style={{ fontSize: 12, fontWeight: 600, color: isOn ? p.color : '#374151' }}>{p.label}</span>
+              {isOn && (
+                <button onClick={e => { e.stopPropagation(); disconnect(p.id); }}
+                  style={{ fontSize: 10, color: '#9ca3af', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left', padding: 0 }}>
+                  {disconnecting === p.id ? 'Disconnecting…' : 'Disconnect'}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Connect platform modal */}
+      {connectOpen && activePlatform && (
+        <div style={{ ...S.card, border: `2px solid ${activePlatform.color}`, marginBottom: 20 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+            <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>
+              {activePlatform.emoji} Connect {activePlatform.label}
+            </h3>
+            <button onClick={() => { setConnectOpen(null); setTokenForm({}); }}
+              style={{ background: 'none', border: 'none', color: '#9ca3af', fontSize: 18, cursor: 'pointer' }}>✕</button>
+          </div>
+          <p style={{ margin: '0 0 12px', fontSize: 12, color: '#6b7280' }}>{activePlatform.help}</p>
+          <form onSubmit={saveTokens} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {activePlatform.fields.map(f => (
+              <div key={f.key}>
+                <label style={S.label}>{f.label}</label>
+                <input
+                  style={S.input}
+                  type={f.secret ? 'password' : 'text'}
+                  placeholder={f.placeholder}
+                  required
+                  value={tokenForm[f.key] || ''}
+                  onChange={e => setTokenForm(v => ({ ...v, [f.key]: e.target.value }))}
+                />
+              </div>
+            ))}
+            <button type="submit" disabled={saving}
+              style={{ ...S.btn(activePlatform.color), opacity: saving ? 0.6 : 1 }}>
+              {saving ? 'Saving…' : `Connect ${activePlatform.label}`}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Post composer — only show when at least one platform is connected */}
+      {connected.length > 0 ? (
+        <div style={S.card}>
+          <h3 style={{ margin: '0 0 12px', fontSize: 15, fontWeight: 700 }}>✍️ Write a Post</h3>
+
+          {/* AI draft helper */}
+          <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+            <input style={{ ...S.input, flex: 1 }}
+              placeholder="Topic — e.g. 'we won a big case' or 'free consultation this week'"
+              value={draftTopic} onChange={e => setDraftTopic(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && draft()}
+            />
+            <button onClick={draft} disabled={drafting || !draftTopic.trim()}
+              style={{ ...S.btn(), padding: '9px 14px', fontSize: 12, whiteSpace: 'nowrap', opacity: (!draftTopic.trim() || drafting) ? 0.5 : 1 }}>
+              {drafting ? '⏳' : '✨ Max writes it'}
+            </button>
+          </div>
+
+          <textarea
+            rows={4}
+            style={{ ...S.input, resize: 'vertical', fontFamily: 'inherit', lineHeight: 1.5 }}
+            placeholder="Your post text — or let Max write it above…"
+            value={postText}
+            onChange={e => setPostText(e.target.value)}
+          />
+
+          <input style={{ ...S.input, marginTop: 8 }}
+            placeholder="Image URL (optional — required for Instagram)"
+            value={imageUrl} onChange={e => setImageUrl(e.target.value)}
+          />
+
+          {/* Platform selector */}
+          <div style={{ marginTop: 10, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {connected.map(c => {
+              const meta = PLATFORMS.find(p => p.id === c.platform);
+              const sel = targets.includes(c.platform);
+              return (
+                <button key={c.platform}
+                  onClick={() => setTargets(t => sel ? t.filter(x => x !== c.platform) : [...t, c.platform])}
+                  style={{
+                    padding: '5px 12px', borderRadius: 20, fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                    border: `2px solid ${sel ? meta?.color || '#7c3aed' : '#e5e7eb'}`,
+                    background: sel ? `${meta?.color || '#7c3aed'}15` : '#fff',
+                    color: sel ? (meta?.color || '#7c3aed') : '#9ca3af',
+                  }}>
+                  {meta?.emoji} {meta?.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <button onClick={post} disabled={posting || !postText.trim() || !targets.length}
+            style={{
+              ...S.btn(), marginTop: 12, width: '100%',
+              opacity: (posting || !postText.trim() || !targets.length) ? 0.5 : 1,
+            }}>
+            {posting ? '⏳ Posting…' : `🚀 Post to ${targets.length} Platform${targets.length !== 1 ? 's' : ''}`}
+          </button>
+
+          {postResult && (
+            <div style={{ marginTop: 10 }}>
+              {postResult.summary?.map(s => (
+                <div key={s.platform} style={{
+                  display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px',
+                  borderRadius: 8, marginBottom: 4, fontSize: 12,
+                  background: s.ok ? '#f0fdf4' : '#fef2f2',
+                  color: s.ok ? '#065f46' : '#b91c1c',
+                }}>
+                  <span>{s.ok ? '✅' : '❌'}</span>
+                  <span style={{ fontWeight: 600, textTransform: 'capitalize' }}>{s.platform}</span>
+                  {s.error && <span style={{ opacity: 0.8 }}>— {s.error}</span>}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div style={{ textAlign: 'center', padding: '32px 16px', color: '#9ca3af' }}>
+          <div style={{ fontSize: 36, marginBottom: 8 }}>📣</div>
+          <p style={{ margin: 0, fontSize: 14 }}>Connect a platform above to start posting.</p>
+        </div>
+      )}
+
+      {/* Recent posts */}
+      {posts.length > 0 && (
+        <div style={{ marginTop: 24 }}>
+          <h3 style={{ margin: '0 0 10px', fontSize: 14, fontWeight: 700, color: '#374151' }}>Recent Posts</h3>
+          {posts.slice(0, 5).map(p => (
+            <div key={p.id} style={{ ...S.card, padding: '10px 14px' }}>
+              <p style={{ margin: '0 0 6px', fontSize: 13, color: '#111' }}>{p.text.length > 100 ? p.text.slice(0, 100) + '…' : p.text}</p>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {(p.results || []).map(r => (
+                  <span key={r.platform} style={{
+                    fontSize: 10, padding: '2px 7px', borderRadius: 10, fontWeight: 600,
+                    background: r.ok ? '#dcfce7' : '#fee2e2',
+                    color: r.ok ? '#166534' : '#991b1b',
+                  }}>
+                    {PLATFORMS.find(x => x.id === r.platform)?.emoji} {r.platform} {r.ok ? '✓' : '✗'}
+                  </span>
+                ))}
+              </div>
+              <p style={{ margin: '4px 0 0', fontSize: 10, color: '#9ca3af' }}>{new Date(p.created_at).toLocaleString()}</p>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── FleetTab ──────────────────────────────────────────────────────────────────
 function FleetTab() {
   const [bots, setBots]         = useState([]);
@@ -1235,6 +1564,7 @@ export default function MaxDashboard() {
   const TABS = [
     { id: 'teacher',  icon: '👨‍🏫', label: 'Max'      },
     { id: 'briefing', icon: '📋', label: 'Briefing' },
+    { id: 'social',   icon: '📣', label: 'Social'   },
     { id: 'vault',    icon: '🔑', label: 'Vault'    },
     { id: 'fleet',    icon: '🤖', label: 'Fleet'    },
   ];
@@ -1308,6 +1638,7 @@ export default function MaxDashboard() {
       <div style={{ padding: '0 16px', maxWidth: 720, margin: '0 auto' }}>
         {tab === 'teacher'  && <TeacherTab  attorney={attorney} />}
         {tab === 'briefing' && <BriefingTab attorney={attorney} />}
+        {tab === 'social'   && <SocialTab />}
         {tab === 'vault'    && <VaultTab />}
         {tab === 'fleet'    && <FleetTab />}
       </div>

@@ -26300,6 +26300,19 @@ app.get('/api/vault', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// Auto-text a saved credential to the attorney's phone (fire-and-forget)
+async function vaultSmsAlert(attorneyToken, site_name, username, password) {
+  try {
+    if (!TWILIO_SID || !TWILIO_TOKEN) return;
+    const atty = await dbPool.query(
+      `SELECT phone FROM intakeai_attorneys WHERE attorney_token=$1 LIMIT 1`, [attorneyToken]
+    );
+    const phone = atty.rows[0]?.phone;
+    if (!phone) return;
+    await sendSms(phone, `🔑 Max saved a login:\n${site_name}\nUser: ${username}\nPass: ${password}\n(Also in your Vault)`);
+  } catch { /* never block main flow */ }
+}
+
 // Save new credential
 app.post('/api/vault', requireAttorneyAuth, async (req, res) => {
   try {
@@ -26314,6 +26327,7 @@ app.post('/api/vault', requireAttorneyAuth, async (req, res) => {
        username.trim(), enc, notes?.trim() || null]
     );
     res.json({ credential: { ...r.rows[0], password } });
+    vaultSmsAlert(req.attorney.attorney_token, site_name.trim(), username.trim(), password);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -26513,6 +26527,7 @@ Generate a random secure password if creating an account. Return ONLY valid JSON
         result.username = username;
         result.site_name = siteName;
         result.message = `Signed up on ${siteName} and saved your login to the Vault.`;
+        vaultSmsAlert(req.attorney.attorney_token, siteName, username, password);
       } else {
         result.message = plan.notes || `Navigated to ${siteName}. ${plan.page_description || ''}`;
       }
@@ -26528,6 +26543,260 @@ Generate a random secure password if creating an account. Return ONLY valid JSON
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
+});
+
+// ── Max Social — post to all platforms from one place ─────────────────────────
+async function ensureSocialTokensTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS max_social_tokens (
+      id             BIGSERIAL PRIMARY KEY,
+      attorney_token TEXT NOT NULL,
+      platform       TEXT NOT NULL,
+      tokens_enc     TEXT NOT NULL,
+      connected_at   TIMESTAMPTZ DEFAULT NOW(),
+      UNIQUE(attorney_token, platform)
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_social_tokens_atty ON max_social_tokens(attorney_token)`);
+
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS max_social_posts (
+      id             BIGSERIAL PRIMARY KEY,
+      attorney_token TEXT NOT NULL,
+      text           TEXT NOT NULL,
+      image_url      TEXT,
+      platforms      JSONB DEFAULT '[]',
+      results        JSONB DEFAULT '[]',
+      created_at     TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_social_posts_atty ON max_social_posts(attorney_token)`);
+}
+
+// Twitter OAuth 1.0a header builder (uses crypto already imported)
+function buildTwitterOAuth1Header(method, url, bodyParams, creds) {
+  const oauthParams = {
+    oauth_consumer_key: creds.consumer_key,
+    oauth_nonce: randomBytes(16).toString('hex'),
+    oauth_signature_method: 'HMAC-SHA1',
+    oauth_timestamp: String(Math.floor(Date.now() / 1000)),
+    oauth_token: creds.access_token,
+    oauth_version: '1.0',
+  };
+  const all = { ...bodyParams, ...oauthParams };
+  const paramStr = Object.keys(all).sort()
+    .map(k => `${encodeURIComponent(k)}=${encodeURIComponent(all[k])}`).join('&');
+  const base = `${method.toUpperCase()}&${encodeURIComponent(url)}&${encodeURIComponent(paramStr)}`;
+  const sigKey = `${encodeURIComponent(creds.consumer_secret)}&${encodeURIComponent(creds.access_token_secret)}`;
+  const sig = createHmac('sha1', sigKey).update(base).digest('base64');
+  oauthParams.oauth_signature = sig;
+  const parts = Object.keys(oauthParams)
+    .map(k => `${encodeURIComponent(k)}="${encodeURIComponent(oauthParams[k])}"`).join(', ');
+  return `OAuth ${parts}`;
+}
+
+async function postToSocialPlatform(platform, tokens, text, imageUrl) {
+  switch (platform) {
+    case 'facebook': {
+      const body = { message: text, access_token: tokens.page_token };
+      if (imageUrl) body.link = imageUrl;
+      const r = await fetch(`https://graph.facebook.com/v19.0/${tokens.page_id}/feed`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error?.message || 'Facebook error');
+      return { platform: 'facebook', post_id: d.id };
+    }
+    case 'instagram': {
+      if (!imageUrl) throw new Error('Instagram requires an image URL');
+      const r1 = await fetch(`https://graph.facebook.com/v19.0/${tokens.ig_user_id}/media`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ caption: text, image_url: imageUrl, access_token: tokens.page_token }),
+      });
+      const d1 = await r1.json();
+      if (!r1.ok) throw new Error(d1.error?.message || 'Instagram media error');
+      const r2 = await fetch(`https://graph.facebook.com/v19.0/${tokens.ig_user_id}/media_publish`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ creation_id: d1.id, access_token: tokens.page_token }),
+      });
+      const d2 = await r2.json();
+      if (!r2.ok) throw new Error(d2.error?.message || 'Instagram publish error');
+      return { platform: 'instagram', post_id: d2.id };
+    }
+    case 'twitter': {
+      const url = 'https://api.twitter.com/2/tweets';
+      const authHeader = buildTwitterOAuth1Header('POST', url, {}, tokens);
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: { 'Authorization': authHeader, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail || d.errors?.[0]?.message || 'Twitter/X error');
+      return { platform: 'twitter', post_id: d.data?.id };
+    }
+    case 'linkedin': {
+      const r = await fetch('https://api.linkedin.com/v2/ugcPosts', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${tokens.access_token}`,
+          'Content-Type': 'application/json',
+          'X-Restli-Protocol-Version': '2.0.0',
+        },
+        body: JSON.stringify({
+          author: tokens.author_urn,
+          lifecycleState: 'PUBLISHED',
+          specificContent: {
+            'com.linkedin.ugc.ShareContent': {
+              shareCommentary: { text },
+              shareMediaCategory: 'NONE',
+            },
+          },
+          visibility: { 'com.linkedin.ugc.MemberNetworkVisibility': 'PUBLIC' },
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.message || d.serviceErrorCode || 'LinkedIn error');
+      return { platform: 'linkedin', post_id: d.id };
+    }
+    case 'tiktok': {
+      const r = await fetch('https://open.tiktokapis.com/v2/post/publish/text/init/', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${tokens.access_token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ post_info: { title: text.slice(0, 150), privacy_level: 'PUBLIC_TO_EVERYONE', disable_duet: false, disable_comment: false, disable_stitch: false }, source_info: { source: 'PULL_FROM_URL', video_url: imageUrl || '' } }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error?.message || 'TikTok error');
+      return { platform: 'tiktok', post_id: d.data?.publish_id };
+    }
+    default:
+      throw new Error(`Unknown platform: ${platform}`);
+  }
+}
+
+// Get connected social platforms
+app.get('/api/social/tokens', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(
+      `SELECT platform, connected_at FROM max_social_tokens WHERE attorney_token=$1 ORDER BY platform`,
+      [req.attorney.attorney_token]
+    );
+    res.json({ platforms: r.rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Save/update platform tokens (user pastes their API keys once)
+app.post('/api/social/tokens', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { platform, tokens } = req.body;
+    const validPlatforms = ['facebook', 'instagram', 'twitter', 'linkedin', 'tiktok'];
+    if (!validPlatforms.includes(platform)) return res.status(400).json({ error: 'Invalid platform' });
+    if (!tokens || typeof tokens !== 'object') return res.status(400).json({ error: 'tokens object required' });
+    const enc = vaultEncrypt(JSON.stringify(tokens));
+    await dbPool.query(
+      `INSERT INTO max_social_tokens (attorney_token, platform, tokens_enc)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (attorney_token, platform) DO UPDATE SET tokens_enc=$3, connected_at=NOW()`,
+      [req.attorney.attorney_token, platform, enc]
+    );
+    res.json({ ok: true, platform });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Disconnect a platform
+app.delete('/api/social/tokens/:platform', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query(
+      `DELETE FROM max_social_tokens WHERE attorney_token=$1 AND platform=$2`,
+      [req.attorney.attorney_token, req.params.platform]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Post to all connected platforms (or a subset)
+app.post('/api/social/post', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { text, image_url, platforms: only } = req.body;
+    if (!text?.trim()) return res.status(400).json({ error: 'Post text is required' });
+
+    // Fetch connected tokens
+    const q = only?.length
+      ? await dbPool.query(`SELECT platform, tokens_enc FROM max_social_tokens WHERE attorney_token=$1 AND platform=ANY($2)`, [req.attorney.attorney_token, only])
+      : await dbPool.query(`SELECT platform, tokens_enc FROM max_social_tokens WHERE attorney_token=$1`, [req.attorney.attorney_token]);
+
+    if (!q.rows.length) return res.status(400).json({ error: 'No platforms connected. Add your API keys in the Social tab.' });
+
+    const results = await Promise.allSettled(
+      q.rows.map(async row => {
+        const tokens = JSON.parse(vaultDecrypt(row.tokens_enc));
+        return postToSocialPlatform(row.platform, tokens, text.trim(), image_url?.trim() || null);
+      })
+    );
+
+    const summary = results.map((r, i) => ({
+      platform: q.rows[i].platform,
+      ok: r.status === 'fulfilled',
+      post_id: r.value?.post_id || null,
+      error: r.reason?.message || null,
+    }));
+
+    // Log to DB
+    await dbPool.query(
+      `INSERT INTO max_social_posts (attorney_token, text, image_url, platforms, results)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [req.attorney.attorney_token, text.trim(), image_url?.trim() || null,
+       JSON.stringify(summary.map(s => s.platform)), JSON.stringify(summary)]
+    );
+
+    const succeeded = summary.filter(s => s.ok).length;
+    res.json({ ok: succeeded > 0, summary, message: `Posted to ${succeeded} of ${summary.length} platform${summary.length !== 1 ? 's' : ''}` });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Recent posts
+app.get('/api/social/posts', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(
+      `SELECT id, text, image_url, platforms, results, created_at FROM max_social_posts
+       WHERE attorney_token=$1 ORDER BY created_at DESC LIMIT 20`,
+      [req.attorney.attorney_token]
+    );
+    res.json({ posts: r.rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// AI-draft a social post (Max writes it, you hit Send)
+app.post('/api/social/draft', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { topic, tone = 'professional', platform = 'all' } = req.body;
+    if (!topic?.trim()) return res.status(400).json({ error: 'Topic required' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const platformGuide = platform === 'twitter' ? 'Keep it under 280 characters.' :
+      platform === 'linkedin' ? 'Write for a professional audience. 3-5 sentences. Add 3 relevant hashtags.' :
+      platform === 'facebook' ? 'Write conversationally. 2-4 sentences. End with a question to drive engagement.' :
+      platform === 'instagram' ? 'Write a caption with energy. 2-3 sentences + 5-10 relevant hashtags.' :
+      'Write a versatile post that works on Facebook, LinkedIn, Twitter, and Instagram. 2-3 sentences. Keep it professional but approachable. Add 3 hashtags.';
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({
+        model: MAX_MODEL,
+        max_tokens: 300,
+        messages: [{
+          role: 'user',
+          content: `You are Max, a social media manager for a law firm. Write a ${tone} social media post about: ${topic}\n\n${platformGuide}\n\nReturn ONLY the post text — no quotes, no labels, no explanation.`,
+        }],
+      }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+    res.json({ draft: d.content?.[0]?.text?.trim() || '' });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 async function ensureStickerTables() {
@@ -26765,6 +27034,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureProfileVaultTable())
     .then(() => ensureBusinessCardTables())
     .then(() => ensureCredentialVaultTable())
+    .then(() => ensureSocialTokensTable())
     .then(() => ensureStickerTables())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))
