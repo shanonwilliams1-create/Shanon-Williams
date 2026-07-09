@@ -5311,6 +5311,198 @@ function FoodTab() {
   );
 }
 
+// ── Life Dashboard Tab ────────────────────────────────────────────────────────
+function LifeTab() {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [actLog, setActLog] = useState([]);
+  const [showLog, setShowLog] = useState(false);
+  const [clearingLog, setClearingLog] = useState(false);
+
+  useEffect(() => { load(); }, []);
+
+  async function load() {
+    setLoading(true);
+    try {
+      const r = await fetch('/api/life-dashboard', { credentials: 'include' });
+      const d = await r.json();
+      setData(d);
+      setActLog(d.recent_activity || []);
+    } catch {}
+    setLoading(false);
+  }
+
+  async function clearLog() {
+    setClearingLog(true);
+    try {
+      await fetch('/api/activity', { method: 'DELETE', credentials: 'include' });
+      setActLog([]);
+    } catch {}
+    setClearingLog(false);
+  }
+
+  const PRIORITY_COLORS = { high: '#dc2626', medium: '#d97706', low: '#64748b' };
+  const PRIORITY_BG     = { high: '#fef2f2', medium: '#fff7ed', low: '#f8fafc' };
+  const PRIORITY_BORDER = { high: '#fca5a5', medium: '#fed7aa', low: '#e2e8f0' };
+  const CAT_ICONS = {
+    projects: '🗂', money: '💰', health: '🏃', learning: '📚',
+    personal: '🧘', home: '🏠', family: '👨‍👩‍👧', urgent: '🚨', general: '•',
+  };
+
+  if (loading) return (
+    <div style={{ paddingTop: '3rem', textAlign: 'center' }}>
+      <div style={{ fontSize: '2.5rem', animation: 'pulse 1.5s infinite', marginBottom: '0.75rem' }}>🌐</div>
+      <p style={{ fontWeight: 700, color: '#1e293b', margin: 0 }}>MAX is mapping your life…</p>
+      <p style={{ color: '#94a3b8', fontSize: '0.78rem', margin: '0.25rem 0 0' }}>Pulling together everything it knows about you.</p>
+    </div>
+  );
+
+  if (!data) return (
+    <div style={{ paddingTop: '2rem', textAlign: 'center', color: '#94a3b8' }}>
+      <p>Could not load dashboard. <button onClick={load} style={{ border: 'none', background: 'none', color: '#7c3aed', cursor: 'pointer', fontWeight: 700 }}>Try again</button></p>
+    </div>
+  );
+
+  const { greeting, attention_items = [], wins = [], quiet_zones = [], max_insight, stats = {} } = data;
+
+  return (
+    <div style={{ paddingTop: '1rem' }}>
+
+      {/* Hero greeting */}
+      <div style={{ background: 'linear-gradient(135deg, #0f172a, #1e1b4b, #312e81)', borderRadius: '1.25rem', padding: '1.25rem 1.5rem', marginBottom: '1.1rem', color: '#fff', position: 'relative', overflow: 'hidden' }}>
+        <div style={{ position: 'absolute', top: -20, right: -20, width: 100, height: 100, background: 'rgba(124,58,237,0.2)', borderRadius: '50%' }} />
+        <div style={{ fontSize: '0.72rem', color: 'rgba(255,255,255,0.5)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: '0.3rem' }}>
+          {new Date().toLocaleDateString('en-US', { weekday:'long', month:'long', day:'numeric' })}
+        </div>
+        <div style={{ fontSize: '1.35rem', fontWeight: 900, lineHeight: 1.2, position: 'relative' }}>{greeting}</div>
+
+        {/* Stat pills */}
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.9rem' }}>
+          {[
+            { label: `${stats.active_projects} projects`, icon: '🗂' },
+            { label: `${stats.open_tasks} tasks`, icon: '✅' },
+            stats.net !== 0 && { label: `$${Math.abs(stats.net).toFixed(0)} ${stats.net >= 0 ? 'ahead' : 'over'}`, icon: stats.net >= 0 ? '📈' : '📉' },
+            stats.grocery_items > 0 && { label: `${stats.grocery_items} grocery`, icon: '🛒' },
+            stats.memory_facts > 0 && { label: `${stats.memory_facts} memories`, icon: '🧠' },
+          ].filter(Boolean).map((s, i) => (
+            <div key={i} style={{ background: 'rgba(255,255,255,0.1)', borderRadius: '2rem', padding: '0.2rem 0.6rem', fontSize: '0.72rem', fontWeight: 600, color: 'rgba(255,255,255,0.85)' }}>
+              {s.icon} {s.label}
+            </div>
+          ))}
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.5rem' }}>
+          <button onClick={load} style={{ background: 'rgba(255,255,255,0.12)', border: 'none', borderRadius: '0.5rem', padding: '0.3rem 0.65rem', fontSize: '0.72rem', fontWeight: 600, color: 'rgba(255,255,255,0.7)', cursor: 'pointer' }}>🔄 Refresh</button>
+        </div>
+      </div>
+
+      {/* MAX Insight */}
+      {max_insight && (
+        <div style={{ background: '#faf5ff', border: '1.5px solid #e9d5ff', borderRadius: '1rem', padding: '0.85rem 1rem', marginBottom: '1rem' }}>
+          <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#7c3aed', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.3rem' }}>💡 MAX Noticed</div>
+          <div style={{ fontSize: '0.85rem', color: '#4c1d95', lineHeight: 1.55 }}>{max_insight}</div>
+        </div>
+      )}
+
+      {/* Attention Items */}
+      {attention_items.length > 0 && (
+        <div style={{ marginBottom: '1rem' }}>
+          <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.5rem' }}>What Needs Your Attention</div>
+          {attention_items.map((item, i) => (
+            <div key={item.id || i} style={{
+              background: PRIORITY_BG[item.priority] || '#f8fafc',
+              border: `1.5px solid ${PRIORITY_BORDER[item.priority] || '#e2e8f0'}`,
+              borderLeft: `4px solid ${PRIORITY_COLORS[item.priority] || '#94a3b8'}`,
+              borderRadius: '0.9rem', padding: '0.9rem 1rem', marginBottom: '0.55rem',
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
+                <div style={{ flex: 1 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.25rem' }}>
+                    <span style={{ fontSize: '1rem' }}>{CAT_ICONS[item.category] || '•'}</span>
+                    <span style={{ fontWeight: 800, fontSize: '0.9rem', color: '#1e293b' }}>{item.title}</span>
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: '#475569', lineHeight: 1.45, marginBottom: '0.35rem' }}>{item.why}</div>
+                  {item.action && (
+                    <div style={{ fontSize: '0.76rem', fontWeight: 700, color: PRIORITY_COLORS[item.priority] || '#64748b' }}>→ {item.action}</div>
+                  )}
+                </div>
+                {item.confidence && (
+                  <div style={{ flexShrink: 0, textAlign: 'center', minWidth: 38 }}>
+                    <div style={{ fontSize: '0.75rem', fontWeight: 900, color: item.confidence >= 80 ? '#16a34a' : item.confidence >= 60 ? '#d97706' : '#94a3b8' }}>{item.confidence}%</div>
+                    <div style={{ fontSize: '0.6rem', color: '#94a3b8', fontWeight: 600 }}>sure</div>
+                  </div>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Wins + Quiet Zones */}
+      {(wins.length > 0 || quiet_zones.length > 0) && (
+        <div style={{ display: 'grid', gridTemplateColumns: wins.length && quiet_zones.length ? '1fr 1fr' : '1fr', gap: '0.6rem', marginBottom: '1rem' }}>
+          {wins.length > 0 && (
+            <div style={{ background: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '1rem', padding: '0.85rem' }}>
+              <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#15803d', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.4rem' }}>🏆 Going Well</div>
+              {wins.map((w, i) => <div key={i} style={{ fontSize: '0.78rem', color: '#166534', lineHeight: 1.4, marginBottom: '0.2rem' }}>• {w}</div>)}
+            </div>
+          )}
+          {quiet_zones.length > 0 && (
+            <div style={{ background: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '1rem', padding: '0.85rem' }}>
+              <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.4rem' }}>✅ Handled</div>
+              {quiet_zones.map((q, i) => <div key={i} style={{ fontSize: '0.78rem', color: '#64748b', lineHeight: 1.4, marginBottom: '0.2rem' }}>• {q}</div>)}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Empty state */}
+      {attention_items.length === 0 && (
+        <div style={{ background: '#f8fafc', border: '1.5px dashed #e2e8f0', borderRadius: '1rem', padding: '1.5rem', textAlign: 'center', marginBottom: '1rem' }}>
+          <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>🌱</div>
+          <p style={{ margin: 0, fontWeight: 700, color: '#1e293b' }}>Nothing urgent right now</p>
+          <p style={{ margin: '0.25rem 0 0', fontSize: '0.78rem', color: '#94a3b8' }}>Add memories, projects, or notes and MAX will start surfacing what matters.</p>
+        </div>
+      )}
+
+      {/* Activity Log */}
+      <div style={{ marginBottom: '1rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+          <button onClick={() => setShowLog(s => !s)} style={{ background: 'none', border: 'none', fontWeight: 800, fontSize: '0.72rem', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.08em', cursor: 'pointer' }}>
+            📋 Activity Log {showLog ? '▲' : '▼'}
+          </button>
+          {showLog && actLog.length > 0 && (
+            <button onClick={clearLog} disabled={clearingLog} style={{ background: 'none', border: 'none', color: '#ef4444', fontSize: '0.72rem', fontWeight: 600, cursor: 'pointer' }}>{clearingLog ? 'Clearing…' : 'Clear log'}</button>
+          )}
+        </div>
+
+        {showLog && (
+          <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.9rem', overflow: 'hidden' }}>
+            {actLog.length === 0 ? (
+              <div style={{ padding: '1rem', textAlign: 'center', color: '#94a3b8', fontSize: '0.8rem' }}>No activity recorded yet.</div>
+            ) : (
+              <div style={{ maxHeight: 260, overflowY: 'auto' }}>
+                {actLog.map((a, i) => (
+                  <div key={i} style={{ display: 'flex', gap: '0.6rem', padding: '0.55rem 0.9rem', borderBottom: i < actLog.length - 1 ? '1px solid #f1f5f9' : 'none', alignItems: 'flex-start' }}>
+                    <span style={{ fontSize: '0.7rem', color: '#94a3b8', flexShrink: 0, paddingTop: '0.1rem', minWidth: 60, fontVariantNumeric: 'tabular-nums' }}>
+                      {new Date(a.created_at).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' })}
+                    </span>
+                    <div>
+                      <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#334155' }}>{a.action}</span>
+                      {a.detail && <span style={{ fontSize: '0.78rem', color: '#64748b', marginLeft: '0.35rem' }}>{a.detail}</span>}
+                      <span style={{ fontSize: '0.68rem', color: '#94a3b8', marginLeft: '0.35rem', textTransform: 'uppercase' }}>{a.category}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ── Idea Tab ──────────────────────────────────────────────────────────────────
 function IdeaTab() {
   const [idea, setIdea] = useState('');
@@ -7205,6 +7397,7 @@ export default function MaxDashboard() {
 
   const TABS = [
     { id: 'teacher',     icon: '👨‍🏫', label: 'Max'       },
+    { id: 'life',        icon: '🌐', label: 'Life'      },
     { id: 'mission',     icon: '🚀', label: 'Mission'   },
     { id: 'idea',        icon: '💡', label: 'Ideas'     },
     { id: 'brief',       icon: '☀️', label: 'Brief'     },
@@ -7321,6 +7514,7 @@ export default function MaxDashboard() {
       {/* Page content */}
       <div style={{ padding: '0 16px', maxWidth: 720, margin: '0 auto' }}>
         {tab === 'teacher'  && <TeacherTab  attorney={attorney} />}
+        {tab === 'life'     && <LifeTab />}
         {tab === 'mission'  && <MissionTab />}
         {tab === 'idea'     && <IdeaTab />}
         {tab === 'brief'    && <DailyBriefTab />}

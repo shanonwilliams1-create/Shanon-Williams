@@ -30213,6 +30213,170 @@ Return ONLY valid JSON (no markdown, no explanation outside the JSON):
   }
 });
 
+/* ── Activity Log ──────────────────────────────────────────────────────────── */
+async function ensureActivityLogTable() {
+  if (!dbPool) return;
+  await dbPool.query(`CREATE TABLE IF NOT EXISTS max_activity_log (
+    id           BIGSERIAL PRIMARY KEY,
+    attorney_token TEXT NOT NULL,
+    category     TEXT NOT NULL DEFAULT 'general',
+    action       TEXT NOT NULL,
+    detail       TEXT,
+    meta         JSONB DEFAULT '{}',
+    created_at   TIMESTAMPTZ DEFAULT NOW()
+  )`);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_max_activity_token ON max_activity_log(attorney_token, created_at DESC)`);
+}
+
+async function logActivity(token, category, action, detail = '', meta = {}) {
+  if (!dbPool) return;
+  try {
+    await dbPool.query(
+      'INSERT INTO max_activity_log (attorney_token, category, action, detail, meta) VALUES ($1,$2,$3,$4,$5)',
+      [token, category, action, detail, JSON.stringify(meta)]
+    );
+  } catch {}
+}
+
+app.get('/api/activity', requireAttorneyAuth, async (req, res) => {
+  try {
+    const limit = Math.min(parseInt(req.query.limit || '50'), 200);
+    const offset = parseInt(req.query.offset || '0');
+    const category = req.query.category || null;
+    const { rows } = await dbPool.query(
+      `SELECT * FROM max_activity_log WHERE attorney_token=$1 ${category ? 'AND category=$3' : ''} ORDER BY created_at DESC LIMIT $2 OFFSET ${offset}`,
+      category ? [req.attorney.token, limit, category] : [req.attorney.token, limit]
+    );
+    res.json({ activities: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.delete('/api/activity', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query('DELETE FROM max_activity_log WHERE attorney_token=$1', [req.attorney.token]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+/* ── Life Dashboard ────────────────────────────────────────────────────────── */
+app.get('/api/life-dashboard', requireAttorneyAuth, async (req, res) => {
+  try {
+    const token = req.attorney.token;
+
+    const [
+      { rows: mem },
+      { rows: projects },
+      { rows: tasks },
+      { rows: notes },
+      { rows: wishlist },
+      { rows: grocery },
+      { rows: acct },
+      { rows: actLog },
+    ] = await Promise.all([
+      dbPool.query('SELECT * FROM max_memory WHERE attorney_token=$1 ORDER BY updated_at DESC', [token]),
+      dbPool.query(`SELECT * FROM max_projects WHERE attorney_token=$1 ORDER BY status='active' DESC, created_at DESC LIMIT 10`, [token]),
+      dbPool.query(`SELECT t.*, p.title as project_title FROM max_project_tasks t JOIN max_projects p ON p.id=t.project_id WHERE t.attorney_token=$1 AND NOT t.done ORDER BY t.sort_order`, [token]),
+      dbPool.query('SELECT id, title, body, created_at FROM max_notes WHERE attorney_token=$1 ORDER BY updated_at DESC LIMIT 5', [token]),
+      dbPool.query('SELECT * FROM max_wishlist WHERE attorney_token=$1 AND NOT bought ORDER BY priority DESC', [token]),
+      dbPool.query('SELECT * FROM max_grocery WHERE attorney_token=$1 AND NOT checked ORDER BY name', [token]),
+      dbPool.query(`SELECT
+          SUM(CASE WHEN type='income'  THEN amount ELSE 0 END) as income,
+          SUM(CASE WHEN type='expense' THEN amount ELSE 0 END) as expenses,
+          COUNT(*) as tx_count
+        FROM max_accounting WHERE attorney_token=$1
+        AND TO_CHAR(entry_date,'YYYY-MM')=TO_CHAR(NOW(),'YYYY-MM')`, [token]),
+      dbPool.query('SELECT category, action, detail, created_at FROM max_activity_log WHERE attorney_token=$1 ORDER BY created_at DESC LIMIT 20', [token]),
+    ]);
+
+    const name = mem.find(m => m.key === 'name')?.value || 'there';
+    const income = parseFloat(acct[0]?.income || 0);
+    const expenses = parseFloat(acct[0]?.expenses || 0);
+    const net = income - expenses;
+    const activeProjects = projects.filter(p => p.status === 'active');
+    const openTasks = tasks.length;
+
+    // Build structured context for Claude
+    const ctx = {
+      name,
+      memory_highlights: mem.slice(0, 10).map(m => `${m.key}: ${m.value}`),
+      active_projects: activeProjects.map(p => ({
+        title: p.title,
+        open_tasks: tasks.filter(t => t.project_id === p.id).length,
+      })),
+      next_tasks: tasks.slice(0, 5).map(t => `${t.title} (${t.project_title})`),
+      finances: { income, expenses, net, tx_count: parseInt(acct[0]?.tx_count || 0) },
+      grocery_needed: grocery.map(g => g.name),
+      wishlist_top: wishlist.slice(0, 3).map(w => w.name),
+      recent_notes: notes.map(n => n.title),
+      goals: mem.filter(m => m.category === 'goals').map(m => m.value),
+    };
+
+    const ai = await import('@anthropic-ai/sdk');
+    const client = new ai.default({ apiKey: process.env.ANTHROPIC_API_KEY });
+
+    const prompt = `You are MAX. A person named ${name} has asked for their Life Dashboard — a smart summary of what deserves their attention right now.
+
+Here's everything you know about their current situation:
+${JSON.stringify(ctx, null, 2)}
+
+Return ONLY valid JSON (no markdown):
+{
+  "greeting": "Short warm greeting, max 12 words",
+  "attention_items": [
+    {
+      "id": "unique_id",
+      "category": "projects|money|health|learning|personal|home|family|urgent",
+      "title": "What needs attention",
+      "why": "One sentence: why this matters right now",
+      "action": "Specific next step — one short sentence",
+      "priority": "high|medium|low",
+      "confidence": 85
+    }
+  ],
+  "wins": ["one positive thing going well", "another if applicable"],
+  "quiet_zones": ["one area of life that looks handled and doesn't need attention"],
+  "max_insight": "One observation about a pattern, opportunity, or risk MAX noticed across all this data — something the person might not have connected themselves"
+}
+
+Rules:
+- 3-6 attention items, sorted by priority (high first)
+- Be specific — reference actual data, not generic advice
+- confidence is how certain MAX is this matters (50-99)
+- wins and quiet_zones are optional (1-2 each max)
+- max_insight should be genuinely insightful, not obvious`;
+
+    const msg = await client.messages.create({
+      model: MAX_MODEL,
+      max_tokens: 900,
+      messages: [{ role: 'user', content: prompt }],
+    });
+
+    let dashboard;
+    try {
+      const raw = msg.content[0].text.trim().replace(/^```json\s*/,'').replace(/```$/,'').trim();
+      dashboard = JSON.parse(raw);
+    } catch {
+      dashboard = { greeting: `Hey ${name}`, attention_items: [], wins: [], quiet_zones: [], max_insight: '' };
+    }
+
+    // Attach raw stats for the UI to render independently of AI
+    dashboard.stats = {
+      name,
+      active_projects: activeProjects.length,
+      open_tasks: openTasks,
+      income, expenses, net,
+      grocery_items: grocery.length,
+      wishlist_items: wishlist.length,
+      notes_count: notes.length,
+      memory_facts: mem.length,
+    };
+    dashboard.recent_activity = actLog;
+
+    await logActivity(token, 'dashboard', 'Loaded Life Dashboard');
+    res.json(dashboard);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 async function ensureStickerTables() {
   if (!dbPool) return;
   await dbPool.query(`CREATE TABLE IF NOT EXISTS max_sticker_subscriptions (
@@ -30561,6 +30725,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureAccountingTable())
     .then(() => ensureGroceryTable())
     .then(() => ensureMaxCoretables())
+    .then(() => ensureActivityLogTable())
     .then(() => ensureStickerTables())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))
