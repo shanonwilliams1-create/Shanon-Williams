@@ -1724,6 +1724,671 @@ function SocialTab({ onBadgeChange }) {
   );
 }
 
+// ── Connectors catalog ───────────────────────────────────────────────────────
+const CONNECTOR_CATALOG = [
+  { id: 'github',   name: 'GitHub',          emoji: '🐙', color: '#24292e',
+    desc: 'Review PRs, triage issues, generate release notes',
+    fields: [
+      { key: 'token', label: 'Personal Access Token', secret: true, placeholder: 'ghp_...' },
+      { key: 'repo',  label: 'Repository (owner/repo)', placeholder: 'acme/my-app' },
+    ],
+    help: 'github.com/settings/tokens → generate token with repo + pull_requests + issues scope',
+  },
+  { id: 'slack',    name: 'Slack',           emoji: '💬', color: '#4A154B',
+    desc: 'Post messages, daily digests, and alerts to a Slack channel',
+    fields: [{ key: 'webhook_url', label: 'Incoming Webhook URL', secret: true, placeholder: 'https://hooks.slack.com/services/...' }],
+    help: 'api.slack.com/apps → create app → Incoming Webhooks → Add New Webhook to Workspace',
+  },
+  { id: 'notion',   name: 'Notion',          emoji: '📝', color: '#333',
+    desc: 'Log cases, notes, and data to a Notion database',
+    fields: [
+      { key: 'api_key',    label: 'Integration Token', secret: true, placeholder: 'secret_...' },
+      { key: 'database_id',label: 'Database ID', placeholder: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' },
+    ],
+    help: 'notion.so/my-integrations → create integration, then share your database with it',
+  },
+  { id: 'gmail',    name: 'Gmail',           emoji: '📧', color: '#EA4335',
+    desc: 'Send automated emails and follow-ups',
+    fields: [
+      { key: 'email',        label: 'Gmail address', placeholder: 'you@gmail.com' },
+      { key: 'app_password', label: 'App Password', secret: true, placeholder: 'xxxx xxxx xxxx xxxx' },
+    ],
+    help: 'Enable 2-Step Verification → myaccount.google.com/apppasswords → create App Password',
+  },
+  { id: 'zapier',   name: 'Zapier',          emoji: '⚡', color: '#FF4A00',
+    desc: 'Trigger any Zapier automation from Max',
+    fields: [{ key: 'webhook_url', label: 'Webhook URL', placeholder: 'https://hooks.zapier.com/hooks/catch/...' }],
+    help: 'zapier.com → New Zap → Trigger: Webhooks by Zapier → Catch Hook → copy URL',
+  },
+  { id: 'airtable', name: 'Airtable',        emoji: '📊', color: '#18BFFF',
+    desc: 'Log leads, cases, and contacts to a spreadsheet',
+    fields: [
+      { key: 'api_key',    label: 'Personal Access Token', secret: true, placeholder: 'pat...' },
+      { key: 'base_id',    label: 'Base ID', placeholder: 'appXXXXXXXXXXXXXX' },
+      { key: 'table_name', label: 'Table Name', placeholder: 'Leads' },
+    ],
+    help: 'airtable.com/create/tokens → create token with data.records:write scope',
+  },
+  { id: 'calendar', name: 'Google Calendar', emoji: '📅', color: '#1976D2',
+    desc: 'Create appointments and deadline reminders automatically',
+    fields: [{ key: 'calendar_id', label: 'Calendar ID', placeholder: 'primary or email@gmail.com' }],
+    help: 'Google Calendar settings → Integrate calendar → Calendar ID',
+  },
+];
+
+const AUTOMATION_TEMPLATES = [
+  { id: 'github_pr_review',    emoji: '🔍', name: 'Claude reviews PRs',       desc: 'When a PR is opened, Claude posts a code review comment', trigger_service: 'github', trigger_event: 'pull_request_opened', action_service: 'github', action_type: 'post_pr_review',     requires: ['github'],           configFields: [] },
+  { id: 'github_issue_triage', emoji: '🏷️', name: 'Claude triages issues',    desc: 'When an issue is created, Claude analyzes it and suggests next steps', trigger_service: 'github', trigger_event: 'issues_opened', action_service: 'github', action_type: 'post_issue_comment', requires: ['github'],           configFields: [] },
+  { id: 'github_release_notes',emoji: '📦', name: 'Auto release notes',       desc: 'When a tag is pushed, Claude writes release notes from commits', trigger_service: 'github', trigger_event: 'tag_pushed', action_service: 'github', action_type: 'create_release',    requires: ['github'],           configFields: [] },
+  { id: 'slack_alert',         emoji: '🔔', name: 'Slack alert on event',     desc: 'Post a Slack message when a GitHub event happens', trigger_service: 'github', trigger_event: 'pull_request_opened', action_service: 'slack', action_type: 'post_slack_message', requires: ['github', 'slack'],  configFields: [{ key: 'message_template', label: 'Message', placeholder: 'New PR opened on GitHub' }] },
+  { id: 'zapier_on_issue',     emoji: '⚡', name: 'Zapier on new issue',      desc: 'Trigger a Zapier automation when a GitHub issue is opened', trigger_service: 'github', trigger_event: 'issues_opened', action_service: 'zapier', action_type: 'zapier_trigger',     requires: ['github', 'zapier'], configFields: [] },
+];
+
+// ── ConnectorsTab ─────────────────────────────────────────────────────────────
+function ConnectorsTab() {
+  const [connected, setConnected]   = useState([]);
+  const [automations, setAutomations] = useState([]);
+  const [loading, setLoading]       = useState(true);
+  const [connectOpen, setConnectOpen] = useState(null); // connector id
+  const [tokenForm, setTokenForm]   = useState({});
+  const [saving, setSaving]         = useState(false);
+  const [disconnecting, setDisconnecting] = useState(null);
+  const [addAutoOpen, setAddAutoOpen] = useState(false);
+  const [selectedTemplate, setSelectedTemplate] = useState(null);
+  const [autoConfig, setAutoConfig] = useState({});
+  const [savingAuto, setSavingAuto] = useState(false);
+  const [deletingAuto, setDeletingAuto] = useState(null);
+  const [runningAuto, setRunningAuto] = useState(null);
+  const [runResult, setRunResult]   = useState({});
+  const [webhookUrl, setWebhookUrl] = useState('');
+  const [togglingAuto, setTogglingAuto] = useState(null);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const [cr, ar] = await Promise.all([
+        fetch('/api/connectors', { credentials: 'include' }),
+        fetch('/api/automations', { credentials: 'include' }),
+      ]);
+      if (cr.ok) { const d = await cr.json(); setConnected(d.connectors || []); }
+      if (ar.ok) { const d = await ar.json(); setAutomations(d.automations || []); }
+    } catch {} finally { setLoading(false); }
+  };
+
+  useEffect(() => {
+    load();
+    fetch('/api/connectors/github/webhook-url', { credentials: 'include' })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (d?.url) setWebhookUrl(d.url); })
+      .catch(() => {});
+  }, []);
+
+  const connectedIds = new Set(connected.map(c => c.service));
+
+  const saveConnector = async e => {
+    e.preventDefault();
+    if (!connectOpen) return;
+    setSaving(true);
+    try {
+      const r = await fetch('/api/connectors', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ service: connectOpen, config: tokenForm }),
+      });
+      if (r.ok) { setConnectOpen(null); setTokenForm({}); load(); }
+    } catch {} finally { setSaving(false); }
+  };
+
+  const disconnect = async service => {
+    setDisconnecting(service);
+    try {
+      await fetch(`/api/connectors/${service}`, { method: 'DELETE', credentials: 'include' });
+      load();
+    } catch {} finally { setDisconnecting(null); }
+  };
+
+  const saveAutomation = async () => {
+    if (!selectedTemplate) return;
+    setSavingAuto(true);
+    try {
+      const tmpl = AUTOMATION_TEMPLATES.find(t => t.id === selectedTemplate);
+      const r = await fetch('/api/automations', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: tmpl.name,
+          template_id: tmpl.id,
+          trigger_service: tmpl.trigger_service,
+          trigger_event: tmpl.trigger_event,
+          action_service: tmpl.action_service,
+          action_type: tmpl.action_type,
+          config: autoConfig,
+        }),
+      });
+      if (r.ok) { setAddAutoOpen(false); setSelectedTemplate(null); setAutoConfig({}); load(); }
+    } catch {} finally { setSavingAuto(false); }
+  };
+
+  const deleteAuto = async id => {
+    setDeletingAuto(id);
+    try {
+      await fetch(`/api/automations/${id}`, { method: 'DELETE', credentials: 'include' });
+      load();
+    } catch {} finally { setDeletingAuto(null); }
+  };
+
+  const toggleAuto = async (id, enabled) => {
+    setTogglingAuto(id);
+    try {
+      await fetch(`/api/automations/${id}`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled }),
+      });
+      load();
+    } catch {} finally { setTogglingAuto(null); }
+  };
+
+  const runAuto = async id => {
+    setRunningAuto(id);
+    setRunResult(v => ({ ...v, [id]: null }));
+    try {
+      const r = await fetch(`/api/automations/${id}/run`, {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ payload: {} }),
+      });
+      const d = await r.json();
+      setRunResult(v => ({ ...v, [id]: d }));
+    } catch (e) { setRunResult(v => ({ ...v, [id]: { error: e.message } })); } finally { setRunningAuto(null); }
+  };
+
+  const S = {
+    card: { background: '#fff', borderRadius: 14, padding: '14px 16px', border: '1px solid #e5e7eb', marginBottom: 10, boxShadow: '0 1px 3px rgba(0,0,0,0.05)' },
+    label: { fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: 0.5, display: 'block', marginBottom: 4 },
+    input: { width: '100%', padding: '9px 12px', border: '1px solid #d1d5db', borderRadius: 10, fontSize: 14, outline: 'none', boxSizing: 'border-box' },
+    btn: (color = '#7c3aed') => ({ background: color, color: '#fff', border: 'none', borderRadius: 10, padding: '9px 18px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }),
+  };
+
+  const activeCatalog = connectOpen ? CONNECTOR_CATALOG.find(c => c.id === connectOpen) : null;
+  const availableTemplates = AUTOMATION_TEMPLATES.filter(t => t.requires.every(r => connectedIds.has(r)));
+
+  if (loading) return <div style={{ textAlign: 'center', padding: 60, color: '#9ca3af' }}>Loading…</div>;
+
+  return (
+    <div style={{ paddingTop: 20 }}>
+      <h2 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 700 }}>🔌 Connectors</h2>
+      <p style={{ margin: '0 0 16px', fontSize: 12, color: '#6b7280' }}>
+        Link apps together — Max acts as the brain in the middle.
+      </p>
+
+      {/* Service grid */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px,1fr))', gap: 8, marginBottom: 20 }}>
+        {CONNECTOR_CATALOG.map(c => {
+          const isOn = connectedIds.has(c.id);
+          return (
+            <div key={c.id} onClick={() => isOn ? null : setConnectOpen(c.id)}
+              style={{ borderRadius: 12, padding: '12px 14px', cursor: isOn ? 'default' : 'pointer',
+                border: `2px solid ${isOn ? c.color : '#e5e7eb'}`, background: isOn ? `${c.color}12` : '#fff' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                <span style={{ fontSize: 22 }}>{c.emoji}</span>
+                {isOn
+                  ? <span style={{ fontSize: 10, background: c.color, color: '#fff', borderRadius: 6, padding: '1px 6px', fontWeight: 700 }}>ON</span>
+                  : <span style={{ fontSize: 10, color: '#9ca3af', fontWeight: 600 }}>+ Connect</span>}
+              </div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: isOn ? c.color : '#374151' }}>{c.name}</div>
+              {isOn && (
+                <button onClick={e => { e.stopPropagation(); disconnect(c.id); }}
+                  style={{ fontSize: 10, color: '#9ca3af', background: 'none', border: 'none', cursor: 'pointer', padding: 0, marginTop: 4 }}>
+                  {disconnecting === c.id ? 'Removing…' : 'Disconnect'}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Connect modal */}
+      {connectOpen && activeCatalog && (
+        <div style={{ ...S.card, border: `2px solid ${activeCatalog.color}`, marginBottom: 20 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+            <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>{activeCatalog.emoji} Connect {activeCatalog.name}</h3>
+            <button onClick={() => { setConnectOpen(null); setTokenForm({}); }} style={{ background: 'none', border: 'none', fontSize: 18, color: '#9ca3af', cursor: 'pointer' }}>✕</button>
+          </div>
+          <p style={{ margin: '0 0 12px', fontSize: 12, color: '#6b7280' }}>{activeCatalog.help}</p>
+          <form onSubmit={saveConnector} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {activeCatalog.fields.map(f => (
+              <div key={f.key}>
+                <label style={S.label}>{f.label}</label>
+                <input style={S.input} type={f.secret ? 'password' : 'text'} placeholder={f.placeholder} required
+                  value={tokenForm[f.key] || ''} onChange={e => setTokenForm(v => ({ ...v, [f.key]: e.target.value }))} />
+              </div>
+            ))}
+            <button type="submit" disabled={saving} style={{ ...S.btn(activeCatalog.color), opacity: saving ? 0.6 : 1 }}>
+              {saving ? 'Saving…' : `Connect ${activeCatalog.name}`}
+            </button>
+          </form>
+          {/* GitHub webhook URL */}
+          {connectOpen === 'github' && webhookUrl && (
+            <div style={{ marginTop: 12, padding: '10px 12px', background: '#f3f4f6', borderRadius: 10, fontSize: 11, color: '#374151' }}>
+              <div style={{ fontWeight: 700, marginBottom: 4 }}>📡 Your GitHub Webhook URL</div>
+              <div style={{ wordBreak: 'break-all', fontFamily: 'monospace', fontSize: 10, color: '#6b7280', marginBottom: 6 }}>{webhookUrl}</div>
+              <div style={{ color: '#6b7280' }}>Add this in your GitHub repo → Settings → Webhooks → Add webhook (Content type: application/json)</div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Automations section */}
+      <div style={{ marginBottom: 20 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+          <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>⚡ Automations</h3>
+          {connectedIds.size > 0 && (
+            <button onClick={() => setAddAutoOpen(v => !v)} style={{ ...S.btn(), padding: '6px 12px', fontSize: 12 }}>
+              + Add
+            </button>
+          )}
+        </div>
+
+        {/* Add automation panel */}
+        {addAutoOpen && (
+          <div style={{ ...S.card, border: '2px solid #7c3aed', background: '#faf5ff', marginBottom: 12 }}>
+            <h4 style={{ margin: '0 0 12px', fontSize: 14, fontWeight: 700 }}>Choose an automation</h4>
+            {availableTemplates.length === 0 ? (
+              <p style={{ fontSize: 13, color: '#6b7280', margin: 0 }}>
+                Connect more services above to unlock automation templates.<br />
+                For example: connect GitHub to get PR reviews and issue triage.
+              </p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
+                {availableTemplates.map(t => (
+                  <label key={t.id} style={{
+                    display: 'flex', gap: 10, alignItems: 'flex-start', padding: '10px 12px',
+                    borderRadius: 10, cursor: 'pointer',
+                    border: `2px solid ${selectedTemplate === t.id ? '#7c3aed' : '#e5e7eb'}`,
+                    background: selectedTemplate === t.id ? '#f5f3ff' : '#fff',
+                  }}>
+                    <input type="radio" name="template" value={t.id} checked={selectedTemplate === t.id}
+                      onChange={() => { setSelectedTemplate(t.id); setAutoConfig({}); }} style={{ marginTop: 2 }} />
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: 13 }}>{t.emoji} {t.name}</div>
+                      <div style={{ fontSize: 12, color: '#6b7280', marginTop: 2 }}>{t.desc}</div>
+                      <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 2 }}>
+                        {t.trigger_service} → {t.action_service}
+                      </div>
+                    </div>
+                  </label>
+                ))}
+              </div>
+            )}
+            {/* Extra config fields for the selected template */}
+            {selectedTemplate && (() => {
+              const tmpl = AUTOMATION_TEMPLATES.find(t => t.id === selectedTemplate);
+              const needsRepo = ['github'].includes(tmpl?.trigger_service) && !tokenForm.repo;
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {tmpl?.configFields?.map(f => (
+                    <div key={f.key}>
+                      <label style={S.label}>{f.label}</label>
+                      <input style={S.input} placeholder={f.placeholder}
+                        value={autoConfig[f.key] || ''} onChange={e => setAutoConfig(v => ({ ...v, [f.key]: e.target.value }))} />
+                    </div>
+                  ))}
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button onClick={saveAutomation} disabled={savingAuto || !selectedTemplate}
+                      style={{ ...S.btn(), flex: 1, opacity: (!selectedTemplate || savingAuto) ? 0.5 : 1 }}>
+                      {savingAuto ? 'Saving…' : 'Add Automation'}
+                    </button>
+                    <button onClick={() => { setAddAutoOpen(false); setSelectedTemplate(null); setAutoConfig({}); }}
+                      style={{ ...S.btn('#6b7280'), padding: '9px 14px' }}>Cancel</button>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        )}
+
+        {/* Active automations list */}
+        {automations.length === 0 ? (
+          connectedIds.size === 0 ? (
+            <div style={{ textAlign: 'center', padding: '28px 0', color: '#9ca3af', fontSize: 13 }}>
+              <div style={{ fontSize: 32, marginBottom: 8 }}>🔌</div>
+              Connect a service above to start building automations.
+            </div>
+          ) : (
+            <div style={{ textAlign: 'center', padding: '28px 0', color: '#9ca3af', fontSize: 13 }}>
+              No automations yet. Click <strong>+ Add</strong> to create one.
+            </div>
+          )
+        ) : (
+          automations.map(a => {
+            const result = runResult[a.id];
+            return (
+              <div key={a.id} style={{ ...S.card, opacity: a.enabled ? 1 : 0.6 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontWeight: 700, fontSize: 14 }}>
+                      {AUTOMATION_TEMPLATES.find(t => t.id === a.template_id)?.emoji || '⚡'} {a.name}
+                    </div>
+                    <div style={{ fontSize: 12, color: '#6b7280', marginTop: 2 }}>
+                      {a.trigger_service} → {a.action_service} · {a.run_count} run{a.run_count !== 1 ? 's' : ''}
+                    </div>
+                    {a.last_run_at && (
+                      <div style={{ fontSize: 11, color: a.last_run_status === 'error' ? '#dc2626' : '#16a34a', marginTop: 2 }}>
+                        {a.last_run_status === 'error' ? '❌' : '✅'} {a.last_run_note?.slice(0, 80) || a.last_run_status} · {new Date(a.last_run_at).toLocaleString()}
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 8 }}>
+                    <button onClick={() => toggleAuto(a.id, !a.enabled)} disabled={togglingAuto === a.id}
+                      style={{ fontSize: 11, padding: '4px 10px', borderRadius: 8, border: 'none', cursor: 'pointer', fontWeight: 700,
+                        background: a.enabled ? '#dcfce7' : '#f3f4f6', color: a.enabled ? '#166534' : '#6b7280' }}>
+                      {a.enabled ? 'ON' : 'OFF'}
+                    </button>
+                    <button onClick={() => runAuto(a.id)} disabled={runningAuto === a.id}
+                      style={{ fontSize: 11, padding: '4px 10px', borderRadius: 8, border: 'none', cursor: 'pointer',
+                        background: '#ede9fe', color: '#5b21b6', fontWeight: 700 }}>
+                      {runningAuto === a.id ? '⏳' : '▶ Run'}
+                    </button>
+                    <button onClick={() => deleteAuto(a.id)} disabled={deletingAuto === a.id}
+                      style={{ fontSize: 11, padding: '4px 10px', borderRadius: 8, border: 'none', cursor: 'pointer',
+                        background: '#fee2e2', color: '#991b1b', fontWeight: 700 }}>
+                      {deletingAuto === a.id ? '…' : '✕'}
+                    </button>
+                  </div>
+                </div>
+                {result && (
+                  <div style={{ marginTop: 8, padding: '6px 10px', borderRadius: 8, fontSize: 12,
+                    background: result.ok ? '#f0fdf4' : '#fef2f2', color: result.ok ? '#065f46' : '#b91c1c' }}>
+                    {result.ok ? `✅ ${result.note}` : `❌ ${result.error}`}
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* GitHub webhook setup callout when GitHub is connected */}
+      {connectedIds.has('github') && webhookUrl && (
+        <div style={{ ...S.card, background: '#f0fdf4', border: '1px solid #bbf7d0' }}>
+          <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 6 }}>📡 GitHub Webhook Setup</div>
+          <p style={{ margin: '0 0 8px', fontSize: 12, color: '#374151' }}>
+            Add this URL as a webhook in each GitHub repo you want Max to watch.
+            Go to the repo → Settings → Webhooks → Add webhook.
+          </p>
+          <div style={{ fontFamily: 'monospace', fontSize: 11, background: '#fff', padding: '6px 10px', borderRadius: 8,
+            border: '1px solid #d1fae5', wordBreak: 'break-all', color: '#065f46', marginBottom: 8 }}>
+            {webhookUrl}
+          </div>
+          <button onClick={() => navigator.clipboard.writeText(webhookUrl).catch(()=>{})}
+            style={{ ...S.btn('#16a34a'), fontSize: 12, padding: '6px 14px' }}>
+            Copy URL
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── DiagnosticsTab ────────────────────────────────────────────────────────────
+function DiagnosticsTab() {
+  const [running, setRunning]     = useState(false);
+  const [result, setResult]       = useState(null);
+  const [error, setError]         = useState(null);
+  const [fixing, setFixing]       = useState({});
+  const [fixDone, setFixDone]     = useState({});
+
+  const collectDeviceInfo = async () => {
+    const info = {
+      userAgent: navigator.userAgent,
+      platform: navigator.platform,
+      language: navigator.language,
+      online: navigator.onLine,
+      cookiesEnabled: navigator.cookieEnabled,
+      hardwareConcurrency: navigator.hardwareConcurrency,
+      deviceMemory: navigator.deviceMemory,
+      screen: {
+        width: screen.width, height: screen.height,
+        colorDepth: screen.colorDepth, pixelRatio: window.devicePixelRatio,
+        orientation: screen.orientation?.type,
+      },
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      connection: navigator.connection ? {
+        effectiveType: navigator.connection.effectiveType,
+        downlink: navigator.connection.downlink,
+        rtt: navigator.connection.rtt,
+        saveData: navigator.connection.saveData,
+      } : null,
+      memory: (typeof performance !== 'undefined' && performance.memory) ? {
+        usedJSHeapMB: Math.round(performance.memory.usedJSHeapSize / 1048576),
+        totalJSHeapMB: Math.round(performance.memory.totalJSHeapSize / 1048576),
+        limitMB: Math.round(performance.memory.jsHeapSizeLimit / 1048576),
+      } : null,
+      loadTimeMs: (typeof performance !== 'undefined' && performance.timing)
+        ? performance.timing.loadEventEnd - performance.timing.navigationStart : null,
+      capabilities: {
+        serviceWorker: 'serviceWorker' in navigator,
+        webGL: !!document.createElement('canvas').getContext('webgl'),
+        webGL2: !!document.createElement('canvas').getContext('webgl2'),
+        notifications: 'Notification' in window,
+        notificationPermission: window.Notification?.permission,
+        geolocation: 'geolocation' in navigator,
+        bluetooth: 'bluetooth' in navigator,
+        usb: 'usb' in navigator,
+        indexedDB: 'indexedDB' in window,
+        pwa: window.matchMedia('(display-mode: standalone)').matches,
+        touchScreen: 'ontouchstart' in window,
+      },
+      pwa: {
+        installed: window.matchMedia('(display-mode: standalone)').matches,
+        serviceWorkerActive: false,
+      },
+    };
+
+    // Battery
+    try {
+      const bat = await navigator.getBattery?.();
+      if (bat) info.battery = { level: Math.round(bat.level * 100), charging: bat.charging, chargingTime: bat.chargingTime };
+    } catch {}
+
+    // Storage
+    try {
+      const est = await navigator.storage?.estimate();
+      if (est) info.storage = { usedMB: Math.round(est.usage / 1048576), quotaMB: Math.round(est.quota / 1048576), usedPercent: Math.round((est.usage / est.quota) * 100) };
+    } catch {}
+
+    // Service worker
+    try {
+      const regs = await navigator.serviceWorker?.getRegistrations();
+      info.pwa.serviceWorkerActive = (regs?.length || 0) > 0;
+      info.pwa.swCount = regs?.length || 0;
+    } catch {}
+
+    // GPU info via WebGL
+    try {
+      const gl = document.createElement('canvas').getContext('webgl');
+      if (gl) {
+        const dbgInfo = gl.getExtension('WEBGL_debug_renderer_info');
+        if (dbgInfo) {
+          info.gpu = { renderer: gl.getParameter(dbgInfo.UNMASKED_RENDERER_WEBGL), vendor: gl.getParameter(dbgInfo.UNMASKED_VENDOR_WEBGL) };
+        }
+      }
+    } catch {}
+
+    return info;
+  };
+
+  const runDiagnostics = async () => {
+    setRunning(true);
+    setResult(null);
+    setError(null);
+    setFixDone({});
+    try {
+      const device_info = await collectDeviceInfo();
+      const r = await fetch('/api/diagnostics/analyze', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ device_info }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Analysis failed');
+      setResult(d);
+    } catch (e) { setError(e.message); } finally { setRunning(false); }
+  };
+
+  const applyBrowserFix = async (fixId, label) => {
+    setFixing(v => ({ ...v, [fixId]: true }));
+    try {
+      switch (fixId) {
+        case 'clear_cache':
+          localStorage.clear();
+          sessionStorage.clear();
+          break;
+        case 'clear_sw':
+          const regs = await navigator.serviceWorker?.getRegistrations() || [];
+          await Promise.all(regs.map(r => r.unregister()));
+          const keys = await caches?.keys() || [];
+          await Promise.all(keys.map(k => caches.delete(k)));
+          break;
+        case 'reload':
+          window.location.reload(true);
+          return;
+        case 'request_notifications':
+          await Notification.requestPermission();
+          break;
+        case 'request_camera':
+          await navigator.mediaDevices?.getUserMedia({ video: true });
+          break;
+        default:
+          break;
+      }
+      setFixDone(v => ({ ...v, [fixId]: true }));
+    } catch (e) { alert(`Could not apply fix: ${e.message}`); }
+    setFixing(v => ({ ...v, [fixId]: false }));
+  };
+
+  const severityColor = s => s === 'critical' ? '#dc2626' : s === 'warning' ? '#d97706' : '#2563eb';
+  const severityBg    = s => s === 'critical' ? '#fef2f2' : s === 'warning' ? '#fffbeb' : '#eff6ff';
+  const severityBorder= s => s === 'critical' ? '#fecaca' : s === 'warning' ? '#fde68a' : '#bfdbfe';
+  const scoreColor    = n => n >= 80 ? '#16a34a' : n >= 60 ? '#d97706' : '#dc2626';
+
+  return (
+    <div style={{ paddingTop: 20 }}>
+      <h2 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 700 }}>🔬 Diagnose Device</h2>
+      <p style={{ margin: '0 0 20px', fontSize: 12, color: '#6b7280' }}>
+        Max scans your current device, finds problems, and fixes what it can right here.
+      </p>
+
+      <button onClick={runDiagnostics} disabled={running} style={{
+        width: '100%', padding: '14px 0', borderRadius: 14, border: 'none',
+        background: running ? '#8b5cf6' : '#7c3aed', color: '#fff',
+        fontSize: 16, fontWeight: 800, cursor: running ? 'default' : 'pointer',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10,
+        opacity: running ? 0.8 : 1, marginBottom: 20,
+      }}>
+        {running ? (
+          <>
+            <span style={{ animation: 'spin 1s linear infinite', display: 'inline-block' }}>⏳</span>
+            Scanning device…
+          </>
+        ) : result ? '🔄 Scan Again' : '🔬 Scan This Device'}
+      </button>
+
+      {error && (
+        <div style={{ padding: '12px 16px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 12, color: '#b91c1c', fontSize: 13, marginBottom: 16 }}>
+          ❌ {error}
+        </div>
+      )}
+
+      {result && (
+        <div>
+          {/* Health score card */}
+          <div style={{
+            background: '#fff', borderRadius: 16, padding: '20px 20px', marginBottom: 16,
+            border: '1px solid #e5e7eb', boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
+            display: 'flex', alignItems: 'center', gap: 20,
+          }}>
+            <div style={{ textAlign: 'center', minWidth: 72 }}>
+              <div style={{ fontSize: 40, fontWeight: 900, color: scoreColor(result.health_score), lineHeight: 1 }}>
+                {result.health_score}
+              </div>
+              <div style={{ fontSize: 11, fontWeight: 700, color: scoreColor(result.health_score), marginTop: 2 }}>
+                {result.health_label}
+              </div>
+            </div>
+            <div style={{ flex: 1 }}>
+              <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>{result.device_type}</div>
+              <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 4 }}>{result.os} · {result.browser}</div>
+              <div style={{ fontSize: 13, color: '#374151', lineHeight: 1.5 }}>{result.summary}</div>
+            </div>
+          </div>
+
+          {/* Strengths */}
+          {result.strengths?.length > 0 && (
+            <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 12, padding: '12px 16px', marginBottom: 14 }}>
+              <div style={{ fontWeight: 700, fontSize: 13, color: '#166534', marginBottom: 6 }}>✅ Looking good</div>
+              {result.strengths.map((s, i) => (
+                <div key={i} style={{ fontSize: 12, color: '#166534', marginBottom: 3 }}>• {s}</div>
+              ))}
+            </div>
+          )}
+
+          {/* Issues */}
+          {result.issues?.length > 0 && (
+            <div>
+              <h3 style={{ margin: '0 0 10px', fontSize: 14, fontWeight: 700 }}>
+                {result.issues.length === 0 ? 'No issues found' : `${result.issues.length} issue${result.issues.length !== 1 ? 's' : ''} found`}
+              </h3>
+              {result.issues.map((issue, i) => (
+                <div key={i} style={{
+                  background: severityBg(issue.severity),
+                  border: `1px solid ${severityBorder(issue.severity)}`,
+                  borderRadius: 12, padding: '12px 14px', marginBottom: 10,
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                    <span style={{ fontSize: 10, fontWeight: 800, padding: '2px 7px', borderRadius: 6,
+                      background: severityColor(issue.severity), color: '#fff', textTransform: 'uppercase' }}>
+                      {issue.severity}
+                    </span>
+                    <span style={{ fontWeight: 700, fontSize: 14, color: '#111' }}>{issue.title}</span>
+                  </div>
+                  <p style={{ margin: '0 0 6px', fontSize: 13, color: '#374151', lineHeight: 1.5 }}>{issue.description}</p>
+                  <div style={{ fontSize: 12, color: '#6b7280', marginBottom: issue.browser_fix ? 8 : 0 }}>
+                    💡 {issue.fix}
+                  </div>
+                  {issue.browser_fix && !fixDone[issue.browser_fix] && (
+                    <button
+                      onClick={() => applyBrowserFix(issue.browser_fix, issue.title)}
+                      disabled={fixing[issue.browser_fix]}
+                      style={{
+                        marginTop: 4, fontSize: 12, fontWeight: 700, padding: '6px 14px', borderRadius: 8,
+                        border: 'none', cursor: 'pointer',
+                        background: severityColor(issue.severity), color: '#fff',
+                        opacity: fixing[issue.browser_fix] ? 0.6 : 1,
+                      }}>
+                      {fixing[issue.browser_fix] ? 'Fixing…' : '🔧 Fix it now'}
+                    </button>
+                  )}
+                  {fixDone[issue.browser_fix] && (
+                    <div style={{ marginTop: 4, fontSize: 12, color: '#16a34a', fontWeight: 600 }}>✅ Fixed!</div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {result.issues?.length === 0 && (
+            <div style={{ textAlign: 'center', padding: '28px 0', color: '#16a34a', fontSize: 14, fontWeight: 700 }}>
+              🎉 No issues found — device looks healthy!
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── FleetTab ──────────────────────────────────────────────────────────────────
 function FleetTab() {
   const [bots, setBots]         = useState([]);
@@ -2082,11 +2747,13 @@ export default function MaxDashboard() {
   const [vaultBadge, setVaultBadge]   = useState(0);
 
   const TABS = [
-    { id: 'teacher',  icon: '👨‍🏫', label: 'Max'      },
-    { id: 'briefing', icon: '📋', label: 'Briefing' },
-    { id: 'social',   icon: '📣', label: 'Social'   },
-    { id: 'vault',    icon: '🔑', label: 'Vault'    },
-    { id: 'fleet',    icon: '🤖', label: 'Fleet'    },
+    { id: 'teacher',     icon: '👨‍🏫', label: 'Max'       },
+    { id: 'briefing',    icon: '📋', label: 'Briefing'  },
+    { id: 'social',      icon: '📣', label: 'Social'    },
+    { id: 'vault',       icon: '🔑', label: 'Vault'     },
+    { id: 'connectors',  icon: '🔌', label: 'Connect'   },
+    { id: 'diagnostics', icon: '🔬', label: 'Diagnose'  },
+    { id: 'fleet',       icon: '🤖', label: 'Fleet'     },
   ];
 
   if (!attorney) return (
@@ -2103,6 +2770,7 @@ export default function MaxDashboard() {
       <style>{`
         @keyframes spin { to { transform: rotate(360deg); } }
         @keyframes pulse { 0%,100%{opacity:1}50%{opacity:0.5} }
+        div::-webkit-scrollbar { display: none; }
       `}</style>
 
       {/* Top bar */}
@@ -2129,23 +2797,24 @@ export default function MaxDashboard() {
         </div>
       </div>
 
-      {/* Tab bar */}
+      {/* Tab bar — horizontally scrollable so all 7 tabs fit on any screen */}
       <div style={{
         background: '#fff', borderBottom: '1px solid #e5e7eb',
-        display: 'flex', justifyContent: 'center',
-        padding: '6px 16px',
+        overflowX: 'auto', WebkitOverflowScrolling: 'touch',
+        scrollbarWidth: 'none', padding: '6px 12px',
       }}>
         <div style={{
           display: 'flex', background: '#f3f4f6', borderRadius: 12, padding: 4, gap: 2,
+          minWidth: 'max-content',
         }}>
           {TABS.map(t => (
             <button key={t.id} onClick={() => setTab(t.id)} style={{
-              padding: '8px 16px', borderRadius: 10, border: 'none', fontWeight: 600, fontSize: 13,
+              padding: '7px 13px', borderRadius: 10, border: 'none', fontWeight: 600, fontSize: 12,
               background: tab === t.id ? '#fff' : 'transparent',
               color: tab === t.id ? '#111' : '#9ca3af',
               boxShadow: tab === t.id ? '0 1px 4px rgba(0,0,0,0.08)' : 'none',
-              transition: 'all 0.15s',
-              display: 'flex', alignItems: 'center', gap: 5, position: 'relative',
+              transition: 'all 0.15s', whiteSpace: 'nowrap',
+              display: 'flex', alignItems: 'center', gap: 4, position: 'relative',
             }}>
               <span>{t.icon}</span>
               <span>{t.label}</span>
@@ -2178,9 +2847,11 @@ export default function MaxDashboard() {
       <div style={{ padding: '0 16px', maxWidth: 720, margin: '0 auto' }}>
         {tab === 'teacher'  && <TeacherTab  attorney={attorney} />}
         {tab === 'briefing' && <BriefingTab attorney={attorney} />}
-        {tab === 'social'   && <SocialTab onBadgeChange={setSocialBadge} />}
-        {tab === 'vault'    && <VaultTab onBadgeChange={setVaultBadge} />}
-        {tab === 'fleet'    && <FleetTab />}
+        {tab === 'social'      && <SocialTab onBadgeChange={setSocialBadge} />}
+        {tab === 'vault'       && <VaultTab onBadgeChange={setVaultBadge} />}
+        {tab === 'connectors'  && <ConnectorsTab />}
+        {tab === 'diagnostics' && <DiagnosticsTab />}
+        {tab === 'fleet'       && <FleetTab />}
       </div>
 
       {/* Bottom safe area on mobile */}

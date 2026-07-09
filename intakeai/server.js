@@ -27118,6 +27118,305 @@ app.post('/api/trials/:id/cancel', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Connectors & Automations ─────────────────────────────────────────────────
+
+async function ensureConnectorsTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS max_connectors (
+      id             BIGSERIAL PRIMARY KEY,
+      attorney_token TEXT NOT NULL,
+      service        TEXT NOT NULL,
+      config_enc     TEXT NOT NULL,
+      connected_at   TIMESTAMPTZ DEFAULT NOW(),
+      UNIQUE(attorney_token, service)
+    )
+  `);
+}
+
+async function ensureAutomationsTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS max_automations (
+      id               BIGSERIAL PRIMARY KEY,
+      attorney_token   TEXT NOT NULL,
+      name             TEXT NOT NULL,
+      template_id      TEXT,
+      trigger_service  TEXT NOT NULL,
+      trigger_event    TEXT NOT NULL,
+      action_service   TEXT NOT NULL,
+      action_type      TEXT NOT NULL,
+      config_json      TEXT DEFAULT '{}',
+      enabled          BOOLEAN DEFAULT TRUE,
+      last_run_at      TIMESTAMPTZ,
+      last_run_status  TEXT,
+      last_run_note    TEXT,
+      run_count        INTEGER DEFAULT 0,
+      created_at       TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`CREATE TABLE IF NOT EXISTS max_automation_logs (
+    id            BIGSERIAL PRIMARY KEY,
+    automation_id BIGINT NOT NULL,
+    status        TEXT,
+    note          TEXT,
+    ran_at        TIMESTAMPTZ DEFAULT NOW()
+  )`);
+}
+
+// Shared Claude call used by automations
+async function automationClaude(prompt, maxTokens = 600) {
+  const resp = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+    body: JSON.stringify({ model: MAX_MODEL, max_tokens: maxTokens, messages: [{ role: 'user', content: prompt }] }),
+  });
+  const d = await resp.json();
+  if (!resp.ok) throw new Error(d.error?.message || 'Claude API error');
+  return d.content?.[0]?.text?.trim() || '';
+}
+
+// Execute a single automation given its record and event payload
+async function executeAutomation(automation, payload) {
+  const config = JSON.parse(automation.config_json || '{}');
+  const t = automation.trigger_event;
+  const at = automation.action_type;
+  let note = '';
+
+  // Fetch connector tokens for involved services
+  const svcIds = [...new Set([automation.trigger_service, automation.action_service])];
+  const connRows = await dbPool.query(
+    `SELECT service, config_enc FROM max_connectors WHERE attorney_token=$1 AND service=ANY($2)`,
+    [automation.attorney_token, svcIds]
+  );
+  const svcTokens = {};
+  for (const r of connRows.rows) {
+    try { svcTokens[r.service] = JSON.parse(vaultDecrypt(r.config_enc)); } catch {}
+  }
+
+  const ghToken = svcTokens.github?.token;
+  const ghHeaders = { Authorization: `Bearer ${ghToken}`, Accept: 'application/vnd.github.v3+json', 'User-Agent': 'Max-AI/1.0', 'Content-Type': 'application/json' };
+
+  // ── GitHub → Claude → GitHub ──
+  if (t === 'pull_request_opened' && at === 'post_pr_review') {
+    const { owner, repo } = config;
+    const pr = payload.pull_request || {};
+    const prNum = pr.number;
+    if (!owner || !repo || !prNum || !ghToken) throw new Error('Missing GitHub config or PR data');
+    const filesResp = await fetch(`https://api.github.com/repos/${owner}/${repo}/pulls/${prNum}/files`, { headers: ghHeaders });
+    const files = await filesResp.json();
+    const fileSummary = (Array.isArray(files) ? files : []).slice(0, 15)
+      .map(f => `• ${f.filename} (+${f.additions}/-${f.deletions})`).join('\n');
+    const review = await automationClaude(
+      `Review this GitHub pull request:\nTitle: ${pr.title}\nDescription: ${pr.body || 'none'}\n\nFiles changed:\n${fileSummary}\n\nWrite a concise code review (under 250 words): 1) What this PR does 2) Any concerns or bugs 3) Suggestions for improvement. Be direct and helpful.`
+    );
+    await fetch(`https://api.github.com/repos/${owner}/${repo}/issues/${prNum}/comments`,
+      { method: 'POST', headers: ghHeaders, body: JSON.stringify({ body: `## 🤖 Max AI Review\n\n${review}\n\n---\n*Automated by Max*` }) });
+    note = `Reviewed PR #${prNum}: ${pr.title?.slice(0, 60)}`;
+  }
+
+  else if (t === 'issues_opened' && at === 'post_issue_comment') {
+    const { owner, repo } = config;
+    const issue = payload.issue || {};
+    if (!owner || !repo || !issue.number || !ghToken) throw new Error('Missing GitHub config or issue data');
+    const analysis = await automationClaude(
+      `Triage this GitHub issue:\nTitle: ${issue.title}\nBody: ${issue.body || 'none'}\nLabels: ${(issue.labels || []).map(l => l.name).join(', ') || 'none'}\n\nProvide a short triage response (under 200 words): 1) Confirm what the issue is asking 2) Suggested priority (low/medium/high/critical) 3) Recommended next step. Be friendly and actionable.`
+    );
+    await fetch(`https://api.github.com/repos/${owner}/${repo}/issues/${issue.number}/comments`,
+      { method: 'POST', headers: ghHeaders, body: JSON.stringify({ body: `## 🤖 Max Issue Triage\n\n${analysis}\n\n---\n*Automated by Max*` }) });
+    note = `Triaged issue #${issue.number}: ${issue.title?.slice(0, 60)}`;
+  }
+
+  else if (t === 'tag_pushed' && at === 'create_release') {
+    const { owner, repo } = config;
+    const tag = payload.ref?.replace('refs/tags/', '') || payload.ref;
+    if (!owner || !repo || !tag || !ghToken) throw new Error('Missing GitHub config or tag');
+    const commitsResp = await fetch(`https://api.github.com/repos/${owner}/${repo}/commits?per_page=20`, { headers: ghHeaders });
+    const commits = await commitsResp.json();
+    const commitList = (Array.isArray(commits) ? commits : []).map(c => `• ${c.commit?.message?.split('\n')[0]}`).join('\n');
+    const notes = await automationClaude(
+      `Write release notes for version ${tag} of ${repo}:\n\nRecent commits:\n${commitList}\n\nWrite markdown release notes (under 300 words): ## What's New, ## Bug Fixes, ## Notes. Be concise and user-facing.`
+    );
+    await fetch(`https://api.github.com/repos/${owner}/${repo}/releases`,
+      { method: 'POST', headers: ghHeaders, body: JSON.stringify({ tag_name: tag, name: `Release ${tag}`, body: notes, draft: false, prerelease: false }) });
+    note = `Created release ${tag} for ${owner}/${repo}`;
+  }
+
+  else if (at === 'post_slack_message') {
+    const webhookUrl = svcTokens.slack?.webhook_url;
+    if (!webhookUrl) throw new Error('Slack not connected');
+    const text = config.message_template || `Max automation triggered: ${t}`;
+    await fetch(webhookUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
+    note = 'Posted to Slack';
+  }
+
+  else if (at === 'zapier_trigger') {
+    const webhookUrl = svcTokens.zapier?.webhook_url || config.webhook_url;
+    if (!webhookUrl) throw new Error('Zapier webhook URL not configured');
+    await fetch(webhookUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...config, payload, triggered_at: new Date().toISOString() }) });
+    note = 'Triggered Zapier webhook';
+  }
+
+  else {
+    throw new Error(`No handler for trigger=${t} action=${at}`);
+  }
+
+  return note;
+}
+
+// List connectors
+app.get('/api/connectors', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(`SELECT service, connected_at FROM max_connectors WHERE attorney_token=$1 ORDER BY service`, [req.attorney.attorney_token]);
+    res.json({ connectors: r.rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Connect a service
+app.post('/api/connectors', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { service, config } = req.body;
+    if (!service || !config) return res.status(400).json({ error: 'service and config required' });
+    const enc = vaultEncrypt(JSON.stringify(config));
+    await dbPool.query(
+      `INSERT INTO max_connectors (attorney_token, service, config_enc) VALUES ($1,$2,$3)
+       ON CONFLICT (attorney_token, service) DO UPDATE SET config_enc=$3, connected_at=NOW()`,
+      [req.attorney.attorney_token, service, enc]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Disconnect a service
+app.delete('/api/connectors/:service', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query(`DELETE FROM max_connectors WHERE attorney_token=$1 AND service=$2`, [req.attorney.attorney_token, req.params.service]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GitHub webhook URL for this attorney: GET /api/connectors/github/webhook-url
+app.get('/api/connectors/github/webhook-url', requireAttorneyAuth, (req, res) => {
+  const base = process.env.PUBLIC_URL || `https://${req.headers.host}`;
+  res.json({ url: `${base}/api/connectors/github/webhook/${req.attorney.attorney_token}` });
+});
+
+// Receive GitHub webhook events
+app.post('/api/connectors/github/webhook/:token', express.raw({ type: '*/*' }), async (req, res) => {
+  const attorneyToken = req.params.token;
+  const event = req.headers['x-github-event'];
+  res.json({ ok: true }); // respond immediately so GitHub doesn't time out
+  try {
+    const payload = JSON.parse(req.body);
+    const eventKey = event === 'pull_request' ? `pull_request_${payload.action}`
+                   : event === 'issues'       ? `issues_${payload.action}`
+                   : event === 'create'        ? (payload.ref_type === 'tag' ? 'tag_pushed' : null)
+                   : null;
+    if (!eventKey) return;
+    const autos = await dbPool.query(
+      `SELECT * FROM max_automations WHERE attorney_token=$1 AND trigger_service='github' AND trigger_event=$2 AND enabled=true`,
+      [attorneyToken, eventKey]
+    );
+    for (const auto of autos.rows) {
+      try {
+        const note = await executeAutomation(auto, payload);
+        await dbPool.query(
+          `UPDATE max_automations SET last_run_at=NOW(), last_run_status='ok', last_run_note=$1, run_count=run_count+1 WHERE id=$2`,
+          [note, auto.id]
+        );
+        await dbPool.query(`INSERT INTO max_automation_logs (automation_id,status,note) VALUES ($1,'ok',$2)`, [auto.id, note]);
+      } catch (e) {
+        await dbPool.query(`UPDATE max_automations SET last_run_at=NOW(), last_run_status='error', last_run_note=$1 WHERE id=$2`, [e.message, auto.id]);
+        await dbPool.query(`INSERT INTO max_automation_logs (automation_id,status,note) VALUES ($1,'error',$2)`, [auto.id, e.message]);
+      }
+    }
+  } catch { /* never crash */ }
+});
+
+// List automations
+app.get('/api/automations', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(`SELECT * FROM max_automations WHERE attorney_token=$1 ORDER BY created_at DESC`, [req.attorney.attorney_token]);
+    res.json({ automations: r.rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Create automation
+app.post('/api/automations', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { name, template_id, trigger_service, trigger_event, action_service, action_type, config } = req.body;
+    if (!name || !trigger_service || !trigger_event || !action_service || !action_type)
+      return res.status(400).json({ error: 'Missing required fields' });
+    const r = await dbPool.query(
+      `INSERT INTO max_automations (attorney_token,name,template_id,trigger_service,trigger_event,action_service,action_type,config_json)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [req.attorney.attorney_token, name, template_id||null, trigger_service, trigger_event, action_service, action_type, JSON.stringify(config||{})]
+    );
+    res.json({ ok: true, automation: r.rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Toggle enable/disable
+app.patch('/api/automations/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { enabled, config } = req.body;
+    const sets = [];
+    const vals = [];
+    if (enabled !== undefined) { sets.push(`enabled=$${vals.length+1}`); vals.push(enabled); }
+    if (config !== undefined) { sets.push(`config_json=$${vals.length+1}`); vals.push(JSON.stringify(config)); }
+    if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
+    vals.push(req.params.id); vals.push(req.attorney.attorney_token);
+    await dbPool.query(`UPDATE max_automations SET ${sets.join(',')} WHERE id=$${vals.length-1} AND attorney_token=$${vals.length}`, vals);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Delete automation
+app.delete('/api/automations/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query(`DELETE FROM max_automations WHERE id=$1 AND attorney_token=$2`, [req.params.id, req.attorney.attorney_token]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Manually run an automation
+app.post('/api/automations/:id/run', requireAttorneyAuth, async (req, res) => {
+  try {
+    const auto = await dbPool.query(`SELECT * FROM max_automations WHERE id=$1 AND attorney_token=$2`, [req.params.id, req.attorney.attorney_token]);
+    if (!auto.rows[0]) return res.status(404).json({ error: 'Not found' });
+    const payload = req.body.payload || {};
+    const note = await executeAutomation(auto.rows[0], payload);
+    await dbPool.query(`UPDATE max_automations SET last_run_at=NOW(),last_run_status='ok',last_run_note=$1,run_count=run_count+1 WHERE id=$2`, [note, auto.rows[0].id]);
+    res.json({ ok: true, note });
+  } catch (e) {
+    await dbPool.query(`UPDATE max_automations SET last_run_at=NOW(),last_run_status='error',last_run_note=$1 WHERE id=$2`, [e.message, req.params.id]).catch(()=>{});
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ── Device Diagnostics ───────────────────────────────────────────────────────
+
+app.post('/api/diagnostics/analyze', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { device_info } = req.body;
+    if (!device_info) return res.status(400).json({ error: 'device_info required' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const prompt = `You are a device health expert. Analyze this real device data and identify issues.\n\nDevice data:\n${JSON.stringify(device_info, null, 2)}\n\nRespond with ONLY valid JSON (no markdown):\n{\n  "device_type": "e.g. iPhone 15, MacBook Pro, Android tablet",\n  "os": "e.g. iOS 17, macOS 14, Android 14",\n  "browser": "e.g. Safari 17, Chrome 120",\n  "health_score": 0-100,\n  "health_label": "Excellent|Good|Fair|Poor",\n  "issues": [\n    { "severity": "critical|warning|info", "title": "...", "description": "...", "fix": "...", "browser_fix": null or "clear_cache|clear_sw|reload|request_notifications|request_camera" }\n  ],\n  "strengths": ["..."],\n  "summary": "2-3 sentence plain-English summary of overall device health"\n}`;
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 900, messages: [{ role: 'user', content: prompt }] }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+    const raw = d.content?.[0]?.text?.trim() || '{}';
+    const result = JSON.parse(raw);
+    res.json(result);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Sticker tables ────────────────────────────────────────────────────────────
 async function ensureStickerTables() {
   if (!dbPool) return;
@@ -27356,6 +27655,8 @@ httpServer.listen(PORT, () => {
     .then(() => ensureCredentialVaultTable())
     .then(() => ensureSocialTokensTable())
     .then(() => ensureTrialsTable())
+    .then(() => ensureConnectorsTable())
+    .then(() => ensureAutomationsTable())
     .then(() => ensureStickerTables())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))
