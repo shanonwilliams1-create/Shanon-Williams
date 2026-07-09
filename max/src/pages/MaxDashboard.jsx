@@ -218,6 +218,30 @@ function TeacherTab({ attorney }) {
         </div>
       </div>
 
+      {/* ── Legal Disclaimer ── */}
+      <div style={{
+        background: '#fefce8', border: '2px solid #fbbf24', borderRadius: 14,
+        padding: '14px 16px',
+      }}>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+          <span style={{ fontSize: 20, flexShrink: 0 }}>⚖️</span>
+          <div>
+            <div style={{ fontWeight: 800, fontSize: 13, color: '#92400e', marginBottom: 4 }}>
+              FOR LICENSED ATTORNEYS ONLY — INFORMATIONAL PURPOSES ONLY
+            </div>
+            <p style={{ margin: 0, fontSize: 12, color: '#78350f', lineHeight: 1.6 }}>
+              Max is an AI assistant designed exclusively for use by licensed attorneys.
+              Nothing Max says constitutes legal advice, creates an attorney-client relationship,
+              or should be relied upon as a substitute for the independent professional judgment
+              of a licensed attorney. All responses are for <strong>informational and training
+              purposes only</strong>. Do not share Max's output directly with clients as legal advice.
+              Always review, verify, and apply your own professional judgment before acting on
+              anything Max provides.
+            </p>
+          </div>
+        </div>
+      </div>
+
       {/* Smart Router */}
       <div style={{ background: '#fff', borderRadius: 16, border: '1px solid #e5e7eb', padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ fontWeight: 700, fontSize: 14, color: '#111' }}>🤖 Just tell Max what you need</div>
