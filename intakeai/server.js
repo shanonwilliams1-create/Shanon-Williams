@@ -2480,17 +2480,6 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
 
 // ── ElevenLabs TTS proxy — Twilio <Play> fetches audio from here ─────────────
 
-// Downsample 16-bit LE PCM from 16kHz → 8kHz by averaging pairs
-function downsample16kTo8k(pcm16) {
-  const n = Math.floor(pcm16.length / 4);
-  const out = Buffer.allocUnsafe(n * 2);
-  for (let i = 0; i < n; i++) {
-    const s0 = pcm16.readInt16LE(i * 4);
-    const s1 = pcm16.readInt16LE(i * 4 + 2);
-    out.writeInt16LE(Math.round((s0 + s1) / 2), i * 2);
-  }
-  return out;
-}
 
 // G.711 μ-law WAV at 8kHz — native phone codec, Twilio plays with zero transcoding
 function buildMulawWav(mulawData) {
@@ -2564,56 +2553,6 @@ async function fetchTtsEntry(text) {
   return { buf, mime: 'audio/mpeg' };
 }
 
-// PCM WAV at 16kHz mono — Twilio supports 16kHz PCM <Play> natively.
-// 16kHz→8kHz is a clean 2:1 downsample (vs 44100→8000 which is ~5.5:1 and distorts).
-function build16kWav(pcm16k) {
-  const hdr = Buffer.allocUnsafe(44);
-  hdr.write('RIFF', 0, 'ascii');
-  hdr.writeUInt32LE(36 + pcm16k.length, 4);
-  hdr.write('WAVE', 8, 'ascii');
-  hdr.write('fmt ', 12, 'ascii');
-  hdr.writeUInt32LE(16, 16);
-  hdr.writeUInt16LE(1, 20);        // PCM
-  hdr.writeUInt16LE(1, 22);        // mono
-  hdr.writeUInt32LE(16000, 24);
-  hdr.writeUInt32LE(32000, 28);    // byte rate = 16000 * 2
-  hdr.writeUInt16LE(2, 32);        // block align
-  hdr.writeUInt16LE(16, 34);       // 16-bit
-  hdr.write('data', 36, 'ascii');
-  hdr.writeUInt32LE(pcm16k.length, 40);
-  return Buffer.concat([hdr, pcm16k]);
-}
-
-// Try pcm_16000 → 16kHz PCM WAV first (cleaner Twilio resampling than MP3).
-// Falls back to mp3_44100_64 if ElevenLabs rejects the PCM format.
-// Returns { buf: Buffer, mime: string }
-async function fetchTtsEntry(text) {
-  const voice_settings = { stability: 0.75, similarity_boost: 0.75, speed: 0.75 };
-  try {
-    const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}/stream`, {
-      method: 'POST',
-      headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings, output_format: 'pcm_16000' }),
-    });
-    if (r.ok) {
-      const raw = Buffer.from(await r.arrayBuffer());
-      console.log(`[tts] pcm_16000 OK bytes=${raw.length}`);
-      return { buf: build16kWav(raw), mime: 'audio/wav' };
-    }
-    console.warn(`[tts] pcm_16000 ${r.status} — falling back to mp3`);
-  } catch (e) {
-    console.warn('[tts] pcm_16000 error, falling back to mp3:', e.message);
-  }
-  const r2 = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}/stream`, {
-    method: 'POST',
-    headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings, output_format: 'mp3_44100_64' }),
-  });
-  if (!r2.ok) throw new Error(`ElevenLabs MP3 ${r2.status}: ${await r2.text()}`);
-  const buf = Buffer.from(await r2.arrayBuffer());
-  console.log(`[tts] mp3 OK bytes=${buf.length}`);
-  return { buf, mime: 'audio/mpeg' };
-}
 
 app.get('/api/tts', async (req, res) => {
   const text = (req.query.text || '').slice(0, 2000);
