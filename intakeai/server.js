@@ -29070,6 +29070,189 @@ app.post('/api/trade/autopilot', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+/* ─── Food ordering ───────────────────────────────────────────────────────── */
+async function ensureFoodCredsTable() {
+  if (!dbPool) return;
+  await dbPool.query(`CREATE TABLE IF NOT EXISTS max_food_creds (
+    attorney_token   TEXT PRIMARY KEY,
+    delivery_address TEXT,
+    ue_email         TEXT,
+    ue_pass_enc      TEXT,
+    updated_at       TIMESTAMPTZ DEFAULT NOW()
+  )`);
+}
+
+app.get('/api/food/creds', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { rows } = await dbPool.query('SELECT delivery_address, ue_email FROM max_food_creds WHERE attorney_token=$1', [req.attorney.token]);
+    if (!rows.length) return res.json({ configured: false });
+    res.json({ configured: true, delivery_address: rows[0].delivery_address, ue_email: rows[0].ue_email });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/food/creds', requireAttorneyAuth, async (req, res) => {
+  const { delivery_address, ue_email, ue_pass } = req.body || {};
+  try {
+    const passEnc = ue_pass ? vaultEncrypt(ue_pass) : null;
+    await dbPool.query(`INSERT INTO max_food_creds (attorney_token, delivery_address, ue_email, ue_pass_enc)
+      VALUES ($1,$2,$3,$4)
+      ON CONFLICT (attorney_token) DO UPDATE SET
+        delivery_address = COALESCE(EXCLUDED.delivery_address, max_food_creds.delivery_address),
+        ue_email         = COALESCE(EXCLUDED.ue_email,         max_food_creds.ue_email),
+        ue_pass_enc      = COALESCE(EXCLUDED.ue_pass_enc,      max_food_creds.ue_pass_enc),
+        updated_at       = NOW()`,
+      [req.attorney.token, delivery_address || null, ue_email || null, passEnc]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/food/order', requireAttorneyAuth, async (req, res) => {
+  const { restaurant, items } = req.body || {};
+  if (!restaurant || !items?.length) return res.status(400).json({ error: 'restaurant and items required' });
+
+  const { rows } = await dbPool.query('SELECT * FROM max_food_creds WHERE attorney_token=$1', [req.attorney.token]);
+  if (!rows.length || !rows[0].ue_pass_enc) return res.status(400).json({ error: 'Save your Uber Eats login in settings first.' });
+
+  const creds = rows[0];
+  const pass = vaultDecrypt(creds.ue_pass_enc);
+
+  let pw, chromium;
+  try { pw = await import('playwright-core'); chromium = pw.chromium; }
+  catch { return res.status(500).json({ error: 'Browser not available on this server.' }); }
+
+  const CHROMIUM_PATHS = [
+    process.env.CHROMIUM_PATH,
+    '/usr/bin/chromium-browser', '/usr/bin/chromium',
+    '/run/current-system/sw/bin/chromium', '/opt/pw-browsers/chromium',
+  ].filter(Boolean);
+  let execPath = null;
+  for (const p of CHROMIUM_PATHS) {
+    try { if (fs.existsSync(p)) { execPath = p; break; } } catch {}
+  }
+  if (!execPath) return res.status(500).json({ error: 'Chromium not found on server.' });
+
+  const browser = await chromium.launch({
+    executablePath: execPath,
+    headless: true,
+    args: ['--no-sandbox','--disable-setuid-sandbox','--disable-dev-shm-usage','--disable-gpu'],
+  });
+
+  try {
+    const ctx = await browser.newContext({
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
+      viewport: { width: 390, height: 844 },
+      locale: 'en-US',
+    });
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(20000);
+
+    // ── 1. Login ──────────────────────────────────────────────────────────────
+    await page.goto('https://www.ubereats.com/login?next=%2Ffeed', { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(2000);
+
+    // Handle "Use email" button if shown
+    const useEmailBtn = page.locator('button:has-text("Use email")');
+    if (await useEmailBtn.count()) await useEmailBtn.first().click();
+    await page.waitForTimeout(800);
+
+    await page.fill('input[type="email"], input[name="email"]', creds.ue_email);
+    const nextBtn = page.locator('button[type="submit"], button:has-text("Next"), button:has-text("Continue")');
+    await nextBtn.first().click();
+    await page.waitForTimeout(1500);
+
+    await page.fill('input[type="password"], input[name="password"]', pass);
+    await page.locator('button[type="submit"], button:has-text("Sign in"), button:has-text("Log in")').first().click();
+    await page.waitForTimeout(4000);
+
+    // ── 2. Search restaurant ──────────────────────────────────────────────────
+    const searchUrl = `https://www.ubereats.com/search?q=${encodeURIComponent(restaurant)}`;
+    await page.goto(searchUrl, { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(3000);
+
+    // Set delivery address if prompted
+    if (creds.delivery_address) {
+      const addrInput = page.locator('input[placeholder*="ddress"], input[placeholder*="location"]');
+      if (await addrInput.count()) {
+        await addrInput.first().fill(creds.delivery_address);
+        await page.waitForTimeout(1200);
+        const suggestion = page.locator('[data-testid="location-suggestion"], li[role="option"]');
+        if (await suggestion.count()) await suggestion.first().click();
+        await page.waitForTimeout(1500);
+      }
+    }
+
+    // Click first restaurant result
+    const storeCard = page.locator('a[href*="/store/"], [data-testid="store-card"] a').first();
+    if (!await storeCard.count()) {
+      await browser.close();
+      return res.json({ status: 'not_found', message: `Could not find "${restaurant}" on Uber Eats.` });
+    }
+    const storeHref = await storeCard.getAttribute('href');
+    await storeCard.click();
+    await page.waitForTimeout(3000);
+
+    // ── 3. Add items ──────────────────────────────────────────────────────────
+    const added = [], missed = [];
+    for (const item of items) {
+      const itemLocator = page.locator(`[data-testid="menu-item"]:has-text("${item}"), li:has-text("${item}")`).first();
+      if (await itemLocator.count()) {
+        await itemLocator.click();
+        await page.waitForTimeout(1200);
+        // Add to order button inside modal
+        const addBtn = page.locator('button:has-text("Add to order"), button:has-text("Add 1")').first();
+        if (await addBtn.count()) { await addBtn.click(); added.push(item); }
+        else { missed.push(item); }
+        await page.waitForTimeout(800);
+      } else {
+        missed.push(item);
+      }
+    }
+
+    if (!added.length) {
+      await browser.close();
+      return res.json({ status: 'items_not_found', message: `Found restaurant but couldn't locate: ${items.join(', ')}. Check exact item names.`, missed });
+    }
+
+    // ── 4. Get cart summary ───────────────────────────────────────────────────
+    const cartBtn = page.locator('[data-testid="checkout-button"], button:has-text("View cart"), button:has-text("Go to checkout")').first();
+    let cartTotal = '';
+    if (await cartBtn.count()) {
+      cartTotal = (await cartBtn.textContent()) || '';
+    }
+
+    // ── 5. Checkout ───────────────────────────────────────────────────────────
+    if (await cartBtn.count()) {
+      await cartBtn.click();
+      await page.waitForTimeout(3000);
+    }
+
+    const placeBtn = page.locator('button:has-text("Place order"), button:has-text("Submit order")').first();
+    let placed = false;
+    if (await placeBtn.count()) {
+      await placeBtn.click();
+      await page.waitForTimeout(4000);
+      placed = true;
+    }
+
+    await browser.close();
+
+    return res.json({
+      status: placed ? 'placed' : 'cart_ready',
+      message: placed
+        ? `Order placed at ${restaurant}! Added: ${added.join(', ')}. Check your Uber Eats app for ETA.`
+        : `Added ${added.join(', ')} to your cart. Checkout manually to confirm — payment step requires your confirmation.`,
+      added,
+      missed,
+      cart_summary: cartTotal,
+      restaurant_url: storeHref ? `https://www.ubereats.com${storeHref}` : null,
+    });
+
+  } catch (e) {
+    try { await browser.close(); } catch {}
+    return res.status(500).json({ error: `Order failed: ${e.message}` });
+  }
+});
+
 async function ensureStickerTables() {
   if (!dbPool) return;
   await dbPool.query(`CREATE TABLE IF NOT EXISTS max_sticker_subscriptions (
@@ -29413,6 +29596,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureCardWalletTable())
     .then(() => ensureBannersTable())
     .then(() => ensureTradingTables())
+    .then(() => ensureFoodCredsTable())
     .then(() => ensureStickerTables())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))

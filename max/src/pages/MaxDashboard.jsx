@@ -4575,6 +4575,168 @@ function TradeTab() {
   );
 }
 
+// ── Food Tab ──────────────────────────────────────────────────────────────────
+function FoodTab() {
+  const [view, setView] = useState('order'); // order | setup
+  const [creds, setCreds] = useState({ delivery_address: '', ue_email: '', ue_pass: '' });
+  const [configured, setConfigured] = useState(false);
+  const [restaurant, setRestaurant] = useState('');
+  const [itemsText, setItemsText] = useState('');
+  const [status, setStatus] = useState(null); // null | loading | result
+  const [result, setResult] = useState(null);
+  const [savingCreds, setSavingCreds] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/food/creds').then(r => r.json()).then(d => {
+      if (d.configured) {
+        setConfigured(true);
+        setCreds(c => ({ ...c, delivery_address: d.delivery_address || '', ue_email: d.ue_email || '' }));
+      }
+    }).catch(() => {});
+  }, []);
+
+  async function saveCreds() {
+    setSavingCreds(true);
+    try {
+      await fetch('/api/food/creds', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ delivery_address: creds.delivery_address, ue_email: creds.ue_email, ue_pass: creds.ue_pass || undefined }),
+      });
+      setConfigured(true);
+      setView('order');
+    } catch (e) { alert('Could not save settings.'); }
+    setSavingCreds(false);
+  }
+
+  async function placeOrder() {
+    const items = itemsText.split('\n').map(s => s.trim()).filter(Boolean);
+    if (!restaurant.trim() || !items.length) { alert('Enter restaurant and at least one item.'); return; }
+    setStatus('loading'); setResult(null);
+    try {
+      const r = await fetch('/api/food/order', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ restaurant: restaurant.trim(), items }),
+      });
+      const d = await r.json();
+      setResult(d); setStatus('done');
+    } catch (e) {
+      setResult({ error: e.message }); setStatus('done');
+    }
+  }
+
+  const inp = { width: '100%', padding: '0.7rem 0.9rem', borderRadius: '0.75rem', border: '1px solid rgba(255,255,255,0.1)', background: 'rgba(255,255,255,0.05)', color: '#fff', fontSize: '0.88rem', outline: 'none', boxSizing: 'border-box' };
+  const lbl = { fontSize: '0.68rem', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.08em', display: 'block', marginBottom: '0.35rem' };
+
+  if (view === 'setup') {
+    return (
+      <div style={{ maxWidth: 520, margin: '0 auto', padding: '2rem 1.25rem 6rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1.75rem' }}>
+          <button onClick={() => setView('order')} style={{ background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.1)', color: '#94a3b8', borderRadius: '0.6rem', padding: '0.4rem 0.8rem', cursor: 'pointer', fontSize: '0.82rem' }}>← Back</button>
+          <h2 style={{ fontWeight: 900, color: '#fff', fontSize: '1.1rem', margin: 0 }}>Uber Eats Setup</h2>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div>
+            <label style={lbl}>Delivery Address</label>
+            <input style={inp} value={creds.delivery_address} onChange={e => setCreds(c => ({ ...c, delivery_address: e.target.value }))} placeholder="123 Main St, City, State ZIP" />
+          </div>
+          <div>
+            <label style={lbl}>Uber Eats Email</label>
+            <input style={inp} type="email" value={creds.ue_email} onChange={e => setCreds(c => ({ ...c, ue_email: e.target.value }))} placeholder="you@email.com" />
+          </div>
+          <div>
+            <label style={lbl}>Uber Eats Password</label>
+            <input style={inp} type="password" value={creds.ue_pass} onChange={e => setCreds(c => ({ ...c, ue_pass: e.target.value }))} placeholder="Leave blank to keep existing" />
+          </div>
+          <p style={{ fontSize: '0.74rem', color: '#475569', lineHeight: 1.5, margin: 0 }}>
+            🔒 Your password is encrypted with AES-256 before storage. MAX uses it only to log into Uber Eats on your behalf.
+          </p>
+          <button onClick={saveCreds} disabled={savingCreds} style={{ padding: '0.85rem', borderRadius: '0.85rem', border: 'none', background: savingCreds ? '#1e1e30' : 'linear-gradient(135deg,#7c3aed,#ec4899)', color: savingCreds ? '#475569' : '#fff', fontWeight: 900, fontSize: '0.95rem', cursor: savingCreds ? 'default' : 'pointer' }}>
+            {savingCreds ? 'Saving…' : 'Save Settings'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ maxWidth: 520, margin: '0 auto', padding: '2rem 1.25rem 6rem' }}>
+      <div style={{ textAlign: 'center', marginBottom: '1.75rem' }}>
+        <div style={{ fontSize: '3rem', marginBottom: '0.4rem' }}>🍔</div>
+        <h1 style={{ fontWeight: 900, fontSize: 'clamp(1.5rem,5vw,2rem)', marginBottom: '0.35rem', background: 'linear-gradient(90deg,#f59e0b,#ef4444)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>Order Food</h1>
+        <p style={{ color: '#64748b', fontSize: '0.85rem' }}>Tell MAX what you want — it logs in and orders it.</p>
+      </div>
+
+      {!configured && (
+        <div style={{ background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.3)', borderRadius: '1rem', padding: '1rem', marginBottom: '1.25rem', display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+          <span style={{ fontSize: '1.25rem' }}>⚠️</span>
+          <div style={{ flex: 1, fontSize: '0.82rem', color: '#fcd34d' }}>Save your Uber Eats login first so MAX can order for you.</div>
+          <button onClick={() => setView('setup')} style={{ padding: '0.4rem 0.85rem', borderRadius: '0.6rem', background: '#f59e0b', border: 'none', color: '#000', fontWeight: 800, fontSize: '0.78rem', cursor: 'pointer', flexShrink: 0 }}>Setup</button>
+        </div>
+      )}
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        <div style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.09)', borderRadius: '1.25rem', padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div>
+            <label style={lbl}>Restaurant</label>
+            <input style={inp} value={restaurant} onChange={e => setRestaurant(e.target.value)} placeholder="McDonald's, Chipotle, Pizza Hut…" />
+          </div>
+          <div>
+            <label style={lbl}>Items — one per line</label>
+            <textarea value={itemsText} onChange={e => setItemsText(e.target.value)} placeholder={"Big Mac\nMedium fries\nLarge Coke"} style={{ ...inp, resize: 'none', height: 100, lineHeight: 1.6 }} />
+          </div>
+        </div>
+
+        <button onClick={placeOrder} disabled={status === 'loading' || !configured}
+          style={{ padding: '1rem', borderRadius: '1rem', border: 'none', background: status === 'loading' ? '#1e1e30' : 'linear-gradient(135deg,#f59e0b,#ef4444)', color: status === 'loading' ? '#475569' : '#fff', fontWeight: 900, fontSize: '1rem', cursor: (status === 'loading' || !configured) ? 'default' : 'pointer' }}>
+          {status === 'loading' ? '⏳ MAX is ordering…' : '🛵 Order Now'}
+        </button>
+
+        {status === 'loading' && (
+          <div style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.09)', borderRadius: '1rem', padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+            {['Logging into Uber Eats…','Searching for restaurant…','Finding your items…','Adding to cart…'].map((s, i) => (
+              <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', color: '#94a3b8', fontSize: '0.83rem' }}>
+                <span style={{ animation: 'spin 1.2s linear infinite', display: 'inline-block', fontSize: '0.9rem' }}>⏳</span> {s}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {status === 'done' && result && (
+          <div style={{ background: result.status === 'placed' ? 'rgba(16,185,129,0.1)' : result.error ? 'rgba(239,68,68,0.1)' : 'rgba(245,158,11,0.1)', border: `1px solid ${result.status === 'placed' ? 'rgba(16,185,129,0.3)' : result.error ? 'rgba(239,68,68,0.3)' : 'rgba(245,158,11,0.3)'}`, borderRadius: '1.25rem', padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+            <div style={{ fontSize: '1.75rem', textAlign: 'center' }}>{result.status === 'placed' ? '✅' : result.error ? '❌' : '🛒'}</div>
+            <p style={{ color: '#f1f5f9', fontWeight: 700, fontSize: '0.92rem', margin: 0, textAlign: 'center' }}>
+              {result.error || result.message}
+            </p>
+            {result.added?.length > 0 && (
+              <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
+                <span style={{ color: '#10b981', fontWeight: 700 }}>Added: </span>{result.added.join(', ')}
+              </div>
+            )}
+            {result.missed?.length > 0 && (
+              <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
+                <span style={{ color: '#f87171', fontWeight: 700 }}>Not found: </span>{result.missed.join(', ')}
+              </div>
+            )}
+            {result.restaurant_url && (
+              <a href={result.restaurant_url} target="_blank" rel="noreferrer"
+                style={{ display: 'block', textAlign: 'center', padding: '0.6rem', background: 'rgba(255,255,255,0.07)', borderRadius: '0.75rem', color: '#a78bfa', fontWeight: 700, fontSize: '0.82rem', textDecoration: 'none' }}>
+                Open in Uber Eats →
+              </a>
+            )}
+            <button onClick={() => { setStatus(null); setResult(null); }} style={{ padding: '0.6rem', borderRadius: '0.75rem', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', color: '#94a3b8', fontSize: '0.82rem', cursor: 'pointer', fontWeight: 700 }}>
+              New Order
+            </button>
+          </div>
+        )}
+
+        <button onClick={() => setView('setup')} style={{ background: 'transparent', border: 'none', color: '#475569', fontSize: '0.78rem', cursor: 'pointer', padding: '0.25rem', textDecoration: 'underline' }}>
+          ⚙️ {configured ? 'Update Uber Eats settings' : 'Add Uber Eats login'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // ── Card Tab ──────────────────────────────────────────────────────────────────
 function CardTab() {
   const TEMPLATES = [
@@ -5268,6 +5430,7 @@ export default function MaxDashboard() {
     { id: 'social',      icon: '📣', label: 'Social'    },
     { id: 'banner',      icon: '📢', label: 'Banner'    },
     { id: 'trade',       icon: '📈', label: 'Trade'     },
+    { id: 'food',        icon: '🍔', label: 'Food'      },
     { id: 'card',        icon: '🪪', label: 'Card'      },
     { id: 'vault',       icon: '🔑', label: 'Vault'     },
     { id: 'connectors',  icon: '🔌', label: 'Connect'   },
@@ -5372,6 +5535,7 @@ export default function MaxDashboard() {
         {tab === 'social'      && <SocialTab onBadgeChange={setSocialBadge} />}
         {tab === 'banner'      && <BannerTab />}
         {tab === 'trade'       && <TradeTab />}
+        {tab === 'food'        && <FoodTab />}
         {tab === 'card'        && <CardTab />}
         {tab === 'wallet'      && <WalletTab />}
         {tab === 'vault'       && <VaultTab onBadgeChange={setVaultBadge} />}
