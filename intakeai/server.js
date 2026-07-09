@@ -4944,8 +4944,10 @@ app.post('/api/phone/inbound', async (req, res) => {
     }).catch(e => console.warn('[rec] start error:', e.message));
   }
 
-  // ── Media Streams path: Deepgram STT + ElevenLabs mulaw TTS over WebSocket ──
-  if (DEEPGRAM_API_KEY && ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID) {
+  // ── Media Streams path: DISABLED — Railway's reverse proxy blocks WebSocket upgrades.
+  // Twilio's Connect<Stream> never reaches the server, leaving callers in silence.
+  // Use the Gather/<Play> path below (TTS served via /api/tts as 8kHz PCM WAV).
+  if (false && DEEPGRAM_API_KEY && ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID) {
     const wsBase = APP_URL.startsWith('https://') ? APP_URL.replace('https://', 'wss://') : APP_URL.replace('http://', 'ws://');
     const streamQs = new URLSearchParams({ token: clientToken, forward: forwardTo, tz, open, close, mode, lang, from }).toString();
     const streamUrl = `${wsBase}/api/phone/stream?${streamQs}`.replace(/&/g, '&amp;');
@@ -8156,8 +8158,8 @@ app.post('/api/attorney/login', async (req, res) => {
     );
 
     const smsSent = await sendSMS(atty.phone, `IntakeAI verification code: ${code}. Expires in 10 minutes.`);
-    if (!smsSent && SENDGRID_KEY) {
-      // Fallback: send code by email
+    if (!smsSent) {
+      // SMS failed — always try email (sendNotification tries Resend → SMTP → SendGrid)
       await sendNotification(atty.email, 'IntakeAI — Your Login Code',
         `Your IntakeAI login code is: ${code}\n\nThis code expires in 10 minutes. Do not share it with anyone.`
       );
@@ -8225,6 +8227,28 @@ app.post('/api/attorney/verify-2fa', async (req, res) => {
     );
     await auditLog(rec.attorney_token, 'login_success', null, req.ip, rememberDevice ? 'device_trusted' : null);
     res.json({ ok: true, attorney: attyRows[0] || {} });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// POST /api/attorney/resend-2fa-email — resend the 2FA code to attorney email
+app.post('/api/attorney/resend-2fa-email', async (req, res) => {
+  const { tempToken } = req.body || {};
+  if (!tempToken) return res.status(400).json({ error: 'tempToken required' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT c.code, c.attorney_token, a.email FROM intakeai_2fa_codes c
+       JOIN intakeai_attorneys a ON a.attorney_token = c.attorney_token
+       WHERE c.temp_token=$1 AND c.used=FALSE AND c.expires_at > NOW()`,
+      [tempToken]
+    );
+    if (!rows.length) return res.status(401).json({ error: 'Code expired — please log in again' });
+    await sendNotification(rows[0].email, 'IntakeAI — Your Login Code',
+      `Your IntakeAI login code is: ${rows[0].code}\n\nThis code expires in 10 minutes. Do not share it with anyone.`
+    );
+    res.json({ ok: true });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -8362,11 +8386,23 @@ app.post('/api/attorney/set-password', async (req, res) => {
     if (!rows.length) return res.status(401).json({ error: 'Reset link expired — contact support' });
     const hash = await hashPassword(password);
     await dbPool.query(
-      `UPDATE intakeai_attorney_accounts SET password_hash=$1, reset_token=NULL, reset_expires=NULL WHERE attorney_token=$2`,
+      `UPDATE intakeai_attorney_accounts SET password_hash=$1, reset_token=NULL, reset_expires=NULL, failed_attempts=0, locked_until=NULL WHERE attorney_token=$2`,
       [hash, rows[0].attorney_token]
     );
     await auditLog(rows[0].attorney_token, 'password_set', null, req.ip);
-    res.json({ ok: true });
+
+    // Auto-login: create a session so the user goes straight to the dashboard (no 2FA needed)
+    const sessionToken = generateToken();
+    const expires = new Date(Date.now() + 8 * 3600 * 1000).toISOString();
+    await dbPool.query(
+      `INSERT INTO intakeai_sessions (session_token, attorney_token, expires_at, ip_address) VALUES ($1,$2,$3,$4)`,
+      [sessionToken, rows[0].attorney_token, expires, req.ip]
+    );
+    await dbPool.query(`UPDATE intakeai_attorney_accounts SET last_login_at=NOW() WHERE attorney_token=$1`, [rows[0].attorney_token]);
+    setCookie(res, 'atty_session', sessionToken, 8 * 3600);
+    await auditLog(rows[0].attorney_token, 'login_via_reset', null, req.ip);
+
+    res.json({ ok: true, sessionCreated: true });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
