@@ -458,14 +458,38 @@ function TeacherTab({ attorney }) {
   );
 }
 
+// Law firm accounts Max can set up automatically
+const LAW_FIRM_PACK = [
+  { name: 'Google Business Profile', url: 'https://business.google.com', task: 'create a new Google Business Profile for my law firm' },
+  { name: 'Yelp for Business',        url: 'https://biz.yelp.com/signup', task: 'sign up for a Yelp for Business account for my law firm' },
+  { name: 'Avvo',                     url: 'https://www.avvo.com/lawyers/signup', task: 'create a free attorney profile on Avvo' },
+  { name: 'FindLaw',                  url: 'https://lawyers.findlaw.com/signup', task: 'create a free attorney listing on FindLaw' },
+  { name: 'Justia',                   url: 'https://www.justia.com/lawyers/claim-profile', task: 'claim or create a lawyer profile on Justia' },
+  { name: 'Super Lawyers',            url: 'https://www.superlawyers.com/attorney/registration', task: 'register an attorney profile on Super Lawyers' },
+  { name: 'LinkedIn',                 url: 'https://www.linkedin.com/signup', task: 'create a LinkedIn account for my law firm' },
+  { name: 'Facebook Business',        url: 'https://www.facebook.com/pages/create', task: 'create a Facebook Business page for my law firm' },
+];
+
+// Push a credential into the browser's built-in password manager (→ iCloud Keychain on iPhone Safari)
+async function pushToKeychain(siteUrl, username, password, siteName) {
+  if (!window.PasswordCredential) return false;
+  try {
+    const cred = new window.PasswordCredential({ id: username, password, name: siteName });
+    await navigator.credentials.store(cred);
+    return true;
+  } catch { return false; }
+}
+
 // ── VaultTab — credential vault + browser automation ─────────────────────────
 function VaultTab() {
-  const [creds, setCreds]       = useState([]);
-  const [loading, setLoading]   = useState(false);
-  const [showPw, setShowPw]     = useState({});
-  const [copied, setCopied]     = useState({});
-  const [addOpen, setAddOpen]   = useState(false);
+  const [creds, setCreds]           = useState([]);
+  const [loading, setLoading]       = useState(false);
+  const [showPw, setShowPw]         = useState({});
+  const [copied, setCopied]         = useState({});
+  const [keychainSaved, setKeychainSaved] = useState({});
+  const [addOpen, setAddOpen]       = useState(false);
   const [browseOpen, setBrowseOpen] = useState(false);
+  const [packOpen, setPackOpen]     = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState(null);
 
   // Add form
@@ -481,6 +505,11 @@ function VaultTab() {
   const [browseTask, setBrowseTask] = useState('sign me up for an account');
   const [browseBusy, setBrowseBusy] = useState(false);
   const [browseResult, setBrowseResult] = useState(null);
+
+  // Law firm pack
+  const [packQueue, setPackQueue]     = useState([]);   // items queued to run
+  const [packStatus, setPackStatus]   = useState({});   // name → 'pending'|'running'|'done'|'error'
+  const [packRunning, setPackRunning] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -499,6 +528,17 @@ function VaultTab() {
     setTimeout(() => setCopied(v => ({ ...v, [id]: false })), 1500);
   };
 
+  const saveToPhone = async (c) => {
+    const ok = await pushToKeychain(c.site_url || `https://${c.site_name}`, c.username, c.password, c.site_name);
+    if (ok) {
+      setKeychainSaved(v => ({ ...v, [c.id]: true }));
+    } else {
+      // Keychain API unavailable — copy both so user can add manually
+      navigator.clipboard.writeText(`${c.username}\t${c.password}`).catch(() => {});
+      alert(`Copied username + password for ${c.site_name}.\n\nIn Safari: open Settings → Passwords → + to add manually.`);
+    }
+  };
+
   const addCred = async e => {
     e.preventDefault();
     if (!addSite || !addUser || !addPw) return;
@@ -513,6 +553,8 @@ function VaultTab() {
         setAddOpen(false);
         setAddSite(''); setAddUrl(''); setAddUser(''); setAddPw(''); setAddNotes('');
         load();
+        // Offer to save to iPhone right away
+        pushToKeychain(addUrl || `https://${addSite}`, addUser, addPw, addSite).catch(() => {});
       }
     } catch { /* ignore */ } finally { setAddSaving(false); }
   };
@@ -538,8 +580,39 @@ function VaultTab() {
       });
       const d = await r.json();
       setBrowseResult(d);
-      if (d.credentials_saved) { load(); }
+      if (d.credentials_saved) {
+        load();
+        // Auto-push to keychain
+        pushToKeychain(browseUrl, d.username || '', d.plan?.generated_password || '', d.site_name || '').catch(() => {});
+      }
     } catch (e) { setBrowseResult({ error: e.message }); } finally { setBrowseBusy(false); }
+  };
+
+  // Run law firm pack items one by one
+  const runPack = async (selected) => {
+    if (!selected.length) return;
+    setPackRunning(true);
+    const statusInit = {};
+    selected.forEach(s => { statusInit[s.name] = 'pending'; });
+    setPackStatus(statusInit);
+
+    for (const item of selected) {
+      setPackStatus(v => ({ ...v, [item.name]: 'running' }));
+      try {
+        const r = await fetch('/api/teacher/browse', {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: item.url, task: item.task }),
+        });
+        const d = await r.json();
+        if (d.credentials_saved) {
+          pushToKeychain(item.url, d.username || '', d.plan?.generated_password || '', item.name).catch(() => {});
+        }
+        setPackStatus(v => ({ ...v, [item.name]: d.ok ? 'done' : 'error' }));
+      } catch { setPackStatus(v => ({ ...v, [item.name]: 'error' })); }
+    }
+    load();
+    setPackRunning(false);
   };
 
   const S = {
@@ -559,6 +632,8 @@ function VaultTab() {
     }),
   };
 
+  const hasKeychain = typeof window !== 'undefined' && !!window.PasswordCredential;
+
   return (
     <div style={{ paddingTop: 20 }}>
       {/* Header row */}
@@ -569,21 +644,72 @@ function VaultTab() {
             {creds.length} saved login{creds.length !== 1 ? 's' : ''} — encrypted end-to-end
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button onClick={() => setBrowseOpen(v => !v)} style={{ ...S.btn('#059669'), padding: '8px 14px', fontSize: 12 }}>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          <button onClick={() => { setPackOpen(v => !v); setBrowseOpen(false); setAddOpen(false); }}
+            style={{ ...S.btn('#0f766e'), padding: '7px 12px', fontSize: 11 }}>
+            🏛️ Firm Setup
+          </button>
+          <button onClick={() => { setBrowseOpen(v => !v); setPackOpen(false); setAddOpen(false); }}
+            style={{ ...S.btn('#059669'), padding: '7px 12px', fontSize: 11 }}>
             🌐 Auto Sign-Up
           </button>
-          <button onClick={() => setAddOpen(v => !v)} style={{ ...S.btn(), padding: '8px 14px', fontSize: 12 }}>
+          <button onClick={() => { setAddOpen(v => !v); setPackOpen(false); setBrowseOpen(false); }}
+            style={{ ...S.btn(), padding: '7px 12px', fontSize: 11 }}>
             + Add
           </button>
         </div>
       </div>
 
-      {/* Browser automation panel */}
+      {/* Law firm starter pack */}
+      {packOpen && (
+        <div style={{ ...S.card, border: '1px solid #99f6e4', background: '#f0fdfa', marginBottom: 16 }}>
+          <p style={{ margin: '0 0 4px', fontSize: 14, fontWeight: 700, color: '#134e4a' }}>
+            🏛️ Law Firm Starter Pack
+          </p>
+          <p style={{ margin: '0 0 12px', fontSize: 12, color: '#115e59' }}>
+            Max signs your firm up for all these accounts automatically. Credentials saved to Vault + pushed to your iPhone.
+          </p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 12 }}>
+            {LAW_FIRM_PACK.map(item => {
+              const st = packStatus[item.name];
+              const checked = packQueue.includes(item.name);
+              return (
+                <label key={item.name} style={{
+                  display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px',
+                  borderRadius: 8, background: '#fff', border: '1px solid #d1fae5',
+                  cursor: packRunning ? 'default' : 'pointer',
+                }}>
+                  <input type="checkbox" checked={checked} disabled={packRunning}
+                    onChange={() => setPackQueue(q => checked ? q.filter(n => n !== item.name) : [...q, item.name])}
+                  />
+                  <span style={{ flex: 1, fontSize: 13, fontWeight: 500 }}>{item.name}</span>
+                  <span style={{ fontSize: 12 }}>
+                    {st === 'running' ? '⏳' : st === 'done' ? '✅' : st === 'error' ? '❌' : st === 'pending' ? '⌛' : ''}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button onClick={() => setPackQueue(LAW_FIRM_PACK.map(i => i.name))} disabled={packRunning}
+              style={{ ...S.btn('#0f766e'), fontSize: 12, padding: '7px 14px', flex: 1 }}>
+              Select All
+            </button>
+            <button
+              onClick={() => runPack(LAW_FIRM_PACK.filter(i => packQueue.includes(i.name)))}
+              disabled={packRunning || !packQueue.length}
+              style={{ ...S.btn('#059669'), fontSize: 12, padding: '7px 14px', flex: 2, opacity: (!packQueue.length || packRunning) ? 0.5 : 1 }}>
+              {packRunning ? '⏳ Max is working…' : `🚀 Set Up ${packQueue.length} Account${packQueue.length !== 1 ? 's' : ''}`}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Single site browser automation */}
       {browseOpen && (
         <div style={{ ...S.card, border: '1px solid #d1fae5', background: '#f0fdf4', marginBottom: 16 }}>
           <p style={{ margin: '0 0 12px', fontSize: 13, fontWeight: 600, color: '#065f46' }}>
-            🤖 Max will open the website, fill out the sign-up form, and save your login automatically.
+            🤖 Max opens the website, fills the form, saves your login automatically.
           </p>
           <form onSubmit={browse} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div>
@@ -597,7 +723,7 @@ function VaultTab() {
                 value={browseTask} onChange={e => setBrowseTask(e.target.value)} />
             </div>
             <button type="submit" disabled={browseBusy} style={{ ...S.btn('#059669'), opacity: browseBusy ? 0.6 : 1 }}>
-              {browseBusy ? '⏳ Max is working...' : '🚀 Go — Max handles it'}
+              {browseBusy ? '⏳ Max is working…' : '🚀 Go — Max handles it'}
             </button>
           </form>
           {browseResult && (
@@ -609,7 +735,7 @@ function VaultTab() {
               {browseResult.error
                 ? `❌ ${browseResult.error}${browseResult.hint ? ' — ' + browseResult.hint : ''}`
                 : browseResult.credentials_saved
-                  ? `✅ Signed up on ${browseResult.site_name} and saved to Vault!`
+                  ? `✅ Signed up on ${browseResult.site_name} — login saved to Vault${hasKeychain ? ' + iPhone' : ''}!`
                   : `ℹ️ ${browseResult.message || 'Done'}`
               }
             </div>
@@ -648,7 +774,7 @@ function VaultTab() {
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button type="submit" disabled={addSaving} style={{ ...S.btn(), flex: 1, opacity: addSaving ? 0.6 : 1 }}>
-                {addSaving ? 'Saving...' : 'Save to Vault'}
+                {addSaving ? 'Saving…' : 'Save to Vault'}
               </button>
               <button type="button" onClick={() => setAddOpen(false)} style={{ ...S.btn('#6b7280'), flex: 1 }}>
                 Cancel
@@ -664,8 +790,8 @@ function VaultTab() {
         <div style={{ textAlign: 'center', padding: 48, color: '#9ca3af' }}>
           <div style={{ fontSize: 40, marginBottom: 12 }}>🔐</div>
           <p style={{ margin: 0, fontSize: 14 }}>Vault is empty.</p>
-          <p style={{ margin: '4px 0 0', fontSize: 13 }}>
-            Use <strong>Auto Sign-Up</strong> to let Max sign you up, or <strong>+ Add</strong> to save a login manually.
+          <p style={{ margin: '6px 0 0', fontSize: 13 }}>
+            Tap <strong>Firm Setup</strong> and Max signs your firm up for all the key accounts — no typing required.
           </p>
         </div>
       )}
@@ -673,48 +799,64 @@ function VaultTab() {
         <div key={c.id} style={S.card}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
                 <span style={{ fontSize: 16 }}>🔑</span>
                 <strong style={{ fontSize: 15 }}>{c.site_name}</strong>
                 {c.site_url && (
-                  <a href={c.site_url} target="_blank" rel="noreferrer" style={{ fontSize: 11, color: '#7c3aed', textDecoration: 'none' }}>
-                    ↗ open
-                  </a>
+                  <a href={c.site_url} target="_blank" rel="noreferrer"
+                    style={{ fontSize: 11, color: '#7c3aed', textDecoration: 'none' }}>↗ open</a>
                 )}
               </div>
 
-              {/* Username row */}
+              {/* Username */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
                 <span style={{ ...S.label, minWidth: 68 }}>Username</span>
                 <span style={{ fontSize: 13, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {c.username}
                 </span>
                 <button onClick={() => copyText(`u-${c.id}`, c.username)} style={{
-                  background: 'none', border: '1px solid #e5e7eb', borderRadius: 6, padding: '2px 8px',
-                  fontSize: 11, color: copied[`u-${c.id}`] ? '#059669' : '#6b7280', cursor: 'pointer',
+                  background: 'none', border: '1px solid #e5e7eb', borderRadius: 6,
+                  padding: '2px 8px', fontSize: 11, cursor: 'pointer',
+                  color: copied[`u-${c.id}`] ? '#059669' : '#6b7280',
                 }}>
-                  {copied[`u-${c.id}`] ? '✓ Copied' : 'Copy'}
+                  {copied[`u-${c.id}`] ? '✓' : 'Copy'}
                 </button>
               </div>
 
-              {/* Password row */}
+              {/* Password */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span style={{ ...S.label, minWidth: 68 }}>Password</span>
                 <span style={{ fontSize: 13, flex: 1, fontFamily: 'monospace', letterSpacing: showPw[c.id] ? 0 : 2 }}>
                   {showPw[c.id] ? c.password : '••••••••'}
                 </span>
                 <button onClick={() => setShowPw(v => ({ ...v, [c.id]: !v[c.id] }))} style={{
-                  background: 'none', border: '1px solid #e5e7eb', borderRadius: 6, padding: '2px 8px',
-                  fontSize: 11, color: '#6b7280', cursor: 'pointer',
+                  background: 'none', border: '1px solid #e5e7eb', borderRadius: 6,
+                  padding: '2px 8px', fontSize: 11, color: '#6b7280', cursor: 'pointer',
                 }}>
                   {showPw[c.id] ? 'Hide' : 'Show'}
                 </button>
                 <button onClick={() => copyText(`p-${c.id}`, c.password)} style={{
-                  background: 'none', border: '1px solid #e5e7eb', borderRadius: 6, padding: '2px 8px',
-                  fontSize: 11, color: copied[`p-${c.id}`] ? '#059669' : '#6b7280', cursor: 'pointer',
+                  background: 'none', border: '1px solid #e5e7eb', borderRadius: 6,
+                  padding: '2px 8px', fontSize: 11, cursor: 'pointer',
+                  color: copied[`p-${c.id}`] ? '#059669' : '#6b7280',
                 }}>
-                  {copied[`p-${c.id}`] ? '✓ Copied' : 'Copy'}
+                  {copied[`p-${c.id}`] ? '✓' : 'Copy'}
                 </button>
+              </div>
+
+              {/* Save to iPhone button */}
+              <div style={{ marginTop: 8 }}>
+                {keychainSaved[c.id] ? (
+                  <span style={{ fontSize: 11, color: '#059669', fontWeight: 600 }}>✅ Saved to iPhone passwords</span>
+                ) : (
+                  <button onClick={() => saveToPhone(c)} style={{
+                    background: 'none', border: '1px solid #d1d5db', borderRadius: 8,
+                    padding: '4px 10px', fontSize: 11, color: '#374151', cursor: 'pointer',
+                    display: 'inline-flex', alignItems: 'center', gap: 4,
+                  }}>
+                    📱 Save to iPhone
+                  </button>
+                )}
               </div>
 
               {c.notes && (
@@ -723,7 +865,7 @@ function VaultTab() {
             </div>
 
             {/* Delete */}
-            <div style={{ marginLeft: 8 }}>
+            <div style={{ marginLeft: 8, flexShrink: 0 }}>
               {deleteConfirm === c.id ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                   <button onClick={() => deleteCred(c.id)} style={{ ...S.btn('#dc2626'), padding: '4px 10px', fontSize: 11 }}>
