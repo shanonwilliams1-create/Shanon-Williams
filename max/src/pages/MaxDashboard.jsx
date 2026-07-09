@@ -4016,6 +4016,199 @@ function FleetTab() {
 }
 
 // ── BriefingTab ───────────────────────────────────────────────────────────────
+// ── Card Tab ──────────────────────────────────────────────────────────────────
+function CardTab() {
+  const ACCENT_PRESETS = [
+    { label: 'Purple', accent: '#7c3aed', accentL: '#a78bfa', bg1: '#1e1b4b', bg2: '#2d1b69' },
+    { label: 'Blue',   accent: '#2563eb', accentL: '#60a5fa', bg1: '#0f172a', bg2: '#1e3a5f' },
+    { label: 'Green',  accent: '#16a34a', accentL: '#4ade80', bg1: '#052e16', bg2: '#14532d' },
+    { label: 'Red',    accent: '#dc2626', accentL: '#f87171', bg1: '#1c0a0a', bg2: '#450a0a' },
+    { label: 'Gold',   accent: '#d97706', accentL: '#fbbf24', bg1: '#1c1100', bg2: '#44280a' },
+    { label: 'Rose',   accent: '#db2777', accentL: '#f472b6', bg1: '#1a0010', bg2: '#500724' },
+  ];
+
+  const [card, setCard] = useState({
+    name: '', title: '', firm: '', phone: '', email: '', website: '',
+    accent_color: '#7c3aed', accent_light: '#a78bfa',
+    bg_color: '#1e1b4b', bg_color2: '#2d1b69',
+  });
+  const [gifUrl, setGifUrl]       = useState(null);
+  const [generating, setGenerating] = useState(false);
+  const [saving, setSaving]       = useState(false);
+  const [msg, setMsg]             = useState('');
+  const [gifTs, setGifTs]         = useState(Date.now());
+
+  useEffect(() => {
+    fetch('/api/teacher/my-card', { credentials: 'include' })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => {
+        if (d?.card) {
+          setCard(c => ({ ...c, ...d.card }));
+          if (d.card.gif_path || d.card.has_gif) {
+            setGifUrl(`/api/card/gif/${encodeURIComponent(d.attorney_token || '')}`);
+          }
+        }
+      }).catch(() => {});
+    // Check if a GIF already exists by fetching the profile
+    fetch('/api/teacher/my-card', { credentials: 'include' })
+      .then(r => r.ok ? r.json() : null)
+      .then(async d => {
+        if (!d?.card) return;
+        // Check if gif exists via the public endpoint
+        const attyRes = await fetch('/api/attorney/me', { credentials: 'include' }).catch(() => null);
+        if (!attyRes?.ok) return;
+        const atty = await attyRes.json();
+        if (atty?.attorney_token) {
+          setGifUrl(`/api/card/gif/${atty.attorney_token}?t=${Date.now()}`);
+        }
+      }).catch(() => {});
+  }, []);
+
+  const field = (key, label, placeholder, type = 'text') => (
+    <div>
+      <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: '#6b7280', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.5px' }}>{label}</label>
+      <input
+        type={type} value={card[key] || ''} placeholder={placeholder}
+        onChange={e => setCard(c => ({ ...c, [key]: e.target.value }))}
+        style={{ width: '100%', padding: '9px 12px', border: '1px solid #e5e7eb', borderRadius: 8, fontSize: 14, outline: 'none' }}
+      />
+    </div>
+  );
+
+  const saveCard = async () => {
+    setSaving(true); setMsg('');
+    const r = await fetch('/api/teacher/my-card', {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ card }),
+    }).catch(() => null);
+    setSaving(false);
+    setMsg(r?.ok ? 'Saved!' : 'Save failed');
+    setTimeout(() => setMsg(''), 2000);
+  };
+
+  const generateGif = async () => {
+    setGenerating(true); setMsg('Generating your card…');
+    const r = await fetch('/api/card/generate-gif', {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(card),
+    }).catch(() => null);
+    setGenerating(false);
+    if (r?.ok) {
+      const d = await r.json();
+      setGifTs(Date.now());
+      setGifUrl(d.gif_url + '&t=' + Date.now());
+      setMsg('Card ready!');
+    } else {
+      setMsg('Generation failed — try again');
+    }
+    setTimeout(() => setMsg(''), 4000);
+  };
+
+  const copyGifUrl = () => {
+    const url = window.location.origin + `/api/card/gif/${encodeURIComponent(card.attorney_token || '')}`;
+    navigator.clipboard?.writeText(url).then(() => { setMsg('Link copied!'); setTimeout(() => setMsg(''), 2000); });
+  };
+
+  return (
+    <div style={{ maxWidth: 580, margin: '0 auto', padding: '16px 0', display: 'flex', flexDirection: 'column', gap: 16 }}>
+
+      {/* Header */}
+      <div style={{ background: 'linear-gradient(135deg,#1e1b4b,#4c1d95)', borderRadius: 16, padding: '20px 22px', color: '#fff' }}>
+        <div style={{ fontSize: 28, marginBottom: 6 }}>🪪</div>
+        <div style={{ fontWeight: 800, fontSize: 18 }}>Animated Business Card</div>
+        <div style={{ fontSize: 13, color: '#c4b5fd', marginTop: 4 }}>
+          A GIF that plays automatically in email, iMessage, and WhatsApp — no taps needed.
+        </div>
+      </div>
+
+      {/* Card info fields */}
+      <div style={{ background: '#fff', borderRadius: 14, padding: '18px 16px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ fontWeight: 700, fontSize: 15, color: '#111', marginBottom: 2 }}>Your Info</div>
+        {field('name',    'Full Name',     'Jane Smith')}
+        {field('title',   'Title',         'Senior Attorney')}
+        {field('firm',    'Business Name', 'Smith & Associates')}
+        {field('phone',   'Phone',         '(555) 123-4567', 'tel')}
+        {field('email',   'Email',         'jane@smith.law',  'email')}
+        {field('website', 'Website',       'smith.law')}
+      </div>
+
+      {/* Theme picker */}
+      <div style={{ background: '#fff', borderRadius: 14, padding: '18px 16px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
+        <div style={{ fontWeight: 700, fontSize: 15, color: '#111', marginBottom: 12 }}>Theme</div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {ACCENT_PRESETS.map(p => (
+            <button key={p.label} onClick={() => setCard(c => ({ ...c, accent_color: p.accent, accent_light: p.accentL, bg_color: p.bg1, bg_color2: p.bg2 }))}
+              style={{
+                padding: '7px 14px', borderRadius: 20, border: '2px solid',
+                borderColor: card.accent_color === p.accent ? p.accent : '#e5e7eb',
+                background: card.accent_color === p.accent ? p.accent : '#f9fafb',
+                color: card.accent_color === p.accent ? '#fff' : '#374151',
+                fontSize: 13, fontWeight: 600,
+              }}>
+              <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: p.accent, marginRight: 6, verticalAlign: 'middle' }} />
+              {p.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Preview area */}
+      {gifUrl && (
+        <div style={{ background: '#fff', borderRadius: 14, padding: '18px 16px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)', textAlign: 'center' }}>
+          <div style={{ fontWeight: 700, fontSize: 15, color: '#111', marginBottom: 12, textAlign: 'left' }}>Preview</div>
+          <img
+            key={gifTs}
+            src={gifUrl}
+            alt="Business card GIF"
+            onError={() => setGifUrl(null)}
+            style={{ width: '100%', maxWidth: 400, borderRadius: 10, boxShadow: '0 4px 20px rgba(0,0,0,0.15)' }}
+          />
+          <div style={{ marginTop: 12, display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+            <a href={gifUrl.split('?')[0]} download="my-card.gif"
+              style={{ background: '#7c3aed', color: '#fff', borderRadius: 10, padding: '8px 18px', fontSize: 13, fontWeight: 600, textDecoration: 'none' }}>
+              Download GIF
+            </a>
+            <button onClick={() => { setMsg('Attach this GIF to your emails to share it automatically.'); setTimeout(() => setMsg(''), 4000); }}
+              style={{ background: '#f3f4f6', color: '#374151', border: 'none', borderRadius: 10, padding: '8px 18px', fontSize: 13, fontWeight: 600 }}>
+              How to Share
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Action buttons */}
+      <div style={{ display: 'flex', gap: 10 }}>
+        <button onClick={saveCard} disabled={saving}
+          style={{ flex: 1, padding: '12px 0', background: saving ? '#e5e7eb' : '#f3f4f6', color: '#374151', border: 'none', borderRadius: 10, fontWeight: 700, fontSize: 14 }}>
+          {saving ? 'Saving…' : 'Save Info'}
+        </button>
+        <button onClick={generateGif} disabled={generating}
+          style={{ flex: 2, padding: '12px 0', background: generating ? '#8b5cf6' : '#7c3aed', color: '#fff', border: 'none', borderRadius: 10, fontWeight: 700, fontSize: 14, opacity: generating ? 0.8 : 1 }}>
+          {generating ? '✨ Building card…' : gifUrl ? '🔄 Regenerate GIF' : '✨ Generate My Card'}
+        </button>
+      </div>
+
+      {msg && (
+        <div style={{ background: msg.includes('fail') || msg.includes('Attach') ? '#fef3c7' : '#f0fdf4', border: `1px solid ${msg.includes('fail') ? '#fbbf24' : '#86efac'}`, borderRadius: 10, padding: '10px 14px', fontSize: 13, color: msg.includes('fail') ? '#92400e' : '#166534', textAlign: 'center' }}>
+          {msg}
+        </div>
+      )}
+
+      {/* Instructions */}
+      <div style={{ background: '#faf5ff', borderRadius: 14, padding: '16px', fontSize: 13, color: '#4c1d95', lineHeight: 1.7 }}>
+        <div style={{ fontWeight: 700, marginBottom: 6 }}>How it works</div>
+        <div>1. Fill in your info and pick a theme</div>
+        <div>2. Hit <strong>Generate My Card</strong> — takes about 15 seconds</div>
+        <div>3. Download the GIF and attach it to your email signature</div>
+        <div>4. Anyone who gets your email sees your card play automatically — no link, no tap, no steps</div>
+        <div style={{ marginTop: 8, color: '#7c3aed' }}>Max can also attach it to messages he sends on your behalf.</div>
+      </div>
+    </div>
+  );
+}
+
 function BriefingTab({ attorney }) {
   const [stats, setStats]           = useState(null);
   const [briefing, setBriefing]     = useState(null);
@@ -4207,6 +4400,7 @@ export default function MaxDashboard() {
     { id: 'tutor',       icon: '🎒', label: 'Tutor'     },
     { id: 'email',       icon: '📬', label: 'Email'     },
     { id: 'social',      icon: '📣', label: 'Social'    },
+    { id: 'card',        icon: '🪪', label: 'Card'      },
     { id: 'vault',       icon: '🔑', label: 'Vault'     },
     { id: 'connectors',  icon: '🔌', label: 'Connect'   },
     { id: 'diagnostics', icon: '🔬', label: 'Diagnose'  },
@@ -4307,6 +4501,7 @@ export default function MaxDashboard() {
         {tab === 'tutor'       && <TutorTab />}
         {tab === 'email'       && <EmailTab />}
         {tab === 'social'      && <SocialTab onBadgeChange={setSocialBadge} />}
+        {tab === 'card'        && <CardTab />}
         {tab === 'vault'       && <VaultTab onBadgeChange={setVaultBadge} />}
         {tab === 'connectors'  && <ConnectorsTab />}
         {tab === 'diagnostics' && <DiagnosticsTab />}

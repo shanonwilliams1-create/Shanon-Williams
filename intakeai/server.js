@@ -24823,9 +24823,12 @@ async function ensureBusinessCardTables() {
     CREATE TABLE IF NOT EXISTS max_business_cards (
       attorney_token TEXT PRIMARY KEY,
       card_json      JSONB NOT NULL DEFAULT '{}',
+      gif_path       TEXT,
       updated_at     TIMESTAMPTZ DEFAULT NOW()
     )
   `);
+  // Migration: add gif_path if table already existed without it
+  await dbPool.query(`ALTER TABLE max_business_cards ADD COLUMN IF NOT EXISTS gif_path TEXT`).catch(() => {});
   await dbPool.query(`
     CREATE TABLE IF NOT EXISTS max_card_sends (
       id              BIGSERIAL PRIMARY KEY,
@@ -24915,6 +24918,170 @@ app.get('/api/card/:attorney_token/vcf', async (req, res) => {
     res.setHeader('Content-Disposition', `attachment; filename="${(c.name || 'contact').replace(/\s+/g, '_')}.vcf"`);
     res.send(vcf);
   } catch (e) { res.status(500).send('Error generating contact'); }
+});
+
+// ── Card GIF Generator ────────────────────────────────────────────────────────
+app.post('/api/card/generate-gif', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { attorney_token } = req.attorney;
+    const row = await dbPool.query(`SELECT card_json FROM max_business_cards WHERE attorney_token=$1`, [attorney_token]);
+    const saved = row.rows[0]?.card_json || {};
+    const c = { ...saved, ...req.body };
+
+    const { writeFile, mkdir, rm } = await import('fs/promises');
+    const { tmpdir } = await import('os');
+    const { execFile } = await import('child_process');
+    const { promisify } = await import('util');
+    const execFileP = promisify(execFile);
+    const ffBin = getFfmpegBin();
+
+    let pw, chromium;
+    try { pw = await import('playwright-core'); chromium = pw.chromium; }
+    catch { return res.status(503).json({ error: 'Browser not available on this server' }); }
+
+    const CHROMIUM_PATHS = [
+      process.env.CHROMIUM_PATH,
+      '/usr/bin/chromium-browser', '/usr/bin/chromium',
+      '/usr/bin/google-chrome', '/opt/pw-browsers/chromium',
+    ].filter(Boolean);
+    let executablePath;
+    for (const p of CHROMIUM_PATHS) {
+      try { const { accessSync } = await import('fs'); accessSync(p); executablePath = p; break; } catch {}
+    }
+
+    const jobDir = join(tmpdir(), 'max-cards', attorney_token);
+    await mkdir(jobDir, { recursive: true });
+
+    const accent  = c.accent_color  || '#7c3aed';
+    const accentL = c.accent_light  || '#a78bfa';
+    const bg1     = c.bg_color      || '#1e1b4b';
+    const bg2     = c.bg_color2     || '#2d1b69';
+
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+      *{margin:0;padding:0;box-sizing:border-box}
+      body{width:400px;height:225px;overflow:hidden;position:relative;
+        font-family:-apple-system,system-ui,Arial,sans-serif;
+        background:linear-gradient(135deg,${bg1} 0%,${bg2} 100%);
+        color:#fff;display:flex;flex-direction:column;justify-content:center;padding:28px 36px}
+      .bar{position:absolute;left:0;top:0;width:5px;height:100%;
+        background:linear-gradient(to bottom,${accent},${accentL})}
+      .eyebrow{font-size:9px;letter-spacing:3px;text-transform:uppercase;
+        color:${accentL};margin-bottom:12px;font-weight:600}
+      .name{font-size:24px;font-weight:800;letter-spacing:-0.5px;line-height:1.1}
+      .title{font-size:12px;color:${accentL};margin-top:5px;font-weight:500;letter-spacing:0.3px}
+      .firm{font-size:13px;color:#e9d5ff;margin-top:3px;font-weight:700}
+      .contact{font-size:11px;color:#c4b5fd;margin-top:14px;line-height:1.9}
+      .contact div{margin-bottom:1px}
+      .website{font-size:10px;color:${accentL};margin-top:6px;opacity:0.8}
+      .mark{position:absolute;bottom:10px;right:14px;font-size:9px;
+        letter-spacing:2px;color:${accent};text-transform:uppercase;font-weight:700;opacity:0.6}
+    </style></head><body>
+      <div class="bar"></div>
+      <div class="eyebrow">Contact</div>
+      <div id="name" class="name">${escapeHtml(c.name || 'Your Name')}</div>
+      <div id="title" class="title">${escapeHtml(c.title || '')}</div>
+      <div id="firm" class="firm">${escapeHtml(c.firm || c.business_name || '')}</div>
+      <div id="contact" class="contact">
+        ${c.phone ? `<div>📞 ${escapeHtml(c.phone)}</div>` : ''}
+        ${c.email ? `<div>✉ ${escapeHtml(c.email)}</div>` : ''}
+      </div>
+      ${c.website ? `<div id="website" class="website">${escapeHtml(c.website)}</div>` : ''}
+      <div class="mark">MAX</div>
+    </body></html>`;
+
+    // frames: [name_op, title_op, firm_op, contact_op]
+    const frames = [
+      [0,0,0,0],[0,0,0,0],[0,0,0,0],               // blank hold
+      [0.3,0,0,0],[0.6,0,0,0],[1,0,0,0],            // name fade in
+      [1,0,0,0],[1,0,0,0],                           // name hold
+      [1,0.5,0,0],[1,1,0,0],                         // title fade in
+      [1,1,0.5,0],[1,1,1,0],                         // firm fade in
+      [1,1,1,0.4],[1,1,1,0.8],[1,1,1,1],            // contact fade in
+      [1,1,1,1],[1,1,1,1],[1,1,1,1],[1,1,1,1],      // full hold
+      [1,1,1,1],[1,1,1,1],[1,1,1,1],[1,1,1,1],
+      [1,1,1,1],[1,1,1,1],
+    ];
+
+    const browser = await chromium.launch({
+      headless: true,
+      args: ['--no-sandbox','--disable-setuid-sandbox','--disable-dev-shm-usage'],
+      ...(executablePath ? { executablePath } : {}),
+    });
+
+    const frameFiles = [];
+    try {
+      const page = await browser.newPage();
+      await page.setViewportSize({ width: 400, height: 225 });
+      await page.setContent(html, { waitUntil: 'domcontentloaded' });
+      await page.waitForTimeout(150);
+
+      for (let i = 0; i < frames.length; i++) {
+        const [no, to, fo, co] = frames[i];
+        await page.evaluate(([n, t, f, c]) => {
+          const s = (id, v) => { const el = document.getElementById(id); if (el) el.style.opacity = v; };
+          s('name', n); s('title', t); s('firm', f); s('contact', c);
+          const w = document.getElementById('website'); if (w) w.style.opacity = c;
+        }, [no, to, fo, co]);
+        const fp = join(jobDir, `frame_${String(i).padStart(3, '0')}.png`);
+        await page.screenshot({ path: fp, clip: { x: 0, y: 0, width: 400, height: 225 } });
+        frameFiles.push(fp);
+      }
+    } finally {
+      await browser.close();
+    }
+
+    // Two-pass palette-optimized GIF
+    const palettePath = join(jobDir, 'palette.png');
+    const gifPath     = join(jobDir, 'card.gif');
+    await execFileP(ffBin, [
+      '-y', '-framerate', '8', '-i', join(jobDir, 'frame_%03d.png'),
+      '-vf', 'palettegen=max_colors=128', palettePath,
+    ], { timeout: 60000 });
+    await execFileP(ffBin, [
+      '-y', '-framerate', '8', '-i', join(jobDir, 'frame_%03d.png'),
+      '-i', palettePath,
+      '-lavfi', 'paletteuse=dither=bayer',
+      '-loop', '0',
+      gifPath,
+    ], { timeout: 60000 });
+
+    // Persist path and card data
+    await dbPool.query(
+      `INSERT INTO max_business_cards (attorney_token, card_json, gif_path, updated_at)
+       VALUES ($1,$2,$3,NOW())
+       ON CONFLICT (attorney_token) DO UPDATE SET card_json=$2, gif_path=$3, updated_at=NOW()`,
+      [attorney_token, JSON.stringify(c), gifPath]
+    );
+
+    // Clean up frame PNGs
+    for (const f of frameFiles) { rm(f).catch(() => {}); }
+    rm(palettePath).catch(() => {});
+
+    res.json({ ok: true, gif_url: `/api/card/gif/${attorney_token}?t=${Date.now()}` });
+  } catch (e) {
+    console.error('[card/generate-gif]', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Serve the generated GIF — public (attorney_token acts as the share key)
+app.get('/api/card/gif/:attorney_token', async (req, res) => {
+  try {
+    if (!dbPool) return res.status(503).json({ error: 'DB not ready' });
+    const r = await dbPool.query(
+      `SELECT gif_path FROM max_business_cards WHERE attorney_token=$1`,
+      [req.params.attorney_token]
+    );
+    if (!r.rows[0]?.gif_path) return res.status(404).send('No card GIF found');
+    const { createReadStream } = await import('fs');
+    const { stat } = await import('fs/promises');
+    await stat(r.rows[0].gif_path);
+    res.setHeader('Content-Type', 'image/gif');
+    res.setHeader('Cache-Control', 'public, max-age=1800');
+    createReadStream(r.rows[0].gif_path).pipe(res);
+  } catch {
+    res.status(404).send('GIF not available');
+  }
 });
 
 // ── Card Send Tracking ────────────────────────────────────────────────────────
