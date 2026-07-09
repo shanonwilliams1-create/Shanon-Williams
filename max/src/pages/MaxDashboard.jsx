@@ -4232,6 +4232,349 @@ function FleetTab() {
 }
 
 // ── BriefingTab ───────────────────────────────────────────────────────────────
+
+// ── TradeTab — MAX AI Trading ─────────────────────────────────────────────────
+function TradeTab() {
+  const RISK_LEVELS = ['conservative', 'moderate', 'aggressive'];
+  const STRATEGIES  = [
+    { id: 'balanced',     label: 'Balanced',     desc: 'Mix of growth & stability' },
+    { id: 'growth',       label: 'Growth',        desc: 'High-growth tech stocks' },
+    { id: 'conservative', label: 'Conservative',  desc: 'Blue chips & ETFs only' },
+    { id: 'dividend',     label: 'Dividend',      desc: 'Income-generating holdings' },
+  ];
+
+  const [cfg, setCfg]             = useState({ alpaca_key: '', alpaca_secret: '', alpaca_paper: true, budget: 1000, risk_level: 'moderate', strategy: 'balanced', active: false });
+  const [hasKeys, setHasKeys]     = useState(false);
+  const [savingCfg, setSavingCfg] = useState(false);
+  const [cfgMsg, setCfgMsg]       = useState('');
+  const [portfolio, setPortfolio] = useState(null);
+  const [history, setHistory]     = useState([]);
+  const [section, setSection]     = useState('overview'); // 'overview' | 'analyze' | 'config'
+
+  // Analyze state
+  const [symbol, setSymbol]       = useState('');
+  const [analyzing, setAnalyzing] = useState(false);
+  const [analysis, setAnalysis]   = useState(null);
+  const [executing, setExecuting] = useState(false);
+  const [execResult, setExecResult] = useState(null);
+
+  const load = async () => {
+    try {
+      const [cfgR, portR, histR] = await Promise.all([
+        fetch('/api/trade/config',    { credentials: 'include' }),
+        fetch('/api/trade/portfolio', { credentials: 'include' }),
+        fetch('/api/trade/history',   { credentials: 'include' }),
+      ]);
+      if (cfgR.ok)  { const d = await cfgR.json();  setCfg(c => ({ ...c, ...d.config, alpaca_key: '', alpaca_secret: '' })); setHasKeys(!!d.config?.has_keys); }
+      if (portR.ok) { const d = await portR.json();  setPortfolio(d); }
+      if (histR.ok) { const d = await histR.json();  setHistory(d.trades || []); }
+    } catch {}
+  };
+
+  useState(() => { load(); }, []);
+
+  const saveCfg = async () => {
+    setSavingCfg(true); setCfgMsg('');
+    try {
+      const r = await fetch('/api/trade/config', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(cfg),
+      });
+      const d = await r.json();
+      setCfgMsg(r.ok ? 'Settings saved!' : d.error || 'Save failed');
+      if (r.ok) { setHasKeys(true); await load(); }
+    } catch { setCfgMsg('Network error'); }
+    setSavingCfg(false);
+    setTimeout(() => setCfgMsg(''), 3000);
+  };
+
+  const runAnalysis = async (exec = false) => {
+    if (!symbol.trim()) return;
+    if (exec) { setExecuting(true); } else { setAnalyzing(true); setAnalysis(null); }
+    try {
+      const r = await fetch('/api/trade/analyze', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ symbol: symbol.trim().toUpperCase(), execute: exec }),
+      });
+      const d = await r.json();
+      if (r.ok) {
+        setAnalysis(d.analysis);
+        if (exec && d.order) { setExecResult(d.order); await load(); }
+      } else { setAnalysis({ rationale: d.error || 'Analysis failed' }); }
+    } catch (e) { setAnalysis({ rationale: e.message }); }
+    setAnalyzing(false); setExecuting(false);
+  };
+
+  const recColor = r => r === 'buy' ? '#16a34a' : r === 'sell' ? '#dc2626' : '#9ca3af';
+  const pnlColor = v => parseFloat(v) >= 0 ? '#16a34a' : '#dc2626';
+  const fmtMoney = v => v != null ? '$' + parseFloat(v).toFixed(2) : '—';
+
+  const account = portfolio?.account;
+  const positions = portfolio?.positions || [];
+
+  const navBtn = (id, label) => (
+    <button key={id} onClick={() => setSection(id)}
+      style={{ padding: '8px 14px', borderRadius: 20, border: 'none', cursor: 'pointer', fontSize: 13, fontWeight: 600,
+        background: section === id ? '#7c3aed' : '#f3f4f6', color: section === id ? '#fff' : '#374151' }}>
+      {label}
+    </button>
+  );
+
+  return (
+    <div style={{ paddingTop: 16, display: 'flex', flexDirection: 'column', gap: 16 }}>
+
+      {/* Hero */}
+      <div style={{ background: 'linear-gradient(135deg,#0f172a,#1e1b4b)', borderRadius: 16, padding: '20px 22px', color: '#fff' }}>
+        <div style={{ fontSize: 28, marginBottom: 6 }}>📈</div>
+        <div style={{ fontWeight: 800, fontSize: 18 }}>MAX Trader</div>
+        <div style={{ fontSize: 13, color: '#94a3b8', marginTop: 4 }}>
+          Give MAX your Alpaca account and let AI analyze markets, pick positions, and execute trades for you.
+        </div>
+        {!hasKeys && (
+          <button onClick={() => setSection('config')}
+            style={{ marginTop: 12, background: '#7c3aed', border: 'none', color: '#fff', borderRadius: 8, padding: '8px 18px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
+            Connect Alpaca →
+          </button>
+        )}
+        {cfg.alpaca_paper && hasKeys && (
+          <div style={{ marginTop: 10, fontSize: 11, color: '#f59e0b', fontWeight: 600, background: 'rgba(245,158,11,0.15)', borderRadius: 6, padding: '4px 10px', display: 'inline-block' }}>
+            📋 PAPER TRADING — practice mode, no real money
+          </div>
+        )}
+      </div>
+
+      {/* Nav */}
+      <div style={{ display: 'flex', gap: 8 }}>
+        {navBtn('overview', '📊 Portfolio')}
+        {navBtn('analyze',  '🤖 Analyze')}
+        {navBtn('config',   '⚙️ Settings')}
+      </div>
+
+      {/* ── Overview ── */}
+      {section === 'overview' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {portfolio?.no_keys ? (
+            <div style={{ background: '#fff', borderRadius: 14, padding: 20, textAlign: 'center', boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
+              <div style={{ fontSize: 40, marginBottom: 8 }}>🔑</div>
+              <div style={{ fontWeight: 700, color: '#374151', marginBottom: 4 }}>No Alpaca Keys Set</div>
+              <div style={{ fontSize: 13, color: '#9ca3af' }}>Connect your Alpaca account in Settings to see live portfolio data.</div>
+            </div>
+          ) : account ? (
+            <>
+              {/* Account summary */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                {[
+                  { label: 'Portfolio Value', value: fmtMoney(account.portfolio_value) },
+                  { label: 'Buying Power',    value: fmtMoney(account.buying_power) },
+                  { label: 'Cash',            value: fmtMoney(account.cash) },
+                  { label: 'Today\'s P&L',   value: fmtMoney(account.equity - account.last_equity), colored: true },
+                ].map(({ label, value, colored }) => (
+                  <div key={label} style={{ background: '#fff', borderRadius: 12, padding: '14px 16px', boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
+                    <div style={{ fontSize: 11, color: '#9ca3af', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' }}>{label}</div>
+                    <div style={{ fontSize: 20, fontWeight: 800, marginTop: 4, color: colored ? pnlColor(account.equity - account.last_equity) : '#111' }}>{value}</div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Positions */}
+              {positions.length > 0 && (
+                <div style={{ background: '#fff', borderRadius: 14, padding: '16px', boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
+                  <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12 }}>Open Positions</div>
+                  {positions.map(p => (
+                    <div key={p.symbol} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid #f3f4f6' }}>
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: 15 }}>{p.symbol}</div>
+                        <div style={{ fontSize: 12, color: '#9ca3af' }}>{p.qty} shares @ {fmtMoney(p.avg_entry_price)}</div>
+                      </div>
+                      <div style={{ textAlign: 'right' }}>
+                        <div style={{ fontWeight: 700, fontSize: 15 }}>{fmtMoney(p.market_value)}</div>
+                        <div style={{ fontSize: 12, color: pnlColor(p.unrealized_pl), fontWeight: 600 }}>
+                          {parseFloat(p.unrealized_pl) >= 0 ? '+' : ''}{fmtMoney(p.unrealized_pl)} ({parseFloat(p.unrealized_plpc * 100).toFixed(2)}%)
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {positions.length === 0 && (
+                <div style={{ background: '#fff', borderRadius: 12, padding: 16, textAlign: 'center', color: '#9ca3af', fontSize: 13 }}>
+                  No open positions yet. Use Analyze to find trades.
+                </div>
+              )}
+            </>
+          ) : (
+            <div style={{ textAlign: 'center', padding: 20, color: '#9ca3af', fontSize: 13 }}>Loading portfolio…</div>
+          )}
+
+          {/* Trade history */}
+          {history.length > 0 && (
+            <div style={{ background: '#fff', borderRadius: 14, padding: '16px', boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
+              <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10 }}>Recent Trades</div>
+              {history.slice(0, 10).map(t => (
+                <div key={t.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #f3f4f6', fontSize: 13 }}>
+                  <div>
+                    <span style={{ fontWeight: 700 }}>{t.symbol}</span>
+                    <span style={{ marginLeft: 8, color: recColor(t.side), fontWeight: 600, textTransform: 'uppercase', fontSize: 11 }}>{t.side}</span>
+                    <span style={{ marginLeft: 6, color: '#9ca3af' }}>×{t.qty}</span>
+                  </div>
+                  <div style={{ color: '#9ca3af' }}>{new Date(t.executed_at).toLocaleDateString()}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── Analyze ── */}
+      {section === 'analyze' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ background: '#fff', borderRadius: 14, padding: 18, boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
+            <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 12 }}>AI Market Analysis</div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input value={symbol} onChange={e => setSymbol(e.target.value.toUpperCase())} placeholder="AAPL, TSLA, SPY…"
+                style={{ flex: 1, padding: '10px 14px', border: '1px solid #d1d5db', borderRadius: 10, fontSize: 15, fontWeight: 700, letterSpacing: 1 }}
+                onKeyDown={e => e.key === 'Enter' && runAnalysis(false)}
+              />
+              <button onClick={() => runAnalysis(false)} disabled={analyzing || !symbol.trim()}
+                style={{ padding: '10px 18px', background: '#7c3aed', color: '#fff', border: 'none', borderRadius: 10, fontWeight: 700, cursor: 'pointer', opacity: analyzing ? 0.7 : 1 }}>
+                {analyzing ? '…' : 'Analyze'}
+              </button>
+            </div>
+            <p style={{ fontSize: 12, color: '#9ca3af', marginTop: 8 }}>Enter any stock or ETF ticker. MAX will analyze and give a buy/sell/hold recommendation.</p>
+          </div>
+
+          {analysis && (
+            <div style={{ background: '#fff', borderRadius: 14, padding: 18, boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
+              {analysis.recommendation && (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+                    <div style={{ background: recColor(analysis.recommendation), color: '#fff', borderRadius: 10, padding: '8px 18px', fontWeight: 900, fontSize: 18, textTransform: 'uppercase', letterSpacing: 1 }}>
+                      {analysis.recommendation}
+                    </div>
+                    <div>
+                      <div style={{ fontWeight: 800, fontSize: 22 }}>{symbol}</div>
+                      <div style={{ fontSize: 12, color: '#9ca3af' }}>Confidence: {analysis.confidence}%</div>
+                    </div>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 14 }}>
+                    <div style={{ background: '#f9fafb', borderRadius: 8, padding: '10px 14px' }}>
+                      <div style={{ fontSize: 11, color: '#9ca3af', fontWeight: 600 }}>Suggested Qty</div>
+                      <div style={{ fontWeight: 800, fontSize: 18 }}>{analysis.qty || '—'} shares</div>
+                    </div>
+                    <div style={{ background: '#f9fafb', borderRadius: 8, padding: '10px 14px' }}>
+                      <div style={{ fontSize: 11, color: '#9ca3af', fontWeight: 600 }}>Price Target</div>
+                      <div style={{ fontWeight: 800, fontSize: 18 }}>{fmtMoney(analysis.price_target)}</div>
+                    </div>
+                    <div style={{ background: '#f9fafb', borderRadius: 8, padding: '10px 14px' }}>
+                      <div style={{ fontSize: 11, color: '#9ca3af', fontWeight: 600 }}>Stop Loss</div>
+                      <div style={{ fontWeight: 800, fontSize: 18, color: '#dc2626' }}>{fmtMoney(analysis.stop_loss)}</div>
+                    </div>
+                    <div style={{ background: '#f9fafb', borderRadius: 8, padding: '10px 14px' }}>
+                      <div style={{ fontSize: 11, color: '#9ca3af', fontWeight: 600 }}>Mode</div>
+                      <div style={{ fontWeight: 700, fontSize: 13, color: cfg.alpaca_paper ? '#d97706' : '#16a34a' }}>{cfg.alpaca_paper ? 'Paper' : 'Live'}</div>
+                    </div>
+                  </div>
+                  <div style={{ fontSize: 13, color: '#374151', lineHeight: 1.6, marginBottom: 10 }}>{analysis.rationale}</div>
+                  {analysis.risk_note && (
+                    <div style={{ fontSize: 12, color: '#d97706', background: '#fffbeb', borderRadius: 8, padding: '8px 12px', marginBottom: 14 }}>
+                      ⚠️ {analysis.risk_note}
+                    </div>
+                  )}
+                  {hasKeys && analysis.recommendation !== 'hold' && (
+                    <button onClick={() => runAnalysis(true)} disabled={executing}
+                      style={{ width: '100%', background: executing ? '#9ca3af' : recColor(analysis.recommendation), color: '#fff', border: 'none', borderRadius: 10, padding: '13px 0', fontWeight: 800, fontSize: 15, cursor: 'pointer', opacity: executing ? 0.7 : 1 }}>
+                      {executing ? 'Placing Order…' : `✅ Execute ${analysis.recommendation?.toUpperCase()} ${analysis.qty} shares of ${symbol}`}
+                    </button>
+                  )}
+                  {execResult && (
+                    <div style={{ marginTop: 10, background: execResult.error ? '#fef2f2' : '#f0fdf4', borderRadius: 8, padding: '10px 14px', fontSize: 13, color: execResult.error ? '#b91c1c' : '#16a34a', fontWeight: 600 }}>
+                      {execResult.error ? '❌ ' + execResult.error : '✅ Order submitted — ID: ' + execResult.id}
+                    </div>
+                  )}
+                </>
+              )}
+              {!analysis.recommendation && analysis.rationale && (
+                <div style={{ fontSize: 13, color: '#374151' }}>{analysis.rationale}</div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── Config ── */}
+      {section === 'config' && (
+        <div style={{ background: '#fff', borderRadius: 14, padding: 18, boxShadow: '0 1px 4px rgba(0,0,0,0.07)', display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ fontWeight: 700, fontSize: 15 }}>Alpaca Connection</div>
+
+          <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 10, padding: 12, fontSize: 12, color: '#166534', lineHeight: 1.6 }}>
+            <strong>Get free Alpaca keys:</strong> Sign up at <strong>alpaca.markets</strong> → go to API Keys → create a key. Use <strong>Paper Trading</strong> to practice risk-free with fake money first.
+          </div>
+
+          {[['alpaca_key', 'Alpaca API Key ID', 'PK...'], ['alpaca_secret', 'Alpaca API Secret', '••••••']].map(([k, label, ph]) => (
+            <div key={k}>
+              <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#374151', marginBottom: 4 }}>{label}</label>
+              <input type="password" value={cfg[k] || ''} onChange={e => setCfg(c => ({ ...c, [k]: e.target.value }))} placeholder={hasKeys && !cfg[k] ? '(saved — enter new to change)' : ph}
+                style={{ width: '100%', padding: '10px 12px', border: '1px solid #d1d5db', borderRadius: 8, fontSize: 14 }} />
+            </div>
+          ))}
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <input type="checkbox" id="paper" checked={!!cfg.alpaca_paper} onChange={e => setCfg(c => ({ ...c, alpaca_paper: e.target.checked }))} style={{ width: 18, height: 18 }} />
+            <label htmlFor="paper" style={{ fontSize: 14, color: '#374151', fontWeight: 600 }}>Paper Trading (recommended for getting started)</label>
+          </div>
+
+          <div>
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#374151', marginBottom: 4 }}>Trading Budget ($)</label>
+            <input type="number" min={100} max={100000} value={cfg.budget || 1000} onChange={e => setCfg(c => ({ ...c, budget: e.target.value }))}
+              style={{ width: '100%', padding: '10px 12px', border: '1px solid #d1d5db', borderRadius: 8, fontSize: 14 }} />
+          </div>
+
+          <div>
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#374151', marginBottom: 8 }}>Risk Level</label>
+            <div style={{ display: 'flex', gap: 8 }}>
+              {RISK_LEVELS.map(r => (
+                <button key={r} onClick={() => setCfg(c => ({ ...c, risk_level: r }))}
+                  style={{ flex: 1, padding: '8px 0', borderRadius: 8, border: `2px solid ${cfg.risk_level === r ? '#7c3aed' : '#e5e7eb'}`,
+                    background: cfg.risk_level === r ? '#f5f3ff' : '#fff', fontWeight: 700, fontSize: 12, cursor: 'pointer', textTransform: 'capitalize', color: cfg.risk_level === r ? '#7c3aed' : '#374151' }}>
+                  {r}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#374151', marginBottom: 8 }}>Strategy</label>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              {STRATEGIES.map(s => (
+                <button key={s.id} onClick={() => setCfg(c => ({ ...c, strategy: s.id }))}
+                  style={{ padding: '10px 8px', borderRadius: 10, border: `2px solid ${cfg.strategy === s.id ? '#7c3aed' : '#e5e7eb'}`,
+                    background: cfg.strategy === s.id ? '#f5f3ff' : '#fff', cursor: 'pointer', textAlign: 'left' }}>
+                  <div style={{ fontWeight: 700, fontSize: 13, color: cfg.strategy === s.id ? '#7c3aed' : '#111' }}>{s.label}</div>
+                  <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 2 }}>{s.desc}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ fontSize: 11, color: '#ef4444', background: '#fef2f2', borderRadius: 8, padding: '10px 12px', lineHeight: 1.5 }}>
+            ⚠️ <strong>Risk disclaimer:</strong> AI trading involves risk. Markets can go up or down. Only allocate money you can afford to lose. Paper trading first is strongly recommended.
+          </div>
+
+          {cfgMsg && <div style={{ fontSize: 13, fontWeight: 600, color: cfgMsg.includes('saved') ? '#16a34a' : '#dc2626' }}>{cfgMsg}</div>}
+
+          <button onClick={saveCfg} disabled={savingCfg}
+            style={{ background: '#7c3aed', color: '#fff', border: 'none', borderRadius: 12, padding: '13px 0', fontSize: 15, fontWeight: 800, cursor: 'pointer', opacity: savingCfg ? 0.7 : 1 }}>
+            {savingCfg ? 'Saving…' : 'Save Settings'}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── Card Tab ──────────────────────────────────────────────────────────────────
 function CardTab() {
   const TEMPLATES = [
@@ -4255,7 +4598,7 @@ function CardTab() {
   ];
 
   const [card, setCard] = useState({
-    name: '', title: '', firm: '', phone: '', email: '', website: '',
+    name: '', title: '', firm: '', description: '', phone: '', email: '', website: '',
     accent_color: '#7c3aed', accent_light: '#a78bfa',
     bg_color: '#1e1b4b', bg_color2: '#2d1b69',
     template: '',
@@ -4406,6 +4749,16 @@ function CardTab() {
         {field('name',    'Full Name',     'Jane Smith')}
         {field('title',   'Title / Role',  'CEO · Contractor · Attorney')}
         {field('firm',    'Business Name', 'Smith & Associates')}
+        <div>
+          <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: '#6b7280', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Tagline / Description</label>
+          <textarea
+            value={card.description || ''} maxLength={120}
+            placeholder="Licensed in TX · 15 years experience · Free consultations"
+            onChange={e => setCard(c => ({ ...c, description: e.target.value }))}
+            style={{ width: '100%', padding: '9px 12px', border: '1px solid #e5e7eb', borderRadius: 8, fontSize: 13, outline: 'none', resize: 'none', height: 60, lineHeight: 1.5 }}
+          />
+          <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 2 }}>{(card.description||'').length}/120</div>
+        </div>
         {field('phone',   'Phone',         '(555) 123-4567', 'tel')}
         {field('email',   'Email',         'jane@example.com', 'email')}
         {field('website', 'Website',       'example.com')}
@@ -4914,6 +5267,7 @@ export default function MaxDashboard() {
     { id: 'email',       icon: '📬', label: 'Email'     },
     { id: 'social',      icon: '📣', label: 'Social'    },
     { id: 'banner',      icon: '📢', label: 'Banner'    },
+    { id: 'trade',       icon: '📈', label: 'Trade'     },
     { id: 'card',        icon: '🪪', label: 'Card'      },
     { id: 'vault',       icon: '🔑', label: 'Vault'     },
     { id: 'connectors',  icon: '🔌', label: 'Connect'   },
@@ -5017,6 +5371,7 @@ export default function MaxDashboard() {
         {tab === 'email'       && <EmailTab />}
         {tab === 'social'      && <SocialTab onBadgeChange={setSocialBadge} />}
         {tab === 'banner'      && <BannerTab />}
+        {tab === 'trade'       && <TradeTab />}
         {tab === 'card'        && <CardTab />}
         {tab === 'wallet'      && <WalletTab />}
         {tab === 'vault'       && <VaultTab onBadgeChange={setVaultBadge} />}

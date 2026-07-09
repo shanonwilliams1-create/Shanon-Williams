@@ -899,6 +899,128 @@ button:hover{background:#6d28d9}#msg{margin-top:12px;color:#4ade80;font-size:14p
 </script></body></html>`);
 });
 
+// ── Banner GIF Generator ──────────────────────────────────────────────────────
+// Generates a seamless scrolling marquee GIF for social media comments
+app.post('/api/banner/generate', async (req, res) => {
+  try {
+    const {
+      message = 'Check this out!',
+      bg_color    = '#1e1b4b',
+      text_color  = '#ffffff',
+      accent_color = '#7c3aed',
+      font_size   = 32,
+      emoji       = '🔥',
+      speed       = 'normal',
+    } = req.body;
+    if (!message.trim()) return res.status(400).json({ error: 'Message required' });
+
+    const { mkdir, rm } = await import('fs/promises');
+    const { tmpdir } = await import('os');
+    const { join } = await import('path');
+    const { execFile } = await import('child_process');
+    const { promisify } = await import('util');
+    const execFileP = promisify(execFile);
+
+    const ffmpegPaths = ['ffmpeg', '/usr/bin/ffmpeg', '/run/current-system/sw/bin/ffmpeg'].filter(Boolean);
+    let ffBin = 'ffmpeg';
+    for (const p of ffmpegPaths) {
+      try { const { accessSync } = await import('fs'); accessSync(p); ffBin = p; break; } catch {}
+    }
+
+    let pw, chromium;
+    try { pw = await import('playwright-core'); chromium = pw.chromium; }
+    catch { return res.status(503).json({ error: 'Browser not available' }); }
+
+    const CHROMIUM_PATHS = [
+      process.env.CHROMIUM_PATH,
+      '/usr/bin/chromium-browser', '/usr/bin/chromium',
+      '/usr/bin/google-chrome', '/opt/pw-browsers/chromium',
+    ].filter(Boolean);
+    let executablePath;
+    for (const p of CHROMIUM_PATHS) {
+      try { const { accessSync } = await import('fs'); accessSync(p); executablePath = p; break; } catch {}
+    }
+
+    const fz = Math.max(20, Math.min(60, parseInt(font_size) || 32));
+    const W = 600, H = 110;
+    const numFrames = speed === 'fast' ? 40 : speed === 'slow' ? 80 : 60;
+    const fps = 15;
+    const displayText = (emoji ? emoji + ' ' : '') + message.trim();
+
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{width:${W}px;height:${H}px;overflow:hidden;background:${bg_color.replace(/[^#a-fA-F0-9]/g,'')}}
+.track{display:inline-flex;align-items:center;height:${H}px;white-space:nowrap;will-change:transform}
+.word{font-family:-apple-system,system-ui,sans-serif;font-size:${fz}px;font-weight:800;
+  color:${text_color.replace(/[^#a-fA-F0-9]/g,'')};letter-spacing:-0.5px;padding:0 48px}
+.dot{width:8px;height:8px;border-radius:50%;background:${accent_color.replace(/[^#a-fA-F0-9]/g,'')};flex-shrink:0}
+</style></head><body>
+<div id="track" class="track">
+  <span id="copy1" class="word">${displayText.replace(/</g,'&lt;').replace(/>/g,'&gt;')}</span>
+  <span class="dot"></span>
+  <span class="word">${displayText.replace(/</g,'&lt;').replace(/>/g,'&gt;')}</span>
+  <span class="dot"></span>
+  <span class="word">${displayText.replace(/</g,'&lt;').replace(/>/g,'&gt;')}</span>
+  <span class="dot"></span>
+</div></body></html>`;
+
+    const jobId = `sd_banner_${Date.now()}`;
+    const jobDir = join(tmpdir(), 'sd-banners', jobId);
+    await mkdir(jobDir, { recursive: true });
+
+    const browser = await chromium.launch({
+      headless: true,
+      args: ['--no-sandbox','--disable-setuid-sandbox','--disable-dev-shm-usage'],
+      ...(executablePath ? { executablePath } : {}),
+    });
+
+    const frameFiles = [];
+    try {
+      const page = await browser.newPage();
+      await page.setViewportSize({ width: W, height: H });
+      await page.setContent(html, { waitUntil: 'domcontentloaded' });
+      await page.waitForTimeout(200);
+
+      const oneWidth = await page.evaluate(() => {
+        const el = document.getElementById('copy1');
+        return el ? el.getBoundingClientRect().width : 250;
+      });
+      const cycleWidth = oneWidth + 8 + 48;
+
+      for (let i = 0; i < numFrames; i++) {
+        const offset = (cycleWidth * i / numFrames);
+        await page.evaluate(off => { document.getElementById('track').style.transform = `translateX(-${off}px)`; }, offset);
+        const fp = join(jobDir, `frame_${String(i).padStart(3,'0')}.png`);
+        await page.screenshot({ path: fp, clip: { x:0, y:0, width:W, height:H } });
+        frameFiles.push(fp);
+      }
+    } finally { await browser.close(); }
+
+    const palettePath = join(jobDir, 'palette.png');
+    const gifPath     = join(jobDir, 'banner.gif');
+    await execFileP(ffBin, ['-y','-framerate',String(fps),'-i',join(jobDir,'frame_%03d.png'),'-vf','palettegen=max_colors=256',palettePath], { timeout: 60000 });
+    await execFileP(ffBin, ['-y','-framerate',String(fps),'-i',join(jobDir,'frame_%03d.png'),'-i',palettePath,'-lavfi','paletteuse=dither=bayer','-loop','0',gifPath], { timeout: 60000 });
+
+    for (const f of frameFiles) { rm(f).catch(()=>{}); }
+    rm(palettePath).catch(()=>{});
+
+    // Return the GIF as binary response
+    const { createReadStream, statSync } = await import('fs');
+    const size = statSync(gifPath).size;
+    res.setHeader('Content-Type', 'image/gif');
+    res.setHeader('Content-Disposition', `attachment; filename="sticker-drop-banner.gif"`);
+    res.setHeader('Content-Length', size);
+    createReadStream(gifPath).pipe(res);
+
+    // Clean up after sending
+    res.on('finish', () => { rm(gifPath).catch(()=>{}); rm(jobDir, { recursive:true }).catch(()=>{}); });
+  } catch (e) {
+    console.error('[sd/banner]', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // ── Health + static ───────────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'sticker-drop' }));
 app.use(express.static(join(__dirname, 'dist')));

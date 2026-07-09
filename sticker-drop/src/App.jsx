@@ -1655,6 +1655,202 @@ function QRScannerModal({ onClose }) {
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
+   BANNER MAKER — scrolling marquee GIF generator
+════════════════════════════════════════════════════════════════════════════ */
+const BANNER_THEMES = [
+  { id:'neon',    label:'Neon',    bg:'#0d0d1a', text:'#00ffff', accent:'#ff00ff' },
+  { id:'fire',    label:'Fire',    bg:'#1a0500', text:'#ff6600', accent:'#ffcc00' },
+  { id:'purple',  label:'Purple',  bg:'#1a0533', text:'#c084fc', accent:'#f0abfc' },
+  { id:'matrix',  label:'Matrix',  bg:'#000d00', text:'#00ff41', accent:'#00cc33' },
+  { id:'gold',    label:'Gold',    bg:'#1a1400', text:'#fbbf24', accent:'#f59e0b' },
+  { id:'ocean',   label:'Ocean',   bg:'#00111a', text:'#38bdf8', accent:'#7dd3fc' },
+];
+const BANNER_EMOJIS = ['🔥','⚡','💥','🎯','💎','✨','🚀','💰','👑','🎉','🌟','❤️','🎁'];
+const BANNER_SPEEDS = [
+  { id:'slow',   label:'Slow',   value:60 },
+  { id:'normal', label:'Normal', value:100 },
+  { id:'fast',   label:'Fast',   value:160 },
+];
+
+function BannerMaker() {
+  const [message, setMessage]   = useState('');
+  const [emoji, setEmoji]       = useState('🔥');
+  const [theme, setTheme]       = useState(BANNER_THEMES[0]);
+  const [fontSize, setFontSize] = useState(32);
+  const [speed, setSpeed]       = useState(BANNER_SPEEDS[1]);
+  const [generating, setGenerating] = useState(false);
+  const [gifUrl, setGifUrl]     = useState(null);
+  const [error, setError]       = useState('');
+  const [history, setHistory]   = useState(() => {
+    try { return JSON.parse(localStorage.getItem('sd_banners') || '[]'); } catch { return []; }
+  });
+
+  const previewText = `${emoji} ${message || 'Your message here'} ${emoji}`;
+
+  async function generate() {
+    if (!message.trim()) { setError('Enter a message first'); return; }
+    setError(''); setGenerating(true); setGifUrl(null);
+    try {
+      const res = await fetch('/api/banner/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: message.trim(),
+          emoji,
+          bg_color: theme.bg,
+          text_color: theme.text,
+          accent_color: theme.accent,
+          font_size: fontSize,
+          scroll_speed: speed.value,
+        }),
+      });
+      if (!res.ok) { const t = await res.text(); throw new Error(t || 'Generation failed'); }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      setGifUrl(url);
+      const entry = { url, message: message.trim(), emoji, theme: theme.id, ts: Date.now() };
+      const next = [entry, ...history].slice(0, 12);
+      setHistory(next);
+      localStorage.setItem('sd_banners', JSON.stringify(next.map(e => ({ ...e, url: '' }))));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  function download() {
+    if (!gifUrl) return;
+    const a = document.createElement('a');
+    a.href = gifUrl;
+    a.download = `banner-${Date.now()}.gif`;
+    a.click();
+  }
+
+  return (
+    <main style={{ maxWidth: 560, margin: '0 auto', padding: '2rem 1.25rem 6rem' }}>
+      <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
+        <div style={{ fontSize: '3rem', marginBottom: '0.5rem' }}>📢</div>
+        <h1 style={{ fontWeight: 900, fontSize: 'clamp(1.6rem,5vw,2.2rem)', marginBottom: '0.4rem', background: 'linear-gradient(90deg,#a78bfa,#f472b6)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
+          Banner GIF Maker
+        </h1>
+        <p style={{ color: '#64748b', fontSize: '0.88rem' }}>Drop a scrolling banner in any social media comment to grab attention.</p>
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+
+        {/* Message */}
+        <div style={{ background: 'rgba(139,92,246,0.08)', border: '1px solid rgba(139,92,246,0.2)', borderRadius: '1.25rem', padding: '1.25rem' }}>
+          <label style={{ display: 'block', fontSize: '0.7rem', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.5rem' }}>
+            Your Message
+          </label>
+          <input
+            value={message}
+            onChange={e => setMessage(e.target.value)}
+            maxLength={80}
+            placeholder="DM me for a free quote! 🔥"
+            style={{ width: '100%', padding: '0.75rem 1rem', borderRadius: '0.75rem', border: '1px solid rgba(139,92,246,0.3)', background: 'rgba(255,255,255,0.06)', color: '#f1f5f9', fontSize: '0.95rem', outline: 'none', boxSizing: 'border-box' }}
+          />
+          <div style={{ fontSize: '0.7rem', color: '#475569', marginTop: '0.3rem', textAlign: 'right' }}>{message.length}/80</div>
+
+          {/* Emoji picker */}
+          <p style={{ fontSize: '0.7rem', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.08em', margin: '0.85rem 0 0.4rem' }}>Emoji</p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+            {BANNER_EMOJIS.map(e => (
+              <button key={e} onClick={() => setEmoji(e)}
+                style={{ padding: '0.35rem 0.55rem', borderRadius: '0.5rem', border: '2px solid', borderColor: emoji === e ? '#8b5cf6' : 'transparent', background: emoji === e ? 'rgba(139,92,246,0.2)' : 'rgba(255,255,255,0.06)', fontSize: '1.15rem', cursor: 'pointer', lineHeight: 1 }}>
+                {e}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Color theme */}
+        <div style={{ background: 'rgba(139,92,246,0.08)', border: '1px solid rgba(139,92,246,0.2)', borderRadius: '1.25rem', padding: '1.25rem' }}>
+          <p style={{ fontSize: '0.7rem', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.65rem' }}>Color Theme</p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: '0.5rem' }}>
+            {BANNER_THEMES.map(t => (
+              <button key={t.id} onClick={() => setTheme(t)}
+                style={{ padding: '0.6rem', borderRadius: '0.75rem', border: '2px solid', borderColor: theme.id === t.id ? t.accent : 'transparent', background: t.bg, color: t.text, fontWeight: 800, fontSize: '0.8rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem' }}>
+                <span style={{ width: 8, height: 8, borderRadius: '50%', background: t.accent, flexShrink: 0 }} />
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Font size + Speed */}
+        <div style={{ background: 'rgba(139,92,246,0.08)', border: '1px solid rgba(139,92,246,0.2)', borderRadius: '1.25rem', padding: '1.25rem', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+          <div>
+            <p style={{ fontSize: '0.7rem', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.5rem' }}>Font Size — {fontSize}px</p>
+            <input type="range" min={20} max={52} step={2} value={fontSize} onChange={e => setFontSize(+e.target.value)}
+              style={{ width: '100%', accentColor: '#8b5cf6' }} />
+          </div>
+          <div>
+            <p style={{ fontSize: '0.7rem', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.5rem' }}>Scroll Speed</p>
+            <div style={{ display: 'flex', gap: '0.35rem' }}>
+              {BANNER_SPEEDS.map(s => (
+                <button key={s.id} onClick={() => setSpeed(s)}
+                  style={{ flex: 1, padding: '0.45rem 0', borderRadius: '0.6rem', border: '2px solid', borderColor: speed.id === s.id ? '#8b5cf6' : 'rgba(139,92,246,0.25)', background: speed.id === s.id ? 'rgba(139,92,246,0.25)' : 'transparent', color: speed.id === s.id ? '#c4b5fd' : '#64748b', fontWeight: 700, fontSize: '0.72rem', cursor: 'pointer' }}>
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Live preview */}
+        <div style={{ borderRadius: '1.25rem', overflow: 'hidden', border: '1px solid rgba(139,92,246,0.2)', background: theme.bg }}>
+          <p style={{ fontSize: '0.65rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.08em', padding: '0.6rem 1rem 0' }}>Preview</p>
+          <div style={{ overflow: 'hidden', whiteSpace: 'nowrap', padding: '1.25rem 0', position: 'relative' }}>
+            <style>{`@keyframes sd-scroll{from{transform:translateX(100%)}to{transform:translateX(-100%)}}`}</style>
+            <span style={{ display: 'inline-block', animation: `sd-scroll ${3 / (speed.value / 100)}s linear infinite`, color: theme.text, fontSize: fontSize * 0.7, fontWeight: 900, fontFamily: 'monospace', textShadow: `0 0 10px ${theme.accent}` }}>
+              {previewText} &nbsp;&nbsp;&nbsp; {previewText} &nbsp;&nbsp;&nbsp; {previewText}
+            </span>
+          </div>
+        </div>
+
+        {error && <p style={{ color: '#f87171', fontSize: '0.82rem', textAlign: 'center' }}>{error}</p>}
+
+        {/* Generate button */}
+        <button onClick={generate} disabled={generating}
+          style={{ width: '100%', padding: '1rem', borderRadius: '1rem', border: 'none', cursor: generating ? 'default' : 'pointer', fontWeight: 900, fontSize: '1rem', background: generating ? '#1e1e30' : 'linear-gradient(135deg,#8b5cf6,#ec4899)', color: generating ? '#475569' : '#fff', transition: 'opacity 0.15s' }}>
+          {generating ? '⏳ Generating GIF…' : '🎬 Generate Banner GIF'}
+        </button>
+
+        {/* Result */}
+        {gifUrl && (
+          <div style={{ background: 'rgba(139,92,246,0.08)', border: '1px solid rgba(139,92,246,0.2)', borderRadius: '1.25rem', padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.85rem', alignItems: 'center' }}>
+            <img src={gifUrl} alt="banner gif" style={{ width: '100%', borderRadius: '0.75rem' }} />
+            <button onClick={download}
+              style={{ padding: '0.75rem 2rem', borderRadius: '0.85rem', border: 'none', cursor: 'pointer', fontWeight: 900, fontSize: '0.95rem', background: 'linear-gradient(135deg,#10b981,#059669)', color: '#fff' }}>
+              ⬇️ Download GIF
+            </button>
+            <p style={{ fontSize: '0.75rem', color: '#64748b', textAlign: 'center', margin: 0 }}>Post this GIF in any comment or story to grab eyeballs! Keep looping.</p>
+          </div>
+        )}
+
+        {/* History */}
+        {history.filter(h => h.url).length > 0 && (
+          <div>
+            <p style={{ fontSize: '0.7rem', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.65rem' }}>Recent Banners</p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+              {history.filter(h => h.url).map((h, i) => (
+                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '0.75rem', padding: '0.65rem 0.9rem' }}>
+                  <img src={h.url} alt="" style={{ width: 80, height: 30, objectFit: 'cover', borderRadius: '0.4rem', flexShrink: 0 }} />
+                  <span style={{ flex: 1, fontSize: '0.82rem', color: '#94a3b8', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{h.emoji} {h.message}</span>
+                  <a href={h.url} download={`banner-${i}.gif`} style={{ fontSize: '0.75rem', color: '#8b5cf6', fontWeight: 700, textDecoration: 'none', flexShrink: 0 }}>⬇️</a>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </main>
+  );
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
    MAIN STORE PAGE
 ════════════════════════════════════════════════════════════════════════════ */
 function StorePage() {
@@ -1840,7 +2036,7 @@ function StorePage() {
     </div>
   );
 
-  const TABS = [['packs','🎨'],['post','🖼️'],['create','✨'],['memory','📸'],['biz','📇 Card'],['free','🆓'],['saved',`💖${favorites.size ? ` ${favorites.size}` : ''}`]];
+  const TABS = [['packs','🎨'],['post','🖼️'],['create','✨'],['memory','📸'],['banner','📢'],['biz','📇 Card'],['free','🆓'],['saved',`💖${favorites.size ? ` ${favorites.size}` : ''}`]];
 
   return (
     <div style={{ minHeight:'100vh' }}>
@@ -2409,6 +2605,9 @@ function StorePage() {
       {/* FREE STICKERS TAB */}
       {tab === 'free' && !loading && <FreePacks packs={packs} onDrop={setDropModal} />}
       {tab === 'free' && loading && <div style={{ textAlign:'center', padding:'4rem', color:'#334155' }}>Loading stickers…</div>}
+
+      {/* BANNER GIF TAB */}
+      {tab === 'banner' && <BannerMaker />}
 
       {/* BIZ CARD TAB */}
       {tab === 'biz' && <BizCardBuilder packs={packs} />}

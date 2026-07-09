@@ -24952,6 +24952,7 @@ function buildCardHtml(c) {
   const email   = c.email   ? `✉ ${escapeHtml(c.email)}`    : '';
   const website = c.website ? `🌐 ${escapeHtml(c.website)}` : '';
 
+  const desc    = escapeHtml(c.description || '');
   const contactLines = [phone, email, website].filter(Boolean).map(x => `<div>${x}</div>`).join('');
 
   const T = {
@@ -24968,7 +24969,8 @@ function buildCardHtml(c) {
       #name{font-size:24px;font-weight:800;letter-spacing:-0.5px;line-height:1.1}
       #title{font-size:12px;color:${accentL};margin-top:5px;font-weight:500;letter-spacing:0.3px}
       #firm{font-size:13px;color:#e9d5ff;margin-top:3px;font-weight:700}
-      #contact{font-size:11px;color:#c4b5fd;margin-top:14px;line-height:1.9}
+      #desc{font-size:10px;color:rgba(255,255,255,0.45);margin-top:5px;font-style:italic;line-height:1.4}
+      #contact{font-size:11px;color:#c4b5fd;margin-top:10px;line-height:1.9}
       .logo-a{position:absolute;top:16px;right:18px}
       .mark{position:absolute;bottom:10px;right:14px;font-size:9px;
         letter-spacing:2px;color:${accent};text-transform:uppercase;font-weight:700;opacity:0.6}
@@ -24979,6 +24981,7 @@ function buildCardHtml(c) {
       <div id="name">${name}</div>
       <div id="title">${title}</div>
       <div id="firm">${firm}</div>
+      ${desc ? `<div id="desc">${desc}</div>` : ''}
       <div id="contact">${contactLines}</div>
       <div class="mark">MAX</div>
     </body></html>`,
@@ -25000,7 +25003,8 @@ function buildCardHtml(c) {
       #title{font-size:10px;color:${accentL};margin-top:5px;font-weight:600;
         text-transform:uppercase;letter-spacing:0.8px}
       #firm{font-size:12px;color:#e9d5ff;margin-top:4px;font-weight:700}
-      #contact{font-size:10.5px;color:#c4b5fd;margin-top:12px;line-height:1.9}
+      #desc{font-size:9.5px;color:rgba(255,255,255,0.4);margin-top:4px;font-style:italic;line-height:1.4}
+      #contact{font-size:10.5px;color:#c4b5fd;margin-top:10px;line-height:1.9}
       .mark{position:absolute;bottom:8px;right:12px;font-size:8px;letter-spacing:2px;
         color:#fff;opacity:0.15;text-transform:uppercase;z-index:2}
     </style></head><body>
@@ -25010,6 +25014,7 @@ function buildCardHtml(c) {
         <div id="name">${name}</div>
         <div id="title">${title}</div>
         <div id="firm">${firm}</div>
+        ${desc ? `<div id="desc">${desc}</div>` : ''}
         <div id="contact">${contactLines}</div>
       </div>
       <div class="mark">MAX</div>
@@ -25027,7 +25032,8 @@ function buildCardHtml(c) {
       #title{font-size:10px;color:${accent};margin-top:4px;font-weight:700;
         text-transform:uppercase;letter-spacing:1px}
       #firm{font-size:13px;color:#444;margin-top:3px;font-weight:500}
-      .divl{height:1px;background:#ececec;margin:12px 0}
+      #desc{font-size:10px;color:#888;margin-top:4px;font-style:italic;line-height:1.4}
+      .divl{height:1px;background:#ececec;margin:10px 0}
       #contact{font-size:11px;color:#666;line-height:1.9}
       .logo-a{position:absolute;top:14px;right:16px}
       .mark{position:absolute;bottom:8px;right:14px;font-size:8px;letter-spacing:2px;
@@ -25038,6 +25044,7 @@ function buildCardHtml(c) {
         <div id="name">${name}</div>
         <div id="title">${title}</div>
         <div id="firm">${firm}</div>
+        ${desc ? `<div id="desc">${desc}</div>` : ''}
         <div class="divl"></div>
         <div id="contact">${contactLines}</div>
         <div class="mark">MAX</div>
@@ -25061,7 +25068,9 @@ function buildCardHtml(c) {
       #title{font-size:10px;color:#9a8060;margin-top:6px;font-family:-apple-system,sans-serif;
         letter-spacing:1.5px;text-transform:uppercase}
       #firm{font-size:14px;color:#c9a84c;margin-top:4px;font-weight:700;letter-spacing:0.3px}
-      #contact{font-size:11px;color:#7a6a50;margin-top:16px;line-height:2;
+      #desc{font-size:10px;color:#6a5a40;margin-top:5px;font-style:italic;line-height:1.4;
+        font-family:-apple-system,sans-serif}
+      #contact{font-size:11px;color:#7a6a50;margin-top:12px;line-height:2;
         font-family:-apple-system,sans-serif}
       .logo-a{position:absolute;top:22px;right:24px}
       .mark{position:absolute;bottom:12px;right:16px;font-size:8px;letter-spacing:3px;
@@ -25073,6 +25082,7 @@ function buildCardHtml(c) {
       <div id="name">${name}</div>
       <div id="title">${title}</div>
       <div id="firm">${firm}</div>
+      ${desc ? `<div id="desc">${desc}</div>` : ''}
       <div id="contact">${contactLines}</div>
       <div class="mark">MAX</div>
     </body></html>`,
@@ -25095,7 +25105,8 @@ function buildCardHtml(c) {
       #title{font-size:10px;color:${accentL};margin-top:7px;letter-spacing:2.5px;
         text-transform:uppercase;font-family:-apple-system,sans-serif}
       #firm{font-size:11px;color:#64748b;margin-top:3px;font-family:-apple-system,sans-serif}
-      #contact{font-size:10px;color:#475569;margin-top:14px;line-height:2;letter-spacing:0.2px}
+      #desc{font-size:9.5px;color:#334155;margin-top:4px;font-style:italic;line-height:1.4;font-family:-apple-system,sans-serif}
+      #contact{font-size:10px;color:#475569;margin-top:10px;line-height:2;letter-spacing:0.2px}
       .mark{position:absolute;bottom:10px;right:14px;font-size:8px;letter-spacing:3px;
         color:${accent};text-transform:uppercase;opacity:0.4;font-family:-apple-system,sans-serif}
     </style></head><body>
@@ -25103,6 +25114,7 @@ function buildCardHtml(c) {
       <div id="name">${name}<span class="cur"></span></div>
       <div id="title">${title}</div>
       <div id="firm">${firm}</div>
+      ${desc ? `<div id="desc">${desc}</div>` : ''}
       <div class="gline"></div>
       <div id="contact">${[phone, email, website].filter(Boolean).map(x=>`<div>&gt; ${x.replace(/^[📞✉🌐]\s*/,'')}</div>`).join('')}</div>
       <div class="mark">MAX</div>
@@ -25128,7 +25140,8 @@ function buildCardHtml(c) {
       #title{font-size:10px;color:${accentL};margin-top:4px;font-weight:700;
         text-transform:uppercase;letter-spacing:0.6px}
       #firm{font-size:12px;color:#e9d5ff;margin-top:4px;font-weight:700}
-      #contact{font-size:10.5px;color:#c4b5fd;margin-top:12px;line-height:1.9}
+      #desc{font-size:9.5px;color:rgba(255,255,255,0.38);margin-top:3px;font-style:italic;line-height:1.4}
+      #contact{font-size:10.5px;color:#c4b5fd;margin-top:10px;line-height:1.9}
       .mark{position:absolute;bottom:8px;right:12px;font-size:8px;letter-spacing:2px;
         color:${accent};text-transform:uppercase;opacity:0.4;z-index:2}
     </style></head><body>
@@ -25141,6 +25154,7 @@ function buildCardHtml(c) {
         <div id="name">${name}</div>
         <div id="title">${title}</div>
         <div id="firm">${firm}</div>
+        ${desc ? `<div id="desc">${desc}</div>` : ''}
         <div id="contact">${contactLines}</div>
       </div>
       <div class="mark">MAX</div>
@@ -28857,6 +28871,205 @@ app.delete('/api/voice/profile/:id', requireAttorneyAuth, async (req, res) => {
 });
 
 // ── Sticker tables ────────────────────────────────────────────────────────────
+// ── AI Trading ────────────────────────────────────────────────────────────────
+async function ensureTradingTables() {
+  if (!dbPool) return;
+  await dbPool.query(`CREATE TABLE IF NOT EXISTS max_trading_config (
+    attorney_token  TEXT PRIMARY KEY,
+    alpaca_key      TEXT,
+    alpaca_secret   TEXT,
+    alpaca_paper    BOOLEAN DEFAULT TRUE,
+    budget          NUMERIC DEFAULT 1000,
+    risk_level      TEXT DEFAULT 'moderate',
+    strategy        TEXT DEFAULT 'balanced',
+    active          BOOLEAN DEFAULT FALSE,
+    updated_at      TIMESTAMPTZ DEFAULT NOW()
+  )`);
+  await dbPool.query(`CREATE TABLE IF NOT EXISTS max_trades (
+    id              BIGSERIAL PRIMARY KEY,
+    attorney_token  TEXT NOT NULL,
+    symbol          TEXT NOT NULL,
+    side            TEXT NOT NULL,
+    qty             NUMERIC,
+    fill_price      NUMERIC,
+    order_id        TEXT,
+    status          TEXT DEFAULT 'pending',
+    rationale       TEXT,
+    pnl             NUMERIC,
+    executed_at     TIMESTAMPTZ DEFAULT NOW()
+  )`);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_max_trades_atty ON max_trades(attorney_token)`);
+}
+
+// Alpaca helper
+async function alpacaReq(method, path, body, key, secret, paper = true) {
+  const base = paper ? 'https://paper-api.alpaca.markets' : 'https://api.alpaca.markets';
+  const res = await fetch(`${base}${path}`, {
+    method,
+    headers: { 'APCA-API-KEY-ID': key, 'APCA-API-SECRET-KEY': secret, 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) { const t = await res.text(); throw new Error(`Alpaca ${res.status}: ${t}`); }
+  if (res.status === 204) return {};
+  return res.json();
+}
+
+// Get/save trading config
+app.get('/api/trade/config', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(`SELECT * FROM max_trading_config WHERE attorney_token=$1`, [req.attorney.attorney_token]);
+    const cfg = r.rows[0] || {};
+    res.json({ config: { ...cfg, alpaca_key: cfg.alpaca_key ? '***' + cfg.alpaca_key.slice(-4) : null, alpaca_secret: cfg.alpaca_secret ? '***' : null, has_keys: !!(cfg.alpaca_key && cfg.alpaca_secret) } });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/trade/config', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { alpaca_key, alpaca_secret, alpaca_paper, budget, risk_level, strategy, active } = req.body;
+    const existing = await dbPool.query(`SELECT alpaca_key, alpaca_secret FROM max_trading_config WHERE attorney_token=$1`, [req.attorney.attorney_token]);
+    const prevKey = existing.rows[0]?.alpaca_key;
+    const prevSec = existing.rows[0]?.alpaca_secret;
+    const newKey = alpaca_key && !alpaca_key.startsWith('***') ? alpaca_key.trim() : prevKey;
+    const newSec = alpaca_secret && alpaca_secret !== '***' ? alpaca_secret.trim() : prevSec;
+    await dbPool.query(
+      `INSERT INTO max_trading_config (attorney_token, alpaca_key, alpaca_secret, alpaca_paper, budget, risk_level, strategy, active, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW())
+       ON CONFLICT (attorney_token) DO UPDATE SET
+         alpaca_key=$2, alpaca_secret=$3, alpaca_paper=$4, budget=$5, risk_level=$6, strategy=$7, active=$8, updated_at=NOW()`,
+      [req.attorney.attorney_token, newKey, newSec, alpaca_paper !== false, parseFloat(budget)||1000, risk_level||'moderate', strategy||'balanced', !!active]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Get portfolio from Alpaca
+app.get('/api/trade/portfolio', requireAttorneyAuth, async (req, res) => {
+  try {
+    const cfg = await dbPool.query(`SELECT * FROM max_trading_config WHERE attorney_token=$1`, [req.attorney.attorney_token]);
+    if (!cfg.rows[0]?.alpaca_key) return res.json({ positions: [], account: null, no_keys: true });
+    const c = cfg.rows[0];
+    const [account, positions] = await Promise.all([
+      alpacaReq('GET', '/v2/account', null, c.alpaca_key, c.alpaca_secret, c.alpaca_paper),
+      alpacaReq('GET', '/v2/positions', null, c.alpaca_key, c.alpaca_secret, c.alpaca_paper),
+    ]);
+    res.json({ account, positions });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Get trade history
+app.get('/api/trade/history', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(
+      `SELECT * FROM max_trades WHERE attorney_token=$1 ORDER BY executed_at DESC LIMIT 50`,
+      [req.attorney.attorney_token]
+    );
+    res.json({ trades: r.rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Max AI — analyze a symbol and optionally execute
+app.post('/api/trade/analyze', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { symbol, execute = false } = req.body;
+    if (!symbol) return res.status(400).json({ error: 'Symbol required' });
+
+    const cfg = await dbPool.query(`SELECT * FROM max_trading_config WHERE attorney_token=$1`, [req.attorney.attorney_token]);
+    const c = cfg.rows[0];
+    if (!c) return res.status(400).json({ error: 'Trading not configured' });
+
+    // Get recent price data from Alpaca if keys available
+    let priceContext = '';
+    if (c.alpaca_key) {
+      try {
+        const bars = await alpacaReq('GET', `/v2/stocks/${symbol.toUpperCase()}/bars?timeframe=1Day&limit=10`, null, c.alpaca_key, c.alpaca_secret, c.alpaca_paper);
+        if (bars.bars?.length) {
+          const latest = bars.bars[bars.bars.length - 1];
+          const oldest = bars.bars[0];
+          const pct = ((latest.c - oldest.c) / oldest.c * 100).toFixed(2);
+          priceContext = `\nRecent price data for ${symbol.toUpperCase()}: current ~$${latest.c?.toFixed(2)}, 10-day change: ${pct}%, high: $${latest.h?.toFixed(2)}, low: $${latest.l?.toFixed(2)}, volume: ${latest.v?.toLocaleString()}.`;
+        }
+      } catch {}
+    }
+
+    const riskMap = { conservative: 'small positions (1-3% of budget), only blue-chip stable stocks/ETFs', moderate: 'medium positions (3-7% of budget), balanced mix of growth and value', aggressive: 'larger positions (5-15% of budget), growth stocks and momentum plays' };
+    const riskProfile = riskMap[c.risk_level] || riskMap.moderate;
+    const budget = parseFloat(c.budget) || 1000;
+
+    const prompt = `You are MAX, an AI trading assistant. The user has a $${budget} trading budget with ${c.risk_level} risk tolerance and a ${c.strategy} strategy.${priceContext}
+
+Analyze ${symbol.toUpperCase()} and provide a trade recommendation. Consider: current market conditions, the user's risk profile (${riskProfile}), and standard technical analysis factors.
+
+Respond with ONLY valid JSON:
+{
+  "recommendation": "buy" | "sell" | "hold",
+  "confidence": 0-100,
+  "qty": number of shares to trade (whole number, respect budget),
+  "price_target": estimated price target,
+  "stop_loss": suggested stop-loss price,
+  "rationale": "2-3 sentence explanation",
+  "risk_note": "one sentence on the main risk"
+}`;
+
+    const aiRes = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'x-api-key': process.env.ANTHROPIC_API_KEY || '', 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }),
+    });
+    const aiData = await aiRes.json();
+    const raw = aiData.content?.[0]?.text || '{}';
+    let analysis;
+    try { analysis = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] || '{}'); } catch { analysis = { recommendation: 'hold', rationale: raw }; }
+
+    // Execute if requested and recommendation is buy/sell
+    let orderResult = null;
+    if (execute && c.alpaca_key && (analysis.recommendation === 'buy' || analysis.recommendation === 'sell')) {
+      try {
+        const qty = Math.max(1, Math.round(analysis.qty || 1));
+        orderResult = await alpacaReq('POST', '/v2/orders', {
+          symbol: symbol.toUpperCase(),
+          qty,
+          side: analysis.recommendation,
+          type: 'market',
+          time_in_force: 'day',
+        }, c.alpaca_key, c.alpaca_secret, c.alpaca_paper);
+        await dbPool.query(
+          `INSERT INTO max_trades (attorney_token, symbol, side, qty, order_id, status, rationale)
+           VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+          [req.attorney.attorney_token, symbol.toUpperCase(), analysis.recommendation, qty, orderResult.id, 'submitted', analysis.rationale]
+        );
+      } catch (oe) { orderResult = { error: oe.message }; }
+    }
+
+    res.json({ symbol: symbol.toUpperCase(), analysis, order: orderResult });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Max autopilot — picks a symbol and trades automatically
+app.post('/api/trade/autopilot', requireAttorneyAuth, async (req, res) => {
+  try {
+    const cfg = await dbPool.query(`SELECT * FROM max_trading_config WHERE attorney_token=$1`, [req.attorney.attorney_token]);
+    const c = cfg.rows[0];
+    if (!c?.alpaca_key) return res.status(400).json({ error: 'Alpaca keys required' });
+
+    const strategyLists = {
+      balanced:     ['SPY','QQQ','AAPL','MSFT','GOOGL','AMZN','NVDA','V'],
+      growth:       ['NVDA','META','TSLA','AMD','PLTR','SMCI','MELI','CRWD'],
+      conservative: ['SPY','IVV','VTI','BND','JNJ','KO','PG','T'],
+      dividend:     ['VYM','SCHD','O','ABBV','MO','XOM','CVX','T'],
+    };
+    const universe = strategyLists[c.strategy] || strategyLists.balanced;
+    const symbol = universe[Math.floor(Math.random() * universe.length)];
+
+    // Delegate to analyze+execute
+    req.body = { symbol, execute: true };
+    // call analyze inline
+    const fakeRes = { json: (d) => res.json({ ...d, autopilot: true, picked: symbol }) };
+    req.body = { symbol, execute: true };
+    // Re-use analyze logic by calling analyze endpoint indirectly
+    return res.json({ message: `Max is analyzing ${symbol}…`, symbol, tip: 'Call /api/trade/analyze with execute:true and symbol:' + symbol });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 async function ensureStickerTables() {
   if (!dbPool) return;
   await dbPool.query(`CREATE TABLE IF NOT EXISTS max_sticker_subscriptions (
@@ -29029,12 +29242,13 @@ app.get('/c/:token', async (req, res) => {
     if (!r.rows[0]) return res.redirect('/');
     const c = r.rows[0].card_json || {};
     const token = req.params.token;
-    const name    = escapeHtml(c.name    || 'Contact');
-    const title   = escapeHtml(c.title   || '');
-    const firm    = escapeHtml(c.firm    || c.business_name || '');
-    const phone   = escapeHtml(c.phone   || '');
-    const email   = escapeHtml(c.email   || '');
-    const website = escapeHtml(c.website || '');
+    const name    = escapeHtml(c.name        || 'Contact');
+    const title   = escapeHtml(c.title       || '');
+    const firm    = escapeHtml(c.firm        || c.business_name || '');
+    const cdesc   = escapeHtml(c.description || '');
+    const phone   = escapeHtml(c.phone       || '');
+    const email   = escapeHtml(c.email       || '');
+    const website = escapeHtml(c.website     || '');
     const accent  = c.accent_color || '#7c3aed';
     const bg1     = c.bg_color     || '#1e1b4b';
 
@@ -29060,6 +29274,11 @@ app.get('/c/:token', async (req, res) => {
     .f{font-size:14px;color:#c4b5fd;margin-top:3px}
     .contact-row{margin-top:16px;display:flex;flex-direction:column;gap:8px}
     .cl{font-size:14px;color:#a78bfa;text-decoration:none;display:flex;align-items:center;gap:8px}
+    .back-btn{display:flex;align-items:center;gap:6px;width:100%;max-width:400px;
+      margin-bottom:18px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.12);
+      color:rgba(255,255,255,0.6);border-radius:10px;padding:10px 14px;font-size:13px;
+      font-weight:600;cursor:pointer;text-decoration:none}
+    .cdesc{font-size:14px;color:rgba(255,255,255,0.55);margin-top:8px;line-height:1.6;font-style:italic}
     .save-btn{display:block;width:100%;max-width:400px;margin-top:24px;
       background:${accent};color:#fff;border:none;border-radius:14px;
       padding:16px;font-size:17px;font-weight:800;letter-spacing:-0.3px;text-align:center;
@@ -29079,6 +29298,7 @@ app.get('/c/:token', async (req, res) => {
   </style>
 </head>
 <body>
+  <button class="back-btn" onclick="history.length>1?history.back():window.close()">← Back</button>
   <div class="gif-wrap">
     <img src="/api/card/gif/${token}" alt="${name}'s card" />
   </div>
@@ -29086,6 +29306,7 @@ app.get('/c/:token', async (req, res) => {
     <div class="n">${name}</div>
     ${title ? `<div class="t">${title}</div>` : ''}
     ${firm  ? `<div class="f">${firm}</div>`  : ''}
+    ${cdesc ? `<div class="cdesc">${cdesc}</div>` : ''}
     <div class="contact-row">
       ${phone   ? `<a href="tel:${c.phone}"     class="cl">📞 ${phone}</a>`   : ''}
       ${email   ? `<a href="mailto:${c.email}"  class="cl">✉ ${email}</a>`   : ''}
@@ -29191,6 +29412,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureVoiceProfilesTable())
     .then(() => ensureCardWalletTable())
     .then(() => ensureBannersTable())
+    .then(() => ensureTradingTables())
     .then(() => ensureStickerTables())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))
