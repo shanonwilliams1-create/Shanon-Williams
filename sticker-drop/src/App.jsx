@@ -147,7 +147,10 @@ function DropViewPage({ dropId }) {
 
   return (
     <div style={{ minHeight:'100vh', background: bg, display:'flex', flexDirection:'column', alignItems:'center', padding:'4rem 1rem 3rem', gap:'1.25rem' }}>
-      <a href="/" style={{ position:'absolute', top:'1.25rem', left:'1.5rem', fontWeight:900, fontSize:'1.1rem', background:'linear-gradient(90deg,#a78bfa,#f472b6)', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent', textDecoration:'none' }}>🎨 StickerDrop</a>
+      <div style={{ position:'absolute', top:'1rem', left:'1rem', right:'1rem', display:'flex', alignItems:'center', justifyContent:'space-between' }}>
+        <button onClick={() => history.length > 1 ? history.back() : window.location.href = '/'} style={{ display:'flex', alignItems:'center', gap:'0.4rem', background:'rgba(255,255,255,0.07)', border:'1px solid rgba(255,255,255,0.12)', color:'rgba(255,255,255,0.7)', borderRadius:'0.7rem', padding:'0.45rem 0.85rem', fontSize:'0.8rem', fontWeight:700, cursor:'pointer' }}>← Back</button>
+        <a href="/" style={{ fontWeight:900, fontSize:'1rem', background:'linear-gradient(90deg,#a78bfa,#f472b6)', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent', textDecoration:'none' }}>🎨 StickerDrop</a>
+      </div>
 
       {/* ── Sticker ── */}
       <div className="animate-in" style={{ background:'#fff', borderRadius:'2rem', overflow:'hidden', width:'min(85vw,300px)', boxShadow:'0 0 60px rgba(139,92,246,0.5)' }}>
@@ -261,7 +264,10 @@ function SuccessPage() {
 
   return (
     <div style={{ minHeight:'100vh', background: bg, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', textAlign:'center', padding:'2rem' }}>
-      <a href="/" style={{ position:'absolute', top:'1.25rem', left:'1.5rem', fontWeight:900, fontSize:'1.1rem', background:'linear-gradient(90deg,#a78bfa,#f472b6)', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent', textDecoration:'none' }}>🎨 StickerDrop</a>
+      <div style={{ position:'absolute', top:'1rem', left:'1rem', right:'1rem', display:'flex', alignItems:'center', justifyContent:'space-between' }}>
+        <button onClick={() => history.length > 1 ? history.back() : window.location.href = '/'} style={{ display:'flex', alignItems:'center', gap:'0.4rem', background:'rgba(255,255,255,0.07)', border:'1px solid rgba(255,255,255,0.12)', color:'rgba(255,255,255,0.7)', borderRadius:'0.7rem', padding:'0.45rem 0.85rem', fontSize:'0.8rem', fontWeight:700, cursor:'pointer' }}>← Back</button>
+        <a href="/" style={{ fontWeight:900, fontSize:'1rem', background:'linear-gradient(90deg,#a78bfa,#f472b6)', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent', textDecoration:'none' }}>🎨 StickerDrop</a>
+      </div>
       {status === 'verifying' && <div className="animate-spin" style={{ fontSize:'3rem' }}>✨</div>}
       {status === 'success' && (
         <>
@@ -3035,7 +3041,10 @@ function BizCardViewPage({ cardId }) {
 
   return (
     <div style={{ minHeight:'100vh', background:bg, display:'flex', flexDirection:'column', alignItems:'center', padding:'2rem 1rem 4rem' }}>
-      <a href="/" style={{ alignSelf:'flex-start', marginBottom:'1.5rem', fontWeight:900, fontSize:'0.9rem', background:'linear-gradient(90deg,#a78bfa,#f472b6)', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent', textDecoration:'none' }}>🎨 StickerDrop</a>
+      <div style={{ alignSelf:'stretch', display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:'1.5rem' }}>
+        <button onClick={() => history.length > 1 ? history.back() : window.location.href = '/'} style={{ display:'flex', alignItems:'center', gap:'0.4rem', background:'rgba(255,255,255,0.07)', border:'1px solid rgba(255,255,255,0.12)', color:'rgba(255,255,255,0.7)', borderRadius:'0.7rem', padding:'0.5rem 0.9rem', fontSize:'0.82rem', fontWeight:700, cursor:'pointer' }}>← Back</button>
+        <a href="/" style={{ fontWeight:900, fontSize:'0.9rem', background:'linear-gradient(90deg,#a78bfa,#f472b6)', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent', textDecoration:'none' }}>🎨 StickerDrop</a>
+      </div>
 
       <div style={{ width:'100%', maxWidth:'400px', background:'#0d0d1a', border:`1px solid ${c}44`, borderRadius:'2rem', overflow:'hidden', boxShadow:`0 0 80px ${c}44` }}>
         {/* Header band */}
