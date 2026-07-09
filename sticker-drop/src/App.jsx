@@ -3200,7 +3200,7 @@ function BizCardBuilder({ packs }) {
   const labelStyle = { fontSize:'0.68rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', display:'block', marginBottom:'0.35rem' };
 
   const [subChecking, setSubChecking] = useState(false);
-  const isSubscribed = parseInt(localStorage.getItem('sd_biz_expires') || '0') > Date.now();
+  const isSubscribed = true; // payments not yet active — open access
 
   const subscribe = async () => {
     setSubChecking(true);
