@@ -27524,6 +27524,255 @@ app.post('/api/diagnostics/analyze', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Max Email — send & read inbox ────────────────────────────────────────────
+
+async function ensureEmailAccountsTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS max_email_accounts (
+      id              SERIAL PRIMARY KEY,
+      attorney_token  TEXT NOT NULL UNIQUE,
+      email           TEXT NOT NULL,
+      display_name    TEXT,
+      imap_host       TEXT NOT NULL,
+      imap_port       INTEGER NOT NULL DEFAULT 993,
+      smtp_host       TEXT NOT NULL,
+      smtp_port       INTEGER NOT NULL DEFAULT 465,
+      credentials_enc TEXT NOT NULL,
+      created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+}
+
+async function getEmailAccount(attorney_token) {
+  if (!dbPool) return null;
+  const { rows } = await dbPool.query(
+    `SELECT * FROM max_email_accounts WHERE attorney_token=$1`, [attorney_token]
+  );
+  return rows[0] || null;
+}
+
+// Provider presets
+const EMAIL_PROVIDERS = {
+  gmail:   { imap_host: 'imap.gmail.com',          imap_port: 993, smtp_host: 'smtp.gmail.com',          smtp_port: 587 },
+  outlook: { imap_host: 'outlook.office365.com',   imap_port: 993, smtp_host: 'smtp.office365.com',      smtp_port: 587 },
+  yahoo:   { imap_host: 'imap.mail.yahoo.com',     imap_port: 993, smtp_host: 'smtp.mail.yahoo.com',     smtp_port: 587 },
+  icloud:  { imap_host: 'imap.mail.me.com',        imap_port: 993, smtp_host: 'smtp.mail.me.com',        smtp_port: 587 },
+  custom:  { imap_host: '', imap_port: 993, smtp_host: '', smtp_port: 587 },
+};
+
+// GET /api/email/account — check if connected
+app.get('/api/email/account', requireAttorneyAuth, async (req, res) => {
+  const row = await getEmailAccount(req.attorney.attorney_token);
+  if (!row) return res.json({ connected: false });
+  res.json({ connected: true, email: row.email, display_name: row.display_name, imap_host: row.imap_host });
+});
+
+// POST /api/email/connect — save credentials
+app.post('/api/email/connect', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { email, password, display_name, provider = 'custom', imap_host, imap_port, smtp_host, smtp_port } = req.body;
+    if (!email || !password) return res.status(400).json({ error: 'Email and password required' });
+
+    const preset = EMAIL_PROVIDERS[provider] || EMAIL_PROVIDERS.custom;
+    const imapHost = imap_host || preset.imap_host;
+    const imapPort = imap_port || preset.imap_port;
+    const smtpHost = smtp_host || preset.smtp_host;
+    const smtpPort = smtp_port || preset.smtp_port;
+
+    // Test IMAP connection before saving
+    const { ImapFlow } = await import('imapflow');
+    const client = new ImapFlow({ host: imapHost, port: imapPort, secure: true, auth: { user: email, pass: password }, logger: false });
+    try { await client.connect(); await client.logout(); } catch (e) {
+      return res.status(400).json({ error: `IMAP connection failed: ${e.message}` });
+    }
+
+    const enc = vaultEncrypt(JSON.stringify({ email, password }));
+    await dbPool.query(
+      `INSERT INTO max_email_accounts (attorney_token, email, display_name, imap_host, imap_port, smtp_host, smtp_port, credentials_enc)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       ON CONFLICT (attorney_token) DO UPDATE
+         SET email=$2, display_name=$3, imap_host=$4, imap_port=$5, smtp_host=$6, smtp_port=$7, credentials_enc=$8`,
+      [req.attorney.attorney_token, email, display_name || null, imapHost, imapPort, smtpHost, smtpPort, enc]
+    );
+    res.json({ ok: true, email });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// DELETE /api/email/account — disconnect
+app.delete('/api/email/account', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query(`DELETE FROM max_email_accounts WHERE attorney_token=$1`, [req.attorney.attorney_token]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/email/inbox — fetch last 30 messages
+app.get('/api/email/inbox', requireAttorneyAuth, async (req, res) => {
+  try {
+    const folder = req.query.folder || 'INBOX';
+    const row = await getEmailAccount(req.attorney.attorney_token);
+    if (!row) return res.status(404).json({ error: 'No email account connected' });
+    const creds = JSON.parse(vaultDecrypt(row.credentials_enc));
+
+    const { ImapFlow } = await import('imapflow');
+    const client = new ImapFlow({ host: row.imap_host, port: row.imap_port, secure: true, auth: { user: creds.email, pass: creds.password }, logger: false });
+    await client.connect();
+
+    const lock = await client.getMailboxLock(folder);
+    const messages = [];
+    try {
+      const status = await client.status(folder, { messages: true, unseen: true });
+      const total = status.messages || 0;
+      if (total > 0) {
+        const start = Math.max(1, total - 29);
+        for await (const msg of client.fetch(`${start}:${total}`, { envelope: true, flags: true, bodyStructure: true })) {
+          messages.unshift({
+            seq: msg.seq,
+            uid: msg.uid,
+            from: msg.envelope.from?.[0] ? { name: msg.envelope.from[0].name, address: msg.envelope.from[0].address } : null,
+            subject: msg.envelope.subject || '(no subject)',
+            date: msg.envelope.date,
+            seen: msg.flags?.has('\\Seen') || false,
+            flagged: msg.flags?.has('\\Flagged') || false,
+          });
+        }
+      }
+    } finally { lock.release(); }
+    await client.logout();
+    res.json({ ok: true, messages, total_unseen: messages.filter(m => !m.seen).length });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/email/message/:uid — fetch full email body
+app.get('/api/email/message/:uid', requireAttorneyAuth, async (req, res) => {
+  try {
+    const uid = parseInt(req.params.uid);
+    const folder = req.query.folder || 'INBOX';
+    const row = await getEmailAccount(req.attorney.attorney_token);
+    if (!row) return res.status(404).json({ error: 'No email account connected' });
+    const creds = JSON.parse(vaultDecrypt(row.credentials_enc));
+
+    const { ImapFlow } = await import('imapflow');
+    const { simpleParser } = await import('mailparser');
+
+    const client = new ImapFlow({ host: row.imap_host, port: row.imap_port, secure: true, auth: { user: creds.email, pass: creds.password }, logger: false });
+    await client.connect();
+
+    const lock = await client.getMailboxLock(folder);
+    let parsed = null;
+    try {
+      const msg = await client.fetchOne(String(uid), { source: true, flags: true }, { uid: true });
+      if (msg) {
+        parsed = await simpleParser(msg.source);
+        // Mark as seen
+        await client.messageFlagsAdd(String(uid), ['\\Seen'], { uid: true });
+      }
+    } finally { lock.release(); }
+    await client.logout();
+
+    if (!parsed) return res.status(404).json({ error: 'Message not found' });
+    res.json({
+      ok: true,
+      uid,
+      from: parsed.from?.value?.[0] || null,
+      to: parsed.to?.value || [],
+      cc: parsed.cc?.value || [],
+      subject: parsed.subject || '(no subject)',
+      date: parsed.date,
+      text: parsed.text || '',
+      html: parsed.html || null,
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/email/send — send via attorney's own SMTP
+app.post('/api/email/send', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { to, subject, body, html, reply_to_uid } = req.body;
+    if (!to || !subject || (!body && !html)) return res.status(400).json({ error: 'to, subject, and body required' });
+
+    const row = await getEmailAccount(req.attorney.attorney_token);
+    if (!row) return res.status(404).json({ error: 'No email account connected' });
+    const creds = JSON.parse(vaultDecrypt(row.credentials_enc));
+
+    const { createTransport } = await import('nodemailer');
+    const transport = createTransport({
+      host: row.smtp_host,
+      port: row.smtp_port,
+      secure: row.smtp_port === 465,
+      auth: { user: creds.email, pass: creds.password },
+    });
+
+    const fromLabel = row.display_name ? `"${row.display_name}" <${creds.email}>` : creds.email;
+    await transport.sendMail({
+      from: fromLabel,
+      to,
+      subject,
+      text: body || '',
+      html: html || undefined,
+    });
+
+    res.json({ ok: true, message: `Email sent to ${to}` });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/email/ai-draft — Max drafts a reply or new email
+app.post('/api/email/ai-draft', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { mode = 'reply', original_subject, original_from, original_body, instruction, tone = 'professional' } = req.body;
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const row = await getEmailAccount(req.attorney.attorney_token);
+    const fromEmail = row?.email || req.attorney.email || '';
+
+    const prompt = mode === 'reply'
+      ? `You are Max, an AI assistant for a law firm attorney (${req.attorney.name || 'the attorney'}).
+
+Draft a professional email reply.
+
+ORIGINAL EMAIL:
+From: ${original_from || 'Unknown'}
+Subject: ${original_subject || '(no subject)'}
+Body:
+${original_body || '(no body)'}
+
+INSTRUCTION FROM ATTORNEY: ${instruction || 'Write a professional reply'}
+TONE: ${tone}
+
+Return ONLY valid JSON (no markdown):
+{
+  "subject": "Re: [original subject]",
+  "body": "full plain-text email body",
+  "html": "<p>HTML version of the same email</p>"
+}`
+      : `You are Max, an AI assistant for a law firm attorney (${req.attorney.name || 'the attorney'}).
+
+Draft a new professional email.
+
+TOPIC / INSTRUCTION: ${instruction || 'Write a professional email'}
+TONE: ${tone}
+
+Return ONLY valid JSON (no markdown):
+{
+  "subject": "email subject line",
+  "body": "full plain-text email body",
+  "html": "<p>HTML version of the same email</p>"
+}`;
+
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 800, messages: [{ role: 'user', content: prompt }] }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI failed');
+    const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    const draft = JSON.parse(raw);
+    res.json({ ok: true, ...draft });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Sticker tables ────────────────────────────────────────────────────────────
 async function ensureStickerTables() {
   if (!dbPool) return;
@@ -27764,6 +28013,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureTrialsTable())
     .then(() => ensureConnectorsTable())
     .then(() => ensureAutomationsTable())
+    .then(() => ensureEmailAccountsTable())
     .then(() => ensureStickerTables())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))

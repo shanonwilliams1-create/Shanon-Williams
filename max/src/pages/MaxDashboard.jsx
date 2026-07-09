@@ -1214,6 +1214,364 @@ const PLATFORMS = [
   },
 ];
 
+// ── EmailTab — send & read inbox ─────────────────────────────────────────────
+const EMAIL_PROVIDERS = [
+  { id: 'gmail',   label: 'Gmail',   emoji: '📧', hint: 'Use an App Password (Google Account → Security → App Passwords)' },
+  { id: 'outlook', label: 'Outlook', emoji: '📨', hint: 'Use your Microsoft account password or App Password' },
+  { id: 'yahoo',   label: 'Yahoo',   emoji: '📬', hint: 'Use an App Password (Yahoo Security → Generate App Password)' },
+  { id: 'icloud',  label: 'iCloud',  emoji: '☁️', hint: 'Use an App-Specific Password (appleid.apple.com)' },
+  { id: 'custom',  label: 'Custom',  emoji: '⚙️', hint: 'Enter your IMAP/SMTP server settings manually' },
+];
+
+function EmailTab() {
+  const [account, setAccount]       = useState(null);   // null = loading, false = not connected
+  const [inbox, setInbox]           = useState([]);
+  const [unread, setUnread]         = useState(0);
+  const [loading, setLoading]       = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+
+  // Connect form
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [provider, setProvider]       = useState('gmail');
+  const [formEmail, setFormEmail]     = useState('');
+  const [formPass, setFormPass]       = useState('');
+  const [formName, setFormName]       = useState('');
+  const [showPass, setShowPass]       = useState(false);
+  const [connecting, setConnecting]   = useState(false);
+  const [connectErr, setConnectErr]   = useState('');
+
+  // Reading a message
+  const [openMsg, setOpenMsg]     = useState(null); // { uid, subject, from, date, text, html }
+  const [msgLoading, setMsgLoading] = useState(false);
+
+  // Compose / reply
+  const [compose, setCompose]     = useState(null); // { to, subject, body, replyTo }
+  const [sending, setSending]     = useState(false);
+  const [sendResult, setSendResult] = useState('');
+
+  // AI draft
+  const [drafting, setDrafting]   = useState(false);
+
+  const S = {
+    card: { background: '#fff', borderRadius: 14, padding: '14px 16px', border: '1px solid #e5e7eb', marginBottom: 10 },
+    btn: (c = '#7c3aed') => ({ background: c, color: '#fff', border: 'none', borderRadius: 10, padding: '9px 18px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }),
+    input: { width: '100%', padding: '9px 12px', border: '1px solid #d1d5db', borderRadius: 10, fontSize: 14, outline: 'none', boxSizing: 'border-box' },
+    label: { fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: 0.5, display: 'block', marginBottom: 4 },
+  };
+
+  const load = async (quiet = false) => {
+    if (!quiet) setLoading(true);
+    else setRefreshing(true);
+    try {
+      const ar = await fetch('/api/email/account', { credentials: 'include' });
+      const ad = await ar.json();
+      if (!ad.connected) { setAccount(false); setLoading(false); setRefreshing(false); return; }
+      setAccount(ad);
+
+      const ir = await fetch('/api/email/inbox', { credentials: 'include' });
+      if (ir.ok) {
+        const id = await ir.json();
+        setInbox(id.messages || []);
+        setUnread(id.total_unseen || 0);
+      }
+    } catch {} finally { setLoading(false); setRefreshing(false); }
+  };
+
+  useEffect(() => { load(); }, []);
+
+  const connect = async e => {
+    e.preventDefault();
+    setConnecting(true); setConnectErr('');
+    try {
+      const r = await fetch('/api/email/connect', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: formEmail, password: formPass, display_name: formName, provider }),
+      });
+      const d = await r.json();
+      if (r.ok) { setConnectOpen(false); load(); }
+      else setConnectErr(d.error || 'Connection failed');
+    } catch (e) { setConnectErr(e.message); } finally { setConnecting(false); }
+  };
+
+  const disconnect = async () => {
+    if (!confirm('Disconnect email account?')) return;
+    await fetch('/api/email/account', { method: 'DELETE', credentials: 'include' });
+    setAccount(false); setInbox([]);
+  };
+
+  const openMessage = async msg => {
+    setMsgLoading(true); setOpenMsg(null);
+    try {
+      const r = await fetch(`/api/email/message/${msg.uid}`, { credentials: 'include' });
+      if (r.ok) {
+        const d = await r.json();
+        setOpenMsg(d);
+        setInbox(prev => prev.map(m => m.uid === msg.uid ? { ...m, seen: true } : m));
+        setUnread(prev => Math.max(0, prev - (msg.seen ? 0 : 1)));
+      }
+    } catch {} finally { setMsgLoading(false); }
+  };
+
+  const startReply = () => {
+    if (!openMsg) return;
+    setCompose({
+      to: openMsg.from?.address || '',
+      subject: openMsg.subject?.startsWith('Re:') ? openMsg.subject : `Re: ${openMsg.subject}`,
+      body: `\n\n---\nOn ${new Date(openMsg.date).toLocaleString()}, ${openMsg.from?.name || openMsg.from?.address} wrote:\n${openMsg.text || ''}`,
+      replyUid: openMsg.uid,
+    });
+  };
+
+  const startCompose = () => setCompose({ to: '', subject: '', body: '' });
+
+  const aiDraft = async () => {
+    setDrafting(true);
+    try {
+      const r = await fetch('/api/email/ai-draft', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(
+          openMsg
+            ? { mode: 'reply', original_subject: openMsg.subject, original_from: openMsg.from?.address, original_body: openMsg.text, instruction: 'Write a professional reply' }
+            : { mode: 'compose', instruction: compose?.subject || 'Write a professional email' }
+        ),
+      });
+      const d = await r.json();
+      if (r.ok) {
+        if (!compose) { setCompose({ to: openMsg?.from?.address || '', subject: d.subject, body: d.body }); }
+        else { setCompose(prev => ({ ...prev, body: d.body })); }
+      }
+    } catch {} finally { setDrafting(false); }
+  };
+
+  const send = async () => {
+    if (!compose?.to || !compose?.subject) return;
+    setSending(true); setSendResult('');
+    try {
+      const r = await fetch('/api/email/send', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to: compose.to, subject: compose.subject, body: compose.body }),
+      });
+      const d = await r.json();
+      if (r.ok) { setSendResult('✅ Sent!'); setTimeout(() => { setCompose(null); setSendResult(''); }, 1500); }
+      else setSendResult(d.error || 'Send failed');
+    } catch (e) { setSendResult(e.message); } finally { setSending(false); }
+  };
+
+  const providerMeta = EMAIL_PROVIDERS.find(p => p.id === provider);
+
+  if (loading) return <div style={{ textAlign: 'center', padding: 60, color: '#9ca3af' }}>Loading…</div>;
+
+  // ── Not connected ──
+  if (!account) return (
+    <div style={{ paddingTop: 20 }}>
+      <h2 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 700 }}>📬 Email</h2>
+      <p style={{ margin: '0 0 20px', fontSize: 12, color: '#6b7280' }}>Connect your inbox — Max can read, draft, and send emails for you.</p>
+
+      <div style={{ ...S.card, textAlign: 'center', padding: 32 }}>
+        <div style={{ fontSize: 48, marginBottom: 12 }}>📭</div>
+        <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 6 }}>No email connected</div>
+        <p style={{ fontSize: 12, color: '#6b7280', marginBottom: 20 }}>Connect Gmail, Outlook, Yahoo, iCloud, or any IMAP account.</p>
+        <button onClick={() => setConnectOpen(true)} style={S.btn()}>+ Connect Email</button>
+      </div>
+
+      {connectOpen && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 200, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+          <div style={{ background: '#fff', borderRadius: '20px 20px 0 0', width: '100%', maxWidth: 520, padding: 24, maxHeight: '90vh', overflowY: 'auto' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+              <h3 style={{ margin: 0, fontWeight: 800, fontSize: 17 }}>Connect Email</h3>
+              <button onClick={() => setConnectOpen(false)} style={{ background: 'none', border: 'none', fontSize: 22, cursor: 'pointer', color: '#6b7280' }}>✕</button>
+            </div>
+
+            {/* Provider picker */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: 6, marginBottom: 16 }}>
+              {EMAIL_PROVIDERS.map(p => (
+                <button key={p.id} onClick={() => setProvider(p.id)} style={{
+                  border: `2px solid ${provider === p.id ? '#7c3aed' : '#e5e7eb'}`,
+                  background: provider === p.id ? '#ede9fe' : '#fff',
+                  borderRadius: 10, padding: '8px 4px', cursor: 'pointer', textAlign: 'center',
+                }}>
+                  <div style={{ fontSize: 20 }}>{p.emoji}</div>
+                  <div style={{ fontSize: 10, fontWeight: 700, color: provider === p.id ? '#5b21b6' : '#374151', marginTop: 2 }}>{p.label}</div>
+                </button>
+              ))}
+            </div>
+
+            {providerMeta?.hint && (
+              <div style={{ background: '#fef9c3', border: '1px solid #fde047', borderRadius: 10, padding: '8px 12px', fontSize: 11, color: '#713f12', marginBottom: 14 }}>
+                💡 {providerMeta.hint}
+              </div>
+            )}
+
+            <form onSubmit={connect} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div>
+                <label style={S.label}>Your Name (shown in sent emails)</label>
+                <input style={S.input} placeholder="Jane Smith" value={formName} onChange={e => setFormName(e.target.value)} />
+              </div>
+              <div>
+                <label style={S.label}>Email Address</label>
+                <input style={S.input} type="email" required placeholder="you@gmail.com" value={formEmail} onChange={e => setFormEmail(e.target.value)} />
+              </div>
+              <div>
+                <label style={S.label}>Password / App Password</label>
+                <div style={{ position: 'relative' }}>
+                  <input style={{ ...S.input, paddingRight: 40 }} type={showPass ? 'text' : 'password'} required placeholder="••••••••••••" value={formPass} onChange={e => setFormPass(e.target.value)} />
+                  <button type="button" onClick={() => setShowPass(v => !v)} style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', fontSize: 16, cursor: 'pointer' }}>{showPass ? '🙈' : '👁️'}</button>
+                </div>
+              </div>
+              {connectErr && <div style={{ color: '#b91c1c', fontSize: 12, background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '8px 12px' }}>{connectErr}</div>}
+              <button type="submit" disabled={connecting} style={{ ...S.btn(), opacity: connecting ? 0.6 : 1, marginTop: 4 }}>
+                {connecting ? '⏳ Connecting…' : '🔗 Connect & Test'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  // ── Message open ──
+  if (openMsg) return (
+    <div style={{ paddingTop: 20 }}>
+      <button onClick={() => setOpenMsg(null)} style={{ background: 'none', border: 'none', fontSize: 13, fontWeight: 700, color: '#7c3aed', cursor: 'pointer', marginBottom: 12 }}>← Back to Inbox</button>
+
+      <div style={S.card}>
+        <h3 style={{ margin: '0 0 4px', fontSize: 15, fontWeight: 800, lineHeight: 1.4 }}>{openMsg.subject}</h3>
+        <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 8 }}>
+          From: <strong>{openMsg.from?.name || openMsg.from?.address}</strong> &lt;{openMsg.from?.address}&gt;<br />
+          {new Date(openMsg.date).toLocaleString()}
+        </div>
+        <div style={{ borderTop: '1px solid #f3f4f6', paddingTop: 12, fontSize: 13, lineHeight: 1.7, color: '#1f2937', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+          {openMsg.text || '(no text content)'}
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <button onClick={startReply} style={S.btn()}>↩ Reply</button>
+        <button onClick={aiDraft} disabled={drafting} style={{ ...S.btn('#059669'), opacity: drafting ? 0.6 : 1 }}>
+          {drafting ? '⏳ Drafting…' : '🤖 Max Draft Reply'}
+        </button>
+      </div>
+
+      {compose && (
+        <div style={{ ...S.card, marginTop: 12, border: '2px solid #7c3aed', background: '#faf5ff' }}>
+          <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 10, color: '#5b21b6' }}>✉️ {compose.replyUid ? 'Reply' : 'Compose'}</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div>
+              <label style={S.label}>To</label>
+              <input style={S.input} value={compose.to} onChange={e => setCompose(p => ({ ...p, to: e.target.value }))} placeholder="recipient@email.com" />
+            </div>
+            <div>
+              <label style={S.label}>Subject</label>
+              <input style={S.input} value={compose.subject} onChange={e => setCompose(p => ({ ...p, subject: e.target.value }))} />
+            </div>
+            <div>
+              <label style={S.label}>Body</label>
+              <textarea style={{ ...S.input, minHeight: 140, resize: 'vertical' }} value={compose.body} onChange={e => setCompose(p => ({ ...p, body: e.target.value }))} />
+            </div>
+            {sendResult && <div style={{ fontSize: 12, fontWeight: 700, color: sendResult.startsWith('✅') ? '#16a34a' : '#b91c1c' }}>{sendResult}</div>}
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button onClick={send} disabled={sending} style={{ ...S.btn(), flex: 1, opacity: sending ? 0.6 : 1 }}>{sending ? '⏳ Sending…' : '🚀 Send'}</button>
+              <button onClick={() => setCompose(null)} style={{ ...S.btn('#6b7280'), padding: '9px 14px' }}>✕</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  // ── Inbox ──
+  return (
+    <div style={{ paddingTop: 20 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 }}>
+        <div>
+          <h2 style={{ margin: '0 0 2px', fontSize: 18, fontWeight: 700 }}>
+            📬 Inbox
+            {unread > 0 && <span style={{ marginLeft: 8, background: '#ef4444', color: '#fff', borderRadius: 20, padding: '1px 9px', fontSize: 12, fontWeight: 800 }}>{unread}</span>}
+          </h2>
+          <p style={{ margin: 0, fontSize: 11, color: '#6b7280' }}>{account.email}</p>
+        </div>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button onClick={startCompose} style={{ ...S.btn(), padding: '8px 14px', fontSize: 12 }}>✏️ Compose</button>
+          <button onClick={() => load(true)} disabled={refreshing} style={{ ...S.btn('#6b7280'), padding: '8px 12px', fontSize: 12, opacity: refreshing ? 0.5 : 1 }}>🔄</button>
+        </div>
+      </div>
+
+      {/* Compose drawer */}
+      {compose && !openMsg && (
+        <div style={{ ...S.card, border: '2px solid #7c3aed', background: '#faf5ff', marginBottom: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+            <div style={{ fontWeight: 700, fontSize: 13, color: '#5b21b6' }}>✉️ New Email</div>
+            <button onClick={aiDraft} disabled={drafting} style={{ ...S.btn('#059669'), padding: '5px 12px', fontSize: 11, opacity: drafting ? 0.6 : 1 }}>
+              {drafting ? '⏳…' : '🤖 Max Draft'}
+            </button>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div>
+              <label style={S.label}>To</label>
+              <input style={S.input} value={compose.to} onChange={e => setCompose(p => ({ ...p, to: e.target.value }))} placeholder="recipient@email.com" />
+            </div>
+            <div>
+              <label style={S.label}>Subject</label>
+              <input style={S.input} value={compose.subject} onChange={e => setCompose(p => ({ ...p, subject: e.target.value }))} placeholder="Subject" />
+            </div>
+            <div>
+              <label style={S.label}>Body</label>
+              <textarea style={{ ...S.input, minHeight: 120, resize: 'vertical' }} value={compose.body} onChange={e => setCompose(p => ({ ...p, body: e.target.value }))} placeholder="Write your email here, or tap 🤖 Max Draft to let Max write it…" />
+            </div>
+            {sendResult && <div style={{ fontSize: 12, fontWeight: 700, color: sendResult.startsWith('✅') ? '#16a34a' : '#b91c1c' }}>{sendResult}</div>}
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button onClick={send} disabled={sending} style={{ ...S.btn(), flex: 1, opacity: sending ? 0.6 : 1 }}>{sending ? '⏳ Sending…' : '🚀 Send'}</button>
+              <button onClick={() => setCompose(null)} style={{ ...S.btn('#6b7280'), padding: '9px 14px' }}>✕</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {msgLoading && <div style={{ textAlign: 'center', padding: 20, color: '#9ca3af', fontSize: 13 }}>⏳ Loading message…</div>}
+
+      {inbox.length === 0 ? (
+        <div style={{ ...S.card, textAlign: 'center', padding: 32, color: '#9ca3af' }}>
+          <div style={{ fontSize: 36, marginBottom: 8 }}>📭</div>
+          <div>Inbox is empty</div>
+        </div>
+      ) : (
+        inbox.map(msg => (
+          <div key={msg.uid} onClick={() => openMessage(msg)} style={{
+            ...S.card,
+            cursor: 'pointer',
+            borderLeft: msg.seen ? '1px solid #e5e7eb' : '4px solid #7c3aed',
+            background: msg.seen ? '#fff' : '#faf5ff',
+            padding: '12px 14px',
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 13, fontWeight: msg.seen ? 500 : 800, color: '#111', marginBottom: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {msg.from?.name || msg.from?.address || 'Unknown'}
+                </div>
+                <div style={{ fontSize: 12, color: msg.seen ? '#6b7280' : '#111', fontWeight: msg.seen ? 400 : 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {msg.subject}
+                </div>
+              </div>
+              <div style={{ fontSize: 10, color: '#9ca3af', flexShrink: 0 }}>
+                {new Date(msg.date).toLocaleDateString()}
+              </div>
+            </div>
+          </div>
+        ))
+      )}
+
+      <div style={{ textAlign: 'center', marginTop: 16, paddingBottom: 8 }}>
+        <button onClick={disconnect} style={{ background: 'none', border: 'none', fontSize: 11, color: '#9ca3af', cursor: 'pointer', textDecoration: 'underline' }}>
+          Disconnect {account.email}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // ── SocialTab — post everywhere at once ──────────────────────────────────────
 function SocialTab({ onBadgeChange }) {
   const [connected, setConnected]     = useState([]);   // [{platform, connected_at}]
@@ -2877,6 +3235,7 @@ export default function MaxDashboard() {
   const TABS = [
     { id: 'teacher',     icon: '👨‍🏫', label: 'Max'       },
     { id: 'briefing',    icon: '📋', label: 'Briefing'  },
+    { id: 'email',       icon: '📬', label: 'Email'     },
     { id: 'social',      icon: '📣', label: 'Social'    },
     { id: 'vault',       icon: '🔑', label: 'Vault'     },
     { id: 'connectors',  icon: '🔌', label: 'Connect'   },
@@ -2975,6 +3334,7 @@ export default function MaxDashboard() {
       <div style={{ padding: '0 16px', maxWidth: 720, margin: '0 auto' }}>
         {tab === 'teacher'  && <TeacherTab  attorney={attorney} />}
         {tab === 'briefing' && <BriefingTab attorney={attorney} />}
+        {tab === 'email'       && <EmailTab />}
         {tab === 'social'      && <SocialTab onBadgeChange={setSocialBadge} />}
         {tab === 'vault'       && <VaultTab onBadgeChange={setVaultBadge} />}
         {tab === 'connectors'  && <ConnectorsTab />}
