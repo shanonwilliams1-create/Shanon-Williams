@@ -1,0 +1,35 @@
+[phases.setup]
+nixPkgs = [
+  "chromium",
+  "nss",
+  "xorg.libX11",
+  "xorg.libXcomposite",
+  "xorg.libXdamage",
+  "xorg.libXext",
+  "xorg.libXfixes",
+  "xorg.libXrandr",
+  "mesa",
+  "expat",
+  "libdrm",
+  "xorg.libxcb",
+  "alsa-lib",
+  "at-spi2-atk",
+  "cups",
+  "dbus",
+  "pango",
+  "cairo",
+  "glib"
+]
+
+[phases.install]
+cmds = ["npm install"]
+
+[phases.build]
+cmds = ["NODE_OPTIONS=--max-old-space-size=512 npm run build"]
+
+[start]
+cmd = "node server.js"
+
+[variables]
+CHROMIUM_PATH = "/run/current-system/sw/bin/chromium"
+PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1"

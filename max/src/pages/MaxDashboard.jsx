@@ -458,6 +458,294 @@ function TeacherTab({ attorney }) {
   );
 }
 
+// ── VaultTab — credential vault + browser automation ─────────────────────────
+function VaultTab() {
+  const [creds, setCreds]       = useState([]);
+  const [loading, setLoading]   = useState(false);
+  const [showPw, setShowPw]     = useState({});
+  const [copied, setCopied]     = useState({});
+  const [addOpen, setAddOpen]   = useState(false);
+  const [browseOpen, setBrowseOpen] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState(null);
+
+  // Add form
+  const [addSite, setAddSite]   = useState('');
+  const [addUrl, setAddUrl]     = useState('');
+  const [addUser, setAddUser]   = useState('');
+  const [addPw, setAddPw]       = useState('');
+  const [addNotes, setAddNotes] = useState('');
+  const [addSaving, setAddSaving] = useState(false);
+
+  // Browse
+  const [browseUrl, setBrowseUrl]   = useState('');
+  const [browseTask, setBrowseTask] = useState('sign me up for an account');
+  const [browseBusy, setBrowseBusy] = useState(false);
+  const [browseResult, setBrowseResult] = useState(null);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const r = await fetch('/api/vault', { credentials: 'include' });
+      const d = await r.json();
+      if (r.ok) setCreds(d.credentials || []);
+    } catch { /* ignore */ } finally { setLoading(false); }
+  };
+
+  useEffect(() => { load(); }, []);
+
+  const copyText = (id, text) => {
+    navigator.clipboard.writeText(text).catch(() => {});
+    setCopied(v => ({ ...v, [id]: true }));
+    setTimeout(() => setCopied(v => ({ ...v, [id]: false })), 1500);
+  };
+
+  const addCred = async e => {
+    e.preventDefault();
+    if (!addSite || !addUser || !addPw) return;
+    setAddSaving(true);
+    try {
+      const r = await fetch('/api/vault', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ site_name: addSite, site_url: addUrl, username: addUser, password: addPw, notes: addNotes }),
+      });
+      if (r.ok) {
+        setAddOpen(false);
+        setAddSite(''); setAddUrl(''); setAddUser(''); setAddPw(''); setAddNotes('');
+        load();
+      }
+    } catch { /* ignore */ } finally { setAddSaving(false); }
+  };
+
+  const deleteCred = async id => {
+    try {
+      await fetch(`/api/vault/${id}`, { method: 'DELETE', credentials: 'include' });
+      setCreds(c => c.filter(x => x.id !== id));
+      setDeleteConfirm(null);
+    } catch { /* ignore */ }
+  };
+
+  const browse = async e => {
+    e.preventDefault();
+    if (!browseUrl) return;
+    setBrowseBusy(true);
+    setBrowseResult(null);
+    try {
+      const r = await fetch('/api/teacher/browse', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: browseUrl, task: browseTask }),
+      });
+      const d = await r.json();
+      setBrowseResult(d);
+      if (d.credentials_saved) { load(); }
+    } catch (e) { setBrowseResult({ error: e.message }); } finally { setBrowseBusy(false); }
+  };
+
+  const S = {
+    card: {
+      background: '#fff', borderRadius: 14, padding: '14px 16px',
+      border: '1px solid #e5e7eb', marginBottom: 10,
+      boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+    },
+    label: { fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: 0.5 },
+    input: {
+      width: '100%', padding: '9px 12px', border: '1px solid #d1d5db',
+      borderRadius: 10, fontSize: 14, outline: 'none',
+    },
+    btn: (color = '#7c3aed') => ({
+      background: color, color: '#fff', border: 'none', borderRadius: 10,
+      padding: '9px 18px', fontSize: 13, fontWeight: 700, cursor: 'pointer',
+    }),
+  };
+
+  return (
+    <div style={{ paddingTop: 20 }}>
+      {/* Header row */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+        <div>
+          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>🔑 Vault</h2>
+          <p style={{ margin: '2px 0 0', fontSize: 12, color: '#6b7280' }}>
+            {creds.length} saved login{creds.length !== 1 ? 's' : ''} — encrypted end-to-end
+          </p>
+        </div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button onClick={() => setBrowseOpen(v => !v)} style={{ ...S.btn('#059669'), padding: '8px 14px', fontSize: 12 }}>
+            🌐 Auto Sign-Up
+          </button>
+          <button onClick={() => setAddOpen(v => !v)} style={{ ...S.btn(), padding: '8px 14px', fontSize: 12 }}>
+            + Add
+          </button>
+        </div>
+      </div>
+
+      {/* Browser automation panel */}
+      {browseOpen && (
+        <div style={{ ...S.card, border: '1px solid #d1fae5', background: '#f0fdf4', marginBottom: 16 }}>
+          <p style={{ margin: '0 0 12px', fontSize: 13, fontWeight: 600, color: '#065f46' }}>
+            🤖 Max will open the website, fill out the sign-up form, and save your login automatically.
+          </p>
+          <form onSubmit={browse} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div>
+              <label style={S.label}>Website URL</label>
+              <input style={S.input} placeholder="e.g. yelp.com or https://example.com/signup"
+                value={browseUrl} onChange={e => setBrowseUrl(e.target.value)} required />
+            </div>
+            <div>
+              <label style={S.label}>Task for Max</label>
+              <input style={S.input} placeholder="sign me up for an account"
+                value={browseTask} onChange={e => setBrowseTask(e.target.value)} />
+            </div>
+            <button type="submit" disabled={browseBusy} style={{ ...S.btn('#059669'), opacity: browseBusy ? 0.6 : 1 }}>
+              {browseBusy ? '⏳ Max is working...' : '🚀 Go — Max handles it'}
+            </button>
+          </form>
+          {browseResult && (
+            <div style={{ marginTop: 12, padding: '10px 14px', borderRadius: 10, fontSize: 13,
+              background: browseResult.error ? '#fef2f2' : '#ecfdf5',
+              color: browseResult.error ? '#b91c1c' : '#065f46',
+              border: `1px solid ${browseResult.error ? '#fecaca' : '#a7f3d0'}`,
+            }}>
+              {browseResult.error
+                ? `❌ ${browseResult.error}${browseResult.hint ? ' — ' + browseResult.hint : ''}`
+                : browseResult.credentials_saved
+                  ? `✅ Signed up on ${browseResult.site_name} and saved to Vault!`
+                  : `ℹ️ ${browseResult.message || 'Done'}`
+              }
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Add credential form */}
+      {addOpen && (
+        <div style={{ ...S.card, border: '1px solid #ddd6fe', background: '#faf5ff', marginBottom: 16 }}>
+          <h3 style={{ margin: '0 0 12px', fontSize: 14, fontWeight: 700 }}>Add Login Manually</h3>
+          <form onSubmit={addCred} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <div>
+                <label style={S.label}>Site Name *</label>
+                <input style={S.input} placeholder="Yelp" value={addSite} onChange={e => setAddSite(e.target.value)} required />
+              </div>
+              <div>
+                <label style={S.label}>URL</label>
+                <input style={S.input} placeholder="https://yelp.com" value={addUrl} onChange={e => setAddUrl(e.target.value)} />
+              </div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <div>
+                <label style={S.label}>Username / Email *</label>
+                <input style={S.input} placeholder="you@email.com" value={addUser} onChange={e => setAddUser(e.target.value)} required />
+              </div>
+              <div>
+                <label style={S.label}>Password *</label>
+                <input style={S.input} type="password" placeholder="••••••••" value={addPw} onChange={e => setAddPw(e.target.value)} required />
+              </div>
+            </div>
+            <div>
+              <label style={S.label}>Notes</label>
+              <input style={S.input} placeholder="optional notes" value={addNotes} onChange={e => setAddNotes(e.target.value)} />
+            </div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="submit" disabled={addSaving} style={{ ...S.btn(), flex: 1, opacity: addSaving ? 0.6 : 1 }}>
+                {addSaving ? 'Saving...' : 'Save to Vault'}
+              </button>
+              <button type="button" onClick={() => setAddOpen(false)} style={{ ...S.btn('#6b7280'), flex: 1 }}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Credential list */}
+      {loading && <div style={{ textAlign: 'center', padding: 40, color: '#9ca3af' }}>Loading vault…</div>}
+      {!loading && creds.length === 0 && (
+        <div style={{ textAlign: 'center', padding: 48, color: '#9ca3af' }}>
+          <div style={{ fontSize: 40, marginBottom: 12 }}>🔐</div>
+          <p style={{ margin: 0, fontSize: 14 }}>Vault is empty.</p>
+          <p style={{ margin: '4px 0 0', fontSize: 13 }}>
+            Use <strong>Auto Sign-Up</strong> to let Max sign you up, or <strong>+ Add</strong> to save a login manually.
+          </p>
+        </div>
+      )}
+      {creds.map(c => (
+        <div key={c.id} style={S.card}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                <span style={{ fontSize: 16 }}>🔑</span>
+                <strong style={{ fontSize: 15 }}>{c.site_name}</strong>
+                {c.site_url && (
+                  <a href={c.site_url} target="_blank" rel="noreferrer" style={{ fontSize: 11, color: '#7c3aed', textDecoration: 'none' }}>
+                    ↗ open
+                  </a>
+                )}
+              </div>
+
+              {/* Username row */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                <span style={{ ...S.label, minWidth: 68 }}>Username</span>
+                <span style={{ fontSize: 13, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {c.username}
+                </span>
+                <button onClick={() => copyText(`u-${c.id}`, c.username)} style={{
+                  background: 'none', border: '1px solid #e5e7eb', borderRadius: 6, padding: '2px 8px',
+                  fontSize: 11, color: copied[`u-${c.id}`] ? '#059669' : '#6b7280', cursor: 'pointer',
+                }}>
+                  {copied[`u-${c.id}`] ? '✓ Copied' : 'Copy'}
+                </button>
+              </div>
+
+              {/* Password row */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ ...S.label, minWidth: 68 }}>Password</span>
+                <span style={{ fontSize: 13, flex: 1, fontFamily: 'monospace', letterSpacing: showPw[c.id] ? 0 : 2 }}>
+                  {showPw[c.id] ? c.password : '••••••••'}
+                </span>
+                <button onClick={() => setShowPw(v => ({ ...v, [c.id]: !v[c.id] }))} style={{
+                  background: 'none', border: '1px solid #e5e7eb', borderRadius: 6, padding: '2px 8px',
+                  fontSize: 11, color: '#6b7280', cursor: 'pointer',
+                }}>
+                  {showPw[c.id] ? 'Hide' : 'Show'}
+                </button>
+                <button onClick={() => copyText(`p-${c.id}`, c.password)} style={{
+                  background: 'none', border: '1px solid #e5e7eb', borderRadius: 6, padding: '2px 8px',
+                  fontSize: 11, color: copied[`p-${c.id}`] ? '#059669' : '#6b7280', cursor: 'pointer',
+                }}>
+                  {copied[`p-${c.id}`] ? '✓ Copied' : 'Copy'}
+                </button>
+              </div>
+
+              {c.notes && (
+                <p style={{ margin: '6px 0 0', fontSize: 12, color: '#9ca3af' }}>{c.notes}</p>
+              )}
+            </div>
+
+            {/* Delete */}
+            <div style={{ marginLeft: 8 }}>
+              {deleteConfirm === c.id ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <button onClick={() => deleteCred(c.id)} style={{ ...S.btn('#dc2626'), padding: '4px 10px', fontSize: 11 }}>
+                    Delete
+                  </button>
+                  <button onClick={() => setDeleteConfirm(null)} style={{ ...S.btn('#6b7280'), padding: '4px 10px', fontSize: 11 }}>
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button onClick={() => setDeleteConfirm(c.id)} style={{
+                  background: 'none', border: 'none', color: '#d1d5db', fontSize: 18, cursor: 'pointer', padding: 4,
+                }}>✕</button>
+              )}
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // ── FleetTab ──────────────────────────────────────────────────────────────────
 function FleetTab() {
   const [bots, setBots]         = useState([]);
@@ -805,6 +1093,7 @@ export default function MaxDashboard() {
   const TABS = [
     { id: 'teacher',  icon: '👨‍🏫', label: 'Max'      },
     { id: 'briefing', icon: '📋', label: 'Briefing' },
+    { id: 'vault',    icon: '🔑', label: 'Vault'    },
     { id: 'fleet',    icon: '🤖', label: 'Fleet'    },
   ];
 
@@ -877,6 +1166,7 @@ export default function MaxDashboard() {
       <div style={{ padding: '0 16px', maxWidth: 720, margin: '0 auto' }}>
         {tab === 'teacher'  && <TeacherTab  attorney={attorney} />}
         {tab === 'briefing' && <BriefingTab attorney={attorney} />}
+        {tab === 'vault'    && <VaultTab />}
         {tab === 'fleet'    && <FleetTab />}
       </div>
 

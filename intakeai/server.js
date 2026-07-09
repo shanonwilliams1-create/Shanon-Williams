@@ -4,7 +4,7 @@ process.on('uncaughtException', err => console.error('[crash] uncaughtException:
 process.on('unhandledRejection', (reason) => console.error('[crash] unhandledRejection:', reason));
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { scrypt, randomBytes, timingSafeEqual, createHmac } from 'crypto';
+import { scrypt, randomBytes, timingSafeEqual, createHmac, createCipheriv, createDecipheriv } from 'crypto';
 import https from 'https';
 import http from 'http';
 import { WebSocket as WsClient, WebSocketServer } from 'ws';
@@ -123,6 +123,30 @@ const CLAUDE_MODEL_FALLBACK  = 'claude-3-haiku-20240307';
 let   CLAUDE_MODEL           = CLAUDE_MODEL_FALLBACK; // starts safe, upgrades automatically
 // ── Max's brain — Sonnet for direct conversations, Haiku for background tasks ─
 const MAX_MODEL              = 'claude-sonnet-5';
+
+// ── Max Credential Vault — AES-256-GCM encryption ────────────────────────────
+const VAULT_MASTER_KEY = (() => {
+  const k = Buffer.alloc(32);
+  Buffer.from(process.env.VAULT_MASTER_KEY || 'max-vault-default-key-change-me!', 'utf8').copy(k);
+  return k;
+})();
+
+function vaultEncrypt(text) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', VAULT_MASTER_KEY, iv);
+  const enc = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('hex')}:${tag.toString('hex')}:${enc.toString('hex')}`;
+}
+
+function vaultDecrypt(data) {
+  try {
+    const [ivHex, tagHex, encHex] = data.split(':');
+    const dec = createDecipheriv('aes-256-gcm', VAULT_MASTER_KEY, Buffer.from(ivHex, 'hex'));
+    dec.setAuthTag(Buffer.from(tagHex, 'hex'));
+    return Buffer.concat([dec.update(Buffer.from(encHex, 'hex')), dec.final()]).toString('utf8');
+  } catch { return ''; }
+}
 
 async function tryUpgradeClaudeModel() {
   if (!ANTHROPIC_KEY) return;
@@ -26239,6 +26263,273 @@ const STICKER_PACKS = [
   },
 ];
 
+// ── Max Credential Vault ──────────────────────────────────────────────────────
+async function ensureCredentialVaultTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS max_credentials (
+      id             BIGSERIAL PRIMARY KEY,
+      attorney_token TEXT NOT NULL,
+      site_name      TEXT NOT NULL,
+      site_url       TEXT,
+      username       TEXT NOT NULL,
+      password_enc   TEXT NOT NULL,
+      notes          TEXT,
+      last_used      TIMESTAMPTZ,
+      created_at     TIMESTAMPTZ DEFAULT NOW(),
+      updated_at     TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_max_creds_atty ON max_credentials(attorney_token)`);
+}
+
+// List all saved credentials (passwords decrypted for display)
+app.get('/api/vault', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(
+      `SELECT id, site_name, site_url, username, password_enc, notes, last_used, created_at
+       FROM max_credentials WHERE attorney_token=$1 ORDER BY site_name ASC`,
+      [req.attorney.attorney_token]
+    );
+    const rows = r.rows.map(row => ({
+      ...row,
+      password: vaultDecrypt(row.password_enc),
+      password_enc: undefined,
+    }));
+    res.json({ credentials: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Save new credential
+app.post('/api/vault', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { site_name, site_url, username, password, notes } = req.body;
+    if (!site_name?.trim() || !username?.trim() || !password?.trim())
+      return res.status(400).json({ error: 'site_name, username, and password are required' });
+    const enc = vaultEncrypt(password);
+    const r = await dbPool.query(
+      `INSERT INTO max_credentials (attorney_token, site_name, site_url, username, password_enc, notes)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, site_name, site_url, username, notes, created_at`,
+      [req.attorney.attorney_token, site_name.trim(), site_url?.trim() || null,
+       username.trim(), enc, notes?.trim() || null]
+    );
+    res.json({ credential: { ...r.rows[0], password } });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Update credential
+app.patch('/api/vault/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { site_name, site_url, username, password, notes } = req.body;
+    const enc = password ? vaultEncrypt(password) : undefined;
+    const fields = [];
+    const vals  = [];
+    let i = 1;
+    if (site_name !== undefined) { fields.push(`site_name=$${i++}`); vals.push(site_name); }
+    if (site_url  !== undefined) { fields.push(`site_url=$${i++}`);  vals.push(site_url); }
+    if (username  !== undefined) { fields.push(`username=$${i++}`);  vals.push(username); }
+    if (enc       !== undefined) { fields.push(`password_enc=$${i++}`); vals.push(enc); }
+    if (notes     !== undefined) { fields.push(`notes=$${i++}`);     vals.push(notes); }
+    if (!fields.length) return res.status(400).json({ error: 'Nothing to update' });
+    fields.push(`updated_at=NOW()`);
+    vals.push(req.params.id, req.attorney.attorney_token);
+    await dbPool.query(
+      `UPDATE max_credentials SET ${fields.join(',')} WHERE id=$${i++} AND attorney_token=$${i}`,
+      vals
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Delete credential
+app.delete('/api/vault/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query(
+      `DELETE FROM max_credentials WHERE id=$1 AND attorney_token=$2`,
+      [req.params.id, req.attorney.attorney_token]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Max Browser Automation — sign up on websites automatically ────────────────
+app.post('/api/teacher/browse', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { url, task = 'sign up for an account', save_credentials = true } = req.body;
+    if (!url?.trim()) return res.status(400).json({ error: 'URL required' });
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    // Pull user's profile for auto form-fill
+    let profile = {};
+    try {
+      const pv = await dbPool.query(
+        `SELECT profile_json FROM max_profile_vault WHERE attorney_token=$1`,
+        [req.attorney.attorney_token]
+      );
+      if (pv.rows[0]) profile = pv.rows[0].profile_json || {};
+    } catch { /* profile unavailable */ }
+
+    // Lazy-load playwright-core
+    let chromium, browser, page;
+    try {
+      const pw = await import('playwright-core');
+      chromium = pw.chromium;
+    } catch {
+      return res.status(503).json({
+        error: 'Browser automation not available on this server. Install playwright-core to enable.',
+        hint: 'Run: npm install playwright-core',
+      });
+    }
+
+    const CHROMIUM_PATHS = [
+      process.env.CHROMIUM_PATH,
+      '/usr/bin/chromium-browser',
+      '/usr/bin/chromium',
+      '/usr/bin/google-chrome',
+      '/opt/pw-browsers/chromium',
+    ].filter(Boolean);
+
+    let executablePath;
+    for (const p of CHROMIUM_PATHS) {
+      try {
+        const { accessSync } = await import('fs');
+        accessSync(p);
+        executablePath = p;
+        break;
+      } catch { /* try next */ }
+    }
+
+    const launchOpts = {
+      headless: true,
+      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+      ...(executablePath ? { executablePath } : {}),
+    };
+
+    try { browser = await chromium.launch(launchOpts); }
+    catch (e) {
+      return res.status(503).json({ error: 'Could not launch browser: ' + e.message });
+    }
+
+    let result = { ok: false, message: '', credentials_saved: false };
+    try {
+      page = await browser.newPage();
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.goto(url.startsWith('http') ? url : 'https://' + url, { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await page.waitForTimeout(1500);
+
+      // Take screenshot and ask Claude what to do
+      const screenshot = await page.screenshot({ type: 'png' });
+      const b64 = screenshot.toString('base64');
+
+      const profileSummary = Object.entries(profile).length
+        ? `User profile: ${JSON.stringify(profile)}`
+        : 'No profile info available — use placeholder values if needed.';
+
+      const analysisPrompt = `You are Max, an AI that can control a web browser.
+${profileSummary}
+Task: ${task}
+Current page URL: ${await page.url()}
+Current page title: ${await page.title()}
+
+Look at this screenshot and tell me:
+1. What form fields are visible (input names/labels)?
+2. What values to fill in based on the user's profile (generate a strong 12-char password with letters+numbers+symbols if needed)?
+3. What button to click to submit?
+
+Generate a random secure password if creating an account. Return ONLY valid JSON:
+{
+  "page_description": "what's on the page",
+  "action": "fill_form" | "click_button" | "navigate" | "done" | "failed",
+  "fields": [{"selector": "CSS selector or label text", "value": "what to type"}],
+  "submit_selector": "CSS selector of submit button",
+  "generated_username": "the username/email used (if applicable)",
+  "generated_password": "the password used (if applicable)",
+  "notes": "any notes"
+}`;
+
+      const aiResp = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+        body: JSON.stringify({
+          model: MAX_MODEL,
+          max_tokens: 600,
+          messages: [{
+            role: 'user',
+            content: [
+              { type: 'image', source: { type: 'base64', media_type: 'image/png', data: b64 } },
+              { type: 'text', text: analysisPrompt },
+            ],
+          }],
+        }),
+      });
+
+      const aiData = await aiResp.json();
+      if (!aiResp.ok) throw new Error(aiData.error?.message || 'AI analysis failed');
+
+      const raw = (aiData.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+      let plan;
+      try { plan = JSON.parse(raw); } catch { plan = { action: 'failed', notes: raw }; }
+
+      // Fill form fields
+      if (plan.action === 'fill_form' && plan.fields?.length) {
+        for (const field of plan.fields) {
+          try {
+            // Try CSS selector first, then fallback to placeholder/label matching
+            const el = await page.$(field.selector).catch(() => null)
+              || await page.$(`[placeholder*="${field.selector}"]`).catch(() => null)
+              || await page.$(`input[name*="${field.selector.toLowerCase().replace(/[^a-z0-9]/g,'')}"]`).catch(() => null);
+            if (el) {
+              await el.click({ clickCount: 3 });
+              await el.type(field.value, { delay: 30 });
+            }
+          } catch { /* skip field */ }
+        }
+
+        // Click submit
+        if (plan.submit_selector) {
+          try {
+            await page.click(plan.submit_selector);
+            await page.waitForTimeout(2000);
+          } catch { /* submit may have worked anyway */ }
+        }
+      }
+
+      const finalUrl = await page.url();
+      const siteName = new URL(finalUrl).hostname.replace('www.', '');
+
+      // Save credentials to vault
+      if (save_credentials && plan.generated_password && plan.generated_username) {
+        const username = plan.generated_username;
+        const password = plan.generated_password;
+        const enc = vaultEncrypt(password);
+        await dbPool.query(
+          `INSERT INTO max_credentials (attorney_token, site_name, site_url, username, password_enc, notes)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           ON CONFLICT DO NOTHING`,
+          [req.attorney.attorney_token, siteName, finalUrl, username, enc,
+           `Created by Max on ${new Date().toLocaleDateString()}`]
+        );
+        result.credentials_saved = true;
+        result.username = username;
+        result.site_name = siteName;
+        result.message = `Signed up on ${siteName} and saved your login to the Vault.`;
+      } else {
+        result.message = plan.notes || `Navigated to ${siteName}. ${plan.page_description || ''}`;
+      }
+
+      result.ok = true;
+      result.plan = plan;
+      result.final_url = finalUrl;
+    } finally {
+      if (browser) await browser.close().catch(() => {});
+    }
+
+    res.json(result);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 async function ensureStickerTables() {
   if (!dbPool) return;
   await dbPool.query(`CREATE TABLE IF NOT EXISTS max_sticker_subscriptions (
@@ -26473,6 +26764,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureMaxVoiceNotesTable())
     .then(() => ensureProfileVaultTable())
     .then(() => ensureBusinessCardTables())
+    .then(() => ensureCredentialVaultTable())
     .then(() => ensureStickerTables())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))
