@@ -2912,6 +2912,19 @@ async function generateCardImage(card) {
   return canvas;
 }
 
+function CardImagePreview({ card }) {
+  const [src, setSrc] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    generateCardImage(card).then(canvas => {
+      if (alive) setSrc(canvas.toDataURL('image/png'));
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [card]);
+  if (!src) return <div style={{ height:120, borderRadius:'0.75rem', background:'rgba(255,255,255,0.04)', display:'flex', alignItems:'center', justifyContent:'center', color:'#475569', fontSize:'0.8rem' }}>Generating preview…</div>;
+  return <img src={src} alt="Your business card" style={{ width:'100%', borderRadius:'0.75rem', boxShadow:'0 4px 24px rgba(0,0,0,0.4)' }} />;
+}
+
 async function shareCardImage(card, setSharing) {
   if (setSharing) setSharing(true);
   try {
@@ -3394,6 +3407,10 @@ function BizCardBuilder({ packs }) {
         {saved && (
           <div className="animate-in" style={{ background:'rgba(16,185,129,0.08)', border:'1px solid rgba(16,185,129,0.3)', borderRadius:'1.25rem', padding:'1.5rem', display:'flex', flexDirection:'column', gap:'1rem' }}>
             <p style={{ fontWeight:900, color:'#34d399', fontSize:'0.9rem' }}>✅ Your card is live!</p>
+
+            {/* Card image preview */}
+            <CardImagePreview card={form} />
+
             <div style={{ background:'rgba(255,255,255,0.05)', borderRadius:'0.75rem', padding:'0.8rem', wordBreak:'break-all', fontSize:'0.82rem', color:'#a78bfa', fontFamily:'monospace' }}>{saved.link}</div>
 
             {/* Share as Image — PRIMARY */}
