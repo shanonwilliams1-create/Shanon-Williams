@@ -2482,6 +2482,26 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
 
 
 
+// MULAW WAV container — 18-byte fmt chunk (non-PCM requires cbSize field per WAVE spec)
+function buildMulawWav(mulawData) {
+  const hdr = Buffer.allocUnsafe(46);        // 12 RIFF + 4+4+18 fmt + 4+4 data
+  hdr.write('RIFF', 0, 'ascii');
+  hdr.writeUInt32LE(38 + mulawData.length, 4); // file_size - 8
+  hdr.write('WAVE', 8, 'ascii');
+  hdr.write('fmt ', 12, 'ascii');
+  hdr.writeUInt32LE(18, 16);     // fmt chunk = 18 bytes (non-PCM needs cbSize)
+  hdr.writeUInt16LE(7, 20);      // WAVE_FORMAT_MULAW
+  hdr.writeUInt16LE(1, 22);      // mono
+  hdr.writeUInt32LE(8000, 24);   // sample rate
+  hdr.writeUInt32LE(8000, 28);   // byte rate (8000 samples × 1 byte)
+  hdr.writeUInt16LE(1, 32);      // block align
+  hdr.writeUInt16LE(8, 34);      // bits per sample
+  hdr.writeUInt16LE(0, 36);      // cbSize = 0
+  hdr.write('data', 38, 'ascii');
+  hdr.writeUInt32LE(mulawData.length, 42);
+  return Buffer.concat([hdr, mulawData]);
+}
+
 // Convert pcm_16000 (16-bit LE mono 16kHz) → 8kHz μ-law:
 // average pairs of samples (2:1 decimation with box filter) then G.711 encode
 function pcm16kToMulawBuf(pcm16) {
@@ -2504,26 +2524,25 @@ async function fetchTtsEntry(text) {
   const headers = { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' };
   const body    = (fmt) => JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings, output_format: fmt });
 
-  // 1st: ulaw_8000 — raw G.711 μ-law from ElevenLabs; serve as audio/basic (no WAV wrapper)
-  // Twilio natively plays audio/basic as 8kHz mono μ-law with zero transcoding.
+  // 1st: ulaw_8000 — native G.711 μ-law from ElevenLabs, wrapped in spec-compliant MULAW WAV
   try {
     const r = await fetch(base, { method: 'POST', headers, body: body('ulaw_8000') });
     if (r.ok) {
       const raw = Buffer.from(await r.arrayBuffer());
       console.log(`[tts] ulaw_8000 OK bytes=${raw.length}`);
-      return { buf: raw, mime: 'audio/basic' };
+      return { buf: buildMulawWav(raw), mime: 'audio/wav' };
     }
     console.warn(`[tts] ulaw_8000 ${r.status}`);
   } catch (e) { console.warn('[tts] ulaw_8000:', e.message); }
 
-  // 2nd: pcm_16000 — convert to μ-law ourselves; also serve as audio/basic
+  // 2nd: pcm_16000 — downsample 2:1 + G.711 encode, wrap in MULAW WAV
   try {
     const r = await fetch(base, { method: 'POST', headers, body: body('pcm_16000') });
     if (r.ok) {
       const raw  = Buffer.from(await r.arrayBuffer());
       const ulaw = pcm16kToMulawBuf(raw);
-      console.log(`[tts] pcm_16000 OK bytes=${raw.length} → μ-law ${ulaw.length} bytes`);
-      return { buf: ulaw, mime: 'audio/basic' };
+      console.log(`[tts] pcm_16000 OK bytes=${raw.length} → mulaw ${ulaw.length} bytes`);
+      return { buf: buildMulawWav(ulaw), mime: 'audio/wav' };
     }
     console.warn(`[tts] pcm_16000 ${r.status}`);
   } catch (e) { console.warn('[tts] pcm_16000:', e.message); }
@@ -2545,6 +2564,7 @@ app.get('/api/tts', async (req, res) => {
   const cached = ttsCache.get(text);
   if (cached) {
     res.setHeader('Content-Type', cached.mime);
+    res.setHeader('Content-Encoding', 'identity');
     res.setHeader('Content-Length', cached.buf.length);
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.setHeader('Accept-Ranges', 'none');
@@ -2556,6 +2576,7 @@ app.get('/api/tts', async (req, res) => {
     if (ttsCache.size > 200) ttsCache.delete(ttsCache.keys().next().value);
     ttsCache.set(text, entry);
     res.setHeader('Content-Type', entry.mime);
+    res.setHeader('Content-Encoding', 'identity');
     res.setHeader('Content-Length', entry.buf.length);
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.setHeader('Accept-Ranges', 'none');
