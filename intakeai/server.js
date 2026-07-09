@@ -2649,25 +2649,78 @@ function wavDataOffset(buf) {
   return 44; // fallback: standard header length
 }
 
+// G.711 μ-law encoder (ITU-T G.711)
+function linearToMulaw(sample) {
+  const BIAS = 0x84;
+  const CLIP = 32635;
+  let sign = 0;
+  if (sample < 0) { sign = 0x80; sample = -sample; }
+  if (sample > CLIP) sample = CLIP;
+  sample += BIAS;
+  let exp = 7;
+  for (let mask = 0x4000; (sample & mask) === 0 && exp > 0; mask >>= 1) exp--;
+  return (~(sign | (exp << 4) | ((sample >> (exp + 3)) & 0x0F))) & 0xFF;
+}
+
+// Convert raw 16-bit signed LE PCM at 16kHz → 8-bit μ-law at 8kHz (2:1 decimate)
+function pcm16leToMulaw8(pcm) {
+  const out = Buffer.allocUnsafe(Math.floor(pcm.length / 4));
+  for (let i = 0; i < out.length; i++) {
+    const off = i * 4;
+    let s = (pcm[off + 1] << 8) | pcm[off];
+    if (s >= 0x8000) s -= 0x10000;
+    out[i] = linearToMulaw(s);
+  }
+  return out;
+}
+
 async function fetchUlawTts(text) {
   if (!ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) throw new Error('ElevenLabs not configured');
-  const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}`, {
-    method: 'POST',
-    headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      text,
-      model_id: 'eleven_turbo_v2',
-      voice_settings: { stability: 0.75, similarity_boost: 0.75, speed: 0.75 },
-      output_format: 'ulaw_8000',
-    }),
+  const base    = `https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}`;
+  const headers = { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' };
+  const voice_settings = { stability: 0.75, similarity_boost: 0.75, speed: 0.75 };
+
+  // First attempt: request ulaw_8000 directly
+  try {
+    const r = await fetch(base, {
+      method: 'POST', headers,
+      body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings, output_format: 'ulaw_8000' }),
+    });
+    if (r.ok) {
+      const ct  = r.headers.get('content-type') || '';
+      const raw = Buffer.from(await r.arrayBuffer());
+      if (!ct.includes('mpeg') && !ct.includes('mp3') && !looksLikeMp3(raw)) {
+        // Unwrap RIFF/WAV container if present
+        if (raw.length >= 4 && raw.toString('ascii', 0, 4) === 'RIFF') {
+          console.log(`[ulaw-tts] ulaw_8000 RIFF OK bytes=${raw.length}`);
+          return raw.slice(wavDataOffset(raw));
+        }
+        console.log(`[ulaw-tts] ulaw_8000 raw OK bytes=${raw.length}`);
+        return raw;
+      }
+      console.warn(`[ulaw-tts] ulaw_8000 returned MP3 (ct="${ct}") — retrying with pcm_16000`);
+    } else {
+      console.warn(`[ulaw-tts] ulaw_8000 ${r.status} — retrying with pcm_16000`);
+    }
+  } catch (e) { console.warn(`[ulaw-tts] ulaw_8000 fetch error: ${e.message}`); }
+
+  // Fallback: request pcm_16000 and convert to raw μ-law 8kHz
+  const r2 = await fetch(base, {
+    method: 'POST', headers,
+    body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings, output_format: 'pcm_16000' }),
   });
-  if (!r.ok) { const e = await r.text().catch(() => ''); throw new Error(`ElevenLabs ${r.status}: ${e}`); }
-  const raw = Buffer.from(await r.arrayBuffer());
-  // ElevenLabs may return either raw μ-law bytes or a RIFF/WAV container — unwrap if needed
-  if (raw.length >= 4 && raw.toString('ascii', 0, 4) === 'RIFF') {
-    return raw.slice(wavDataOffset(raw));
+  if (!r2.ok) { const e = await r2.text().catch(() => ''); throw new Error(`ElevenLabs ${r2.status}: ${e}`); }
+  const ct2  = r2.headers.get('content-type') || '';
+  const raw2 = Buffer.from(await r2.arrayBuffer());
+  if (ct2.includes('mpeg') || ct2.includes('mp3') || looksLikeMp3(raw2)) {
+    throw new Error('ElevenLabs returned MP3 on both ulaw_8000 and pcm_16000 attempts');
   }
-  return raw;
+  // pcm_16000 may come as raw PCM or wrapped in a WAV container — unwrap if needed
+  const pcm = (raw2.length >= 4 && raw2.toString('ascii', 0, 4) === 'RIFF')
+    ? raw2.slice(wavDataOffset(raw2))
+    : raw2;
+  console.log(`[ulaw-tts] pcm_16000 OK bytes=${raw2.length} → converting to mulaw8`);
+  return pcm16leToMulaw8(pcm);
 }
 
 async function getUlawTts(text) {
