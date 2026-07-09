@@ -382,7 +382,7 @@ export default function AttorneyDashboard() {
   const [loading, setLoading]           = useState(true);
   const [claiming, setClaiming]         = useState(null);
   const [error, setError]               = useState('');
-  const [tab, setTab]                   = useState('home');
+  const [tab, setTab]                   = useState(() => new URLSearchParams(window.location.search).get('tab') || 'home');
   const [connectors, setConnectors]     = useState([]);
   const [inboundUrl, setInboundUrl]     = useState('');
   const [newConn, setNewConn]           = useState({ label:'', platform:'webhook', url:'', secret:'' });
