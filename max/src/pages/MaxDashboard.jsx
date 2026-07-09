@@ -5311,6 +5311,757 @@ function FoodTab() {
   );
 }
 
+// ── Memory Tab ────────────────────────────────────────────────────────────────
+function MemoryTab() {
+  const [memories, setMemories] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [key, setKey] = useState('');
+  const [value, setValue] = useState('');
+  const [category, setCategory] = useState('general');
+  const [freeText, setFreeText] = useState('');
+  const [extracting, setExtracting] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [view, setView] = useState('list'); // 'list' | 'add' | 'extract'
+  const [filter, setFilter] = useState('all');
+
+  const CATS = ['general','personal','work','health','preferences','goals','people','places'];
+
+  useEffect(() => { loadMemories(); }, []);
+
+  async function loadMemories() {
+    setLoading(true);
+    try {
+      const r = await fetch('/api/memory', { credentials: 'include' });
+      const d = await r.json();
+      setMemories(d.memories || []);
+    } catch {}
+    setLoading(false);
+  }
+
+  async function saveMemory() {
+    if (!key.trim() || !value.trim()) return;
+    setSaving(true);
+    try {
+      await fetch('/api/memory', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: key.trim(), value: value.trim(), category }),
+      });
+      setKey(''); setValue(''); setCategory('general');
+      setView('list');
+      await loadMemories();
+    } catch {}
+    setSaving(false);
+  }
+
+  async function deleteMemory(id) {
+    try {
+      await fetch(`/api/memory/${id}`, { method: 'DELETE', credentials: 'include' });
+      setMemories(m => m.filter(x => x.id !== id));
+    } catch {}
+  }
+
+  async function extractFromText() {
+    if (!freeText.trim()) return;
+    setExtracting(true);
+    try {
+      const r = await fetch('/api/memory/extract', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: freeText }),
+      });
+      const d = await r.json();
+      setFreeText('');
+      setView('list');
+      await loadMemories();
+      if (d.saved) alert(`MAX remembered ${d.saved} new ${d.saved === 1 ? 'fact' : 'facts'} about you.`);
+    } catch {}
+    setExtracting(false);
+  }
+
+  const displayed = filter === 'all' ? memories : memories.filter(m => m.category === filter);
+
+  const card = { background: '#fff', borderRadius: '1rem', padding: '1rem', marginBottom: '0.75rem', boxShadow: '0 1px 6px rgba(0,0,0,0.07)', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' };
+  const btn = (bg, c='#fff') => ({ background: bg, color: c, border: 'none', borderRadius: '0.6rem', padding: '0.55rem 1.1rem', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer' });
+  const inp = { width: '100%', borderRadius: '0.6rem', border: '1.5px solid #e2e8f0', padding: '0.6rem 0.8rem', fontSize: '0.9rem', outline: 'none', boxSizing: 'border-box' };
+
+  return (
+    <div style={{ paddingTop: '1rem' }}>
+      {/* Header */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+        <div>
+          <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800 }}>🧠 Memory</h2>
+          <p style={{ margin: 0, fontSize: '0.78rem', color: '#64748b' }}>{memories.length} facts stored</p>
+        </div>
+        <div style={{ display: 'flex', gap: '0.5rem' }}>
+          <button onClick={() => setView('extract')} style={btn('#7c3aed')}>✨ Tell MAX</button>
+          <button onClick={() => setView(view === 'add' ? 'list' : 'add')} style={btn(view === 'add' ? '#64748b' : '#0ea5e9')}>{view === 'add' ? 'Cancel' : '+ Add'}</button>
+        </div>
+      </div>
+
+      {/* Extract free text */}
+      {view === 'extract' && (
+        <div style={{ background: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '1rem', padding: '1rem', marginBottom: '1rem' }}>
+          <p style={{ margin: '0 0 0.5rem', fontWeight: 700, fontSize: '0.9rem' }}>Tell MAX about yourself — anything at all</p>
+          <p style={{ margin: '0 0 0.75rem', fontSize: '0.78rem', color: '#475569' }}>MAX will extract and remember the key facts automatically.</p>
+          <textarea
+            value={freeText}
+            onChange={e => setFreeText(e.target.value)}
+            placeholder="e.g. I'm a 34-year-old plumber in Denver. I have two dogs named Rex and Luna. I prefer morning appointments and I'm allergic to shellfish..."
+            style={{ ...inp, height: 100, resize: 'vertical', fontFamily: 'inherit' }}
+          />
+          <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem' }}>
+            <button onClick={extractFromText} disabled={extracting || !freeText.trim()} style={btn('#16a34a')}>{extracting ? 'Extracting…' : '✨ Extract & Remember'}</button>
+            <button onClick={() => { setView('list'); setFreeText(''); }} style={btn('#e2e8f0', '#374151')}>Cancel</button>
+          </div>
+        </div>
+      )}
+
+      {/* Add form */}
+      {view === 'add' && (
+        <div style={{ background: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '1rem', padding: '1rem', marginBottom: '1rem' }}>
+          <div style={{ display: 'grid', gap: '0.5rem' }}>
+            <input value={key} onChange={e => setKey(e.target.value)} placeholder="Fact name (e.g. Favorite color)" style={inp} />
+            <input value={value} onChange={e => setValue(e.target.value)} placeholder="Value (e.g. Deep blue)" style={inp} />
+            <select value={category} onChange={e => setCategory(e.target.value)} style={inp}>
+              {CATS.map(c => <option key={c} value={c}>{c.charAt(0).toUpperCase()+c.slice(1)}</option>)}
+            </select>
+          </div>
+          <button onClick={saveMemory} disabled={saving || !key.trim() || !value.trim()} style={{ ...btn('#0ea5e9'), marginTop: '0.75rem', width: '100%' }}>{saving ? 'Saving…' : 'Save Memory'}</button>
+        </div>
+      )}
+
+      {/* Filter chips */}
+      <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
+        {['all', ...CATS].map(c => (
+          <button key={c} onClick={() => setFilter(c)} style={{ background: filter === c ? '#7c3aed' : '#e2e8f0', color: filter === c ? '#fff' : '#374151', border: 'none', borderRadius: '2rem', padding: '0.25rem 0.7rem', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer' }}>
+            {c === 'all' ? `All (${memories.length})` : c}
+          </button>
+        ))}
+      </div>
+
+      {/* Memory list */}
+      {loading ? (
+        <div style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8' }}>Loading memories…</div>
+      ) : displayed.length === 0 ? (
+        <div style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8' }}>
+          <div style={{ fontSize: '2.5rem', marginBottom: '0.5rem' }}>🧠</div>
+          <p style={{ margin: 0, fontWeight: 600 }}>No memories yet</p>
+          <p style={{ margin: '0.25rem 0 0', fontSize: '0.78rem' }}>Click "Tell MAX" to let MAX learn about you automatically.</p>
+        </div>
+      ) : (
+        displayed.map(m => (
+          <div key={m.id} style={card}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontWeight: 700, fontSize: '0.85rem', color: '#1e293b' }}>{m.key}</div>
+              <div style={{ fontSize: '0.9rem', color: '#334155', marginTop: '0.15rem', wordBreak: 'break-word' }}>{m.value}</div>
+              <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginTop: '0.25rem' }}>{m.category}</div>
+            </div>
+            <button onClick={() => deleteMemory(m.id)} style={{ background: 'none', border: 'none', color: '#ef4444', fontSize: '1.1rem', cursor: 'pointer', padding: '0.2rem', flexShrink: 0 }}>🗑</button>
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+// ── Projects Tab ───────────────────────────────────────────────────────────────
+function ProjectsTab() {
+  const [projects, setProjects] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [creating, setCreating] = useState(false);
+  const [title, setTitle] = useState('');
+  const [desc, setDesc] = useState('');
+  const [showForm, setShowForm] = useState(false);
+  const [expanded, setExpanded] = useState(null);
+
+  useEffect(() => { loadProjects(); }, []);
+
+  async function loadProjects() {
+    setLoading(true);
+    try {
+      const r = await fetch('/api/projects', { credentials: 'include' });
+      const d = await r.json();
+      setProjects(d.projects || []);
+    } catch {}
+    setLoading(false);
+  }
+
+  async function createProject() {
+    if (!title.trim()) return;
+    setCreating(true);
+    try {
+      const r = await fetch('/api/projects', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: title.trim(), description: desc.trim() }),
+      });
+      const d = await r.json();
+      setTitle(''); setDesc(''); setShowForm(false);
+      setProjects(p => [d.project, ...p]);
+      setExpanded(d.project.id);
+    } catch {}
+    setCreating(false);
+  }
+
+  async function toggleTask(projectId, taskId, done) {
+    try {
+      await fetch(`/api/projects/${projectId}/tasks/${taskId}`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ done }),
+      });
+      setProjects(ps => ps.map(p => {
+        if (p.id !== projectId) return p;
+        return { ...p, tasks: p.tasks.map(t => t.id === taskId ? { ...t, done } : t) };
+      }));
+    } catch {}
+  }
+
+  async function deleteProject(id) {
+    try {
+      await fetch(`/api/projects/${id}`, { method: 'DELETE', credentials: 'include' });
+      setProjects(p => p.filter(x => x.id !== id));
+      if (expanded === id) setExpanded(null);
+    } catch {}
+  }
+
+  async function updateStatus(id, status) {
+    try {
+      await fetch(`/api/projects/${id}`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      setProjects(ps => ps.map(p => p.id === id ? { ...p, status } : p));
+    } catch {}
+  }
+
+  const STATUS_COLORS = { active: '#0ea5e9', paused: '#f59e0b', done: '#22c55e' };
+  const inp = { width: '100%', borderRadius: '0.6rem', border: '1.5px solid #e2e8f0', padding: '0.6rem 0.8rem', fontSize: '0.9rem', outline: 'none', boxSizing: 'border-box' };
+  const btn = (bg, c='#fff') => ({ background: bg, color: c, border: 'none', borderRadius: '0.6rem', padding: '0.55rem 1.1rem', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer' });
+
+  return (
+    <div style={{ paddingTop: '1rem' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+        <div>
+          <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800 }}>🗂 Projects</h2>
+          <p style={{ margin: 0, fontSize: '0.78rem', color: '#64748b' }}>MAX breaks goals into tasks</p>
+        </div>
+        <button onClick={() => setShowForm(f => !f)} style={btn(showForm ? '#64748b' : '#7c3aed')}>{showForm ? 'Cancel' : '+ New'}</button>
+      </div>
+
+      {showForm && (
+        <div style={{ background: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '1rem', padding: '1rem', marginBottom: '1rem' }}>
+          <div style={{ display: 'grid', gap: '0.5rem' }}>
+            <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Project goal (e.g. Launch my new service)" style={inp} />
+            <textarea value={desc} onChange={e => setDesc(e.target.value)} placeholder="More context (optional) — what's the outcome you want?" style={{ ...inp, height: 80, resize: 'vertical', fontFamily: 'inherit' }} />
+          </div>
+          <button onClick={createProject} disabled={creating || !title.trim()} style={{ ...btn('#7c3aed'), marginTop: '0.75rem', width: '100%' }}>
+            {creating ? '⏳ MAX is planning…' : '✨ Create Project'}
+          </button>
+        </div>
+      )}
+
+      {loading ? (
+        <div style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8' }}>Loading projects…</div>
+      ) : projects.length === 0 ? (
+        <div style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8' }}>
+          <div style={{ fontSize: '2.5rem', marginBottom: '0.5rem' }}>🗂</div>
+          <p style={{ margin: 0, fontWeight: 600 }}>No projects yet</p>
+          <p style={{ margin: '0.25rem 0 0', fontSize: '0.78rem' }}>Tell MAX your goal and it will break it into tasks.</p>
+        </div>
+      ) : (
+        projects.map(p => {
+          const total = (p.tasks || []).length;
+          const done = (p.tasks || []).filter(t => t.done).length;
+          const pct = total ? Math.round((done / total) * 100) : 0;
+          const isOpen = expanded === p.id;
+          return (
+            <div key={p.id} style={{ background: '#fff', borderRadius: '1rem', padding: '1rem', marginBottom: '0.75rem', boxShadow: '0 1px 6px rgba(0,0,0,0.07)' }}>
+              {/* Project header */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
+                <div style={{ flex: 1, cursor: 'pointer' }} onClick={() => setExpanded(isOpen ? null : p.id)}>
+                  <div style={{ fontWeight: 800, fontSize: '0.95rem', color: '#1e293b' }}>{p.title}</div>
+                  {p.description && <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '0.15rem' }}>{p.description}</div>}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.5rem' }}>
+                    <span style={{ background: STATUS_COLORS[p.status] || '#94a3b8', color: '#fff', borderRadius: '2rem', padding: '0.15rem 0.5rem', fontSize: '0.7rem', fontWeight: 700 }}>{p.status}</span>
+                    <span style={{ fontSize: '0.75rem', color: '#64748b' }}>{done}/{total} tasks · {pct}%</span>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: '0.35rem', flexShrink: 0 }}>
+                  <select value={p.status} onChange={e => updateStatus(p.id, e.target.value)} style={{ border: '1px solid #e2e8f0', borderRadius: '0.4rem', padding: '0.2rem 0.3rem', fontSize: '0.72rem', cursor: 'pointer' }}>
+                    <option value="active">Active</option>
+                    <option value="paused">Paused</option>
+                    <option value="done">Done</option>
+                  </select>
+                  <button onClick={() => deleteProject(p.id)} style={{ background: 'none', border: 'none', color: '#ef4444', fontSize: '1rem', cursor: 'pointer' }}>🗑</button>
+                </div>
+              </div>
+
+              {/* Progress bar */}
+              {total > 0 && (
+                <div style={{ height: 4, background: '#e2e8f0', borderRadius: 2, marginTop: '0.5rem', overflow: 'hidden' }}>
+                  <div style={{ height: '100%', width: `${pct}%`, background: '#7c3aed', borderRadius: 2, transition: 'width 0.3s' }} />
+                </div>
+              )}
+
+              {/* Tasks */}
+              {isOpen && (p.tasks || []).length > 0 && (
+                <div style={{ marginTop: '0.75rem', borderTop: '1px solid #f1f5f9', paddingTop: '0.75rem' }}>
+                  {p.tasks.map(t => (
+                    <label key={t.id} style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', marginBottom: '0.5rem', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={!!t.done}
+                        onChange={e => toggleTask(p.id, t.id, e.target.checked)}
+                        style={{ marginTop: '0.15rem', flexShrink: 0, accentColor: '#7c3aed', width: 16, height: 16 }}
+                      />
+                      <span style={{ fontSize: '0.85rem', color: t.done ? '#94a3b8' : '#1e293b', textDecoration: t.done ? 'line-through' : 'none', lineHeight: 1.4 }}>{t.title}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+
+              {/* AI breakdown */}
+              {isOpen && p.ai_breakdown && (
+                <div style={{ marginTop: '0.75rem', background: '#faf5ff', border: '1px solid #e9d5ff', borderRadius: '0.75rem', padding: '0.75rem', fontSize: '0.8rem', color: '#4c1d95', whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>
+                  <strong>MAX's Plan:</strong>{'\n'}{p.ai_breakdown}
+                </div>
+              )}
+            </div>
+          );
+        })
+      )}
+    </div>
+  );
+}
+
+// ── Notes Tab ─────────────────────────────────────────────────────────────────
+function NotesTab() {
+  const [notes, setNotes] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState('');
+  const [view, setView] = useState('list'); // 'list' | 'new' | 'edit'
+  const [current, setCurrent] = useState(null); // note being edited
+  const [form, setForm] = useState({ title: '', body: '', tags: '' });
+  const [saving, setSaving] = useState(false);
+  const [aiLoading, setAiLoading] = useState(null); // action name
+
+  useEffect(() => { loadNotes(); }, []);
+
+  async function loadNotes(q = '') {
+    setLoading(true);
+    try {
+      const r = await fetch(`/api/notes${q ? `?q=${encodeURIComponent(q)}` : ''}`, { credentials: 'include' });
+      const d = await r.json();
+      setNotes(d.notes || []);
+    } catch {}
+    setLoading(false);
+  }
+
+  function openNew() { setForm({ title: '', body: '', tags: '' }); setCurrent(null); setView('new'); }
+  function openEdit(n) { setForm({ title: n.title, body: n.body, tags: (n.tags || []).join(', ') }); setCurrent(n); setView('edit'); }
+
+  async function saveNote() {
+    if (!form.title.trim() && !form.body.trim()) return;
+    setSaving(true);
+    try {
+      const tags = form.tags.split(',').map(t => t.trim()).filter(Boolean);
+      const payload = { title: form.title.trim(), body: form.body.trim(), tags };
+      if (current) {
+        await fetch(`/api/notes/${current.id}`, { method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      } else {
+        await fetch('/api/notes', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      }
+      setView('list'); setCurrent(null);
+      await loadNotes(query);
+    } catch {}
+    setSaving(false);
+  }
+
+  async function deleteNote(id) {
+    try {
+      await fetch(`/api/notes/${id}`, { method: 'DELETE', credentials: 'include' });
+      setNotes(n => n.filter(x => x.id !== id));
+    } catch {}
+  }
+
+  async function runAI(noteId, action) {
+    setAiLoading(action);
+    try {
+      const r = await fetch(`/api/notes/${noteId}/ai`, {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      const d = await r.json();
+      if (d.result) {
+        setForm(f => ({ ...f, body: d.result }));
+        if (current) setCurrent(c => ({ ...c, body: d.result }));
+        if (action === 'rewrite' || action === 'expand' || action === 'summarize') {
+          await fetch(`/api/notes/${noteId}`, { method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body: d.result }) });
+          await loadNotes(query);
+        }
+      }
+    } catch {}
+    setAiLoading(null);
+  }
+
+  const inp = { width: '100%', borderRadius: '0.6rem', border: '1.5px solid #e2e8f0', padding: '0.6rem 0.8rem', fontSize: '0.9rem', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit' };
+  const aiBtn = (action, label, color) => (
+    <button
+      key={action}
+      onClick={() => runAI(current?.id, action)}
+      disabled={!!aiLoading || !current}
+      style={{ background: aiLoading === action ? '#94a3b8' : color, color: '#fff', border: 'none', borderRadius: '0.5rem', padding: '0.3rem 0.65rem', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}
+    >
+      {aiLoading === action ? '…' : label}
+    </button>
+  );
+
+  return (
+    <div style={{ paddingTop: '1rem' }}>
+      {view === 'list' && (
+        <>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+            <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800 }}>📝 Notes</h2>
+            <button onClick={openNew} style={{ background: '#0ea5e9', color: '#fff', border: 'none', borderRadius: '0.6rem', padding: '0.55rem 1.1rem', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer' }}>+ New Note</button>
+          </div>
+          <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem' }}>
+            <input
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && loadNotes(query)}
+              placeholder="Search notes…"
+              style={{ ...inp, width: 'auto', flex: 1 }}
+            />
+            <button onClick={() => loadNotes(query)} style={{ background: '#e2e8f0', border: 'none', borderRadius: '0.6rem', padding: '0.6rem 0.9rem', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 600 }}>🔍</button>
+            {query && <button onClick={() => { setQuery(''); loadNotes(''); }} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', fontSize: '0.85rem' }}>✕</button>}
+          </div>
+          {loading ? (
+            <div style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8' }}>Loading notes…</div>
+          ) : notes.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8' }}>
+              <div style={{ fontSize: '2.5rem', marginBottom: '0.5rem' }}>📝</div>
+              <p style={{ margin: 0, fontWeight: 600 }}>{query ? 'No notes match' : 'No notes yet'}</p>
+            </div>
+          ) : (
+            notes.map(n => (
+              <div key={n.id} style={{ background: '#fff', borderRadius: '1rem', padding: '0.9rem 1rem', marginBottom: '0.65rem', boxShadow: '0 1px 6px rgba(0,0,0,0.07)', cursor: 'pointer' }} onClick={() => openEdit(n)}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                  <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#1e293b', flex: 1 }}>{n.title || '(untitled)'}</div>
+                  <button onClick={e => { e.stopPropagation(); deleteNote(n.id); }} style={{ background: 'none', border: 'none', color: '#ef4444', fontSize: '1rem', cursor: 'pointer', padding: '0 0 0 0.5rem', flexShrink: 0 }}>🗑</button>
+                </div>
+                {n.body && <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.25rem', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{n.body}</div>}
+                {(n.tags || []).length > 0 && (
+                  <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap', marginTop: '0.4rem' }}>
+                    {n.tags.map(t => <span key={t} style={{ background: '#ede9fe', color: '#7c3aed', borderRadius: '2rem', padding: '0.1rem 0.45rem', fontSize: '0.68rem', fontWeight: 600 }}>#{t}</span>)}
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </>
+      )}
+
+      {(view === 'new' || view === 'edit') && (
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+            <h2 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800 }}>{view === 'new' ? 'New Note' : 'Edit Note'}</h2>
+            <button onClick={() => { setView('list'); setCurrent(null); }} style={{ background: '#e2e8f0', border: 'none', borderRadius: '0.6rem', padding: '0.45rem 0.8rem', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', color: '#374151' }}>← Back</button>
+          </div>
+
+          {/* AI Actions (only for existing notes) */}
+          {current && (
+            <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.75rem', padding: '0.6rem', background: '#faf5ff', borderRadius: '0.75rem' }}>
+              <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#7c3aed', alignSelf: 'center' }}>✨ MAX:</span>
+              {aiBtn('summarize', 'Summarize', '#7c3aed')}
+              {aiBtn('expand', 'Expand', '#0ea5e9')}
+              {aiBtn('action_items', 'Action Items', '#f59e0b')}
+              {aiBtn('rewrite', 'Rewrite', '#16a34a')}
+            </div>
+          )}
+
+          <div style={{ display: 'grid', gap: '0.5rem' }}>
+            <input value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} placeholder="Title" style={inp} />
+            <textarea
+              value={form.body}
+              onChange={e => setForm(f => ({ ...f, body: e.target.value }))}
+              placeholder="Write anything… ideas, meeting notes, reminders, plans."
+              style={{ ...inp, height: 220, resize: 'vertical' }}
+            />
+            <input value={form.tags} onChange={e => setForm(f => ({ ...f, tags: e.target.value }))} placeholder="Tags (comma-separated, e.g. work, ideas, urgent)" style={inp} />
+          </div>
+          <button onClick={saveNote} disabled={saving} style={{ background: '#0ea5e9', color: '#fff', border: 'none', borderRadius: '0.6rem', padding: '0.65rem 1.2rem', fontWeight: 700, fontSize: '0.9rem', cursor: 'pointer', width: '100%', marginTop: '0.75rem' }}>
+            {saving ? 'Saving…' : 'Save Note'}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Research Tab ───────────────────────────────────────────────────────────────
+function ResearchTab() {
+  const [topic, setTopic] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState(null);
+  const [history, setHistory] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('max_research_history') || '[]'); } catch { return []; }
+  });
+
+  async function runResearch() {
+    if (!topic.trim()) return;
+    setLoading(true);
+    setResult(null);
+    try {
+      const r = await fetch('/api/research', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topic: topic.trim() }),
+      });
+      const d = await r.json();
+      setResult(d);
+      const entry = { topic: topic.trim(), summary: d.summary || '', ts: Date.now() };
+      const updated = [entry, ...history].slice(0, 10);
+      setHistory(updated);
+      localStorage.setItem('max_research_history', JSON.stringify(updated));
+    } catch (e) {
+      setResult({ error: 'Research failed. Check your connection and try again.' });
+    }
+    setLoading(false);
+  }
+
+  const SECTION_ICONS = { Summary: '📋', 'Key Facts': '📌', Analysis: '🔍', 'Action Items': '✅', Sources: '🔗' };
+
+  function parseSection(text) {
+    if (!text) return null;
+    const lines = text.split('\n');
+    const sections = [];
+    let cur = null;
+    for (const line of lines) {
+      const heading = line.match(/^#+\s*(.+)/) || line.match(/^\*\*(.+)\*\*/);
+      if (heading) {
+        if (cur) sections.push(cur);
+        cur = { title: heading[1].replace(/\*\*/g, ''), lines: [] };
+      } else if (cur && line.trim()) {
+        cur.lines.push(line);
+      } else if (!cur && line.trim()) {
+        cur = { title: 'Summary', lines: [line] };
+      }
+    }
+    if (cur) sections.push(cur);
+    return sections.length > 0 ? sections : null;
+  }
+
+  return (
+    <div style={{ paddingTop: '1rem' }}>
+      <div style={{ marginBottom: '1rem' }}>
+        <h2 style={{ margin: '0 0 0.25rem', fontSize: '1.2rem', fontWeight: 800 }}>🔍 Research</h2>
+        <p style={{ margin: 0, fontSize: '0.78rem', color: '#64748b' }}>MAX searches the web and synthesizes a briefing for you.</p>
+      </div>
+
+      <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem' }}>
+        <input
+          value={topic}
+          onChange={e => setTopic(e.target.value)}
+          onKeyDown={e => e.key === 'Enter' && !loading && runResearch()}
+          placeholder="What do you want to know? (e.g. best HVAC systems 2025, how to write a business proposal)"
+          style={{ flex: 1, borderRadius: '0.7rem', border: '1.5px solid #e2e8f0', padding: '0.7rem 0.9rem', fontSize: '0.9rem', outline: 'none', fontFamily: 'inherit' }}
+        />
+        <button onClick={runResearch} disabled={loading || !topic.trim()} style={{ background: loading ? '#94a3b8' : '#7c3aed', color: '#fff', border: 'none', borderRadius: '0.7rem', padding: '0.7rem 1.1rem', fontWeight: 700, fontSize: '0.9rem', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+          {loading ? '⏳' : '🔍 Go'}
+        </button>
+      </div>
+
+      {loading && (
+        <div style={{ background: '#faf5ff', border: '1.5px solid #e9d5ff', borderRadius: '1rem', padding: '1.5rem', textAlign: 'center', color: '#7c3aed' }}>
+          <div style={{ fontSize: '2rem', marginBottom: '0.5rem', animation: 'pulse 1.5s infinite' }}>🔍</div>
+          <p style={{ margin: 0, fontWeight: 700 }}>MAX is researching…</p>
+          <p style={{ margin: '0.25rem 0 0', fontSize: '0.78rem', color: '#6d28d9' }}>Searching the web, reading sources, building your briefing.</p>
+        </div>
+      )}
+
+      {result && !result.error && (
+        <div style={{ background: '#fff', borderRadius: '1rem', boxShadow: '0 1px 8px rgba(0,0,0,0.08)', overflow: 'hidden', marginBottom: '1rem' }}>
+          <div style={{ background: 'linear-gradient(135deg, #7c3aed, #4f46e5)', padding: '1rem 1.2rem' }}>
+            <div style={{ color: 'rgba(255,255,255,0.7)', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.25rem' }}>RESEARCH BRIEFING</div>
+            <div style={{ color: '#fff', fontWeight: 800, fontSize: '1rem' }}>{topic}</div>
+          </div>
+          {result.briefing ? (() => {
+            const sections = parseSection(result.briefing);
+            if (!sections) return <div style={{ padding: '1rem', fontSize: '0.9rem', color: '#334155', whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>{result.briefing}</div>;
+            return sections.map((s, i) => (
+              <div key={i} style={{ padding: '0.9rem 1.1rem', borderBottom: i < sections.length - 1 ? '1px solid #f1f5f9' : 'none' }}>
+                <div style={{ fontWeight: 800, fontSize: '0.85rem', color: '#1e293b', marginBottom: '0.4rem' }}>
+                  {SECTION_ICONS[s.title] || '•'} {s.title}
+                </div>
+                <div style={{ fontSize: '0.85rem', color: '#334155', lineHeight: 1.65, whiteSpace: 'pre-wrap' }}>{s.lines.join('\n')}</div>
+              </div>
+            ));
+          })() : (
+            result.summary && <div style={{ padding: '1rem', fontSize: '0.9rem', color: '#334155', lineHeight: 1.6 }}>{result.summary}</div>
+          )}
+        </div>
+      )}
+
+      {result?.error && (
+        <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '1rem', padding: '1rem', color: '#dc2626', fontSize: '0.85rem' }}>
+          {result.error}
+        </div>
+      )}
+
+      {/* History */}
+      {history.length > 0 && !result && (
+        <div>
+          <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#94a3b8', marginBottom: '0.5rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Recent Searches</div>
+          {history.map((h, i) => (
+            <button key={i} onClick={() => { setTopic(h.topic); }} style={{ display: 'block', width: '100%', textAlign: 'left', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.7rem', padding: '0.6rem 0.8rem', marginBottom: '0.4rem', cursor: 'pointer', fontSize: '0.85rem', color: '#334155' }}>
+              🔍 {h.topic}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Daily Brief Tab ────────────────────────────────────────────────────────────
+function DailyBriefTab() {
+  const [brief, setBrief] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [lastFetched, setLastFetched] = useState(null);
+
+  useEffect(() => { fetchBrief(); }, []);
+
+  async function fetchBrief() {
+    setLoading(true);
+    setBrief(null);
+    try {
+      const r = await fetch('/api/daily-brief', { credentials: 'include' });
+      const d = await r.json();
+      setBrief(d);
+      setLastFetched(new Date());
+    } catch {
+      setBrief({ error: 'Could not load briefing.' });
+    }
+    setLoading(false);
+  }
+
+  function getGreeting() {
+    const h = new Date().getHours();
+    if (h < 12) return 'Good morning';
+    if (h < 17) return 'Good afternoon';
+    return 'Good evening';
+  }
+
+  const parseBriefing = (text) => {
+    if (!text) return null;
+    const sections = [];
+    const lines = text.split('\n');
+    let cur = null;
+    for (const line of lines) {
+      const h = line.match(/^#{1,3}\s+(.+)/) || line.match(/^\*\*(.+?)\*\*\s*$/);
+      if (h) {
+        if (cur) sections.push(cur);
+        cur = { title: h[1].replace(/\*\*/g, '').trim(), lines: [] };
+      } else if (line.trim()) {
+        if (!cur) cur = { title: null, lines: [] };
+        cur.lines.push(line.replace(/^\s*[-•]\s*/, '').trim());
+      }
+    }
+    if (cur) sections.push(cur);
+    return sections;
+  };
+
+  const SECTION_STYLES = {
+    default: { border: '#e2e8f0', icon: '📋' },
+    'Today\'s Focus': { border: '#7c3aed', icon: '🎯' },
+    'Active Projects': { border: '#0ea5e9', icon: '🗂' },
+    'Watch List': { border: '#f59e0b', icon: '👀' },
+    'Grocery Reminder': { border: '#22c55e', icon: '🛒' },
+    'Money': { border: '#ef4444', icon: '💰' },
+    'Your Day': { border: '#06b6d4', icon: '☀️' },
+  };
+
+  return (
+    <div style={{ paddingTop: '1rem' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+        <div>
+          <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800 }}>☀️ Daily Brief</h2>
+          <p style={{ margin: 0, fontSize: '0.78rem', color: '#64748b' }}>
+            {lastFetched ? `Updated ${lastFetched.toLocaleTimeString()}` : 'Personalized morning summary'}
+          </p>
+        </div>
+        <button onClick={fetchBrief} disabled={loading} style={{ background: loading ? '#94a3b8' : '#f59e0b', color: '#fff', border: 'none', borderRadius: '0.6rem', padding: '0.55rem 1rem', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer' }}>
+          {loading ? '⏳' : '🔄 Refresh'}
+        </button>
+      </div>
+
+      {loading && (
+        <div style={{ background: 'linear-gradient(135deg, #1e1b4b, #4c1d95)', borderRadius: '1.25rem', padding: '2rem', textAlign: 'center', color: '#fff' }}>
+          <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem', animation: 'pulse 1.5s infinite' }}>☀️</div>
+          <p style={{ margin: 0, fontWeight: 700, fontSize: '1.1rem' }}>{getGreeting()}…</p>
+          <p style={{ margin: '0.4rem 0 0', fontSize: '0.8rem', color: 'rgba(255,255,255,0.7)' }}>MAX is preparing your day.</p>
+        </div>
+      )}
+
+      {brief && !brief.error && (
+        <div>
+          {/* Hero greeting */}
+          <div style={{ background: 'linear-gradient(135deg, #1e1b4b, #4c1d95)', borderRadius: '1.25rem', padding: '1.25rem 1.5rem', marginBottom: '1rem', color: '#fff' }}>
+            <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.6)', fontWeight: 600, marginBottom: '0.25rem', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+              {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
+            </div>
+            <div style={{ fontSize: '1.4rem', fontWeight: 800 }}>{getGreeting()}, {brief.name || 'there'} 👋</div>
+            {brief.summary && <p style={{ margin: '0.5rem 0 0', fontSize: '0.88rem', color: 'rgba(255,255,255,0.85)', lineHeight: 1.5 }}>{brief.summary}</p>}
+          </div>
+
+          {/* Parsed sections */}
+          {brief.briefing && (() => {
+            const sections = parseBriefing(brief.briefing);
+            if (!sections || sections.length === 0) {
+              return <div style={{ background: '#fff', borderRadius: '1rem', padding: '1rem', boxShadow: '0 1px 6px rgba(0,0,0,0.07)', fontSize: '0.88rem', color: '#334155', whiteSpace: 'pre-wrap', lineHeight: 1.65 }}>{brief.briefing}</div>;
+            }
+            return sections.filter(s => s.lines.length > 0).map((s, i) => {
+              const style = SECTION_STYLES[s.title] || SECTION_STYLES.default;
+              return (
+                <div key={i} style={{ background: '#fff', borderRadius: '1rem', padding: '1rem 1.1rem', marginBottom: '0.65rem', boxShadow: '0 1px 6px rgba(0,0,0,0.06)', borderLeft: `4px solid ${style.border}` }}>
+                  {s.title && (
+                    <div style={{ fontWeight: 800, fontSize: '0.85rem', color: '#1e293b', marginBottom: '0.4rem' }}>
+                      {style.icon} {s.title}
+                    </div>
+                  )}
+                  {s.lines.map((l, j) => (
+                    <div key={j} style={{ fontSize: '0.85rem', color: '#334155', lineHeight: 1.6, marginBottom: j < s.lines.length - 1 ? '0.25rem' : 0 }}>
+                      {l.startsWith('-') || l.startsWith('•') ? l : `• ${l}`}
+                    </div>
+                  ))}
+                </div>
+              );
+            });
+          })()}
+        </div>
+      )}
+
+      {brief?.error && (
+        <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '1rem', padding: '1rem', color: '#dc2626', fontSize: '0.85rem' }}>
+          {brief.error}
+        </div>
+      )}
+
+      {!loading && !brief && (
+        <div style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8' }}>
+          <div style={{ fontSize: '2.5rem', marginBottom: '0.5rem' }}>☀️</div>
+          <p style={{ margin: 0, fontWeight: 600 }}>Your daily briefing is ready</p>
+          <p style={{ margin: '0.25rem 0 0', fontSize: '0.78rem' }}>MAX will summarize your day — projects, watchlist, reminders, and more.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── Card Tab ──────────────────────────────────────────────────────────────────
 function CardTab() {
   const TEMPLATES = [
@@ -5998,6 +6749,11 @@ export default function MaxDashboard() {
 
   const TABS = [
     { id: 'teacher',     icon: '👨‍🏫', label: 'Max'       },
+    { id: 'brief',       icon: '☀️', label: 'Brief'     },
+    { id: 'memory',      icon: '🧠', label: 'Memory'    },
+    { id: 'projects',    icon: '🗂', label: 'Projects'  },
+    { id: 'notes',       icon: '📝', label: 'Notes'     },
+    { id: 'research',    icon: '🔍', label: 'Research'  },
     { id: 'briefing',    icon: '📋', label: 'Briefing'  },
     { id: 'tutor',       icon: '🎒', label: 'Tutor'     },
     { id: 'email',       icon: '📬', label: 'Email'     },
@@ -6107,6 +6863,11 @@ export default function MaxDashboard() {
       {/* Page content */}
       <div style={{ padding: '0 16px', maxWidth: 720, margin: '0 auto' }}>
         {tab === 'teacher'  && <TeacherTab  attorney={attorney} />}
+        {tab === 'brief'    && <DailyBriefTab />}
+        {tab === 'memory'   && <MemoryTab />}
+        {tab === 'projects' && <ProjectsTab />}
+        {tab === 'notes'    && <NotesTab />}
+        {tab === 'research' && <ResearchTab />}
         {tab === 'briefing' && <BriefingTab attorney={attorney} />}
         {tab === 'tutor'       && <TutorTab />}
         {tab === 'email'       && <EmailTab />}
