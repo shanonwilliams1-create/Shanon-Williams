@@ -16,6 +16,26 @@ const nodemailer = require('nodemailer');
 const { Pool } = pg;
 const scryptAsync = promisify(scrypt);
 
+// ── Video Clip Upload Middleware (for people-mode video assembly) ─────────────
+let _clipUploadMiddleware = null;
+async function lazyClipUpload(req, res, next) {
+  if (!_clipUploadMiddleware) {
+    try {
+      const { default: multer } = await import('multer');
+      const instance = multer({
+        storage: multer.memoryStorage(),
+        limits: { fileSize: 200 * 1024 * 1024 },
+        fileFilter: (_req2, file, cb) => {
+          const ok = /video\/(mp4|avi|mov|webm|quicktime|x-msvideo|x-matroska)|application\/octet-stream/.test(file.mimetype);
+          cb(ok ? null : new Error('Video files only (MP4, MOV, AVI, WebM)'), ok);
+        },
+      });
+      _clipUploadMiddleware = instance.array('clips', 10);
+    } catch (err) { return next(err); }
+  }
+  _clipUploadMiddleware(req, res, next);
+}
+
 // ── Evidence Upload Middleware ────────────────────────────────────────────────
 // Separate multer instance that accepts images AND video files up to 50 MB.
 let _evidenceMiddleware = null;
@@ -26844,21 +26864,77 @@ app.get('/api/social/video/:jobId/:filename', requireAttorneyAuth, async (req, r
   } catch (e) { res.status(404).json({ error: 'Video not found' }); }
 });
 
-// ── Make a faceless marketing video ──────────────────────────────────────────
+// ── Upload video clips for people-mode assembly ───────────────────────────────
+app.post('/api/social/upload-clips', requireAttorneyAuth, lazyClipUpload, async (req, res) => {
+  try {
+    const files = req.files || [];
+    if (!files.length) return res.status(400).json({ error: 'No clips uploaded' });
+
+    const { writeFile, mkdir } = await import('fs/promises');
+    const { tmpdir } = await import('os');
+    const jobId = randomBytes(8).toString('hex');
+    const jobDir = join(tmpdir(), 'max-videos', jobId);
+    await mkdir(jobDir, { recursive: true });
+
+    const clipPaths = [];
+    for (let i = 0; i < files.length; i++) {
+      const ext = files[i].originalname.split('.').pop().toLowerCase() || 'mp4';
+      const clipPath = join(jobDir, `clip_${i}.${ext}`);
+      await writeFile(clipPath, files[i].buffer);
+      clipPaths.push({ path: clipPath, name: files[i].originalname, size: files[i].size });
+    }
+
+    res.json({ ok: true, job_id: jobId, job_dir: jobDir, clips: clipPaths });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Make a marketing video (faceless AI or people clip assembly) ──────────────
 app.post('/api/social/make-video', requireAttorneyAuth, async (req, res) => {
   try {
-    const { topic = 'our service', brand = 'IntakeAI', scene_count = 6, sec_per_scene = 5 } = req.body;
+    const {
+      topic = 'our service',
+      brand = 'IntakeAI',
+      scene_count = 6,
+      sec_per_scene = 5,
+      mode = 'faceless',    // 'faceless' | 'people'
+      clip_paths = [],      // for people+clips mode: array of {path, name} from upload-clips
+      job_dir = null,       // pre-created job dir from upload-clips
+    } = req.body;
     if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
 
-    // 1. Claude writes the video script
-    const scriptResp = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({
-        model: MAX_MODEL, max_tokens: 900,
-        messages: [{ role: 'user', content: `Create a faceless ${scene_count * sec_per_scene}-second social media marketing video script for "${brand}" about: ${topic}.
+    const { writeFile, mkdir } = await import('fs/promises');
+    const { tmpdir } = await import('os');
+    const { execFile } = await import('child_process');
+    const { promisify } = await import('util');
+    const execFileP = promisify(execFile);
+    const ffBin = getFfmpegBin();
 
-This is for TikTok/Instagram (portrait, 9:16 format). It must be COMPLETELY FACELESS — no people, no body parts, no hands.
+    const hasPeopleClips = mode === 'people' && clip_paths.length > 0;
+
+    // 1. Claude writes the video script
+    const facelessConstraint = mode === 'faceless'
+      ? 'It must be COMPLETELY FACELESS — no people, no body parts, no hands, no faces.'
+      : 'It can feature professional-looking people such as attorneys, clients, and office staff.';
+
+    const imageStyle = mode === 'faceless'
+      ? 'Focus on visuals like: abstract graphics, technology, law books, office objects, buildings, money, icons, cinematic landscapes. MUST include: no people, no faces, no hands, no humans.'
+      : 'Focus on professional business scenes: attorneys in suits, happy clients, modern law office, handshakes, courtrooms, consultation meetings. Photorealistic, professional, cinematic.';
+
+    const scriptPrompt = hasPeopleClips
+      ? `Create a ${clip_paths.length * sec_per_scene}-second social media marketing video script for "${brand}" about: ${topic}.
+This is for TikTok/Instagram (portrait 9:16). The video uses ${clip_paths.length} pre-recorded clips featuring real people.
+
+Return ONLY valid JSON (no markdown):
+{
+  "title": "catchy video title",
+  "caption": "social media caption with 3-5 hashtags",
+  "voiceover": "full narration script for the entire video",
+  "scenes": [
+    { "scene_number": 1, "duration_seconds": ${sec_per_scene}, "text_overlay": "Short impactful text — max 6 words", "clip_description": "what this clip shows" }
+  ]
+}`
+      : `Create a ${scene_count * sec_per_scene}-second social media marketing video script for "${brand}" about: ${topic}.
+This is for TikTok/Instagram (portrait, 9:16 format). ${facelessConstraint}
 
 Return ONLY valid JSON (no markdown):
 {
@@ -26870,11 +26946,15 @@ Return ONLY valid JSON (no markdown):
       "scene_number": 1,
       "duration_seconds": ${sec_per_scene},
       "text_overlay": "Bold short text shown on screen — max 6 words",
-      "image_prompt": "Detailed Pollinations AI image prompt. MUST include: no people, no faces, no hands, no humans. Focus on visuals like: abstract graphics, text on screen, office objects, technology, logos, buildings, money, law books, icons, animations, landscapes."
+      "image_prompt": "Detailed Pollinations AI image prompt. ${imageStyle}"
     }
   ]
-}` }],
-      }),
+}`;
+
+    const scriptResp = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 900, messages: [{ role: 'user', content: scriptPrompt }] }),
     });
     const sd = await scriptResp.json();
     if (!scriptResp.ok) throw new Error(sd.error?.message || 'Script generation failed');
@@ -26883,58 +26963,85 @@ Return ONLY valid JSON (no markdown):
     const scenes = script.scenes || [];
     if (!scenes.length) throw new Error('No scenes generated');
 
-    // 2. Download images from Pollinations AI
-    const { writeFile, mkdir } = await import('fs/promises');
-    const { tmpdir } = await import('os');
-    const jobId = randomBytes(8).toString('hex');
-    const jobDir = join(tmpdir(), 'max-videos', jobId);
-    await mkdir(jobDir, { recursive: true });
+    // 2. Set up job directory
+    const jobId = job_dir ? job_dir.split('/').pop() : randomBytes(8).toString('hex');
+    const jobDir2 = job_dir || join(tmpdir(), 'max-videos', jobId);
+    if (!job_dir) await mkdir(jobDir2, { recursive: true });
+    const outputPath = join(jobDir2, 'video.mp4');
 
-    const imagePaths = [];
-    for (let i = 0; i < scenes.length; i++) {
-      const prompt = `${scenes[i].image_prompt}, no people, no faces, no humans, professional, cinematic, 4K`;
-      const imgUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1080&height=1920&nologo=true&seed=${Date.now() + i * 1000}`;
-      const imgResp = await fetch(imgUrl, { signal: AbortSignal.timeout(30000) });
-      if (!imgResp.ok) throw new Error(`Image ${i + 1} failed`);
-      const imgPath = join(jobDir, `scene_${i}.jpg`);
-      await writeFile(imgPath, Buffer.from(await imgResp.arrayBuffer()));
-      imagePaths.push({ path: imgPath, duration: scenes[i].duration_seconds || sec_per_scene });
+    if (hasPeopleClips) {
+      // ── People + uploaded clips: scale/normalize each clip then concatenate ──
+      const n = Math.min(clip_paths.length, scenes.length);
+      const usedClips = clip_paths.slice(0, n);
+
+      // Scale each clip to 1080x1920, add text overlay, trim to duration
+      const processedPaths = [];
+      for (let i = 0; i < usedClips.length; i++) {
+        const dur = scenes[i]?.duration_seconds || sec_per_scene;
+        const outClip = join(jobDir2, `processed_${i}.mp4`);
+        const overlayText = (scenes[i]?.text_overlay || '').replace(/'/g, "\\'").replace(/:/g, '\\:');
+        const drawText = overlayText
+          ? `,drawtext=text='${overlayText}':fontsize=52:fontcolor=white:borderw=3:bordercolor=black:x=(w-text_w)/2:y=h*0.82`
+          : '';
+        await execFileP(ffBin, [
+          '-y', '-i', usedClips[i].path,
+          '-t', String(dur),
+          '-vf', `scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1${drawText}`,
+          '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-r', '24', '-preset', 'fast',
+          '-an',
+          outClip,
+        ], { timeout: 120000 });
+        processedPaths.push(outClip);
+      }
+
+      // Write concat list
+      const listPath = join(jobDir2, 'concat.txt');
+      await writeFile(listPath, processedPaths.map(p => `file '${p}'`).join('\n'));
+      await execFileP(ffBin, [
+        '-y', '-f', 'concat', '-safe', '0', '-i', listPath,
+        '-c', 'copy', outputPath,
+      ], { timeout: 120000 });
+
+    } else {
+      // ── AI-generated images (faceless or people) ──────────────────────────
+      const peopleConstraint = mode === 'faceless' ? ', no people, no faces, no humans, professional, cinematic, 4K' : ', professional, photorealistic, cinematic, 4K';
+      const imagePaths = [];
+      for (let i = 0; i < scenes.length; i++) {
+        const prompt = `${scenes[i].image_prompt}${peopleConstraint}`;
+        const imgUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1080&height=1920&nologo=true&seed=${Date.now() + i * 1000}`;
+        const imgResp = await fetch(imgUrl, { signal: AbortSignal.timeout(30000) });
+        if (!imgResp.ok) throw new Error(`Image ${i + 1} failed`);
+        const imgPath = join(jobDir2, `scene_${i}.jpg`);
+        await writeFile(imgPath, Buffer.from(await imgResp.arrayBuffer()));
+        imagePaths.push({ path: imgPath, duration: scenes[i].duration_seconds || sec_per_scene });
+      }
+
+      const n = imagePaths.length;
+      const inputs = imagePaths.flatMap(({ path, duration }) => ['-loop', '1', '-t', String(duration), '-i', path]);
+      const scaleFilters = imagePaths.map((_, i) =>
+        `[${i}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1[v${i}]`
+      ).join(';');
+      const concatStr = imagePaths.map((_, i) => `[v${i}]`).join('') + `concat=n=${n}:v=1:a=0[out]`;
+
+      await execFileP(ffBin, [
+        '-y', ...inputs,
+        '-filter_complex', `${scaleFilters};${concatStr}`,
+        '-map', '[out]',
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-r', '24', '-preset', 'fast',
+        outputPath,
+      ], { timeout: 180000 });
     }
-
-    // 3. Build ffmpeg slideshow
-    const outputPath = join(jobDir, 'video.mp4');
-    const n = imagePaths.length;
-    const ffBin = getFfmpegBin();
-
-    const inputs = imagePaths.flatMap(({ path, duration }) => ['-loop', '1', '-t', String(duration), '-i', path]);
-
-    const scaleFilters = imagePaths.map((_, i) =>
-      `[${i}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1[v${i}]`
-    ).join(';');
-    const concatStr = imagePaths.map((_, i) => `[v${i}]`).join('') + `concat=n=${n}:v=1:a=0[out]`;
-    const filterComplex = `${scaleFilters};${concatStr}`;
-
-    const { execFile } = await import('child_process');
-    const { promisify } = await import('util');
-    const execFileP = promisify(execFile);
-
-    await execFileP(ffBin, [
-      '-y', ...inputs,
-      '-filter_complex', filterComplex,
-      '-map', '[out]',
-      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-r', '24', '-preset', 'fast',
-      outputPath,
-    ], { timeout: 180000 });
 
     res.json({
       ok: true,
       job_id: jobId,
+      mode,
       video_url: `/api/social/video/${jobId}/video.mp4`,
       video_path: outputPath,
       title: script.title,
       caption: script.caption,
       voiceover: script.voiceover,
-      scenes: scenes.map((s, i) => ({ ...s, image_path: imagePaths[i]?.path })),
+      scenes,
     });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });

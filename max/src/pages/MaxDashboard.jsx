@@ -1237,11 +1237,15 @@ function SocialTab({ onBadgeChange }) {
   const [drafting, setDrafting]       = useState(false);
 
   // Video maker
+  const [videoMode, setVideoMode]     = useState('faceless'); // 'faceless' | 'people'
   const [videoTopic, setVideoTopic]   = useState('');
   const [videoBrand, setVideoBrand]   = useState('');
   const [makingVideo, setMakingVideo] = useState(false);
-  const [videoPreview, setVideoPreview] = useState(null); // server response: { video_url, title, caption, scenes }
+  const [videoPreview, setVideoPreview] = useState(null);
   const [videoProgress, setVideoProgress] = useState('');
+  const [clipFiles, setClipFiles]     = useState([]);   // File[] staged for upload
+  const [uploadedClips, setUploadedClips] = useState(null); // { job_id, job_dir, clips }
+  const [uploadingClips, setUploadingClips] = useState(false);
 
   // Queue actions
   const [approvingId, setApprovingId] = useState(null);
@@ -1305,17 +1309,40 @@ function SocialTab({ onBadgeChange }) {
     } catch { /* ignore */ } finally { setDrafting(false); }
   };
 
+  const uploadClips = async (files) => {
+    if (!files.length) return;
+    setUploadingClips(true);
+    try {
+      const fd = new FormData();
+      files.forEach(f => fd.append('clips', f));
+      const r = await fetch('/api/social/upload-clips', { method: 'POST', credentials: 'include', body: fd });
+      const d = await r.json();
+      if (r.ok) setUploadedClips(d);
+      else alert(d.error || 'Clip upload failed');
+    } catch (e) { alert(e.message); } finally { setUploadingClips(false); }
+  };
+
   const makeVideo = async () => {
     if (!videoTopic.trim()) return;
     setMakingVideo(true);
     setVideoPreview(null);
-    setVideoProgress('Writing script…');
+    setVideoProgress('Writing script with Max…');
     try {
-      setVideoProgress('Generating images & building video…');
+      const hasPeopleClips = videoMode === 'people' && uploadedClips?.clips?.length;
+      setVideoProgress(hasPeopleClips ? 'Assembling your clips…' : 'Generating AI images & building video…');
+      const body = {
+        topic: videoTopic,
+        brand: videoBrand.trim() || 'IntakeAI',
+        mode: videoMode,
+        ...(hasPeopleClips ? {
+          clip_paths: uploadedClips.clips,
+          job_dir: uploadedClips.job_dir,
+        } : {}),
+      };
       const r = await fetch('/api/social/make-video', {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic: videoTopic, brand: videoBrand.trim() || 'IntakeAI' }),
+        body: JSON.stringify(body),
       });
       const d = await r.json();
       if (r.ok) { setVideoPreview(d); setVideoProgress(''); }
@@ -1339,7 +1366,7 @@ function SocialTab({ onBadgeChange }) {
       });
       const d = await r.json();
       setPostResult(d);
-      if (d.ok) { setVideoPreview(null); setVideoTopic(''); setVideoBrand(''); load(); }
+      if (d.ok) { setVideoPreview(null); setVideoTopic(''); setVideoBrand(''); setClipFiles([]); setUploadedClips(null); load(); }
     } catch (e) { setPostResult({ error: e.message }); } finally { setPosting(false); }
   };
 
@@ -1477,13 +1504,32 @@ function SocialTab({ onBadgeChange }) {
         </div>
       )}
 
-      {/* ── Make a faceless video ── */}
+      {/* ── Make a video ── */}
       {connected.length > 0 && (
         <div style={{ ...S.card, border: '2px solid #7c3aed', background: '#faf5ff', marginBottom: 20 }}>
           <h3 style={{ margin: '0 0 4px', fontSize: 15, fontWeight: 700, color: '#5b21b6' }}>🎬 Make a Video</h3>
-          <p style={{ margin: '0 0 12px', fontSize: 11, color: '#7c3aed' }}>
-            Max generates a faceless marketing video — no camera needed.
+          <p style={{ margin: '0 0 10px', fontSize: 11, color: '#7c3aed' }}>
+            Max writes the script, builds the video, and queues it for your approval.
           </p>
+
+          {/* Mode toggle */}
+          <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
+            {[
+              { id: 'faceless', label: '🚫👤 Faceless', desc: 'AI images only — no people' },
+              { id: 'people',   label: '👥 With People', desc: 'Upload clips or AI with people' },
+            ].map(m => (
+              <button key={m.id} onClick={() => { setVideoMode(m.id); setClipFiles([]); setUploadedClips(null); }}
+                style={{
+                  flex: 1, padding: '8px 10px', borderRadius: 10, fontSize: 12, fontWeight: 700,
+                  border: `2px solid ${videoMode === m.id ? '#7c3aed' : '#e5e7eb'}`,
+                  background: videoMode === m.id ? '#ede9fe' : '#fff',
+                  color: videoMode === m.id ? '#5b21b6' : '#6b7280', cursor: 'pointer',
+                }}>
+                {m.label}
+                <div style={{ fontSize: 10, fontWeight: 400, marginTop: 2, color: videoMode === m.id ? '#7c3aed' : '#9ca3af' }}>{m.desc}</div>
+              </button>
+            ))}
+          </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div>
@@ -1507,6 +1553,64 @@ function SocialTab({ onBadgeChange }) {
               />
             </div>
 
+            {/* People mode — clip upload */}
+            {videoMode === 'people' && (
+              <div>
+                <label style={S.label}>Upload clips (optional — or Max uses AI-generated people)</label>
+                <div style={{
+                  border: '2px dashed #c4b5fd', borderRadius: 10, padding: 14,
+                  background: '#f5f3ff', textAlign: 'center',
+                }}>
+                  <input
+                    type="file" accept="video/*" multiple id="clip-upload"
+                    style={{ display: 'none' }}
+                    onChange={e => {
+                      const files = Array.from(e.target.files || []);
+                      setClipFiles(files);
+                      setUploadedClips(null);
+                      if (files.length) uploadClips(files);
+                    }}
+                    disabled={uploadingClips || makingVideo}
+                  />
+                  <label htmlFor="clip-upload" style={{ cursor: 'pointer', display: 'block' }}>
+                    <div style={{ fontSize: 28, marginBottom: 4 }}>📹</div>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: '#5b21b6' }}>
+                      {uploadingClips ? 'Uploading…' : 'Tap to select video clips'}
+                    </div>
+                    <div style={{ fontSize: 10, color: '#7c3aed', marginTop: 2 }}>
+                      Add clips of your team, clients, or anyone — just not yourself!
+                    </div>
+                  </label>
+                </div>
+                {clipFiles.length > 0 && (
+                  <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    {clipFiles.map((f, i) => (
+                      <div key={i} style={{
+                        display: 'flex', alignItems: 'center', gap: 8,
+                        background: uploadedClips ? '#f0fdf4' : '#fafafa',
+                        border: `1px solid ${uploadedClips ? '#86efac' : '#e5e7eb'}`,
+                        borderRadius: 8, padding: '5px 10px', fontSize: 11,
+                      }}>
+                        <span>{uploadedClips ? '✅' : '⏳'}</span>
+                        <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
+                        <span style={{ color: '#9ca3af' }}>{(f.size / 1024 / 1024).toFixed(1)} MB</span>
+                      </div>
+                    ))}
+                    {uploadedClips && (
+                      <div style={{ fontSize: 11, color: '#16a34a', fontWeight: 600, paddingLeft: 4 }}>
+                        ✅ {uploadedClips.clips.length} clip{uploadedClips.clips.length > 1 ? 's' : ''} ready — Max will assemble them
+                      </div>
+                    )}
+                  </div>
+                )}
+                {clipFiles.length === 0 && (
+                  <p style={{ margin: '6px 0 0', fontSize: 10, color: '#9ca3af', textAlign: 'center' }}>
+                    No clips? No problem — Max will generate professional AI visuals with people instead.
+                  </p>
+                )}
+              </div>
+            )}
+
             {makingVideo && (
               <div style={{
                 padding: '10px 14px', background: '#ede9fe', borderRadius: 10,
@@ -1521,9 +1625,9 @@ function SocialTab({ onBadgeChange }) {
             {!makingVideo && (
               <button
                 onClick={makeVideo}
-                disabled={!videoTopic.trim()}
-                style={{ ...S.btn('#7c3aed'), opacity: !videoTopic.trim() ? 0.4 : 1 }}>
-                🎬 Make it
+                disabled={!videoTopic.trim() || uploadingClips}
+                style={{ ...S.btn('#7c3aed'), opacity: (!videoTopic.trim() || uploadingClips) ? 0.4 : 1 }}>
+                🎬 {videoMode === 'faceless' ? 'Make Faceless Video' : 'Make Video'}
               </button>
             )}
           </div>
