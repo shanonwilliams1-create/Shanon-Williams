@@ -2,12 +2,51 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 // ── Deepgram voice helper ─────────────────────────────────────────────────────
-async function startDeepgramVoice(onTranscript, onState) {
+// onFeatures(avg) is optional — called with [rms, zcr, pitch] after each final transcript
+async function startDeepgramVoice(onTranscript, onState, onFeatures) {
   try {
     const r = await fetch('/api/deepgram/token', { credentials: 'include' });
     if (!r.ok) throw new Error('token');
     const { token } = await r.json();
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+
+    // Web Audio feature extraction
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+    const src = audioCtx.createMediaStreamSource(stream);
+    const analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 2048;
+    src.connect(analyser);
+    const bufLen = analyser.fftSize;
+    const buf = new Float32Array(bufLen);
+    let featureBuf = [];
+
+    const extractFeatures = () => {
+      analyser.getFloatTimeDomainData(buf);
+      // RMS energy
+      let sum = 0;
+      for (let i = 0; i < bufLen; i++) sum += buf[i] * buf[i];
+      const rms = Math.sqrt(sum / bufLen);
+      // Zero-crossing rate
+      let zcr = 0;
+      for (let i = 1; i < bufLen; i++) if ((buf[i] >= 0) !== (buf[i - 1] >= 0)) zcr++;
+      const zcrN = zcr / bufLen;
+      // Pitch via autocorrelation
+      const sr = audioCtx.sampleRate;
+      const minLag = Math.floor(sr / 400), maxLag = Math.floor(sr / 80);
+      let maxC = 0, pitch = 0;
+      for (let lag = minLag; lag < Math.min(maxLag, bufLen - 1); lag++) {
+        let c = 0;
+        for (let i = 0; i < bufLen - lag; i++) c += buf[i] * buf[i + lag];
+        if (c > maxC) { maxC = c; pitch = sr / lag; }
+      }
+      return [rms, zcrN, pitch / 500];
+    };
+
+    const featInterval = setInterval(() => {
+      const f = extractFeatures();
+      if (f[0] > 0.01) { featureBuf.push(f); if (featureBuf.length > 40) featureBuf.shift(); }
+    }, 100);
+
     const params = new URLSearchParams({
       model: 'nova-2', language: 'en-US', smart_format: 'true',
       punctuate: 'true', interim_results: 'false', endpointing: '600',
@@ -24,12 +63,31 @@ async function startDeepgramVoice(onTranscript, onState) {
       try {
         const d = JSON.parse(e.data);
         const t = d?.channel?.alternatives?.[0]?.transcript;
-        if (t && d.is_final) onTranscript(t);
+        if (t && d.is_final) {
+          if (onFeatures && featureBuf.length >= 5) {
+            const avg = featureBuf.reduce((a, f) => [a[0] + f[0], a[1] + f[1], a[2] + f[2]], [0, 0, 0])
+              .map(v => v / featureBuf.length);
+            onFeatures(avg);
+          }
+          featureBuf = [];
+          onTranscript(t);
+        }
       } catch {}
     };
     ws.onerror = () => onState('idle');
-    ws.onclose = () => { stream.getTracks().forEach(t => t.stop()); onState('idle'); };
-    return () => { rec?.stop(); ws.close(); stream.getTracks().forEach(t => t.stop()); };
+    ws.onclose = () => {
+      clearInterval(featInterval);
+      audioCtx.close().catch(() => {});
+      stream.getTracks().forEach(t => t.stop());
+      onState('idle');
+    };
+    return () => {
+      clearInterval(featInterval);
+      audioCtx.close().catch(() => {});
+      rec?.stop();
+      ws.close();
+      stream.getTracks().forEach(t => t.stop());
+    };
   } catch {
     onState('idle');
     return () => {};
@@ -83,6 +141,17 @@ function TeacherTab({ attorney }) {
   const [listening, setListening]     = useState(false);
   const stopVoiceRef = useRef(null);
 
+  // Voice speaker recognition
+  const [speakerName, setSpeakerName]   = useState(null);    // identified name or null
+  const [askingName, setAskingName]     = useState(false);   // prompt for name
+  const [nameInput, setNameInput]       = useState('');
+  const [enrolling, setEnrolling]       = useState(false);
+  const [voiceFeatures, setVoiceFeatures] = useState([]);    // collected feature vectors
+  const [utteranceCount, setUtteranceCount] = useState(0);
+  const [voiceProfiles, setVoiceProfiles] = useState([]);
+  const [showProfiles, setShowProfiles] = useState(false);
+  const pendingIdentifyRef = useRef(false);
+
   const fetchMemories = useCallback(async () => {
     const r = await fetch('/api/teacher/memories', { credentials: 'include' }).catch(() => null);
     if (r?.ok) { const d = await r.json(); setMemories(d.memories || []); }
@@ -116,6 +185,74 @@ function TeacherTab({ attorney }) {
       fetchNotes();
     }
     setNoteSaving(false);
+  };
+
+  const fetchVoiceProfiles = useCallback(async () => {
+    const r = await fetch('/api/voice/profiles', { credentials: 'include' }).catch(() => null);
+    if (r?.ok) { const d = await r.json(); setVoiceProfiles(d.profiles || []); }
+  }, []);
+
+  const identifyVoice = async (features) => {
+    if (pendingIdentifyRef.current || speakerName) return;
+    pendingIdentifyRef.current = true;
+    try {
+      const r = await fetch('/api/voice/identify', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ features }),
+      });
+      const d = await r.json();
+      if (d.identified) {
+        setSpeakerName(d.person_name);
+        setAskResult(`Welcome back, ${d.person_name}! How can I help you today?`);
+        setAskOpen(true);
+      } else {
+        // After 2+ utterances and still unknown, ask for name
+        setAskingName(true);
+      }
+    } catch {} finally { pendingIdentifyRef.current = false; }
+  };
+
+  const handleVoiceFeatures = (features) => {
+    setVoiceFeatures(prev => {
+      const next = [...prev, features];
+      if (next.length >= 5 && !pendingIdentifyRef.current && !speakerName) {
+        const avg = next.reduce((a, f) => [a[0] + f[0], a[1] + f[1], a[2] + f[2]], [0, 0, 0])
+          .map(v => v / next.length);
+        identifyVoice(avg);
+      }
+      return next.slice(-30);
+    });
+  };
+
+  const enrollSpeaker = async () => {
+    if (!nameInput.trim()) return;
+    setEnrolling(true);
+    try {
+      const avg = voiceFeatures.length
+        ? voiceFeatures.reduce((a, f) => [a[0] + f[0], a[1] + f[1], a[2] + f[2]], [0, 0, 0])
+            .map(v => v / voiceFeatures.length)
+        : [0, 0, 0];
+      const r = await fetch('/api/voice/enroll', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ person_name: nameInput.trim(), features: avg }),
+      });
+      if (r.ok) {
+        setSpeakerName(nameInput.trim());
+        setAskingName(false);
+        setNameInput('');
+        setAskResult(`Nice to meet you, ${nameInput.trim()}! I'll remember your voice from now on. How can I help you?`);
+        setAskOpen(true);
+        fetchVoiceProfiles();
+      }
+    } catch {} finally { setEnrolling(false); }
+  };
+
+  const deleteVoiceProfile = async (id) => {
+    await fetch(`/api/voice/profile/${id}`, { method: 'DELETE', credentials: 'include' }).catch(() => {});
+    setVoiceProfiles(p => p.filter(x => x.id !== id));
+    setShowProfiles(false);
   };
 
   const handleRoute = async () => {
@@ -180,15 +317,20 @@ function TeacherTab({ attorney }) {
     }
     setListening(true);
     stopVoiceRef.current = await startDeepgramVoice(
-      t => { setRouterInput(prev => prev ? prev + ' ' + t : t); },
-      s => { if (s === 'idle') setListening(false); }
+      t => {
+        setRouterInput(prev => prev ? prev + ' ' + t : t);
+        setUtteranceCount(c => c + 1);
+      },
+      s => { if (s === 'idle') setListening(false); },
+      handleVoiceFeatures
     );
   };
 
   useEffect(() => {
     fetchMemories();
     fetchNotes();
-  }, [fetchMemories, fetchNotes]);
+    fetchVoiceProfiles();
+  }, [fetchMemories, fetchNotes, fetchVoiceProfiles]);
 
   const QUICK = [
     'Write me an email', 'Quiz me on math', 'How do I get more clients?',
@@ -217,6 +359,66 @@ function TeacherTab({ attorney }) {
           </div>
         </div>
       </div>
+
+      {/* ── Voice Speaker Banner ── */}
+      {speakerName && (
+        <div style={{ background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 14, padding: '10px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span style={{ fontSize: 22 }}>👋</span>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 13, color: '#15803d' }}>Welcome back, {speakerName}!</div>
+              <div style={{ fontSize: 11, color: '#16a34a' }}>Max recognized your voice</div>
+            </div>
+          </div>
+          <button onClick={() => setShowProfiles(v => !v)} style={{ background: 'none', border: 'none', fontSize: 11, color: '#16a34a', cursor: 'pointer', fontWeight: 600, textDecoration: 'underline' }}>
+            Manage voices
+          </button>
+        </div>
+      )}
+
+      {/* Ask for name if unknown voice */}
+      {askingName && !speakerName && (
+        <div style={{ background: '#eff6ff', border: '1px solid #93c5fd', borderRadius: 14, padding: '14px 16px' }}>
+          <div style={{ fontWeight: 700, fontSize: 13, color: '#1d4ed8', marginBottom: 8 }}>🎤 Who's there?</div>
+          <p style={{ margin: '0 0 10px', fontSize: 12, color: '#1e40af' }}>I don't recognize your voice yet. Tell me your name and I'll remember you!</p>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input
+              value={nameInput} onChange={e => setNameInput(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && enrollSpeaker()}
+              placeholder="Your name…"
+              style={{ flex: 1, padding: '8px 12px', border: '1px solid #93c5fd', borderRadius: 10, fontSize: 13, outline: 'none' }}
+            />
+            <button onClick={enrollSpeaker} disabled={enrolling || !nameInput.trim()} style={{ background: '#2563eb', color: '#fff', border: 'none', borderRadius: 10, padding: '8px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer', opacity: enrolling ? 0.6 : 1 }}>
+              {enrolling ? '⏳' : 'Remember me'}
+            </button>
+            <button onClick={() => setAskingName(false)} style={{ background: 'none', border: 'none', fontSize: 18, cursor: 'pointer', color: '#93c5fd' }}>✕</button>
+          </div>
+        </div>
+      )}
+
+      {/* Voice profiles manager */}
+      {showProfiles && (
+        <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 14, padding: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+            <div style={{ fontWeight: 700, fontSize: 14 }}>🎤 Recognized Voices</div>
+            <button onClick={() => setShowProfiles(false)} style={{ background: 'none', border: 'none', fontSize: 18, cursor: 'pointer', color: '#9ca3af' }}>✕</button>
+          </div>
+          {voiceProfiles.length === 0 ? (
+            <div style={{ fontSize: 12, color: '#9ca3af', textAlign: 'center', padding: 12 }}>No voices enrolled yet</div>
+          ) : voiceProfiles.map(p => (
+            <div key={p.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #f3f4f6' }}>
+              <div>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>{p.person_name}</div>
+                <div style={{ fontSize: 11, color: '#9ca3af' }}>{p.sample_count} voice samples · last seen {new Date(p.last_seen).toLocaleDateString()}</div>
+              </div>
+              <button onClick={() => deleteVoiceProfile(p.id)} style={{ background: '#fef2f2', border: 'none', borderRadius: 8, padding: '4px 10px', fontSize: 12, color: '#b91c1c', cursor: 'pointer' }}>Remove</button>
+            </div>
+          ))}
+          <button onClick={() => { setAskingName(true); setShowProfiles(false); }} style={{ marginTop: 12, background: '#eff6ff', border: '1px solid #93c5fd', borderRadius: 10, padding: '8px 14px', fontSize: 12, color: '#1d4ed8', fontWeight: 600, cursor: 'pointer', width: '100%' }}>
+            + Enroll new voice
+          </button>
+        </div>
+      )}
 
       {/* ── Legal Disclaimer ── */}
       <div style={{
@@ -1939,7 +2141,7 @@ function TutorTab() {
   );
 }
 
-// ── EmailTab — send & read inbox ─────────────────────────────────────────────
+// ── EmailTab — multi-inbox send & read ───────────────────────────────────────
 const EMAIL_PROVIDERS = [
   { id: 'gmail',   label: 'Gmail',   emoji: '📧', hint: 'Use an App Password (Google Account → Security → App Passwords)' },
   { id: 'outlook', label: 'Outlook', emoji: '📨', hint: 'Use your Microsoft account password or App Password' },
@@ -1948,8 +2150,11 @@ const EMAIL_PROVIDERS = [
   { id: 'custom',  label: 'Custom',  emoji: '⚙️', hint: 'Enter your IMAP/SMTP server settings manually' },
 ];
 
+const ACCT_COLORS = ['#7c3aed','#0ea5e9','#16a34a','#dc2626','#d97706','#db2777'];
+
 function EmailTab() {
-  const [account, setAccount]       = useState(null);   // null = loading, false = not connected
+  const [accounts, setAccounts]     = useState(null);   // null=loading, []=none
+  const [activeAcct, setActiveAcct] = useState('all');  // 'all' or email string
   const [inbox, setInbox]           = useState([]);
   const [unread, setUnread]         = useState(0);
   const [loading, setLoading]       = useState(true);
@@ -1966,16 +2171,17 @@ function EmailTab() {
   const [connectErr, setConnectErr]   = useState('');
 
   // Reading a message
-  const [openMsg, setOpenMsg]     = useState(null); // { uid, subject, from, date, text, html }
+  const [openMsg, setOpenMsg]       = useState(null);
   const [msgLoading, setMsgLoading] = useState(false);
 
   // Compose / reply
-  const [compose, setCompose]     = useState(null); // { to, subject, body, replyTo }
-  const [sending, setSending]     = useState(false);
+  const [compose, setCompose]       = useState(null);
+  const [fromEmail, setFromEmail]   = useState('');
+  const [sending, setSending]       = useState(false);
   const [sendResult, setSendResult] = useState('');
 
   // AI draft
-  const [drafting, setDrafting]   = useState(false);
+  const [drafting, setDrafting]     = useState(false);
 
   const S = {
     card: { background: '#fff', borderRadius: 14, padding: '14px 16px', border: '1px solid #e5e7eb', marginBottom: 10 },
@@ -1984,16 +2190,24 @@ function EmailTab() {
     label: { fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: 0.5, display: 'block', marginBottom: 4 },
   };
 
-  const load = async (quiet = false) => {
-    if (!quiet) setLoading(true);
-    else setRefreshing(true);
-    try {
-      const ar = await fetch('/api/email/account', { credentials: 'include' });
-      const ad = await ar.json();
-      if (!ad.connected) { setAccount(false); setLoading(false); setRefreshing(false); return; }
-      setAccount(ad);
+  const acctColor = email => {
+    if (!accounts) return ACCT_COLORS[0];
+    const idx = accounts.findIndex(a => a.email === email);
+    return ACCT_COLORS[idx % ACCT_COLORS.length] || ACCT_COLORS[0];
+  };
 
-      const ir = await fetch('/api/email/inbox', { credentials: 'include' });
+  const load = async (quiet = false, acct = activeAcct) => {
+    if (!quiet) setLoading(true); else setRefreshing(true);
+    try {
+      const ar = await fetch('/api/email/accounts', { credentials: 'include' });
+      const ad = await ar.json();
+      const acctList = ad.accounts || [];
+      setAccounts(acctList);
+      if (!acctList.length) { setLoading(false); setRefreshing(false); return; }
+      if (fromEmail === '' && acctList.length) setFromEmail(acctList[0].email);
+
+      const param = acct === 'all' ? 'all' : acct;
+      const ir = await fetch(`/api/email/inbox?account=${encodeURIComponent(param)}`, { credentials: 'include' });
       if (ir.ok) {
         const id = await ir.json();
         setInbox(id.messages || []);
@@ -2003,6 +2217,12 @@ function EmailTab() {
   };
 
   useEffect(() => { load(); }, []);
+
+  const switchAccount = async acct => {
+    setActiveAcct(acct);
+    setInbox([]);
+    await load(true, acct);
+  };
 
   const connect = async e => {
     e.preventDefault();
@@ -2014,25 +2234,33 @@ function EmailTab() {
         body: JSON.stringify({ email: formEmail, password: formPass, display_name: formName, provider }),
       });
       const d = await r.json();
-      if (r.ok) { setConnectOpen(false); load(); }
-      else setConnectErr(d.error || 'Connection failed');
-    } catch (e) { setConnectErr(e.message); } finally { setConnecting(false); }
+      if (r.ok) {
+        setConnectOpen(false);
+        setFormEmail(''); setFormPass(''); setFormName('');
+        load();
+      } else setConnectErr(d.error || 'Connection failed');
+    } catch (err) { setConnectErr(err.message); } finally { setConnecting(false); }
   };
 
-  const disconnect = async () => {
-    if (!confirm('Disconnect email account?')) return;
-    await fetch('/api/email/account', { method: 'DELETE', credentials: 'include' });
-    setAccount(false); setInbox([]);
+  const disconnect = async email => {
+    if (!confirm(`Disconnect ${email}?`)) return;
+    await fetch('/api/email/account', {
+      method: 'DELETE', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    });
+    load();
   };
 
   const openMessage = async msg => {
     setMsgLoading(true); setOpenMsg(null);
     try {
-      const r = await fetch(`/api/email/message/${msg.uid}`, { credentials: 'include' });
+      const acctParam = msg.account_email ? `?account=${encodeURIComponent(msg.account_email)}` : '';
+      const r = await fetch(`/api/email/message/${msg.uid}${acctParam}`, { credentials: 'include' });
       if (r.ok) {
         const d = await r.json();
-        setOpenMsg(d);
-        setInbox(prev => prev.map(m => m.uid === msg.uid ? { ...m, seen: true } : m));
+        setOpenMsg({ ...d, account_email: msg.account_email });
+        setInbox(prev => prev.map(m => (m.uid === msg.uid && m.account_email === msg.account_email) ? { ...m, seen: true } : m));
         setUnread(prev => Math.max(0, prev - (msg.seen ? 0 : 1)));
       }
     } catch {} finally { setMsgLoading(false); }
@@ -2040,6 +2268,7 @@ function EmailTab() {
 
   const startReply = () => {
     if (!openMsg) return;
+    setFromEmail(openMsg.account_email || (accounts?.[0]?.email ?? ''));
     setCompose({
       to: openMsg.from?.address || '',
       subject: openMsg.subject?.startsWith('Re:') ? openMsg.subject : `Re: ${openMsg.subject}`,
@@ -2048,7 +2277,10 @@ function EmailTab() {
     });
   };
 
-  const startCompose = () => setCompose({ to: '', subject: '', body: '' });
+  const startCompose = () => {
+    if (accounts?.length) setFromEmail(accounts[0].email);
+    setCompose({ to: '', subject: '', body: '' });
+  };
 
   const aiDraft = async () => {
     setDrafting(true);
@@ -2058,14 +2290,14 @@ function EmailTab() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(
           openMsg
-            ? { mode: 'reply', original_subject: openMsg.subject, original_from: openMsg.from?.address, original_body: openMsg.text, instruction: 'Write a professional reply' }
-            : { mode: 'compose', instruction: compose?.subject || 'Write a professional email' }
+            ? { mode: 'reply', original_subject: openMsg.subject, original_from: openMsg.from?.address, original_body: openMsg.text, instruction: 'Write a professional reply', from_email: fromEmail }
+            : { mode: 'compose', instruction: compose?.subject || 'Write a professional email', from_email: fromEmail }
         ),
       });
       const d = await r.json();
       if (r.ok) {
-        if (!compose) { setCompose({ to: openMsg?.from?.address || '', subject: d.subject, body: d.body }); }
-        else { setCompose(prev => ({ ...prev, body: d.body })); }
+        if (!compose) setCompose({ to: openMsg?.from?.address || '', subject: d.subject, body: d.body });
+        else setCompose(prev => ({ ...prev, body: d.body }));
       }
     } catch {} finally { setDrafting(false); }
   };
@@ -2077,83 +2309,110 @@ function EmailTab() {
       const r = await fetch('/api/email/send', {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ to: compose.to, subject: compose.subject, body: compose.body }),
+        body: JSON.stringify({ to: compose.to, subject: compose.subject, body: compose.body, from_email: fromEmail }),
       });
       const d = await r.json();
       if (r.ok) { setSendResult('✅ Sent!'); setTimeout(() => { setCompose(null); setSendResult(''); }, 1500); }
       else setSendResult(d.error || 'Send failed');
-    } catch (e) { setSendResult(e.message); } finally { setSending(false); }
+    } catch (err) { setSendResult(err.message); } finally { setSending(false); }
   };
 
   const providerMeta = EMAIL_PROVIDERS.find(p => p.id === provider);
 
   if (loading) return <div style={{ textAlign: 'center', padding: 60, color: '#9ca3af' }}>Loading…</div>;
 
-  // ── Not connected ──
-  if (!account) return (
+  // ── Connect modal ──
+  const ConnectModal = () => (
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 200, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+      <div style={{ background: '#fff', borderRadius: '20px 20px 0 0', width: '100%', maxWidth: 520, padding: 24, maxHeight: '90vh', overflowY: 'auto' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+          <h3 style={{ margin: 0, fontWeight: 800, fontSize: 17 }}>Connect Email Inbox</h3>
+          <button onClick={() => setConnectOpen(false)} style={{ background: 'none', border: 'none', fontSize: 22, cursor: 'pointer', color: '#6b7280' }}>✕</button>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: 6, marginBottom: 16 }}>
+          {EMAIL_PROVIDERS.map(p => (
+            <button key={p.id} onClick={() => setProvider(p.id)} style={{
+              border: `2px solid ${provider === p.id ? '#7c3aed' : '#e5e7eb'}`,
+              background: provider === p.id ? '#ede9fe' : '#fff',
+              borderRadius: 10, padding: '8px 4px', cursor: 'pointer', textAlign: 'center',
+            }}>
+              <div style={{ fontSize: 20 }}>{p.emoji}</div>
+              <div style={{ fontSize: 10, fontWeight: 700, color: provider === p.id ? '#5b21b6' : '#374151', marginTop: 2 }}>{p.label}</div>
+            </button>
+          ))}
+        </div>
+        {providerMeta?.hint && (
+          <div style={{ background: '#fef9c3', border: '1px solid #fde047', borderRadius: 10, padding: '8px 12px', fontSize: 11, color: '#713f12', marginBottom: 14 }}>
+            💡 {providerMeta.hint}
+          </div>
+        )}
+        <form onSubmit={connect} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div><label style={S.label}>Your Name (shown in sent emails)</label>
+            <input style={S.input} placeholder="Jane Smith" value={formName} onChange={e => setFormName(e.target.value)} /></div>
+          <div><label style={S.label}>Email Address</label>
+            <input style={S.input} type="email" required placeholder="you@gmail.com" value={formEmail} onChange={e => setFormEmail(e.target.value)} /></div>
+          <div><label style={S.label}>Password / App Password</label>
+            <div style={{ position: 'relative' }}>
+              <input style={{ ...S.input, paddingRight: 40 }} type={showPass ? 'text' : 'password'} required placeholder="••••••••••••" value={formPass} onChange={e => setFormPass(e.target.value)} />
+              <button type="button" onClick={() => setShowPass(v => !v)} style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', fontSize: 16, cursor: 'pointer' }}>{showPass ? '🙈' : '👁️'}</button>
+            </div>
+          </div>
+          {connectErr && <div style={{ color: '#b91c1c', fontSize: 12, background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '8px 12px' }}>{connectErr}</div>}
+          <button type="submit" disabled={connecting} style={{ ...S.btn(), opacity: connecting ? 0.6 : 1, marginTop: 4 }}>
+            {connecting ? '⏳ Connecting…' : '🔗 Connect & Test'}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+
+  // ── No accounts at all ──
+  if (!accounts || accounts.length === 0) return (
     <div style={{ paddingTop: 20 }}>
       <h2 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 700 }}>📬 Email</h2>
-      <p style={{ margin: '0 0 20px', fontSize: 12, color: '#6b7280' }}>Connect your inbox — Max can read, draft, and send emails for you.</p>
-
+      <p style={{ margin: '0 0 20px', fontSize: 12, color: '#6b7280' }}>Connect all your inboxes — Max reads, drafts, and sends from any of them.</p>
       <div style={{ ...S.card, textAlign: 'center', padding: 32 }}>
         <div style={{ fontSize: 48, marginBottom: 12 }}>📭</div>
         <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 6 }}>No email connected</div>
         <p style={{ fontSize: 12, color: '#6b7280', marginBottom: 20 }}>Connect Gmail, Outlook, Yahoo, iCloud, or any IMAP account.</p>
-        <button onClick={() => setConnectOpen(true)} style={S.btn()}>+ Connect Email</button>
+        <button onClick={() => setConnectOpen(true)} style={S.btn()}>+ Connect Inbox</button>
       </div>
+      {connectOpen && <ConnectModal />}
+    </div>
+  );
 
-      {connectOpen && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 200, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
-          <div style={{ background: '#fff', borderRadius: '20px 20px 0 0', width: '100%', maxWidth: 520, padding: 24, maxHeight: '90vh', overflowY: 'auto' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-              <h3 style={{ margin: 0, fontWeight: 800, fontSize: 17 }}>Connect Email</h3>
-              <button onClick={() => setConnectOpen(false)} style={{ background: 'none', border: 'none', fontSize: 22, cursor: 'pointer', color: '#6b7280' }}>✕</button>
-            </div>
-
-            {/* Provider picker */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: 6, marginBottom: 16 }}>
-              {EMAIL_PROVIDERS.map(p => (
-                <button key={p.id} onClick={() => setProvider(p.id)} style={{
-                  border: `2px solid ${provider === p.id ? '#7c3aed' : '#e5e7eb'}`,
-                  background: provider === p.id ? '#ede9fe' : '#fff',
-                  borderRadius: 10, padding: '8px 4px', cursor: 'pointer', textAlign: 'center',
-                }}>
-                  <div style={{ fontSize: 20 }}>{p.emoji}</div>
-                  <div style={{ fontSize: 10, fontWeight: 700, color: provider === p.id ? '#5b21b6' : '#374151', marginTop: 2 }}>{p.label}</div>
-                </button>
+  // ── Compose / reply area ──
+  const ComposeArea = ({ compact = false }) => compose && (
+    <div style={{ ...S.card, border: '2px solid #7c3aed', background: '#faf5ff', marginBottom: 16 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+        <div style={{ fontWeight: 700, fontSize: 13, color: '#5b21b6' }}>✉️ {compose.replyUid ? 'Reply' : 'New Email'}</div>
+        <button onClick={aiDraft} disabled={drafting} style={{ ...S.btn('#059669'), padding: '5px 12px', fontSize: 11, opacity: drafting ? 0.6 : 1 }}>
+          {drafting ? '⏳…' : '🤖 Max Draft'}
+        </button>
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {accounts.length > 1 && (
+          <div>
+            <label style={S.label}>From</label>
+            <select style={{ ...S.input, appearance: 'auto' }} value={fromEmail} onChange={e => setFromEmail(e.target.value)}>
+              {accounts.map(a => (
+                <option key={a.email} value={a.email}>{a.display_name ? `${a.display_name} <${a.email}>` : a.email}</option>
               ))}
-            </div>
-
-            {providerMeta?.hint && (
-              <div style={{ background: '#fef9c3', border: '1px solid #fde047', borderRadius: 10, padding: '8px 12px', fontSize: 11, color: '#713f12', marginBottom: 14 }}>
-                💡 {providerMeta.hint}
-              </div>
-            )}
-
-            <form onSubmit={connect} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div>
-                <label style={S.label}>Your Name (shown in sent emails)</label>
-                <input style={S.input} placeholder="Jane Smith" value={formName} onChange={e => setFormName(e.target.value)} />
-              </div>
-              <div>
-                <label style={S.label}>Email Address</label>
-                <input style={S.input} type="email" required placeholder="you@gmail.com" value={formEmail} onChange={e => setFormEmail(e.target.value)} />
-              </div>
-              <div>
-                <label style={S.label}>Password / App Password</label>
-                <div style={{ position: 'relative' }}>
-                  <input style={{ ...S.input, paddingRight: 40 }} type={showPass ? 'text' : 'password'} required placeholder="••••••••••••" value={formPass} onChange={e => setFormPass(e.target.value)} />
-                  <button type="button" onClick={() => setShowPass(v => !v)} style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', fontSize: 16, cursor: 'pointer' }}>{showPass ? '🙈' : '👁️'}</button>
-                </div>
-              </div>
-              {connectErr && <div style={{ color: '#b91c1c', fontSize: 12, background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '8px 12px' }}>{connectErr}</div>}
-              <button type="submit" disabled={connecting} style={{ ...S.btn(), opacity: connecting ? 0.6 : 1, marginTop: 4 }}>
-                {connecting ? '⏳ Connecting…' : '🔗 Connect & Test'}
-              </button>
-            </form>
+            </select>
           </div>
+        )}
+        <div><label style={S.label}>To</label>
+          <input style={S.input} value={compose.to} onChange={e => setCompose(p => ({ ...p, to: e.target.value }))} placeholder="recipient@email.com" /></div>
+        <div><label style={S.label}>Subject</label>
+          <input style={S.input} value={compose.subject} onChange={e => setCompose(p => ({ ...p, subject: e.target.value }))} placeholder="Subject" /></div>
+        <div><label style={S.label}>Body</label>
+          <textarea style={{ ...S.input, minHeight: compact ? 120 : 160, resize: 'vertical' }} value={compose.body} onChange={e => setCompose(p => ({ ...p, body: e.target.value }))} placeholder="Write your email here, or tap 🤖 Max Draft…" /></div>
+        {sendResult && <div style={{ fontSize: 12, fontWeight: 700, color: sendResult.startsWith('✅') ? '#16a34a' : '#b91c1c' }}>{sendResult}</div>}
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button onClick={send} disabled={sending} style={{ ...S.btn(), flex: 1, opacity: sending ? 0.6 : 1 }}>{sending ? '⏳ Sending…' : '🚀 Send'}</button>
+          <button onClick={() => setCompose(null)} style={{ ...S.btn('#6b7280'), padding: '9px 14px' }}>✕</button>
         </div>
-      )}
+      </div>
     </div>
   );
 
@@ -2161,8 +2420,12 @@ function EmailTab() {
   if (openMsg) return (
     <div style={{ paddingTop: 20 }}>
       <button onClick={() => setOpenMsg(null)} style={{ background: 'none', border: 'none', fontSize: 13, fontWeight: 700, color: '#7c3aed', cursor: 'pointer', marginBottom: 12 }}>← Back to Inbox</button>
-
       <div style={S.card}>
+        {openMsg.account_email && (
+          <div style={{ fontSize: 10, fontWeight: 700, color: acctColor(openMsg.account_email), marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+            ● {openMsg.account_email}
+          </div>
+        )}
         <h3 style={{ margin: '0 0 4px', fontSize: 15, fontWeight: 800, lineHeight: 1.4 }}>{openMsg.subject}</h3>
         <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 8 }}>
           From: <strong>{openMsg.from?.name || openMsg.from?.address}</strong> &lt;{openMsg.from?.address}&gt;<br />
@@ -2172,107 +2435,75 @@ function EmailTab() {
           {openMsg.text || '(no text content)'}
         </div>
       </div>
-
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
         <button onClick={startReply} style={S.btn()}>↩ Reply</button>
         <button onClick={aiDraft} disabled={drafting} style={{ ...S.btn('#059669'), opacity: drafting ? 0.6 : 1 }}>
           {drafting ? '⏳ Drafting…' : '🤖 Max Draft Reply'}
         </button>
       </div>
-
-      {compose && (
-        <div style={{ ...S.card, marginTop: 12, border: '2px solid #7c3aed', background: '#faf5ff' }}>
-          <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 10, color: '#5b21b6' }}>✉️ {compose.replyUid ? 'Reply' : 'Compose'}</div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div>
-              <label style={S.label}>To</label>
-              <input style={S.input} value={compose.to} onChange={e => setCompose(p => ({ ...p, to: e.target.value }))} placeholder="recipient@email.com" />
-            </div>
-            <div>
-              <label style={S.label}>Subject</label>
-              <input style={S.input} value={compose.subject} onChange={e => setCompose(p => ({ ...p, subject: e.target.value }))} />
-            </div>
-            <div>
-              <label style={S.label}>Body</label>
-              <textarea style={{ ...S.input, minHeight: 140, resize: 'vertical' }} value={compose.body} onChange={e => setCompose(p => ({ ...p, body: e.target.value }))} />
-            </div>
-            {sendResult && <div style={{ fontSize: 12, fontWeight: 700, color: sendResult.startsWith('✅') ? '#16a34a' : '#b91c1c' }}>{sendResult}</div>}
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button onClick={send} disabled={sending} style={{ ...S.btn(), flex: 1, opacity: sending ? 0.6 : 1 }}>{sending ? '⏳ Sending…' : '🚀 Send'}</button>
-              <button onClick={() => setCompose(null)} style={{ ...S.btn('#6b7280'), padding: '9px 14px' }}>✕</button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ComposeArea />
     </div>
   );
 
   // ── Inbox ──
   return (
     <div style={{ paddingTop: 20 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 }}>
+      {/* Header row */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
         <div>
           <h2 style={{ margin: '0 0 2px', fontSize: 18, fontWeight: 700 }}>
             📬 Inbox
             {unread > 0 && <span style={{ marginLeft: 8, background: '#ef4444', color: '#fff', borderRadius: 20, padding: '1px 9px', fontSize: 12, fontWeight: 800 }}>{unread}</span>}
           </h2>
-          <p style={{ margin: 0, fontSize: 11, color: '#6b7280' }}>{account.email}</p>
         </div>
         <div style={{ display: 'flex', gap: 6 }}>
           <button onClick={startCompose} style={{ ...S.btn(), padding: '8px 14px', fontSize: 12 }}>✏️ Compose</button>
           <button onClick={() => load(true)} disabled={refreshing} style={{ ...S.btn('#6b7280'), padding: '8px 12px', fontSize: 12, opacity: refreshing ? 0.5 : 1 }}>🔄</button>
+          <button onClick={() => setConnectOpen(true)} style={{ ...S.btn('#059669'), padding: '8px 12px', fontSize: 12 }}>+ Add</button>
         </div>
       </div>
 
+      {/* Account selector tabs */}
+      <div style={{ display: 'flex', gap: 6, marginBottom: 14, overflowX: 'auto', paddingBottom: 2 }}>
+        <button onClick={() => switchAccount('all')} style={{
+          flexShrink: 0, padding: '5px 14px', borderRadius: 20, border: 'none', fontSize: 12, fontWeight: 600, cursor: 'pointer',
+          background: activeAcct === 'all' ? '#7c3aed' : '#f3f4f6', color: activeAcct === 'all' ? '#fff' : '#374151',
+        }}>All inboxes</button>
+        {accounts.map((a, i) => (
+          <button key={a.email} onClick={() => switchAccount(a.email)} style={{
+            flexShrink: 0, padding: '5px 14px', borderRadius: 20, border: 'none', fontSize: 12, fontWeight: 600, cursor: 'pointer',
+            background: activeAcct === a.email ? ACCT_COLORS[i % ACCT_COLORS.length] : '#f3f4f6',
+            color: activeAcct === a.email ? '#fff' : '#374151',
+          }}>
+            {a.display_name || a.email.split('@')[0]}
+          </button>
+        ))}
+      </div>
+
       {/* Compose drawer */}
-      {compose && !openMsg && (
-        <div style={{ ...S.card, border: '2px solid #7c3aed', background: '#faf5ff', marginBottom: 16 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-            <div style={{ fontWeight: 700, fontSize: 13, color: '#5b21b6' }}>✉️ New Email</div>
-            <button onClick={aiDraft} disabled={drafting} style={{ ...S.btn('#059669'), padding: '5px 12px', fontSize: 11, opacity: drafting ? 0.6 : 1 }}>
-              {drafting ? '⏳…' : '🤖 Max Draft'}
-            </button>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div>
-              <label style={S.label}>To</label>
-              <input style={S.input} value={compose.to} onChange={e => setCompose(p => ({ ...p, to: e.target.value }))} placeholder="recipient@email.com" />
-            </div>
-            <div>
-              <label style={S.label}>Subject</label>
-              <input style={S.input} value={compose.subject} onChange={e => setCompose(p => ({ ...p, subject: e.target.value }))} placeholder="Subject" />
-            </div>
-            <div>
-              <label style={S.label}>Body</label>
-              <textarea style={{ ...S.input, minHeight: 120, resize: 'vertical' }} value={compose.body} onChange={e => setCompose(p => ({ ...p, body: e.target.value }))} placeholder="Write your email here, or tap 🤖 Max Draft to let Max write it…" />
-            </div>
-            {sendResult && <div style={{ fontSize: 12, fontWeight: 700, color: sendResult.startsWith('✅') ? '#16a34a' : '#b91c1c' }}>{sendResult}</div>}
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button onClick={send} disabled={sending} style={{ ...S.btn(), flex: 1, opacity: sending ? 0.6 : 1 }}>{sending ? '⏳ Sending…' : '🚀 Send'}</button>
-              <button onClick={() => setCompose(null)} style={{ ...S.btn('#6b7280'), padding: '9px 14px' }}>✕</button>
-            </div>
-          </div>
-        </div>
-      )}
+      {compose && !openMsg && <ComposeArea compact />}
 
       {msgLoading && <div style={{ textAlign: 'center', padding: 20, color: '#9ca3af', fontSize: 13 }}>⏳ Loading message…</div>}
 
       {inbox.length === 0 ? (
         <div style={{ ...S.card, textAlign: 'center', padding: 32, color: '#9ca3af' }}>
           <div style={{ fontSize: 36, marginBottom: 8 }}>📭</div>
-          <div>Inbox is empty</div>
+          <div>No messages</div>
         </div>
       ) : (
-        inbox.map(msg => (
-          <div key={msg.uid} onClick={() => openMessage(msg)} style={{
-            ...S.card,
-            cursor: 'pointer',
-            borderLeft: msg.seen ? '1px solid #e5e7eb' : '4px solid #7c3aed',
+        inbox.map((msg, i) => (
+          <div key={`${msg.account_email}-${msg.uid}-${i}`} onClick={() => openMessage(msg)} style={{
+            ...S.card, cursor: 'pointer', padding: '12px 14px',
+            borderLeft: msg.seen ? '1px solid #e5e7eb' : `4px solid ${acctColor(msg.account_email || '')}`,
             background: msg.seen ? '#fff' : '#faf5ff',
-            padding: '12px 14px',
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
               <div style={{ flex: 1, minWidth: 0 }}>
+                {activeAcct === 'all' && msg.account_email && (
+                  <div style={{ fontSize: 9, fontWeight: 700, color: acctColor(msg.account_email), textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 2 }}>
+                    ● {msg.account_email}
+                  </div>
+                )}
                 <div style={{ fontSize: 13, fontWeight: msg.seen ? 500 : 800, color: '#111', marginBottom: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {msg.from?.name || msg.from?.address || 'Unknown'}
                 </div>
@@ -2288,11 +2519,24 @@ function EmailTab() {
         ))
       )}
 
-      <div style={{ textAlign: 'center', marginTop: 16, paddingBottom: 8 }}>
-        <button onClick={disconnect} style={{ background: 'none', border: 'none', fontSize: 11, color: '#9ca3af', cursor: 'pointer', textDecoration: 'underline' }}>
-          Disconnect {account.email}
-        </button>
+      {/* Account management */}
+      <div style={{ marginTop: 20, borderTop: '1px solid #f3f4f6', paddingTop: 14 }}>
+        <div style={{ fontSize: 11, fontWeight: 700, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 10 }}>Connected Inboxes</div>
+        {accounts.map((a, i) => (
+          <div key={a.email} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid #f3f4f6' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div style={{ width: 8, height: 8, borderRadius: '50%', background: ACCT_COLORS[i % ACCT_COLORS.length], flexShrink: 0 }} />
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 600 }}>{a.display_name || a.email}</div>
+                {a.display_name && <div style={{ fontSize: 11, color: '#9ca3af' }}>{a.email}</div>}
+              </div>
+            </div>
+            <button onClick={() => disconnect(a.email)} style={{ background: 'none', border: 'none', fontSize: 11, color: '#9ca3af', cursor: 'pointer', textDecoration: 'underline' }}>Disconnect</button>
+          </div>
+        ))}
       </div>
+
+      {connectOpen && <ConnectModal />}
     </div>
   );
 }

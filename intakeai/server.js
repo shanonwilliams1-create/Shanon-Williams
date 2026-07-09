@@ -27708,14 +27708,14 @@ Return ONLY valid JSON:
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// ── Max Email — send & read inbox ────────────────────────────────────────────
+// ── Max Email — multi-inbox send & read ──────────────────────────────────────
 
 async function ensureEmailAccountsTable() {
   if (!dbPool) return;
   await dbPool.query(`
     CREATE TABLE IF NOT EXISTS max_email_accounts (
       id              SERIAL PRIMARY KEY,
-      attorney_token  TEXT NOT NULL UNIQUE,
+      attorney_token  TEXT NOT NULL,
       email           TEXT NOT NULL,
       display_name    TEXT,
       imap_host       TEXT NOT NULL,
@@ -27726,12 +27726,36 @@ async function ensureEmailAccountsTable() {
       created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
+  // Migrate: drop old single-account constraint, add per-attorney-per-email constraint
+  await dbPool.query(`ALTER TABLE max_email_accounts DROP CONSTRAINT IF EXISTS max_email_accounts_attorney_token_key`).catch(() => {});
+  await dbPool.query(`
+    DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='max_email_accounts_attorney_email_key') THEN
+        ALTER TABLE max_email_accounts ADD CONSTRAINT max_email_accounts_attorney_email_key UNIQUE(attorney_token, email);
+      END IF;
+    END $$
+  `).catch(() => {});
 }
 
-async function getEmailAccount(attorney_token) {
-  if (!dbPool) return null;
+async function getEmailAccounts(attorney_token) {
+  if (!dbPool) return [];
   const { rows } = await dbPool.query(
-    `SELECT * FROM max_email_accounts WHERE attorney_token=$1`, [attorney_token]
+    `SELECT * FROM max_email_accounts WHERE attorney_token=$1 ORDER BY created_at`, [attorney_token]
+  );
+  return rows;
+}
+
+async function getEmailAccount(attorney_token, email) {
+  if (!dbPool) return null;
+  if (email) {
+    const { rows } = await dbPool.query(
+      `SELECT * FROM max_email_accounts WHERE attorney_token=$1 AND email=$2`, [attorney_token, email]
+    );
+    return rows[0] || null;
+  }
+  // Legacy: return first account
+  const { rows } = await dbPool.query(
+    `SELECT * FROM max_email_accounts WHERE attorney_token=$1 ORDER BY created_at LIMIT 1`, [attorney_token]
   );
   return rows[0] || null;
 }
@@ -27745,11 +27769,17 @@ const EMAIL_PROVIDERS = {
   custom:  { imap_host: '', imap_port: 993, smtp_host: '', smtp_port: 587 },
 };
 
-// GET /api/email/account — check if connected
+// GET /api/email/accounts — list all connected inboxes
+app.get('/api/email/accounts', requireAttorneyAuth, async (req, res) => {
+  const rows = await getEmailAccounts(req.attorney.attorney_token);
+  res.json({ accounts: rows.map(r => ({ id: r.id, email: r.email, display_name: r.display_name, imap_host: r.imap_host, created_at: r.created_at })) });
+});
+
+// GET /api/email/account — legacy: check if any connected (returns first)
 app.get('/api/email/account', requireAttorneyAuth, async (req, res) => {
-  const row = await getEmailAccount(req.attorney.attorney_token);
-  if (!row) return res.json({ connected: false });
-  res.json({ connected: true, email: row.email, display_name: row.display_name, imap_host: row.imap_host });
+  const rows = await getEmailAccounts(req.attorney.attorney_token);
+  if (!rows.length) return res.json({ connected: false });
+  res.json({ connected: true, email: rows[0].email, display_name: rows[0].display_name, imap_host: rows[0].imap_host, count: rows.length });
 });
 
 // POST /api/email/connect — save credentials
@@ -27775,65 +27805,92 @@ app.post('/api/email/connect', requireAttorneyAuth, async (req, res) => {
     await dbPool.query(
       `INSERT INTO max_email_accounts (attorney_token, email, display_name, imap_host, imap_port, smtp_host, smtp_port, credentials_enc)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-       ON CONFLICT (attorney_token) DO UPDATE
-         SET email=$2, display_name=$3, imap_host=$4, imap_port=$5, smtp_host=$6, smtp_port=$7, credentials_enc=$8`,
+       ON CONFLICT (attorney_token, email) DO UPDATE
+         SET display_name=$3, imap_host=$4, imap_port=$5, smtp_host=$6, smtp_port=$7, credentials_enc=$8`,
       [req.attorney.attorney_token, email, display_name || null, imapHost, imapPort, smtpHost, smtpPort, enc]
     );
     res.json({ ok: true, email });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// DELETE /api/email/account — disconnect
+// DELETE /api/email/account — disconnect one (pass email in body) or all
 app.delete('/api/email/account', requireAttorneyAuth, async (req, res) => {
   try {
-    await dbPool.query(`DELETE FROM max_email_accounts WHERE attorney_token=$1`, [req.attorney.attorney_token]);
+    const { email } = req.body || {};
+    if (email) {
+      await dbPool.query(`DELETE FROM max_email_accounts WHERE attorney_token=$1 AND email=$2`, [req.attorney.attorney_token, email]);
+    } else {
+      await dbPool.query(`DELETE FROM max_email_accounts WHERE attorney_token=$1`, [req.attorney.attorney_token]);
+    }
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/email/inbox — fetch last 30 messages
+// Fetch inbox messages from a single IMAP account row
+async function fetchImapInbox(row, folder = 'INBOX') {
+  const { ImapFlow } = await import('imapflow');
+  const creds = JSON.parse(vaultDecrypt(row.credentials_enc));
+  const client = new ImapFlow({ host: row.imap_host, port: row.imap_port, secure: true, auth: { user: creds.email, pass: creds.password }, logger: false });
+  await client.connect();
+  const lock = await client.getMailboxLock(folder);
+  const messages = [];
+  try {
+    const status = await client.status(folder, { messages: true, unseen: true });
+    const total = status.messages || 0;
+    if (total > 0) {
+      const start = Math.max(1, total - 29);
+      for await (const msg of client.fetch(`${start}:${total}`, { envelope: true, flags: true, bodyStructure: true })) {
+        messages.unshift({
+          seq: msg.seq,
+          uid: msg.uid,
+          account_email: row.email,
+          account_name: row.display_name || row.email,
+          from: msg.envelope.from?.[0] ? { name: msg.envelope.from[0].name, address: msg.envelope.from[0].address } : null,
+          subject: msg.envelope.subject || '(no subject)',
+          date: msg.envelope.date,
+          seen: msg.flags?.has('\\Seen') || false,
+          flagged: msg.flags?.has('\\Flagged') || false,
+        });
+      }
+    }
+  } finally { lock.release(); }
+  await client.logout();
+  return messages;
+}
+
+// GET /api/email/inbox — fetch messages; ?account=all|specific@email.com
 app.get('/api/email/inbox', requireAttorneyAuth, async (req, res) => {
   try {
     const folder = req.query.folder || 'INBOX';
-    const row = await getEmailAccount(req.attorney.attorney_token);
-    if (!row) return res.status(404).json({ error: 'No email account connected' });
-    const creds = JSON.parse(vaultDecrypt(row.credentials_enc));
+    const accountFilter = req.query.account || 'all';
+    const allRows = await getEmailAccounts(req.attorney.attorney_token);
+    if (!allRows.length) return res.status(404).json({ error: 'No email account connected' });
 
-    const { ImapFlow } = await import('imapflow');
-    const client = new ImapFlow({ host: row.imap_host, port: row.imap_port, secure: true, auth: { user: creds.email, pass: creds.password }, logger: false });
-    await client.connect();
+    const targetRows = accountFilter === 'all'
+      ? allRows
+      : allRows.filter(r => r.email === accountFilter);
+    if (!targetRows.length) return res.status(404).json({ error: 'Account not found' });
 
-    const lock = await client.getMailboxLock(folder);
-    const messages = [];
-    try {
-      const status = await client.status(folder, { messages: true, unseen: true });
-      const total = status.messages || 0;
-      if (total > 0) {
-        const start = Math.max(1, total - 29);
-        for await (const msg of client.fetch(`${start}:${total}`, { envelope: true, flags: true, bodyStructure: true })) {
-          messages.unshift({
-            seq: msg.seq,
-            uid: msg.uid,
-            from: msg.envelope.from?.[0] ? { name: msg.envelope.from[0].name, address: msg.envelope.from[0].address } : null,
-            subject: msg.envelope.subject || '(no subject)',
-            date: msg.envelope.date,
-            seen: msg.flags?.has('\\Seen') || false,
-            flagged: msg.flags?.has('\\Flagged') || false,
-          });
-        }
-      }
-    } finally { lock.release(); }
-    await client.logout();
+    // Fetch all inboxes in parallel
+    const results = await Promise.allSettled(targetRows.map(r => fetchImapInbox(r, folder)));
+    let messages = [];
+    for (const r of results) {
+      if (r.status === 'fulfilled') messages.push(...r.value);
+    }
+    // Sort by date descending, keep top 50
+    messages.sort((a, b) => new Date(b.date) - new Date(a.date));
+    messages = messages.slice(0, 50);
+
     res.json({ ok: true, messages, total_unseen: messages.filter(m => !m.seen).length });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/email/message/:uid — fetch full email body
+// GET /api/email/message/:uid — fetch full email body; ?account=email@x.com
 app.get('/api/email/message/:uid', requireAttorneyAuth, async (req, res) => {
   try {
     const uid = parseInt(req.params.uid);
     const folder = req.query.folder || 'INBOX';
-    const row = await getEmailAccount(req.attorney.attorney_token);
+    const row = await getEmailAccount(req.attorney.attorney_token, req.query.account || null);
     if (!row) return res.status(404).json({ error: 'No email account connected' });
     const creds = JSON.parse(vaultDecrypt(row.credentials_enc));
 
@@ -27870,13 +27927,13 @@ app.get('/api/email/message/:uid', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/email/send — send via attorney's own SMTP
+// POST /api/email/send — send via attorney's own SMTP; pass from_email to pick account
 app.post('/api/email/send', requireAttorneyAuth, async (req, res) => {
   try {
-    const { to, subject, body, html, reply_to_uid } = req.body;
+    const { to, subject, body, html, reply_to_uid, from_email } = req.body;
     if (!to || !subject || (!body && !html)) return res.status(400).json({ error: 'to, subject, and body required' });
 
-    const row = await getEmailAccount(req.attorney.attorney_token);
+    const row = await getEmailAccount(req.attorney.attorney_token, from_email || null);
     if (!row) return res.status(404).json({ error: 'No email account connected' });
     const creds = JSON.parse(vaultDecrypt(row.credentials_enc));
 
@@ -27907,7 +27964,8 @@ app.post('/api/email/ai-draft', requireAttorneyAuth, async (req, res) => {
     const { mode = 'reply', original_subject, original_from, original_body, instruction, tone = 'professional' } = req.body;
     if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
 
-    const row = await getEmailAccount(req.attorney.attorney_token);
+    const { from_email } = req.body;
+    const row = await getEmailAccount(req.attorney.attorney_token, from_email || null);
     const fromEmail = row?.email || req.attorney.email || '';
 
     const prompt = mode === 'reply'
@@ -27954,6 +28012,109 @@ Return ONLY valid JSON (no markdown):
     const raw = (d.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
     const draft = JSON.parse(raw);
     res.json({ ok: true, ...draft });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Voice Speaker Recognition ─────────────────────────────────────────────────
+
+async function ensureVoiceProfilesTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS max_voice_profiles (
+      id             SERIAL PRIMARY KEY,
+      attorney_token TEXT NOT NULL,
+      person_name    TEXT NOT NULL,
+      features       JSONB NOT NULL DEFAULT '[]',
+      sample_count   INTEGER NOT NULL DEFAULT 0,
+      last_seen      TIMESTAMPTZ DEFAULT NOW(),
+      created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT max_voice_profiles_token_name_key UNIQUE(attorney_token, person_name)
+    )
+  `);
+}
+
+// POST /api/voice/enroll — store/update voice fingerprint for a named person
+app.post('/api/voice/enroll', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { person_name, features } = req.body;
+    if (!person_name || !Array.isArray(features) || features.length === 0)
+      return res.status(400).json({ error: 'person_name and features array required' });
+
+    const existing = await dbPool.query(
+      `SELECT id, features, sample_count FROM max_voice_profiles WHERE attorney_token=$1 AND person_name=$2`,
+      [req.attorney.attorney_token, person_name]
+    );
+
+    if (existing.rows.length > 0) {
+      const old = existing.rows[0];
+      const count = old.sample_count;
+      const merged = features.map((v, i) => ((old.features[i] || 0) * count + v) / (count + 1));
+      await dbPool.query(
+        `UPDATE max_voice_profiles SET features=$1, sample_count=sample_count+1, last_seen=NOW() WHERE id=$2`,
+        [JSON.stringify(merged), old.id]
+      );
+    } else {
+      await dbPool.query(
+        `INSERT INTO max_voice_profiles (attorney_token, person_name, features, sample_count) VALUES ($1,$2,$3,1)`,
+        [req.attorney.attorney_token, person_name, JSON.stringify(features)]
+      );
+    }
+    res.json({ ok: true, person_name });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/voice/identify — compare feature vector against stored profiles
+app.post('/api/voice/identify', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { features } = req.body;
+    if (!Array.isArray(features) || features.length === 0)
+      return res.status(400).json({ error: 'features array required' });
+
+    const { rows } = await dbPool.query(
+      `SELECT id, person_name, features, sample_count FROM max_voice_profiles WHERE attorney_token=$1`,
+      [req.attorney.attorney_token]
+    );
+    if (!rows.length) return res.json({ identified: false });
+
+    let best = null, bestDist = Infinity;
+    for (const row of rows) {
+      const stored = row.features;
+      let dist = 0;
+      for (let i = 0; i < features.length; i++) dist += Math.pow(features[i] - (stored[i] || 0), 2);
+      dist = Math.sqrt(dist);
+      if (dist < bestDist) { bestDist = dist; best = row; }
+    }
+
+    // Require at least 3 training samples and distance within threshold
+    const THRESHOLD = 0.35;
+    if (best && bestDist <= THRESHOLD && best.sample_count >= 3) {
+      await dbPool.query(`UPDATE max_voice_profiles SET last_seen=NOW() WHERE id=$1`, [best.id]);
+      res.json({ identified: true, person_name: best.person_name, confidence: Math.round((1 - bestDist / THRESHOLD) * 100) });
+    } else {
+      res.json({ identified: false, closest: best?.person_name, distance: bestDist });
+    }
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/voice/profiles — list enrolled voice profiles
+app.get('/api/voice/profiles', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT id, person_name, sample_count, last_seen, created_at FROM max_voice_profiles WHERE attorney_token=$1 ORDER BY last_seen DESC`,
+      [req.attorney.attorney_token]
+    );
+    res.json({ profiles: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// DELETE /api/voice/profile/:id — remove a voice profile
+app.delete('/api/voice/profile/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query(
+      `DELETE FROM max_voice_profiles WHERE id=$1 AND attorney_token=$2`,
+      [req.params.id, req.attorney.attorney_token]
+    );
+    res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -28198,6 +28359,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureConnectorsTable())
     .then(() => ensureAutomationsTable())
     .then(() => ensureEmailAccountsTable())
+    .then(() => ensureVoiceProfilesTable())
     .then(() => ensureStickerTables())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))
