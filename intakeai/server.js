@@ -26982,6 +26982,143 @@ app.post('/api/social/draft', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Free-trial tracker ───────────────────────────────────────────────────────
+
+async function ensureTrialsTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS max_trials (
+      id             BIGSERIAL PRIMARY KEY,
+      attorney_token TEXT NOT NULL,
+      site_name      TEXT NOT NULL,
+      site_url       TEXT,
+      credential_id  BIGINT,
+      monthly_cost   TEXT,
+      trial_days     INTEGER,
+      trial_start    TIMESTAMPTZ DEFAULT NOW(),
+      trial_end      TIMESTAMPTZ,
+      status         TEXT DEFAULT 'active',
+      notified_7d    BOOLEAN DEFAULT FALSE,
+      notified_1d    BOOLEAN DEFAULT FALSE,
+      created_at     TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_max_trials_atty ON max_trials(attorney_token)`);
+}
+
+async function checkTrialExpiry() {
+  if (!dbPool) return;
+  try {
+    const rows = await dbPool.query(
+      `SELECT t.id, t.attorney_token, t.site_name, t.monthly_cost, t.trial_end,
+              t.notified_7d, t.notified_1d,
+              a.phone
+       FROM max_trials t
+       JOIN intakeai_attorneys a ON a.attorney_token = t.attorney_token
+       WHERE t.status = 'active' AND t.trial_end IS NOT NULL`
+    );
+    const now = new Date();
+    for (const row of rows.rows) {
+      const end = new Date(row.trial_end);
+      const daysLeft = Math.ceil((end - now) / (1000 * 60 * 60 * 24));
+      if (daysLeft <= 1 && !row.notified_1d) {
+        if (row.phone) {
+          const when = daysLeft <= 0 ? 'today' : 'tomorrow';
+          await sendSms(row.phone,
+            `⚠️ Max Trial Alert: Your ${row.site_name} trial expires ${when}${row.monthly_cost ? ` — ${row.monthly_cost} if you keep it` : ''}.\n\nOpen Max → Vault tab to Keep or Cancel.`
+          ).catch(() => {});
+        }
+        await dbPool.query(`UPDATE max_trials SET notified_1d=TRUE WHERE id=$1`, [row.id]);
+      } else if (daysLeft <= 7 && !row.notified_7d) {
+        if (row.phone) {
+          await sendSms(row.phone,
+            `📅 Max Trial Alert: Your ${row.site_name} free trial ends in ${daysLeft} day${daysLeft !== 1 ? 's' : ''}${row.monthly_cost ? ` — then ${row.monthly_cost}` : ''}.\n\nOpen Max → Vault tab to Keep or Cancel.`
+          ).catch(() => {});
+        }
+        await dbPool.query(`UPDATE max_trials SET notified_7d=TRUE WHERE id=$1`, [row.id]);
+      }
+      if (daysLeft < 0) {
+        await dbPool.query(`UPDATE max_trials SET status='expired' WHERE id=$1`, [row.id]);
+      }
+    }
+  } catch { /* never crash startup */ }
+}
+
+// Run expiry check once per hour
+setInterval(checkTrialExpiry, 60 * 60 * 1000);
+
+// List trials
+app.get('/api/trials', requireAttorneyAuth, async (req, res) => {
+  try {
+    await checkTrialExpiry();
+    const r = await dbPool.query(
+      `SELECT id, site_name, site_url, credential_id, monthly_cost, trial_days,
+              trial_start, trial_end, status, created_at
+       FROM max_trials WHERE attorney_token=$1 ORDER BY trial_end ASC NULLS LAST`,
+      [req.attorney.attorney_token]
+    );
+    const trials = r.rows.map(t => {
+      const daysLeft = t.trial_end
+        ? Math.ceil((new Date(t.trial_end) - new Date()) / (1000 * 60 * 60 * 24))
+        : null;
+      return { ...t, days_left: daysLeft };
+    });
+    res.json({ trials });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Create a trial record (called after a paid site sign-up is approved)
+app.post('/api/trials', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { site_name, site_url, credential_id, monthly_cost, trial_days } = req.body;
+    if (!site_name) return res.status(400).json({ error: 'site_name required' });
+    const trialEnd = trial_days
+      ? new Date(Date.now() + trial_days * 24 * 60 * 60 * 1000)
+      : null;
+    const r = await dbPool.query(
+      `INSERT INTO max_trials (attorney_token, site_name, site_url, credential_id, monthly_cost, trial_days, trial_end)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [req.attorney.attorney_token, site_name, site_url || null,
+       credential_id || null, monthly_cost || null, trial_days || null, trialEnd]
+    );
+    res.json({ ok: true, trial: r.rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Keep — attorney is aware and wants to continue paying
+app.post('/api/trials/:id/keep', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query(
+      `UPDATE max_trials SET status='kept' WHERE id=$1 AND attorney_token=$2`,
+      [req.params.id, req.attorney.attorney_token]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Cancel — remove the stored credential and mark trial cancelled
+app.post('/api/trials/:id/cancel', requireAttorneyAuth, async (req, res) => {
+  try {
+    const trial = await dbPool.query(
+      `SELECT credential_id FROM max_trials WHERE id=$1 AND attorney_token=$2`,
+      [req.params.id, req.attorney.attorney_token]
+    );
+    const { credential_id } = trial.rows[0] || {};
+    if (credential_id) {
+      await dbPool.query(
+        `DELETE FROM max_credentials WHERE id=$1 AND attorney_token=$2`,
+        [credential_id, req.attorney.attorney_token]
+      );
+    }
+    await dbPool.query(
+      `UPDATE max_trials SET status='cancelled' WHERE id=$1 AND attorney_token=$2`,
+      [req.params.id, req.attorney.attorney_token]
+    );
+    res.json({ ok: true, credential_removed: !!credential_id });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Sticker tables ────────────────────────────────────────────────────────────
 async function ensureStickerTables() {
   if (!dbPool) return;
   await dbPool.query(`CREATE TABLE IF NOT EXISTS max_sticker_subscriptions (
@@ -27218,6 +27355,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureBusinessCardTables())
     .then(() => ensureCredentialVaultTable())
     .then(() => ensureSocialTokensTable())
+    .then(() => ensureTrialsTable())
     .then(() => ensureStickerTables())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))

@@ -459,15 +459,16 @@ function TeacherTab({ attorney }) {
 }
 
 // Law firm accounts Max can set up automatically
+// paid: true  →  permission required + trial tracked automatically
 const LAW_FIRM_PACK = [
-  { name: 'Google Business Profile', url: 'https://business.google.com', task: 'create a new Google Business Profile for my law firm' },
-  { name: 'Yelp for Business',        url: 'https://biz.yelp.com/signup', task: 'sign up for a Yelp for Business account for my law firm' },
-  { name: 'Avvo',                     url: 'https://www.avvo.com/lawyers/signup', task: 'create a free attorney profile on Avvo' },
-  { name: 'FindLaw',                  url: 'https://lawyers.findlaw.com/signup', task: 'create a free attorney listing on FindLaw' },
-  { name: 'Justia',                   url: 'https://www.justia.com/lawyers/claim-profile', task: 'claim or create a lawyer profile on Justia' },
-  { name: 'Super Lawyers',            url: 'https://www.superlawyers.com/attorney/registration', task: 'register an attorney profile on Super Lawyers' },
-  { name: 'LinkedIn',                 url: 'https://www.linkedin.com/signup', task: 'create a LinkedIn account for my law firm' },
-  { name: 'Facebook Business',        url: 'https://www.facebook.com/pages/create', task: 'create a Facebook Business page for my law firm' },
+  { name: 'Google Business Profile', url: 'https://business.google.com',                      task: 'create a new Google Business Profile for my law firm' },
+  { name: 'Yelp for Business',        url: 'https://biz.yelp.com/signup',                      task: 'sign up for a Yelp for Business account for my law firm' },
+  { name: 'Avvo',                     url: 'https://www.avvo.com/lawyers/signup',               task: 'create a free attorney profile on Avvo', paid: true, trial_days: 30, monthly_cost: '$100–200/mo', note: 'Free profile available; premium placement requires billing info' },
+  { name: 'FindLaw',                  url: 'https://lawyers.findlaw.com/signup',                task: 'create an attorney listing on FindLaw',  paid: true, trial_days: 30, monthly_cost: '$50+/mo',     note: 'Lead generation plans require a credit card' },
+  { name: 'Justia',                   url: 'https://www.justia.com/lawyers/claim-profile',      task: 'claim or create a lawyer profile on Justia' },
+  { name: 'Super Lawyers',            url: 'https://www.superlawyers.com/attorney/registration', task: 'register an attorney profile on Super Lawyers', paid: true, trial_days: 14, monthly_cost: '$60+/mo', note: 'Premium badge requires a subscription after the trial' },
+  { name: 'LinkedIn',                 url: 'https://www.linkedin.com/signup',                   task: 'create a LinkedIn account for my law firm' },
+  { name: 'Facebook Business',        url: 'https://www.facebook.com/pages/create',             task: 'create a Facebook Business page for my law firm' },
 ];
 
 // Push a credential into the browser's built-in password manager (→ iCloud Keychain on iPhone Safari)
@@ -481,7 +482,7 @@ async function pushToKeychain(siteUrl, username, password, siteName) {
 }
 
 // ── VaultTab — credential vault + browser automation ─────────────────────────
-function VaultTab() {
+function VaultTab({ onBadgeChange }) {
   const [creds, setCreds]           = useState([]);
   const [loading, setLoading]       = useState(false);
   const [showPw, setShowPw]         = useState({});
@@ -505,18 +506,38 @@ function VaultTab() {
   const [browseTask, setBrowseTask] = useState('sign me up for an account');
   const [browseBusy, setBrowseBusy] = useState(false);
   const [browseResult, setBrowseResult] = useState(null);
+  // After a browse succeeds → offer trial tracking
+  const [browseTrialOpen, setBrowseTrialOpen] = useState(false);
+  const [browseTrialDays, setBrowseTrialDays] = useState('');
+  const [browseTrialCost, setBrowseTrialCost] = useState('');
+  const [browseTrialSaving, setBrowseTrialSaving] = useState(false);
 
   // Law firm pack
   const [packQueue, setPackQueue]     = useState([]);   // items queued to run
   const [packStatus, setPackStatus]   = useState({});   // name → 'pending'|'running'|'done'|'error'
   const [packRunning, setPackRunning] = useState(false);
+  // Permission gate for paid sites
+  const [permModal, setPermModal]     = useState(null);  // { items: [...paid items], onConfirm }
+
+  // Trial tracker
+  const [trials, setTrials]           = useState([]);
+  const [trialAction, setTrialAction] = useState({}); // id → 'keeping'|'cancelling'
 
   const load = async () => {
     setLoading(true);
     try {
-      const r = await fetch('/api/vault', { credentials: 'include' });
-      const d = await r.json();
-      if (r.ok) setCreds(d.credentials || []);
+      const [cr, tr] = await Promise.all([
+        fetch('/api/vault',   { credentials: 'include' }),
+        fetch('/api/trials',  { credentials: 'include' }),
+      ]);
+      if (cr.ok) { const d = await cr.json(); setCreds(d.credentials || []); }
+      if (tr.ok) {
+        const d = await tr.json();
+        const active = (d.trials || []).filter(t => t.status === 'active' || t.status === 'expiring');
+        setTrials(d.trials || []);
+        const expiring = (d.trials || []).filter(t => t.status === 'active' && t.days_left !== null && t.days_left <= 7).length;
+        onBadgeChange?.(expiring);
+      }
     } catch { /* ignore */ } finally { setLoading(false); }
   };
 
@@ -588,8 +609,23 @@ function VaultTab() {
     } catch (e) { setBrowseResult({ error: e.message }); } finally { setBrowseBusy(false); }
   };
 
+  // Create a trial record after a successful paid sign-up
+  const createTrial = async (item, credentialId) => {
+    await fetch('/api/trials', {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        site_name: item.name,
+        site_url: item.url,
+        credential_id: credentialId || null,
+        monthly_cost: item.monthly_cost || null,
+        trial_days: item.trial_days || null,
+      }),
+    }).catch(() => {});
+  };
+
   // Run law firm pack items one by one
-  const runPack = async (selected) => {
+  const runPack = async (selected, permittedPaid = new Set()) => {
     if (!selected.length) return;
     setPackRunning(true);
     const statusInit = {};
@@ -597,6 +633,10 @@ function VaultTab() {
     setPackStatus(statusInit);
 
     for (const item of selected) {
+      if (item.paid && !permittedPaid.has(item.name)) {
+        setPackStatus(v => ({ ...v, [item.name]: 'skipped' }));
+        continue;
+      }
       setPackStatus(v => ({ ...v, [item.name]: 'running' }));
       try {
         const r = await fetch('/api/teacher/browse', {
@@ -607,12 +647,69 @@ function VaultTab() {
         const d = await r.json();
         if (d.credentials_saved) {
           pushToKeychain(item.url, d.username || '', d.plan?.generated_password || '', item.name).catch(() => {});
+          if (item.paid) createTrial(item, d.credential_id || null);
         }
         setPackStatus(v => ({ ...v, [item.name]: d.ok ? 'done' : 'error' }));
       } catch { setPackStatus(v => ({ ...v, [item.name]: 'error' })); }
     }
     load();
     setPackRunning(false);
+  };
+
+  // Start pack — check for paid sites first
+  const startPack = () => {
+    const selected = LAW_FIRM_PACK.filter(i => packQueue.includes(i.name));
+    const paidItems = selected.filter(i => i.paid);
+    if (paidItems.length) {
+      setPermModal({
+        items: paidItems,
+        onConfirm: (approved) => {
+          setPermModal(null);
+          const permitted = new Set(approved.map(i => i.name));
+          runPack(selected, permitted);
+        },
+        onCancel: () => {
+          setPermModal(null);
+          runPack(selected, new Set()); // run free sites only
+        },
+      });
+    } else {
+      runPack(selected, new Set());
+    }
+  };
+
+  // Trial keep / cancel
+  const keepTrial = async (id) => {
+    setTrialAction(v => ({ ...v, [id]: 'keeping' }));
+    await fetch(`/api/trials/${id}/keep`, { method: 'POST', credentials: 'include' }).catch(() => {});
+    load();
+    setTrialAction(v => { const n = { ...v }; delete n[id]; return n; });
+  };
+
+  const cancelTrial = async (id) => {
+    setTrialAction(v => ({ ...v, [id]: 'cancelling' }));
+    await fetch(`/api/trials/${id}/cancel`, { method: 'POST', credentials: 'include' }).catch(() => {});
+    load();
+    setTrialAction(v => { const n = { ...v }; delete n[id]; return n; });
+  };
+
+  const saveBrowseTrial = async () => {
+    if (!browseResult?.site_name) return;
+    setBrowseTrialSaving(true);
+    await fetch('/api/trials', {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        site_name: browseResult.site_name,
+        site_url: browseUrl,
+        credential_id: browseResult.credential_id || null,
+        monthly_cost: browseTrialCost || null,
+        trial_days: browseTrialDays ? parseInt(browseTrialDays, 10) : null,
+      }),
+    }).catch(() => {});
+    setBrowseTrialOpen(false); setBrowseTrialDays(''); setBrowseTrialCost('');
+    setBrowseTrialSaving(false);
+    load();
   };
 
   const S = {
@@ -634,8 +731,129 @@ function VaultTab() {
 
   const hasKeychain = typeof window !== 'undefined' && !!window.PasswordCredential;
 
+  // Active trials (show all that aren't kept/cancelled)
+  const activeTrials = trials.filter(t => t.status === 'active' || t.status === 'expiring');
+
   return (
     <div style={{ paddingTop: 20 }}>
+
+      {/* ── Permission modal for paid sites ── */}
+      {permModal && (
+        <div style={{
+          position: 'fixed', inset: 0, zIndex: 200,
+          background: 'rgba(0,0,0,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20,
+        }}>
+          <div style={{ background: '#fff', borderRadius: 18, padding: 24, maxWidth: 400, width: '100%', boxShadow: '0 24px 80px rgba(0,0,0,0.4)' }}>
+            <h3 style={{ margin: '0 0 6px', fontSize: 17, fontWeight: 800 }}>💳 Paid Sites — Permission Required</h3>
+            <p style={{ margin: '0 0 14px', fontSize: 13, color: '#374151' }}>
+              These sites may charge money. Max found {permModal.items.length} in your selection.
+              Grant permission for each one you're OK with, or skip them.
+            </p>
+            {permModal.items.map(item => (
+              <div key={item.name} style={{
+                borderRadius: 10, padding: '10px 14px', marginBottom: 8,
+                background: '#fffbeb', border: '1px solid #fde68a',
+              }}>
+                <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 2 }}>{item.name}</div>
+                <div style={{ fontSize: 12, color: '#92400e', marginBottom: 2 }}>{item.note}</div>
+                <div style={{ fontSize: 12, color: '#6b7280' }}>
+                  {item.trial_days && <span>{item.trial_days}-day free trial · </span>}
+                  {item.monthly_cost && <span>then {item.monthly_cost}</span>}
+                </div>
+              </div>
+            ))}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 16 }}>
+              <button
+                onClick={() => permModal.onConfirm(permModal.items)}
+                style={{ ...S.btn('#d97706'), width: '100%', padding: '11px 0', fontSize: 14 }}>
+                ✅ Yes — Max can sign up for all of these
+              </button>
+              <button
+                onClick={permModal.onCancel}
+                style={{ ...S.btn('#6b7280'), width: '100%', padding: '11px 0', fontSize: 14 }}>
+                Skip paid sites — free ones only
+              </button>
+              <button
+                onClick={() => setPermModal(null)}
+                style={{ background: 'none', border: 'none', color: '#9ca3af', fontSize: 13, cursor: 'pointer', padding: '4px 0' }}>
+                Cancel everything
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Active trial tracker ── */}
+      {activeTrials.length > 0 && (
+        <div style={{ marginBottom: 20 }}>
+          <h3 style={{ margin: '0 0 10px', fontSize: 14, fontWeight: 700, color: '#111', display: 'flex', alignItems: 'center', gap: 8 }}>
+            ⏰ Free Trials
+            {activeTrials.filter(t => t.days_left !== null && t.days_left <= 7).length > 0 && (
+              <span style={{ background: '#f59e0b', color: '#fff', borderRadius: 20, padding: '1px 9px', fontSize: 11, fontWeight: 800 }}>
+                {activeTrials.filter(t => t.days_left !== null && t.days_left <= 7).length} expiring soon
+              </span>
+            )}
+          </h3>
+          {activeTrials.map(t => {
+            const urgent = t.days_left !== null && t.days_left <= 7;
+            const acting = trialAction[t.id];
+            return (
+              <div key={t.id} style={{
+                ...S.card,
+                border: `2px solid ${urgent ? '#f59e0b' : '#e5e7eb'}`,
+                background: urgent ? '#fffbeb' : '#fff',
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 6 }}>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: 14 }}>{t.site_name}</div>
+                    {t.monthly_cost && (
+                      <div style={{ fontSize: 12, color: '#6b7280', marginTop: 2 }}>
+                        {t.monthly_cost} after trial
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    {t.days_left !== null ? (
+                      <div style={{ fontWeight: 800, fontSize: 15, color: urgent ? '#d97706' : '#374151' }}>
+                        {t.days_left <= 0 ? 'Today!' : `${t.days_left}d left`}
+                      </div>
+                    ) : t.trial_end ? (
+                      <div style={{ fontSize: 12, color: '#6b7280' }}>
+                        Ends {new Date(t.trial_end).toLocaleDateString()}
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: 12, color: '#9ca3af' }}>No end date</div>
+                    )}
+                  </div>
+                </div>
+                {urgent && (
+                  <p style={{ margin: '0 0 8px', fontSize: 12, color: '#92400e', fontWeight: 600 }}>
+                    Do you want to keep this subscription or cancel it?
+                  </p>
+                )}
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    onClick={() => keepTrial(t.id)}
+                    disabled={!!acting}
+                    style={{ ...S.btn('#16a34a'), flex: 1, fontSize: 12, padding: '7px 0', opacity: acting ? 0.6 : 1 }}>
+                    {acting === 'keeping' ? 'Saving…' : '✅ Keep it'}
+                  </button>
+                  <button
+                    onClick={() => cancelTrial(t.id)}
+                    disabled={!!acting}
+                    style={{ ...S.btn('#dc2626'), flex: 1, fontSize: 12, padding: '7px 0', opacity: acting ? 0.6 : 1 }}>
+                    {acting === 'cancelling' ? 'Removing…' : '❌ Cancel & remove'}
+                  </button>
+                </div>
+                <p style={{ margin: '6px 0 0', fontSize: 10, color: '#9ca3af' }}>
+                  Started {new Date(t.trial_start).toLocaleDateString()}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {/* Header row */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
         <div>
@@ -683,8 +901,11 @@ function VaultTab() {
                     onChange={() => setPackQueue(q => checked ? q.filter(n => n !== item.name) : [...q, item.name])}
                   />
                   <span style={{ flex: 1, fontSize: 13, fontWeight: 500 }}>{item.name}</span>
+                  <span style={{ fontSize: 11, color: item.paid ? '#d97706' : '#6b7280' }}>
+                    {item.paid ? '💳 trial' : ''}
+                  </span>
                   <span style={{ fontSize: 12 }}>
-                    {st === 'running' ? '⏳' : st === 'done' ? '✅' : st === 'error' ? '❌' : st === 'pending' ? '⌛' : ''}
+                    {st === 'running' ? '⏳' : st === 'done' ? '✅' : st === 'error' ? '❌' : st === 'skipped' ? '⏭️' : st === 'pending' ? '⌛' : ''}
                   </span>
                 </label>
               );
@@ -696,7 +917,7 @@ function VaultTab() {
               Select All
             </button>
             <button
-              onClick={() => runPack(LAW_FIRM_PACK.filter(i => packQueue.includes(i.name)))}
+              onClick={startPack}
               disabled={packRunning || !packQueue.length}
               style={{ ...S.btn('#059669'), fontSize: 12, padding: '7px 14px', flex: 2, opacity: (!packQueue.length || packRunning) ? 0.5 : 1 }}>
               {packRunning ? '⏳ Max is working…' : `🚀 Set Up ${packQueue.length} Account${packQueue.length !== 1 ? 's' : ''}`}
@@ -727,17 +948,53 @@ function VaultTab() {
             </button>
           </form>
           {browseResult && (
-            <div style={{ marginTop: 12, padding: '10px 14px', borderRadius: 10, fontSize: 13,
-              background: browseResult.error ? '#fef2f2' : '#ecfdf5',
-              color: browseResult.error ? '#b91c1c' : '#065f46',
-              border: `1px solid ${browseResult.error ? '#fecaca' : '#a7f3d0'}`,
-            }}>
-              {browseResult.error
-                ? `❌ ${browseResult.error}${browseResult.hint ? ' — ' + browseResult.hint : ''}`
-                : browseResult.credentials_saved
-                  ? `✅ Signed up on ${browseResult.site_name} — login saved to Vault${hasKeychain ? ' + iPhone' : ''}!`
-                  : `ℹ️ ${browseResult.message || 'Done'}`
-              }
+            <div style={{ marginTop: 12 }}>
+              <div style={{ padding: '10px 14px', borderRadius: 10, fontSize: 13,
+                background: browseResult.error ? '#fef2f2' : '#ecfdf5',
+                color: browseResult.error ? '#b91c1c' : '#065f46',
+                border: `1px solid ${browseResult.error ? '#fecaca' : '#a7f3d0'}`,
+              }}>
+                {browseResult.error
+                  ? `❌ ${browseResult.error}${browseResult.hint ? ' — ' + browseResult.hint : ''}`
+                  : browseResult.credentials_saved
+                    ? `✅ Signed up on ${browseResult.site_name} — login saved to Vault${hasKeychain ? ' + iPhone' : ''}!`
+                    : `ℹ️ ${browseResult.message || 'Done'}`
+                }
+              </div>
+              {/* Trial tracking offer — shown after any successful sign-up */}
+              {browseResult.credentials_saved && !browseTrialOpen && (
+                <button onClick={() => setBrowseTrialOpen(true)}
+                  style={{ marginTop: 8, fontSize: 12, color: '#d97706', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 8, padding: '6px 12px', fontWeight: 600, cursor: 'pointer' }}>
+                  💳 Is this a free trial? Track it →
+                </button>
+              )}
+              {browseTrialOpen && (
+                <div style={{ marginTop: 8, padding: '12px 14px', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 10 }}>
+                  <p style={{ margin: '0 0 8px', fontSize: 12, fontWeight: 700, color: '#92400e' }}>
+                    Max will remind you before the trial ends and ask if you want to keep it or cancel.
+                  </p>
+                  <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+                    <div style={{ flex: 1 }}>
+                      <label style={S.label}>Trial length (days)</label>
+                      <input style={S.input} type="number" placeholder="30" value={browseTrialDays} onChange={e => setBrowseTrialDays(e.target.value)} />
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <label style={S.label}>Monthly cost after trial</label>
+                      <input style={S.input} placeholder="$49/mo" value={browseTrialCost} onChange={e => setBrowseTrialCost(e.target.value)} />
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button onClick={saveBrowseTrial} disabled={browseTrialSaving}
+                      style={{ ...S.btn('#d97706'), flex: 1, fontSize: 12, opacity: browseTrialSaving ? 0.6 : 1 }}>
+                      {browseTrialSaving ? 'Saving…' : '⏰ Track this trial'}
+                    </button>
+                    <button onClick={() => setBrowseTrialOpen(false)}
+                      style={{ ...S.btn('#6b7280'), padding: '9px 14px', fontSize: 12 }}>
+                      Skip
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1793,10 +2050,14 @@ export default function MaxDashboard() {
       .then(d => { if (d) setAttorney(d); })
       .catch(() => nav('/login'));
 
-    // Pre-load queue count so badge shows before opening Social tab
+    // Pre-load badge counts so they show before opening the tabs
     fetch('/api/social/queue', { credentials: 'include' })
       .then(r => r.ok ? r.json() : null)
       .then(d => { if (d) setSocialBadge((d.queue || []).length); })
+      .catch(() => {});
+    fetch('/api/trials', { credentials: 'include' })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (d) setVaultBadge((d.trials || []).filter(t => t.status === 'active' && t.days_left !== null && t.days_left <= 7).length); })
       .catch(() => {});
 
     const handler = e => { e.preventDefault(); setPwaPrompt(e); };
@@ -1818,6 +2079,7 @@ export default function MaxDashboard() {
   };
 
   const [socialBadge, setSocialBadge] = useState(0);
+  const [vaultBadge, setVaultBadge]   = useState(0);
 
   const TABS = [
     { id: 'teacher',  icon: '👨‍🏫', label: 'Max'      },
@@ -1897,6 +2159,16 @@ export default function MaxDashboard() {
                   lineHeight: 1,
                 }}>{socialBadge > 9 ? '9+' : socialBadge}</span>
               )}
+              {t.id === 'vault' && vaultBadge > 0 && (
+                <span style={{
+                  position: 'absolute', top: 2, right: 2,
+                  background: '#f59e0b', color: '#fff',
+                  borderRadius: '50%', width: 16, height: 16,
+                  fontSize: 10, fontWeight: 800,
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  lineHeight: 1,
+                }}>{vaultBadge > 9 ? '9+' : vaultBadge}</span>
+              )}
             </button>
           ))}
         </div>
@@ -1907,7 +2179,7 @@ export default function MaxDashboard() {
         {tab === 'teacher'  && <TeacherTab  attorney={attorney} />}
         {tab === 'briefing' && <BriefingTab attorney={attorney} />}
         {tab === 'social'   && <SocialTab onBadgeChange={setSocialBadge} />}
-        {tab === 'vault'    && <VaultTab />}
+        {tab === 'vault'    && <VaultTab onBadgeChange={setVaultBadge} />}
         {tab === 'fleet'    && <FleetTab />}
       </div>
 
