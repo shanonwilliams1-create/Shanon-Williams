@@ -2482,67 +2482,89 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
 
 
 
-// MULAW WAV container — 18-byte fmt chunk (non-PCM requires cbSize field per WAVE spec)
-function buildMulawWav(mulawData) {
-  const hdr = Buffer.allocUnsafe(46);        // 12 RIFF + 4+4+18 fmt + 4+4 data
+// Standard PCM WAV at 8kHz mono 16-bit — universally handled by Twilio, no non-PCM parsing needed.
+// Twilio transcodes PCM 8kHz → G.711 with no resampling (trivial encoding step only).
+function buildPcm8kWav(pcm8k) {
+  const hdr = Buffer.allocUnsafe(44);
   hdr.write('RIFF', 0, 'ascii');
-  hdr.writeUInt32LE(38 + mulawData.length, 4); // file_size - 8
+  hdr.writeUInt32LE(36 + pcm8k.length, 4);
   hdr.write('WAVE', 8, 'ascii');
   hdr.write('fmt ', 12, 'ascii');
-  hdr.writeUInt32LE(18, 16);     // fmt chunk = 18 bytes (non-PCM needs cbSize)
-  hdr.writeUInt16LE(7, 20);      // WAVE_FORMAT_MULAW
+  hdr.writeUInt32LE(16, 16);     // standard PCM fmt = 16 bytes (no cbSize needed)
+  hdr.writeUInt16LE(1, 20);      // WAVE_FORMAT_PCM
   hdr.writeUInt16LE(1, 22);      // mono
   hdr.writeUInt32LE(8000, 24);   // sample rate
-  hdr.writeUInt32LE(8000, 28);   // byte rate (8000 samples × 1 byte)
-  hdr.writeUInt16LE(1, 32);      // block align
-  hdr.writeUInt16LE(8, 34);      // bits per sample
+  hdr.writeUInt32LE(16000, 28);  // byte rate (8000 × 2 bytes)
+  hdr.writeUInt16LE(2, 32);      // block align (2 bytes per 16-bit sample)
+  hdr.writeUInt16LE(16, 34);     // 16-bit
+  hdr.write('data', 36, 'ascii');
+  hdr.writeUInt32LE(pcm8k.length, 40);
+  return Buffer.concat([hdr, pcm8k]);
+}
+
+// Downsample 16kHz 16-bit PCM → 8kHz 16-bit PCM by averaging pairs (box filter, 2:1)
+function downsample16kTo8k(pcm16) {
+  const n = Math.floor(pcm16.length / 4);
+  const out = Buffer.allocUnsafe(n * 2);
+  for (let i = 0; i < n; i++) {
+    const s0 = pcm16.readInt16LE(i * 4);
+    const s1 = pcm16.readInt16LE(i * 4 + 2);
+    out.writeInt16LE(Math.round((s0 + s1) / 2), i * 2);
+  }
+  return out;
+}
+
+// MULAW WAV container with correct 18-byte fmt chunk (non-PCM requires cbSize)
+function buildMulawWav(mulawData) {
+  const hdr = Buffer.allocUnsafe(46);
+  hdr.write('RIFF', 0, 'ascii');
+  hdr.writeUInt32LE(38 + mulawData.length, 4);
+  hdr.write('WAVE', 8, 'ascii');
+  hdr.write('fmt ', 12, 'ascii');
+  hdr.writeUInt32LE(18, 16);
+  hdr.writeUInt16LE(7, 20);      // WAVE_FORMAT_MULAW
+  hdr.writeUInt16LE(1, 22);      // mono
+  hdr.writeUInt32LE(8000, 24);
+  hdr.writeUInt32LE(8000, 28);
+  hdr.writeUInt16LE(1, 32);
+  hdr.writeUInt16LE(8, 34);
   hdr.writeUInt16LE(0, 36);      // cbSize = 0
   hdr.write('data', 38, 'ascii');
   hdr.writeUInt32LE(mulawData.length, 42);
   return Buffer.concat([hdr, mulawData]);
 }
 
-// Convert pcm_16000 (16-bit LE mono 16kHz) → 8kHz μ-law:
-// average pairs of samples (2:1 decimation with box filter) then G.711 encode
-function pcm16kToMulawBuf(pcm16) {
-  const n = Math.floor(pcm16.length / 4);
-  const out = Buffer.allocUnsafe(n);
-  for (let i = 0; i < n; i++) {
-    const s0 = pcm16.readInt16LE(i * 4);
-    const s1 = pcm16.readInt16LE(i * 4 + 2);
-    out[i] = linearToMulaw(Math.round((s0 + s1) / 2));
-  }
-  return out;
-}
-
 // Fetch TTS from ElevenLabs — returns { buf: Buffer, mime: string }
-// Format priority: ulaw_8000 (zero Twilio transcoding) → pcm_16000 (we encode μ-law)
-//   → mp3_44100_64 (Twilio transcodes; last resort, all plans)
+// Priority: ulaw_8000 (detect WAV vs raw, serve accordingly) →
+//           pcm_16000 (downsample to 8kHz, standard PCM WAV) →
+//           mp3_44100_64 (last resort, Twilio transcodes)
 async function fetchTtsEntry(text) {
   const voice_settings = { stability: 0.75, similarity_boost: 0.75, speed: 0.75 };
   const base    = `https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}/stream`;
   const headers = { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' };
   const body    = (fmt) => JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings, output_format: fmt });
 
-  // 1st: ulaw_8000 — native G.711 μ-law from ElevenLabs, wrapped in spec-compliant MULAW WAV
+  // 1st: ulaw_8000 — ElevenLabs may return raw μ-law bytes OR a MULAW WAV container.
+  // Detect by checking for RIFF header so we never double-wrap a WAV file.
   try {
     const r = await fetch(base, { method: 'POST', headers, body: body('ulaw_8000') });
     if (r.ok) {
       const raw = Buffer.from(await r.arrayBuffer());
-      console.log(`[tts] ulaw_8000 OK bytes=${raw.length}`);
-      return { buf: buildMulawWav(raw), mime: 'audio/wav' };
+      const isWav = raw.length >= 4 && raw.toString('ascii', 0, 4) === 'RIFF';
+      console.log(`[tts] ulaw_8000 OK bytes=${raw.length} isWav=${isWav}`);
+      return { buf: isWav ? raw : buildMulawWav(raw), mime: 'audio/wav' };
     }
     console.warn(`[tts] ulaw_8000 ${r.status}`);
   } catch (e) { console.warn('[tts] ulaw_8000:', e.message); }
 
-  // 2nd: pcm_16000 — downsample 2:1 + G.711 encode, wrap in MULAW WAV
+  // 2nd: pcm_16000 → downsample to 8kHz → standard PCM WAV (format tag 1, most compatible)
   try {
     const r = await fetch(base, { method: 'POST', headers, body: body('pcm_16000') });
     if (r.ok) {
-      const raw  = Buffer.from(await r.arrayBuffer());
-      const ulaw = pcm16kToMulawBuf(raw);
-      console.log(`[tts] pcm_16000 OK bytes=${raw.length} → mulaw ${ulaw.length} bytes`);
-      return { buf: buildMulawWav(ulaw), mime: 'audio/wav' };
+      const raw   = Buffer.from(await r.arrayBuffer());
+      const pcm8k = downsample16kTo8k(raw);
+      console.log(`[tts] pcm_16000 OK bytes=${raw.length} → pcm8k ${pcm8k.length} bytes`);
+      return { buf: buildPcm8kWav(pcm8k), mime: 'audio/wav' };
     }
     console.warn(`[tts] pcm_16000 ${r.status}`);
   } catch (e) { console.warn('[tts] pcm_16000:', e.message); }
