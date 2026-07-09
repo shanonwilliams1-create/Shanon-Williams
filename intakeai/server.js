@@ -26566,12 +26566,17 @@ async function ensureSocialTokensTable() {
       attorney_token TEXT NOT NULL,
       text           TEXT NOT NULL,
       image_url      TEXT,
+      video_path     TEXT,
       platforms      JSONB DEFAULT '[]',
       results        JSONB DEFAULT '[]',
+      status         TEXT DEFAULT 'pending_review',
       created_at     TIMESTAMPTZ DEFAULT NOW()
     )
   `);
   await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_social_posts_atty ON max_social_posts(attorney_token)`);
+  // Migrations for existing deployments
+  await dbPool.query(`ALTER TABLE max_social_posts ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'pending_review'`);
+  await dbPool.query(`ALTER TABLE max_social_posts ADD COLUMN IF NOT EXISTS video_path TEXT`);
 }
 
 // Twitter OAuth 1.0a header builder (uses crypto already imported)
@@ -26717,51 +26722,229 @@ app.delete('/api/social/tokens/:platform', requireAttorneyAuth, async (req, res)
 });
 
 // Post to all connected platforms (or a subset)
+// Helper: get system ffmpeg path
+function getFfmpegBin() {
+  return process.env.FFMPEG_PATH
+    || ['/run/current-system/sw/bin/ffmpeg', '/usr/bin/ffmpeg', '/usr/local/bin/ffmpeg', 'ffmpeg']
+      .find(p => { try { require('fs').accessSync(p); return true; } catch { return false; } })
+    || 'ffmpeg';
+}
+
+// Queue a post for approval (nothing goes live until attorney approves)
 app.post('/api/social/post', requireAttorneyAuth, async (req, res) => {
   try {
-    const { text, image_url, platforms: only } = req.body;
+    const { text, image_url, video_path, platforms: only } = req.body;
     if (!text?.trim()) return res.status(400).json({ error: 'Post text is required' });
 
-    // Fetch connected tokens
     const q = only?.length
-      ? await dbPool.query(`SELECT platform, tokens_enc FROM max_social_tokens WHERE attorney_token=$1 AND platform=ANY($2)`, [req.attorney.attorney_token, only])
-      : await dbPool.query(`SELECT platform, tokens_enc FROM max_social_tokens WHERE attorney_token=$1`, [req.attorney.attorney_token]);
+      ? await dbPool.query(`SELECT platform FROM max_social_tokens WHERE attorney_token=$1 AND platform=ANY($2)`, [req.attorney.attorney_token, only])
+      : await dbPool.query(`SELECT platform FROM max_social_tokens WHERE attorney_token=$1`, [req.attorney.attorney_token]);
 
-    if (!q.rows.length) return res.status(400).json({ error: 'No platforms connected. Add your API keys in the Social tab.' });
+    const platforms = q.rows.map(r => r.platform);
+    if (!platforms.length) return res.status(400).json({ error: 'No platforms connected.' });
+
+    const row = await dbPool.query(
+      `INSERT INTO max_social_posts (attorney_token, text, image_url, video_path, platforms, status)
+       VALUES ($1,$2,$3,$4,$5,'pending_review') RETURNING id`,
+      [req.attorney.attorney_token, text.trim(), image_url?.trim() || null,
+       video_path?.trim() || null, JSON.stringify(platforms)]
+    );
+
+    // SMS attorney: review needed
+    try {
+      const atty = await dbPool.query(`SELECT phone FROM intakeai_attorneys WHERE attorney_token=$1 LIMIT 1`, [req.attorney.attorney_token]);
+      if (atty.rows[0]?.phone) {
+        await sendSms(atty.rows[0].phone,
+          `📣 Max has a post ready for your review.\nPlatforms: ${platforms.join(', ')}\n\nOpen Max → Social tab to approve or skip.`);
+      }
+    } catch { /* never block */ }
+
+    res.json({ ok: true, status: 'pending_review', id: row.rows[0].id, platforms,
+      message: `Queued for your review on ${platforms.length} platform${platforms.length !== 1 ? 's' : ''}. You\'ll get a text — open Max to approve.` });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Pending approval queue
+app.get('/api/social/queue', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(
+      `SELECT id, text, image_url, video_path, platforms, created_at FROM max_social_posts
+       WHERE attorney_token=$1 AND status='pending_review' ORDER BY created_at DESC`,
+      [req.attorney.attorney_token]
+    );
+    res.json({ queue: r.rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Approve and actually post
+app.post('/api/social/approve/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    const post = await dbPool.query(
+      `SELECT * FROM max_social_posts WHERE id=$1 AND attorney_token=$2 AND status='pending_review'`,
+      [req.params.id, req.attorney.attorney_token]
+    );
+    if (!post.rows[0]) return res.status(404).json({ error: 'Post not found or already processed' });
+
+    const { text, image_url, video_path, platforms } = post.rows[0];
+    const platformList = Array.isArray(platforms) ? platforms : JSON.parse(platforms || '[]');
+
+    const tokenRows = await dbPool.query(
+      `SELECT platform, tokens_enc FROM max_social_tokens WHERE attorney_token=$1 AND platform=ANY($2)`,
+      [req.attorney.attorney_token, platformList]
+    );
 
     const results = await Promise.allSettled(
-      q.rows.map(async row => {
+      tokenRows.rows.map(async row => {
         const tokens = JSON.parse(vaultDecrypt(row.tokens_enc));
-        return postToSocialPlatform(row.platform, tokens, text.trim(), image_url?.trim() || null);
+        return postToSocialPlatform(row.platform, tokens, text, image_url, video_path);
       })
     );
 
     const summary = results.map((r, i) => ({
-      platform: q.rows[i].platform,
+      platform: tokenRows.rows[i].platform,
       ok: r.status === 'fulfilled',
       post_id: r.value?.post_id || null,
       error: r.reason?.message || null,
     }));
 
-    // Log to DB
     await dbPool.query(
-      `INSERT INTO max_social_posts (attorney_token, text, image_url, platforms, results)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [req.attorney.attorney_token, text.trim(), image_url?.trim() || null,
-       JSON.stringify(summary.map(s => s.platform)), JSON.stringify(summary)]
+      `UPDATE max_social_posts SET status='posted', results=$1 WHERE id=$2`,
+      [JSON.stringify(summary), req.params.id]
     );
 
     const succeeded = summary.filter(s => s.ok).length;
-    res.json({ ok: succeeded > 0, summary, message: `Posted to ${succeeded} of ${summary.length} platform${summary.length !== 1 ? 's' : ''}` });
+    res.json({ ok: true, summary, message: `Posted to ${succeeded} of ${summary.length} platform${summary.length !== 1 ? 's' : ''}` });
+
+    // Clean up temp video file after posting
+    if (video_path) { try { (await import('fs/promises')).unlink(video_path).catch(() => {}); } catch {} }
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// Recent posts
+// Reject / skip
+app.post('/api/social/reject/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(
+      `UPDATE max_social_posts SET status='rejected' WHERE id=$1 AND attorney_token=$2 RETURNING video_path`,
+      [req.params.id, req.attorney.attorney_token]
+    );
+    const vp = r.rows[0]?.video_path;
+    if (vp) { try { (await import('fs/promises')).unlink(vp).catch(() => {}); } catch {} }
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Serve temp video files for preview
+app.get('/api/social/video/:jobId/:filename', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { createReadStream } = await import('fs');
+    const { tmpdir } = await import('os');
+    const videoPath = join(tmpdir(), 'max-videos', req.params.jobId, req.params.filename);
+    res.setHeader('Content-Type', 'video/mp4');
+    createReadStream(videoPath).pipe(res);
+  } catch (e) { res.status(404).json({ error: 'Video not found' }); }
+});
+
+// ── Make a faceless marketing video ──────────────────────────────────────────
+app.post('/api/social/make-video', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { topic = 'our service', brand = 'IntakeAI', scene_count = 6, sec_per_scene = 5 } = req.body;
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    // 1. Claude writes the video script
+    const scriptResp = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({
+        model: MAX_MODEL, max_tokens: 900,
+        messages: [{ role: 'user', content: `Create a faceless ${scene_count * sec_per_scene}-second social media marketing video script for "${brand}" about: ${topic}.
+
+This is for TikTok/Instagram (portrait, 9:16 format). It must be COMPLETELY FACELESS — no people, no body parts, no hands.
+
+Return ONLY valid JSON (no markdown):
+{
+  "title": "catchy video title",
+  "caption": "social media caption with 3-5 hashtags",
+  "voiceover": "full script spoken text for the entire video",
+  "scenes": [
+    {
+      "scene_number": 1,
+      "duration_seconds": ${sec_per_scene},
+      "text_overlay": "Bold short text shown on screen — max 6 words",
+      "image_prompt": "Detailed Pollinations AI image prompt. MUST include: no people, no faces, no hands, no humans. Focus on visuals like: abstract graphics, text on screen, office objects, technology, logos, buildings, money, law books, icons, animations, landscapes."
+    }
+  ]
+}` }],
+      }),
+    });
+    const sd = await scriptResp.json();
+    if (!scriptResp.ok) throw new Error(sd.error?.message || 'Script generation failed');
+    const raw = (sd.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    const script = JSON.parse(raw);
+    const scenes = script.scenes || [];
+    if (!scenes.length) throw new Error('No scenes generated');
+
+    // 2. Download images from Pollinations AI
+    const { writeFile, mkdir } = await import('fs/promises');
+    const { tmpdir } = await import('os');
+    const jobId = randomBytes(8).toString('hex');
+    const jobDir = join(tmpdir(), 'max-videos', jobId);
+    await mkdir(jobDir, { recursive: true });
+
+    const imagePaths = [];
+    for (let i = 0; i < scenes.length; i++) {
+      const prompt = `${scenes[i].image_prompt}, no people, no faces, no humans, professional, cinematic, 4K`;
+      const imgUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1080&height=1920&nologo=true&seed=${Date.now() + i * 1000}`;
+      const imgResp = await fetch(imgUrl, { signal: AbortSignal.timeout(30000) });
+      if (!imgResp.ok) throw new Error(`Image ${i + 1} failed`);
+      const imgPath = join(jobDir, `scene_${i}.jpg`);
+      await writeFile(imgPath, Buffer.from(await imgResp.arrayBuffer()));
+      imagePaths.push({ path: imgPath, duration: scenes[i].duration_seconds || sec_per_scene });
+    }
+
+    // 3. Build ffmpeg slideshow
+    const outputPath = join(jobDir, 'video.mp4');
+    const n = imagePaths.length;
+    const ffBin = getFfmpegBin();
+
+    const inputs = imagePaths.flatMap(({ path, duration }) => ['-loop', '1', '-t', String(duration), '-i', path]);
+
+    const scaleFilters = imagePaths.map((_, i) =>
+      `[${i}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1[v${i}]`
+    ).join(';');
+    const concatStr = imagePaths.map((_, i) => `[v${i}]`).join('') + `concat=n=${n}:v=1:a=0[out]`;
+    const filterComplex = `${scaleFilters};${concatStr}`;
+
+    const { execFile } = await import('child_process');
+    const { promisify } = await import('util');
+    const execFileP = promisify(execFile);
+
+    await execFileP(ffBin, [
+      '-y', ...inputs,
+      '-filter_complex', filterComplex,
+      '-map', '[out]',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-r', '24', '-preset', 'fast',
+      outputPath,
+    ], { timeout: 180000 });
+
+    res.json({
+      ok: true,
+      job_id: jobId,
+      video_url: `/api/social/video/${jobId}/video.mp4`,
+      video_path: outputPath,
+      title: script.title,
+      caption: script.caption,
+      voiceover: script.voiceover,
+      scenes: scenes.map((s, i) => ({ ...s, image_path: imagePaths[i]?.path })),
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Recent posted content (for history)
 app.get('/api/social/posts', requireAttorneyAuth, async (req, res) => {
   try {
     const r = await dbPool.query(
-      `SELECT id, text, image_url, platforms, results, created_at FROM max_social_posts
-       WHERE attorney_token=$1 ORDER BY created_at DESC LIMIT 20`,
+      `SELECT id, text, image_url, video_path, platforms, results, status, created_at FROM max_social_posts
+       WHERE attorney_token=$1 AND status='posted' ORDER BY created_at DESC LIMIT 20`,
       [req.attorney.attorney_token]
     );
     res.json({ posts: r.rows });

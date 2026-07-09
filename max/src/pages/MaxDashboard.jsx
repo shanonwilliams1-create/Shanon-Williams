@@ -934,9 +934,10 @@ const PLATFORMS = [
 ];
 
 // ── SocialTab — post everywhere at once ──────────────────────────────────────
-function SocialTab() {
+function SocialTab({ onBadgeChange }) {
   const [connected, setConnected]     = useState([]);   // [{platform, connected_at}]
   const [posts, setPosts]             = useState([]);
+  const [queue, setQueue]             = useState([]);   // pending_review posts
   const [loading, setLoading]         = useState(true);
   const [connectOpen, setConnectOpen] = useState(null); // platform id
   const [tokenForm, setTokenForm]     = useState({});
@@ -954,15 +955,29 @@ function SocialTab() {
   const [draftTopic, setDraftTopic]   = useState('');
   const [drafting, setDrafting]       = useState(false);
 
+  // Video maker
+  const [videoTopic, setVideoTopic]   = useState('');
+  const [videoBrand, setVideoBrand]   = useState('');
+  const [makingVideo, setMakingVideo] = useState(false);
+  const [videoPreview, setVideoPreview] = useState(null); // server response: { video_url, title, caption, scenes }
+  const [videoProgress, setVideoProgress] = useState('');
+
+  // Queue actions
+  const [approvingId, setApprovingId] = useState(null);
+  const [rejectingId, setRejectingId] = useState(null);
+  const [approveResult, setApproveResult] = useState({}); // id → summary
+
   const load = async () => {
     setLoading(true);
     try {
-      const [tokR, postR] = await Promise.all([
+      const [tokR, postR, queueR] = await Promise.all([
         fetch('/api/social/tokens', { credentials: 'include' }),
         fetch('/api/social/posts',  { credentials: 'include' }),
+        fetch('/api/social/queue',  { credentials: 'include' }),
       ]);
-      if (tokR.ok)  { const d = await tokR.json();  setConnected(d.platforms || []); }
-      if (postR.ok) { const d = await postR.json(); setPosts(d.posts || []); }
+      if (tokR.ok)   { const d = await tokR.json();   setConnected(d.platforms || []); }
+      if (postR.ok)  { const d = await postR.json();  setPosts(d.posts || []); }
+      if (queueR.ok) { const d = await queueR.json(); const q = d.queue || []; setQueue(q); onBadgeChange?.(q.length); }
     } catch { /* ignore */ } finally { setLoading(false); }
   };
 
@@ -1009,6 +1024,62 @@ function SocialTab() {
     } catch { /* ignore */ } finally { setDrafting(false); }
   };
 
+  const makeVideo = async () => {
+    if (!videoTopic.trim()) return;
+    setMakingVideo(true);
+    setVideoPreview(null);
+    setVideoProgress('Writing script…');
+    try {
+      setVideoProgress('Generating images & building video…');
+      const r = await fetch('/api/social/make-video', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topic: videoTopic, brand: videoBrand.trim() || 'IntakeAI' }),
+      });
+      const d = await r.json();
+      if (r.ok) { setVideoPreview(d); setVideoProgress(''); }
+      else { setVideoProgress(''); alert(d.error || 'Video generation failed — check that ffmpeg is installed.'); }
+    } catch (e) { setVideoProgress(''); alert(e.message); } finally { setMakingVideo(false); }
+  };
+
+  const queueVideoPost = async () => {
+    if (!videoPreview) return;
+    setPosting(true);
+    setPostResult(null);
+    try {
+      const r = await fetch('/api/social/post', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: videoPreview.caption,
+          video_path: videoPreview.video_path,
+          platforms: targets.length ? targets : connected.map(c => c.platform),
+        }),
+      });
+      const d = await r.json();
+      setPostResult(d);
+      if (d.ok) { setVideoPreview(null); setVideoTopic(''); setVideoBrand(''); load(); }
+    } catch (e) { setPostResult({ error: e.message }); } finally { setPosting(false); }
+  };
+
+  const approve = async (id) => {
+    setApprovingId(id);
+    try {
+      const r = await fetch(`/api/social/approve/${id}`, { method: 'POST', credentials: 'include' });
+      const d = await r.json();
+      setApproveResult(prev => ({ ...prev, [id]: d }));
+      load();
+    } catch {} finally { setApprovingId(null); }
+  };
+
+  const rejectPost = async (id) => {
+    setRejectingId(id);
+    try {
+      await fetch(`/api/social/reject/${id}`, { method: 'POST', credentials: 'include' });
+      load();
+    } catch {} finally { setRejectingId(null); }
+  };
+
   const post = async () => {
     if (!postText.trim() || !targets.length) return;
     setPosting(true);
@@ -1042,6 +1113,191 @@ function SocialTab() {
       <p style={{ margin: '0 0 16px', fontSize: 12, color: '#6b7280' }}>
         Write once — Max posts to every platform at the same time.
       </p>
+
+      {/* ── Pending approval queue ── */}
+      {queue.length > 0 && (
+        <div style={{ marginBottom: 24 }}>
+          <h3 style={{ margin: '0 0 10px', fontSize: 14, fontWeight: 700, color: '#111', display: 'flex', alignItems: 'center', gap: 8 }}>
+            🔔 Waiting for Your Approval
+            <span style={{ background: '#ef4444', color: '#fff', borderRadius: 20, padding: '1px 9px', fontSize: 12, fontWeight: 800 }}>{queue.length}</span>
+          </h3>
+          {queue.map(item => {
+            const pList = Array.isArray(item.platforms) ? item.platforms : JSON.parse(item.platforms || '[]');
+            const result = approveResult[item.id];
+            return (
+              <div key={item.id} style={{ ...S.card, border: '2px solid #fbbf24', background: '#fffbeb' }}>
+                {/* Video preview */}
+                {item.video_path && (
+                  <video
+                    src={`/api/social/video/${item.video_path.split('/').slice(-2).join('/')}`}
+                    controls
+                    playsInline
+                    style={{ width: '100%', borderRadius: 10, marginBottom: 10, maxHeight: 320, background: '#000' }}
+                  />
+                )}
+
+                {/* Post text */}
+                <p style={{ margin: '0 0 8px', fontSize: 13, color: '#111', lineHeight: 1.5 }}>{item.text}</p>
+
+                {/* Platforms */}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 10 }}>
+                  {pList.map(pl => {
+                    const meta = PLATFORMS.find(x => x.id === pl);
+                    return (
+                      <span key={pl} style={{
+                        fontSize: 11, padding: '2px 8px', borderRadius: 10, fontWeight: 600,
+                        background: `${meta?.color || '#7c3aed'}20`, color: meta?.color || '#7c3aed',
+                      }}>
+                        {meta?.emoji} {pl}
+                      </span>
+                    );
+                  })}
+                </div>
+
+                {/* Approve result */}
+                {result && (
+                  <div style={{ marginBottom: 8 }}>
+                    {(result.summary || []).map(s => (
+                      <div key={s.platform} style={{
+                        display: 'flex', alignItems: 'center', gap: 6, padding: '4px 8px',
+                        borderRadius: 7, marginBottom: 3, fontSize: 11,
+                        background: s.ok ? '#f0fdf4' : '#fef2f2', color: s.ok ? '#065f46' : '#b91c1c',
+                      }}>
+                        <span>{s.ok ? '✅' : '❌'}</span>
+                        <span style={{ fontWeight: 600, textTransform: 'capitalize' }}>{s.platform}</span>
+                        {s.error && <span style={{ opacity: 0.7 }}>— {s.error}</span>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Action buttons */}
+                {!result && (
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                      onClick={() => approve(item.id)}
+                      disabled={approvingId === item.id}
+                      style={{ ...S.btn('#16a34a'), flex: 1, opacity: approvingId === item.id ? 0.6 : 1 }}>
+                      {approvingId === item.id ? 'Posting…' : '✅ Post it'}
+                    </button>
+                    <button
+                      onClick={() => rejectPost(item.id)}
+                      disabled={rejectingId === item.id}
+                      style={{ ...S.btn('#6b7280'), flex: 1, opacity: rejectingId === item.id ? 0.6 : 1 }}>
+                      {rejectingId === item.id ? 'Removing…' : '❌ Skip'}
+                    </button>
+                  </div>
+                )}
+
+                <p style={{ margin: '6px 0 0', fontSize: 10, color: '#9ca3af' }}>{new Date(item.created_at).toLocaleString()}</p>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ── Make a faceless video ── */}
+      {connected.length > 0 && (
+        <div style={{ ...S.card, border: '2px solid #7c3aed', background: '#faf5ff', marginBottom: 20 }}>
+          <h3 style={{ margin: '0 0 4px', fontSize: 15, fontWeight: 700, color: '#5b21b6' }}>🎬 Make a Video</h3>
+          <p style={{ margin: '0 0 12px', fontSize: 11, color: '#7c3aed' }}>
+            Max generates a faceless marketing video — no camera needed.
+          </p>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div>
+              <label style={S.label}>What's the video about?</label>
+              <input
+                style={S.input}
+                placeholder="e.g. 'IntakeAI helps law firms get more clients with AI intake'"
+                value={videoTopic}
+                onChange={e => setVideoTopic(e.target.value)}
+                disabled={makingVideo}
+              />
+            </div>
+            <div>
+              <label style={S.label}>Brand / Firm name</label>
+              <input
+                style={S.input}
+                placeholder="IntakeAI  (leave blank to use IntakeAI)"
+                value={videoBrand}
+                onChange={e => setVideoBrand(e.target.value)}
+                disabled={makingVideo}
+              />
+            </div>
+
+            {makingVideo && (
+              <div style={{
+                padding: '10px 14px', background: '#ede9fe', borderRadius: 10,
+                fontSize: 12, color: '#5b21b6', fontWeight: 600,
+                display: 'flex', alignItems: 'center', gap: 8,
+              }}>
+                <span style={{ animation: 'spin 1s linear infinite', display: 'inline-block' }}>⏳</span>
+                {videoProgress || 'Generating…  (this takes ~30–60 seconds)'}
+              </div>
+            )}
+
+            {!makingVideo && (
+              <button
+                onClick={makeVideo}
+                disabled={!videoTopic.trim()}
+                style={{ ...S.btn('#7c3aed'), opacity: !videoTopic.trim() ? 0.4 : 1 }}>
+                🎬 Make it
+              </button>
+            )}
+          </div>
+
+          {/* Video preview after generation */}
+          {videoPreview && !makingVideo && (
+            <div style={{ marginTop: 14 }}>
+              <video
+                src={videoPreview.video_url}
+                controls
+                playsInline
+                autoPlay
+                muted
+                style={{ width: '100%', borderRadius: 10, background: '#000', maxHeight: 340 }}
+              />
+              <h4 style={{ margin: '10px 0 4px', fontSize: 13, fontWeight: 700 }}>{videoPreview.title}</h4>
+              <p style={{ margin: '0 0 10px', fontSize: 12, color: '#374151', lineHeight: 1.5 }}>{videoPreview.caption}</p>
+
+              {/* Platform selector */}
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+                {connected.map(c => {
+                  const meta = PLATFORMS.find(p => p.id === c.platform);
+                  const sel = targets.includes(c.platform);
+                  return (
+                    <button key={c.platform}
+                      onClick={() => setTargets(t => sel ? t.filter(x => x !== c.platform) : [...t, c.platform])}
+                      style={{
+                        padding: '4px 11px', borderRadius: 20, fontSize: 11, fontWeight: 600, cursor: 'pointer',
+                        border: `2px solid ${sel ? meta?.color || '#7c3aed' : '#e5e7eb'}`,
+                        background: sel ? `${meta?.color || '#7c3aed'}15` : '#fff',
+                        color: sel ? (meta?.color || '#7c3aed') : '#9ca3af',
+                      }}>
+                      {meta?.emoji} {meta?.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  onClick={queueVideoPost}
+                  disabled={posting || !(targets.length || connected.length)}
+                  style={{ ...S.btn('#7c3aed'), flex: 1, opacity: posting ? 0.6 : 1 }}>
+                  {posting ? '⏳ Queuing…' : '🚀 Queue for Approval'}
+                </button>
+                <button
+                  onClick={() => setVideoPreview(null)}
+                  style={{ ...S.btn('#6b7280'), padding: '9px 14px' }}>
+                  ✕
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Platform connection grid */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 8, marginBottom: 20 }}>
@@ -1167,19 +1423,13 @@ function SocialTab() {
           </button>
 
           {postResult && (
-            <div style={{ marginTop: 10 }}>
-              {postResult.summary?.map(s => (
-                <div key={s.platform} style={{
-                  display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px',
-                  borderRadius: 8, marginBottom: 4, fontSize: 12,
-                  background: s.ok ? '#f0fdf4' : '#fef2f2',
-                  color: s.ok ? '#065f46' : '#b91c1c',
-                }}>
-                  <span>{s.ok ? '✅' : '❌'}</span>
-                  <span style={{ fontWeight: 600, textTransform: 'capitalize' }}>{s.platform}</span>
-                  {s.error && <span style={{ opacity: 0.8 }}>— {s.error}</span>}
-                </div>
-              ))}
+            <div style={{
+              marginTop: 10, padding: '10px 14px', borderRadius: 10, fontSize: 13,
+              background: postResult.ok ? '#f0fdf4' : '#fef2f2',
+              color: postResult.ok ? '#065f46' : '#b91c1c',
+              border: `1px solid ${postResult.ok ? '#bbf7d0' : '#fecaca'}`,
+            }}>
+              {postResult.message || postResult.error || (postResult.ok ? 'Queued for review.' : 'Something went wrong.')}
             </div>
           )}
         </div>
@@ -1543,6 +1793,12 @@ export default function MaxDashboard() {
       .then(d => { if (d) setAttorney(d); })
       .catch(() => nav('/login'));
 
+    // Pre-load queue count so badge shows before opening Social tab
+    fetch('/api/social/queue', { credentials: 'include' })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (d) setSocialBadge((d.queue || []).length); })
+      .catch(() => {});
+
     const handler = e => { e.preventDefault(); setPwaPrompt(e); };
     window.addEventListener('beforeinstallprompt', handler);
     window.addEventListener('appinstalled', () => setInstalled(true));
@@ -1560,6 +1816,8 @@ export default function MaxDashboard() {
     await fetch('/api/attorney/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
     nav('/login');
   };
+
+  const [socialBadge, setSocialBadge] = useState(0);
 
   const TABS = [
     { id: 'teacher',  icon: '👨‍🏫', label: 'Max'      },
@@ -1620,15 +1878,25 @@ export default function MaxDashboard() {
         }}>
           {TABS.map(t => (
             <button key={t.id} onClick={() => setTab(t.id)} style={{
-              padding: '8px 20px', borderRadius: 10, border: 'none', fontWeight: 600, fontSize: 13,
+              padding: '8px 16px', borderRadius: 10, border: 'none', fontWeight: 600, fontSize: 13,
               background: tab === t.id ? '#fff' : 'transparent',
               color: tab === t.id ? '#111' : '#9ca3af',
               boxShadow: tab === t.id ? '0 1px 4px rgba(0,0,0,0.08)' : 'none',
               transition: 'all 0.15s',
-              display: 'flex', alignItems: 'center', gap: 6,
+              display: 'flex', alignItems: 'center', gap: 5, position: 'relative',
             }}>
               <span>{t.icon}</span>
               <span>{t.label}</span>
+              {t.id === 'social' && socialBadge > 0 && (
+                <span style={{
+                  position: 'absolute', top: 2, right: 2,
+                  background: '#ef4444', color: '#fff',
+                  borderRadius: '50%', width: 16, height: 16,
+                  fontSize: 10, fontWeight: 800,
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  lineHeight: 1,
+                }}>{socialBadge > 9 ? '9+' : socialBadge}</span>
+              )}
             </button>
           ))}
         </div>
@@ -1638,7 +1906,7 @@ export default function MaxDashboard() {
       <div style={{ padding: '0 16px', maxWidth: 720, margin: '0 auto' }}>
         {tab === 'teacher'  && <TeacherTab  attorney={attorney} />}
         {tab === 'briefing' && <BriefingTab attorney={attorney} />}
-        {tab === 'social'   && <SocialTab />}
+        {tab === 'social'   && <SocialTab onBadgeChange={setSocialBadge} />}
         {tab === 'vault'    && <VaultTab />}
         {tab === 'fleet'    && <FleetTab />}
       </div>
