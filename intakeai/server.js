@@ -25394,6 +25394,19 @@ async function ensureCardWalletTable() {
   await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_card_wallet_atty ON max_card_wallet(attorney_token)`);
 }
 
+async function ensureBannersTable() {
+  if (!dbPool) return;
+  await dbPool.query(`CREATE TABLE IF NOT EXISTS max_banners (
+    id              BIGSERIAL PRIMARY KEY,
+    attorney_token  TEXT NOT NULL,
+    message         TEXT NOT NULL DEFAULT '',
+    gif_path        TEXT,
+    config_json     JSONB NOT NULL DEFAULT '{}',
+    created_at      TIMESTAMPTZ DEFAULT NOW()
+  )`);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_max_banners_atty ON max_banners(attorney_token)`);
+}
+
 // List wallet (masked by default)
 app.get('/api/wallet/cards', requireAttorneyAuth, async (req, res) => {
   try {
@@ -25445,6 +25458,199 @@ app.post('/api/wallet/save', requireAttorneyAuth, async (req, res) => {
 app.delete('/api/wallet/:id', requireAttorneyAuth, async (req, res) => {
   try {
     await dbPool.query(`DELETE FROM max_card_wallet WHERE id=$1 AND attorney_token=$2`, [req.params.id, req.attorney.attorney_token]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Social Media Banner GIF Generator ─────────────────────────────────────────
+
+// List user's banners
+app.get('/api/banner/mine', requireAttorneyAuth, async (req, res) => {
+  try {
+    if (!dbPool) return res.json({ banners: [] });
+    const r = await dbPool.query(
+      `SELECT id, message, config_json, created_at FROM max_banners WHERE attorney_token=$1 ORDER BY created_at DESC LIMIT 20`,
+      [req.attorney.attorney_token]
+    );
+    res.json({ banners: r.rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Generate scrolling marquee banner GIF
+app.post('/api/banner/generate', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { attorney_token } = req.attorney;
+    const {
+      message = 'Tap to connect!',
+      bg_color    = '#1e1b4b',
+      text_color  = '#ffffff',
+      accent_color = '#7c3aed',
+      font_size   = 32,
+      emoji       = '',
+      speed       = 'normal', // 'slow' | 'normal' | 'fast'
+    } = req.body;
+
+    if (!message.trim()) return res.status(400).json({ error: 'Message required' });
+
+    const { writeFile, mkdir, rm } = await import('fs/promises');
+    const { tmpdir } = await import('os');
+    const { execFile } = await import('child_process');
+    const { promisify } = await import('util');
+    const execFileP = promisify(execFile);
+    const ffBin = getFfmpegBin();
+
+    let pw, chromium;
+    try { pw = await import('playwright-core'); chromium = pw.chromium; }
+    catch { return res.status(503).json({ error: 'Browser not available on this server' }); }
+
+    const CHROMIUM_PATHS = [
+      process.env.CHROMIUM_PATH,
+      '/usr/bin/chromium-browser', '/usr/bin/chromium',
+      '/usr/bin/google-chrome', '/opt/pw-browsers/chromium',
+    ].filter(Boolean);
+    let executablePath;
+    for (const p of CHROMIUM_PATHS) {
+      try { const { accessSync } = await import('fs'); accessSync(p); executablePath = p; break; } catch {}
+    }
+
+    const fs2 = msg => font_size ? parseInt(font_size) : 32;
+    const fz = Math.max(20, Math.min(60, parseInt(font_size) || 32));
+    const W = 600, H = 110;
+    const numFrames = speed === 'fast' ? 40 : speed === 'slow' ? 80 : 60;
+    const fps = 15;
+
+    // Build display text: emoji prefix + message, repeated 3× for seamless wrap
+    const displayText = (emoji ? emoji + ' ' : '') + message.trim();
+    const escapedText = displayText.replace(/'/g, "\\'").replace(/"/g, '&quot;');
+
+    const html = `<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{width:${W}px;height:${H}px;overflow:hidden;background:${escapeHtml(bg_color)}}
+.track{
+  display:inline-flex;align-items:center;height:${H}px;
+  white-space:nowrap;will-change:transform;
+}
+.word{
+  font-family:-apple-system,system-ui,'Segoe UI',Helvetica,sans-serif;
+  font-size:${fz}px;font-weight:800;
+  color:${escapeHtml(text_color)};
+  letter-spacing:-0.5px;
+  padding:0 48px;
+}
+.dot{
+  width:8px;height:8px;border-radius:50%;
+  background:${escapeHtml(accent_color)};flex-shrink:0;
+}
+</style>
+</head>
+<body>
+<div id="track" class="track">
+  <span id="copy1" class="word">${escapedText}</span>
+  <span class="dot"></span>
+  <span class="word">${escapedText}</span>
+  <span class="dot"></span>
+  <span class="word">${escapedText}</span>
+  <span class="dot"></span>
+</div>
+</body></html>`;
+
+    const jobId = `${attorney_token}_${Date.now()}`;
+    const jobDir = join(tmpdir(), 'max-banners', jobId);
+    await mkdir(jobDir, { recursive: true });
+
+    const browser = await chromium.launch({
+      headless: true,
+      args: ['--no-sandbox','--disable-setuid-sandbox','--disable-dev-shm-usage'],
+      ...(executablePath ? { executablePath } : {}),
+    });
+
+    const frameFiles = [];
+    try {
+      const page = await browser.newPage();
+      await page.setViewportSize({ width: W, height: H });
+      await page.setContent(html, { waitUntil: 'domcontentloaded' });
+      await page.waitForTimeout(200);
+
+      // Measure one copy's width for seamless loop
+      const oneWidth = await page.evaluate(() => {
+        const copy1 = document.getElementById('copy1');
+        return copy1 ? copy1.getBoundingClientRect().width : 200;
+      });
+      // Add dot width (8px) + its padding (included in track spacing)
+      const dotWidth = 8 + 48; // dot + its padding from copy's right-pad overlap
+      const cycleWidth = oneWidth + dotWidth;
+
+      for (let i = 0; i < numFrames; i++) {
+        const offset = (cycleWidth * i / numFrames);
+        await page.evaluate((off) => {
+          document.getElementById('track').style.transform = `translateX(-${off}px)`;
+        }, offset);
+        const fp = join(jobDir, `frame_${String(i).padStart(3, '0')}.png`);
+        await page.screenshot({ path: fp, clip: { x: 0, y: 0, width: W, height: H } });
+        frameFiles.push(fp);
+      }
+    } finally {
+      await browser.close();
+    }
+
+    // Two-pass palette GIF
+    const palettePath = join(jobDir, 'palette.png');
+    const gifPath     = join(jobDir, 'banner.gif');
+    await execFileP(ffBin, [
+      '-y', '-framerate', String(fps), '-i', join(jobDir, 'frame_%03d.png'),
+      '-vf', 'palettegen=max_colors=256', palettePath,
+    ], { timeout: 60000 });
+    await execFileP(ffBin, [
+      '-y', '-framerate', String(fps), '-i', join(jobDir, 'frame_%03d.png'),
+      '-i', palettePath,
+      '-lavfi', 'paletteuse=dither=bayer',
+      '-loop', '0',
+      gifPath,
+    ], { timeout: 60000 });
+
+    const config = { bg_color, text_color, accent_color, font_size: fz, emoji, speed };
+    const r = await dbPool.query(
+      `INSERT INTO max_banners (attorney_token, message, gif_path, config_json)
+       VALUES ($1,$2,$3,$4) RETURNING id`,
+      [attorney_token, message.trim(), gifPath, JSON.stringify(config)]
+    );
+    const bannerId = r.rows[0].id;
+
+    for (const f of frameFiles) { rm(f).catch(() => {}); }
+    rm(palettePath).catch(() => {});
+
+    res.json({ ok: true, id: bannerId, gif_url: `/api/banner/${bannerId}/gif?t=${Date.now()}` });
+  } catch (e) {
+    console.error('[banner/generate]', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Serve banner GIF (public)
+app.get('/api/banner/:id/gif', async (req, res) => {
+  try {
+    if (!dbPool) return res.status(503).send('DB not ready');
+    const r = await dbPool.query(`SELECT gif_path FROM max_banners WHERE id=$1`, [req.params.id]);
+    if (!r.rows[0]?.gif_path) return res.status(404).send('Not found');
+    const { createReadStream } = await import('fs');
+    const { stat } = await import('fs/promises');
+    await stat(r.rows[0].gif_path);
+    res.setHeader('Content-Type', 'image/gif');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    createReadStream(r.rows[0].gif_path).pipe(res);
+  } catch { res.status(404).send('GIF not available'); }
+});
+
+// Delete a banner
+app.delete('/api/banner/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    const r = await dbPool.query(
+      `DELETE FROM max_banners WHERE id=$1 AND attorney_token=$2 RETURNING gif_path`,
+      [req.params.id, req.attorney.attorney_token]
+    );
+    if (r.rows[0]?.gif_path) { const { rm } = await import('fs/promises'); rm(r.rows[0].gif_path).catch(() => {}); }
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -28860,6 +29066,16 @@ app.get('/c/:token', async (req, res) => {
       text-decoration:none;box-shadow:0 8px 30px rgba(124,58,237,0.4);cursor:pointer}
     .mark{margin-top:20px;font-size:10px;color:rgba(255,255,255,0.2);letter-spacing:2px;
       text-transform:uppercase;text-align:center}
+    .refer-block{width:100%;max-width:400px;margin-top:28px;padding:20px;
+      background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);
+      border-radius:16px;text-align:center}
+    .refer-block .rb-eyebrow{font-size:10px;letter-spacing:2px;text-transform:uppercase;
+      color:rgba(255,255,255,0.35);margin-bottom:8px}
+    .refer-block .rb-headline{font-size:18px;font-weight:800;color:#fff;letter-spacing:-0.3px;line-height:1.25}
+    .refer-block .rb-sub{font-size:13px;color:rgba(255,255,255,0.55);margin-top:6px;line-height:1.5}
+    .refer-block .rb-cta{display:inline-block;margin-top:16px;padding:12px 28px;
+      background:${accent};color:#fff;border-radius:30px;font-size:14px;font-weight:800;
+      text-decoration:none;letter-spacing:0.2px;box-shadow:0 4px 18px rgba(124,58,237,0.35)}
   </style>
 </head>
 <body>
@@ -28877,6 +29093,12 @@ app.get('/c/:token', async (req, res) => {
     </div>
   </div>
   <a href="/api/card/${token}/vcf" class="save-btn">💾 Save to Contacts</a>
+  <div class="refer-block">
+    <div class="rb-eyebrow">Received this card?</div>
+    <div class="rb-headline">Get your own animated digital card + wallet</div>
+    <div class="rb-sub">Store contacts, hide numbers, and send your card anywhere — powered by MAX AI.</div>
+    <a href="/" class="rb-cta">Get MAX Free →</a>
+  </div>
   <div class="mark">Sent with MAX</div>
 </body>
 </html>`);
@@ -28887,6 +29109,13 @@ app.get('/c/:token', async (req, res) => {
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
 // ── Static frontend ───────────────────────────────────────────────────────────
+// MAX standalone app at /m/*
+const MAX_DIST = join(__dirname, '..', 'max', 'dist');
+app.use('/m', express.static(MAX_DIST));
+app.get('/m', (_req, res) => res.sendFile(join(MAX_DIST, 'index.html')));
+app.get('/m/*', (_req, res) => res.sendFile(join(MAX_DIST, 'index.html')));
+
+// Main intakeai SPA
 app.use(express.static(join(__dirname, 'dist')));
 app.get('*', (_req, res) => {
   res.sendFile(join(__dirname, 'dist', 'index.html'));
@@ -28961,6 +29190,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureEmailAccountsTable())
     .then(() => ensureVoiceProfilesTable())
     .then(() => ensureCardWalletTable())
+    .then(() => ensureBannersTable())
     .then(() => ensureStickerTables())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))

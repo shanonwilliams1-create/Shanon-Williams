@@ -4,7 +4,7 @@ import MaxDashboard from './pages/MaxDashboard.jsx';
 
 export default function App() {
   return (
-    <BrowserRouter>
+    <BrowserRouter basename="/m">
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="*"      element={<MaxDashboard />} />

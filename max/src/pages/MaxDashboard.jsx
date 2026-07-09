@@ -2541,6 +2541,222 @@ function EmailTab() {
   );
 }
 
+// ── BannerTab — scrolling social media comment banner GIF ────────────────────
+function BannerTab() {
+  const [message, setMessage]       = useState('Tap to connect with me!');
+  const [emoji, setEmoji]           = useState('🔥');
+  const [bgColor, setBgColor]       = useState('#1e1b4b');
+  const [textColor, setTextColor]   = useState('#ffffff');
+  const [accentColor, setAccentColor] = useState('#7c3aed');
+  const [fontSize, setFontSize]     = useState(32);
+  const [speed, setSpeed]           = useState('normal');
+  const [generating, setGenerating] = useState(false);
+  const [gifUrl, setGifUrl]         = useState(null);
+  const [bannerId, setBannerId]     = useState(null);
+  const [banners, setBanners]       = useState([]);
+  const [err, setErr]               = useState('');
+
+  const EMOJI_OPTS = ['🔥','⚡','✨','💎','🚀','👑','💼','🤝','📲','🎯','🌟','💬',''];
+  const BG_PRESETS = [
+    { label: 'Deep Purple', bg: '#1e1b4b', text: '#ffffff', accent: '#7c3aed' },
+    { label: 'Midnight',    bg: '#0f172a', text: '#ffffff', accent: '#38bdf8' },
+    { label: 'Forest',      bg: '#052e16', text: '#ffffff', accent: '#22c55e' },
+    { label: 'Rose Gold',   bg: '#1c0a0a', text: '#fff7ed', accent: '#f43f5e' },
+    { label: 'Gold Black',  bg: '#111827', text: '#fbbf24', accent: '#f59e0b' },
+    { label: 'White Clean', bg: '#f8fafc', text: '#1e293b', accent: '#6366f1' },
+  ];
+
+  const loadBanners = async () => {
+    try {
+      const r = await fetch('/api/banner/mine', { credentials: 'include' });
+      if (r.ok) { const d = await r.json(); setBanners(d.banners || []); }
+    } catch {}
+  };
+
+  useState(() => { loadBanners(); }, []);
+
+  const generate = async () => {
+    if (!message.trim()) return;
+    setErr(''); setGenerating(true); setGifUrl(null);
+    try {
+      const r = await fetch('/api/banner/generate', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message, emoji, bg_color: bgColor, text_color: textColor, accent_color: accentColor, font_size: fontSize, speed }),
+      });
+      const d = await r.json();
+      if (!r.ok) { setErr(d.error || 'Generation failed'); return; }
+      setGifUrl(d.gif_url); setBannerId(d.id);
+      await loadBanners();
+    } catch (e) { setErr(e.message); }
+    finally { setGenerating(false); }
+  };
+
+  const deleteBanner = async (id) => {
+    try {
+      await fetch(`/api/banner/${id}`, { method: 'DELETE', credentials: 'include' });
+      setBanners(b => b.filter(x => x.id !== id));
+      if (id === bannerId) { setGifUrl(null); setBannerId(null); }
+    } catch {}
+  };
+
+  const applyPreset = (p) => { setBgColor(p.bg); setTextColor(p.text); setAccentColor(p.accent); };
+
+  return (
+    <div style={{ paddingTop: 16 }}>
+      <div style={{ marginBottom: 20 }}>
+        <h2 style={{ fontSize: 20, fontWeight: 800, color: '#1e1b4b', margin: 0 }}>Social Banner GIF</h2>
+        <p style={{ fontSize: 13, color: '#6b7280', marginTop: 4 }}>
+          A looping scrolling GIF — drop it in comments to catch every eye.
+        </p>
+      </div>
+
+      {err && (
+        <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 10, padding: '10px 14px', fontSize: 13, color: '#b91c1c', marginBottom: 14 }}>{err}</div>
+      )}
+
+      {/* Message input */}
+      <div style={{ marginBottom: 14 }}>
+        <label style={{ fontSize: 12, fontWeight: 700, color: '#374151', display: 'block', marginBottom: 5 }}>Message Text</label>
+        <input
+          value={message} onChange={e => setMessage(e.target.value)} maxLength={80}
+          placeholder="Tap to connect with me!"
+          style={{ width: '100%', padding: '10px 12px', border: '1px solid #d1d5db', borderRadius: 10, fontSize: 14 }}
+        />
+        <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 3 }}>{message.length}/80 characters</div>
+      </div>
+
+      {/* Emoji prefix */}
+      <div style={{ marginBottom: 14 }}>
+        <label style={{ fontSize: 12, fontWeight: 700, color: '#374151', display: 'block', marginBottom: 6 }}>Emoji Prefix</label>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {EMOJI_OPTS.map(e => (
+            <button key={e || 'none'} onClick={() => setEmoji(e)}
+              style={{ padding: '6px 10px', borderRadius: 8, border: `2px solid ${emoji === e ? '#7c3aed' : '#e5e7eb'}`,
+                background: emoji === e ? '#f5f3ff' : '#fff', fontSize: e ? 20 : 13, cursor: 'pointer',
+                color: e ? 'inherit' : '#9ca3af', fontWeight: e ? 'normal' : 600 }}>
+              {e || 'None'}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Color presets */}
+      <div style={{ marginBottom: 14 }}>
+        <label style={{ fontSize: 12, fontWeight: 700, color: '#374151', display: 'block', marginBottom: 6 }}>Color Theme</label>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 8 }}>
+          {BG_PRESETS.map(p => (
+            <button key={p.label} onClick={() => applyPreset(p)}
+              style={{ padding: '8px 6px', borderRadius: 10,
+                border: `2px solid ${bgColor === p.bg ? '#7c3aed' : '#e5e7eb'}`,
+                background: p.bg, cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: p.text }}>{p.label}</span>
+              <div style={{ width: 16, height: 6, borderRadius: 3, background: p.accent }} />
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Font size + speed */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
+        <div>
+          <label style={{ fontSize: 12, fontWeight: 700, color: '#374151', display: 'block', marginBottom: 5 }}>Text Size: {fontSize}px</label>
+          <input type="range" min={20} max={52} step={2} value={fontSize} onChange={e => setFontSize(Number(e.target.value))}
+            style={{ width: '100%' }} />
+        </div>
+        <div>
+          <label style={{ fontSize: 12, fontWeight: 700, color: '#374151', display: 'block', marginBottom: 5 }}>Scroll Speed</label>
+          <select value={speed} onChange={e => setSpeed(e.target.value)}
+            style={{ width: '100%', padding: '8px 10px', border: '1px solid #d1d5db', borderRadius: 8, fontSize: 14 }}>
+            <option value="slow">Slow</option>
+            <option value="normal">Normal</option>
+            <option value="fast">Fast</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Preview of text */}
+      <div style={{ marginBottom: 16, borderRadius: 12, overflow: 'hidden', border: '1px solid #e5e7eb' }}>
+        <div style={{
+          background: bgColor, height: 60, display: 'flex', alignItems: 'center',
+          padding: '0 16px', overflow: 'hidden', whiteSpace: 'nowrap',
+        }}>
+          <span style={{ fontSize: Math.min(fontSize, 32), fontWeight: 800, color: textColor, letterSpacing: '-0.3px' }}>
+            {emoji && emoji + ' '}{message || 'Your message here...'}
+            <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: accentColor, margin: '0 24px', verticalAlign: 'middle' }} />
+            {emoji && emoji + ' '}{message || 'Your message here...'}
+          </span>
+        </div>
+      </div>
+
+      <button onClick={generate} disabled={generating || !message.trim()}
+        style={{ width: '100%', background: generating ? '#8b5cf6' : '#7c3aed', color: '#fff',
+          border: 'none', borderRadius: 12, padding: '14px 0', fontSize: 15, fontWeight: 800,
+          opacity: generating ? 0.75 : 1, cursor: generating ? 'not-allowed' : 'pointer',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+        {generating ? '⏳ Generating GIF…' : '🎬 Generate Banner GIF'}
+      </button>
+      {generating && (
+        <p style={{ fontSize: 12, color: '#9ca3af', textAlign: 'center', marginTop: 8 }}>
+          Rendering frames and encoding… takes ~20 seconds.
+        </p>
+      )}
+
+      {/* GIF Preview */}
+      {gifUrl && (
+        <div style={{ marginTop: 20, background: '#fff', border: '1px solid #e5e7eb', borderRadius: 14, padding: 16 }}>
+          <div style={{ fontSize: 13, fontWeight: 700, color: '#374151', marginBottom: 10 }}>Your Banner GIF</div>
+          <img src={gifUrl} alt="Banner GIF" style={{ width: '100%', borderRadius: 8, display: 'block' }} />
+          <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+            <a href={gifUrl} download={`banner_${bannerId}.gif`}
+              style={{ flex: 1, background: '#7c3aed', color: '#fff', borderRadius: 10, padding: '10px 0',
+                fontSize: 13, fontWeight: 700, textAlign: 'center', textDecoration: 'none' }}>
+              ⬇ Download GIF
+            </a>
+            <button onClick={() => { navigator.clipboard?.writeText(window.location.origin + gifUrl); }}
+              style={{ flex: 1, background: '#f3f4f6', border: 'none', borderRadius: 10, padding: '10px 0',
+                fontSize: 13, fontWeight: 700, cursor: 'pointer', color: '#374151' }}>
+              📋 Copy Link
+            </button>
+          </div>
+          <p style={{ fontSize: 11, color: '#9ca3af', marginTop: 8, lineHeight: 1.5 }}>
+            Post this GIF as a comment on social media — it loops forever to grab attention.
+          </p>
+        </div>
+      )}
+
+      {/* Past banners */}
+      {banners.length > 0 && (
+        <div style={{ marginTop: 24 }}>
+          <div style={{ fontSize: 13, fontWeight: 700, color: '#374151', marginBottom: 10 }}>Past Banners</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {banners.map(b => (
+              <div key={b.id} style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 10, padding: '10px 12px',
+                display: 'flex', alignItems: 'center', gap: 10 }}>
+                <img src={`/api/banner/${b.id}/gif`} alt="" style={{ height: 36, borderRadius: 4, flexShrink: 0 }} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: '#1e1b4b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.message}</div>
+                  <div style={{ fontSize: 11, color: '#9ca3af' }}>{new Date(b.created_at).toLocaleDateString()}</div>
+                </div>
+                <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                  <a href={`/api/banner/${b.id}/gif`} download={`banner_${b.id}.gif`}
+                    style={{ padding: '5px 8px', background: '#f3f4f6', borderRadius: 7, fontSize: 12, textDecoration: 'none', color: '#374151' }}>
+                    ⬇
+                  </a>
+                  <button onClick={() => deleteBanner(b.id)}
+                    style={{ padding: '5px 8px', background: '#fef2f2', border: 'none', borderRadius: 7, fontSize: 12, cursor: 'pointer', color: '#b91c1c' }}>
+                    ✕
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── SocialTab — post everywhere at once ──────────────────────────────────────
 function SocialTab({ onBadgeChange }) {
   const [connected, setConnected]     = useState([]);   // [{platform, connected_at}]
@@ -4697,6 +4913,7 @@ export default function MaxDashboard() {
     { id: 'tutor',       icon: '🎒', label: 'Tutor'     },
     { id: 'email',       icon: '📬', label: 'Email'     },
     { id: 'social',      icon: '📣', label: 'Social'    },
+    { id: 'banner',      icon: '📢', label: 'Banner'    },
     { id: 'card',        icon: '🪪', label: 'Card'      },
     { id: 'vault',       icon: '🔑', label: 'Vault'     },
     { id: 'connectors',  icon: '🔌', label: 'Connect'   },
@@ -4799,6 +5016,7 @@ export default function MaxDashboard() {
         {tab === 'tutor'       && <TutorTab />}
         {tab === 'email'       && <EmailTab />}
         {tab === 'social'      && <SocialTab onBadgeChange={setSocialBadge} />}
+        {tab === 'banner'      && <BannerTab />}
         {tab === 'card'        && <CardTab />}
         {tab === 'wallet'      && <WalletTab />}
         {tab === 'vault'       && <VaultTab onBadgeChange={setVaultBadge} />}
