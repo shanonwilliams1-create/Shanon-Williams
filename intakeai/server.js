@@ -173,24 +173,25 @@ async function fetchTtsEntry(text) {
     console.warn('[tts] ulaw_8000 error, trying pcm_16000:', e.message);
   }
 
-  // 2nd choice: pcm_16000 — downsample 2:1 to 8kHz PCM WAV
+  // 2nd choice: pcm_16000 — average pairs → μ-law encode ourselves → MULAW WAV
+  //   Still zero Twilio transcoding; works on Creator tier and above
   try {
     const r = await fetch(base, { method: 'POST', headers, body: body('pcm_16000') });
     if (r.ok) {
       const raw  = Buffer.from(await r.arrayBuffer());
-      const pcm8k = downsample16kTo8k(raw);
-      console.log(`[tts] pcm_16000 OK (${raw.length} bytes) → 8kHz PCM WAV`);
-      return { buf: buildPcm8kWav(pcm8k), mime: 'audio/wav' };
+      const ulaw = pcm16kToMulawBuf(raw);
+      console.log(`[tts] pcm_16000 OK (${raw.length} bytes) → MULAW WAV`);
+      return { buf: buildMulawWav(ulaw), mime: 'audio/wav' };
     }
     console.warn(`[tts] pcm_16000 ${r.status} — falling back to mp3`);
   } catch (e) {
     console.warn('[tts] pcm_16000 error, falling back to mp3:', e.message);
   }
 
-  // Last resort: mp3_22050_32 — half the sample rate of mp3_44100, less Twilio transcoding
-  const r3 = await fetch(base, { method: 'POST', headers, body: body('mp3_22050_32') });
+  // Last resort: mp3_44100_64 — available on all plans; Twilio transcodes (may artifact)
+  const r3 = await fetch(base, { method: 'POST', headers, body: body('mp3_44100_64') });
   if (!r3.ok) throw new Error(`ElevenLabs ${r3.status}: ${await r3.text()}`);
-  console.warn('[tts] using mp3_22050_32 fallback — audio quality on calls may be reduced');
+  console.warn('[tts] mp3_44100_64 fallback — Twilio will transcode; quality on calls may vary');
   return { buf: Buffer.from(await r3.arrayBuffer()), mime: 'audio/mpeg' };
 }
 
@@ -2545,6 +2546,18 @@ function buildPcm8kWav(pcm8k) {
   hdr.write('data', 36, 'ascii');
   hdr.writeUInt32LE(pcm8k.length, 40);
   return Buffer.concat([hdr, pcm8k]);
+}
+
+// Convert pcm_16000 (16-bit LE mono) to 8kHz μ-law: average pairs then G.711 encode
+function pcm16kToMulawBuf(pcm16) {
+  const n = Math.floor(pcm16.length / 4); // one output sample per pair of 16kHz samples
+  const out = Buffer.allocUnsafe(n);
+  for (let i = 0; i < n; i++) {
+    const s0 = pcm16.readInt16LE(i * 4);
+    const s1 = pcm16.readInt16LE(i * 4 + 2);
+    out[i] = linearToMulaw(Math.round((s0 + s1) / 2));
+  }
+  return out;
 }
 
 // G.711 μ-law WAV at 8kHz — native phone codec, Twilio plays with zero transcoding
