@@ -186,6 +186,34 @@ const Spin = ({ size = 16 }) => (
 function TeacherTab({ attorney }) {
   const nav = useNavigate();
   const audioRef = useRef(null);
+  const speakingRef = useRef(false);
+
+  const speakText = async (text) => {
+    if (!text) return;
+    // Stop any current speech
+    if (audioRef.current) { audioRef.current.pause(); audioRef.current.src = ''; }
+    window.speechSynthesis?.cancel();
+    speakingRef.current = true;
+    try {
+      const url = '/api/tts?text=' + encodeURIComponent(text.slice(0, 2000));
+      const r = await fetch(url, { credentials: 'include' });
+      if (r.ok) {
+        const blob = await r.blob();
+        const objUrl = URL.createObjectURL(blob);
+        const audio = new Audio(objUrl);
+        audioRef.current = audio;
+        audio.onended = () => { URL.revokeObjectURL(objUrl); speakingRef.current = false; };
+        audio.onerror = () => { URL.revokeObjectURL(objUrl); speakingRef.current = false; };
+        await audio.play();
+        return;
+      }
+    } catch {}
+    // Fallback: browser speech synthesis
+    const utt = new SpeechSynthesisUtterance(text);
+    utt.rate = 0.95; utt.pitch = 1; utt.volume = 1;
+    utt.onend = () => { speakingRef.current = false; };
+    window.speechSynthesis?.speak(utt);
+  };
 
   // Router
   const [routerInput, setRouterInput]   = useState('');
@@ -363,7 +391,11 @@ function TeacherTab({ attorney }) {
       clearTimeout(timer);
       const ad = await ar.json();
       if (!ar.ok) { setAskError(ad.error || 'Max is unavailable right now. Please try again.'); }
-      else { setAskResult(ad.spoken || ad.display || ad.answer || ad.response || ''); }
+      else {
+        const answer = ad.spoken || ad.display || ad.answer || ad.response || '';
+        setAskResult(answer);
+        speakText(answer);
+      }
     } catch (e) {
       if (e.name === 'AbortError') { setAskError('Max took too long — please try again.'); }
       else { setAskError('Connection error — check your internet and try again.'); }
@@ -384,7 +416,11 @@ function TeacherTab({ attorney }) {
       });
       const d = await r.json();
       if (!r.ok) { setAskError(d.error || 'Max is unavailable right now. Please try again.'); }
-      else { setAskResult(d.spoken || d.display || d.answer || d.response || ''); }
+      else {
+        const answer = d.spoken || d.display || d.answer || d.response || '';
+        setAskResult(answer);
+        speakText(answer);
+      }
     } catch (e) { setAskError('Connection error — check your internet and try again.'); }
     setAskLoading(false);
   };
