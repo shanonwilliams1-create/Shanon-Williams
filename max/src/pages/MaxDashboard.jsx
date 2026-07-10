@@ -129,6 +129,7 @@ function TeacherTab({ attorney }) {
   const [writeBody, setWriteBody]     = useState('');
   const [writeLoading, setWriteLoading] = useState(false);
   const [writeResult, setWriteResult]   = useState('');
+  const [writeError, setWriteError]     = useState('');
 
   // Memories
   const [memories, setMemories]         = useState([]);
@@ -300,8 +301,6 @@ function TeacherTab({ attorney }) {
     } catch (e) { setAskError('Connection error — check your internet and try again.'); }
     setAskLoading(false);
   };
-
-  const [writeError, setWriteError] = useState('');
 
   const handleWrite = async () => {
     if (!writeSubject.trim() || writeLoading) return;
