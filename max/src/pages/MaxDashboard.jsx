@@ -992,7 +992,7 @@ function VaultTab({ onBadgeChange }) {
 
   const cancelTrial = async (id) => {
     setTrialAction(v => ({ ...v, [id]: 'cancelling' }));
-    await fetch(`/api/trials/${id}/cancel`, { method: 'POST', credentials: 'include' }).catch(() => {});
+    await fetch(`/api/trials/${id}/cancel`, { method: 'POST', credentials: 'include' }).catch(e => { maxToast('Cancel trial: ' + (e.message || 'failed')); });
     load();
     setTrialAction(v => { const n = { ...v }; delete n[id]; return n; });
   };
@@ -1010,7 +1010,7 @@ function VaultTab({ onBadgeChange }) {
         monthly_cost: browseTrialCost || null,
         trial_days: browseTrialDays ? parseInt(browseTrialDays, 10) : null,
       }),
-    }).catch(() => {});
+    }).catch(e => { maxToast('Save trial: ' + (e.message || 'failed')); });
     setBrowseTrialOpen(false); setBrowseTrialDays(''); setBrowseTrialCost('');
     setBrowseTrialSaving(false);
     load();
@@ -1756,7 +1756,7 @@ function TutorTab() {
         const d = await r.json();
         if (r.ok) setPhonicResult(d);
         else alert(d.error);
-      } catch {} finally { setPhonicLoading(false); }
+      } catch (e) { maxToast('Phonics: ' + (e.message || 'failed')); } finally { setPhonicLoading(false); }
     };
 
     return (
@@ -1884,7 +1884,7 @@ function TutorTab() {
             setLangHistory(prev => [...prev, { role: 'user', content: langInput }, { role: 'assistant', content: d.response_translation || '' }]);
           }
         } else alert(d.error);
-      } catch {} finally { setLangLoading(false); }
+      } catch (e) { maxToast('Language: ' + (e.message || 'failed')); } finally { setLangLoading(false); }
     };
 
     return (
@@ -2056,7 +2056,7 @@ function TutorTab() {
       });
       const d = await r.json();
       if (r.ok) setCurrentQuiz(d);
-    } catch {} finally { setLoading(false); }
+    } catch (e) { maxToast('Quiz: ' + (e.message || 'failed')); } finally { setLoading(false); }
   };
 
   const checkAnswer = async () => {
@@ -2070,7 +2070,7 @@ function TutorTab() {
       });
       const d = await r.json();
       if (r.ok) setQuizResult(d);
-    } catch {} finally { setCheckingAnswer(false); }
+    } catch (e) { maxToast('Check answer: ' + (e.message || 'failed')); } finally { setCheckingAnswer(false); }
   };
 
   return (
@@ -2379,7 +2379,7 @@ function EmailTab() {
         setInbox(id.messages || []);
         setUnread(id.total_unseen || 0);
       }
-    } catch {} finally { setLoading(false); setRefreshing(false); }
+    } catch (e) { maxToast('Email: ' + (e.message || 'failed to load')); } finally { setLoading(false); setRefreshing(false); }
   };
 
   useEffect(() => { load(); }, []);
@@ -2410,12 +2410,14 @@ function EmailTab() {
 
   const disconnect = async email => {
     if (!confirm(`Disconnect ${email}?`)) return;
-    await fetch('/api/email/account', {
-      method: 'DELETE', credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email }),
-    });
-    load();
+    try {
+      await fetch('/api/email/account', {
+        method: 'DELETE', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      load();
+    } catch (e) { maxToast('Email disconnect: ' + (e.message || 'failed')); }
   };
 
   const openMessage = async msg => {
@@ -2429,7 +2431,7 @@ function EmailTab() {
         setInbox(prev => prev.map(m => (m.uid === msg.uid && m.account_email === msg.account_email) ? { ...m, seen: true } : m));
         setUnread(prev => Math.max(0, prev - (msg.seen ? 0 : 1)));
       }
-    } catch {} finally { setMsgLoading(false); }
+    } catch (e) { maxToast('Email: ' + (e.message || 'failed to open')); } finally { setMsgLoading(false); }
   };
 
   const startReply = () => {
@@ -2465,7 +2467,7 @@ function EmailTab() {
         if (!compose) setCompose({ to: openMsg?.from?.address || '', subject: d.subject, body: d.body });
         else setCompose(prev => ({ ...prev, body: d.body }));
       }
-    } catch {} finally { setDrafting(false); }
+    } catch (e) { maxToast('Email draft: ' + (e.message || 'failed')); } finally { setDrafting(false); }
   };
 
   const send = async () => {
@@ -2661,7 +2663,7 @@ function BannerTab() {
     try {
       const r = await fetch('/api/banner/mine', { credentials: 'include' });
       if (r.ok) { const d = await r.json(); setBanners(d.banners || []); }
-    } catch {}
+    } catch (e) { maxToast('Banners: ' + (e.message || 'failed to load')); }
   };
 
   useState(() => { loadBanners(); }, []);
@@ -2688,7 +2690,7 @@ function BannerTab() {
       await fetch(`/api/banner/${id}`, { method: 'DELETE', credentials: 'include' });
       setBanners(b => b.filter(x => x.id !== id));
       if (id === bannerId) { setGifUrl(null); setBannerId(null); }
-    } catch {}
+    } catch (e) { maxToast('Delete banner: ' + (e.message || 'failed')); }
   };
 
   const applyPreset = (p) => { setBgColor(p.bg); setTextColor(p.text); setAccentColor(p.accent); };
@@ -2897,7 +2899,7 @@ function SocialTab({ onBadgeChange }) {
       if (tokR.ok)   { const d = await tokR.json();   setConnected(d.platforms || []); }
       if (postR.ok)  { const d = await postR.json();  setPosts(d.posts || []); }
       if (queueR.ok) { const d = await queueR.json(); const q = d.queue || []; setQueue(q); onBadgeChange?.(q.length); }
-    } catch { /* ignore */ } finally { setLoading(false); }
+    } catch (e) { maxToast('Social: ' + (e.message || 'failed to load')); } finally { setLoading(false); }
   };
 
   useEffect(() => { load(); }, []);
@@ -2918,7 +2920,7 @@ function SocialTab({ onBadgeChange }) {
         body: JSON.stringify({ platform: connectOpen, tokens: tokenForm }),
       });
       if (r.ok) { setConnectOpen(null); setTokenForm({}); load(); }
-    } catch { /* ignore */ } finally { setSaving(false); }
+    } catch (e) { maxToast('Connect: ' + (e.message || 'failed')); } finally { setSaving(false); }
   };
 
   const disconnect = async platform => {
@@ -2926,7 +2928,7 @@ function SocialTab({ onBadgeChange }) {
     try {
       await fetch(`/api/social/tokens/${platform}`, { method: 'DELETE', credentials: 'include' });
       load();
-    } catch { /* ignore */ } finally { setDisconnecting(null); }
+    } catch (e) { maxToast('Disconnect: ' + (e.message || 'failed')); } finally { setDisconnecting(null); }
   };
 
   const draft = async () => {
@@ -2940,7 +2942,7 @@ function SocialTab({ onBadgeChange }) {
       });
       const d = await r.json();
       if (r.ok && d.draft) setPostText(d.draft);
-    } catch { /* ignore */ } finally { setDrafting(false); }
+    } catch (e) { maxToast('Draft: ' + (e.message || 'failed')); } finally { setDrafting(false); }
   };
 
   const uploadClips = async (files) => {
@@ -3011,7 +3013,7 @@ function SocialTab({ onBadgeChange }) {
       const d = await r.json();
       setApproveResult(prev => ({ ...prev, [id]: d }));
       load();
-    } catch {} finally { setApprovingId(null); }
+    } catch (e) { maxToast('Approve: ' + (e.message || 'failed')); } finally { setApprovingId(null); }
   };
 
   const rejectPost = async (id) => {
@@ -3019,7 +3021,7 @@ function SocialTab({ onBadgeChange }) {
     try {
       await fetch(`/api/social/reject/${id}`, { method: 'POST', credentials: 'include' });
       load();
-    } catch {} finally { setRejectingId(null); }
+    } catch (e) { maxToast('Reject: ' + (e.message || 'failed')); } finally { setRejectingId(null); }
   };
 
   const post = async () => {
@@ -3574,7 +3576,7 @@ function ConnectorsTab() {
       ]);
       if (cr.ok) { const d = await cr.json(); setConnected(d.connectors || []); }
       if (ar.ok) { const d = await ar.json(); setAutomations(d.automations || []); }
-    } catch {} finally { setLoading(false); }
+    } catch (e) { maxToast('Connectors: ' + (e.message || 'failed to load')); } finally { setLoading(false); }
   };
 
   useEffect(() => {
@@ -3582,7 +3584,7 @@ function ConnectorsTab() {
     fetch('/api/connectors/github/webhook-url', { credentials: 'include' })
       .then(r => r.ok ? r.json() : null)
       .then(d => { if (d?.url) setWebhookUrl(d.url); })
-      .catch(() => {});
+      .catch(e => { maxToast('Webhook URL: ' + (e.message || 'failed')); });
   }, []);
 
   const connectedIds = new Set(connected.map(c => c.service));
@@ -3598,7 +3600,7 @@ function ConnectorsTab() {
         body: JSON.stringify({ service: connectOpen, config: tokenForm }),
       });
       if (r.ok) { setConnectOpen(null); setTokenForm({}); load(); }
-    } catch {} finally { setSaving(false); }
+    } catch (e) { maxToast('Save connector: ' + (e.message || 'failed')); } finally { setSaving(false); }
   };
 
   const disconnect = async service => {
@@ -3606,7 +3608,7 @@ function ConnectorsTab() {
     try {
       await fetch(`/api/connectors/${service}`, { method: 'DELETE', credentials: 'include' });
       load();
-    } catch {} finally { setDisconnecting(null); }
+    } catch (e) { maxToast('Disconnect: ' + (e.message || 'failed')); } finally { setDisconnecting(null); }
   };
 
   const saveAutomation = async () => {
@@ -3628,7 +3630,7 @@ function ConnectorsTab() {
         }),
       });
       if (r.ok) { setAddAutoOpen(false); setSelectedTemplate(null); setAutoConfig({}); load(); }
-    } catch {} finally { setSavingAuto(false); }
+    } catch (e) { maxToast('Save automation: ' + (e.message || 'failed')); } finally { setSavingAuto(false); }
   };
 
   const deleteAuto = async id => {
@@ -3636,7 +3638,7 @@ function ConnectorsTab() {
     try {
       await fetch(`/api/automations/${id}`, { method: 'DELETE', credentials: 'include' });
       load();
-    } catch {} finally { setDeletingAuto(null); }
+    } catch (e) { maxToast('Delete automation: ' + (e.message || 'failed')); } finally { setDeletingAuto(null); }
   };
 
   const toggleAuto = async (id, enabled) => {
@@ -3648,7 +3650,7 @@ function ConnectorsTab() {
         body: JSON.stringify({ enabled }),
       });
       load();
-    } catch {} finally { setTogglingAuto(null); }
+    } catch (e) { maxToast('Toggle automation: ' + (e.message || 'failed')); } finally { setTogglingAuto(null); }
   };
 
   const runAuto = async id => {
@@ -4166,7 +4168,7 @@ function FleetTab() {
     try {
       const r = await fetch('/api/fleet', { credentials: 'include' });
       if (r.ok) { const d = await r.json(); setBots(d.bots || d || []); }
-    } catch {} finally { setLoading(false); }
+    } catch (e) { maxToast('Fleet: ' + (e.message || 'failed to load')); } finally { setLoading(false); }
   }, []);
 
   useEffect(() => { fetchFleet(); }, [fetchFleet]);
@@ -4180,7 +4182,7 @@ function FleetTab() {
       method: 'PATCH', credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(cfg),
-    }).catch(() => {});
+    }).catch(e => { maxToast('Config: ' + (e.message || 'failed')); });
     setSaving(s => ({ ...s, [clientId]: false }));
     setPatch(p => { const n = { ...p }; delete n[clientId]; return n; });
     fetchFleet();
@@ -4359,7 +4361,7 @@ function TradeTab() {
       if (cfgR.ok)  { const d = await cfgR.json();  setCfg(c => ({ ...c, ...d.config, alpaca_key: '', alpaca_secret: '' })); setHasKeys(!!d.config?.has_keys); }
       if (portR.ok) { const d = await portR.json();  setPortfolio(d); }
       if (histR.ok) { const d = await histR.json();  setHistory(d.trades || []); }
-    } catch {}
+    } catch (e) { maxToast('Trade: ' + (e.message || 'failed to load')); }
   };
 
   useState(() => { load(); }, []);
@@ -4680,32 +4682,43 @@ function WishlistTab() {
   useEffect(() => { loadItems(); }, []);
 
   async function loadItems() {
-    const r = await fetch('/api/wishlist'); const d = await r.json();
-    if (Array.isArray(d)) setItems(d);
+    try {
+      const r = await fetch('/api/wishlist'); const d = await r.json();
+      if (Array.isArray(d)) setItems(d);
+    } catch (e) { maxToast('Wishlist: ' + (e.message || 'failed to load')); }
   }
 
   async function addItem() {
     if (!form.name.trim()) return;
     setAdding(true);
-    await fetch('/api/wishlist', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(form) });
-    setForm({ name:'', description:'', price_est:'', priority:'want', url:'' });
-    await loadItems(); setAdding(false);
+    try {
+      await fetch('/api/wishlist', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(form) });
+      setForm({ name:'', description:'', price_est:'', priority:'want', url:'' });
+      await loadItems();
+    } catch (e) { maxToast('Wishlist: ' + (e.message || 'failed to add')); }
+    setAdding(false);
   }
 
   async function toggleBought(id, bought) {
-    await fetch(`/api/wishlist/${id}`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ bought: !bought }) });
-    loadItems();
+    try {
+      await fetch(`/api/wishlist/${id}`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ bought: !bought }) });
+      loadItems();
+    } catch (e) { maxToast('Wishlist: ' + (e.message || 'failed')); }
   }
 
   async function remove(id) {
-    await fetch(`/api/wishlist/${id}`, { method:'DELETE' }); loadItems();
+    try {
+      await fetch(`/api/wishlist/${id}`, { method:'DELETE' }); loadItems();
+    } catch (e) { maxToast('Wishlist: ' + (e.message || 'failed to remove')); }
   }
 
   async function suggest(item) {
     setSugLoading(item.id); setSuggestion(null);
-    const r = await fetch(`/api/wishlist/${item.id}/suggest`, { method:'POST' });
-    const d = await r.json();
-    setSuggestion({ id: item.id, text: d.suggestion || d.error });
+    try {
+      const r = await fetch(`/api/wishlist/${item.id}/suggest`, { method:'POST' });
+      const d = await r.json();
+      setSuggestion({ id: item.id, text: d.suggestion || d.error });
+    } catch (e) { maxToast('Wishlist suggest: ' + (e.message || 'failed')); }
     setSugLoading(null);
   }
 
@@ -4924,24 +4937,31 @@ function AccountingTab() {
   useEffect(() => { loadData(); }, []);
 
   async function loadData() {
-    const [eRes, sRes] = await Promise.all([
-      fetch(`/api/accounting/entries?month=${currentMonth}`).then(r=>r.json()),
-      fetch('/api/accounting/summary').then(r=>r.json()),
-    ]);
-    if (Array.isArray(eRes)) setEntries(eRes);
-    if (Array.isArray(sRes)) setSummary(sRes);
+    try {
+      const [eRes, sRes] = await Promise.all([
+        fetch(`/api/accounting/entries?month=${currentMonth}`).then(r=>r.json()),
+        fetch('/api/accounting/summary').then(r=>r.json()),
+      ]);
+      if (Array.isArray(eRes)) setEntries(eRes);
+      if (Array.isArray(sRes)) setSummary(sRes);
+    } catch (e) { maxToast('Accounting: ' + (e.message || 'failed to load')); }
   }
 
   async function addEntry() {
     if (!form.amount || !form.category) return;
     setSaving(true);
-    await fetch('/api/accounting/entries', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(form) });
-    setForm(f => ({ ...f, amount:'', description:'' }));
-    await loadData(); setSaving(false); setView('dashboard');
+    try {
+      await fetch('/api/accounting/entries', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(form) });
+      setForm(f => ({ ...f, amount:'', description:'' }));
+      await loadData(); setView('dashboard');
+    } catch (e) { maxToast('Accounting: ' + (e.message || 'failed to save')); }
+    setSaving(false);
   }
 
   async function removeEntry(id) {
-    await fetch(`/api/accounting/entries/${id}`, { method:'DELETE' }); loadData();
+    try {
+      await fetch(`/api/accounting/entries/${id}`, { method:'DELETE' }); loadData();
+    } catch (e) { maxToast('Accounting: ' + (e.message || 'failed to delete')); }
   }
 
   const thisMonth = summary[0] || { income:0, expenses:0 };
@@ -5090,39 +5110,51 @@ function GroceryTab() {
   useEffect(() => { loadItems(); }, []);
 
   async function loadItems() {
-    const r = await fetch('/api/grocery'); const d = await r.json();
-    if (Array.isArray(d)) setItems(d);
+    try {
+      const r = await fetch('/api/grocery'); const d = await r.json();
+      if (Array.isArray(d)) setItems(d);
+    } catch (e) { maxToast('Grocery: ' + (e.message || 'failed to load')); }
   }
 
   async function addItem() {
     if (!newItem.trim()) return;
-    await fetch('/api/grocery', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ name: newItem.trim(), quantity: newQty || null, category: newCat }) });
-    setNewItem(''); setNewQty('');
-    loadItems();
+    try {
+      await fetch('/api/grocery', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ name: newItem.trim(), quantity: newQty || null, category: newCat }) });
+      setNewItem(''); setNewQty('');
+      loadItems();
+    } catch (e) { maxToast('Grocery: ' + (e.message || 'failed to add')); }
   }
 
   async function toggle(id, checked) {
-    await fetch(`/api/grocery/${id}`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ checked: !checked }) });
-    loadItems();
+    try {
+      await fetch(`/api/grocery/${id}`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ checked: !checked }) });
+      loadItems();
+    } catch (e) { maxToast('Grocery: ' + (e.message || 'failed')); }
   }
 
   async function remove(id) {
-    await fetch(`/api/grocery/${id}`, { method:'DELETE' }); loadItems();
+    try {
+      await fetch(`/api/grocery/${id}`, { method:'DELETE' }); loadItems();
+    } catch (e) { maxToast('Grocery: ' + (e.message || 'failed to remove')); }
   }
 
   async function uncheckAll() {
-    await fetch('/api/grocery/uncheck-all', { method:'POST' }); loadItems();
+    try {
+      await fetch('/api/grocery/uncheck-all', { method:'POST' }); loadItems();
+    } catch (e) { maxToast('Grocery: ' + (e.message || 'failed')); }
   }
 
   async function fetchCoupons() {
     if (!storeName.trim()) { alert('Enter the store name first.'); return; }
     setCouponLoading(true); setCoupons('');
-    const unchecked = items.filter(i => !i.checked).map(i => i.name);
-    const r = await fetch('/api/grocery/coupons', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ store: storeName, items: unchecked }) });
-    const d = await r.json();
-    setCoupons(d.coupons || d.error || 'No deals found.');
+    try {
+      const unchecked = items.filter(i => !i.checked).map(i => i.name);
+      const r = await fetch('/api/grocery/coupons', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ store: storeName, items: unchecked }) });
+      const d = await r.json();
+      setCoupons(d.coupons || d.error || 'No deals found.');
+      setView('coupons');
+    } catch (e) { maxToast('Grocery coupons: ' + (e.message || 'failed')); }
     setCouponLoading(false);
-    setView('coupons');
   }
 
   const grouped = GROCERY_CATS.reduce((acc, cat) => {
@@ -5257,7 +5289,7 @@ function FoodTab() {
         setConfigured(true);
         setCreds(c => ({ ...c, delivery_address: d.delivery_address || '', ue_email: d.ue_email || '' }));
       }
-    }).catch(() => {});
+    }).catch(e => { maxToast('Food settings: ' + (e.message || 'failed')); });
   }, []);
 
   async function saveCreds() {
@@ -5931,7 +5963,7 @@ function LifeTab() {
       const d = await r.json();
       setData(d);
       setActLog(d.recent_activity || []);
-    } catch {}
+    } catch (e) { maxToast('Life dashboard: ' + (e.message || 'failed to load')); }
     setLoading(false);
   }
 
@@ -5940,7 +5972,7 @@ function LifeTab() {
     try {
       await fetch('/api/activity', { method: 'DELETE', credentials: 'include' });
       setActLog([]);
-    } catch {}
+    } catch (e) { maxToast('Activity log: ' + (e.message || 'failed to clear')); }
     setClearingLog(false);
   }
 
@@ -6585,7 +6617,7 @@ function MemoryTab() {
       const r = await fetch('/api/memory', { credentials: 'include' });
       const d = await r.json();
       setMemories(d.memories || []);
-    } catch {}
+    } catch (e) { maxToast('Memory: ' + (e.message || 'failed to load')); }
     setLoading(false);
   }
 
@@ -6601,7 +6633,7 @@ function MemoryTab() {
       setKey(''); setValue(''); setCategory('general');
       setView('list');
       await loadMemories();
-    } catch {}
+    } catch (e) { maxToast('Memory: ' + (e.message || 'failed to save')); }
     setSaving(false);
   }
 
@@ -6609,7 +6641,7 @@ function MemoryTab() {
     try {
       await fetch(`/api/memory/${id}`, { method: 'DELETE', credentials: 'include' });
       setMemories(m => m.filter(x => x.id !== id));
-    } catch {}
+    } catch (e) { maxToast('Memory: ' + (e.message || 'failed to delete')); }
   }
 
   async function extractFromText() {
@@ -6626,7 +6658,7 @@ function MemoryTab() {
       setView('list');
       await loadMemories();
       if (d.saved) alert(`MAX remembered ${d.saved} new ${d.saved === 1 ? 'fact' : 'facts'} about you.`);
-    } catch {}
+    } catch (e) { maxToast('Memory extract: ' + (e.message || 'failed')); }
     setExtracting(false);
   }
 
@@ -6734,7 +6766,7 @@ function ProjectsTab() {
       const r = await fetch('/api/projects', { credentials: 'include' });
       const d = await r.json();
       setProjects(d.projects || []);
-    } catch {}
+    } catch (e) { maxToast('Projects: ' + (e.message || 'failed to load')); }
     setLoading(false);
   }
 
@@ -6751,7 +6783,7 @@ function ProjectsTab() {
       setTitle(''); setDesc(''); setShowForm(false);
       setProjects(p => [d.project, ...p]);
       setExpanded(d.project.id);
-    } catch {}
+    } catch (e) { maxToast('Projects: ' + (e.message || 'failed to create')); }
     setCreating(false);
   }
 
@@ -6766,7 +6798,7 @@ function ProjectsTab() {
         if (p.id !== projectId) return p;
         return { ...p, tasks: p.tasks.map(t => t.id === taskId ? { ...t, done } : t) };
       }));
-    } catch {}
+    } catch (e) { maxToast('Projects: ' + (e.message || 'failed')); }
   }
 
   async function deleteProject(id) {
@@ -6774,7 +6806,7 @@ function ProjectsTab() {
       await fetch(`/api/projects/${id}`, { method: 'DELETE', credentials: 'include' });
       setProjects(p => p.filter(x => x.id !== id));
       if (expanded === id) setExpanded(null);
-    } catch {}
+    } catch (e) { maxToast('Projects: ' + (e.message || 'failed to delete')); }
   }
 
   async function updateStatus(id, status) {
@@ -6785,7 +6817,7 @@ function ProjectsTab() {
         body: JSON.stringify({ status }),
       });
       setProjects(ps => ps.map(p => p.id === id ? { ...p, status } : p));
-    } catch {}
+    } catch (e) { maxToast('Projects: ' + (e.message || 'failed')); }
   }
 
   const STATUS_COLORS = { active: '#0ea5e9', paused: '#f59e0b', done: '#22c55e' };
@@ -6907,7 +6939,7 @@ function NotesTab() {
       const r = await fetch(`/api/notes${q ? `?q=${encodeURIComponent(q)}` : ''}`, { credentials: 'include' });
       const d = await r.json();
       setNotes(d.notes || []);
-    } catch {}
+    } catch (e) { maxToast('Notes: ' + (e.message || 'failed to load')); }
     setLoading(false);
   }
 
@@ -6927,7 +6959,7 @@ function NotesTab() {
       }
       setView('list'); setCurrent(null);
       await loadNotes(query);
-    } catch {}
+    } catch (e) { maxToast('Notes: ' + (e.message || 'failed to save')); }
     setSaving(false);
   }
 
@@ -6935,7 +6967,7 @@ function NotesTab() {
     try {
       await fetch(`/api/notes/${id}`, { method: 'DELETE', credentials: 'include' });
       setNotes(n => n.filter(x => x.id !== id));
-    } catch {}
+    } catch (e) { maxToast('Notes: ' + (e.message || 'failed to delete')); }
   }
 
   async function runAI(noteId, action) {
@@ -6955,7 +6987,7 @@ function NotesTab() {
           await loadNotes(query);
         }
       }
-    } catch {}
+    } catch (e) { maxToast('Notes AI: ' + (e.message || 'failed')); }
     setAiLoading(null);
   }
 
@@ -7361,7 +7393,7 @@ function CardTab() {
     fetch('/api/attorney/me', { credentials: 'include' })
       .then(r => r.ok ? r.json() : null)
       .then(d => { if (d?.attorney_token) { setAttyToken(d.attorney_token); setShareUrl(window.location.origin + '/c/' + d.attorney_token); } })
-      .catch(() => {});
+      .catch(e => { maxToast('Card: ' + (e.message || 'failed to load')); });
     fetch('/api/teacher/my-card', { credentials: 'include' })
       .then(r => r.ok ? r.json() : null)
       .then(d => {
@@ -7369,7 +7401,7 @@ function CardTab() {
           setCard(c => ({ ...c, ...d.card }));
           if (d.card.logo_b64) setLogoPreview(d.card.logo_b64);
         }
-      }).catch(() => {});
+      }).catch(e => { maxToast('Card: ' + (e.message || 'failed to load')); });
   }, []);
 
   // Try loading existing GIF once we have the token
