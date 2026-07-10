@@ -201,7 +201,10 @@ function TeacherTab({ attorney }) {
       utt.volume = 1;
       utt.onend = () => {
         setMaxSpeaking(false);
-        if (wasListeningRef.current) startVoiceRef.current?.();
+        if (wasListeningRef.current) {
+          // 1.2s pause after Max finishes talking — lets audio fully fade before mic opens
+          setTimeout(() => startVoiceRef.current?.(), 1200);
+        }
       };
       utt.onerror = () => setMaxSpeaking(false);
       ss.speak(utt);
@@ -795,14 +798,47 @@ function TeacherTab({ attorney }) {
       <div style={{ background: '#fff', borderRadius: 16, border: '1px solid #e5e7eb', padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ fontWeight: 700, fontSize: 14, color: '#111' }}>🤖 Just tell Max what you need</div>
 
+        {/* Q&A progress banner — shown while Max is asking intake questions */}
+        {awaitingBizAnswer && (
+          <div style={{ background: '#eff6ff', border: '2px solid #3b82f6', borderRadius: 14, padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span style={{ fontWeight: 800, fontSize: 13, color: '#1d4ed8' }}>
+                📋 Business Builder — Question {bizQIndex + 1} of 7
+              </span>
+              <button onClick={() => { setAwaitingBizAnswer(false); setBizQIndex(0); }} style={{
+                fontSize: 11, color: '#6b7280', background: 'none', border: '1px solid #d1d5db',
+                borderRadius: 8, padding: '2px 8px', cursor: 'pointer',
+              }}>✕ Cancel</button>
+            </div>
+            <div style={{ background: '#fff', borderRadius: 10, padding: '12px 14px', fontSize: 14, color: '#1e3a5f', fontWeight: 600, lineHeight: 1.5 }}>
+              {askResult || '…'}
+            </div>
+            <div style={{ fontSize: 12, color: '#3b82f6', fontWeight: 600 }}>
+              {maxSpeaking ? '🔊 Max is speaking — wait for him to finish, then answer below' : '🎤 Your turn — speak or type your answer below, then press Send'}
+            </div>
+            {/* Progress dots */}
+            <div style={{ display: 'flex', gap: 6 }}>
+              {Array.from({ length: 7 }, (_, i) => (
+                <div key={i} style={{
+                  width: 10, height: 10, borderRadius: '50%',
+                  background: i < bizQIndex ? '#3b82f6' : i === bizQIndex ? '#1d4ed8' : '#bfdbfe',
+                  border: i === bizQIndex ? '2px solid #1d4ed8' : 'none',
+                }} />
+              ))}
+            </div>
+          </div>
+        )}
+
         <div style={{ display: 'flex', gap: 8 }}>
           <input
             value={routerInput} onChange={e => setRouterInput(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && handleRoute()}
-            placeholder='e.g. "write me an email" or "quiz me on math"'
+            placeholder={awaitingBizAnswer ? '👉 Type your answer here, then press Send Answer…' : 'e.g. "write me an email" or "quiz me on math"'}
             style={{
-              flex: 1, padding: '10px 14px', border: '1px solid #d1d5db',
-              borderRadius: 12, fontSize: 14, outline: 'none', background: '#f9fafb',
+              flex: 1, padding: '10px 14px',
+              border: awaitingBizAnswer ? '2px solid #3b82f6' : '1px solid #d1d5db',
+              borderRadius: 12, fontSize: 14, outline: 'none',
+              background: awaitingBizAnswer ? '#eff6ff' : '#f9fafb',
             }}
           />
           <button onClick={toggleVoice} style={{
@@ -812,23 +848,25 @@ function TeacherTab({ attorney }) {
           }}>{listening ? '⏹' : '🎤'}</button>
         </div>
 
-        {/* Chips */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-          {QUICK.map(s => (
-            <button key={s} onClick={() => setRouterInput(s)} style={{
-              fontSize: 12, padding: '4px 10px', borderRadius: 20,
-              border: '1px solid #ddd6fe', background: '#f5f3ff', color: '#7c3aed',
-              fontWeight: 500,
-            }}>{s}</button>
-          ))}
-        </div>
+        {/* Chips — hidden during Q&A */}
+        {!awaitingBizAnswer && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {QUICK.map(s => (
+              <button key={s} onClick={() => setRouterInput(s)} style={{
+                fontSize: 12, padding: '4px 10px', borderRadius: 20,
+                border: '1px solid #ddd6fe', background: '#f5f3ff', color: '#7c3aed',
+                fontWeight: 500,
+              }}>{s}</button>
+            ))}
+          </div>
+        )}
 
         <button onClick={handleRoute} disabled={!routerInput.trim() || routerLoading} style={{
-          background: '#7c3aed', color: '#fff', border: 'none', borderRadius: 12,
+          background: awaitingBizAnswer ? '#1d4ed8' : '#7c3aed', color: '#fff', border: 'none', borderRadius: 12,
           padding: '12px 0', fontWeight: 700, fontSize: 14, opacity: (!routerInput.trim() || routerLoading) ? 0.5 : 1,
           display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
         }}>
-          {routerLoading ? <><Spin /> Max is thinking…</> : "🤖 Ask Max — He'll Take It From Here"}
+          {routerLoading ? <><Spin /> Max is thinking…</> : awaitingBizAnswer ? '📤 Send Answer' : "🤖 Ask Max — He'll Take It From Here"}
         </button>
 
         {routerError && (
