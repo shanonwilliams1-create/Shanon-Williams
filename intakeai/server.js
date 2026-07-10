@@ -26388,6 +26388,62 @@ const BIZ_QUESTIONS = [
   { key: 'timeline',  spoken: 'Are you looking for money coming in fast within a few weeks, or are you okay building something that takes a few months but lasts longer?' },
 ];
 
+// ── Write Step 1 Content — pre-written copy-paste fields for the first action ──
+app.post('/api/teacher/write-step1', requireAttorneyAuth, async (req, res) => {
+  if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+  const { businessName, businessType, tagline, step } = req.body;
+  if (!businessName || !step) return res.status(400).json({ error: 'Missing business info' });
+
+  const platform = (step.url || '').replace(/^https?:\/\/(www\.)?/, '').split('/')[0];
+
+  const prompt = `You are Max, an expert business setup assistant.
+
+Shanon is launching: "${businessName}" — ${businessType}${tagline ? `. Tagline: "${tagline}"` : ''}.
+
+Her Step 1: "${step.title}" — ${step.action}
+Platform: ${platform || 'the platform'}
+
+Write EVERYTHING she needs to complete this step right now. She reads with difficulty and is not tech-savvy. Be simple, warm, specific.
+
+For each field on the platform, give her the exact text to paste. No instructions about what to do — just what to paste and where.
+
+Return ONLY valid JSON (no markdown):
+{
+  "platformName": "${platform || 'the platform'}",
+  "fields": [
+    { "label": "Profile Headline", "where": "Your profile page, the short title at the top", "content": "exact text to paste here" },
+    { "label": "About Me / Bio", "where": "Profile description or About section", "content": "exact paragraph to paste here" },
+    { "label": "Service Title", "where": "When you create your first service or gig, the title field", "content": "exact title to paste" },
+    { "label": "Service Description", "where": "The description box for your service", "content": "full description to paste" },
+    { "label": "Keywords / Tags", "where": "Tags or search keywords field", "content": "keyword1, keyword2, keyword3, keyword4, keyword5" },
+    { "label": "Your Starting Price", "where": "Pricing — set your first package at this amount", "content": "$XX" }
+  ],
+  "spoken": "I wrote everything for you. Open the website, find each field, and paste what I wrote. Start with your headline at the top of your profile."
+}`;
+
+  try {
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 3000, messages: [{ role: 'user', content: prompt }] }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+    const raw = (d.content?.find(b => b.type === 'text')?.text || '').trim()
+      .replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let result;
+    try { result = JSON.parse(raw); } catch {
+      const m = raw.match(/\{[\s\S]*\}/);
+      if (m) try { result = JSON.parse(m[0]); } catch { result = null; }
+    }
+    if (!result) return res.status(500).json({ error: 'Max had trouble writing the content. Try again.' });
+    return res.json(result);
+  } catch (e) {
+    console.error('[write-step1]', e.message);
+    return res.status(500).json({ error: e.message || 'Error generating content' });
+  }
+});
+
 app.post('/api/teacher/build-business', requireAttorneyAuth, async (req, res) => {
   if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
   const { idea } = req.body;

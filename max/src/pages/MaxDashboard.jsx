@@ -243,6 +243,12 @@ function TeacherTab({ attorney }) {
   const awaitingBizAnswerRef = useRef(false);
   const [bizQIndex, setBizQIndex]     = useState(0);
 
+  // Step 1 content writer
+  const [step1Content, setStep1Content]   = useState(null);
+  const [step1Loading, setStep1Loading]   = useState(false);
+  const [step1Error, setStep1Error]       = useState('');
+  const [copiedField, setCopiedField]     = useState('');
+
   // Write assistant
   const [writeOpen, setWriteOpen]     = useState(false);
   const [writeType, setWriteType]     = useState('email');
@@ -693,6 +699,37 @@ function TeacherTab({ attorney }) {
     }
   }, [bizResult]);
 
+  const buildStep1Content = async () => {
+    if (!bizResult?.steps?.[0]) return;
+    setStep1Content(null); setStep1Error(''); setStep1Loading(true);
+    try {
+      const r = await fetch('/api/teacher/write-step1', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          businessName: bizResult.businessName,
+          businessType: bizResult.businessType,
+          tagline: bizResult.tagline,
+          step: bizResult.steps[0],
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) { setStep1Error(d.error || 'Max hit an error. Try again.'); }
+      else {
+        setStep1Content(d);
+        speakText(d.spoken || 'I wrote everything for you. Find each field and paste what I wrote.');
+      }
+    } catch { setStep1Error('Connection error. Try again.'); }
+    setStep1Loading(false);
+  };
+
+  const copyField = (label, content) => {
+    navigator.clipboard.writeText(content).then(() => {
+      setCopiedField(label);
+      setTimeout(() => setCopiedField(''), 2000);
+    });
+  };
+
   const QUICK = [
     'Write me an email', 'Quiz me on math', 'How do I get more clients?',
     'Fix my writing', 'Calculate my fee', 'Help me start a business',
@@ -1102,15 +1139,65 @@ function TeacherTab({ attorney }) {
                 </div>
               )}
 
-              {/* Start Here button */}
-              {bizResult.steps?.[0]?.url && (
-                <a href={bizResult.steps[0].url} target="_blank" rel="noreferrer" style={{
-                  display: 'block', textAlign: 'center', background: '#16a34a', color: '#fff',
-                  borderRadius: 14, padding: '16px 0', fontWeight: 800, fontSize: 16,
-                  textDecoration: 'none', letterSpacing: 0.3,
-                }}>
-                  🚀 Start Here — {bizResult.steps[0].title}
-                </a>
+              {/* Start Here + Max writes it */}
+              {bizResult.steps?.[0] && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {bizResult.steps[0].url && (
+                    <a href={bizResult.steps[0].url} target="_blank" rel="noreferrer" style={{
+                      display: 'block', textAlign: 'center', background: '#16a34a', color: '#fff',
+                      borderRadius: 14, padding: '16px 0', fontWeight: 800, fontSize: 16,
+                      textDecoration: 'none', letterSpacing: 0.3,
+                    }}>
+                      🚀 Open {bizResult.steps[0].title}
+                    </a>
+                  )}
+                  <button onClick={buildStep1Content} disabled={step1Loading} style={{
+                    background: '#7c3aed', color: '#fff', border: 'none', borderRadius: 14,
+                    padding: '16px 0', fontWeight: 800, fontSize: 16, cursor: step1Loading ? 'not-allowed' : 'pointer',
+                    opacity: step1Loading ? 0.7 : 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+                  }}>
+                    {step1Loading ? <><Spin size={16} /> Max is writing everything…</> : '✍️ Max, write it all for me'}
+                  </button>
+
+                  {step1Error && (
+                    <div style={{ background: '#fef2f2', border: '1px solid #fca5a5', borderRadius: 10, padding: 12, fontSize: 13, color: '#b91c1c' }}>
+                      ⚠️ {step1Error}
+                    </div>
+                  )}
+
+                  {step1Content && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <div style={{ fontWeight: 700, fontSize: 14, color: '#111' }}>
+                        📋 Everything you need for {step1Content.platformName} — just copy and paste
+                      </div>
+                      {step1Content.fields?.map((f, i) => (
+                        <div key={i} style={{ background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 12, padding: '12px 14px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 6 }}>
+                            <div>
+                              <div style={{ fontWeight: 700, fontSize: 13, color: '#0f172a' }}>{f.label}</div>
+                              <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>{f.where}</div>
+                            </div>
+                            <button onClick={() => copyField(f.label, f.content)} style={{
+                              background: copiedField === f.label ? '#16a34a' : '#ede9fe',
+                              color: copiedField === f.label ? '#fff' : '#7c3aed',
+                              border: 'none', borderRadius: 8, padding: '6px 14px',
+                              fontWeight: 700, fontSize: 12, cursor: 'pointer', flexShrink: 0,
+                            }}>
+                              {copiedField === f.label ? '✓ Copied!' : 'Copy'}
+                            </button>
+                          </div>
+                          <div style={{
+                            background: '#fff', border: '1px solid #e2e8f0', borderRadius: 8,
+                            padding: '10px 12px', fontSize: 13, color: '#1e293b',
+                            whiteSpace: 'pre-wrap', lineHeight: 1.65,
+                          }}>
+                            {f.content}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               )}
 
               {/* Steps */}
