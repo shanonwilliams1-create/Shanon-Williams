@@ -2,22 +2,58 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 // ── Web Speech API fallback (works in Chrome/Edge/Safari, no API key needed) ──
+// Uses single-utterance + auto-restart — the only reliable cross-browser approach.
+// continuous:true stops silently in many PWA / mobile contexts.
 function startWebSpeech(onTranscript, onState) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) { onState('idle'); return () => {}; }
-  const rec = new SR();
-  rec.lang = 'en-US';
-  rec.continuous = true;
-  rec.interimResults = false;
-  rec.onresult = e => {
-    const last = e.results[e.results.length - 1];
-    if (last.isFinal) onTranscript(last[0].transcript.trim());
-  };
-  rec.onerror = () => onState('idle');
-  rec.onend = () => onState('idle');
-  rec.start();
+
+  let active = true;
+  let rec = null;
+
+  function launch() {
+    if (!active) return;
+    rec = new SR();
+    rec.lang = 'en-US';
+    rec.continuous = false;
+    rec.interimResults = false;
+
+    rec.onresult = e => {
+      if (!active) return;
+      const t = (e.results[0]?.[0]?.transcript || '').trim();
+      if (t) onTranscript(t);
+    };
+
+    rec.onerror = e => {
+      if (!active) return;
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        active = false;
+        onState('idle');
+        return;
+      }
+      // Transient error — pause then retry
+      setTimeout(launch, 600);
+    };
+
+    rec.onend = () => {
+      if (active) setTimeout(launch, 200); // restart immediately for next utterance
+      else onState('idle');
+    };
+
+    try { rec.start(); } catch {
+      active = false;
+      onState('idle');
+    }
+  }
+
+  launch();
   onState('listening');
-  return () => { try { rec.abort(); } catch {} };
+
+  return () => {
+    active = false;
+    try { rec?.abort(); } catch {}
+    onState('idle');
+  };
 }
 
 // ── Deepgram voice helper (falls back to Web Speech if key not set) ───────────
