@@ -640,31 +640,49 @@ function TeacherTab({ attorney }) {
           {routerLoading ? <><Spin /> Max is thinking…</> : "🤖 Ask Max — He'll Take It From Here"}
         </button>
 
-        {(routerError || askError) && (
+        {routerError && (
           <div style={{ display: 'flex', gap: 10, background: '#fef2f2', border: '1px solid #fca5a5', borderRadius: 12, padding: 12 }}>
             <span style={{ fontSize: 20, flexShrink: 0 }}>⚠️</span>
-            <p style={{ fontSize: 13, color: '#b91c1c', margin: 0 }}>{routerError || askError}</p>
-          </div>
-        )}
-        {askResult && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{
-              background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 12,
-              padding: 16, fontSize: 15, color: '#166534', whiteSpace: 'pre-wrap', lineHeight: 1.65,
-            }}>{askResult}</div>
-            {audioSrc ? (
-              <audio key={audioSrc} src={audioSrc} autoPlay controls
-                style={{ width: '100%', borderRadius: 8 }} />
-            ) : (
-              <button onClick={() => speakText(lastSpokenText || askResult)} style={{
-                alignSelf: 'flex-start', background: '#7c3aed', color: '#fff', border: 'none',
-                borderRadius: 8, padding: '9px 18px', fontWeight: 700, fontSize: 14,
-                display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer',
-              }}>🔊 Hear Max</button>
-            )}
+            <p style={{ fontSize: 13, color: '#b91c1c', margin: 0 }}>{routerError}</p>
           </div>
         )}
       </div>
+
+      {/* Max's answer */}
+      {(askResult || askError || askLoading) && (
+        <div style={{ background: '#fff', borderRadius: 16, border: '1px solid #e5e7eb', padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ fontWeight: 700, fontSize: 14, color: '#111', display: 'flex', alignItems: 'center', gap: 6 }}>
+            🤖 Max says
+          </div>
+          {askLoading && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#7c3aed', fontSize: 14 }}>
+              <Spin size={14} /> Thinking…
+            </div>
+          )}
+          {askError && (
+            <div style={{ background: '#fef2f2', border: '1px solid #fca5a5', borderRadius: 12, padding: 14, fontSize: 13, color: '#b91c1c' }}>
+              ⚠️ {askError}
+            </div>
+          )}
+          {askResult && (
+            <>
+              <div style={{
+                background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 12,
+                padding: 14, fontSize: 14, color: '#166534', whiteSpace: 'pre-wrap', lineHeight: 1.6,
+              }}>{askResult}</div>
+              {audioSrc ? (
+                <audio key={audioSrc} src={audioSrc} autoPlay controls style={{ width: '100%', borderRadius: 8 }} />
+              ) : (
+                <button onClick={() => speakText(lastSpokenText || askResult)} style={{
+                  alignSelf: 'flex-start', background: '#7c3aed', color: '#fff', border: 'none',
+                  borderRadius: 8, padding: '9px 18px', fontWeight: 700, fontSize: 14,
+                  display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer',
+                }}>🔊 Hear Max</button>
+              )}
+            </>
+          )}
+        </div>
+      )}
 
       {/* Write assistant */}
       <div style={{ background: '#fff', borderRadius: 16, border: '1px solid #e5e7eb', overflow: 'hidden' }}>
