@@ -94,6 +94,27 @@ async function startDeepgramVoice(onTranscript, onState, onFeatures) {
   }
 }
 
+// ── Global error toast ────────────────────────────────────────────────────────
+let _maxToast = null;
+export function maxToast(msg) { _maxToast?.(msg); }
+
+// Wraps fetch — on non-ok response toasts the error automatically
+async function apiFetch(url, opts = {}) {
+  try {
+    const r = await fetch(url, { credentials: 'include', ...opts });
+    if (!r.ok) {
+      let msg = `${url} → ${r.status}`;
+      try { const d = await r.clone().json(); msg = d.error || d.message || msg; } catch {}
+      maxToast(msg);
+      return null;
+    }
+    return r;
+  } catch (e) {
+    maxToast(`Network error: ${e.message}`);
+    return null;
+  }
+}
+
 // ── Spin component ────────────────────────────────────────────────────────────
 const Spin = ({ size = 16 }) => (
   <span style={{
@@ -344,11 +365,11 @@ function TeacherTab({ attorney }) {
       );
       if (!stopVoiceRef.current || stopVoiceRef.current.toString() === '() => {}') {
         setListening(false);
-        setMicError('Mic unavailable — voice service not configured. Add DEEPGRAM_API_KEY in Railway settings.');
+        maxToast('Mic unavailable — add DEEPGRAM_API_KEY in Railway settings.');
       }
     } catch (e) {
       setListening(false);
-      setMicError('Mic error: ' + (e.message || 'unknown'));
+      maxToast('Mic error: ' + (e.message || 'unknown'));
     }
   };
 
@@ -7920,6 +7941,16 @@ export default function MaxDashboard() {
   const nav = useNavigate();
   const tabBarRef = useRef(null);
   const [attorney, setAttorney]   = useState(null);
+  const [toasts, setToasts]       = useState([]);
+
+  useEffect(() => {
+    _maxToast = (msg) => {
+      const id = Date.now() + Math.random();
+      setToasts(t => [...t, { id, msg }]);
+      setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 8000);
+    };
+    return () => { _maxToast = null; };
+  }, []);
   const [pwaPrompt, setPwaPrompt] = useState(null);
   const [installed, setInstalled] = useState(false);
   const [tab, setTab]             = useState(
@@ -8186,6 +8217,18 @@ export default function MaxDashboard() {
 
       {/* Bottom safe area on mobile */}
       <div style={{ height: 32 }} />
+
+      {/* Global error toasts */}
+      {toasts.length > 0 && (
+        <div style={{ position: 'fixed', bottom: 16, left: 12, right: 12, zIndex: 9999, display: 'flex', flexDirection: 'column', gap: 8, pointerEvents: 'none' }}>
+          {toasts.map(t => (
+            <div key={t.id} style={{ background: '#1f2937', color: '#fff', borderRadius: 12, padding: '12px 14px', fontSize: 13, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, boxShadow: '0 4px 20px rgba(0,0,0,0.3)', pointerEvents: 'all', borderLeft: '4px solid #ef4444' }}>
+              <span>❌ {t.msg}</span>
+              <button onClick={() => setToasts(p => p.filter(x => x.id !== t.id))} style={{ background: 'none', border: 'none', color: '#9ca3af', cursor: 'pointer', fontSize: 16, flexShrink: 0, lineHeight: 1 }}>✕</button>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Mic permission dialog */}
       {micPrompt && (
