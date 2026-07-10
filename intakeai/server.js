@@ -8519,7 +8519,7 @@ app.get('/api/attorney/get-setup-link', async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   try {
     const { rows } = await dbPool.query(
-      `SELECT attorney_token FROM intakeai_attorneys WHERE LOWER(email)=$1 ORDER BY created_at DESC LIMIT 1`, [email]
+      `SELECT attorney_token FROM intakeai_attorneys WHERE LOWER(email)=$1 LIMIT 1`, [email]
     );
     if (!rows.length) return res.status(404).json({ error: 'No account found for that email' });
     const { attorney_token } = rows[0];
