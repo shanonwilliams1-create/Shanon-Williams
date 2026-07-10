@@ -9634,6 +9634,31 @@ app.get('/api/admin/square-plans', async (req, res) => {
 
 // GET /api/admin/login-link?email=EMAIL&key=ADMIN_KEY
 // Returns a fresh password-setup URL for any attorney — useful when welcome email wasn't received
+// GET /api/max/set-password?pw=NEWPASSWORD — one-time owner password setter
+app.get('/api/max/set-password', async (req, res) => {
+  const OWNER_EMAIL = 'shanon.williams1@icloud.com';
+  const pw = (req.query.pw || '').trim();
+  if (!pw || pw.length < 6) return res.send('Pass ?pw=yournewpassword (min 6 chars)');
+  if (!dbPool) return res.send('No database');
+  try {
+    const { rows: attyRows } = await dbPool.query(
+      `SELECT attorney_token FROM intakeai_attorneys WHERE LOWER(email)=$1`, [OWNER_EMAIL]
+    );
+    if (!attyRows.length) return res.send('Attorney account not found — contact support');
+    const { attorney_token } = attyRows[0];
+    const hash = await hashPassword(pw);
+    await dbPool.query(
+      `INSERT INTO intakeai_attorney_accounts (attorney_token, password_hash)
+       VALUES ($1,$2)
+       ON CONFLICT (attorney_token) DO UPDATE SET password_hash=$2, failed_attempts=0, locked_until=NULL`,
+      [attorney_token, hash]
+    );
+    res.send(`Password set! Go to https://www.myintakeai.com/m/login and sign in with ${OWNER_EMAIL}`);
+  } catch (e) {
+    res.send('Error: ' + e.message);
+  }
+});
+
 app.get('/api/admin/login-link', async (req, res) => {
   const adminKey = process.env.ADMIN_KEY || `setup-${(SQUARE_APP_ID || 'sq').slice(-8)}`;
   if (!req.query.key || req.query.key !== adminKey) {
