@@ -19,5 +19,23 @@
   </head>
   <body>
     <div id="root"><div style="display:flex;align-items:center;justify-content:center;height:100vh;font-family:sans-serif;color:#7c3aed;font-size:18px;font-weight:600;">Loading Max…</div></div>
+    <script>
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/m/sw.js', { scope: '/m/' }).then(reg => {
+          // Check for updates every time the app is opened
+          reg.update();
+          // When a new SW is waiting, activate it and reload
+          reg.addEventListener('updatefound', () => {
+            const sw = reg.installing;
+            sw.addEventListener('statechange', () => {
+              if (sw.state === 'installed' && navigator.serviceWorker.controller) {
+                sw.postMessage('SKIP_WAITING');
+                navigator.serviceWorker.addEventListener('controllerchange', () => location.reload());
+              }
+            });
+          });
+        });
+      }
+    </script>
   </body>
 </html>
