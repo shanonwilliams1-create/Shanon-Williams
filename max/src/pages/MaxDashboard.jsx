@@ -143,6 +143,7 @@ function TeacherTab({ attorney }) {
 
   // Voice mic state
   const [listening, setListening]     = useState(false);
+  const [micPrompt, setMicPrompt]     = useState(false);
   const stopVoiceRef = useRef(null);
 
   // Voice speaker recognition
@@ -324,13 +325,7 @@ function TeacherTab({ attorney }) {
     setWriteLoading(false);
   };
 
-  const toggleVoice = async () => {
-    if (listening) {
-      stopVoiceRef.current?.();
-      stopVoiceRef.current = null;
-      setListening(false);
-      return;
-    }
+  const startVoice = async () => {
     setListening(true);
     stopVoiceRef.current = await startDeepgramVoice(
       t => {
@@ -340,6 +335,21 @@ function TeacherTab({ attorney }) {
       s => { if (s === 'idle') setListening(false); },
       handleVoiceFeatures
     );
+  };
+
+  const toggleVoice = async () => {
+    if (listening) {
+      stopVoiceRef.current?.();
+      stopVoiceRef.current = null;
+      setListening(false);
+      return;
+    }
+    const already = await navigator.permissions?.query({ name: 'microphone' }).catch(() => null);
+    if (already?.state === 'granted') {
+      startVoice();
+    } else {
+      setMicPrompt(true);
+    }
   };
 
   useEffect(() => {
@@ -8153,6 +8163,27 @@ export default function MaxDashboard() {
 
       {/* Bottom safe area on mobile */}
       <div style={{ height: 32 }} />
+
+      {/* Mic permission dialog */}
+      {micPrompt && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+          <div style={{ background: '#fff', borderRadius: 20, padding: 28, maxWidth: 340, width: '100%', textAlign: 'center', boxShadow: '0 20px 60px rgba(0,0,0,0.25)' }}>
+            <div style={{ fontSize: 48, marginBottom: 12 }}>🎤</div>
+            <div style={{ fontWeight: 800, fontSize: 18, marginBottom: 8 }}>Can I use your microphone?</div>
+            <p style={{ fontSize: 14, color: '#6b7280', lineHeight: 1.6, margin: '0 0 24px' }}>
+              I'd like to listen so you can talk to me instead of typing. Your browser will ask you to confirm — just click <strong>Allow</strong>.
+            </p>
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button onClick={() => setMicPrompt(false)} style={{ flex: 1, padding: '11px 0', borderRadius: 12, border: '1px solid #e5e7eb', background: '#f9fafb', color: '#374151', fontWeight: 600, fontSize: 14, cursor: 'pointer' }}>
+                Not now
+              </button>
+              <button onClick={() => { setMicPrompt(false); startVoice(); }} style={{ flex: 1, padding: '11px 0', borderRadius: 12, border: 'none', background: '#7c3aed', color: '#fff', fontWeight: 700, fontSize: 14, cursor: 'pointer' }}>
+                Allow
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
