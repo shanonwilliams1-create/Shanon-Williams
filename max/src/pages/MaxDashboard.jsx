@@ -1,30 +1,62 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-// ── Web Speech voice — single shot, no restart loop ──────────────────────────
-// Tap mic to start one listening session. When you stop speaking it ends.
-// Tap again to listen again. No looping to avoid browser hangs.
+// ── Web Speech voice — stays on, safe restart with failure cap ───────────────
+// Restarts after each utterance (800ms gap) so the mic stays active.
+// Stops after 8 consecutive silent sessions to prevent browser hangs.
 function startWebSpeech(onTranscript, onState) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) { onState('idle'); return () => {}; }
 
-  const rec = new SR();
-  rec.lang = 'en-US';
-  rec.continuous = false;
-  rec.interimResults = false;
+  let active = true;
+  let restartTimer = null;
+  let failCount = 0;
 
-  rec.onresult = e => {
-    const t = (e.results[0]?.[0]?.transcript || '').trim();
-    if (t) onTranscript(t);
-  };
+  function launch() {
+    if (!active) return;
+    const rec = new SR();
+    rec.lang = 'en-US';
+    rec.continuous = false;
+    rec.interimResults = false;
+    let gotResult = false;
 
-  rec.onerror = () => onState('idle');
-  rec.onend   = () => onState('idle');
+    rec.onresult = e => {
+      if (!active) return;
+      gotResult = true;
+      failCount = 0;
+      const t = (e.results[0]?.[0]?.transcript || '').trim();
+      if (t) onTranscript(t);
+    };
 
-  try { rec.start(); } catch { onState('idle'); return () => {}; }
+    rec.onerror = e => {
+      if (!active) return;
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        active = false; onState('idle');
+      }
+      // onend fires next and handles restart
+    };
+
+    rec.onend = () => {
+      if (!active) { onState('idle'); return; }
+      if (!gotResult) failCount++;
+      if (failCount >= 8) {
+        // 8 silent sessions in a row — something is wrong, stop safely
+        active = false; onState('idle'); return;
+      }
+      restartTimer = setTimeout(launch, 800);
+    };
+
+    try { rec.start(); } catch { active = false; onState('idle'); }
+  }
+
+  launch();
   onState('listening');
 
-  return () => { try { rec.abort(); } catch {} onState('idle'); };
+  return () => {
+    active = false;
+    clearTimeout(restartTimer);
+    onState('idle');
+  };
 }
 
 // ── Deepgram voice helper (falls back to Web Speech if key not set) ───────────
