@@ -8423,6 +8423,482 @@ function BriefingTab({ attorney }) {
 }
 
 // ── MaxDashboard (root) ───────────────────────────────────────────────────────
+// ── BusinessTab — AI-Operated Business Dashboard ─────────────────────────────
+function BusinessTab({ attorney }) {
+  const [dash, setDash]           = useState(null);
+  const [loading, setLoading]     = useState(true);
+  const [section, setSection]     = useState('overview');
+  const [prospects, setProspects] = useState([]);
+  const [outreach, setOutreach]   = useState([]);
+  const [revenue, setRevenue]     = useState([]);
+  const [content, setContent]     = useState([]);
+  const [approvals, setApprovals] = useState([]);
+  const [tickets, setTickets]     = useState([]);
+  const [weeklyReport, setWeeklyReport] = useState(null);
+  const [monthlyReport, setMonthlyReport] = useState(null);
+  const [improvement, setImprovement] = useState(null);
+  const [runningAgent, setRunningAgent] = useState(false);
+  const [generating, setGenerating]    = useState('');
+  const [msg, setMsg]             = useState('');
+
+  const apiFetch = (path, opts) => fetch(path, { credentials: 'include', ...opts });
+
+  const loadDash = async () => {
+    setLoading(true);
+    const r = await apiFetch('/api/biz/dashboard').catch(() => null);
+    if (r?.ok) setDash(await r.json());
+    setLoading(false);
+  };
+
+  const loadSection = async (s) => {
+    setSection(s);
+    if (s === 'prospects') {
+      const r = await apiFetch('/api/biz/prospects').catch(() => null);
+      if (r?.ok) setProspects(await r.json());
+    } else if (s === 'outreach') {
+      const r = await apiFetch('/api/biz/outreach').catch(() => null);
+      if (r?.ok) setOutreach(await r.json());
+    } else if (s === 'revenue') {
+      const r = await apiFetch('/api/biz/revenue').catch(() => null);
+      if (r?.ok) setRevenue(await r.json());
+    } else if (s === 'content') {
+      const r = await apiFetch('/api/biz/content').catch(() => null);
+      if (r?.ok) setContent(await r.json());
+    } else if (s === 'approvals') {
+      const r = await apiFetch('/api/biz/approvals').catch(() => null);
+      if (r?.ok) setApprovals(await r.json());
+    } else if (s === 'support') {
+      const r = await apiFetch('/api/biz/support').catch(() => null);
+      if (r?.ok) setTickets(await r.json());
+    } else if (s === 'weekly') {
+      const r = await apiFetch('/api/biz/weekly-report').catch(() => null);
+      if (r?.ok) setWeeklyReport(await r.json());
+    } else if (s === 'monthly') {
+      const r = await apiFetch('/api/biz/monthly-report').catch(() => null);
+      if (r?.ok) setMonthlyReport(await r.json());
+    } else if (s === 'improve') {
+      const r = await apiFetch('/api/biz/improve', { method: 'POST' }).catch(() => null);
+      if (r?.ok) setImprovement(await r.json());
+    }
+  };
+
+  useEffect(() => { loadDash(); }, []);
+
+  const runAgent = async () => {
+    setRunningAgent(true); setMsg('');
+    const r = await apiFetch('/api/biz/daily-run', { method: 'POST' }).catch(() => null);
+    if (r?.ok) { setMsg('Daily run complete.'); await loadDash(); }
+    else setMsg('Error running daily agent.');
+    setRunningAgent(false);
+  };
+
+  const generateProspects = async () => {
+    setGenerating('prospects');
+    const r = await apiFetch('/api/biz/prospects/generate', { method: 'POST' }).catch(() => null);
+    if (r?.ok) { const d = await r.json(); setMsg(`Added ${d.added} prospects.`); await loadSection('prospects'); }
+    else setMsg('Could not generate prospects — set up your business first.');
+    setGenerating('');
+  };
+
+  const generateContent = async () => {
+    setGenerating('content');
+    const r = await apiFetch('/api/biz/content/generate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'social', platform: 'LinkedIn', count: 5 }),
+    }).catch(() => null);
+    if (r?.ok) { const d = await r.json(); setMsg(`Created ${d.generated} posts.`); await loadSection('content'); }
+    else setMsg('Could not generate content.');
+    setGenerating('');
+  };
+
+  const draftOutreach = async (prospect_id) => {
+    setGenerating('outreach_' + prospect_id);
+    const r = await apiFetch('/api/biz/outreach/draft', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prospect_id }),
+    }).catch(() => null);
+    if (r?.ok) { setMsg('Email drafted.'); await loadSection('outreach'); setSection('outreach'); }
+    else setMsg('Could not draft email.');
+    setGenerating('');
+  };
+
+  const sendOutreach = async (id) => {
+    const r = await apiFetch(`/api/biz/outreach/${id}/send`, { method: 'POST' }).catch(() => null);
+    if (r?.ok) { setMsg('Email sent.'); await loadSection('outreach'); }
+    else setMsg('Send failed — check email config.');
+  };
+
+  const approve = async (id) => {
+    await apiFetch(`/api/biz/approvals/${id}/approve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+    await loadSection('approvals'); await loadDash();
+  };
+  const reject = async (id) => {
+    await apiFetch(`/api/biz/approvals/${id}/reject`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+    await loadSection('approvals'); await loadDash();
+  };
+
+  const resolveTicket = async (id) => {
+    await apiFetch(`/api/biz/support/${id}/resolve`, { method: 'PATCH' });
+    await loadSection('support');
+  };
+
+  const card = (children, extra = {}) => (
+    <div style={{ background: '#fff', borderRadius: 12, padding: 16, marginBottom: 12, boxShadow: '0 1px 4px rgba(0,0,0,0.06)', ...extra }}>
+      {children}
+    </div>
+  );
+
+  const badge = (label, color = '#6b7280') => (
+    <span style={{ background: color + '20', color, borderRadius: 20, padding: '2px 8px', fontSize: 11, fontWeight: 700 }}>{label}</span>
+  );
+
+  const sections = [
+    { id: 'overview', label: 'Overview' },
+    { id: 'prospects', label: 'Prospects' },
+    { id: 'outreach', label: 'Outreach' },
+    { id: 'revenue', label: 'Revenue' },
+    { id: 'content', label: 'Content' },
+    { id: 'support', label: 'Support' },
+    { id: 'approvals', label: 'Approvals' },
+    { id: 'weekly', label: 'Weekly' },
+    { id: 'monthly', label: 'Monthly' },
+    { id: 'improve', label: 'Improve' },
+  ];
+
+  const statusColors = { new: '#6b7280', contacted: '#3b82f6', replied: '#8b5cf6', demo_scheduled: '#f59e0b', trial: '#f97316', customer: '#10b981', lost: '#ef4444' };
+
+  return (
+    <div style={{ paddingTop: 16, paddingBottom: 32 }}>
+      {/* Header */}
+      <div style={{ marginBottom: 16 }}>
+        <div style={{ fontWeight: 800, fontSize: 20, color: '#111' }}>Business Operations</div>
+        <div style={{ fontSize: 13, color: '#6b7280', marginTop: 2 }}>
+          {dash?.business?.business_name || 'No business set up yet'} · Max runs this daily
+        </div>
+      </div>
+
+      {/* Section nav */}
+      <div style={{ display: 'flex', gap: 6, overflowX: 'auto', marginBottom: 16, paddingBottom: 4, scrollbarWidth: 'none' }}>
+        {sections.map(s => (
+          <button key={s.id} onClick={() => loadSection(s.id)} style={{
+            padding: '6px 12px', borderRadius: 20, border: 'none', fontSize: 12, fontWeight: 600,
+            background: section === s.id ? '#111' : '#f3f4f6', color: section === s.id ? '#fff' : '#374151',
+            cursor: 'pointer', whiteSpace: 'nowrap', position: 'relative',
+          }}>
+            {s.label}
+            {s.id === 'approvals' && dash?.pendingApprovals > 0 && (
+              <span style={{ position: 'absolute', top: -4, right: -4, background: '#ef4444', color: '#fff', borderRadius: '50%', width: 16, height: 16, fontSize: 10, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                {dash.pendingApprovals}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      {msg && <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, padding: '8px 12px', marginBottom: 12, fontSize: 13, color: '#15803d' }}>{msg}</div>}
+
+      {/* ── OVERVIEW ── */}
+      {section === 'overview' && (
+        <>
+          {loading ? <div style={{ textAlign: 'center', padding: 40, color: '#9ca3af' }}>Loading...</div> : (
+            <>
+              {/* Run daily agent button */}
+              <button onClick={runAgent} disabled={runningAgent} style={{
+                width: '100%', padding: '12px 16px', borderRadius: 10, border: 'none', marginBottom: 12,
+                background: runningAgent ? '#e5e7eb' : '#111', color: runningAgent ? '#9ca3af' : '#fff',
+                fontWeight: 700, fontSize: 14, cursor: runningAgent ? 'not-allowed' : 'pointer',
+              }}>
+                {runningAgent ? 'Running daily checklist...' : 'Run Daily Checklist Now'}
+              </button>
+
+              {/* Financial summary */}
+              {card(<>
+                <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12 }}>Financials (30 days)</div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  {[
+                    ['Revenue', `$${(dash?.financials?.revenue30 || 0).toLocaleString()}`],
+                    ['Expenses', `$${(dash?.financials?.expenses30 || 0).toLocaleString()}`],
+                    ['Profit', `$${(dash?.financials?.profit30 || 0).toLocaleString()}`],
+                    ['MRR', `$${(dash?.financials?.mrr || 0).toLocaleString()}`],
+                    ['Tax Reserve', `$${(dash?.financials?.taxReserve || 0).toLocaleString()}`],
+                    ['Safe to Withdraw', `$${(dash?.financials?.safeToWithdraw || 0).toLocaleString()}`],
+                  ].map(([label, val]) => (
+                    <div key={label} style={{ background: '#f9fafb', borderRadius: 8, padding: '10px 12px' }}>
+                      <div style={{ fontSize: 11, color: '#9ca3af', fontWeight: 600 }}>{label}</div>
+                      <div style={{ fontSize: 18, fontWeight: 800, color: '#111', marginTop: 2 }}>{val}</div>
+                    </div>
+                  ))}
+                </div>
+              </>)}
+
+              {/* Pipeline summary */}
+              {card(<>
+                <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10 }}>Pipeline</div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {Object.entries(dash?.prospects || {}).map(([status, count]) => (
+                    <div key={status} style={{ background: (statusColors[status] || '#6b7280') + '15', borderRadius: 8, padding: '8px 12px', textAlign: 'center' }}>
+                      <div style={{ fontSize: 18, fontWeight: 800, color: statusColors[status] || '#111' }}>{count}</div>
+                      <div style={{ fontSize: 11, color: '#6b7280', textTransform: 'capitalize' }}>{status.replace('_', ' ')}</div>
+                    </div>
+                  ))}
+                  <div style={{ background: '#10b981' + '15', borderRadius: 8, padding: '8px 12px', textAlign: 'center' }}>
+                    <div style={{ fontSize: 18, fontWeight: 800, color: '#10b981' }}>{dash?.activeCustomers || 0}</div>
+                    <div style={{ fontSize: 11, color: '#6b7280' }}>Active Customers</div>
+                  </div>
+                </div>
+              </>)}
+
+              {/* Status chips */}
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+                {dash?.pendingApprovals > 0 && (
+                  <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '8px 12px', flex: 1, minWidth: 140 }}>
+                    <div style={{ fontWeight: 700, color: '#dc2626', fontSize: 13 }}>⚠ {dash.pendingApprovals} Need Your Approval</div>
+                    <button onClick={() => loadSection('approvals')} style={{ marginTop: 4, fontSize: 12, color: '#dc2626', background: 'none', border: 'none', cursor: 'pointer', padding: 0, fontWeight: 600 }}>Review now →</button>
+                  </div>
+                )}
+                {dash?.openTickets > 0 && (
+                  <div style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 8, padding: '8px 12px', flex: 1, minWidth: 140 }}>
+                    <div style={{ fontWeight: 700, color: '#c2410c', fontSize: 13 }}>🎫 {dash.openTickets} Open Tickets</div>
+                    <button onClick={() => loadSection('support')} style={{ marginTop: 4, fontSize: 12, color: '#c2410c', background: 'none', border: 'none', cursor: 'pointer', padding: 0, fontWeight: 600 }}>Handle →</button>
+                  </div>
+                )}
+                {dash?.scheduledContent > 0 && (
+                  <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, padding: '8px 12px', flex: 1, minWidth: 140 }}>
+                    <div style={{ fontWeight: 700, color: '#15803d', fontSize: 13 }}>📅 {dash.scheduledContent} Posts Scheduled</div>
+                  </div>
+                )}
+              </div>
+
+              {/* Latest daily report */}
+              {dash?.latestReport && card(<>
+                <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 8 }}>Latest Daily Report</div>
+                <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 8 }}>{new Date(dash.latestReport.created_at).toLocaleDateString()}</div>
+                <div style={{ fontSize: 13, color: '#374151', lineHeight: 1.6 }}>{dash.latestReport.report_text}</div>
+              </>)}
+            </>
+          )}
+        </>
+      )}
+
+      {/* ── PROSPECTS ── */}
+      {section === 'prospects' && (
+        <>
+          <button onClick={generateProspects} disabled={!!generating} style={{
+            width: '100%', padding: '10px 16px', borderRadius: 10, border: 'none', marginBottom: 12,
+            background: generating === 'prospects' ? '#e5e7eb' : '#7c3aed', color: generating === 'prospects' ? '#9ca3af' : '#fff',
+            fontWeight: 700, fontSize: 13, cursor: generating ? 'not-allowed' : 'pointer',
+          }}>
+            {generating === 'prospects' ? 'Finding prospects...' : 'Max: Find 10 New Prospects'}
+          </button>
+          {prospects.length === 0 && <div style={{ textAlign: 'center', padding: 32, color: '#9ca3af', fontSize: 13 }}>No prospects yet. Click above to let Max find them.</div>}
+          {prospects.map(p => card(
+            <div key={p.id}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 6 }}>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 14, color: '#111' }}>{p.business_name}</div>
+                  <div style={{ fontSize: 12, color: '#6b7280' }}>{p.contact_name} · {p.industry} · {p.location}</div>
+                </div>
+                {badge(p.status?.replace('_', ' ') || 'new', statusColors[p.status] || '#6b7280')}
+              </div>
+              {p.problem_noticed && <div style={{ fontSize: 12, color: '#374151', marginBottom: 8, background: '#f9fafb', borderRadius: 6, padding: '6px 10px' }}>Problem: {p.problem_noticed}</div>}
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button onClick={() => draftOutreach(p.id)} disabled={!!generating} style={{
+                  flex: 1, padding: '7px 10px', borderRadius: 8, border: 'none', background: '#eff6ff', color: '#2563eb',
+                  fontWeight: 600, fontSize: 12, cursor: 'pointer',
+                }}>
+                  {generating === 'outreach_' + p.id ? 'Writing...' : 'Draft Email'}
+                </button>
+                {p.email && <div style={{ fontSize: 11, color: '#9ca3af', alignSelf: 'center' }}>{p.email}</div>}
+              </div>
+            </div>
+          ))}
+        </>
+      )}
+
+      {/* ── OUTREACH ── */}
+      {section === 'outreach' && (
+        <>
+          {outreach.length === 0 && <div style={{ textAlign: 'center', padding: 32, color: '#9ca3af', fontSize: 13 }}>No outreach messages yet. Go to Prospects and click Draft Email.</div>}
+          {outreach.map(o => card(
+            <div key={o.id}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+                <div style={{ fontWeight: 700, fontSize: 13 }}>{o.business_name || 'Prospect'}</div>
+                {badge(o.status, o.status === 'sent' ? '#10b981' : o.status === 'replied' ? '#7c3aed' : '#6b7280')}
+              </div>
+              <div style={{ fontSize: 12, fontWeight: 600, color: '#374151', marginBottom: 4 }}>{o.subject}</div>
+              <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 10, lineHeight: 1.5 }}>{o.message}</div>
+              {o.status === 'draft' && (
+                <button onClick={() => sendOutreach(o.id)} style={{
+                  padding: '7px 14px', borderRadius: 8, border: 'none', background: '#111', color: '#fff',
+                  fontWeight: 600, fontSize: 12, cursor: 'pointer',
+                }}>Send Email</button>
+              )}
+            </div>
+          ))}
+        </>
+      )}
+
+      {/* ── REVENUE ── */}
+      {section === 'revenue' && (
+        <>
+          {revenue.length === 0 && <div style={{ textAlign: 'center', padding: 32, color: '#9ca3af', fontSize: 13 }}>No revenue recorded yet.</div>}
+          {revenue.map(r => card(
+            <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <div style={{ fontWeight: 600, fontSize: 13, color: '#111' }}>{r.business_name || 'Revenue'}</div>
+                <div style={{ fontSize: 11, color: '#9ca3af' }}>{r.description} · {new Date(r.date).toLocaleDateString()}</div>
+              </div>
+              <div style={{ fontWeight: 800, fontSize: 16, color: r.type === 'refund' ? '#ef4444' : '#10b981' }}>
+                {r.type === 'refund' ? '-' : '+'}${parseFloat(r.amount).toLocaleString()}
+              </div>
+            </div>
+          ))}
+        </>
+      )}
+
+      {/* ── CONTENT ── */}
+      {section === 'content' && (
+        <>
+          <button onClick={generateContent} disabled={!!generating} style={{
+            width: '100%', padding: '10px 16px', borderRadius: 10, border: 'none', marginBottom: 12,
+            background: generating === 'content' ? '#e5e7eb' : '#0ea5e9', color: generating === 'content' ? '#9ca3af' : '#fff',
+            fontWeight: 700, fontSize: 13, cursor: generating ? 'not-allowed' : 'pointer',
+          }}>
+            {generating === 'content' ? 'Creating content...' : 'Max: Generate 5 LinkedIn Posts'}
+          </button>
+          {content.length === 0 && <div style={{ textAlign: 'center', padding: 32, color: '#9ca3af', fontSize: 13 }}>No content yet. Click above to let Max create posts.</div>}
+          {content.map(c => card(
+            <div key={c.id}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+                <div style={{ fontWeight: 600, fontSize: 12, color: '#374151' }}>{c.platform} · {c.type}</div>
+                {badge(c.status, c.status === 'published' ? '#10b981' : c.status === 'scheduled' ? '#3b82f6' : '#6b7280')}
+              </div>
+              {c.title && <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 4 }}>{c.title}</div>}
+              <div style={{ fontSize: 12, color: '#6b7280', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{c.content}</div>
+              {c.scheduled_at && <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 6 }}>Scheduled: {new Date(c.scheduled_at).toLocaleDateString()}</div>}
+            </div>
+          ))}
+        </>
+      )}
+
+      {/* ── SUPPORT ── */}
+      {section === 'support' && (
+        <>
+          {tickets.length === 0 && <div style={{ textAlign: 'center', padding: 32, color: '#9ca3af', fontSize: 13 }}>No support tickets.</div>}
+          {tickets.map(t => card(
+            <div key={t.id}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+                <div style={{ fontWeight: 700, fontSize: 13 }}>{t.customer_name || 'Customer'}: {t.subject}</div>
+                {badge(t.priority, t.priority === 'urgent' ? '#ef4444' : t.priority === 'high' ? '#f59e0b' : '#6b7280')}
+              </div>
+              <div style={{ fontSize: 12, color: '#374151', marginBottom: 8 }}>{t.message}</div>
+              {t.ai_response && (
+                <div style={{ background: '#f0fdf4', borderRadius: 6, padding: '8px 10px', marginBottom: 8 }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: '#15803d', marginBottom: 4 }}>Max's Response</div>
+                  <div style={{ fontSize: 12, color: '#374151' }}>{t.ai_response}</div>
+                </div>
+              )}
+              {t.escalated_to_owner && <div style={{ fontSize: 11, color: '#dc2626', fontWeight: 700, marginBottom: 6 }}>⚠ Escalated to you</div>}
+              {t.status === 'open' || t.status === 'escalated' ? (
+                <button onClick={() => resolveTicket(t.id)} style={{ padding: '6px 12px', borderRadius: 8, border: 'none', background: '#10b981', color: '#fff', fontWeight: 600, fontSize: 12, cursor: 'pointer' }}>Mark Resolved</button>
+              ) : badge('Resolved', '#10b981')}
+            </div>
+          ))}
+        </>
+      )}
+
+      {/* ── APPROVALS ── */}
+      {section === 'approvals' && (
+        <>
+          {approvals.length === 0 && <div style={{ textAlign: 'center', padding: 32, color: '#9ca3af', fontSize: 13 }}>No pending approvals. Max has everything handled.</div>}
+          {approvals.map(a => card(
+            <div key={a.id}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>{a.title}</div>
+                {a.amount && <div style={{ fontWeight: 800, color: '#111' }}>${parseFloat(a.amount).toLocaleString()}</div>}
+              </div>
+              <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 10 }}>{a.description}</div>
+              <div style={{ fontSize: 11, color: '#9ca3af', marginBottom: 10 }}>{new Date(a.created_at).toLocaleString()}</div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button onClick={() => approve(a.id)} style={{ flex: 1, padding: '8px', borderRadius: 8, border: 'none', background: '#10b981', color: '#fff', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>Approve</button>
+                <button onClick={() => reject(a.id)} style={{ flex: 1, padding: '8px', borderRadius: 8, border: 'none', background: '#ef4444', color: '#fff', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>Reject</button>
+              </div>
+            </div>
+          ))}
+        </>
+      )}
+
+      {/* ── WEEKLY ── */}
+      {section === 'weekly' && (
+        weeklyReport ? card(<>
+          <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10 }}>Weekly Report</div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 12 }}>
+            {[
+              ['Revenue', `$${(weeklyReport.financials?.revenue30||0).toLocaleString()}`],
+              ['Profit', `$${(weeklyReport.financials?.profit30||0).toLocaleString()}`],
+              ['MRR', `$${(weeklyReport.financials?.mrr||0).toLocaleString()}`],
+              ['Conversion', `${weeklyReport.conversion_rate}%`],
+            ].map(([l,v]) => (
+              <div key={l} style={{ background: '#f9fafb', borderRadius: 8, padding: '8px 12px' }}>
+                <div style={{ fontSize: 11, color: '#9ca3af' }}>{l}</div>
+                <div style={{ fontSize: 16, fontWeight: 800, color: '#111' }}>{v}</div>
+              </div>
+            ))}
+          </div>
+          <div style={{ fontSize: 13, color: '#374151', lineHeight: 1.7 }}>{weeklyReport.report}</div>
+        </>) : <div style={{ textAlign: 'center', padding: 32, color: '#9ca3af' }}>Loading weekly report...</div>
+      )}
+
+      {/* ── MONTHLY ── */}
+      {section === 'monthly' && (
+        monthlyReport ? card(<>
+          <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10 }}>Monthly Report</div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 12 }}>
+            {[
+              ['Revenue', `$${(monthlyReport.financials?.revenue30||0).toLocaleString()}`],
+              ['Profit', `$${(monthlyReport.financials?.profit30||0).toLocaleString()}`],
+              ['Tax Reserve', `$${(monthlyReport.financials?.taxReserve||0).toLocaleString()}`],
+              ['Withdraw', `$${(monthlyReport.financials?.safeToWithdraw||0).toLocaleString()}`],
+            ].map(([l,v]) => (
+              <div key={l} style={{ background: '#f9fafb', borderRadius: 8, padding: '8px 12px' }}>
+                <div style={{ fontSize: 11, color: '#9ca3af' }}>{l}</div>
+                <div style={{ fontSize: 16, fontWeight: 800, color: '#111' }}>{v}</div>
+              </div>
+            ))}
+          </div>
+          <div style={{ fontSize: 13, color: '#374151', lineHeight: 1.7 }}>{monthlyReport.report}</div>
+        </>) : <div style={{ textAlign: 'center', padding: 32, color: '#9ca3af' }}>Loading monthly report...</div>
+      )}
+
+      {/* ── IMPROVE ── */}
+      {section === 'improve' && (
+        improvement ? card(<>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
+            <div style={{ fontWeight: 700, fontSize: 14 }}>Max's Improvement Pick</div>
+            {badge(improvement.priority || 'high', improvement.priority === 'critical' ? '#dc2626' : improvement.priority === 'high' ? '#f59e0b' : '#6b7280')}
+          </div>
+          <div style={{ marginBottom: 12 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: '#9ca3af', marginBottom: 4 }}>WEAK POINT</div>
+            <div style={{ fontSize: 13, color: '#374151' }}>{improvement.weak_point}</div>
+          </div>
+          <div style={{ marginBottom: 12 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: '#9ca3af', marginBottom: 4 }}>IMPACT</div>
+            <div style={{ fontSize: 13, color: '#374151' }}>{improvement.impact}</div>
+          </div>
+          <div style={{ background: '#f0fdf4', borderRadius: 8, padding: '10px 12px', marginBottom: 12 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: '#15803d', marginBottom: 4 }}>THE FIX</div>
+            <div style={{ fontSize: 13, color: '#374151' }}>{improvement.fix}</div>
+          </div>
+          <div>
+            <div style={{ fontSize: 11, fontWeight: 700, color: '#9ca3af', marginBottom: 4 }}>HOW TO MEASURE SUCCESS</div>
+            <div style={{ fontSize: 13, color: '#374151' }}>{improvement.how_to_test}</div>
+          </div>
+        </>) : <div style={{ textAlign: 'center', padding: 32, color: '#9ca3af' }}>Analyzing your business...</div>
+      )}
+    </div>
+  );
+}
+
 export default function MaxDashboard() {
   const nav = useNavigate();
   const tabBarRef = useRef(null);
@@ -8531,6 +9007,7 @@ export default function MaxDashboard() {
 
   const TABS = [
     { id: 'teacher',     icon: '👨‍🏫', label: 'Max'       },
+    { id: 'business',    icon: '💼', label: 'Business'  },
     { id: 'life',        icon: '🌐', label: 'Life'      },
     { id: 'mission',     icon: '🚀', label: 'Mission'   },
     { id: 'idea',        icon: '💡', label: 'Ideas'     },
@@ -8704,6 +9181,7 @@ export default function MaxDashboard() {
       {/* Page content */}
       <div style={{ padding: '0 16px', maxWidth: 720, margin: '0 auto' }}>
         {tab === 'teacher'   && <TeacherTab  attorney={attorney} />}
+        {tab === 'business'  && <BusinessTab attorney={attorney} />}
         {tab === 'life'      && <LifeTab />}
         {tab === 'mission'   && <MissionTab />}
         {tab === 'idea'      && <IdeaTab />}

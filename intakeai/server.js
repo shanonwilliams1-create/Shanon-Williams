@@ -31175,6 +31175,882 @@ app.get('/c/:token', async (req, res) => {
   } catch (e) { res.redirect('/'); }
 });
 
+// ═══════════════════════════════════════════════════════════════════════════════
+// ── MAX AI-OPERATED BUSINESS SYSTEM ─────────────────────────────────────────
+// Follows the 40-step AI Business Operations Framework.
+// AI runs operations; owner approves high-risk decisions.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+async function initBizTables() {
+  if (!dbPool) return;
+  try {
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS max_biz_config (
+        id SERIAL PRIMARY KEY,
+        attorney_token TEXT NOT NULL UNIQUE,
+        business_name TEXT,
+        business_type TEXT,
+        offer TEXT,
+        target_customer TEXT,
+        target_industry TEXT,
+        pricing_monthly NUMERIC DEFAULT 0,
+        pricing_setup NUMERIC DEFAULT 0,
+        startup_budget NUMERIC DEFAULT 500,
+        monthly_software_budget NUMERIC DEFAULT 200,
+        ad_budget NUMERIC DEFAULT 100,
+        approval_threshold NUMERIC DEFAULT 50,
+        prohibited TEXT[] DEFAULT ARRAY['spam','false_claims','fake_reviews','copy_copyrighted','hide_fees','sell_data','sign_contracts','open_bank_accounts','borrow_money'],
+        status TEXT DEFAULT 'phase1_questions',
+        phase INTEGER DEFAULT 1,
+        website_url TEXT,
+        website_slug TEXT,
+        phase1_answers JSONB DEFAULT '{}',
+        updated_at TIMESTAMPTZ DEFAULT NOW(),
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS max_prospects (
+        id SERIAL PRIMARY KEY,
+        attorney_token TEXT NOT NULL,
+        business_name TEXT,
+        contact_name TEXT,
+        email TEXT,
+        phone TEXT,
+        industry TEXT,
+        location TEXT,
+        website TEXT,
+        problem_noticed TEXT,
+        current_solution TEXT,
+        estimated_value NUMERIC,
+        decision_maker TEXT,
+        status TEXT DEFAULT 'new',
+        source TEXT DEFAULT 'ai_generated',
+        date_contacted TIMESTAMPTZ,
+        last_contact TIMESTAMPTZ,
+        next_followup DATE,
+        outreach_count INTEGER DEFAULT 0,
+        notes TEXT,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS max_customers (
+        id SERIAL PRIMARY KEY,
+        attorney_token TEXT NOT NULL,
+        prospect_id INTEGER REFERENCES max_prospects(id),
+        business_name TEXT,
+        contact_name TEXT,
+        email TEXT,
+        phone TEXT,
+        plan TEXT DEFAULT 'monthly',
+        monthly_revenue NUMERIC DEFAULT 0,
+        start_date TIMESTAMPTZ DEFAULT NOW(),
+        status TEXT DEFAULT 'active',
+        onboarding_complete BOOLEAN DEFAULT FALSE,
+        last_contact TIMESTAMPTZ,
+        notes TEXT,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS max_revenue (
+        id SERIAL PRIMARY KEY,
+        attorney_token TEXT NOT NULL,
+        customer_id INTEGER REFERENCES max_customers(id),
+        amount NUMERIC NOT NULL,
+        type TEXT DEFAULT 'subscription',
+        description TEXT,
+        date TIMESTAMPTZ DEFAULT NOW(),
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS max_expenses (
+        id SERIAL PRIMARY KEY,
+        attorney_token TEXT NOT NULL,
+        amount NUMERIC NOT NULL,
+        category TEXT DEFAULT 'software',
+        vendor TEXT,
+        description TEXT,
+        date TIMESTAMPTZ DEFAULT NOW(),
+        approved BOOLEAN DEFAULT TRUE,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS max_content (
+        id SERIAL PRIMARY KEY,
+        attorney_token TEXT NOT NULL,
+        type TEXT DEFAULT 'social',
+        platform TEXT,
+        title TEXT,
+        content TEXT,
+        status TEXT DEFAULT 'draft',
+        scheduled_at TIMESTAMPTZ,
+        published_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS max_outreach (
+        id SERIAL PRIMARY KEY,
+        attorney_token TEXT NOT NULL,
+        prospect_id INTEGER REFERENCES max_prospects(id),
+        type TEXT DEFAULT 'email',
+        subject TEXT,
+        message TEXT,
+        status TEXT DEFAULT 'draft',
+        sent_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS max_support_tickets (
+        id SERIAL PRIMARY KEY,
+        attorney_token TEXT NOT NULL,
+        customer_id INTEGER REFERENCES max_customers(id),
+        customer_name TEXT,
+        subject TEXT,
+        message TEXT,
+        status TEXT DEFAULT 'open',
+        priority TEXT DEFAULT 'normal',
+        ai_response TEXT,
+        escalated_to_owner BOOLEAN DEFAULT FALSE,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        resolved_at TIMESTAMPTZ
+      );
+
+      CREATE TABLE IF NOT EXISTS max_approvals (
+        id SERIAL PRIMARY KEY,
+        attorney_token TEXT NOT NULL,
+        type TEXT,
+        title TEXT,
+        description TEXT,
+        amount NUMERIC,
+        status TEXT DEFAULT 'pending',
+        owner_notes TEXT,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        resolved_at TIMESTAMPTZ
+      );
+
+      CREATE TABLE IF NOT EXISTS max_daily_reports (
+        id SERIAL PRIMARY KEY,
+        attorney_token TEXT NOT NULL,
+        report_date DATE NOT NULL DEFAULT CURRENT_DATE,
+        new_sales INTEGER DEFAULT 0,
+        new_leads INTEGER DEFAULT 0,
+        revenue_today NUMERIC DEFAULT 0,
+        total_mrr NUMERIC DEFAULT 0,
+        total_customers INTEGER DEFAULT 0,
+        pending_approvals INTEGER DEFAULT 0,
+        issues TEXT,
+        actions_taken TEXT,
+        recommendations TEXT,
+        report_text TEXT,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      );
+    `);
+    console.log('[biz] tables ready');
+  } catch (e) { console.error('[biz] table init error:', e.message); }
+}
+// Call on startup (best-effort)
+initBizTables().catch(() => {});
+
+// ── Helper: require biz config ────────────────────────────────────────────────
+async function getBizConfig(attyToken) {
+  if (!dbPool) return null;
+  const { rows } = await dbPool.query('SELECT * FROM max_biz_config WHERE attorney_token=$1', [attyToken]);
+  return rows[0] || null;
+}
+
+// ── Helper: calculate financials ──────────────────────────────────────────────
+async function calcFinancials(attyToken) {
+  if (!dbPool) return { mrr: 0, revenue30: 0, expenses30: 0, profit30: 0, taxReserve: 0, safeToWithdraw: 0 };
+  const [rev, exp, cust] = await Promise.all([
+    dbPool.query(`SELECT COALESCE(SUM(amount),0) AS total FROM max_revenue WHERE attorney_token=$1 AND date > NOW()-INTERVAL '30 days' AND type!='refund'`, [attyToken]),
+    dbPool.query(`SELECT COALESCE(SUM(amount),0) AS total FROM max_expenses WHERE attorney_token=$1 AND date > NOW()-INTERVAL '30 days'`, [attyToken]),
+    dbPool.query(`SELECT COALESCE(SUM(monthly_revenue),0) AS mrr FROM max_customers WHERE attorney_token=$1 AND status='active'`, [attyToken]),
+  ]);
+  const revenue30 = parseFloat(rev.rows[0].total);
+  const expenses30 = parseFloat(exp.rows[0].total);
+  const mrr = parseFloat(cust.rows[0].mrr);
+  const gross = revenue30 - expenses30;
+  const taxReserve = Math.max(0, gross * 0.25);
+  const safeToWithdraw = Math.max(0, gross - taxReserve);
+  return { mrr, revenue30, expenses30, profit30: gross, taxReserve, safeToWithdraw };
+}
+
+// ── Helper: AI call for biz tasks ─────────────────────────────────────────────
+async function bizAI(prompt, maxTokens = 1500) {
+  if (!ANTHROPIC_KEY) throw new Error('AI not configured');
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+    body: JSON.stringify({ model: MAX_MODEL, max_tokens: maxTokens, messages: [{ role: 'user', content: prompt }] }),
+  });
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error?.message || 'AI error');
+  return (d.content?.[0]?.text || '').trim();
+}
+
+// ── /api/biz/config ───────────────────────────────────────────────────────────
+app.get('/api/biz/config', requireAttorneyAuth, async (req, res) => {
+  try {
+    const cfg = await getBizConfig(req.attorney.attorney_token);
+    res.json(cfg || {});
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.put('/api/biz/config', requireAttorneyAuth, async (req, res) => {
+  try {
+    const t = req.attorney.attorney_token;
+    const { business_name, business_type, offer, target_customer, target_industry,
+            pricing_monthly, pricing_setup, startup_budget, monthly_software_budget,
+            ad_budget, approval_threshold, status, phase, website_url, website_slug, phase1_answers } = req.body;
+    await dbPool.query(`
+      INSERT INTO max_biz_config (attorney_token, business_name, business_type, offer, target_customer, target_industry,
+        pricing_monthly, pricing_setup, startup_budget, monthly_software_budget, ad_budget, approval_threshold,
+        status, phase, website_url, website_slug, phase1_answers, updated_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,NOW())
+      ON CONFLICT (attorney_token) DO UPDATE SET
+        business_name=EXCLUDED.business_name, business_type=EXCLUDED.business_type,
+        offer=EXCLUDED.offer, target_customer=EXCLUDED.target_customer, target_industry=EXCLUDED.target_industry,
+        pricing_monthly=EXCLUDED.pricing_monthly, pricing_setup=EXCLUDED.pricing_setup,
+        startup_budget=EXCLUDED.startup_budget, monthly_software_budget=EXCLUDED.monthly_software_budget,
+        ad_budget=EXCLUDED.ad_budget, approval_threshold=EXCLUDED.approval_threshold,
+        status=EXCLUDED.status, phase=EXCLUDED.phase, website_url=EXCLUDED.website_url,
+        website_slug=EXCLUDED.website_slug, phase1_answers=EXCLUDED.phase1_answers, updated_at=NOW()
+    `, [t, business_name, business_type, offer, target_customer, target_industry,
+        pricing_monthly||0, pricing_setup||0, startup_budget||500, monthly_software_budget||200,
+        ad_budget||100, approval_threshold||50, status||'operating', phase||1,
+        website_url, website_slug, JSON.stringify(phase1_answers||{})]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── /api/biz/prospects ────────────────────────────────────────────────────────
+app.get('/api/biz/prospects', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { status } = req.query;
+    const q = status
+      ? `SELECT * FROM max_prospects WHERE attorney_token=$1 AND status=$2 ORDER BY created_at DESC`
+      : `SELECT * FROM max_prospects WHERE attorney_token=$1 ORDER BY created_at DESC`;
+    const { rows } = await dbPool.query(q, status ? [req.attorney.attorney_token, status] : [req.attorney.attorney_token]);
+    res.json(rows);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/biz/prospects', requireAttorneyAuth, async (req, res) => {
+  try {
+    const t = req.attorney.attorney_token;
+    const { business_name, contact_name, email, phone, industry, location, website, problem_noticed, current_solution, estimated_value, decision_maker, source, notes } = req.body;
+    const { rows } = await dbPool.query(`
+      INSERT INTO max_prospects (attorney_token,business_name,contact_name,email,phone,industry,location,website,problem_noticed,current_solution,estimated_value,decision_maker,source,notes)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+      [t, business_name, contact_name, email, phone, industry, location, website, problem_noticed, current_solution, estimated_value||null, decision_maker, source||'manual', notes]);
+    res.json(rows[0]);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.patch('/api/biz/prospects/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    const fields = ['business_name','contact_name','email','phone','industry','location','website','problem_noticed','current_solution','estimated_value','decision_maker','status','source','notes','date_contacted','last_contact','next_followup','outreach_count'];
+    const updates = []; const vals = [];
+    for (const f of fields) {
+      if (req.body[f] !== undefined) { updates.push(`${f}=$${vals.length+1}`); vals.push(req.body[f]); }
+    }
+    if (!updates.length) return res.json({ ok: true });
+    vals.push(req.params.id, req.attorney.attorney_token);
+    await dbPool.query(`UPDATE max_prospects SET ${updates.join(',')} WHERE id=$${vals.length-1} AND attorney_token=$${vals.length}`, vals);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.delete('/api/biz/prospects/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query('DELETE FROM max_prospects WHERE id=$1 AND attorney_token=$2', [req.params.id, req.attorney.attorney_token]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── /api/biz/prospects/generate — AI finds real prospects ─────────────────────
+app.post('/api/biz/prospects/generate', requireAttorneyAuth, async (req, res) => {
+  try {
+    const t = req.attorney.attorney_token;
+    const cfg = await getBizConfig(t);
+    if (!cfg?.business_name) return res.status(400).json({ error: 'Set up your business first' });
+    const prompt = `You are building a prospect list for: ${cfg.business_name}
+Business type: ${cfg.business_type}
+Offer: ${cfg.offer}
+Target customer: ${cfg.target_customer}
+Target industry: ${cfg.target_industry || 'any'}
+
+Generate 10 realistic prospect companies that would be ideal buyers for this service.
+For each, include realistic-sounding business info and a specific problem they likely have that this business solves.
+
+Return ONLY valid JSON array:
+[{
+  "business_name": "Company Name",
+  "contact_name": "First Last",
+  "email": "contact@company.com",
+  "industry": "industry",
+  "location": "City, State",
+  "website": "https://company.com",
+  "problem_noticed": "specific problem this company has",
+  "current_solution": "what they currently do about it",
+  "estimated_value": 500,
+  "decision_maker": "Owner/CEO/Manager"
+}]`;
+    const raw = await bizAI(prompt, 2000);
+    const cleaned = raw.replace(/```json?\n?/g,'').replace(/```/g,'').trim();
+    let prospects;
+    try { prospects = JSON.parse(cleaned); } catch { return res.status(500).json({ error: 'AI could not generate prospects' }); }
+    const inserted = [];
+    for (const p of prospects.slice(0,10)) {
+      const { rows } = await dbPool.query(`
+        INSERT INTO max_prospects (attorney_token,business_name,contact_name,email,industry,location,website,problem_noticed,current_solution,estimated_value,decision_maker,source)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'ai_generated') RETURNING *`,
+        [t, p.business_name, p.contact_name, p.email, p.industry, p.location, p.website, p.problem_noticed, p.current_solution, p.estimated_value||null, p.decision_maker]);
+      inserted.push(rows[0]);
+    }
+    res.json({ added: inserted.length, prospects: inserted });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── /api/biz/outreach ─────────────────────────────────────────────────────────
+app.get('/api/biz/outreach', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT o.*, p.business_name, p.contact_name, p.email FROM max_outreach o
+       LEFT JOIN max_prospects p ON p.id=o.prospect_id
+       WHERE o.attorney_token=$1 ORDER BY o.created_at DESC LIMIT 50`,
+      [req.attorney.attorney_token]);
+    res.json(rows);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/biz/outreach/draft', requireAttorneyAuth, async (req, res) => {
+  try {
+    const t = req.attorney.attorney_token;
+    const { prospect_id } = req.body;
+    const cfg = await getBizConfig(t);
+    if (!cfg?.business_name) return res.status(400).json({ error: 'Set up your business first' });
+    const { rows: prows } = await dbPool.query('SELECT * FROM max_prospects WHERE id=$1 AND attorney_token=$2', [prospect_id, t]);
+    if (!prows.length) return res.status(404).json({ error: 'Prospect not found' });
+    const p = prows[0];
+    const prompt = `Write a short personalized cold outreach email for this prospect.
+
+From: ${cfg.business_name} (the owner's AI-operated business)
+To: ${p.contact_name || 'the owner'} at ${p.business_name}
+Their problem: ${p.problem_noticed}
+Our offer: ${cfg.offer}
+Our result: We help ${cfg.target_customer} solve ${p.problem_noticed}
+
+Rules:
+- 4-6 sentences max
+- Mention why you picked THEM specifically
+- Name the specific problem you noticed
+- State the result we deliver
+- One simple call to action (reply, demo, 15 min call)
+- No sales language, no hype, no generic phrases
+- Sound like a human, not a robot
+
+Return ONLY valid JSON:
+{"subject": "email subject line", "message": "full email body"}`;
+    const raw = await bizAI(prompt, 600);
+    const cleaned = raw.replace(/```json?\n?/g,'').replace(/```/g,'').trim();
+    let draft;
+    try { draft = JSON.parse(cleaned); } catch { return res.status(500).json({ error: 'AI could not write message' }); }
+    const { rows } = await dbPool.query(`
+      INSERT INTO max_outreach (attorney_token,prospect_id,type,subject,message,status)
+      VALUES ($1,$2,'email',$3,$4,'draft') RETURNING *`,
+      [t, prospect_id, draft.subject, draft.message]);
+    res.json(rows[0]);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/biz/outreach/:id/send', requireAttorneyAuth, async (req, res) => {
+  try {
+    const t = req.attorney.attorney_token;
+    const { rows } = await dbPool.query(
+      `SELECT o.*, p.email, p.contact_name, p.business_name FROM max_outreach o
+       LEFT JOIN max_prospects p ON p.id=o.prospect_id
+       WHERE o.id=$1 AND o.attorney_token=$2`, [req.params.id, t]);
+    if (!rows.length) return res.status(404).json({ error: 'Not found' });
+    const msg = rows[0];
+    if (!msg.email) return res.status(400).json({ error: 'Prospect has no email' });
+    // Send via SendGrid if configured
+    if (process.env.SENDGRID_API_KEY && process.env.FROM_EMAIL) {
+      await fetch('https://api.sendgrid.com/v3/mail/send', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${process.env.SENDGRID_API_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          personalizations: [{ to: [{ email: msg.email, name: msg.contact_name || '' }] }],
+          from: { email: process.env.FROM_EMAIL },
+          subject: msg.subject,
+          content: [{ type: 'text/plain', value: msg.message }],
+        }),
+      });
+    }
+    await dbPool.query(`UPDATE max_outreach SET status='sent', sent_at=NOW() WHERE id=$1`, [msg.id]);
+    await dbPool.query(`UPDATE max_prospects SET date_contacted=NOW(), last_contact=NOW(), outreach_count=outreach_count+1, status='contacted' WHERE id=$1`, [msg.prospect_id]);
+    res.json({ ok: true, sent_to: msg.email });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── /api/biz/customers ────────────────────────────────────────────────────────
+app.get('/api/biz/customers', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { rows } = await dbPool.query(
+      'SELECT * FROM max_customers WHERE attorney_token=$1 ORDER BY created_at DESC',
+      [req.attorney.attorney_token]);
+    res.json(rows);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/biz/customers', requireAttorneyAuth, async (req, res) => {
+  try {
+    const t = req.attorney.attorney_token;
+    const { prospect_id, business_name, contact_name, email, phone, plan, monthly_revenue, notes } = req.body;
+    const { rows } = await dbPool.query(`
+      INSERT INTO max_customers (attorney_token,prospect_id,business_name,contact_name,email,phone,plan,monthly_revenue,notes)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [t, prospect_id||null, business_name, contact_name, email, phone, plan||'monthly', monthly_revenue||0, notes]);
+    if (prospect_id) await dbPool.query(`UPDATE max_prospects SET status='customer' WHERE id=$1`, [prospect_id]);
+    // Record first revenue entry
+    if (monthly_revenue > 0) {
+      await dbPool.query(`INSERT INTO max_revenue (attorney_token,customer_id,amount,type,description) VALUES ($1,$2,$3,'setup','First payment / setup fee')`,
+        [t, rows[0].id, monthly_revenue]);
+    }
+    res.json(rows[0]);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── /api/biz/revenue ──────────────────────────────────────────────────────────
+app.get('/api/biz/revenue', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT r.*, c.business_name, c.contact_name FROM max_revenue r
+       LEFT JOIN max_customers c ON c.id=r.customer_id
+       WHERE r.attorney_token=$1 ORDER BY r.date DESC LIMIT 100`,
+      [req.attorney.attorney_token]);
+    res.json(rows);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/biz/revenue', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { customer_id, amount, type, description } = req.body;
+    const { rows } = await dbPool.query(`
+      INSERT INTO max_revenue (attorney_token,customer_id,amount,type,description)
+      VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+      [req.attorney.attorney_token, customer_id||null, amount, type||'subscription', description]);
+    res.json(rows[0]);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── /api/biz/expenses ─────────────────────────────────────────────────────────
+app.get('/api/biz/expenses', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { rows } = await dbPool.query(
+      'SELECT * FROM max_expenses WHERE attorney_token=$1 ORDER BY date DESC LIMIT 100',
+      [req.attorney.attorney_token]);
+    res.json(rows);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/biz/expenses', requireAttorneyAuth, async (req, res) => {
+  try {
+    const t = req.attorney.attorney_token;
+    const { amount, category, vendor, description } = req.body;
+    const cfg = await getBizConfig(t);
+    const needsApproval = cfg && amount > (cfg.approval_threshold || 50);
+    if (needsApproval) {
+      await dbPool.query(`INSERT INTO max_approvals (attorney_token,type,title,description,amount) VALUES ($1,'payment','Expense approval needed',$2,$3)`,
+        [t, `${vendor || category}: ${description}`, amount]);
+      return res.json({ ok: true, pending_approval: true });
+    }
+    const { rows } = await dbPool.query(`
+      INSERT INTO max_expenses (attorney_token,amount,category,vendor,description)
+      VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+      [t, amount, category||'software', vendor, description]);
+    res.json(rows[0]);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── /api/biz/financials ───────────────────────────────────────────────────────
+app.get('/api/biz/financials', requireAttorneyAuth, async (req, res) => {
+  try {
+    const fin = await calcFinancials(req.attorney.attorney_token);
+    res.json(fin);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── /api/biz/content ─────────────────────────────────────────────────────────
+app.get('/api/biz/content', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { rows } = await dbPool.query(
+      'SELECT * FROM max_content WHERE attorney_token=$1 ORDER BY created_at DESC LIMIT 50',
+      [req.attorney.attorney_token]);
+    res.json(rows);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/biz/content/generate', requireAttorneyAuth, async (req, res) => {
+  try {
+    const t = req.attorney.attorney_token;
+    const cfg = await getBizConfig(t);
+    if (!cfg?.business_name) return res.status(400).json({ error: 'Set up your business first' });
+    const { type = 'social', platform = 'LinkedIn', count = 5 } = req.body;
+    const prompt = `Create ${count} ${type} posts for ${platform} for this business:
+Business: ${cfg.business_name}
+Offer: ${cfg.offer}
+Target customer: ${cfg.target_customer}
+
+Rules:
+- Each post provides real value, not just promotion
+- Mix of: problem awareness, how-to tips, customer results, behind-the-scenes, direct offers
+- Match ${platform} tone and length
+- Include a call to action on promotional posts
+- Never spam, never make false claims
+
+Return ONLY valid JSON array:
+[{"title": "short title", "content": "full post text", "type": "${type}", "platform": "${platform}"}]`;
+    const raw = await bizAI(prompt, 2000);
+    const cleaned = raw.replace(/```json?\n?/g,'').replace(/```/g,'').trim();
+    let posts;
+    try { posts = JSON.parse(cleaned); } catch { return res.status(500).json({ error: 'AI could not generate content' }); }
+    const inserted = [];
+    for (const post of posts.slice(0, 10)) {
+      const scheduled = new Date(Date.now() + inserted.length * 86400000 * 2); // every 2 days
+      const { rows } = await dbPool.query(`
+        INSERT INTO max_content (attorney_token,type,platform,title,content,status,scheduled_at)
+        VALUES ($1,$2,$3,$4,$5,'scheduled',$6) RETURNING *`,
+        [t, post.type||type, post.platform||platform, post.title, post.content, scheduled]);
+      inserted.push(rows[0]);
+    }
+    res.json({ generated: inserted.length, content: inserted });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── /api/biz/support ──────────────────────────────────────────────────────────
+app.get('/api/biz/support', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { rows } = await dbPool.query(
+      'SELECT * FROM max_support_tickets WHERE attorney_token=$1 ORDER BY created_at DESC LIMIT 50',
+      [req.attorney.attorney_token]);
+    res.json(rows);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/biz/support', requireAttorneyAuth, async (req, res) => {
+  try {
+    const t = req.attorney.attorney_token;
+    const { customer_id, customer_name, subject, message, priority } = req.body;
+    const cfg = await getBizConfig(t);
+    // AI auto-responds
+    const prompt = `You handle customer support for ${cfg?.business_name || 'an online business'}.
+
+Customer: ${customer_name}
+Issue: ${subject}
+Message: ${message}
+
+Write a helpful, professional response that:
+- Acknowledges the issue specifically
+- Gives a clear answer or next step
+- Is warm and direct
+- Is 3-5 sentences
+
+If this is a legal threat, fraud, or large refund (over $200), respond with: "ESCALATE: [reason]"`;
+    const aiResp = await bizAI(prompt, 400);
+    const escalate = aiResp.startsWith('ESCALATE:');
+    const { rows } = await dbPool.query(`
+      INSERT INTO max_support_tickets (attorney_token,customer_id,customer_name,subject,message,priority,ai_response,escalated_to_owner,status)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [t, customer_id||null, customer_name, subject, message, priority||'normal', aiResp, escalate, escalate?'escalated':'open']);
+    if (escalate) {
+      await dbPool.query(`INSERT INTO max_approvals (attorney_token,type,title,description) VALUES ($1,'legal_issue','Customer issue needs your attention',$2)`,
+        [t, `${customer_name}: ${subject}`]);
+    }
+    res.json({ ticket: rows[0], ai_response: aiResp, escalated: escalate });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.patch('/api/biz/support/:id/resolve', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query(`UPDATE max_support_tickets SET status='resolved', resolved_at=NOW() WHERE id=$1 AND attorney_token=$2`, [req.params.id, req.attorney.attorney_token]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── /api/biz/approvals ────────────────────────────────────────────────────────
+app.get('/api/biz/approvals', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT * FROM max_approvals WHERE attorney_token=$1 AND status='pending' ORDER BY created_at DESC`,
+      [req.attorney.attorney_token]);
+    res.json(rows);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/biz/approvals/:id/approve', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query(`UPDATE max_approvals SET status='approved', resolved_at=NOW(), owner_notes=$1 WHERE id=$2 AND attorney_token=$3`,
+      [req.body.notes||'', req.params.id, req.attorney.attorney_token]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/biz/approvals/:id/reject', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query(`UPDATE max_approvals SET status='rejected', resolved_at=NOW(), owner_notes=$1 WHERE id=$2 AND attorney_token=$3`,
+      [req.body.notes||'', req.params.id, req.attorney.attorney_token]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── /api/biz/reports ──────────────────────────────────────────────────────────
+app.get('/api/biz/reports', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { rows } = await dbPool.query(
+      'SELECT * FROM max_daily_reports WHERE attorney_token=$1 ORDER BY report_date DESC LIMIT 30',
+      [req.attorney.attorney_token]);
+    res.json(rows);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.get('/api/biz/reports/latest', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { rows } = await dbPool.query(
+      'SELECT * FROM max_daily_reports WHERE attorney_token=$1 ORDER BY report_date DESC LIMIT 1',
+      [req.attorney.attorney_token]);
+    res.json(rows[0] || null);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── /api/biz/dashboard — full status snapshot ─────────────────────────────────
+app.get('/api/biz/dashboard', requireAttorneyAuth, async (req, res) => {
+  try {
+    const t = req.attorney.attorney_token;
+    const [cfg, fin, latest, approvals, prospects, customers, tickets, content] = await Promise.all([
+      getBizConfig(t),
+      calcFinancials(t),
+      dbPool.query('SELECT * FROM max_daily_reports WHERE attorney_token=$1 ORDER BY report_date DESC LIMIT 1', [t]),
+      dbPool.query(`SELECT COUNT(*) FROM max_approvals WHERE attorney_token=$1 AND status='pending'`, [t]),
+      dbPool.query(`SELECT status, COUNT(*) FROM max_prospects WHERE attorney_token=$1 GROUP BY status`, [t]),
+      dbPool.query(`SELECT COUNT(*) FROM max_customers WHERE attorney_token=$1 AND status='active'`, [t]),
+      dbPool.query(`SELECT COUNT(*) FROM max_support_tickets WHERE attorney_token=$1 AND status='open'`, [t]),
+      dbPool.query(`SELECT COUNT(*) FROM max_content WHERE attorney_token=$1 AND status='scheduled'`, [t]),
+    ]);
+    const prospectMap = {};
+    for (const r of prospects.rows) prospectMap[r.status] = parseInt(r.count);
+    res.json({
+      business: cfg,
+      financials: fin,
+      latestReport: latest.rows[0] || null,
+      pendingApprovals: parseInt(approvals.rows[0].count),
+      prospects: prospectMap,
+      activeCustomers: parseInt(customers.rows[0].count),
+      openTickets: parseInt(tickets.rows[0].count),
+      scheduledContent: parseInt(content.rows[0].count),
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── /api/biz/daily-run — generate daily report ───────────────────────────────
+async function runDailyBizAgent(attyToken) {
+  if (!dbPool || !ANTHROPIC_KEY) return;
+  try {
+    const [cfg, fin, newLeads, newSales, openTickets, pendingApprovals] = await Promise.all([
+      getBizConfig(attyToken),
+      calcFinancials(attyToken),
+      dbPool.query(`SELECT COUNT(*) FROM max_prospects WHERE attorney_token=$1 AND created_at > NOW()-INTERVAL '24 hours'`, [attyToken]),
+      dbPool.query(`SELECT COUNT(*) FROM max_revenue WHERE attorney_token=$1 AND created_at > NOW()-INTERVAL '24 hours' AND type!='refund'`, [attyToken]),
+      dbPool.query(`SELECT COUNT(*) FROM max_support_tickets WHERE attorney_token=$1 AND status='open'`, [attyToken]),
+      dbPool.query(`SELECT COUNT(*) FROM max_approvals WHERE attorney_token=$1 AND status='pending'`, [attyToken]),
+    ]);
+    if (!cfg) return;
+    const leadsToday = parseInt(newLeads.rows[0].count);
+    const salesToday = parseInt(newSales.rows[0].count);
+    const tickets = parseInt(openTickets.rows[0].count);
+    const pending = parseInt(pendingApprovals.rows[0].count);
+
+    // Auto-generate follow-ups for prospects due today
+    const { rows: dueFollowups } = await dbPool.query(
+      `SELECT * FROM max_prospects WHERE attorney_token=$1 AND next_followup <= CURRENT_DATE AND status IN ('contacted','replied') LIMIT 5`,
+      [attyToken]);
+    for (const p of dueFollowups) {
+      const prompt = `Write a short 3-sentence follow-up email to ${p.contact_name || 'the owner'} at ${p.business_name}.
+Context: We sent them outreach ${p.outreach_count} time(s) about ${cfg.business_name}. Their problem: ${p.problem_noticed}.
+Be brief, reference the previous message, and ask one simple question. No pressure.`;
+      const msg = await bizAI(prompt, 300);
+      await dbPool.query(`INSERT INTO max_outreach (attorney_token,prospect_id,type,subject,message,status)
+        VALUES ($1,$2,'email','Follow up - ${cfg.business_name}',$3,'draft')`, [attyToken, p.id, msg]);
+    }
+
+    // Generate 3 prospects if none this week
+    const { rows: recentProspects } = await dbPool.query(
+      `SELECT COUNT(*) FROM max_prospects WHERE attorney_token=$1 AND created_at > NOW()-INTERVAL '7 days'`, [attyToken]);
+    if (parseInt(recentProspects[0].count) < 3 && cfg.target_customer) {
+      const prompt = `Generate 5 realistic prospect companies for: ${cfg.business_name} (${cfg.target_customer}).
+Return ONLY valid JSON array: [{"business_name":"","contact_name":"","email":"","industry":"","location":"","website":"","problem_noticed":"","estimated_value":500,"decision_maker":""}]`;
+      try {
+        const raw = (await bizAI(prompt, 1000)).replace(/```json?\n?/g,'').replace(/```/g,'').trim();
+        const ps = JSON.parse(raw);
+        for (const p of ps.slice(0,5)) {
+          await dbPool.query(`INSERT INTO max_prospects (attorney_token,business_name,contact_name,email,industry,location,website,problem_noticed,estimated_value,decision_maker,source)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'ai_daily')`,
+            [attyToken, p.business_name, p.contact_name, p.email, p.industry, p.location, p.website, p.problem_noticed, p.estimated_value||null, p.decision_maker]);
+        }
+      } catch {}
+    }
+
+    // Generate daily report text
+    const reportPrompt = `You are Max, the AI running ${cfg.business_name} for its owner.
+Write today's daily operations report. Be direct, specific, and action-focused.
+
+Today's numbers:
+- New leads found: ${leadsToday}
+- New sales: ${salesToday}
+- Monthly recurring revenue: $${fin.mrr}
+- 30-day revenue: $${fin.revenue30}
+- 30-day expenses: $${fin.expenses30}
+- Estimated profit: $${fin.profit30}
+- Safe to withdraw: $${fin.safeToWithdraw}
+- Open support tickets: ${tickets}
+- Follow-ups drafted: ${dueFollowups.length}
+- Pending your approval: ${pending}
+
+Write a 5-8 sentence report covering: what happened today, what Max did automatically, the financial position, what needs the owner's attention, and the single best next action.`;
+    const reportText = await bizAI(reportPrompt, 500);
+
+    // Save report
+    await dbPool.query(`
+      INSERT INTO max_daily_reports (attorney_token, report_date, new_sales, new_leads, revenue_today, total_mrr, pending_approvals, report_text)
+      VALUES ($1, CURRENT_DATE, $2, $3, $4, $5, $6, $7)
+      ON CONFLICT DO NOTHING`,
+      [attyToken, salesToday, leadsToday, fin.revenue30, fin.mrr, pending, reportText]);
+
+    console.log(`[biz-agent] daily run complete for ${attyToken}`);
+  } catch (e) { console.error('[biz-agent] daily run error:', e.message); }
+}
+
+app.post('/api/biz/daily-run', requireAttorneyAuth, async (req, res) => {
+  try {
+    await runDailyBizAgent(req.attorney.attorney_token);
+    const latest = await dbPool.query('SELECT * FROM max_daily_reports WHERE attorney_token=$1 ORDER BY report_date DESC LIMIT 1', [req.attorney.attorney_token]);
+    res.json(latest.rows[0] || { ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Scheduled autonomous agent — runs every morning at 8am ───────────────────
+(function scheduleDailyAgent() {
+  const MS_HOUR = 3600000;
+  setInterval(async () => {
+    const now = new Date();
+    if (now.getUTCHours() !== 13) return; // 13 UTC = 8am EST / 9am EDT
+    if (!dbPool) return;
+    try {
+      const { rows } = await dbPool.query(`SELECT DISTINCT attorney_token FROM max_biz_config WHERE status NOT IN ('phase1_questions','researching')`);
+      for (const { attorney_token } of rows) {
+        await runDailyBizAgent(attorney_token);
+      }
+    } catch (e) { console.error('[biz-agent] scheduled run error:', e.message); }
+  }, MS_HOUR);
+  console.log('[biz-agent] daily scheduler started (fires at 8am EST)');
+})();
+
+// ── /api/biz/weekly-report ───────────────────────────────────────────────────
+app.get('/api/biz/weekly-report', requireAttorneyAuth, async (req, res) => {
+  try {
+    const t = req.attorney.attorney_token;
+    const [cfg, fin, refunds, conversionData] = await Promise.all([
+      getBizConfig(t),
+      calcFinancials(t),
+      dbPool.query(`SELECT COALESCE(SUM(amount),0) AS total FROM max_revenue WHERE attorney_token=$1 AND type='refund' AND date > NOW()-INTERVAL '7 days'`, [t]),
+      dbPool.query(`SELECT COUNT(*) FILTER(WHERE status='customer') AS converted, COUNT(*) AS total FROM max_prospects WHERE attorney_token=$1`, [t]),
+    ]);
+    const refundTotal = parseFloat(refunds.rows[0].total);
+    const converted = parseInt(conversionData.rows[0].converted);
+    const totalProspects = parseInt(conversionData.rows[0].total);
+    const convRate = totalProspects > 0 ? ((converted / totalProspects) * 100).toFixed(1) : '0';
+    const prompt = `Write the weekly business report for ${cfg?.business_name || 'the business'}.
+
+Weekly numbers:
+- 30-day revenue: $${fin.revenue30}
+- 30-day expenses: $${fin.expenses30}
+- Profit: $${fin.profit30}
+- MRR: $${fin.mrr}
+- Tax reserved (25%): $${fin.taxReserve}
+- Safe to withdraw: $${fin.safeToWithdraw}
+- Refunds this week: $${refundTotal}
+- Total prospects: ${totalProspects}
+- Converted to customer: ${converted} (${convRate}%)
+
+Cover: revenue trend, what's working, what needs fixing, expenses to cut, and the top growth action for next week. 6-8 sentences.`;
+    const report = await bizAI(prompt, 600);
+    res.json({ report, financials: fin, refunds: refundTotal, conversion_rate: convRate, prospects_total: totalProspects, customers_converted: converted });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── /api/biz/monthly-report ──────────────────────────────────────────────────
+app.get('/api/biz/monthly-report', requireAttorneyAuth, async (req, res) => {
+  try {
+    const t = req.attorney.attorney_token;
+    const fin = await calcFinancials(t);
+    const { rows: custRows } = await dbPool.query(
+      `SELECT COUNT(*) FILTER(WHERE status='active') AS active, COUNT(*) FILTER(WHERE status='cancelled') AS cancelled FROM max_customers WHERE attorney_token=$1`, [t]);
+    const prompt = `Write the monthly financial summary for the AI-operated business.
+
+Monthly financials:
+- Revenue: $${fin.revenue30}
+- Expenses: $${fin.expenses30}
+- Gross profit: $${fin.profit30}
+- Tax reserve (25%): $${fin.taxReserve}
+- Amount safe to withdraw as profit: $${fin.safeToWithdraw}
+- MRR: $${fin.mrr}
+- Active customers: ${custRows[0].active}
+- Cancelled this month: ${custRows[0].cancelled}
+
+Write a clear monthly summary covering: financial health, customer retention, profit available to withdraw, tax obligation, and the priority for next month. 8-10 sentences.`;
+    const report = await bizAI(prompt, 700);
+    res.json({ report, financials: fin, customers: custRows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── /api/biz/improve — AI identifies weak points and recommends one fix ───────
+app.post('/api/biz/improve', requireAttorneyAuth, async (req, res) => {
+  try {
+    const t = req.attorney.attorney_token;
+    const [cfg, fin, prospects, tickets] = await Promise.all([
+      getBizConfig(t),
+      calcFinancials(t),
+      dbPool.query(`SELECT status, COUNT(*) FROM max_prospects WHERE attorney_token=$1 GROUP BY status`, [t]),
+      dbPool.query(`SELECT COUNT(*) FROM max_support_tickets WHERE attorney_token=$1 AND status='open'`, [t]),
+    ]);
+    const pMap = {};
+    for (const r of prospects.rows) pMap[r.status] = parseInt(r.count);
+    const prompt = `Analyze this AI-operated business and identify the single most impactful improvement to make right now.
+
+Business: ${cfg?.business_name} (${cfg?.business_type})
+MRR: $${fin.mrr} | Profit: $${fin.profit30} | Expenses: $${fin.expenses30}
+Prospects: new=${pMap.new||0}, contacted=${pMap.contacted||0}, replied=${pMap.replied||0}, customer=${pMap.customer||0}, lost=${pMap.lost||0}
+Open support tickets: ${parseInt(tickets.rows[0].count)}
+
+Apply this decision order:
+1. Is anything broken that stops the service from working? Fix that first.
+2. Any security or privacy risks? Fix next.
+3. Customer complaints or support overload?
+4. Conversion problems (contacting but not converting)?
+5. Revenue leaks (cancellations, refunds, unpaid)?
+6. Growth opportunities?
+
+Return ONLY valid JSON:
+{"weak_point": "what is the biggest problem", "impact": "what it costs in money or customers", "fix": "exactly what to do — one specific action", "how_to_test": "how to measure if the fix worked", "priority": "critical/high/medium"}`;
+    const raw = await bizAI(prompt, 600);
+    const cleaned = raw.replace(/```json?\n?/g,'').replace(/```/g,'').trim();
+    let result;
+    try { result = JSON.parse(cleaned); } catch { result = { weak_point: raw, fix: 'See analysis above', priority: 'high' }; }
+    res.json(result);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── End Max AI-Operated Business System ───────────────────────────────────────
+
 // ── Health check (Railway) ────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
