@@ -223,6 +223,7 @@ function TeacherTab({ attorney }) {
   const [askResult, setAskResult]   = useState('');
   const [askError, setAskError]     = useState('');
   const [askOpen, setAskOpen]     = useState(false);
+  const [askDisplay, setAskDisplay]   = useState('');
   const [lastSpokenText, setLastSpokenText] = useState('');
   const [audioSrc, setAudioSrc]   = useState('');
   const [maxSpeaking, setMaxSpeaking] = useState(false);
@@ -408,7 +409,7 @@ function TeacherTab({ attorney }) {
     setRouterInput('');
     setAskQ(question);
     setAskOpen(true);
-    setAskResult(''); setAskError(''); setRouterError(''); setRouterResult(null);
+    setAskResult(''); setAskDisplay(''); setAskError(''); setRouterError(''); setRouterResult(null);
     setAskLoading(true);
 
     if (isBizIntent(question)) {
@@ -459,9 +460,11 @@ function TeacherTab({ attorney }) {
       if (routeGenRef.current !== gen) return; // newer request took over
       if (!ar.ok) { setAskError(ad.error || 'Max is unavailable right now. Please try again.'); }
       else {
-        const answer = ad.spoken || ad.display || ad.answer || ad.response || '';
-        setAskResult(answer);
-        speakText(answer);
+        const spoken = ad.spoken || ad.answer || ad.response || '';
+        const display = ad.display || '';
+        setAskResult(spoken || display);
+        setAskDisplay(display && display !== spoken ? display : '');
+        speakText(spoken || display);
       }
     } catch (e) {
       clearTimeout(timer);
@@ -793,10 +796,26 @@ function TeacherTab({ attorney }) {
           )}
           {askResult && (
             <>
+              {/* Spoken answer — what Max said aloud */}
               <div style={{
                 background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 12,
                 padding: 14, fontSize: 14, color: '#166534', whiteSpace: 'pre-wrap', lineHeight: 1.6,
-              }}>{askResult}</div>
+              }}>
+                <div style={{ fontSize: 11, color: '#16a34a', fontWeight: 700, marginBottom: 6, letterSpacing: 0.5 }}>🔊 MAX SAID</div>
+                {askResult}
+              </div>
+
+              {/* Display answer — structured detail, steps, warnings */}
+              {askDisplay && (
+                <div style={{
+                  background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 12,
+                  padding: 14, fontSize: 13, color: '#1e293b', whiteSpace: 'pre-wrap', lineHeight: 1.75,
+                }}>
+                  <div style={{ fontSize: 11, color: '#64748b', fontWeight: 700, marginBottom: 6, letterSpacing: 0.5 }}>📋 DETAILS &amp; STEPS</div>
+                  {askDisplay}
+                </div>
+              )}
+
               {ttsError && (
                 <div style={{ fontSize: 12, color: '#6b7280', background: '#f9fafb', borderRadius: 8, padding: '6px 10px' }}>
                   ℹ️ {ttsError}
@@ -811,7 +830,7 @@ function TeacherTab({ attorney }) {
                 alignSelf: 'flex-start', background: '#7c3aed', color: '#fff', border: 'none',
                 borderRadius: 8, padding: '9px 18px', fontWeight: 700, fontSize: 14,
                 display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer',
-              }}>🔊 Hear Max</button>
+              }}>🔊 Hear Max Again</button>
             </>
           )}
         </div>
