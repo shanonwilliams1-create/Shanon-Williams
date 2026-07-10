@@ -112,11 +112,13 @@ function TeacherTab({ attorney }) {
   const [routerInput, setRouterInput]   = useState('');
   const [routerLoading, setRouterLoading] = useState(false);
   const [routerResult, setRouterResult]   = useState(null);
+  const [routerError, setRouterError]     = useState('');
 
   // General ask
   const [askQ, setAskQ]         = useState('');
   const [askLoading, setAskLoading] = useState(false);
   const [askResult, setAskResult]   = useState('');
+  const [askError, setAskError]     = useState('');
   const [askOpen, setAskOpen]     = useState(false);
 
   // Write assistant
@@ -179,7 +181,7 @@ function TeacherTab({ attorney }) {
     const r = await fetch('/api/teacher/notes', {
       method: 'POST', credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content: newNote }),
+      body: JSON.stringify({ note_text: newNote }),
     }).catch(() => null);
     if (r?.ok) {
       setNewNote('');
@@ -258,54 +260,68 @@ function TeacherTab({ attorney }) {
 
   const handleRoute = async () => {
     if (!routerInput.trim() || routerLoading) return;
-    setRouterLoading(true); setRouterResult(null); setAskResult('');
+    setRouterLoading(true); setRouterResult(null); setAskResult(''); setRouterError('');
     try {
       const r = await fetch('/api/teacher/route', {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: routerInput }),
       });
-      if (r.ok) {
-        const d = await r.json();
+      const d = await r.json();
+      if (!r.ok) { setRouterError(d.error || 'Max is unavailable right now. Please try again.'); }
+      else {
         setRouterResult(d);
-        // Route to sub-sections
-        if (d.action === 'ask' || !d.action) {
+        // Route to sub-sections (server returns 'tool', not 'action')
+        const tool = d.tool || d.action || '';
+        if (tool === 'write') {
+          setWriteSubject(d.params?.topic || d.params?.subject || routerInput);
+          setWriteOpen(true);
+        } else {
           setAskQ(d.params?.question || routerInput);
           setAskOpen(true);
-        } else if (d.action === 'write') {
-          setWriteSubject(d.params?.subject || routerInput);
-          setWriteOpen(true);
         }
       }
-    } catch {}
+    } catch (e) { setRouterError('Connection error — check your internet and try again.'); }
     setRouterLoading(false);
   };
 
   const handleAsk = async () => {
     if (!askQ.trim() || askLoading) return;
-    setAskLoading(true); setAskResult('');
+    setAskLoading(true); setAskResult(''); setAskError('');
     try {
       const r = await fetch('/api/teacher/ask', {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question: askQ }),
       });
-      if (r.ok) { const d = await r.json(); setAskResult(d.answer || d.response || ''); }
-    } catch {}
+      const d = await r.json();
+      if (!r.ok) { setAskError(d.error || 'Max is unavailable right now. Please try again.'); }
+      else { setAskResult(d.spoken || d.display || d.answer || d.response || ''); }
+    } catch (e) { setAskError('Connection error — check your internet and try again.'); }
     setAskLoading(false);
   };
 
+  const [writeError, setWriteError] = useState('');
+
   const handleWrite = async () => {
     if (!writeSubject.trim() || writeLoading) return;
-    setWriteLoading(true); setWriteResult('');
+    setWriteLoading(true); setWriteResult(''); setWriteError('');
     try {
       const r = await fetch('/api/teacher/write', {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: writeType, tone: writeTone, subject: writeSubject, body: writeBody }),
+        body: JSON.stringify({ mode: 'write', type: writeType, topic: writeSubject }),
       });
-      if (r.ok) { const d = await r.json(); setWriteResult(d.text || d.body || d.result || ''); }
-    } catch {}
+      const d = await r.json();
+      if (!r.ok) { setWriteError(d.error || 'Max is unavailable right now. Please try again.'); }
+      else {
+        const out = [];
+        if (d.subject) out.push(`Subject: ${d.subject}\n`);
+        out.push(d.body || d.text || d.result || '');
+        if (d.tip) out.push(`\n💡 Tip: ${d.tip}`);
+        setWriteResult(out.join('\n'));
+      }
+    } catch (e) { setWriteError('Connection error — check your internet and try again.'); }
     setWriteLoading(false);
   };
 
@@ -485,6 +501,12 @@ function TeacherTab({ attorney }) {
           {routerLoading ? <><Spin /> Max is thinking…</> : "🤖 Ask Max — He'll Take It From Here"}
         </button>
 
+        {routerError && (
+          <div style={{ display: 'flex', gap: 10, background: '#fef2f2', border: '1px solid #fca5a5', borderRadius: 12, padding: 12 }}>
+            <span style={{ fontSize: 20, flexShrink: 0 }}>⚠️</span>
+            <p style={{ fontSize: 13, color: '#b91c1c', margin: 0 }}>{routerError}</p>
+          </div>
+        )}
         {routerResult && !routerResult.error && (
           <div style={{ display: 'flex', gap: 10, background: '#f5f3ff', border: '1px solid #ddd6fe', borderRadius: 12, padding: 12 }}>
             <span style={{ fontSize: 20, flexShrink: 0 }}>👨‍🏫</span>
@@ -522,6 +544,11 @@ function TeacherTab({ attorney }) {
             }}>
               {askLoading ? <><Spin /> Thinking…</> : 'Ask Max'}
             </button>
+            {askError && (
+              <div style={{ background: '#fef2f2', border: '1px solid #fca5a5', borderRadius: 12, padding: 14, fontSize: 13, color: '#b91c1c' }}>
+                ⚠️ {askError}
+              </div>
+            )}
             {askResult && (
               <div style={{
                 background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 12,
@@ -589,6 +616,11 @@ function TeacherTab({ attorney }) {
             }}>
               {writeLoading ? <><Spin /> Writing…</> : 'Write it'}
             </button>
+            {writeError && (
+              <div style={{ background: '#fef2f2', border: '1px solid #fca5a5', borderRadius: 12, padding: 14, fontSize: 13, color: '#b91c1c' }}>
+                ⚠️ {writeError}
+              </div>
+            )}
             {writeResult && (
               <div style={{ position: 'relative' }}>
                 <div style={{
@@ -626,7 +658,7 @@ function TeacherTab({ attorney }) {
                 display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start',
                 padding: '10px 0', borderBottom: '1px solid #f3f4f6',
               }}>
-                <p style={{ fontSize: 13, color: '#374151', margin: 0, flex: 1 }}>{m.content}</p>
+                <p style={{ fontSize: 13, color: '#374151', margin: 0, flex: 1 }}>{m.memory || m.content}</p>
                 <button onClick={() => deleteMemory(m.id)} style={{
                   border: 'none', background: 'none', color: '#d1d5db', fontSize: 16,
                   flexShrink: 0, marginLeft: 8, padding: '2px 4px',
@@ -671,7 +703,7 @@ function TeacherTab({ attorney }) {
                 background: '#fafafa', border: '1px solid #f3f4f6',
                 borderRadius: 10, padding: '10px 12px',
               }}>
-                <p style={{ fontSize: 13, color: '#374151', margin: 0, flex: 1, whiteSpace: 'pre-wrap' }}>{n.content}</p>
+                <p style={{ fontSize: 13, color: '#374151', margin: 0, flex: 1, whiteSpace: 'pre-wrap' }}>{n.note_text || n.content}</p>
                 <button onClick={() => deleteNote(n.id)} style={{
                   border: 'none', background: 'none', color: '#d1d5db', fontSize: 16,
                   flexShrink: 0, marginLeft: 8,
@@ -8030,12 +8062,16 @@ export default function MaxDashboard() {
 
       {/* Page content */}
       <div style={{ padding: '0 16px', maxWidth: 720, margin: '0 auto' }}>
-        {tab === 'teacher'  && <TeacherTab  attorney={attorney} />}
-        {tab === 'life'     && <LifeTab />}
-        {tab === 'mission'  && <MissionTab />}
-        {tab === 'idea'     && <IdeaTab />}
-        {tab === 'brief'    && <DailyBriefTab />}
-        {tab === 'memory'   && <MemoryTab />}
+        {tab === 'teacher'   && <TeacherTab  attorney={attorney} />}
+        {tab === 'life'      && <LifeTab />}
+        {tab === 'mission'   && <MissionTab />}
+        {tab === 'idea'      && <IdeaTab />}
+        {tab === 'explain'   && <ExplainTab />}
+        {tab === 'negotiate' && <NegotiateTab />}
+        {tab === 'whatif'    && <WhatIfTab />}
+        {tab === 'invent'    && <InventTab />}
+        {tab === 'brief'     && <DailyBriefTab />}
+        {tab === 'memory'    && <MemoryTab />}
         {tab === 'projects' && <ProjectsTab />}
         {tab === 'notes'    && <NotesTab />}
         {tab === 'research' && <ResearchTab />}
