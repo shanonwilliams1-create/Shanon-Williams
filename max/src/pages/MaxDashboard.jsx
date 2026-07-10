@@ -144,6 +144,7 @@ function TeacherTab({ attorney }) {
   // Voice mic state
   const [listening, setListening]     = useState(false);
   const [micPrompt, setMicPrompt]     = useState(false);
+  const [micError, setMicError]       = useState('');
   const stopVoiceRef = useRef(null);
 
   // Voice speaker recognition
@@ -327,14 +328,28 @@ function TeacherTab({ attorney }) {
 
   const startVoice = async () => {
     setListening(true);
-    stopVoiceRef.current = await startDeepgramVoice(
-      t => {
-        setRouterInput(prev => prev ? prev + ' ' + t : t);
-        setUtteranceCount(c => c + 1);
-      },
-      s => { if (s === 'idle') setListening(false); },
-      handleVoiceFeatures
-    );
+    setMicError('');
+    try {
+      stopVoiceRef.current = await startDeepgramVoice(
+        t => {
+          setRouterInput(prev => prev ? prev + ' ' + t : t);
+          setUtteranceCount(c => c + 1);
+        },
+        s => {
+          if (s === 'idle') {
+            setListening(false);
+          }
+        },
+        handleVoiceFeatures
+      );
+      if (!stopVoiceRef.current || stopVoiceRef.current.toString() === '() => {}') {
+        setListening(false);
+        setMicError('Mic unavailable — voice service not configured. Add DEEPGRAM_API_KEY in Railway settings.');
+      }
+    } catch (e) {
+      setListening(false);
+      setMicError('Mic error: ' + (e.message || 'unknown'));
+    }
   };
 
   const toggleVoice = async () => {
@@ -8042,6 +8057,14 @@ export default function MaxDashboard() {
           }}>Sign out</button>
         </div>
       </div>
+
+      {/* Mic error banner */}
+      {micError && (
+        <div style={{ background: '#fef2f2', borderBottom: '1px solid #fecaca', padding: '8px 16px', fontSize: 12, color: '#b91c1c', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span>🎤 {micError}</span>
+          <button onClick={() => setMicError('')} style={{ background: 'none', border: 'none', color: '#b91c1c', cursor: 'pointer', fontSize: 16 }}>✕</button>
+        </div>
+      )}
 
       {/* Tab bar — arrows + horizontally scrollable strip */}
       <div style={{
