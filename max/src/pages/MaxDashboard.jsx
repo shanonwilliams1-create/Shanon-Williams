@@ -564,6 +564,28 @@ function TeacherTab({ attorney }) {
     startVoice();
   };
 
+  // Unlock AudioContext on ANY user interaction — typing, clicking, touching
+  useEffect(() => {
+    const unlock = () => {
+      try {
+        if (!audioCtxRef.current) {
+          audioCtxRef.current = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtxRef.current.state === 'suspended') {
+          audioCtxRef.current.resume().catch(() => {});
+        }
+      } catch {}
+    };
+    document.addEventListener('keydown', unlock);
+    document.addEventListener('click', unlock);
+    document.addEventListener('touchstart', unlock);
+    return () => {
+      document.removeEventListener('keydown', unlock);
+      document.removeEventListener('click', unlock);
+      document.removeEventListener('touchstart', unlock);
+    };
+  }, []);
+
   useEffect(() => {
     fetch('/api/attorney/me', { credentials: 'include' })
       .then(r => { if (!r.ok) nav('/login'); else { fetchMemories(); fetchNotes(); fetchVoiceProfiles(); } })
