@@ -326,18 +326,11 @@ function TeacherTab({ attorney }) {
     );
   };
 
-  const [authed, setAuthed] = useState(null); // null=checking, true=ok, false=no
-
   useEffect(() => {
     fetch('/api/attorney/me', { credentials: 'include' })
-      .then(r => {
-        if (r.ok) { setAuthed(true); fetchMemories(); fetchNotes(); fetchVoiceProfiles(); }
-        else { setAuthed(false); nav('/login'); }
-      })
-      .catch(() => { setAuthed(false); nav('/login'); });
+      .then(r => { if (!r.ok) nav('/login'); else { fetchMemories(); fetchNotes(); fetchVoiceProfiles(); } })
+      .catch(() => nav('/login'));
   }, [fetchMemories, fetchNotes, fetchVoiceProfiles, nav]);
-
-  if (authed !== true) return null;
 
   const QUICK = [
     'Write me an email', 'Quiz me on math', 'How do I get more clients?',
