@@ -8508,6 +8508,35 @@ app.post('/api/attorney/dnd', requireAttorneyAuth, async (req, res) => {
   res.json({ ok: true, dnd: !!enabled, date: dndDate });
 });
 
+// GET /api/attorney/get-setup-link?email=EMAIL&code=CODE
+// Returns a setup token directly — no email needed. Code is SETUP_CODE env var (default: max2026)
+app.get('/api/attorney/get-setup-link', async (req, res) => {
+  const setupCode = process.env.SETUP_CODE || 'max2026';
+  const email     = ((req.query.email) || '').trim().toLowerCase();
+  const code      = (req.query.code || '').trim();
+  if (code !== setupCode) return res.status(403).json({ error: 'Invalid code' });
+  if (!email) return res.status(400).json({ error: 'email required' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT attorney_token FROM intakeai_attorneys WHERE LOWER(email)=$1 ORDER BY created_at DESC LIMIT 1`, [email]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'No account found for that email' });
+    const { attorney_token } = rows[0];
+    const resetToken   = generateToken();
+    const resetExpires = new Date(Date.now() + 48 * 3600 * 1000).toISOString();
+    await dbPool.query(
+      `INSERT INTO intakeai_attorney_accounts (attorney_token, reset_token, reset_expires)
+       VALUES ($1,$2,$3)
+       ON CONFLICT (attorney_token) DO UPDATE SET reset_token=$2, reset_expires=$3`,
+      [attorney_token, resetToken, resetExpires]
+    );
+    res.json({ ok: true, token: resetToken });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // POST /api/attorney/resend-setup — send a fresh password-setup email (no auth required, rate-limited)
 const resendCooldown = new Map(); // email → last-sent timestamp
 app.post('/api/attorney/resend-setup', async (req, res) => {
