@@ -26140,6 +26140,106 @@ Return ONLY valid JSON: {"spoken": "your answer to be read aloud", "display": "s
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Max Teacher: build a business ────────────────────────────────────────────
+app.post('/api/teacher/build-business', requireAttorneyAuth, async (req, res) => {
+  if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+  const { idea } = req.body;
+  const userName = req.attorney?.name?.split(' ')[0] || 'Shanon';
+
+  const prompt = `You are Max, an AI assistant building an online business for ${userName} Williams.
+
+IMPORTANT CONSTRAINTS:
+- ${userName} has NOT passed the bar exam — she CANNOT practice law or give legal advice
+- She CAN do notary work, paralegal document prep (document prep only, not legal advice), virtual assistant, freelancing, content creation, online courses, bookkeeping, social media management, resume writing, grant writing, etc.
+- This must be a real online business someone can start with under $500
+- Focus on something she can operate solo, from home, entirely online
+
+${idea ? `Her request: "${idea}" — build this out if appropriate, otherwise pick the closest legal alternative.` : 'Pick the single best online business for her right now — be decisive, pick one, build it completely.'}
+
+Build the COMPLETE business package. Return ONLY valid JSON (no markdown fences, no extra text before or after):
+{
+  "businessName": "Professional business name",
+  "businessType": "Category (e.g. Freelance Paralegal Services, Online Courses, etc.)",
+  "tagline": "One-line tagline under 10 words",
+  "spoken": "2-3 sentences Max will say aloud — exciting, friendly, direct. Name the business and the income potential.",
+  "whyThisBusiness": "2 sentences: why this is perfect for ${userName} right now",
+  "estimatedIncome": "Realistic income range within first 3 months (e.g. $1,500-$4,000/month)",
+  "startupCost": "Total startup cost with brief breakdown",
+  "steps": [
+    {"step": 1, "title": "Step title", "action": "Exactly what to do — specific and actionable", "url": "https://real-url.com", "timeframe": "Day 1", "cost": "$0"},
+    {"step": 2, "title": "Step title", "action": "Exactly what to do", "url": "https://real-url.com", "timeframe": "Day 1-2", "cost": "$X"},
+    {"step": 3, "title": "Step title", "action": "Exactly what to do", "url": "https://real-url.com", "timeframe": "Day 2-3", "cost": "$X"},
+    {"step": 4, "title": "Step title", "action": "Exactly what to do", "url": "https://real-url.com", "timeframe": "Day 3-5", "cost": "$X"},
+    {"step": 5, "title": "Step title", "action": "Exactly what to do", "url": "https://real-url.com", "timeframe": "Week 1", "cost": "$X"},
+    {"step": 6, "title": "Step title", "action": "Exactly what to do", "url": "https://real-url.com", "timeframe": "Week 1", "cost": "$X"},
+    {"step": 7, "title": "Step title", "action": "Exactly what to do", "url": "https://real-url.com", "timeframe": "Week 2", "cost": "$X"},
+    {"step": 8, "title": "Step title", "action": "Exactly what to do", "url": "https://real-url.com", "timeframe": "Week 2-3", "cost": "$X"},
+    {"step": 9, "title": "Step title", "action": "Exactly what to do", "url": "https://real-url.com", "timeframe": "Week 3-4", "cost": "$X"},
+    {"step": 10, "title": "Step title", "action": "Exactly what to do", "url": "https://real-url.com", "timeframe": "Month 2", "cost": "$X"}
+  ],
+  "tools": [
+    {"name": "Tool name", "purpose": "What it does for this business", "url": "https://real-url.com", "cost": "Free / $X/mo"}
+  ],
+  "firstClients": "Specific strategy to get the first 3 paying clients within 2 weeks — very specific steps",
+  "websiteHtml": "A COMPLETE self-contained professional single-page HTML website for this business. Requirements: (1) Must include nav, hero with headline and CTA button, services section, about section, contact form, footer. (2) Inline ALL CSS in a style tag — absolutely no external stylesheets, no CDN links, no Google Fonts. (3) Use professional colors. (4) Must start with <!DOCTYPE html> and be a complete valid HTML document. (5) The contact form action should be '#'. (6) Include placeholder content specific to this business type."
+}`;
+
+  try {
+    const apiRes = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({
+        model: MAX_MODEL,
+        max_tokens: 8000,
+        messages: [{ role: 'user', content: prompt }],
+      }),
+    });
+    const apiData = await apiRes.json();
+    if (!apiRes.ok) throw new Error(apiData.error?.message || 'AI error');
+
+    let rawText = (apiData.content?.[0]?.text || '').trim();
+    // Strip markdown fences if present
+    rawText = rawText.replace(/^```json\n?/, '').replace(/^```\n?/, '').replace(/\n?```$/, '').trim();
+
+    let biz;
+    try {
+      biz = JSON.parse(rawText);
+    } catch {
+      // Try to extract JSON object from surrounding text
+      const match = rawText.match(/\{[\s\S]*\}/);
+      if (match) {
+        try { biz = JSON.parse(match[0]); } catch { biz = null; }
+      }
+    }
+
+    if (!biz) {
+      console.error('[build-business] parse error, raw:', rawText.slice(0, 500));
+      return res.status(500).json({ error: 'Max had trouble generating the plan. Try again.' });
+    }
+
+    // Write the website HTML to a serveable location
+    if (biz.websiteHtml) {
+      try {
+        const { mkdir, writeFile } = await import('fs/promises');
+        const slugName = (biz.businessName || 'mybusiness')
+          .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+        const bizDir = join(__dirname, 'public', 'biz', slugName);
+        await mkdir(bizDir, { recursive: true });
+        await writeFile(join(bizDir, 'index.html'), biz.websiteHtml, 'utf8');
+        biz.websiteUrl = `/biz/${slugName}/`;
+        biz.websiteSlug = slugName;
+      } catch (fsErr) {
+        console.error('[build-business] file write error:', fsErr.message);
+      }
+    }
+
+    res.json(biz);
+  } catch (e) {
+    console.error('[build-business] error:', e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // ── Max Teacher: call script generator ───────────────────────────────────────
 app.post('/api/teacher/call-script', requireAttorneyAuth, async (req, res) => {
   try {
@@ -30925,6 +31025,9 @@ app.get('/m', (_req, res) => res.sendFile(join(MAX_DIST, 'index.html')));
 app.get('/m/', (_req, res) => res.sendFile(join(MAX_DIST, 'index.html')));
 app.use('/m', express.static(MAX_DIST));
 app.get('/m/*', (_req, res) => res.sendFile(join(MAX_DIST, 'index.html')));
+
+// Max-built business websites
+app.use('/biz', express.static(join(__dirname, 'public', 'biz')));
 
 // Main intakeai SPA
 app.use(express.static(join(__dirname, 'dist')));

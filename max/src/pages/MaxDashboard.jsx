@@ -229,6 +229,11 @@ function TeacherTab({ attorney }) {
   const [ttsError, setTtsError]       = useState('');
   const audioBlobRef              = useRef('');
 
+  // Business builder
+  const [bizResult, setBizResult]     = useState(null);
+  const [bizLoading, setBizLoading]   = useState(false);
+  const [bizError, setBizError]       = useState('');
+
   // Write assistant
   const [writeOpen, setWriteOpen]     = useState(false);
   const [writeType, setWriteType]     = useState('email');
@@ -378,6 +383,14 @@ function TeacherTab({ attorney }) {
     setShowProfiles(false);
   };
 
+  const isBizIntent = (q) =>
+    /(build|start|create|launch|make|set\s*up|open|run)\s+(me\s+)?(a|an|my)?\s*(business|company|venture|side\s*hustle|startup|biz|shop|store|service|brand)/i.test(q)
+    || /\bbuild\s+a\s+business\b/i.test(q)
+    || /\bstart\s+a\s+business\b/i.test(q)
+    || /\bmake\s+money\s+online\b/i.test(q)
+    || /\bmy\s+own\s+business\b/i.test(q)
+    || /\bstart\s+something\b/i.test(q);
+
   const handleRoute = async () => {
     if (!routerInput.trim()) return;
     // Unlock AudioContext (safe — catches any browser restriction)
@@ -397,6 +410,42 @@ function TeacherTab({ attorney }) {
     setAskOpen(true);
     setAskResult(''); setAskError(''); setRouterError(''); setRouterResult(null);
     setAskLoading(true);
+
+    if (isBizIntent(question)) {
+      setBizResult(null); setBizError(''); setBizLoading(true);
+      const preview = "I'm on it! I'm picking the perfect business for you and building everything from scratch — give me about 30 seconds.";
+      setAskResult(preview);
+      speakText(preview);
+      const timer = setTimeout(() => ctrl.abort(), 90000);
+      try {
+        const ar = await fetch('/api/teacher/build-business', {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idea: question }),
+          signal: ctrl.signal,
+        });
+        clearTimeout(timer);
+        const ad = await ar.json();
+        if (routeGenRef.current !== gen) return;
+        if (!ar.ok) {
+          setBizError(ad.error || 'Max hit an error. Try again.');
+        } else {
+          setBizResult(ad);
+          const spoken = ad.spoken || `Your business is ready! It's called ${ad.businessName}. Check below for your full plan and step-by-step setup guide.`;
+          setAskResult(spoken);
+          speakText(spoken);
+        }
+      } catch (e) {
+        clearTimeout(timer);
+        if (routeGenRef.current !== gen) return;
+        if (e.name !== 'AbortError') setBizError('Connection error — check your internet and try again.');
+      }
+      setBizLoading(false);
+      setAskLoading(false);
+      setRouterLoading(false);
+      return;
+    }
+
     const timer = setTimeout(() => ctrl.abort(), 30000);
     try {
       const ar = await fetch('/api/teacher/ask', {
@@ -763,6 +812,128 @@ function TeacherTab({ attorney }) {
                 borderRadius: 8, padding: '9px 18px', fontWeight: 700, fontSize: 14,
                 display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer',
               }}>🔊 Hear Max</button>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Business Builder Result */}
+      {(bizLoading || bizResult || bizError) && (
+        <div style={{ background: '#fff', borderRadius: 16, border: '2px solid #7c3aed', padding: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ fontWeight: 800, fontSize: 16, color: '#4c1d95', display: 'flex', alignItems: 'center', gap: 8 }}>
+            🏢 Max Built Your Business
+          </div>
+          {bizLoading && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: '#7c3aed', fontSize: 14, padding: '8px 0' }}>
+              <Spin size={16} /> Building your business — researching the market, generating your website, writing your plan…
+            </div>
+          )}
+          {bizError && (
+            <div style={{ background: '#fef2f2', border: '1px solid #fca5a5', borderRadius: 12, padding: 14, fontSize: 13, color: '#b91c1c' }}>
+              ⚠️ {bizError}
+            </div>
+          )}
+          {bizResult && (
+            <>
+              {/* Business header */}
+              <div style={{ background: 'linear-gradient(135deg, #4c1d95, #7c3aed)', borderRadius: 12, padding: '16px 18px', color: '#fff' }}>
+                <div style={{ fontWeight: 800, fontSize: 20, marginBottom: 4 }}>{bizResult.businessName}</div>
+                <div style={{ fontSize: 13, color: '#c4b5fd', marginBottom: 8 }}>{bizResult.businessType}</div>
+                {bizResult.tagline && <div style={{ fontSize: 15, fontStyle: 'italic', color: '#e9d5ff' }}>"{bizResult.tagline}"</div>}
+                <div style={{ display: 'flex', gap: 16, marginTop: 12, flexWrap: 'wrap' }}>
+                  {bizResult.estimatedIncome && (
+                    <div style={{ background: 'rgba(255,255,255,0.15)', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 700 }}>
+                      💰 {bizResult.estimatedIncome}
+                    </div>
+                  )}
+                  {bizResult.startupCost && (
+                    <div style={{ background: 'rgba(255,255,255,0.15)', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 700 }}>
+                      🚀 Startup: {bizResult.startupCost}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Why this business */}
+              {bizResult.whyThisBusiness && (
+                <div style={{ background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 12, padding: '12px 14px', fontSize: 13, color: '#166534', lineHeight: 1.6 }}>
+                  ✅ {bizResult.whyThisBusiness}
+                </div>
+              )}
+
+              {/* Website link */}
+              {bizResult.websiteUrl && (
+                <div style={{ background: '#eff6ff', border: '1px solid #93c5fd', borderRadius: 12, padding: '12px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: 13, color: '#1e40af' }}>🌐 Your Website Is Live!</div>
+                    <div style={{ fontSize: 12, color: '#3b82f6', marginTop: 2 }}>{window.location.origin}{bizResult.websiteUrl}</div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <a href={bizResult.websiteUrl} target="_blank" rel="noreferrer" style={{
+                      background: '#1d4ed8', color: '#fff', borderRadius: 8, padding: '8px 14px',
+                      fontSize: 12, fontWeight: 700, textDecoration: 'none',
+                    }}>Open Site →</a>
+                  </div>
+                </div>
+              )}
+
+              {/* Setup steps */}
+              {bizResult.steps?.length > 0 && (
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 14, color: '#111', marginBottom: 10 }}>📋 Your 10-Step Setup Plan</div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {bizResult.steps.map((s, i) => (
+                      <div key={i} style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 10, padding: '10px 12px', display: 'flex', gap: 10 }}>
+                        <div style={{ background: '#7c3aed', color: '#fff', borderRadius: 6, width: 24, height: 24, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 12, flexShrink: 0 }}>{s.step || i + 1}</div>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontWeight: 700, fontSize: 13, color: '#111' }}>{s.title}</div>
+                          <div style={{ fontSize: 12, color: '#374151', marginTop: 3, lineHeight: 1.5 }}>{s.action}</div>
+                          <div style={{ display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                            {s.timeframe && <span style={{ fontSize: 11, color: '#6b7280', background: '#f3f4f6', borderRadius: 4, padding: '2px 6px' }}>⏱ {s.timeframe}</span>}
+                            {s.cost && s.cost !== '$0' && <span style={{ fontSize: 11, color: '#059669', background: '#ecfdf5', borderRadius: 4, padding: '2px 6px' }}>{s.cost}</span>}
+                            {s.url && s.url !== '#' && (
+                              <a href={s.url} target="_blank" rel="noreferrer" style={{ fontSize: 11, color: '#2563eb', textDecoration: 'none' }}>→ {s.url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]}</a>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Tools */}
+              {bizResult.tools?.length > 0 && (
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 14, color: '#111', marginBottom: 8 }}>🛠 Tools You'll Use</div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    {bizResult.tools.map((t, i) => (
+                      <a key={i} href={t.url} target="_blank" rel="noreferrer" style={{
+                        background: '#f5f3ff', border: '1px solid #ddd6fe', borderRadius: 8,
+                        padding: '8px 12px', textDecoration: 'none', display: 'flex', flexDirection: 'column', gap: 2,
+                      }}>
+                        <div style={{ fontWeight: 700, fontSize: 12, color: '#4c1d95' }}>{t.name}</div>
+                        <div style={{ fontSize: 11, color: '#6b7280' }}>{t.purpose}</div>
+                        {t.cost && <div style={{ fontSize: 11, color: '#059669', fontWeight: 600 }}>{t.cost}</div>}
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* First clients strategy */}
+              {bizResult.firstClients && (
+                <div style={{ background: '#fefce8', border: '1px solid #fbbf24', borderRadius: 12, padding: '12px 14px', fontSize: 13, color: '#78350f', lineHeight: 1.6 }}>
+                  <div style={{ fontWeight: 700, marginBottom: 4 }}>🎯 How to Get Your First Clients Fast</div>
+                  {bizResult.firstClients}
+                </div>
+              )}
+
+              <button onClick={() => speakText(bizResult.spoken || `Your business ${bizResult.businessName} is ready to launch!`)} style={{
+                alignSelf: 'flex-start', background: '#7c3aed', color: '#fff', border: 'none',
+                borderRadius: 8, padding: '9px 18px', fontWeight: 700, fontSize: 13,
+                display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer',
+              }}>🔊 Hear Max Explain It</button>
             </>
           )}
         </div>
