@@ -670,15 +670,14 @@ function TeacherTab({ attorney }) {
                 background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 12,
                 padding: 14, fontSize: 14, color: '#166534', whiteSpace: 'pre-wrap', lineHeight: 1.6,
               }}>{askResult}</div>
-              {audioSrc ? (
-                <audio key={audioSrc} src={audioSrc} autoPlay controls style={{ width: '100%', borderRadius: 8 }} />
-              ) : (
-                <button onClick={() => speakText(lastSpokenText || askResult)} style={{
-                  alignSelf: 'flex-start', background: '#7c3aed', color: '#fff', border: 'none',
-                  borderRadius: 8, padding: '9px 18px', fontWeight: 700, fontSize: 14,
-                  display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer',
-                }}>🔊 Hear Max</button>
+              {audioSrc && (
+                <audio key={audioSrc} src={audioSrc} controls style={{ width: '100%', borderRadius: 8 }} />
               )}
+              <button onClick={() => speakText(lastSpokenText || askResult)} style={{
+                alignSelf: 'flex-start', background: '#7c3aed', color: '#fff', border: 'none',
+                borderRadius: 8, padding: '9px 18px', fontWeight: 700, fontSize: 14,
+                display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer',
+              }}>🔊 Hear Max</button>
             </>
           )}
         </div>
