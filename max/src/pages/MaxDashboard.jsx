@@ -452,19 +452,9 @@ function TeacherTab({ attorney }) {
           setBizQIndex(0);
           setBizResult(ad);
           const spoken = ad.spoken || ad.summary || `Your business plan is ready! ${ad.businessName ? `It's called ${ad.businessName}.` : ''} Check the details below.`;
-          setAskDisplay(''); // bizResult card handles the display
+          setAskDisplay('');
           setAskResult(spoken);
-          // Use ElevenLabs for clearer audio; fall back to Web Speech
-          const ttsUrl = `/api/tts?text=${encodeURIComponent(spoken.slice(0, 400))}`;
-          setAudioSrc(ttsUrl);
-          setMaxSpeaking(true);
-          wasListeningRef.current = listening;
-          if (listening) {
-            clearTimeout(submitTimerRef.current);
-            stopVoiceRef.current?.();
-            stopVoiceRef.current = null;
-            setListening(false);
-          }
+          if (spoken) speakText(spoken);
         }
       } catch (e) {
         clearTimeout(timer);
@@ -955,11 +945,6 @@ function TeacherTab({ attorney }) {
               {audioSrc && (
                 <audio ref={audioRef} key={audioSrc} src={audioSrc} controls autoPlay
                   onEnded={() => audioEndedRef.current?.()}
-                  onError={() => {
-                    // ElevenLabs unavailable — fall back to browser TTS
-                    setAudioSrc('');
-                    speakText(lastSpokenText || askResult);
-                  }}
                   style={{ width: '100%', borderRadius: 8 }} />
               )}
               <button onClick={() => speakText(lastSpokenText || askResult)} style={{
