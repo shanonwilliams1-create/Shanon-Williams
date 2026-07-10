@@ -195,6 +195,8 @@ async function tryUpgradeClaudeModel() {
 }
 
 const ttsCache = new Map(); // phrase → Buffer, avoids re-generating identical prompts
+const bizConvStore = new Map(); // attyToken → { messages, phase, startedAt } — business-building conversations
+setInterval(() => { const cutoff = Date.now() - 3600000; for (const [k,v] of bizConvStore) if (v.startedAt < cutoff) bizConvStore.delete(k); }, 3600000);
 
 async function warmTtsCache() {
   if (!ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) return;
@@ -26059,6 +26061,52 @@ app.post('/api/teacher/ask', requireAttorneyAuth, async (req, res) => {
     const clientToken = req.attorney.client_token;
     const todayStr    = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 
+    // ── Business builder Phase 2: user answered Phase 1 questions ──────────────
+    const activeConv = bizConvStore.get(attyToken);
+    if (activeConv && activeConv.phase === 1 && (Date.now() - activeConv.startedAt) < 1800000) {
+      bizConvStore.delete(attyToken);
+      const userName2 = req.attorney?.name?.split(' ')[0] || 'Shanon';
+      const buildPrompt = `You are Max, a strategic business advisor for ${userName2}.
+
+The owner answered your Phase 1 questions. Their answers:
+"${question}"
+
+Original business idea they mentioned: "${activeConv.idea || 'any good online business'}"
+
+OWNER CONSTRAINTS (always apply):
+- Has NOT passed the bar exam — zero law practice, zero legal advice
+- CAN do: notary signing agent, paralegal document prep, virtual assistant, content creation, courses, bookkeeping, social media management, resume writing, grant writing, copywriting, digital products, tutoring
+- Must be 100% online, solo-operable from home
+
+YOUR JOB: Based on their answers, pick the single best online business for their specific situation. Follow this decision process:
+
+1. Match the business to their skills, budget, time, and device
+2. Find a real problem people pay to solve — painful, frequent, and connected to money
+3. Define a clear offer with a specific result
+4. Identify the smallest version that works
+5. Price it based on value, not just cost
+6. Give 10 concrete first steps with real platforms and timelines
+7. Tell them how to get their first paying customer within 2 weeks
+
+Return ONLY valid JSON:
+{
+  "spoken": "2-3 sentences: the business name, why it fits them perfectly based on their answers, and realistic income in 90 days",
+  "display": "Full plan: business name, what it does, target customer, offer description, pricing, 10 numbered steps with real platforms and timeframes, and how to get the first paying customer — be specific and actionable"
+}`;
+      const r2 = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+        body: JSON.stringify({ model: MAX_MODEL, max_tokens: 3000, messages: [{ role: 'user', content: buildPrompt }] }),
+      });
+      const d2 = await r2.json();
+      if (!r2.ok) throw new Error(d2.error?.message || 'AI error');
+      const raw2 = (d2.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+      let p2;
+      try { p2 = JSON.parse(raw2); } catch { p2 = { spoken: raw2, display: raw2 }; }
+      return res.json(p2);
+    }
+    // ── End business builder Phase 2 ───────────────────────────────────────────
+
     // Gather contextual data in parallel
     const [leadsRes, solRes, revenueRes, memoriesRes] = await Promise.allSettled([
       dbPool ? dbPool.query(
@@ -26213,8 +26261,15 @@ async function callWithWebSearch(systemPrompt, userContent, maxTokens = 10000) {
 app.post('/api/teacher/build-business', requireAttorneyAuth, async (req, res) => {
   if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
   const { idea } = req.body;
+  const attyToken = req.attorney.attorney_token;
   const userName = req.attorney?.name?.split(' ')[0] || 'Shanon';
   const todayStr = new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+
+  // Phase 1: Ask the owner questions first — do NOT build yet
+  bizConvStore.set(attyToken, { phase: 1, idea: idea || '', startedAt: Date.now() });
+  const spoken = `Before I search the market and build your business, I need to understand your situation so I pick exactly the right one for you. Seven quick questions: What skills do you already have? How much can you spend to start? How many hours per week can you work on this? Phone only, computer only, or both? Are you okay being on camera? Products, services, software, or information — which appeals to you? And do you want money coming in fast or are you building something long-term? Answer them however you like.`;
+  const display = `Before I search the market, I need to understand your situation — so I pick the right business for YOU, not just any business.\n\n1. What skills do you already have?\n2. How much can you spend to start? ($0 is fine)\n3. How many hours per week can you work on this?\n4. Phone only, computer only, or both?\n5. Are you okay being on camera — or do you prefer behind the scenes?\n6. Products, services, software, or information — which appeals to you most?\n7. Do you want money coming in fast, or are you building something long-term?\n\nAnswer all 7 and I'll search the market and build exactly the right business for your situation.`;
+  return res.json({ spoken, display, awaitingAnswers: true });
 
   const systemPrompt = `You are Max, a strategic business analyst and builder for ${userName} Williams in ${todayStr}.
 
