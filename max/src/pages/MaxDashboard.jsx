@@ -196,14 +196,29 @@ function TeacherTab({ attorney }) {
       const url = '/api/tts?text=' + encodeURIComponent(text.slice(0, 2000));
       const r = await fetch(url, { credentials: 'include' });
       if (r.ok) {
-        const blob = await r.blob();
+        const arrayBuffer = await r.arrayBuffer();
+        // Use AudioContext if unlocked (bypasses autoplay policy entirely)
+        const ctx = audioCtxRef.current;
+        if (ctx) {
+          try {
+            if (ctx.state === 'suspended') await ctx.resume();
+            const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
+            const src = ctx.createBufferSource();
+            src.buffer = decoded;
+            src.connect(ctx.destination);
+            src.start(0);
+            return;
+          } catch {}
+        }
+        // Fallback: audio element with controls
+        const blob = new Blob([arrayBuffer]);
         const objUrl = URL.createObjectURL(blob);
         audioBlobRef.current = objUrl;
         setAudioSrc(objUrl);
         return;
       }
     } catch {}
-    // Fallback: browser speech synthesis
+    // Final fallback: browser speech synthesis
     const utt = new SpeechSynthesisUtterance(text);
     utt.rate = 0.95; utt.pitch = 1; utt.volume = 1;
     window.speechSynthesis?.speak(utt);
@@ -253,6 +268,7 @@ function TeacherTab({ attorney }) {
   const abortRef                      = useRef(null);
   const [micError, setMicError]       = useState('');
   const stopVoiceRef = useRef(null);
+  const audioCtxRef  = useRef(null);
 
   // Voice speaker recognition
   const [speakerName, setSpeakerName]   = useState(null);    // identified name or null
@@ -476,6 +492,11 @@ function TeacherTab({ attorney }) {
   };
 
   const toggleVoice = async () => {
+    // Unlock AudioContext on user tap so audio can auto-play later
+    if (!audioCtxRef.current) {
+      audioCtxRef.current = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (audioCtxRef.current.state === 'suspended') audioCtxRef.current.resume();
     if (listening) {
       clearTimeout(submitTimerRef.current);
       stopVoiceRef.current?.();
@@ -636,7 +657,11 @@ function TeacherTab({ attorney }) {
           ))}
         </div>
 
-        <button onClick={handleRoute} disabled={!routerInput.trim() || routerLoading} style={{
+        <button onClick={() => {
+          if (!audioCtxRef.current) audioCtxRef.current = new (window.AudioContext || window.webkitAudioContext)();
+          if (audioCtxRef.current.state === 'suspended') audioCtxRef.current.resume();
+          handleRoute();
+        }} disabled={!routerInput.trim() || routerLoading} style={{
           background: '#7c3aed', color: '#fff', border: 'none', borderRadius: 12,
           padding: '12px 0', fontWeight: 700, fontSize: 14, opacity: (!routerInput.trim() || routerLoading) ? 0.5 : 1,
           display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
