@@ -8041,6 +8041,42 @@ export default function MaxDashboard() {
     }
   };
 
+  // ── Global mic (available on all tabs) ─────────────────────────────────────
+  const [listening, setListening]   = useState(false);
+  const [micError, setMicError]     = useState('');
+  const [micPrompt, setMicPrompt]   = useState(false);
+  const stopVoiceRef                = useRef(null);
+
+  const startVoice = async () => {
+    setListening(true);
+    setMicError('');
+    try {
+      stopVoiceRef.current = await startDeepgramVoice(
+        t => { /* transcript goes to active tab via global input if needed */ },
+        s => { if (s === 'idle') setListening(false); },
+      );
+      if (!stopVoiceRef.current || stopVoiceRef.current.toString() === '() => {}') {
+        setListening(false);
+        maxToast('Mic unavailable — check DEEPGRAM_API_KEY in Railway.');
+      }
+    } catch (e) {
+      setListening(false);
+      maxToast('Mic error: ' + (e.message || 'unknown'));
+    }
+  };
+
+  const toggleVoice = async () => {
+    if (listening) {
+      stopVoiceRef.current?.();
+      stopVoiceRef.current = null;
+      setListening(false);
+      return;
+    }
+    const perm = await navigator.permissions?.query({ name: 'microphone' }).catch(() => null);
+    if (perm?.state === 'granted') { startVoice(); }
+    else { setMicPrompt(true); }
+  };
+
   const TABS = [
     { id: 'teacher',     icon: '👨‍🏫', label: 'Max'       },
     { id: 'life',        icon: '🌐', label: 'Life'      },
