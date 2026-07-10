@@ -1,4 +1,4 @@
-const CACHE = 'max-v2';
+const CACHE = 'max-v3';
 const BASE = '/m/';
 const SHELL = [
   BASE,
