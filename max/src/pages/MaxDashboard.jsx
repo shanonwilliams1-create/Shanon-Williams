@@ -359,11 +359,43 @@ function TeacherTab({ attorney }) {
         setRouterResult(d);
         const tool = d.tool || d.action || '';
         if (tool === 'write') {
-          setWriteSubject(d.params?.topic || d.params?.subject || text);
+          const topic = d.params?.topic || d.params?.subject || text;
+          setWriteSubject(topic);
           setWriteOpen(true);
+          setWriteLoading(true); setWriteResult(''); setWriteError('');
+          try {
+            const wr = await fetch('/api/teacher/write', {
+              method: 'POST', credentials: 'include',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ mode: 'write', type: writeType, topic }),
+            });
+            const wd = await wr.json();
+            if (!wr.ok) { setWriteError(wd.error || 'Max is unavailable right now. Please try again.'); }
+            else {
+              const out = [];
+              if (wd.subject) out.push(`Subject: ${wd.subject}\n`);
+              out.push(wd.body || wd.text || wd.result || '');
+              if (wd.tip) out.push(`\n💡 Tip: ${wd.tip}`);
+              setWriteResult(out.join('\n'));
+            }
+          } catch { setWriteError('Connection error — check your internet and try again.'); }
+          setWriteLoading(false);
         } else {
-          setAskQ(d.params?.question || text);
+          const question = d.params?.question || text;
+          setAskQ(question);
           setAskOpen(true);
+          setAskLoading(true); setAskResult(''); setAskError('');
+          try {
+            const ar = await fetch('/api/teacher/ask', {
+              method: 'POST', credentials: 'include',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ question }),
+            });
+            const ad = await ar.json();
+            if (!ar.ok) { setAskError(ad.error || 'Max is unavailable right now. Please try again.'); }
+            else { setAskResult(ad.spoken || ad.display || ad.answer || ad.response || ''); }
+          } catch { setAskError('Connection error — check your internet and try again.'); }
+          setAskLoading(false);
         }
       }
     } catch (e) { setRouterError('Connection error — check your internet and try again.'); }
