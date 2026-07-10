@@ -105,6 +105,7 @@ const Spin = ({ size = 16 }) => (
 
 // ── TeacherTab ────────────────────────────────────────────────────────────────
 function TeacherTab({ attorney }) {
+  const nav = useNavigate();
   const audioRef = useRef(null);
 
   // Router
