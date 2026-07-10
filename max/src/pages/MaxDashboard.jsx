@@ -1,53 +1,42 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-// ── Web Speech voice — stays on until user taps Stop ─────────────────────────
-// continuous:true dies silently on many browsers. Instead we restart instantly
-// on every onend so from the user's perspective it never stops.
-// Guard flag prevents the double-launch from onerror + onend both firing.
+// ── Web Speech voice — tap once to start, stays on until tapped again ────────
 function startWebSpeech(onTranscript, onState) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) { onState('idle'); return () => {}; }
 
   let active = true;
   let rec = null;
-  let restarting = false;
-
-  function restart() {
-    if (!active || restarting) return;
-    restarting = true;
-    setTimeout(launch, 80);
-  }
+  let restartTimer = null;
 
   function launch() {
     if (!active) return;
-    restarting = false;
+    clearTimeout(restartTimer);
+    try { rec?.abort(); } catch {}
+
     rec = new SR();
     rec.lang = 'en-US';
-    rec.continuous = true;
+    rec.continuous = false;   // one utterance at a time — far more stable
     rec.interimResults = false;
 
     rec.onresult = e => {
       if (!active) return;
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        if (e.results[i].isFinal) {
-          const t = (e.results[i][0].transcript || '').trim();
-          if (t) onTranscript(t);
-        }
-      }
+      const t = (e.results[0]?.[0]?.transcript || '').trim();
+      if (t) onTranscript(t);
     };
 
     rec.onerror = e => {
       if (!active) return;
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-        active = false; onState('idle'); return;
+        active = false; onState('idle');
       }
-      restart(); // transient error — onend will also fire; guard handles duplicate
+      // onend fires after onerror and handles the restart
     };
 
     rec.onend = () => {
       if (!active) { onState('idle'); return; }
-      restart(); // keep it alive
+      restartTimer = setTimeout(launch, 350); // 350ms breathing room between sessions
     };
 
     try { rec.start(); } catch { active = false; onState('idle'); }
@@ -58,7 +47,7 @@ function startWebSpeech(onTranscript, onState) {
 
   return () => {
     active = false;
-    restarting = false;
+    clearTimeout(restartTimer);
     try { rec?.abort(); } catch {}
     onState('idle');
   };
