@@ -3,14 +3,13 @@ import { useNavigate } from 'react-router-dom';
 
 export default function LoginPage() {
   const nav = useNavigate();
-  const [email, setEmail]       = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError]       = useState('');
-  const [loading, setLoading]   = useState(false);
-  const [showPw, setShowPw]     = useState(false);
+  const [email, setEmail]         = useState('');
+  const [password, setPassword]   = useState('');
+  const [error, setError]         = useState('');
+  const [loading, setLoading]     = useState(false);
+  const [showPw, setShowPw]       = useState(false);
   const [setupMode, setSetupMode] = useState(false);
   const [setupCode, setSetupCode] = useState('');
-  const [setupLoading, setSetupLoading] = useState(false);
 
   const submit = async e => {
     e.preventDefault();
@@ -35,22 +34,11 @@ export default function LoginPage() {
     }
   };
 
-  const getSetupLink = async e => {
+  const getSetupLink = e => {
     e.preventDefault();
     if (!email) { setError('Enter your email above first.'); return; }
-    setSetupLoading(true); setError('');
-    try {
-      const res  = await fetch(
-        `/api/attorney/get-setup-link?email=${encodeURIComponent(email)}&code=${encodeURIComponent(setupCode)}`
-      );
-      const data = await res.json();
-      if (!res.ok) { setError(data.error || 'Invalid code.'); return; }
-      window.location.href = `/attorney/set-password?token=${data.token}`;
-    } catch {
-      setError('Network error — please try again.');
-    } finally {
-      setSetupLoading(false);
-    }
+    if (!setupCode) { setError('Enter your setup code.'); return; }
+    window.location.href = `/api/attorney/get-setup-link?email=${encodeURIComponent(email)}&code=${encodeURIComponent(setupCode)}`;
   };
 
   return (
@@ -83,6 +71,7 @@ export default function LoginPage() {
                 <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#374151', marginBottom: 5 }}>Email</label>
                 <input
                   type="email" required value={email} onChange={e => setEmail(e.target.value)}
+                  autoComplete="email"
                   style={{ width: '100%', padding: '10px 12px', border: '1px solid #d1d5db', borderRadius: 10, fontSize: 14, outline: 'none' }}
                   placeholder="you@lawfirm.com"
                 />
@@ -94,6 +83,7 @@ export default function LoginPage() {
                   <input
                     type={showPw ? 'text' : 'password'} required value={password}
                     onChange={e => setPassword(e.target.value)}
+                    autoComplete="current-password"
                     style={{ width: '100%', padding: '10px 40px 10px 12px', border: '1px solid #d1d5db', borderRadius: 10, fontSize: 14, outline: 'none' }}
                     placeholder="••••••••"
                   />
@@ -127,12 +117,12 @@ export default function LoginPage() {
                 />
               </div>
 
-              <button type="submit" disabled={setupLoading} style={{
-                background: setupLoading ? '#8b5cf6' : '#7c3aed', color: '#fff',
+              <button type="submit" style={{
+                background: '#7c3aed', color: '#fff',
                 border: 'none', borderRadius: 12, padding: '12px 0',
-                fontSize: 15, fontWeight: 700, opacity: setupLoading ? 0.7 : 1,
+                fontSize: 15, fontWeight: 700,
               }}>
-                {setupLoading ? 'Loading…' : 'Set my password →'}
+                Set my password →
               </button>
 
               <button type="button" onClick={() => { setSetupMode(false); setError(''); }} style={{

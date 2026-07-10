@@ -8531,7 +8531,7 @@ app.get('/api/attorney/get-setup-link', async (req, res) => {
        ON CONFLICT (attorney_token) DO UPDATE SET reset_token=$2, reset_expires=$3`,
       [attorney_token, resetToken, resetExpires]
     );
-    res.json({ ok: true, token: resetToken });
+    res.redirect(`/attorney/set-password?token=${resetToken}`);
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
