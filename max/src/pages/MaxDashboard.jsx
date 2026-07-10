@@ -186,21 +186,10 @@ const Spin = ({ size = 16 }) => (
 function TeacherTab({ attorney }) {
   const nav = useNavigate();
   const audioRef = useRef(null);
-  const speakText = (text) => {
+  const speakText = async (text) => {
     if (!text) return;
     setLastSpokenText(text);
     setMaxSpeaking(true);
-    window.speechSynthesis?.cancel();
-    const utt = new SpeechSynthesisUtterance(text);
-    utt.rate = 0.9;
-    utt.pitch = 1;
-    utt.volume = 1;
-    utt.onend = () => {
-      setMaxSpeaking(false);
-      if (wasListeningRef.current) startVoiceRef.current?.();
-    };
-    utt.onerror = () => setMaxSpeaking(false);
-    window.speechSynthesis?.speak(utt);
     // Pause mic while Max speaks
     wasListeningRef.current = listening;
     if (listening) {
@@ -208,6 +197,37 @@ function TeacherTab({ attorney }) {
       stopVoiceRef.current?.();
       stopVoiceRef.current = null;
       setListening(false);
+    }
+    try {
+      const url = `/api/tts?text=${encodeURIComponent(text.slice(0, 2000))}`;
+      const res = await fetch(url, { credentials: 'include' });
+      if (!res.ok) throw new Error('tts failed');
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      if (audioRef.current) {
+        audioRef.current.pause();
+        URL.revokeObjectURL(audioRef.current.src);
+      }
+      const audio = new Audio(objUrl);
+      audioRef.current = audio;
+      audio.onended = () => {
+        setMaxSpeaking(false);
+        URL.revokeObjectURL(objUrl);
+        if (wasListeningRef.current) startVoiceRef.current?.();
+      };
+      audio.onerror = () => {
+        setMaxSpeaking(false);
+        URL.revokeObjectURL(objUrl);
+      };
+      await audio.play();
+    } catch {
+      // Fallback to Web Speech if ElevenLabs unavailable
+      window.speechSynthesis?.cancel();
+      const utt = new SpeechSynthesisUtterance(text);
+      utt.rate = 0.9;
+      utt.onend = () => { setMaxSpeaking(false); if (wasListeningRef.current) startVoiceRef.current?.(); };
+      utt.onerror = () => setMaxSpeaking(false);
+      window.speechSynthesis?.speak(utt);
     }
   };
 
@@ -593,6 +613,7 @@ function TeacherTab({ attorney }) {
 
   const stopMax = () => {
     window.speechSynthesis?.cancel();
+    if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
     abortRef.current?.abort();
     setMaxSpeaking(false);
     setAskLoading(false);
