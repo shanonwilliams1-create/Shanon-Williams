@@ -201,10 +201,7 @@ function TeacherTab({ attorney }) {
       utt.volume = 1;
       utt.onend = () => {
         setMaxSpeaking(false);
-        if (wasListeningRef.current) {
-          // 1.2s pause after Max finishes talking — lets audio fully fade before mic opens
-          setTimeout(() => startVoiceRef.current?.(), 1200);
-        }
+        if (wasListeningRef.current) startVoiceRef.current?.();
       };
       utt.onerror = () => setMaxSpeaking(false);
       ss.speak(utt);
@@ -243,6 +240,7 @@ function TeacherTab({ attorney }) {
   const [bizLoading, setBizLoading]   = useState(false);
   const [bizError, setBizError]       = useState('');
   const [awaitingBizAnswer, setAwaitingBizAnswer] = useState(false);
+  const awaitingBizAnswerRef = useRef(false);
   const [bizQIndex, setBizQIndex]     = useState(0);
 
   // Write assistant
@@ -439,7 +437,7 @@ function TeacherTab({ attorney }) {
         if (!ar.ok) {
           const errMsg = ad.error || 'Max hit an error. Try again.';
           setBizError(errMsg);
-          setAwaitingBizAnswer(false);
+          setAwaitingBizAnswer(false); awaitingBizAnswerRef.current = false;
           speakText(errMsg);
         } else if (ad.awaitingAnswer) {
           // Next question in the Q&A sequence
@@ -449,7 +447,7 @@ function TeacherTab({ attorney }) {
           speakText(ad.spoken || '');
         } else {
           // All questions answered — build result returned
-          setAwaitingBizAnswer(false);
+          setAwaitingBizAnswer(false); awaitingBizAnswerRef.current = false;
           setBizQIndex(0);
           if (ad.spoken || ad.display) {
             setBizResult(ad);
@@ -464,7 +462,7 @@ function TeacherTab({ attorney }) {
         if (routeGenRef.current !== gen) return;
         const msg = e.name === 'AbortError' ? "That took too long — Max ran out of time. Try asking again." : 'Connection error — check your internet and try again.';
         setBizError(msg);
-        setAwaitingBizAnswer(false);
+        setAwaitingBizAnswer(false); awaitingBizAnswerRef.current = false;
         speakText(msg);
       }
       setBizLoading(false);
@@ -492,7 +490,7 @@ function TeacherTab({ attorney }) {
           speakText(errMsg);
         } else if (ad.awaitingAnswer) {
           // First question of Q&A — display it, speak it, wait for answer
-          setAwaitingBizAnswer(true);
+          setAwaitingBizAnswer(true); awaitingBizAnswerRef.current = true;
           setBizQIndex(ad.questionIndex || 0);
           setAskDisplay(ad.display || ad.spoken || '');
           setAskResult(ad.spoken || '');
@@ -603,9 +601,12 @@ function TeacherTab({ attorney }) {
           setUtteranceCount(c => c + 1);
           // Auto-submit 2 seconds after you stop speaking
           clearTimeout(submitTimerRef.current);
-          submitTimerRef.current = setTimeout(() => {
-            handleRouteRef.current?.();
-          }, 2000);
+          // During Q&A, voice fills the box but never auto-submits — user presses Send Answer
+          if (!awaitingBizAnswerRef.current) {
+            submitTimerRef.current = setTimeout(() => {
+              handleRouteRef.current?.();
+            }, 2000);
+          }
         },
         s => { if (s === 'idle') setListening(false); },
         handleVoiceFeatures
@@ -805,7 +806,7 @@ function TeacherTab({ attorney }) {
               <span style={{ fontWeight: 800, fontSize: 13, color: '#1d4ed8' }}>
                 📋 Business Builder — Question {bizQIndex + 1} of 7
               </span>
-              <button onClick={() => { setAwaitingBizAnswer(false); setBizQIndex(0); }} style={{
+              <button onClick={() => { setAwaitingBizAnswer(false); awaitingBizAnswerRef.current = false; setBizQIndex(0); }} style={{
                 fontSize: 11, color: '#6b7280', background: 'none', border: '1px solid #d1d5db',
                 borderRadius: 8, padding: '2px 8px', cursor: 'pointer',
               }}>✕ Cancel</button>
