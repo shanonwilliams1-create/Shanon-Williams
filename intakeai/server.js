@@ -30843,9 +30843,15 @@ app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
 // ── Static frontend ───────────────────────────────────────────────────────────
 // MAX standalone app at /m/*
-const MAX_DIST = join(__dirname, 'max', 'dist');
-app.use('/m', express.static(MAX_DIST));
+// Try intakeai/max/dist (Railway deployment) then ../max/dist (local dev)
+const { existsSync } = require('fs');
+const MAX_DIST = existsSync(join(__dirname, 'max', 'dist'))
+  ? join(__dirname, 'max', 'dist')
+  : join(__dirname, '..', 'max', 'dist');
+console.log('[MAX] dist path:', MAX_DIST, existsSync(MAX_DIST) ? '(found)' : '(NOT FOUND - /m/ will fall through)');
 app.get('/m', (_req, res) => res.sendFile(join(MAX_DIST, 'index.html')));
+app.get('/m/', (_req, res) => res.sendFile(join(MAX_DIST, 'index.html')));
+app.use('/m', express.static(MAX_DIST));
 app.get('/m/*', (_req, res) => res.sendFile(join(MAX_DIST, 'index.html')));
 
 // Main intakeai SPA
