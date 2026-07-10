@@ -26220,15 +26220,20 @@ Return ONLY valid JSON (no markdown fences, no text outside the JSON):
   ],
   "firstClients": "Very specific 2-week plan to land first 3 paying clients — name exact platforms, Facebook groups, or outreach scripts with real URLs"
 }`;
-      const r2 = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-        body: JSON.stringify({ model: MAX_MODEL, max_tokens: 6000, messages: [{ role: 'user', content: buildPrompt }] }),
-      });
-      const d2 = await r2.json();
-      if (!r2.ok) throw new Error(d2.error?.message || 'AI error');
-      const rawText2 = d2.content?.[0]?.text || '';
-      if (!rawText2) throw new Error('AI returned an empty response — please try again.');
+      let rawText2 = '';
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (attempt > 0) await new Promise(res => setTimeout(res, 2000));
+        const r2 = await fetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+          body: JSON.stringify({ model: MAX_MODEL, max_tokens: 6000, messages: [{ role: 'user', content: buildPrompt }] }),
+        });
+        const d2 = await r2.json();
+        if (!r2.ok) throw new Error(d2.error?.message || 'AI error');
+        rawText2 = (d2.content?.find(b => b.type === 'text')?.text || '').trim();
+        if (rawText2) break;
+      }
+      if (!rawText2) throw new Error('Max could not generate your plan right now. Please try again.');
       const raw2 = rawText2.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
       let p2;
       try { p2 = JSON.parse(raw2); } catch {
