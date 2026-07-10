@@ -190,6 +190,7 @@ function TeacherTab({ attorney }) {
 
   const speakText = async (text) => {
     if (!text) return;
+    setLastSpokenText(text);
     // Stop any current speech
     if (audioRef.current) { audioRef.current.pause(); audioRef.current.src = ''; }
     window.speechSynthesis?.cancel();
@@ -204,8 +205,7 @@ function TeacherTab({ attorney }) {
         audioRef.current = audio;
         audio.onended = () => { URL.revokeObjectURL(objUrl); speakingRef.current = false; };
         audio.onerror = () => { URL.revokeObjectURL(objUrl); speakingRef.current = false; };
-        await audio.play();
-        return;
+        try { await audio.play(); return; } catch {}
       }
     } catch {}
     // Fallback: browser speech synthesis
@@ -227,6 +227,7 @@ function TeacherTab({ attorney }) {
   const [askResult, setAskResult]   = useState('');
   const [askError, setAskError]     = useState('');
   const [askOpen, setAskOpen]     = useState(false);
+  const [lastSpokenText, setLastSpokenText] = useState('');
 
   // Write assistant
   const [writeOpen, setWriteOpen]     = useState(false);
@@ -692,10 +693,17 @@ function TeacherTab({ attorney }) {
               </div>
             )}
             {askResult && (
-              <div style={{
-                background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 12,
-                padding: 14, fontSize: 14, color: '#166534', whiteSpace: 'pre-wrap', lineHeight: 1.6,
-              }}>{askResult}</div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{
+                  background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 12,
+                  padding: 14, fontSize: 14, color: '#166534', whiteSpace: 'pre-wrap', lineHeight: 1.6,
+                }}>{askResult}</div>
+                <button onClick={() => speakText(lastSpokenText || askResult)} style={{
+                  alignSelf: 'flex-start', background: '#7c3aed', color: '#fff', border: 'none',
+                  borderRadius: 8, padding: '7px 14px', fontWeight: 600, fontSize: 13,
+                  display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer',
+                }}>🔊 Hear Max</button>
+              </div>
             )}
           </div>
         )}
