@@ -1102,6 +1102,17 @@ function TeacherTab({ attorney }) {
                 </div>
               )}
 
+              {/* Start Here button */}
+              {bizResult.steps?.[0]?.url && (
+                <a href={bizResult.steps[0].url} target="_blank" rel="noreferrer" style={{
+                  display: 'block', textAlign: 'center', background: '#16a34a', color: '#fff',
+                  borderRadius: 14, padding: '16px 0', fontWeight: 800, fontSize: 16,
+                  textDecoration: 'none', letterSpacing: 0.3,
+                }}>
+                  🚀 Start Here — {bizResult.steps[0].title}
+                </a>
+              )}
+
               {/* Steps */}
               {bizResult.steps?.length > 0 && (
                 <div>
