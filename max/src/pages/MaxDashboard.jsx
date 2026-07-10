@@ -190,12 +190,12 @@ function TeacherTab({ attorney }) {
   }, []);
 
   const deleteMemory = async id => {
-    await fetch(`/api/teacher/memory/${id}`, { method: 'DELETE', credentials: 'include' }).catch(() => {});
+    await fetch(`/api/teacher/memory/${id}`, { method: 'DELETE', credentials: 'include' }).catch(e => { maxToast('Memory delete: ' + (e.message || 'failed')); });
     setMemories(m => m.filter(x => x.id !== id));
   };
 
   const deleteNote = async id => {
-    await fetch(`/api/teacher/notes/${id}`, { method: 'DELETE', credentials: 'include' }).catch(() => {});
+    await fetch(`/api/teacher/notes/${id}`, { method: 'DELETE', credentials: 'include' }).catch(e => { maxToast('Note delete: ' + (e.message || 'failed')); });
     setNotes(n => n.filter(x => x.id !== id));
   };
 
@@ -237,7 +237,7 @@ function TeacherTab({ attorney }) {
         // After 2+ utterances and still unknown, ask for name
         setAskingName(true);
       }
-    } catch {} finally { pendingIdentifyRef.current = false; }
+    } catch (e) { maxToast('Voice ID: ' + (e.message || 'failed')); } finally { pendingIdentifyRef.current = false; }
   };
 
   const handleVoiceFeatures = (features) => {
@@ -273,11 +273,11 @@ function TeacherTab({ attorney }) {
         setAskOpen(true);
         fetchVoiceProfiles();
       }
-    } catch {} finally { setEnrolling(false); }
+    } catch (e) { maxToast('Voice enroll: ' + (e.message || 'failed')); } finally { setEnrolling(false); }
   };
 
   const deleteVoiceProfile = async (id) => {
-    await fetch(`/api/voice/profile/${id}`, { method: 'DELETE', credentials: 'include' }).catch(() => {});
+    await fetch(`/api/voice/profile/${id}`, { method: 'DELETE', credentials: 'include' }).catch(e => { maxToast('Voice profile delete: ' + (e.message || 'failed')); });
     setVoiceProfiles(p => p.filter(x => x.id !== id));
     setShowProfiles(false);
   };
@@ -842,7 +842,7 @@ function VaultTab({ onBadgeChange }) {
         const expiring = (d.trials || []).filter(t => t.status === 'active' && t.days_left !== null && t.days_left <= 7).length;
         onBadgeChange?.(expiring);
       }
-    } catch { /* ignore */ } finally { setLoading(false); }
+    } catch (e) { maxToast('Vault: ' + (e.message || 'failed to load')); } finally { setLoading(false); }
   };
 
   useEffect(() => { load(); }, []);
@@ -881,7 +881,7 @@ function VaultTab({ onBadgeChange }) {
         // Offer to save to iPhone right away
         pushToKeychain(addUrl || `https://${addSite}`, addUser, addPw, addSite).catch(() => {});
       }
-    } catch { /* ignore */ } finally { setAddSaving(false); }
+    } catch (e) { maxToast('Vault: ' + (e.message || 'failed to save')); } finally { setAddSaving(false); }
   };
 
   const deleteCred = async id => {
@@ -889,7 +889,7 @@ function VaultTab({ onBadgeChange }) {
       await fetch(`/api/vault/${id}`, { method: 'DELETE', credentials: 'include' });
       setCreds(c => c.filter(x => x.id !== id));
       setDeleteConfirm(null);
-    } catch { /* ignore */ }
+    } catch (e) { maxToast('Vault: ' + (e.message || 'failed to delete')); }
   };
 
   const browse = async e => {
@@ -925,7 +925,7 @@ function VaultTab({ onBadgeChange }) {
         monthly_cost: item.monthly_cost || null,
         trial_days: item.trial_days || null,
       }),
-    }).catch(() => {});
+    }).catch(e => { maxToast('Trial: ' + (e.message || 'failed')); });
   };
 
   // Run law firm pack items one by one
@@ -985,7 +985,7 @@ function VaultTab({ onBadgeChange }) {
   // Trial keep / cancel
   const keepTrial = async (id) => {
     setTrialAction(v => ({ ...v, [id]: 'keeping' }));
-    await fetch(`/api/trials/${id}/keep`, { method: 'POST', credentials: 'include' }).catch(() => {});
+    await fetch(`/api/trials/${id}/keep`, { method: 'POST', credentials: 'include' }).catch(e => { maxToast('Keep trial: ' + (e.message || 'failed')); });
     load();
     setTrialAction(v => { const n = { ...v }; delete n[id]; return n; });
   };
