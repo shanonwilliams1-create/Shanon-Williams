@@ -2,14 +2,21 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 // ── Web Speech API fallback (works in Chrome/Edge/Safari, no API key needed) ──
-// Uses single-utterance + auto-restart — the only reliable cross-browser approach.
-// continuous:true stops silently in many PWA / mobile contexts.
+// Uses single-utterance + auto-restart. continuous:true stops silently in PWA/mobile.
+// Guard flag prevents the double-restart race (onerror + onend both fire on no-speech).
 function startWebSpeech(onTranscript, onState) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) { onState('idle'); return () => {}; }
 
   let active = true;
   let rec = null;
+  let restartScheduled = false;
+
+  function scheduleRestart(ms) {
+    if (!active || restartScheduled) return;
+    restartScheduled = true;
+    setTimeout(() => { restartScheduled = false; launch(); }, ms);
+  }
 
   function launch() {
     if (!active) return;
@@ -27,23 +34,18 @@ function startWebSpeech(onTranscript, onState) {
     rec.onerror = e => {
       if (!active) return;
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-        active = false;
-        onState('idle');
-        return;
+        active = false; onState('idle'); return;
       }
-      // Transient error — pause then retry
-      setTimeout(launch, 600);
+      // no-speech / audio-capture / network — onend will also fire, guard handles it
+      scheduleRestart(150);
     };
 
     rec.onend = () => {
-      if (active) setTimeout(launch, 200); // restart immediately for next utterance
+      if (active) scheduleRestart(150);
       else onState('idle');
     };
 
-    try { rec.start(); } catch {
-      active = false;
-      onState('idle');
-    }
+    try { rec.start(); } catch { active = false; onState('idle'); }
   }
 
   launch();
@@ -51,6 +53,7 @@ function startWebSpeech(onTranscript, onState) {
 
   return () => {
     active = false;
+    restartScheduled = false;
     try { rec?.abort(); } catch {}
     onState('idle');
   };
