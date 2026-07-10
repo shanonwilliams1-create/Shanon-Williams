@@ -239,6 +239,8 @@ function TeacherTab({ attorney }) {
   const [bizResult, setBizResult]     = useState(null);
   const [bizLoading, setBizLoading]   = useState(false);
   const [bizError, setBizError]       = useState('');
+  const [awaitingBizAnswer, setAwaitingBizAnswer] = useState(false);
+  const [bizQIndex, setBizQIndex]     = useState(0);
 
   // Write assistant
   const [writeOpen, setWriteOpen]     = useState(false);
@@ -417,18 +419,60 @@ function TeacherTab({ attorney }) {
     setAskResult(''); setAskDisplay(''); setAskError(''); setRouterError(''); setRouterResult(null);
     setAskLoading(true);
 
+    // If we're mid-Q&A, route this answer to /api/teacher/ask (not isBizIntent)
+    if (awaitingBizAnswer) {
+      setBizLoading(true);
+      const timer = setTimeout(() => ctrl.abort(), 180000);
+      try {
+        const ar = await fetch('/api/teacher/ask', {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question }),
+          signal: ctrl.signal,
+        });
+        clearTimeout(timer);
+        const ad = await ar.json();
+        if (routeGenRef.current !== gen) return;
+        if (!ar.ok) {
+          const errMsg = ad.error || 'Max hit an error. Try again.';
+          setBizError(errMsg);
+          setAwaitingBizAnswer(false);
+          speakText(errMsg);
+        } else if (ad.awaitingAnswer) {
+          // Next question in the Q&A sequence
+          setBizQIndex(ad.questionIndex);
+          setAskDisplay(ad.display || ad.spoken || '');
+          setAskResult(ad.spoken || '');
+          speakText(ad.spoken || '');
+        } else {
+          // All questions answered — build result returned
+          setAwaitingBizAnswer(false);
+          setBizQIndex(0);
+          if (ad.spoken || ad.display) {
+            setBizResult(ad);
+            const spoken = ad.spoken || `Your business plan is ready! Check below for the full breakdown.`;
+            setAskDisplay(ad.display || spoken);
+            setAskResult(spoken);
+            speakText(spoken);
+          }
+        }
+      } catch (e) {
+        clearTimeout(timer);
+        if (routeGenRef.current !== gen) return;
+        const msg = e.name === 'AbortError' ? "That took too long — Max ran out of time. Try asking again." : 'Connection error — check your internet and try again.';
+        setBizError(msg);
+        setAwaitingBizAnswer(false);
+        speakText(msg);
+      }
+      setBizLoading(false);
+      setAskLoading(false);
+      setRouterLoading(false);
+      return;
+    }
+
     if (isBizIntent(question)) {
       setBizResult(null); setBizError(''); setBizLoading(true);
-      const preview = "On it! I'm searching websites and social media right now to find what the market actually needs — then I'll pick the best option and build it out. Give me about a minute.";
-      setAskResult(preview);
-      speakText(preview);
-      // 30s check-in so user knows Max is still working
-      const checkIn = setTimeout(() => {
-        const msg = "Still searching — almost there.";
-        setAskResult(msg);
-        speakText(msg);
-      }, 30000);
-      const timer = setTimeout(() => ctrl.abort(), 180000);
+      const timer = setTimeout(() => ctrl.abort(), 30000);
       try {
         const ar = await fetch('/api/teacher/build-business', {
           method: 'POST', credentials: 'include',
@@ -436,7 +480,6 @@ function TeacherTab({ attorney }) {
           body: JSON.stringify({ idea: question }),
           signal: ctrl.signal,
         });
-        clearTimeout(checkIn);
         clearTimeout(timer);
         const ad = await ar.json();
         if (routeGenRef.current !== gen) return;
@@ -444,6 +487,13 @@ function TeacherTab({ attorney }) {
           const errMsg = ad.error || 'Max hit an error. Try again.';
           setBizError(errMsg);
           speakText(errMsg);
+        } else if (ad.awaitingAnswer) {
+          // First question of Q&A — display it, speak it, wait for answer
+          setAwaitingBizAnswer(true);
+          setBizQIndex(ad.questionIndex || 0);
+          setAskDisplay(ad.display || ad.spoken || '');
+          setAskResult(ad.spoken || '');
+          speakText(ad.spoken || '');
         } else {
           setBizResult(ad);
           const spoken = ad.spoken || `Your business is ready! It's called ${ad.businessName}. Check below for your full plan and step-by-step setup guide.`;
@@ -451,7 +501,6 @@ function TeacherTab({ attorney }) {
           speakText(spoken);
         }
       } catch (e) {
-        clearTimeout(checkIn);
         clearTimeout(timer);
         if (routeGenRef.current !== gen) return;
         if (e.name === 'AbortError') {

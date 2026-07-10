@@ -26153,15 +26153,36 @@ app.post('/api/teacher/ask', requireAttorneyAuth, async (req, res) => {
     const clientToken = req.attorney.client_token;
     const todayStr    = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 
-    // ── Business builder Phase 2: user answered Phase 1 questions ──────────────
+    // ── Business builder Q&A: one question at a time ──────────────────────────
     const activeConv = bizConvStore.get(attyToken);
-    if (activeConv && activeConv.phase === 1 && (Date.now() - activeConv.startedAt) < 1800000) {
+    if (activeConv && activeConv.phase === 'asking' && (Date.now() - activeConv.startedAt) < 1800000) {
+      // Store this answer
+      const qi = activeConv.qi;
+      activeConv.answers[BIZ_QUESTIONS[qi].key] = question;
+      const nextQi = qi + 1;
+
+      // If more questions remain, return the next one
+      if (nextQi < BIZ_QUESTIONS.length) {
+        activeConv.qi = nextQi;
+        bizConvStore.set(attyToken, activeConv);
+        const nq = BIZ_QUESTIONS[nextQi];
+        return res.json({
+          spoken: nq.spoken,
+          display: `Question ${nextQi + 1} of ${BIZ_QUESTIONS.length}:\n\n${nq.spoken}`,
+          awaitingAnswer: true,
+          questionIndex: nextQi,
+        });
+      }
+
+      // All questions answered — run the build
       bizConvStore.delete(attyToken);
       const userName2 = req.attorney?.name?.split(' ')[0] || 'Shanon';
+      const answersText = BIZ_QUESTIONS.map((q2, i) => `Q: ${q2.spoken}\nA: ${activeConv.answers[q2.key] || '(not answered)'}`).join('\n\n');
       const buildPrompt = `You are Max, a strategic business advisor for ${userName2}.
 
-The owner answered your Phase 1 questions. Their answers:
-"${question}"
+The owner answered your intake questions. Their answers:
+
+${answersText}
 
 Original business idea they mentioned: "${activeConv.idea || 'any good online business'}"
 
@@ -26322,18 +26343,33 @@ async function callWithWebSearch(systemPrompt, userContent, maxTokens = 10000) {
   throw new Error('Max search rounds exceeded');
 }
 
+const BIZ_QUESTIONS = [
+  { key: 'skills',    spoken: 'What skills do you already have? Think about anything you do well — at work, at home, or as a hobby.' },
+  { key: 'budget',    spoken: 'How much can you spend to start? Zero dollars is totally fine — just be honest.' },
+  { key: 'hours',     spoken: 'How many hours per week can you realistically work on this?' },
+  { key: 'device',    spoken: 'Do you work mainly on your phone, mainly on a computer, or both?' },
+  { key: 'camera',    spoken: 'Are you comfortable being on camera, or do you prefer working behind the scenes?' },
+  { key: 'type',      spoken: 'What appeals to you more — selling products, providing a service, creating software, or selling information like courses or ebooks?' },
+  { key: 'timeline',  spoken: 'Are you looking for money coming in fast within a few weeks, or are you okay building something that takes a few months but lasts longer?' },
+];
+
 app.post('/api/teacher/build-business', requireAttorneyAuth, async (req, res) => {
   if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
   const { idea } = req.body;
   const attyToken = req.attorney.attorney_token;
-  const userName = req.attorney?.name?.split(' ')[0] || 'Shanon';
-  const todayStr = new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 
-  // Phase 1: Ask the owner questions first — do NOT build yet
-  bizConvStore.set(attyToken, { phase: 1, idea: idea || '', startedAt: Date.now() });
-  const spoken = `Before I search the market and build your business, I need to understand your situation so I pick exactly the right one for you. Seven quick questions: What skills do you already have? How much can you spend to start? How many hours per week can you work on this? Phone only, computer only, or both? Are you okay being on camera? Products, services, software, or information — which appeals to you? And do you want money coming in fast or are you building something long-term? Answer them however you like.`;
-  const display = `Before I search the market, I need to understand your situation — so I pick the right business for YOU, not just any business.\n\n1. What skills do you already have?\n2. How much can you spend to start? ($0 is fine)\n3. How many hours per week can you work on this?\n4. Phone only, computer only, or both?\n5. Are you okay being on camera — or do you prefer behind the scenes?\n6. Products, services, software, or information — which appeals to you most?\n7. Do you want money coming in fast, or are you building something long-term?\n\nAnswer all 7 and I'll search the market and build exactly the right business for your situation.`;
-  return res.json({ spoken, display, awaitingAnswers: true });
+  // Start Q&A: store phase, idea, empty answers, question index 0
+  bizConvStore.set(attyToken, { phase: 'asking', qi: 0, answers: {}, idea: idea || '', startedAt: Date.now() });
+
+  // Return only the first question
+  const q0 = BIZ_QUESTIONS[0];
+  const intro = `Before I search the market and build your business, I have ${BIZ_QUESTIONS.length} quick questions so I can pick exactly the right one for you. Here's the first one. ${q0.spoken}`;
+  return res.json({
+    spoken: intro,
+    display: `Before I search the market, I need to understand your situation.\n\nQuestion 1 of ${BIZ_QUESTIONS.length}:\n\n${q0.spoken}`,
+    awaitingAnswer: true,
+    questionIndex: 0,
+  });
 
   const systemPrompt = `You are Max, a strategic business analyst and builder for ${userName} Williams in ${todayStr}.
 
