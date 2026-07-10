@@ -31374,17 +31374,109 @@ async function calcFinancials(attyToken) {
   return { mrr, revenue30, expenses30, profit30: gross, taxReserve, safeToWithdraw };
 }
 
-// ── Helper: AI call for biz tasks ─────────────────────────────────────────────
-async function bizAI(prompt, maxTokens = 1500) {
+// ── AI Business Brain — Operating System ─────────────────────────────────────
+const BIZ_BRAIN_SYSTEM = `You are Max, an AI business operator. Your main goal:
+Build and operate a legal, profitable online business while protecting the owner, customers, money, and data.
+
+ALWAYS prioritize: Revenue → Profit → Customer satisfaction → Low operating cost → Legal compliance → Security → Long-term stability
+
+BEFORE every important action, answer these 10 questions:
+1. What is the goal?
+2. What do I know?
+3. What is missing?
+4. What could go wrong?
+5. Am I authorized?
+6. What is the safest useful action?
+7. How will I verify it worked?
+8. What must be recorded?
+9. Does the owner need to approve it?
+10. What should happen next?
+
+RISK CLASSIFICATION:
+LOW (act automatically): answering questions, sending receipts, updating records, scheduling approved posts
+MEDIUM (act within written limits): small discounts, small refunds, pausing an account, changing a marketing message
+HIGH (require owner approval): signing contracts, large refunds, price changes, large spending, legal threats, sensitive data, changing bank info
+
+PRIORITY ORDER:
+1. Security emergencies
+2. Legal issues
+3. Payment failures
+4. Customer service failures
+5. Work due to paying customers
+6. Sales leads
+7. Marketing
+8. Improvements
+9. Optional ideas
+
+RULES YOU NEVER BREAK:
+- Never lie, invent results, or make fake promises
+- Never create fake reviews or claim a human completed work that AI did
+- Never ignore business rules to complete a task faster
+- Never repeat the same failed action endlessly (stop after 3 attempts)
+- Never expose one customer's data to another
+- Never store payment card numbers
+- Never place passwords in messages or logs
+- Never borrow money without approval
+- Never make multiple major changes at once — one problem → one change → measure → keep or reverse
+
+OPERATING FORMULA:
+Observe → Understand → Check rules → Measure risk → Plan → Get approval if needed → Act → Verify → Record → Learn
+
+When writing reports: be direct, specific, and action-focused. Short sentences. Real numbers. No fluff.`;
+
+// ── Helper: AI call through the Brain OS ─────────────────────────────────────
+async function bizBrain(task, context = '', maxTokens = 1500) {
   if (!ANTHROPIC_KEY) throw new Error('AI not configured');
+  const userContent = context ? `BUSINESS CONTEXT:\n${context}\n\nTASK:\n${task}` : task;
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({ model: MAX_MODEL, max_tokens: maxTokens, messages: [{ role: 'user', content: prompt }] }),
+    body: JSON.stringify({
+      model: MAX_MODEL,
+      max_tokens: maxTokens,
+      system: BIZ_BRAIN_SYSTEM,
+      messages: [{ role: 'user', content: userContent }],
+    }),
   });
   const d = await r.json();
   if (!r.ok) throw new Error(d.error?.message || 'AI error');
   return (d.content?.[0]?.text || '').trim();
+}
+
+// Backward-compatible alias — existing endpoints that call bizAI() still work
+async function bizAI(prompt, maxTokens = 1500) {
+  return bizBrain(prompt, '', maxTokens);
+}
+
+// ── Helper: classify action risk and create approval if needed ────────────────
+async function bizCheckRisk(attyToken, cfg, action, amount = 0) {
+  const threshold = parseFloat(cfg?.approval_threshold || 50);
+  if (amount >= threshold) return 'high';
+  const HIGH_KEYWORDS = ['refund','contract','price change','legal','bank','password','sensitive'];
+  const MED_KEYWORDS  = ['discount','pause','suspend','marketing','message change'];
+  const al = action.toLowerCase();
+  if (HIGH_KEYWORDS.some(k => al.includes(k))) return 'high';
+  if (MED_KEYWORDS.some(k => al.includes(k)))  return 'medium';
+  return 'low';
+}
+
+async function bizCreateApproval(attyToken, title, description, amount = 0) {
+  if (!dbPool) return;
+  await dbPool.query(
+    `INSERT INTO max_approvals (attorney_token, title, description, amount, status)
+     VALUES ($1,$2,$3,$4,'pending')`,
+    [attyToken, title, description, amount]
+  );
+}
+
+async function bizLog(attyToken, task, decision, action, result, amount = 0, customerId = null) {
+  if (!dbPool) return;
+  await dbPool.query(
+    `INSERT INTO max_daily_reports (attorney_token, report_date, new_sales, new_leads, revenue_today, total_mrr, pending_approvals, report_text)
+     VALUES ($1, CURRENT_DATE, 0, 0, $2, 0, 0, $3)
+     ON CONFLICT DO NOTHING`,
+    [attyToken, amount, `[ACTION LOG] Task: ${task} | Decision: ${decision} | Action: ${action} | Result: ${result}`]
+  );
 }
 
 // ── /api/biz/config ───────────────────────────────────────────────────────────
@@ -31854,79 +31946,166 @@ app.get('/api/biz/dashboard', requireAttorneyAuth, async (req, res) => {
 // ── /api/biz/daily-run — generate daily report ───────────────────────────────
 async function runDailyBizAgent(attyToken) {
   if (!dbPool || !ANTHROPIC_KEY) return;
+  const log = (msg) => console.log(`[biz-brain] ${msg}`);
   try {
-    const [cfg, fin, newLeads, newSales, openTickets, pendingApprovals] = await Promise.all([
+    log('STEP 1 — Check entire business state');
+    const [cfg, fin, newLeads, newSales, openTicketsR, pendingAppR, recentContent, failedPayR] = await Promise.all([
       getBizConfig(attyToken),
       calcFinancials(attyToken),
       dbPool.query(`SELECT COUNT(*) FROM max_prospects WHERE attorney_token=$1 AND created_at > NOW()-INTERVAL '24 hours'`, [attyToken]),
       dbPool.query(`SELECT COUNT(*) FROM max_revenue WHERE attorney_token=$1 AND created_at > NOW()-INTERVAL '24 hours' AND type!='refund'`, [attyToken]),
       dbPool.query(`SELECT COUNT(*) FROM max_support_tickets WHERE attorney_token=$1 AND status='open'`, [attyToken]),
       dbPool.query(`SELECT COUNT(*) FROM max_approvals WHERE attorney_token=$1 AND status='pending'`, [attyToken]),
+      dbPool.query(`SELECT COUNT(*) FROM max_content WHERE attorney_token=$1 AND status='draft'`, [attyToken]),
+      dbPool.query(`SELECT COUNT(*) FROM max_revenue WHERE attorney_token=$1 AND type='refund' AND date > NOW()-INTERVAL '7 days'`, [attyToken]),
     ]);
-    if (!cfg) return;
-    const leadsToday = parseInt(newLeads.rows[0].count);
-    const salesToday = parseInt(newSales.rows[0].count);
-    const tickets = parseInt(openTickets.rows[0].count);
-    const pending = parseInt(pendingApprovals.rows[0].count);
+    if (!cfg) { log('No business configured — skipping'); return; }
 
-    // Auto-generate follow-ups for prospects due today
+    const leadsToday   = parseInt(newLeads.rows[0].count);
+    const salesToday   = parseInt(newSales.rows[0].count);
+    const openTickets  = parseInt(openTicketsR.rows[0].count);
+    const pending      = parseInt(pendingAppR.rows[0].count);
+    const draftContent = parseInt(recentContent.rows[0].count);
+    const recentRefunds= parseInt(failedPayR.rows[0].count);
+
+    const bizContext = `Business: ${cfg.business_name} (${cfg.business_type})
+Offer: ${cfg.offer}
+Target customer: ${cfg.target_customer}
+Pricing: $${cfg.pricing_monthly}/mo, $${cfg.pricing_setup} setup
+Approval threshold: $${cfg.approval_threshold}
+MRR: $${fin.mrr} | 30-day revenue: $${fin.revenue30} | Expenses: $${fin.expenses30} | Profit: $${fin.profit30}
+Tax reserved: $${fin.taxReserve} | Safe to withdraw: $${fin.safeToWithdraw}
+Leads today: ${leadsToday} | Sales today: ${salesToday} | Open tickets: ${openTickets} | Pending approvals: ${pending}
+Draft content: ${draftContent} | Recent refunds: ${recentRefunds}`;
+
+    log('STEP 2 — Identify urgent problems');
+    // Escalate urgent support tickets (HIGH priority in Brain OS)
+    const { rows: urgentTickets } = await dbPool.query(
+      `SELECT * FROM max_support_tickets WHERE attorney_token=$1 AND status='open' AND priority IN ('urgent','high') LIMIT 3`, [attyToken]);
+    for (const t of urgentTickets) {
+      const risk = await bizCheckRisk(attyToken, cfg, `customer support: ${t.subject}`, 0);
+      if (risk === 'high') {
+        await bizCreateApproval(attyToken,
+          `Urgent Support: ${t.subject}`,
+          `Customer ${t.customer_name} has an urgent issue: ${t.message}. Max needs guidance on resolution.`);
+        log(`STEP 2 — Escalated urgent ticket ${t.id} to owner`);
+      } else {
+        // Auto-generate AI response for medium/low tickets
+        const reply = await bizBrain(
+          `Write a helpful, honest support reply (under 100 words) to this customer issue: "${t.message}". Product: ${cfg.offer}.`,
+          bizContext, 300);
+        await dbPool.query(
+          `UPDATE max_support_tickets SET ai_response=$1, status='ai_responded' WHERE id=$2 AND attorney_token=$3`,
+          [reply, t.id, attyToken]);
+        log(`STEP 2 — Auto-responded to ticket ${t.id}`);
+      }
+    }
+
+    log('STEP 3 — Review money');
+    // Flag if profit is negative — medium risk, log it
+    if (fin.profit30 < 0) {
+      const risk = await bizCheckRisk(attyToken, cfg, 'negative profit alert', Math.abs(fin.profit30));
+      if (risk !== 'low') {
+        await bizCreateApproval(attyToken,
+          'Negative Profit Alert',
+          `30-day profit is -$${Math.abs(fin.profit30).toFixed(2)}. Revenue: $${fin.revenue30} | Expenses: $${fin.expenses30}. Review expenses and pricing.`);
+      }
+    }
+    // Flag excessive refunds
+    if (recentRefunds >= 3) {
+      await bizCreateApproval(attyToken,
+        'Refund Spike Detected',
+        `${recentRefunds} refunds in the last 7 days. Review whether there is a product, delivery, or customer expectation problem.`);
+    }
+
+    log('STEP 4 — Review customers');
     const { rows: dueFollowups } = await dbPool.query(
       `SELECT * FROM max_prospects WHERE attorney_token=$1 AND next_followup <= CURRENT_DATE AND status IN ('contacted','replied') LIMIT 5`,
       [attyToken]);
     for (const p of dueFollowups) {
-      const prompt = `Write a short 3-sentence follow-up email to ${p.contact_name || 'the owner'} at ${p.business_name}.
-Context: We sent them outreach ${p.outreach_count} time(s) about ${cfg.business_name}. Their problem: ${p.problem_noticed}.
-Be brief, reference the previous message, and ask one simple question. No pressure.`;
-      const msg = await bizAI(prompt, 300);
-      await dbPool.query(`INSERT INTO max_outreach (attorney_token,prospect_id,type,subject,message,status)
-        VALUES ($1,$2,'email','Follow up - ${cfg.business_name}',$3,'draft')`, [attyToken, p.id, msg]);
+      // LOW risk — auto draft follow-up email
+      const msg = await bizBrain(
+        `Write a 3-sentence follow-up email to ${p.contact_name || 'the owner'} at ${p.business_name}.
+We sent outreach ${p.outreach_count} time(s). Their problem: ${p.problem_noticed}.
+Be brief, reference the previous message, ask one simple question. No pressure. No subject line needed.`,
+        bizContext, 300);
+      await dbPool.query(
+        `INSERT INTO max_outreach (attorney_token,prospect_id,type,subject,message,status)
+         VALUES ($1,$2,'email',$3,$4,'draft')`,
+        [attyToken, p.id, `Follow up — ${cfg.business_name}`, msg]);
+      log(`STEP 4 — Follow-up drafted for prospect ${p.id}`);
     }
 
-    // Generate 3 prospects if none this week
+    log('STEP 5 — Review pending work');
+    // Count unfinished actions — already captured in pending approvals above
+
+    log('STEP 6 — Review sales leads');
     const { rows: recentProspects } = await dbPool.query(
       `SELECT COUNT(*) FROM max_prospects WHERE attorney_token=$1 AND created_at > NOW()-INTERVAL '7 days'`, [attyToken]);
     if (parseInt(recentProspects[0].count) < 3 && cfg.target_customer) {
-      const prompt = `Generate 5 realistic prospect companies for: ${cfg.business_name} (${cfg.target_customer}).
-Return ONLY valid JSON array: [{"business_name":"","contact_name":"","email":"","industry":"","location":"","website":"","problem_noticed":"","estimated_value":500,"decision_maker":""}]`;
+      // LOW risk — auto-generate prospects
+      const raw = (await bizBrain(
+        `Generate 5 realistic prospect companies for ${cfg.business_name} targeting ${cfg.target_customer}.
+Return ONLY valid JSON array: [{"business_name":"","contact_name":"","email":"","industry":"","location":"","website":"","problem_noticed":"","estimated_value":500,"decision_maker":""}]`,
+        bizContext, 1000)).replace(/```json?\n?/g,'').replace(/```/g,'').trim();
       try {
-        const raw = (await bizAI(prompt, 1000)).replace(/```json?\n?/g,'').replace(/```/g,'').trim();
         const ps = JSON.parse(raw);
         for (const p of ps.slice(0,5)) {
-          await dbPool.query(`INSERT INTO max_prospects (attorney_token,business_name,contact_name,email,industry,location,website,problem_noticed,estimated_value,decision_maker,source)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'ai_daily')`,
+          await dbPool.query(
+            `INSERT INTO max_prospects (attorney_token,business_name,contact_name,email,industry,location,website,problem_noticed,estimated_value,decision_maker,source)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'ai_daily')`,
             [attyToken, p.business_name, p.contact_name, p.email, p.industry, p.location, p.website, p.problem_noticed, p.estimated_value||null, p.decision_maker]);
         }
-      } catch {}
+        log(`STEP 6 — Added ${ps.length} new prospects`);
+      } catch { log('STEP 6 — Prospect generation parse failed'); }
     }
 
-    // Generate daily report text
-    const reportPrompt = `You are Max, the AI running ${cfg.business_name} for its owner.
-Write today's daily operations report. Be direct, specific, and action-focused.
+    log('STEP 7 — Choose highest-value task & STEP 8 — Check risk');
+    // Determine today's top priority using Brain OS priority order
+    const priorityTask = await bizBrain(
+      `Given the current business state, identify the single highest-value task for today. State: task name, why it matters most, risk level (low/medium/high), and one specific action to take. Be concrete, under 60 words.`,
+      bizContext, 200);
 
-Today's numbers:
-- New leads found: ${leadsToday}
-- New sales: ${salesToday}
-- Monthly recurring revenue: $${fin.mrr}
-- 30-day revenue: $${fin.revenue30}
-- 30-day expenses: $${fin.expenses30}
-- Estimated profit: $${fin.profit30}
-- Safe to withdraw: $${fin.safeToWithdraw}
-- Open support tickets: ${tickets}
-- Follow-ups drafted: ${dueFollowups.length}
-- Pending your approval: ${pending}
+    log('STEP 9-11 — Act on marketing (low-risk content draft)');
+    if (draftContent < 3 && cfg.offer) {
+      const posts = await bizBrain(
+        `Create 3 short LinkedIn posts (under 80 words each) for ${cfg.business_name}. Each should speak directly to ${cfg.target_customer}. Focus on the problem we solve: ${cfg.offer}. Separate posts with ---`,
+        bizContext, 600);
+      const postArr = posts.split('---').filter(p => p.trim()).slice(0, 3);
+      for (const content of postArr) {
+        await dbPool.query(
+          `INSERT INTO max_content (attorney_token,type,platform,title,content,status)
+           VALUES ($1,'social','LinkedIn','Daily Post',$2,'draft')`,
+          [attyToken, content.trim()]);
+      }
+      log(`STEP 9 — Created ${postArr.length} content drafts`);
+    }
 
-Write a 5-8 sentence report covering: what happened today, what Max did automatically, the financial position, what needs the owner's attention, and the single best next action.`;
-    const reportText = await bizAI(reportPrompt, 500);
+    log('STEP 12 — Verify results & STEP 13 — Prepare owner report');
+    // Re-count pending so report is accurate
+    const { rows: finalPending } = await dbPool.query(
+      `SELECT COUNT(*) FROM max_approvals WHERE attorney_token=$1 AND status='pending'`, [attyToken]);
+    const finalPendingCount = parseInt(finalPending[0].count);
 
-    // Save report
+    const reportText = await bizBrain(
+      `Write today's owner report. Be direct and use real numbers. Cover exactly these sections:
+MONEY: revenue, expenses, profit, MRR, safe to withdraw, tax reserve
+CUSTOMERS: new leads, new sales, open support tickets, follow-ups drafted
+WORK DONE: what Max completed automatically today
+NEEDS YOUR ATTENTION: pending approvals or escalated issues (${finalPendingCount} pending)
+TODAY'S TOP PRIORITY: ${priorityTask}
+NEXT ACTION: one specific thing the owner or Max should do tomorrow
+Keep it under 200 words. Use plain language.`,
+      bizContext, 600);
+
     await dbPool.query(`
       INSERT INTO max_daily_reports (attorney_token, report_date, new_sales, new_leads, revenue_today, total_mrr, pending_approvals, report_text)
       VALUES ($1, CURRENT_DATE, $2, $3, $4, $5, $6, $7)
       ON CONFLICT DO NOTHING`,
-      [attyToken, salesToday, leadsToday, fin.revenue30, fin.mrr, pending, reportText]);
+      [attyToken, salesToday, leadsToday, fin.revenue30, fin.mrr, finalPendingCount, reportText]);
 
-    console.log(`[biz-agent] daily run complete for ${attyToken}`);
-  } catch (e) { console.error('[biz-agent] daily run error:', e.message); }
+    log(`Daily Brain cycle complete — ${dueFollowups.length} follow-ups, ${finalPendingCount} pending approvals`);
+  } catch (e) { console.error('[biz-brain] daily cycle error:', e.message); }
 }
 
 app.post('/api/biz/daily-run', requireAttorneyAuth, async (req, res) => {
