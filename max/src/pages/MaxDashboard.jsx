@@ -186,32 +186,26 @@ const Spin = ({ size = 16 }) => (
 function TeacherTab({ attorney }) {
   const nav = useNavigate();
   const audioRef = useRef(null);
-  const speakingRef = useRef(false);
-
   const speakText = async (text) => {
     if (!text) return;
     setLastSpokenText(text);
-    // Stop any current speech
-    if (audioRef.current) { audioRef.current.pause(); audioRef.current.src = ''; }
+    if (audioBlobRef.current) { URL.revokeObjectURL(audioBlobRef.current); audioBlobRef.current = ''; }
+    setAudioSrc('');
     window.speechSynthesis?.cancel();
-    speakingRef.current = true;
     try {
       const url = '/api/tts?text=' + encodeURIComponent(text.slice(0, 2000));
       const r = await fetch(url, { credentials: 'include' });
       if (r.ok) {
         const blob = await r.blob();
         const objUrl = URL.createObjectURL(blob);
-        const audio = new Audio(objUrl);
-        audioRef.current = audio;
-        audio.onended = () => { URL.revokeObjectURL(objUrl); speakingRef.current = false; };
-        audio.onerror = () => { URL.revokeObjectURL(objUrl); speakingRef.current = false; };
-        try { await audio.play(); return; } catch {}
+        audioBlobRef.current = objUrl;
+        setAudioSrc(objUrl);
+        return;
       }
     } catch {}
     // Fallback: browser speech synthesis
     const utt = new SpeechSynthesisUtterance(text);
     utt.rate = 0.95; utt.pitch = 1; utt.volume = 1;
-    utt.onend = () => { speakingRef.current = false; };
     window.speechSynthesis?.speak(utt);
   };
 
@@ -228,6 +222,8 @@ function TeacherTab({ attorney }) {
   const [askError, setAskError]     = useState('');
   const [askOpen, setAskOpen]     = useState(false);
   const [lastSpokenText, setLastSpokenText] = useState('');
+  const [audioSrc, setAudioSrc]   = useState('');
+  const audioBlobRef              = useRef('');
 
   // Write assistant
   const [writeOpen, setWriteOpen]     = useState(false);
@@ -644,66 +640,27 @@ function TeacherTab({ attorney }) {
           {routerLoading ? <><Spin /> Max is thinking…</> : "🤖 Ask Max — He'll Take It From Here"}
         </button>
 
-        {routerError && (
+        {(routerError || askError) && (
           <div style={{ display: 'flex', gap: 10, background: '#fef2f2', border: '1px solid #fca5a5', borderRadius: 12, padding: 12 }}>
             <span style={{ fontSize: 20, flexShrink: 0 }}>⚠️</span>
-            <p style={{ fontSize: 13, color: '#b91c1c', margin: 0 }}>{routerError}</p>
+            <p style={{ fontSize: 13, color: '#b91c1c', margin: 0 }}>{routerError || askError}</p>
           </div>
         )}
-        {routerResult && !routerResult.error && (
-          <div style={{ display: 'flex', gap: 10, background: '#f5f3ff', border: '1px solid #ddd6fe', borderRadius: 12, padding: 12 }}>
-            <span style={{ fontSize: 20, flexShrink: 0 }}>👨‍🏫</span>
-            <p style={{ fontSize: 13, color: '#5b21b6', margin: 0 }}>{routerResult.spoken || routerResult.message}</p>
-          </div>
-        )}
-      </div>
-
-      {/* Ask Max (direct Q&A) */}
-      <div style={{ background: '#fff', borderRadius: 16, border: '1px solid #e5e7eb', overflow: 'hidden' }}>
-        <button onClick={() => setAskOpen(v => !v)} style={{
-          width: '100%', padding: '14px 18px', background: 'none', border: 'none',
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          fontWeight: 700, fontSize: 14, color: '#111',
-        }}>
-          <span>💬 Ask Max anything</span>
-          <span style={{ color: '#9ca3af', fontSize: 18 }}>{askOpen ? '▲' : '▼'}</span>
-        </button>
-        {askOpen && (
-          <div style={{ padding: '0 18px 18px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <textarea
-              value={askQ} onChange={e => setAskQ(e.target.value)}
-              placeholder="Ask Max any question…"
-              rows={3}
-              style={{
-                width: '100%', padding: '10px 12px', border: '1px solid #d1d5db',
-                borderRadius: 12, fontSize: 14, resize: 'vertical', outline: 'none',
-              }}
-            />
-            <button onClick={handleAsk} disabled={!askQ.trim() || askLoading} style={{
-              background: '#7c3aed', color: '#fff', border: 'none', borderRadius: 10,
-              padding: '10px 0', fontWeight: 600, fontSize: 14,
-              opacity: (!askQ.trim() || askLoading) ? 0.5 : 1,
-              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-            }}>
-              {askLoading ? <><Spin /> Thinking…</> : 'Ask Max'}
-            </button>
-            {askError && (
-              <div style={{ background: '#fef2f2', border: '1px solid #fca5a5', borderRadius: 12, padding: 14, fontSize: 13, color: '#b91c1c' }}>
-                ⚠️ {askError}
-              </div>
-            )}
-            {askResult && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div style={{
-                  background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 12,
-                  padding: 14, fontSize: 14, color: '#166534', whiteSpace: 'pre-wrap', lineHeight: 1.6,
-                }}>{askResult}</div>
-                <button onClick={() => speakText(lastSpokenText || askResult)} style={{
-                  alignSelf: 'flex-start', background: '#7c3aed', color: '#fff', border: 'none',
-                  borderRadius: 8, padding: '7px 14px', fontWeight: 600, fontSize: 13,
-                  display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer',
-                }}>🔊 Hear Max</button>
-              </div>
+        {askResult && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{
+              background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 12,
+              padding: 16, fontSize: 15, color: '#166534', whiteSpace: 'pre-wrap', lineHeight: 1.65,
+            }}>{askResult}</div>
+            {audioSrc ? (
+              <audio key={audioSrc} src={audioSrc} autoPlay controls
+                style={{ width: '100%', borderRadius: 8 }} />
+            ) : (
+              <button onClick={() => speakText(lastSpokenText || askResult)} style={{
+                alignSelf: 'flex-start', background: '#7c3aed', color: '#fff', border: 'none',
+                borderRadius: 8, padding: '9px 18px', fontWeight: 700, fontSize: 14,
+                display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer',
+              }}>🔊 Hear Max</button>
             )}
           </div>
         )}
