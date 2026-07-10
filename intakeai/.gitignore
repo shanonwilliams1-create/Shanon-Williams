@@ -1,0 +1,7 @@
+# Built frontend output — rebuilt by Railway on each deploy
+/dist/
+
+# Local dev artifacts
+node_modules/
+.env
+.env.local
