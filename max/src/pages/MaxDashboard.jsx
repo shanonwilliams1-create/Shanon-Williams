@@ -191,6 +191,7 @@ function TeacherTab({ attorney }) {
     setLastSpokenText(text);
     if (audioBlobRef.current) { URL.revokeObjectURL(audioBlobRef.current); audioBlobRef.current = ''; }
     setAudioSrc('');
+    setTtsError('');
     window.speechSynthesis?.cancel();
 
     // Pause mic while Max speaks so there's no echo
@@ -216,29 +217,49 @@ function TeacherTab({ attorney }) {
       const r = await fetch(url, { credentials: 'include' });
       if (r.ok) {
         const arrayBuffer = await r.arrayBuffer();
-        // Use AudioContext if unlocked (bypasses autoplay policy entirely)
+
+        // Path 1: AudioContext — best for Edge autoplay (unlocked via user gesture)
         const ctx = audioCtxRef.current;
         if (ctx) {
           try {
             if (ctx.state === 'suspended') await ctx.resume();
             const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
-            const src = ctx.createBufferSource();
-            src.buffer = decoded;
-            src.connect(ctx.destination);
-            src.onended = onDone;
-            src.start(0);
+            const bufSrc = ctx.createBufferSource();
+            bufSrc.buffer = decoded;
+            bufSrc.connect(ctx.destination);
+            bufSrc.onended = onDone;
+            bufSrc.start(0);
             return;
           } catch {}
         }
-        // Fallback: audio element — onDone fires via audioEndedRef in JSX
-        const blob = new Blob([arrayBuffer]);
-        const objUrl = URL.createObjectURL(blob);
-        audioBlobRef.current = objUrl;
+
+        // Path 2: Direct Audio element .play() — works after any user interaction
+        try {
+          const blob = new Blob([arrayBuffer.slice(0)], { type: 'audio/mpeg' });
+          const objUrl = URL.createObjectURL(blob);
+          const audio = new Audio(objUrl);
+          audio.onended = () => { URL.revokeObjectURL(objUrl); onDone(); };
+          audio.onerror = () => { URL.revokeObjectURL(objUrl); };
+          await audio.play();
+          audioBlobRef.current = objUrl;
+          setAudioSrc(objUrl);
+          return;
+        } catch {}
+
+        // Path 3: Blob shown with controls — user taps play manually
+        const blob3 = new Blob([arrayBuffer], { type: 'audio/mpeg' });
+        const objUrl3 = URL.createObjectURL(blob3);
+        audioBlobRef.current = objUrl3;
         audioEndedRef.current = onDone;
-        setAudioSrc(objUrl);
+        setAudioSrc(objUrl3);
+        setTtsError('Tap ▶ to hear Max (browser blocked auto-play)');
         return;
       }
-    } catch {}
+      setTtsError('Voice unavailable — reading response above');
+    } catch {
+      setTtsError('Voice unavailable — reading response above');
+    }
+
     // Final fallback: browser speech synthesis
     if (window.speechSynthesis) {
       const utt = new SpeechSynthesisUtterance(text);
@@ -265,6 +286,7 @@ function TeacherTab({ attorney }) {
   const [lastSpokenText, setLastSpokenText] = useState('');
   const [audioSrc, setAudioSrc]   = useState('');
   const [maxSpeaking, setMaxSpeaking] = useState(false);
+  const [ttsError, setTtsError]       = useState('');
   const audioBlobRef              = useRef('');
 
   // Write assistant
@@ -741,6 +763,11 @@ function TeacherTab({ attorney }) {
                 background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 12,
                 padding: 14, fontSize: 14, color: '#166534', whiteSpace: 'pre-wrap', lineHeight: 1.6,
               }}>{askResult}</div>
+              {ttsError && (
+                <div style={{ fontSize: 12, color: '#6b7280', background: '#f9fafb', borderRadius: 8, padding: '6px 10px' }}>
+                  ℹ️ {ttsError}
+                </div>
+              )}
               {audioSrc && (
                 <audio ref={audioRef} key={audioSrc} src={audioSrc} controls autoPlay
                   onEnded={() => audioEndedRef.current?.()}
