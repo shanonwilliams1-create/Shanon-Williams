@@ -194,7 +194,7 @@ function TeacherTab({ attorney }) {
     setTtsError('');
     window.speechSynthesis?.cancel();
 
-    // Pause mic while Max speaks so there's no echo
+    // Pause mic so Max doesn't hear himself
     wasListeningRef.current = listening;
     if (listening) {
       clearTimeout(submitTimerRef.current);
@@ -204,71 +204,65 @@ function TeacherTab({ attorney }) {
     }
     setMaxSpeaking(true);
 
-    // Called when audio finishes — restarts mic if it was on before
+    let doneFired = false;
     const onDone = () => {
+      if (doneFired) return;
+      doneFired = true;
       setMaxSpeaking(false);
-      if (wasListeningRef.current) {
-        startVoiceRef.current?.();
-      }
+      if (wasListeningRef.current) startVoiceRef.current?.();
     };
 
+    // Speech synthesis starts immediately — always works, no user gesture needed
+    // ElevenLabs loads in parallel and takes over if AudioContext is unlocked
+    let elevenlabsWon = false;
+    const startSynthesis = () => {
+      if (!window.speechSynthesis || elevenlabsWon) return;
+      const utt = new SpeechSynthesisUtterance(text);
+      utt.rate = 0.95; utt.pitch = 1; utt.volume = 1;
+      utt.onend = () => { if (!elevenlabsWon) onDone(); };
+      window.speechSynthesis.speak(utt);
+    };
+    startSynthesis();
+
+    // Concurrently fetch ElevenLabs — if AudioContext is already unlocked, takes over
     try {
       const url = '/api/tts?text=' + encodeURIComponent(text.slice(0, 2000));
       const r = await fetch(url, { credentials: 'include' });
       if (r.ok) {
         const arrayBuffer = await r.arrayBuffer();
-
-        // Path 1: AudioContext — best for Edge autoplay (unlocked via user gesture)
         const ctx = audioCtxRef.current;
         if (ctx) {
           try {
             if (ctx.state === 'suspended') await ctx.resume();
-            const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
-            const bufSrc = ctx.createBufferSource();
-            bufSrc.buffer = decoded;
-            bufSrc.connect(ctx.destination);
-            bufSrc.onended = onDone;
-            bufSrc.start(0);
-            return;
+            if (ctx.state === 'running') {
+              const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
+              // AudioContext ready — cancel synthesis and play ElevenLabs
+              window.speechSynthesis?.cancel();
+              elevenlabsWon = true;
+              const bufSrc = ctx.createBufferSource();
+              bufSrc.buffer = decoded;
+              bufSrc.connect(ctx.destination);
+              bufSrc.onended = onDone;
+              bufSrc.start(0);
+              // Show blob for manual replay
+              const blob = new Blob([arrayBuffer], { type: 'audio/mpeg' });
+              const objUrl = URL.createObjectURL(blob);
+              audioBlobRef.current = objUrl;
+              setAudioSrc(objUrl);
+              return;
+            }
           } catch {}
         }
-
-        // Path 2: Direct Audio element .play() — works after any user interaction
-        try {
-          const blob = new Blob([arrayBuffer.slice(0)], { type: 'audio/mpeg' });
-          const objUrl = URL.createObjectURL(blob);
-          const audio = new Audio(objUrl);
-          audio.onended = () => { URL.revokeObjectURL(objUrl); onDone(); };
-          audio.onerror = () => { URL.revokeObjectURL(objUrl); };
-          await audio.play();
-          audioBlobRef.current = objUrl;
-          setAudioSrc(objUrl);
-          return;
-        } catch {}
-
-        // Path 3: Blob shown with controls — user taps play manually
-        const blob3 = new Blob([arrayBuffer], { type: 'audio/mpeg' });
-        const objUrl3 = URL.createObjectURL(blob3);
-        audioBlobRef.current = objUrl3;
+        // AudioContext unavailable — show blob for manual replay; synthesis already running
+        const blob = new Blob([arrayBuffer], { type: 'audio/mpeg' });
+        const objUrl = URL.createObjectURL(blob);
+        audioBlobRef.current = objUrl;
         audioEndedRef.current = onDone;
-        setAudioSrc(objUrl3);
-        setTtsError('Tap ▶ to hear Max (browser blocked auto-play)');
-        return;
+        setAudioSrc(objUrl);
       }
-      setTtsError('Voice unavailable — reading response above');
-    } catch {
-      setTtsError('Voice unavailable — reading response above');
-    }
-
-    // Final fallback: browser speech synthesis
-    if (window.speechSynthesis) {
-      const utt = new SpeechSynthesisUtterance(text);
-      utt.rate = 0.95; utt.pitch = 1; utt.volume = 1;
-      utt.onend = onDone;
-      window.speechSynthesis.speak(utt);
-    } else {
-      onDone();
-    }
+      // If fetch failed or !r.ok, synthesis is already covering it
+    } catch {}
+    // Synthesis handles onDone unless elevenlabsWon
   };
 
   // Router
