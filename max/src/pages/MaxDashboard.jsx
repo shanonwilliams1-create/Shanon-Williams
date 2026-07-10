@@ -8424,6 +8424,74 @@ function BriefingTab({ attorney }) {
 
 // ── MaxDashboard (root) ───────────────────────────────────────────────────────
 // ── BusinessTab — AI-Operated Business Dashboard ─────────────────────────────
+// ── Connector definitions — all 32 categories ────────────────────────────────
+const CONNECTORS = [
+  { id:'openai',       cat:1,  req:true,  icon:'🧠', name:'AI Brain',              rec:'OpenAI',         desc:'AI model & agent system',
+    fields:[{k:'api_key',l:'API Key',p:'sk-...',t:'password'}] },
+  { id:'n8n',          cat:2,  req:true,  icon:'⚡', name:'Automation',            rec:'n8n / Zapier',   desc:'Connects all business tools',
+    fields:[{k:'webhook_url',l:'Webhook URL',p:'https://...',t:'url'}] },
+  { id:'cloudflare_domain', cat:3, req:true, icon:'🌐', name:'Domain',            rec:'Cloudflare',     desc:'yourbusiness.com',
+    fields:[{k:'domain',l:'Domain Name',p:'yourbusiness.com',t:'text'},{k:'api_token',l:'API Token',p:'...',t:'password'}] },
+  { id:'cloudflare_dns', cat:4, req:true, icon:'🔒', name:'DNS & Security',       rec:'Cloudflare',     desc:'DNS, SSL, DDoS protection',
+    fields:[{k:'zone_id',l:'Zone ID',p:'...',t:'text'},{k:'api_token',l:'API Token',p:'...',t:'password'}] },
+  { id:'webflow',      cat:5,  req:true,  icon:'🖥️', name:'Website Builder',       rec:'Webflow',        desc:'Homepage, sales pages, checkout',
+    fields:[{k:'api_token',l:'API Token',p:'...',t:'password'},{k:'site_id',l:'Site ID',p:'...',t:'text'}] },
+  { id:'railway',      cat:6,  req:true,  icon:'🚂', name:'Hosting',               rec:'Railway / Render',desc:'Website server & deployments',
+    fields:[{k:'api_key',l:'API Key',p:'...',t:'password'},{k:'project_id',l:'Project ID',p:'...',t:'text'}] },
+  { id:'google_workspace', cat:7, req:true, icon:'📧', name:'Business Email',     rec:'Google Workspace',desc:'support@yourbusiness.com',
+    fields:[{k:'service_account',l:'Service Account JSON',p:'{...}',t:'text'},{k:'domain',l:'Domain',p:'yourbusiness.com',t:'text'}] },
+  { id:'sendgrid',     cat:8,  req:true,  icon:'✉️', name:'Transactional Email',   rec:'SendGrid',       desc:'Order confirmations, receipts, alerts',
+    fields:[{k:'api_key',l:'API Key',p:'SG.xxx',t:'password'},{k:'from_email',l:'From Email',p:'noreply@yourbusiness.com',t:'text'}] },
+  { id:'hubspot',      cat:9,  req:true,  icon:'👥', name:'CRM',                   rec:'HubSpot',        desc:'Customer records, leads, history',
+    fields:[{k:'api_key',l:'API Key',p:'pat-na1-...',t:'password'},{k:'portal_id',l:'Portal ID',p:'...',t:'text'}] },
+  { id:'supabase',     cat:10, req:true,  icon:'🗄️', name:'Database',              rec:'Supabase',       desc:'Orders, products, tasks, logs',
+    fields:[{k:'url',l:'Project URL',p:'https://xxx.supabase.co',t:'url'},{k:'service_key',l:'Service Key',p:'eyJ...',t:'password'}] },
+  { id:'google_drive', cat:11, req:true,  icon:'📁', name:'File Storage',          rec:'Google Drive',   desc:'Contracts, reports, product files',
+    fields:[{k:'service_account',l:'Service Account JSON',p:'{...}',t:'text'},{k:'folder_id',l:'Business Folder ID',p:'...',t:'text'}] },
+  { id:'stripe',       cat:12, req:true,  icon:'💳', name:'Payment Processor',     rec:'Stripe',         desc:'Cards, subscriptions, refunds',
+    fields:[{k:'secret_key',l:'Secret Key',p:'sk_live_...',t:'password'},{k:'webhook_secret',l:'Webhook Secret',p:'whsec_...',t:'password'}] },
+  { id:'bank',         cat:13, req:true,  icon:'🏦', name:'Business Bank',         rec:'Any bank',       desc:'Checking, tax savings, reserve',
+    fields:[{k:'bank_name',l:'Bank Name',p:'Chase Business',t:'text'},{k:'account_last4',l:'Account Last 4',p:'1234',t:'text'}] },
+  { id:'quickbooks',   cat:14, req:true,  icon:'📊', name:'Accounting',            rec:'QuickBooks / Wave',desc:'Revenue, expenses, P&L',
+    fields:[{k:'client_id',l:'Client ID',p:'...',t:'text'},{k:'client_secret',l:'Client Secret',p:'...',t:'password'},{k:'refresh_token',l:'Refresh Token',p:'...',t:'password'}] },
+  { id:'stripe_tax',   cat:15, req:false, icon:'🧾', name:'Sales Tax',             rec:'Stripe Tax',     desc:'Tax calculation & collection',
+    fields:[{k:'enabled',l:'Use Stripe Tax (yes/no)',p:'yes',t:'text'}] },
+  { id:'typeform',     cat:16, req:true,  icon:'📋', name:'Forms & Intake',        rec:'Typeform / Tally',desc:'Lead capture, orders, surveys',
+    fields:[{k:'api_key',l:'API Key',p:'tfp_...',t:'password'},{k:'workspace_id',l:'Workspace ID',p:'...',t:'text'}] },
+  { id:'docusign',     cat:17, req:false, icon:'✍️', name:'E-Signatures',          rec:'DocuSign / PandaDoc',desc:'Service agreements, contracts',
+    fields:[{k:'api_key',l:'API Key',p:'...',t:'password'},{k:'account_id',l:'Account ID',p:'...',t:'text'}] },
+  { id:'calendly',     cat:18, req:false, icon:'📅', name:'Scheduling',            rec:'Calendly',       desc:'Booking, reminders, meeting links',
+    fields:[{k:'api_key',l:'API Key',p:'eyJ...',t:'password'},{k:'event_type_url',l:'Event Type URL',p:'https://calendly.com/...',t:'url'}] },
+  { id:'twilio',       cat:19, req:false, icon:'📞', name:'Phone & Texting',       rec:'Twilio',         desc:'Business number, SMS, voice AI',
+    fields:[{k:'account_sid',l:'Account SID',p:'AC...',t:'text'},{k:'auth_token',l:'Auth Token',p:'...',t:'password'},{k:'from_number',l:'From Number',p:'+1...',t:'text'}] },
+  { id:'zendesk',      cat:20, req:false, icon:'🎫', name:'Customer Support',      rec:'Zendesk / Help Scout',desc:'Tickets, priority, escalation',
+    fields:[{k:'subdomain',l:'Subdomain',p:'yourbiz',t:'text'},{k:'api_token',l:'API Token',p:'...',t:'password'},{k:'email',l:'Agent Email',p:'...',t:'text'}] },
+  { id:'notion',       cat:21, req:true,  icon:'📖', name:'Knowledge Base',        rec:'Notion',         desc:'Policies, procedures, brand voice',
+    fields:[{k:'api_key',l:'API Key',p:'secret_...',t:'password'},{k:'database_id',l:'Database ID',p:'...',t:'text'}] },
+  { id:'mailchimp',    cat:22, req:false, icon:'📣', name:'Marketing Email',       rec:'Mailchimp / ConvertKit',desc:'Newsletters, sequences, campaigns',
+    fields:[{k:'api_key',l:'API Key',p:'...',t:'password'},{k:'list_id',l:'Audience ID',p:'...',t:'text'}] },
+  { id:'buffer',       cat:23, req:false, icon:'📱', name:'Social Scheduling',     rec:'Buffer / Later', desc:'Drafts, calendars, engagement',
+    fields:[{k:'access_token',l:'Access Token',p:'...',t:'password'}] },
+  { id:'canva',        cat:24, req:false, icon:'🎨', name:'Design & Video',        rec:'Canva / Adobe Express',desc:'Graphics, ads, social content',
+    fields:[{k:'api_token',l:'API Token',p:'...',t:'password'}] },
+  { id:'semrush',      cat:25, req:false, icon:'🔍', name:'SEO & Keywords',        rec:'Semrush / Google Search Console',desc:'Rankings, content gaps, competitors',
+    fields:[{k:'api_key',l:'API Key',p:'...',t:'password'}] },
+  { id:'ga4',          cat:26, req:true,  icon:'📈', name:'Analytics',             rec:'Google Analytics 4',desc:'Visitors, conversions, revenue by source',
+    fields:[{k:'measurement_id',l:'Measurement ID',p:'G-XXXXXX',t:'text'},{k:'api_secret',l:'API Secret',p:'...',t:'password'}] },
+  { id:'sentry',       cat:27, req:true,  icon:'🚨', name:'Error Monitoring',      rec:'Sentry / UptimeRobot',desc:'Downtime, errors, failed automations',
+    fields:[{k:'dsn',l:'DSN',p:'https://xxx@oyyy.ingest.sentry.io/zzz',t:'url'},{k:'uptime_api_key',l:'UptimeRobot Key',p:'...',t:'password'}] },
+  { id:'onepassword',  cat:28, req:true,  icon:'🔑', name:'Password Manager',      rec:'1Password / Bitwarden',desc:'Unique passwords, 2FA, access levels',
+    fields:[{k:'service_account_token',l:'Service Account Token',p:'ops_...',t:'password'}] },
+  { id:'termly',       cat:29, req:true,  icon:'⚖️', name:'Privacy & Compliance',  rec:'Termly / iubenda',desc:'Privacy policy, cookies, data requests',
+    fields:[{k:'api_key',l:'API Key',p:'...',t:'password'},{k:'website_id',l:'Website ID',p:'...',t:'text'}] },
+  { id:'backblaze',    cat:30, req:true,  icon:'💾', name:'Backup & Recovery',     rec:'Backblaze B2 / S3',desc:'Website, DB, contracts, AI instructions',
+    fields:[{k:'key_id',l:'Key ID',p:'...',t:'text'},{k:'application_key',l:'Application Key',p:'...',t:'password'},{k:'bucket_name',l:'Bucket Name',p:'...',t:'text'}] },
+  { id:'clickup',      cat:31, req:true,  icon:'✅', name:'Task Management',       rec:'ClickUp / Notion',desc:'Work tracking, deadlines, recurring ops',
+    fields:[{k:'api_key',l:'API Key',p:'pk_...',t:'password'},{k:'workspace_id',l:'Workspace ID',p:'...',t:'text'}] },
+  { id:'dashboard',    cat:32, req:true,  icon:'👁️', name:'Owner Dashboard',       rec:'Custom (this app)',desc:'Approvals, reports, AI controls',
+    fields:[{k:'note',l:'Note',p:'Built into Max — no external key needed',t:'text'}] },
+];
+
 function BusinessTab({ attorney }) {
   const [dash, setDash]           = useState(null);
   const [loading, setLoading]     = useState(true);
@@ -8440,6 +8508,11 @@ function BusinessTab({ attorney }) {
   const [runningAgent, setRunningAgent] = useState(false);
   const [generating, setGenerating]    = useState('');
   const [msg, setMsg]             = useState('');
+  // connectors state
+  const [connectedServices, setConnectedServices] = useState({});
+  const [expandedConn, setExpandedConn]           = useState(null);
+  const [connFields, setConnFields]               = useState({});
+  const [connSaving, setConnSaving]               = useState(null);
 
   const apiFetch = (path, opts) => fetch(path, { credentials: 'include', ...opts });
 
@@ -8450,8 +8523,43 @@ function BusinessTab({ attorney }) {
     setLoading(false);
   };
 
+  const loadConnectors = async () => {
+    const r = await apiFetch('/api/connectors').catch(() => null);
+    if (r?.ok) {
+      const d = await r.json();
+      const map = {};
+      (d.connectors || []).forEach(c => { map[c.service] = c.connected_at; });
+      setConnectedServices(map);
+    }
+  };
+
+  const saveConnector = async (id) => {
+    setConnSaving(id);
+    const def = CONNECTORS.find(c => c.id === id);
+    const config = {};
+    (def?.fields || []).forEach(f => { config[f.k] = connFields[id]?.[f.k] || ''; });
+    const r = await apiFetch('/api/connectors', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ service: id, config }),
+    }).catch(() => null);
+    if (r?.ok) { setMsg(`${def?.name} connected.`); await loadConnectors(); setExpandedConn(null); }
+    else setMsg('Could not save — check your credentials and try again.');
+    setConnSaving(null);
+  };
+
+  const disconnectConnector = async (id) => {
+    const def = CONNECTORS.find(c => c.id === id);
+    const r = await apiFetch(`/api/connectors/${id}`, { method: 'DELETE' }).catch(() => null);
+    if (r?.ok) { setMsg(`${def?.name} disconnected.`); await loadConnectors(); }
+  };
+
   const loadSection = async (s) => {
     setSection(s);
+    if (s === 'connectors') {
+      await loadConnectors();
+      return;
+    }
     if (s === 'prospects') {
       const r = await apiFetch('/api/biz/prospects').catch(() => null);
       if (r?.ok) setProspects(await r.json());
@@ -8482,7 +8590,7 @@ function BusinessTab({ attorney }) {
     }
   };
 
-  useEffect(() => { loadDash(); }, []);
+  useEffect(() => { loadDash(); loadConnectors(); }, []);
 
   const runAgent = async () => {
     setRunningAgent(true); setMsg('');
@@ -8554,6 +8662,7 @@ function BusinessTab({ attorney }) {
 
   const sections = [
     { id: 'overview', label: 'Overview' },
+    { id: 'connectors', label: 'Connectors' },
     { id: 'prospects', label: 'Prospects' },
     { id: 'outreach', label: 'Outreach' },
     { id: 'revenue', label: 'Revenue' },
@@ -8579,20 +8688,30 @@ function BusinessTab({ attorney }) {
 
       {/* Section nav */}
       <div style={{ display: 'flex', gap: 6, overflowX: 'auto', marginBottom: 16, paddingBottom: 4, scrollbarWidth: 'none' }}>
-        {sections.map(s => (
-          <button key={s.id} onClick={() => loadSection(s.id)} style={{
-            padding: '6px 12px', borderRadius: 20, border: 'none', fontSize: 12, fontWeight: 600,
-            background: section === s.id ? '#111' : '#f3f4f6', color: section === s.id ? '#fff' : '#374151',
-            cursor: 'pointer', whiteSpace: 'nowrap', position: 'relative',
-          }}>
-            {s.label}
-            {s.id === 'approvals' && dash?.pendingApprovals > 0 && (
-              <span style={{ position: 'absolute', top: -4, right: -4, background: '#ef4444', color: '#fff', borderRadius: '50%', width: 16, height: 16, fontSize: 10, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                {dash.pendingApprovals}
-              </span>
-            )}
-          </button>
-        ))}
+        {sections.map(s => {
+          const missingRequired = s.id === 'connectors'
+            ? CONNECTORS.filter(c => c.req && !connectedServices[c.id]).length
+            : 0;
+          return (
+            <button key={s.id} onClick={() => loadSection(s.id)} style={{
+              padding: '6px 12px', borderRadius: 20, border: 'none', fontSize: 12, fontWeight: 600,
+              background: section === s.id ? '#111' : '#f3f4f6', color: section === s.id ? '#fff' : '#374151',
+              cursor: 'pointer', whiteSpace: 'nowrap', position: 'relative',
+            }}>
+              {s.label}
+              {s.id === 'approvals' && dash?.pendingApprovals > 0 && (
+                <span style={{ position: 'absolute', top: -4, right: -4, background: '#ef4444', color: '#fff', borderRadius: '50%', width: 16, height: 16, fontSize: 10, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  {dash.pendingApprovals}
+                </span>
+              )}
+              {s.id === 'connectors' && missingRequired > 0 && (
+                <span style={{ position: 'absolute', top: -4, right: -4, background: '#f59e0b', color: '#fff', borderRadius: '50%', width: 16, height: 16, fontSize: 10, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  {missingRequired}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
 
       {msg && <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, padding: '8px 12px', marginBottom: 12, fontSize: 13, color: '#15803d' }}>{msg}</div>}
@@ -8679,6 +8798,115 @@ function BusinessTab({ attorney }) {
           )}
         </>
       )}
+
+      {/* ── CONNECTORS ── */}
+      {section === 'connectors' && (() => {
+        const connected = Object.keys(connectedServices).length;
+        const required  = CONNECTORS.filter(c => c.req);
+        const connectedReq = required.filter(c => connectedServices[c.id]).length;
+        return (
+          <>
+            {/* Progress bar */}
+            {card(<>
+              <div style={{ display:'flex', justifyContent:'space-between', marginBottom:6 }}>
+                <div style={{ fontWeight:700, fontSize:14 }}>Service Connectors</div>
+                <div style={{ fontSize:12, color:'#6b7280' }}>{connected} / {CONNECTORS.length} connected</div>
+              </div>
+              <div style={{ background:'#f3f4f6', borderRadius:99, height:8, overflow:'hidden', marginBottom:6 }}>
+                <div style={{ height:'100%', width:`${Math.round(connected/CONNECTORS.length*100)}%`, background:'#10b981', borderRadius:99, transition:'width 0.4s' }} />
+              </div>
+              <div style={{ fontSize:12, color:'#6b7280' }}>
+                Required: {connectedReq}/{required.length} · These unlock Max's ability to operate your business automatically.
+              </div>
+            </>)}
+
+            {/* Min-stack notice */}
+            {connectedReq < required.length && (
+              <div style={{ background:'#fefce8', border:'1px solid #fde68a', borderRadius:10, padding:'10px 14px', marginBottom:12, fontSize:13, color:'#92400e' }}>
+                <strong>Minimum stack:</strong> Connect all {required.length} required services before Max can fully operate your business. Start with Stripe, SendGrid, and your CRM.
+              </div>
+            )}
+
+            {/* Category groups */}
+            {['Required', 'Optional'].map(group => {
+              const isReq = group === 'Required';
+              const list  = CONNECTORS.filter(c => c.req === isReq);
+              return (
+                <div key={group} style={{ marginBottom:16 }}>
+                  <div style={{ fontSize:11, fontWeight:700, color:'#9ca3af', textTransform:'uppercase', letterSpacing:1, marginBottom:8 }}>{group}</div>
+                  {list.map(conn => {
+                    const isConn    = !!connectedServices[conn.id];
+                    const isExpanded = expandedConn === conn.id;
+                    const fields    = connFields[conn.id] || {};
+                    return (
+                      <div key={conn.id} style={{ background:'#fff', borderRadius:12, marginBottom:8, boxShadow:'0 1px 4px rgba(0,0,0,0.06)', overflow:'hidden' }}>
+                        {/* Header row */}
+                        <div
+                          onClick={() => setExpandedConn(isExpanded ? null : conn.id)}
+                          style={{ display:'flex', alignItems:'center', gap:10, padding:'12px 14px', cursor:'pointer' }}
+                        >
+                          <div style={{ fontSize:20, flexShrink:0 }}>{conn.icon}</div>
+                          <div style={{ flex:1, minWidth:0 }}>
+                            <div style={{ display:'flex', alignItems:'center', gap:6 }}>
+                              <span style={{ fontWeight:700, fontSize:13, color:'#111' }}>{conn.name}</span>
+                              <span style={{ fontSize:10, color:'#9ca3af' }}>#{conn.cat}</span>
+                            </div>
+                            <div style={{ fontSize:11, color:'#6b7280', marginTop:1 }}>{conn.rec} · {conn.desc}</div>
+                          </div>
+                          <div style={{ flexShrink:0, display:'flex', alignItems:'center', gap:6 }}>
+                            {isConn
+                              ? <span style={{ background:'#dcfce7', color:'#15803d', borderRadius:99, padding:'3px 8px', fontSize:11, fontWeight:700 }}>✓ Connected</span>
+                              : <span style={{ background:'#f3f4f6', color:'#6b7280', borderRadius:99, padding:'3px 8px', fontSize:11, fontWeight:600 }}>Not set</span>
+                            }
+                            <span style={{ color:'#9ca3af', fontSize:12 }}>{isExpanded ? '▲' : '▼'}</span>
+                          </div>
+                        </div>
+
+                        {/* Expanded form */}
+                        {isExpanded && (
+                          <div style={{ borderTop:'1px solid #f3f4f6', padding:'12px 14px', background:'#fafafa' }}>
+                            {conn.fields.map(f => (
+                              <div key={f.k} style={{ marginBottom:10 }}>
+                                <label style={{ display:'block', fontSize:11, fontWeight:700, color:'#374151', marginBottom:4 }}>{f.l}</label>
+                                <input
+                                  type={f.t === 'password' ? 'password' : 'text'}
+                                  placeholder={f.p}
+                                  value={fields[f.k] || ''}
+                                  onChange={e => setConnFields(prev => ({
+                                    ...prev, [conn.id]: { ...(prev[conn.id]||{}), [f.k]: e.target.value }
+                                  }))}
+                                  style={{ width:'100%', padding:'8px 10px', borderRadius:8, border:'1px solid #d1d5db', fontSize:12, boxSizing:'border-box', fontFamily:'monospace' }}
+                                />
+                              </div>
+                            ))}
+                            <div style={{ display:'flex', gap:8, marginTop:4 }}>
+                              <button
+                                onClick={() => saveConnector(conn.id)}
+                                disabled={connSaving === conn.id}
+                                style={{ flex:1, padding:'8px', borderRadius:8, border:'none', background:'#111', color:'#fff', fontWeight:700, fontSize:13, cursor:'pointer' }}
+                              >
+                                {connSaving === conn.id ? 'Saving...' : (isConn ? 'Update' : 'Connect')}
+                              </button>
+                              {isConn && (
+                                <button
+                                  onClick={() => disconnectConnector(conn.id)}
+                                  style={{ padding:'8px 12px', borderRadius:8, border:'none', background:'#fef2f2', color:'#dc2626', fontWeight:700, fontSize:13, cursor:'pointer' }}
+                                >
+                                  Disconnect
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </>
+        );
+      })()}
 
       {/* ── PROSPECTS ── */}
       {section === 'prospects' && (
