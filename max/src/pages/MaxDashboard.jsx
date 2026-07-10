@@ -192,6 +192,25 @@ function TeacherTab({ attorney }) {
     if (audioBlobRef.current) { URL.revokeObjectURL(audioBlobRef.current); audioBlobRef.current = ''; }
     setAudioSrc('');
     window.speechSynthesis?.cancel();
+
+    // Pause mic while Max speaks so there's no echo
+    wasListeningRef.current = listening;
+    if (listening) {
+      clearTimeout(submitTimerRef.current);
+      stopVoiceRef.current?.();
+      stopVoiceRef.current = null;
+      setListening(false);
+    }
+    setMaxSpeaking(true);
+
+    // Called when audio finishes — restarts mic if it was on before
+    const onDone = () => {
+      setMaxSpeaking(false);
+      if (wasListeningRef.current) {
+        startVoiceRef.current?.();
+      }
+    };
+
     try {
       const url = '/api/tts?text=' + encodeURIComponent(text.slice(0, 2000));
       const r = await fetch(url, { credentials: 'include' });
@@ -206,22 +225,29 @@ function TeacherTab({ attorney }) {
             const src = ctx.createBufferSource();
             src.buffer = decoded;
             src.connect(ctx.destination);
+            src.onended = onDone;
             src.start(0);
             return;
           } catch {}
         }
-        // Fallback: audio element with controls
+        // Fallback: audio element — onDone fires via audioEndedRef in JSX
         const blob = new Blob([arrayBuffer]);
         const objUrl = URL.createObjectURL(blob);
         audioBlobRef.current = objUrl;
+        audioEndedRef.current = onDone;
         setAudioSrc(objUrl);
         return;
       }
     } catch {}
     // Final fallback: browser speech synthesis
-    const utt = new SpeechSynthesisUtterance(text);
-    utt.rate = 0.95; utt.pitch = 1; utt.volume = 1;
-    window.speechSynthesis?.speak(utt);
+    if (window.speechSynthesis) {
+      const utt = new SpeechSynthesisUtterance(text);
+      utt.rate = 0.95; utt.pitch = 1; utt.volume = 1;
+      utt.onend = onDone;
+      window.speechSynthesis.speak(utt);
+    } else {
+      onDone();
+    }
   };
 
   // Router
@@ -238,6 +264,7 @@ function TeacherTab({ attorney }) {
   const [askOpen, setAskOpen]     = useState(false);
   const [lastSpokenText, setLastSpokenText] = useState('');
   const [audioSrc, setAudioSrc]   = useState('');
+  const [maxSpeaking, setMaxSpeaking] = useState(false);
   const audioBlobRef              = useRef('');
 
   // Write assistant
@@ -268,8 +295,11 @@ function TeacherTab({ attorney }) {
   const abortRef                      = useRef(null);
   const routeGenRef                   = useRef(0);
   const [micError, setMicError]       = useState('');
-  const stopVoiceRef = useRef(null);
-  const audioCtxRef  = useRef(null);
+  const stopVoiceRef    = useRef(null);
+  const audioCtxRef     = useRef(null);
+  const wasListeningRef = useRef(false);
+  const startVoiceRef   = useRef(null);
+  const audioEndedRef   = useRef(null);
 
   // Voice speaker recognition
   const [speakerName, setSpeakerName]   = useState(null);    // identified name or null
@@ -500,6 +530,8 @@ function TeacherTab({ attorney }) {
     }
   };
 
+  startVoiceRef.current = startVoice;
+
   const toggleVoice = async () => {
     // Unlock AudioContext on user tap so audio can auto-play later
     if (!audioCtxRef.current) {
@@ -687,6 +719,11 @@ function TeacherTab({ attorney }) {
         <div style={{ background: '#fff', borderRadius: 16, border: '1px solid #e5e7eb', padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ fontWeight: 700, fontSize: 14, color: '#111', display: 'flex', alignItems: 'center', gap: 6 }}>
             🤖 Max says
+            {maxSpeaking && (
+              <span style={{ fontSize: 12, fontWeight: 600, color: '#7c3aed', background: '#ede9fe', borderRadius: 20, padding: '2px 10px', marginLeft: 4 }}>
+                🔊 Speaking…
+              </span>
+            )}
           </div>
           {askLoading && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#7c3aed', fontSize: 14 }}>
@@ -705,7 +742,9 @@ function TeacherTab({ attorney }) {
                 padding: 14, fontSize: 14, color: '#166534', whiteSpace: 'pre-wrap', lineHeight: 1.6,
               }}>{askResult}</div>
               {audioSrc && (
-                <audio key={audioSrc} src={audioSrc} controls style={{ width: '100%', borderRadius: 8 }} />
+                <audio ref={audioRef} key={audioSrc} src={audioSrc} controls autoPlay
+                  onEnded={() => audioEndedRef.current?.()}
+                  style={{ width: '100%', borderRadius: 8 }} />
               )}
               <button onClick={() => speakText(lastSpokenText || askResult)} style={{
                 alignSelf: 'flex-start', background: '#7c3aed', color: '#fff', border: 'none',
