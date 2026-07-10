@@ -8281,49 +8281,17 @@ app.post('/api/attorney/login', async (req, res) => {
       [atty.attorney_token]
     );
 
-    // Check trusted device
-    const cookies = parseCookies(req);
-    const deviceToken = cookies['atty_device'];
-    if (deviceToken) {
-      const { rows: devRows } = await dbPool.query(
-        `SELECT * FROM intakeai_trusted_devices WHERE device_token=$1 AND attorney_token=$2 AND expires_at > NOW()`,
-        [deviceToken, atty.attorney_token]
-      );
-      if (devRows.length) {
-        // Trusted browser — skip 2FA, issue session
-        await dbPool.query(`UPDATE intakeai_trusted_devices SET last_used_at=NOW() WHERE device_token=$1`, [deviceToken]);
-        const sessionToken = generateToken();
-        const expires = new Date(Date.now() + 8 * 3600 * 1000).toISOString();
-        await dbPool.query(
-          `INSERT INTO intakeai_sessions (session_token, attorney_token, expires_at, ip_address) VALUES ($1,$2,$3,$4)`,
-          [sessionToken, atty.attorney_token, expires, req.ip]
-        );
-        await dbPool.query(`UPDATE intakeai_attorney_accounts SET last_login_at=NOW() WHERE attorney_token=$1`, [atty.attorney_token]);
-        setCookie(res, 'atty_session', sessionToken, 8 * 3600);
-        await auditLog(atty.attorney_token, 'login_trusted_device', null, req.ip);
-        return res.json({ ok: true, skip2fa: true, attorney: { name: atty.name, email: atty.email } });
-      }
-    }
-
-    // Send 2FA code
-    const code       = generate6();
-    const tempToken  = generateToken();
-    const codeExpiry = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+    // Issue session directly — no 2FA step
+    const sessionToken = generateToken();
+    const expires = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
     await dbPool.query(
-      `INSERT INTO intakeai_2fa_codes (temp_token, attorney_token, code, expires_at) VALUES ($1,$2,$3,$4)`,
-      [tempToken, atty.attorney_token, code, codeExpiry]
+      `INSERT INTO intakeai_sessions (session_token, attorney_token, expires_at, ip_address) VALUES ($1,$2,$3,$4)`,
+      [sessionToken, atty.attorney_token, expires, req.ip]
     );
-
-    const smsSent = await sendSMS(atty.phone, `IntakeAI verification code: ${code}. Expires in 10 minutes.`);
-    if (!smsSent) {
-      // SMS failed — always try email (sendNotification tries Resend → SMTP → SendGrid)
-      await sendNotification(atty.email, 'IntakeAI — Your Login Code',
-        `Your IntakeAI login code is: ${code}\n\nThis code expires in 10 minutes. Do not share it with anyone.`
-      );
-    }
-
-    await auditLog(atty.attorney_token, 'login_2fa_sent', null, req.ip, smsSent ? 'sms' : 'email');
-    res.json({ requires2fa: true, tempToken, via: smsSent ? 'sms' : 'email', phone: atty.phone?.slice(-4) });
+    await dbPool.query(`UPDATE intakeai_attorney_accounts SET last_login_at=NOW() WHERE attorney_token=$1`, [atty.attorney_token]);
+    setCookie(res, 'atty_session', sessionToken, 30 * 24 * 3600);
+    await auditLog(atty.attorney_token, 'login_success', null, req.ip);
+    res.json({ ok: true, attorney: { name: atty.name, email: atty.email } });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
