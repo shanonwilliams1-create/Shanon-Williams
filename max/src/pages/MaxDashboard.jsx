@@ -1,12 +1,34 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-// ── Deepgram voice helper ─────────────────────────────────────────────────────
+// ── Web Speech API fallback (works in Chrome/Edge/Safari, no API key needed) ──
+function startWebSpeech(onTranscript, onState) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { onState('idle'); return () => {}; }
+  const rec = new SR();
+  rec.lang = 'en-US';
+  rec.continuous = true;
+  rec.interimResults = false;
+  rec.onresult = e => {
+    const last = e.results[e.results.length - 1];
+    if (last.isFinal) onTranscript(last[0].transcript.trim());
+  };
+  rec.onerror = () => onState('idle');
+  rec.onend = () => onState('idle');
+  rec.start();
+  onState('listening');
+  return () => { try { rec.abort(); } catch {} };
+}
+
+// ── Deepgram voice helper (falls back to Web Speech if key not set) ───────────
 // onFeatures(avg) is optional — called with [rms, zcr, pitch] after each final transcript
 async function startDeepgramVoice(onTranscript, onState, onFeatures) {
   try {
     const r = await fetch('/api/deepgram/token', { credentials: 'include' });
-    if (!r.ok) throw new Error('token');
+    if (!r.ok) {
+      // No Deepgram key — use browser's built-in speech recognition
+      return startWebSpeech(onTranscript, onState);
+    }
     const { token } = await r.json();
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
 
@@ -22,15 +44,12 @@ async function startDeepgramVoice(onTranscript, onState, onFeatures) {
 
     const extractFeatures = () => {
       analyser.getFloatTimeDomainData(buf);
-      // RMS energy
       let sum = 0;
       for (let i = 0; i < bufLen; i++) sum += buf[i] * buf[i];
       const rms = Math.sqrt(sum / bufLen);
-      // Zero-crossing rate
       let zcr = 0;
       for (let i = 1; i < bufLen; i++) if ((buf[i] >= 0) !== (buf[i - 1] >= 0)) zcr++;
       const zcrN = zcr / bufLen;
-      // Pitch via autocorrelation
       const sr = audioCtx.sampleRate;
       const minLag = Math.floor(sr / 400), maxLag = Math.floor(sr / 80);
       let maxC = 0, pitch = 0;
@@ -52,12 +71,12 @@ async function startDeepgramVoice(onTranscript, onState, onFeatures) {
       punctuate: 'true', interim_results: 'false', endpointing: '600',
     });
     const ws = new WebSocket(`wss://api.deepgram.com/v1/listen?${params}`, ['token', token]);
-    let rec = null;
+    let mediaRec = null;
     ws.onopen = () => {
       onState('listening');
-      rec = new MediaRecorder(stream, { mimeType: MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/ogg' });
-      rec.ondataavailable = e => { if (e.data.size > 0 && ws.readyState === 1) ws.send(e.data); };
-      rec.start(250);
+      mediaRec = new MediaRecorder(stream, { mimeType: MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/ogg' });
+      mediaRec.ondataavailable = e => { if (e.data.size > 0 && ws.readyState === 1) ws.send(e.data); };
+      mediaRec.start(250);
     };
     ws.onmessage = e => {
       try {
@@ -74,7 +93,7 @@ async function startDeepgramVoice(onTranscript, onState, onFeatures) {
         }
       } catch {}
     };
-    ws.onerror = () => onState('idle');
+    ws.onerror = () => { return startWebSpeech(onTranscript, onState); };
     ws.onclose = () => {
       clearInterval(featInterval);
       audioCtx.close().catch(() => {});
@@ -84,13 +103,13 @@ async function startDeepgramVoice(onTranscript, onState, onFeatures) {
     return () => {
       clearInterval(featInterval);
       audioCtx.close().catch(() => {});
-      rec?.stop();
+      mediaRec?.stop();
       ws.close();
       stream.getTracks().forEach(t => t.stop());
     };
   } catch {
-    onState('idle');
-    return () => {};
+    // Final fallback — try Web Speech before giving up
+    return startWebSpeech(onTranscript, onState);
   }
 }
 
@@ -380,12 +399,7 @@ function TeacherTab({ attorney }) {
       setListening(false);
       return;
     }
-    const already = await navigator.permissions?.query({ name: 'microphone' }).catch(() => null);
-    if (already?.state === 'granted') {
-      startVoice();
-    } else {
-      setMicPrompt(true);
-    }
+    startVoice();
   };
 
   useEffect(() => {
@@ -8072,9 +8086,7 @@ export default function MaxDashboard() {
       setListening(false);
       return;
     }
-    const perm = await navigator.permissions?.query({ name: 'microphone' }).catch(() => null);
-    if (perm?.state === 'granted') { startVoice(); }
-    else { setMicPrompt(true); }
+    startVoice();
   };
 
   const TABS = [
