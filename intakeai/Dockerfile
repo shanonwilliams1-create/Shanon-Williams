@@ -12,7 +12,7 @@ WORKDIR /app
 
 # Install deps (including devDeps needed by vite build)
 COPY package*.json ./
-RUN npm ci
+RUN npm install
 
 # Copy source and pre-built MAX app, then build intakeai frontend
 COPY . .
