@@ -239,9 +239,8 @@ function TeacherTab({ attorney }) {
   const [bizResult, setBizResult]     = useState(null);
   const [bizLoading, setBizLoading]   = useState(false);
   const [bizError, setBizError]       = useState('');
-  const [awaitingBizAnswer, setAwaitingBizAnswer] = useState(false);
-  const awaitingBizAnswerRef = useRef(false);
-  const [bizQIndex, setBizQIndex]     = useState(0);
+  const [showBizForm, setShowBizForm] = useState(false);
+  const [bizAnswers, setBizAnswers]   = useState({ skills:'', budget:'', hours:'', device:'', camera:'', type:'', timeline:'' });
 
   // Write assistant
   const [writeOpen, setWriteOpen]     = useState(false);
@@ -420,102 +419,13 @@ function TeacherTab({ attorney }) {
     setAskResult(''); setAskDisplay(''); setAskError(''); setRouterError(''); setRouterResult(null);
     setAskLoading(true);
 
-    // If we're mid-Q&A, route this answer to /api/teacher/ask (not isBizIntent)
-    if (awaitingBizAnswer) {
-      setBizLoading(true);
-      const timer = setTimeout(() => ctrl.abort(), 180000);
-      try {
-        const ar = await fetch('/api/teacher/ask', {
-          method: 'POST', credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ question }),
-          signal: ctrl.signal,
-        });
-        clearTimeout(timer);
-        const ad = await ar.json();
-        if (routeGenRef.current !== gen) return;
-        if (!ar.ok) {
-          const errMsg = ad.error || 'Max hit an error. Try again.';
-          setBizError(errMsg);
-          setAwaitingBizAnswer(false); awaitingBizAnswerRef.current = false;
-          speakText(errMsg);
-        } else if (ad.awaitingAnswer) {
-          // Next question in the Q&A sequence
-          setBizQIndex(ad.questionIndex);
-          setAskDisplay(ad.display || ad.spoken || '');
-          setAskResult(ad.spoken || '');
-          speakText(ad.spoken || '');
-        } else {
-          // All questions answered — build result returned
-          setAwaitingBizAnswer(false); awaitingBizAnswerRef.current = false;
-          setBizQIndex(0);
-          setBizResult(ad);
-          const spoken = ad.spoken || ad.summary || `Your business plan is ready! Check the details below.`;
-          const display = ad.display || ad.plan || ad.result || ad.spoken || JSON.stringify(ad, null, 2);
-          setAskDisplay(display);
-          setAskResult(spoken);
-          if (spoken) speakText(spoken);
-        }
-      } catch (e) {
-        clearTimeout(timer);
-        if (routeGenRef.current !== gen) return;
-        const msg = e.name === 'AbortError' ? "That took too long — Max ran out of time. Try asking again." : 'Connection error — check your internet and try again.';
-        setBizError(msg);
-        setAwaitingBizAnswer(false); awaitingBizAnswerRef.current = false;
-        speakText(msg);
-      }
-      setBizLoading(false);
-      setAskLoading(false);
-      setRouterLoading(false);
-      return;
-    }
-
     if (isBizIntent(question)) {
-      setBizResult(null); setBizError(''); setBizLoading(true);
-      const timer = setTimeout(() => ctrl.abort(), 30000);
-      try {
-        const ar = await fetch('/api/teacher/build-business', {
-          method: 'POST', credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ idea: question }),
-          signal: ctrl.signal,
-        });
-        clearTimeout(timer);
-        const ad = await ar.json();
-        if (routeGenRef.current !== gen) return;
-        if (!ar.ok) {
-          const errMsg = ad.error || 'Max hit an error. Try again.';
-          setBizError(errMsg);
-          speakText(errMsg);
-        } else if (ad.awaitingAnswer) {
-          // First question of Q&A — display it, speak it, wait for answer
-          setAwaitingBizAnswer(true); awaitingBizAnswerRef.current = true;
-          setBizQIndex(ad.questionIndex || 0);
-          setAskDisplay(ad.display || ad.spoken || '');
-          setAskResult(ad.spoken || '');
-          speakText(ad.spoken || '');
-        } else {
-          setBizResult(ad);
-          const spoken = ad.spoken || `Your business is ready! It's called ${ad.businessName}. Check below for your full plan and step-by-step setup guide.`;
-          setAskResult(spoken);
-          speakText(spoken);
-        }
-      } catch (e) {
-        clearTimeout(timer);
-        if (routeGenRef.current !== gen) return;
-        if (e.name === 'AbortError') {
-          const msg = "That took too long — Max ran out of time. Try asking again.";
-          setBizError(msg);
-          speakText(msg);
-        } else {
-          const msg = 'Connection error — check your internet and try again.';
-          setBizError(msg);
-          speakText(msg);
-        }
-      }
-      setBizLoading(false);
-      setAskLoading(false);
-      setRouterLoading(false);
+      // Show the intake form — no API call yet
+      setBizResult(null); setBizError('');
+      setBizAnswers({ skills:'', budget:'', hours:'', device:'', camera:'', type:'', timeline:'' });
+      setShowBizForm(true);
+      setRouterInput('');
+      setRouterLoading(false); setAskLoading(false);
       return;
     }
 
@@ -547,6 +457,44 @@ function TeacherTab({ attorney }) {
     setRouterLoading(false);
   };
   handleRouteRef.current = handleRoute;
+
+  const submitBizForm = async () => {
+    setBizLoading(true); setBizError(''); setBizResult(null);
+    setShowBizForm(false);
+    setAskOpen(true); setAskResult('Building your plan…'); setAskDisplay('');
+    speakText('Got it! Searching the market and building your business plan now. Give me about 30 seconds.');
+    try {
+      const answersText = [
+        `Skills: ${bizAnswers.skills || 'not specified'}`,
+        `Budget: ${bizAnswers.budget || 'not specified'}`,
+        `Hours per week: ${bizAnswers.hours || 'not specified'}`,
+        `Device: ${bizAnswers.device || 'not specified'}`,
+        `On camera: ${bizAnswers.camera || 'not specified'}`,
+        `Business type preference: ${bizAnswers.type || 'not specified'}`,
+        `Timeline: ${bizAnswers.timeline || 'not specified'}`,
+      ].join('\n');
+      const ar = await fetch('/api/teacher/build-business', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idea: answersText, answers: bizAnswers }),
+      });
+      const ad = await ar.json();
+      if (!ar.ok) {
+        const msg = ad.error || 'Max hit an error. Try again.';
+        setBizError(msg); speakText(msg);
+      } else {
+        setBizResult(ad);
+        const spoken = ad.spoken || 'Your business plan is ready! Check below.';
+        const display = ad.display || ad.plan || ad.spoken || JSON.stringify(ad, null, 2);
+        setAskResult(spoken); setAskDisplay(display);
+        speakText(spoken);
+      }
+    } catch (e) {
+      const msg = 'Connection error — check your internet and try again.';
+      setBizError(msg); speakText(msg);
+    }
+    setBizLoading(false);
+  };
 
   const handleAsk = async () => {
     if (!askQ.trim() || askLoading) return;
@@ -794,52 +742,52 @@ function TeacherTab({ attorney }) {
         </div>
       </div>
 
+      {/* Business Builder Form */}
+      {showBizForm && (
+        <div style={{ background: '#fff', borderRadius: 16, border: '2px solid #7c3aed', padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontWeight: 800, fontSize: 15, color: '#7c3aed' }}>🏗️ Build My Business — Answer 7 Quick Questions</span>
+            <button onClick={() => setShowBizForm(false)} style={{ background: 'none', border: 'none', fontSize: 18, cursor: 'pointer', color: '#6b7280' }}>✕</button>
+          </div>
+          {[
+            { key: 'skills',   label: '1. What skills do you already have?',                           ph: 'e.g. writing, Excel, customer service, social media…' },
+            { key: 'budget',   label: '2. How much can you spend to start? ($0 is fine)',              ph: 'e.g. $0, $100, $500…' },
+            { key: 'hours',    label: '3. How many hours per week can you work on this?',              ph: 'e.g. 5, 10, 20 hours…' },
+            { key: 'device',   label: '4. Phone only, computer only, or both?',                        ph: 'e.g. both, phone only, computer only' },
+            { key: 'camera',   label: '5. Are you okay being on camera, or prefer behind the scenes?', ph: 'e.g. behind the scenes, camera is fine' },
+            { key: 'type',     label: '6. Products, services, software, or information/courses?',      ph: 'e.g. services, information products…' },
+            { key: 'timeline', label: '7. Fast money (weeks) or long-term (months)?',                  ph: 'e.g. fast, long-term, doesn\'t matter' },
+          ].map(({ key, label, ph }) => (
+            <div key={key} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <label style={{ fontSize: 13, fontWeight: 600, color: '#374151' }}>{label}</label>
+              <input
+                value={bizAnswers[key]} onChange={e => setBizAnswers(a => ({ ...a, [key]: e.target.value }))}
+                placeholder={ph}
+                style={{ padding: '9px 12px', border: '1px solid #d1d5db', borderRadius: 10, fontSize: 14, background: '#f9fafb', outline: 'none' }}
+              />
+            </div>
+          ))}
+          <button onClick={submitBizForm} disabled={bizLoading} style={{
+            background: '#7c3aed', color: '#fff', border: 'none', borderRadius: 12,
+            padding: '13px 0', fontWeight: 700, fontSize: 15, cursor: 'pointer',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+            opacity: bizLoading ? 0.6 : 1,
+          }}>
+            {bizLoading ? <><Spin /> Building your business…</> : '🚀 Build My Business'}
+          </button>
+        </div>
+      )}
+
       {/* Smart Router */}
       <div style={{ background: '#fff', borderRadius: 16, border: '1px solid #e5e7eb', padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ fontWeight: 700, fontSize: 14, color: '#111' }}>🤖 Just tell Max what you need</div>
-
-        {/* Q&A progress banner — shown while Max is asking intake questions */}
-        {awaitingBizAnswer && (
-          <div style={{ background: '#eff6ff', border: '2px solid #3b82f6', borderRadius: 14, padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span style={{ fontWeight: 800, fontSize: 13, color: '#1d4ed8' }}>
-                📋 Business Builder — Question {bizQIndex + 1} of 7
-              </span>
-              <button onClick={() => { setAwaitingBizAnswer(false); awaitingBizAnswerRef.current = false; setBizQIndex(0); }} style={{
-                fontSize: 11, color: '#6b7280', background: 'none', border: '1px solid #d1d5db',
-                borderRadius: 8, padding: '2px 8px', cursor: 'pointer',
-              }}>✕ Cancel</button>
-            </div>
-            <div style={{ background: '#fff', borderRadius: 10, padding: '12px 14px', fontSize: 14, color: '#1e3a5f', fontWeight: 600, lineHeight: 1.5 }}>
-              {askResult || '…'}
-            </div>
-            <div style={{ fontSize: 12, color: '#3b82f6', fontWeight: 600 }}>
-              {maxSpeaking ? '🔊 Max is speaking — wait for him to finish, then answer below' : '🎤 Your turn — speak or type your answer below, then press Send'}
-            </div>
-            {/* Progress dots */}
-            <div style={{ display: 'flex', gap: 6 }}>
-              {Array.from({ length: 7 }, (_, i) => (
-                <div key={i} style={{
-                  width: 10, height: 10, borderRadius: '50%',
-                  background: i < bizQIndex ? '#3b82f6' : i === bizQIndex ? '#1d4ed8' : '#bfdbfe',
-                  border: i === bizQIndex ? '2px solid #1d4ed8' : 'none',
-                }} />
-              ))}
-            </div>
-          </div>
-        )}
 
         <div style={{ display: 'flex', gap: 8 }}>
           <input
             value={routerInput} onChange={e => setRouterInput(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && handleRoute()}
-            placeholder={awaitingBizAnswer ? '👉 Type your answer here, then press Send Answer…' : 'e.g. "write me an email" or "quiz me on math"'}
-            style={{
-              flex: 1, padding: '10px 14px',
-              border: awaitingBizAnswer ? '2px solid #3b82f6' : '1px solid #d1d5db',
-              borderRadius: 12, fontSize: 14, outline: 'none',
-              background: awaitingBizAnswer ? '#eff6ff' : '#f9fafb',
-            }}
+            placeholder='e.g. "build me a business" or "write me an email"'
+            style={{ flex: 1, padding: '10px 14px', border: '1px solid #d1d5db', borderRadius: 12, fontSize: 14, outline: 'none', background: '#f9fafb' }}
           />
           <button onClick={toggleVoice} style={{
             width: 42, height: 42, borderRadius: 12, border: 'none', flexShrink: 0,
@@ -848,25 +796,21 @@ function TeacherTab({ attorney }) {
           }}>{listening ? '⏹' : '🎤'}</button>
         </div>
 
-        {/* Chips — hidden during Q&A */}
-        {!awaitingBizAnswer && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {QUICK.map(s => (
-              <button key={s} onClick={() => setRouterInput(s)} style={{
-                fontSize: 12, padding: '4px 10px', borderRadius: 20,
-                border: '1px solid #ddd6fe', background: '#f5f3ff', color: '#7c3aed',
-                fontWeight: 500,
-              }}>{s}</button>
-            ))}
-          </div>
-        )}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {QUICK.map(s => (
+            <button key={s} onClick={() => setRouterInput(s)} style={{
+              fontSize: 12, padding: '4px 10px', borderRadius: 20,
+              border: '1px solid #ddd6fe', background: '#f5f3ff', color: '#7c3aed', fontWeight: 500,
+            }}>{s}</button>
+          ))}
+        </div>
 
         <button onClick={handleRoute} disabled={!routerInput.trim() || routerLoading} style={{
-          background: awaitingBizAnswer ? '#1d4ed8' : '#7c3aed', color: '#fff', border: 'none', borderRadius: 12,
+          background: '#7c3aed', color: '#fff', border: 'none', borderRadius: 12,
           padding: '12px 0', fontWeight: 700, fontSize: 14, opacity: (!routerInput.trim() || routerLoading) ? 0.5 : 1,
           display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
         }}>
-          {routerLoading ? <><Spin /> Max is thinking…</> : awaitingBizAnswer ? '📤 Send Answer' : "🤖 Ask Max — He'll Take It From Here"}
+          {routerLoading ? <><Spin /> Max is thinking…</> : "🤖 Ask Max — He'll Take It From Here"}
         </button>
 
         {routerError && (

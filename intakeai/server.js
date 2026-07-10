@@ -26362,21 +26362,59 @@ const BIZ_QUESTIONS = [
 
 app.post('/api/teacher/build-business', requireAttorneyAuth, async (req, res) => {
   if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
-  const { idea } = req.body;
+  const { idea, answers } = req.body;
   const attyToken = req.attorney.attorney_token;
+  const userName = req.attorney?.name?.split(' ')[0] || 'Shanon';
+  const todayStr = new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 
-  // Start Q&A: store phase, idea, empty answers, question index 0
-  bizConvStore.set(attyToken, { phase: 'asking', qi: 0, answers: {}, idea: idea || '', startedAt: Date.now() });
+  // Build the plan immediately using all answers
+  try {
+    const answersText = answers ? [
+      `Skills: ${answers.skills || 'not specified'}`,
+      `Startup budget: ${answers.budget || 'not specified'}`,
+      `Hours per week available: ${answers.hours || 'not specified'}`,
+      `Works on: ${answers.device || 'not specified'}`,
+      `On camera: ${answers.camera || 'not specified'}`,
+      `Business type preference: ${answers.type || 'not specified'}`,
+      `Timeline: ${answers.timeline || 'not specified'}`,
+    ].join('\n') : (idea || 'any good online business');
 
-  // Return only the first question
-  const q0 = BIZ_QUESTIONS[0];
-  const intro = `Before I search the market and build your business, I have ${BIZ_QUESTIONS.length} quick questions so I can pick exactly the right one for you. Here's the first one. ${q0.spoken}`;
-  return res.json({
-    spoken: intro,
-    display: `Before I search the market, I need to understand your situation.\n\nQuestion 1 of ${BIZ_QUESTIONS.length}:\n\n${q0.spoken}`,
-    awaitingAnswer: true,
-    questionIndex: 0,
-  });
+    const buildPrompt = `You are Max, a strategic business advisor for ${userName} in ${todayStr}.
+
+The owner filled out their business intake form:
+${answersText}
+
+OWNER CONSTRAINTS (always apply):
+- Has NOT passed the bar exam — zero law practice, zero legal advice
+- CAN do: notary signing agent, paralegal document prep, virtual assistant, content creation, courses, bookkeeping, social media management, resume writing, grant writing, copywriting, digital products, tutoring
+- Must be 100% online, solo-operable from home, under $500 startup budget
+
+YOUR JOB: Pick the single BEST online business for their specific situation and build the complete plan. Use their exact answers to justify why this business fits them.
+
+Return ONLY valid JSON (no markdown fences):
+{
+  "spoken": "2-3 sentences: business name, why it fits them based on their answers, realistic income in 90 days",
+  "display": "Full plan: Business Name\\nWhat It Does\\nTarget Customer\\nYour Offer & Pricing\\n\\n10 STEPS TO LAUNCH:\\n1. ...\\n2. ...\\n(continue through 10)\\n\\nHOW TO GET YOUR FIRST PAYING CUSTOMER WITHIN 2 WEEKS:\\n..."
+}`;
+
+    const r2 = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: 2000, messages: [{ role: 'user', content: buildPrompt }] }),
+    });
+    const d2 = await r2.json();
+    if (!r2.ok) throw new Error(d2.error?.message || 'AI error');
+    const rawText2 = d2.content?.[0]?.text || '';
+    if (!rawText2) throw new Error('AI returned an empty response — please try again.');
+    const raw2 = rawText2.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+    let p2;
+    try { p2 = JSON.parse(raw2); } catch { p2 = { spoken: raw2.slice(0, 300), display: raw2 }; }
+    if (!p2.spoken) p2.spoken = 'Your business plan is ready! Check the details below.';
+    if (!p2.display) p2.display = raw2;
+    return res.json(p2);
+  } catch (e) {
+    return res.status(500).json({ error: e.message || 'Build failed — please try again.' });
+  }
 
   const systemPrompt = `You are Max, a strategic business analyst and builder for ${userName} Williams in ${todayStr}.
 
