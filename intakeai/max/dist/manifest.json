@@ -1,0 +1,32 @@
+{
+  "name": "Max",
+  "short_name": "Max",
+  "description": "Your personal AI assistant — always on, always ready.",
+  "start_url": "/m/",
+  "scope": "/m/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#1e1b4b",
+  "theme_color": "#7c3aed",
+  "categories": ["productivity", "business"],
+  "icons": [
+    {
+      "src": "/m/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/m/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    { "name": "Ask Max",    "url": "/m/?tab=teacher",  "description": "Chat with Max"    },
+    { "name": "Mission",    "url": "/m/?tab=mission",  "description": "Run a mission"    },
+    { "name": "Life",       "url": "/m/?tab=life",     "description": "Life dashboard"   },
+    { "name": "Daily Brief","url": "/m/?tab=brief",    "description": "What needs attention" }
+  ]
+}

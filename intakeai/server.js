@@ -30843,7 +30843,7 @@ app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
 // ── Static frontend ───────────────────────────────────────────────────────────
 // MAX standalone app at /m/*
-const MAX_DIST = join(__dirname, '..', 'max', 'dist');
+const MAX_DIST = join(__dirname, 'max', 'dist');
 app.use('/m', express.static(MAX_DIST));
 app.get('/m', (_req, res) => res.sendFile(join(MAX_DIST, 'index.html')));
 app.get('/m/*', (_req, res) => res.sendFile(join(MAX_DIST, 'index.html')));
