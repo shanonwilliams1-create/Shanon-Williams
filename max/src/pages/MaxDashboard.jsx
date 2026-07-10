@@ -2184,6 +2184,99 @@ const EMAIL_PROVIDERS = [
 
 const ACCT_COLORS = ['#7c3aed','#0ea5e9','#16a34a','#dc2626','#d97706','#db2777'];
 
+const EMAIL_STYLES = {
+  card:  { background: '#fff', borderRadius: 14, padding: '14px 16px', border: '1px solid #e5e7eb', marginBottom: 10 },
+  btn:   (c = '#7c3aed') => ({ background: c, color: '#fff', border: 'none', borderRadius: 10, padding: '9px 18px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }),
+  input: { width: '100%', padding: '9px 12px', border: '1px solid #d1d5db', borderRadius: 10, fontSize: 14, outline: 'none', boxSizing: 'border-box' },
+  label: { fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: 0.5, display: 'block', marginBottom: 4 },
+};
+
+function EmailConnectModal({ onClose, provider, onProviderChange, formName, setFormName, formEmail, setFormEmail, formPass, setFormPass, showPass, setShowPass, connecting, connectErr, onConnect }) {
+  const S = EMAIL_STYLES;
+  const providerMeta = EMAIL_PROVIDERS.find(p => p.id === provider);
+  return (
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 200, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+      <div style={{ background: '#fff', borderRadius: '20px 20px 0 0', width: '100%', maxWidth: 520, padding: 24, maxHeight: '90vh', overflowY: 'auto' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+          <h3 style={{ margin: 0, fontWeight: 800, fontSize: 17 }}>Connect Email Inbox</h3>
+          <button onClick={onClose} style={{ background: 'none', border: 'none', fontSize: 22, cursor: 'pointer', color: '#6b7280' }}>✕</button>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: 6, marginBottom: 16 }}>
+          {EMAIL_PROVIDERS.map(p => (
+            <button key={p.id} onClick={() => onProviderChange(p.id)} style={{
+              border: `2px solid ${provider === p.id ? '#7c3aed' : '#e5e7eb'}`,
+              background: provider === p.id ? '#ede9fe' : '#fff',
+              borderRadius: 10, padding: '8px 4px', cursor: 'pointer', textAlign: 'center',
+            }}>
+              <div style={{ fontSize: 20 }}>{p.emoji}</div>
+              <div style={{ fontSize: 10, fontWeight: 700, color: provider === p.id ? '#5b21b6' : '#374151', marginTop: 2 }}>{p.label}</div>
+            </button>
+          ))}
+        </div>
+        {providerMeta?.hint && (
+          <div style={{ background: '#fef9c3', border: '1px solid #fde047', borderRadius: 10, padding: '8px 12px', fontSize: 11, color: '#713f12', marginBottom: 14 }}>
+            💡 {providerMeta.hint}
+          </div>
+        )}
+        <form onSubmit={onConnect} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div><label style={S.label}>Your Name (shown in sent emails)</label>
+            <input style={S.input} placeholder="Jane Smith" value={formName} onChange={e => setFormName(e.target.value)} /></div>
+          <div><label style={S.label}>Email Address</label>
+            <input style={S.input} type="email" required placeholder="you@gmail.com" value={formEmail} onChange={e => setFormEmail(e.target.value)} /></div>
+          <div><label style={S.label}>Password / App Password</label>
+            <div style={{ position: 'relative' }}>
+              <input style={{ ...S.input, paddingRight: 40 }} type={showPass ? 'text' : 'password'} required placeholder="••••••••••••" value={formPass} onChange={e => setFormPass(e.target.value)} />
+              <button type="button" onClick={() => setShowPass(v => !v)} style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', fontSize: 16, cursor: 'pointer' }}>{showPass ? '🙈' : '👁️'}</button>
+            </div>
+          </div>
+          {connectErr && <div style={{ color: '#b91c1c', fontSize: 12, background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '8px 12px' }}>{connectErr}</div>}
+          <button type="submit" disabled={connecting} style={{ ...S.btn(), opacity: connecting ? 0.6 : 1, marginTop: 4 }}>
+            {connecting ? '⏳ Connecting…' : '🔗 Connect & Test'}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function EmailComposeArea({ compose, setCompose, accounts, fromEmail, setFromEmail, aiDraft, drafting, send, sending, sendResult, compact }) {
+  const S = EMAIL_STYLES;
+  if (!compose) return null;
+  return (
+    <div style={{ ...S.card, border: '2px solid #7c3aed', background: '#faf5ff', marginBottom: 16 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+        <div style={{ fontWeight: 700, fontSize: 13, color: '#5b21b6' }}>✉️ {compose.replyUid ? 'Reply' : 'New Email'}</div>
+        <button onClick={aiDraft} disabled={drafting} style={{ ...S.btn('#059669'), padding: '5px 12px', fontSize: 11, opacity: drafting ? 0.6 : 1 }}>
+          {drafting ? '⏳…' : '🤖 Max Draft'}
+        </button>
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {accounts.length > 1 && (
+          <div>
+            <label style={S.label}>From</label>
+            <select style={{ ...S.input, appearance: 'auto' }} value={fromEmail} onChange={e => setFromEmail(e.target.value)}>
+              {accounts.map(a => (
+                <option key={a.email} value={a.email}>{a.display_name ? `${a.display_name} <${a.email}>` : a.email}</option>
+              ))}
+            </select>
+          </div>
+        )}
+        <div><label style={S.label}>To</label>
+          <input style={S.input} value={compose.to} onChange={e => setCompose(p => ({ ...p, to: e.target.value }))} placeholder="recipient@email.com" /></div>
+        <div><label style={S.label}>Subject</label>
+          <input style={S.input} value={compose.subject} onChange={e => setCompose(p => ({ ...p, subject: e.target.value }))} placeholder="Subject" /></div>
+        <div><label style={S.label}>Body</label>
+          <textarea style={{ ...S.input, minHeight: compact ? 120 : 160, resize: 'vertical' }} value={compose.body} onChange={e => setCompose(p => ({ ...p, body: e.target.value }))} placeholder="Write your email here, or tap 🤖 Max Draft…" /></div>
+        {sendResult && <div style={{ fontSize: 12, fontWeight: 700, color: sendResult.startsWith('✅') ? '#16a34a' : '#b91c1c' }}>{sendResult}</div>}
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button onClick={send} disabled={sending} style={{ ...S.btn(), flex: 1, opacity: sending ? 0.6 : 1 }}>{sending ? '⏳ Sending…' : '🚀 Send'}</button>
+          <button onClick={() => setCompose(null)} style={{ ...S.btn('#6b7280'), padding: '9px 14px' }}>✕</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function EmailTab() {
   const [accounts, setAccounts]     = useState(null);   // null=loading, []=none
   const [activeAcct, setActiveAcct] = useState('all');  // 'all' or email string
@@ -2215,12 +2308,7 @@ function EmailTab() {
   // AI draft
   const [drafting, setDrafting]     = useState(false);
 
-  const S = {
-    card: { background: '#fff', borderRadius: 14, padding: '14px 16px', border: '1px solid #e5e7eb', marginBottom: 10 },
-    btn: (c = '#7c3aed') => ({ background: c, color: '#fff', border: 'none', borderRadius: 10, padding: '9px 18px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }),
-    input: { width: '100%', padding: '9px 12px', border: '1px solid #d1d5db', borderRadius: 10, fontSize: 14, outline: 'none', boxSizing: 'border-box' },
-    label: { fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: 0.5, display: 'block', marginBottom: 4 },
-  };
+  const S = EMAIL_STYLES;
 
   const acctColor = email => {
     if (!accounts) return ACCT_COLORS[0];
@@ -2349,54 +2437,14 @@ function EmailTab() {
     } catch (err) { setSendResult(err.message); } finally { setSending(false); }
   };
 
-  const providerMeta = EMAIL_PROVIDERS.find(p => p.id === provider);
-
   if (loading) return <div style={{ textAlign: 'center', padding: 60, color: '#9ca3af' }}>Loading…</div>;
 
-  // ── Connect modal ──
-  const ConnectModal = () => (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 200, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
-      <div style={{ background: '#fff', borderRadius: '20px 20px 0 0', width: '100%', maxWidth: 520, padding: 24, maxHeight: '90vh', overflowY: 'auto' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-          <h3 style={{ margin: 0, fontWeight: 800, fontSize: 17 }}>Connect Email Inbox</h3>
-          <button onClick={() => setConnectOpen(false)} style={{ background: 'none', border: 'none', fontSize: 22, cursor: 'pointer', color: '#6b7280' }}>✕</button>
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: 6, marginBottom: 16 }}>
-          {EMAIL_PROVIDERS.map(p => (
-            <button key={p.id} onClick={() => setProvider(p.id)} style={{
-              border: `2px solid ${provider === p.id ? '#7c3aed' : '#e5e7eb'}`,
-              background: provider === p.id ? '#ede9fe' : '#fff',
-              borderRadius: 10, padding: '8px 4px', cursor: 'pointer', textAlign: 'center',
-            }}>
-              <div style={{ fontSize: 20 }}>{p.emoji}</div>
-              <div style={{ fontSize: 10, fontWeight: 700, color: provider === p.id ? '#5b21b6' : '#374151', marginTop: 2 }}>{p.label}</div>
-            </button>
-          ))}
-        </div>
-        {providerMeta?.hint && (
-          <div style={{ background: '#fef9c3', border: '1px solid #fde047', borderRadius: 10, padding: '8px 12px', fontSize: 11, color: '#713f12', marginBottom: 14 }}>
-            💡 {providerMeta.hint}
-          </div>
-        )}
-        <form onSubmit={connect} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div><label style={S.label}>Your Name (shown in sent emails)</label>
-            <input style={S.input} placeholder="Jane Smith" value={formName} onChange={e => setFormName(e.target.value)} /></div>
-          <div><label style={S.label}>Email Address</label>
-            <input style={S.input} type="email" required placeholder="you@gmail.com" value={formEmail} onChange={e => setFormEmail(e.target.value)} /></div>
-          <div><label style={S.label}>Password / App Password</label>
-            <div style={{ position: 'relative' }}>
-              <input style={{ ...S.input, paddingRight: 40 }} type={showPass ? 'text' : 'password'} required placeholder="••••••••••••" value={formPass} onChange={e => setFormPass(e.target.value)} />
-              <button type="button" onClick={() => setShowPass(v => !v)} style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', fontSize: 16, cursor: 'pointer' }}>{showPass ? '🙈' : '👁️'}</button>
-            </div>
-          </div>
-          {connectErr && <div style={{ color: '#b91c1c', fontSize: 12, background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '8px 12px' }}>{connectErr}</div>}
-          <button type="submit" disabled={connecting} style={{ ...S.btn(), opacity: connecting ? 0.6 : 1, marginTop: 4 }}>
-            {connecting ? '⏳ Connecting…' : '🔗 Connect & Test'}
-          </button>
-        </form>
-      </div>
-    </div>
-  );
+  const connectProps = {
+    onClose: () => setConnectOpen(false), provider, onProviderChange: setProvider,
+    formName, setFormName, formEmail, setFormEmail, formPass, setFormPass,
+    showPass, setShowPass, connecting, connectErr, onConnect: connect,
+  };
+  const composeProps = { compose, setCompose, accounts: accounts || [], fromEmail, setFromEmail, aiDraft, drafting, send, sending, sendResult };
 
   // ── No accounts at all ──
   if (!accounts || accounts.length === 0) return (
@@ -2409,42 +2457,7 @@ function EmailTab() {
         <p style={{ fontSize: 12, color: '#6b7280', marginBottom: 20 }}>Connect Gmail, Outlook, Yahoo, iCloud, or any IMAP account.</p>
         <button onClick={() => setConnectOpen(true)} style={S.btn()}>+ Connect Inbox</button>
       </div>
-      {connectOpen && <ConnectModal />}
-    </div>
-  );
-
-  // ── Compose / reply area ──
-  const ComposeArea = ({ compact = false }) => compose && (
-    <div style={{ ...S.card, border: '2px solid #7c3aed', background: '#faf5ff', marginBottom: 16 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-        <div style={{ fontWeight: 700, fontSize: 13, color: '#5b21b6' }}>✉️ {compose.replyUid ? 'Reply' : 'New Email'}</div>
-        <button onClick={aiDraft} disabled={drafting} style={{ ...S.btn('#059669'), padding: '5px 12px', fontSize: 11, opacity: drafting ? 0.6 : 1 }}>
-          {drafting ? '⏳…' : '🤖 Max Draft'}
-        </button>
-      </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {accounts.length > 1 && (
-          <div>
-            <label style={S.label}>From</label>
-            <select style={{ ...S.input, appearance: 'auto' }} value={fromEmail} onChange={e => setFromEmail(e.target.value)}>
-              {accounts.map(a => (
-                <option key={a.email} value={a.email}>{a.display_name ? `${a.display_name} <${a.email}>` : a.email}</option>
-              ))}
-            </select>
-          </div>
-        )}
-        <div><label style={S.label}>To</label>
-          <input style={S.input} value={compose.to} onChange={e => setCompose(p => ({ ...p, to: e.target.value }))} placeholder="recipient@email.com" /></div>
-        <div><label style={S.label}>Subject</label>
-          <input style={S.input} value={compose.subject} onChange={e => setCompose(p => ({ ...p, subject: e.target.value }))} placeholder="Subject" /></div>
-        <div><label style={S.label}>Body</label>
-          <textarea style={{ ...S.input, minHeight: compact ? 120 : 160, resize: 'vertical' }} value={compose.body} onChange={e => setCompose(p => ({ ...p, body: e.target.value }))} placeholder="Write your email here, or tap 🤖 Max Draft…" /></div>
-        {sendResult && <div style={{ fontSize: 12, fontWeight: 700, color: sendResult.startsWith('✅') ? '#16a34a' : '#b91c1c' }}>{sendResult}</div>}
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button onClick={send} disabled={sending} style={{ ...S.btn(), flex: 1, opacity: sending ? 0.6 : 1 }}>{sending ? '⏳ Sending…' : '🚀 Send'}</button>
-          <button onClick={() => setCompose(null)} style={{ ...S.btn('#6b7280'), padding: '9px 14px' }}>✕</button>
-        </div>
-      </div>
+      {connectOpen && <EmailConnectModal {...connectProps} />}
     </div>
   );
 
@@ -2473,7 +2486,7 @@ function EmailTab() {
           {drafting ? '⏳ Drafting…' : '🤖 Max Draft Reply'}
         </button>
       </div>
-      <ComposeArea />
+      <EmailComposeArea {...composeProps} />
     </div>
   );
 
@@ -2513,7 +2526,7 @@ function EmailTab() {
       </div>
 
       {/* Compose drawer */}
-      {compose && !openMsg && <ComposeArea compact />}
+      {compose && !openMsg && <EmailComposeArea {...composeProps} compact />}
 
       {msgLoading && <div style={{ textAlign: 'center', padding: 20, color: '#9ca3af', fontSize: 13 }}>⏳ Loading message…</div>}
 
@@ -2568,7 +2581,7 @@ function EmailTab() {
         ))}
       </div>
 
-      {connectOpen && <ConnectModal />}
+      {connectOpen && <EmailConnectModal {...connectProps} />}
     </div>
   );
 }
