@@ -7880,6 +7880,7 @@ function BriefingTab({ attorney }) {
 // ── MaxDashboard (root) ───────────────────────────────────────────────────────
 export default function MaxDashboard() {
   const nav = useNavigate();
+  const tabBarRef = useRef(null);
   const [attorney, setAttorney]   = useState(null);
   const [pwaPrompt, setPwaPrompt] = useState(null);
   const [installed, setInstalled] = useState(false);
@@ -8013,50 +8014,88 @@ export default function MaxDashboard() {
         </div>
       </div>
 
-      {/* Tab bar — horizontally scrollable so all 7 tabs fit on any screen */}
+      {/* Tab bar — arrows + horizontally scrollable strip */}
       <div style={{
         background: '#fff', borderBottom: '1px solid #e5e7eb',
-        overflowX: 'auto', WebkitOverflowScrolling: 'touch',
-        scrollbarWidth: 'none', padding: '6px 12px',
+        display: 'flex', alignItems: 'center', gap: 4, padding: '6px 8px',
+        position: 'sticky', top: 53, zIndex: 40,
       }}>
-        <div style={{
-          display: 'flex', background: '#f3f4f6', borderRadius: 12, padding: 4, gap: 2,
-          minWidth: 'max-content',
+        {/* Left arrow */}
+        <button
+          onClick={() => tabBarRef.current?.scrollBy({ left: -160, behavior: 'smooth' })}
+          style={{
+            flexShrink: 0, width: 30, height: 30, borderRadius: 8,
+            border: '1px solid #e5e7eb', background: '#f9fafb', color: '#374151',
+            fontSize: 16, display: 'flex', alignItems: 'center', justifyContent: 'center',
+            cursor: 'pointer',
+          }}
+        >‹</button>
+
+        {/* Scrollable strip */}
+        <div ref={tabBarRef} style={{
+          flex: 1, overflowX: 'auto', WebkitOverflowScrolling: 'touch',
+          scrollbarWidth: 'none', msOverflowStyle: 'none',
         }}>
-          {TABS.map(t => (
-            <button key={t.id} onClick={() => setTab(t.id)} style={{
-              padding: '7px 13px', borderRadius: 10, border: 'none', fontWeight: 600, fontSize: 12,
-              background: tab === t.id ? '#fff' : 'transparent',
-              color: tab === t.id ? '#111' : '#9ca3af',
-              boxShadow: tab === t.id ? '0 1px 4px rgba(0,0,0,0.08)' : 'none',
-              transition: 'all 0.15s', whiteSpace: 'nowrap',
-              display: 'flex', alignItems: 'center', gap: 4, position: 'relative',
-            }}>
-              <span>{t.icon}</span>
-              <span>{t.label}</span>
-              {t.id === 'social' && socialBadge > 0 && (
-                <span style={{
-                  position: 'absolute', top: 2, right: 2,
-                  background: '#ef4444', color: '#fff',
-                  borderRadius: '50%', width: 16, height: 16,
-                  fontSize: 10, fontWeight: 800,
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  lineHeight: 1,
-                }}>{socialBadge > 9 ? '9+' : socialBadge}</span>
-              )}
-              {t.id === 'vault' && vaultBadge > 0 && (
-                <span style={{
-                  position: 'absolute', top: 2, right: 2,
-                  background: '#f59e0b', color: '#fff',
-                  borderRadius: '50%', width: 16, height: 16,
-                  fontSize: 10, fontWeight: 800,
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  lineHeight: 1,
-                }}>{vaultBadge > 9 ? '9+' : vaultBadge}</span>
-              )}
-            </button>
-          ))}
+          <div style={{
+            display: 'flex', background: '#f3f4f6', borderRadius: 12, padding: 4, gap: 2,
+            minWidth: 'max-content',
+          }}>
+            {TABS.map(t => (
+              <button key={t.id} onClick={() => {
+                setTab(t.id);
+                // Scroll the active tab into view
+                setTimeout(() => {
+                  const bar = tabBarRef.current;
+                  if (!bar) return;
+                  const btn = bar.querySelector(`[data-tabid="${t.id}"]`);
+                  if (btn) btn.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
+                }, 50);
+              }} data-tabid={t.id} style={{
+                padding: '7px 13px', borderRadius: 10, border: 'none', fontWeight: 600, fontSize: 12,
+                background: tab === t.id ? '#fff' : 'transparent',
+                color: tab === t.id ? '#111' : '#9ca3af',
+                boxShadow: tab === t.id ? '0 1px 4px rgba(0,0,0,0.08)' : 'none',
+                transition: 'all 0.15s', whiteSpace: 'nowrap',
+                display: 'flex', alignItems: 'center', gap: 4, position: 'relative',
+                cursor: 'pointer',
+              }}>
+                <span>{t.icon}</span>
+                <span>{t.label}</span>
+                {t.id === 'social' && socialBadge > 0 && (
+                  <span style={{
+                    position: 'absolute', top: 2, right: 2,
+                    background: '#ef4444', color: '#fff',
+                    borderRadius: '50%', width: 16, height: 16,
+                    fontSize: 10, fontWeight: 800,
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    lineHeight: 1,
+                  }}>{socialBadge > 9 ? '9+' : socialBadge}</span>
+                )}
+                {t.id === 'vault' && vaultBadge > 0 && (
+                  <span style={{
+                    position: 'absolute', top: 2, right: 2,
+                    background: '#f59e0b', color: '#fff',
+                    borderRadius: '50%', width: 16, height: 16,
+                    fontSize: 10, fontWeight: 800,
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    lineHeight: 1,
+                  }}>{vaultBadge > 9 ? '9+' : vaultBadge}</span>
+                )}
+              </button>
+            ))}
+          </div>
         </div>
+
+        {/* Right arrow */}
+        <button
+          onClick={() => tabBarRef.current?.scrollBy({ left: 160, behavior: 'smooth' })}
+          style={{
+            flexShrink: 0, width: 30, height: 30, borderRadius: 8,
+            border: '1px solid #e5e7eb', background: '#f9fafb', color: '#374151',
+            fontSize: 16, display: 'flex', alignItems: 'center', justifyContent: 'center',
+            cursor: 'pointer',
+          }}
+        >›</button>
       </div>
 
       {/* Page content */}
