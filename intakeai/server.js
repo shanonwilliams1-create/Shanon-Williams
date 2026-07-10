@@ -8508,6 +8508,86 @@ app.post('/api/attorney/dnd', requireAttorneyAuth, async (req, res) => {
   res.json({ ok: true, dnd: !!enabled, date: dndDate });
 });
 
+// GET /api/attorney/get-setup-link?email=EMAIL&code=CODE
+// Returns a setup token directly — no email needed. Code is SETUP_CODE env var (default: max2026)
+app.get('/api/attorney/get-setup-link', async (req, res) => {
+  const setupCode = process.env.SETUP_CODE || 'max2026';
+  const email     = ((req.query.email) || '').trim().toLowerCase();
+  const code      = (req.query.code || '').trim();
+  if (code !== setupCode) return res.status(403).json({ error: 'Invalid code' });
+  if (!email) return res.status(400).json({ error: 'email required' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT attorney_token FROM intakeai_attorneys WHERE LOWER(email)=$1 LIMIT 1`, [email]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'No account found for that email' });
+    const { attorney_token } = rows[0];
+    const resetToken   = generateToken();
+    const resetExpires = new Date(Date.now() + 48 * 3600 * 1000).toISOString();
+    await dbPool.query(
+      `INSERT INTO intakeai_attorney_accounts (attorney_token, reset_token, reset_expires)
+       VALUES ($1,$2,$3)
+       ON CONFLICT (attorney_token) DO UPDATE SET reset_token=$2, reset_expires=$3`,
+      [attorney_token, resetToken, resetExpires]
+    );
+    res.redirect(`/attorney/set-password?token=${resetToken}`);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// POST /api/attorney/resend-setup — send a fresh password-setup email (no auth required, rate-limited)
+const resendCooldown = new Map(); // email → last-sent timestamp
+app.post('/api/attorney/resend-setup', async (req, res) => {
+  const email = ((req.body || {}).email || '').trim().toLowerCase();
+  if (!email) return res.status(400).json({ error: 'email required' });
+
+  const last = resendCooldown.get(email) || 0;
+  if (Date.now() - last < 10 * 60 * 1000)
+    return res.json({ ok: true }); // silent success to avoid timing enumeration
+
+  resendCooldown.set(email, Date.now());
+
+  // Always return ok so we don't reveal whether the email is registered
+  res.json({ ok: true });
+
+  if (!dbPool) return;
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT a.attorney_token, a.name, a.email, c.firm_name
+       FROM intakeai_attorneys a JOIN intakeai_clients c ON c.client_token = a.client_token
+       WHERE LOWER(a.email)=$1 ORDER BY a.created_at DESC LIMIT 1`, [email]
+    );
+    if (!rows.length) return;
+    const atty = rows[0];
+
+    const resetToken   = generateToken();
+    const resetExpires = new Date(Date.now() + 48 * 3600 * 1000).toISOString();
+    await dbPool.query(
+      `INSERT INTO intakeai_attorney_accounts (attorney_token, reset_token, reset_expires)
+       VALUES ($1,$2,$3)
+       ON CONFLICT (attorney_token) DO UPDATE SET reset_token=$2, reset_expires=$3`,
+      [atty.attorney_token, resetToken, resetExpires]
+    );
+
+    const APP      = process.env.APP_URL || 'https://www.myintakeai.com';
+    const setupUrl = `${APP}/attorney/set-password?token=${resetToken}`;
+    await sendHtmlEmail(
+      atty.email,
+      `Set your Max password`,
+      `<p>Hi ${atty.name || 'there'},</p>
+       <p>Here is your password setup link for <strong>Max</strong> (${atty.firm_name || 'your firm'}):</p>
+       <p><a href="${setupUrl}" style="display:inline-block;background:#7c3aed;color:white;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:700">Set My Password →</a></p>
+       <p style="color:#6b7280;font-size:13px">Link expires in 48 hours. If you didn't request this, ignore it.</p>`,
+      `Set your Max password\n\n${setupUrl}\n\nLink expires in 48 hours.`
+    );
+  } catch (e) {
+    console.error('[resend-setup]', e.message);
+  }
+});
+
+
 // POST /api/attorney/set-password — use reset token from welcome email
 app.post('/api/attorney/set-password', async (req, res) => {
   const { resetToken, password } = req.body || {};
