@@ -419,10 +419,16 @@ function TeacherTab({ attorney }) {
 
     if (isBizIntent(question)) {
       setBizResult(null); setBizError(''); setBizLoading(true);
-      const preview = "On it! I'm searching websites and social media right now to find what the market actually needs — then I'll pick the best option and build it out. Give me about 45 seconds.";
+      const preview = "On it! I'm searching websites and social media right now to find what the market actually needs — then I'll pick the best option and build it out. Give me about a minute.";
       setAskResult(preview);
       speakText(preview);
-      const timer = setTimeout(() => ctrl.abort(), 90000);
+      // 30s check-in so user knows Max is still working
+      const checkIn = setTimeout(() => {
+        const msg = "Still searching — almost there.";
+        setAskResult(msg);
+        speakText(msg);
+      }, 30000);
+      const timer = setTimeout(() => ctrl.abort(), 180000);
       try {
         const ar = await fetch('/api/teacher/build-business', {
           method: 'POST', credentials: 'include',
@@ -430,11 +436,14 @@ function TeacherTab({ attorney }) {
           body: JSON.stringify({ idea: question }),
           signal: ctrl.signal,
         });
+        clearTimeout(checkIn);
         clearTimeout(timer);
         const ad = await ar.json();
         if (routeGenRef.current !== gen) return;
         if (!ar.ok) {
-          setBizError(ad.error || 'Max hit an error. Try again.');
+          const errMsg = ad.error || 'Max hit an error. Try again.';
+          setBizError(errMsg);
+          speakText(errMsg);
         } else {
           setBizResult(ad);
           const spoken = ad.spoken || `Your business is ready! It's called ${ad.businessName}. Check below for your full plan and step-by-step setup guide.`;
@@ -442,9 +451,18 @@ function TeacherTab({ attorney }) {
           speakText(spoken);
         }
       } catch (e) {
+        clearTimeout(checkIn);
         clearTimeout(timer);
         if (routeGenRef.current !== gen) return;
-        if (e.name !== 'AbortError') setBizError('Connection error — check your internet and try again.');
+        if (e.name === 'AbortError') {
+          const msg = "That took too long — Max ran out of time. Try asking again.";
+          setBizError(msg);
+          speakText(msg);
+        } else {
+          const msg = 'Connection error — check your internet and try again.';
+          setBizError(msg);
+          speakText(msg);
+        }
       }
       setBizLoading(false);
       setAskLoading(false);
