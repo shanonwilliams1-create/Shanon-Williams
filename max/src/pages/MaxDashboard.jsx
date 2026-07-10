@@ -8021,6 +8021,12 @@ export default function MaxDashboard() {
               borderRadius: 10, padding: '6px 14px', fontSize: 12, fontWeight: 600,
             }}>Install</button>
           )}
+          <button onClick={toggleVoice} title={listening ? 'Stop listening' : 'Talk to Max'} style={{
+            width: 36, height: 36, borderRadius: 10, border: 'none', flexShrink: 0,
+            background: listening ? '#ef4444' : '#ede9fe', color: listening ? '#fff' : '#7c3aed',
+            fontSize: 18, display: 'flex', alignItems: 'center', justifyContent: 'center',
+            cursor: 'pointer',
+          }}>{listening ? '⏹' : '🎤'}</button>
           <button onClick={logout} style={{
             background: 'none', border: 'none', color: '#9ca3af', fontSize: 12, fontWeight: 500,
           }}>Sign out</button>
