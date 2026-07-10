@@ -4575,6 +4575,2653 @@ function TradeTab() {
   );
 }
 
+// ── Wishlist Tab ──────────────────────────────────────────────────────────────
+const WISH_PRIORITIES = ['need','want','nice'];
+const WISH_PRIORITY_LABELS = { need:'🔴 Need', want:'🟡 Want', nice:'🟢 Nice to Have' };
+
+function WishlistTab() {
+  const [items, setItems] = useState([]);
+  const [form, setForm] = useState({ name:'', description:'', price_est:'', priority:'want', url:'' });
+  const [adding, setAdding] = useState(false);
+  const [suggestion, setSuggestion] = useState(null);
+  const [sugLoading, setSugLoading] = useState(null);
+
+  useEffect(() => { loadItems(); }, []);
+
+  async function loadItems() {
+    const r = await fetch('/api/wishlist'); const d = await r.json();
+    if (Array.isArray(d)) setItems(d);
+  }
+
+  async function addItem() {
+    if (!form.name.trim()) return;
+    setAdding(true);
+    await fetch('/api/wishlist', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(form) });
+    setForm({ name:'', description:'', price_est:'', priority:'want', url:'' });
+    await loadItems(); setAdding(false);
+  }
+
+  async function toggleBought(id, bought) {
+    await fetch(`/api/wishlist/${id}`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ bought: !bought }) });
+    loadItems();
+  }
+
+  async function remove(id) {
+    await fetch(`/api/wishlist/${id}`, { method:'DELETE' }); loadItems();
+  }
+
+  async function suggest(item) {
+    setSugLoading(item.id); setSuggestion(null);
+    const r = await fetch(`/api/wishlist/${item.id}/suggest`, { method:'POST' });
+    const d = await r.json();
+    setSuggestion({ id: item.id, text: d.suggestion || d.error });
+    setSugLoading(null);
+  }
+
+  const inp = { width:'100%', padding:'0.6rem 0.8rem', borderRadius:'0.65rem', border:'1px solid rgba(255,255,255,0.1)', background:'rgba(255,255,255,0.05)', color:'#fff', fontSize:'0.85rem', outline:'none', boxSizing:'border-box' };
+
+  const active = items.filter(i => !i.bought);
+  const bought = items.filter(i => i.bought);
+
+  return (
+    <div style={{ maxWidth:520, margin:'0 auto', padding:'2rem 1.25rem 6rem' }}>
+      <div style={{ textAlign:'center', marginBottom:'1.5rem' }}>
+        <div style={{ fontSize:'2.5rem', marginBottom:'0.35rem' }}>🎁</div>
+        <h1 style={{ fontWeight:900, fontSize:'clamp(1.4rem,5vw,1.9rem)', margin:'0 0 0.3rem', background:'linear-gradient(90deg,#f472b6,#a78bfa)', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent' }}>Wish List</h1>
+        <p style={{ color:'#64748b', fontSize:'0.82rem', margin:0 }}>Tell MAX what you want — it'll help you find it cheaper.</p>
+      </div>
+
+      {/* Add form */}
+      <div style={{ background:'rgba(255,255,255,0.04)', border:'1px solid rgba(255,255,255,0.09)', borderRadius:'1.25rem', padding:'1.1rem', marginBottom:'1.25rem', display:'flex', flexDirection:'column', gap:'0.65rem' }}>
+        <input style={inp} placeholder="Item name" value={form.name} onChange={e => setForm(f=>({...f,name:e.target.value}))} />
+        <input style={inp} placeholder="Notes (optional)" value={form.description} onChange={e => setForm(f=>({...f,description:e.target.value}))} />
+        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'0.5rem' }}>
+          <input style={inp} placeholder="Budget $" type="number" value={form.price_est} onChange={e => setForm(f=>({...f,price_est:e.target.value}))} />
+          <select style={{ ...inp, appearance:'none' }} value={form.priority} onChange={e => setForm(f=>({...f,priority:e.target.value}))}>
+            {WISH_PRIORITIES.map(p => <option key={p} value={p}>{WISH_PRIORITY_LABELS[p]}</option>)}
+          </select>
+        </div>
+        <button onClick={addItem} disabled={adding || !form.name.trim()} style={{ padding:'0.7rem', borderRadius:'0.85rem', border:'none', background:'linear-gradient(135deg,#f472b6,#a78bfa)', color:'#fff', fontWeight:900, fontSize:'0.9rem', cursor:'pointer' }}>
+          {adding ? 'Adding…' : '+ Add to List'}
+        </button>
+      </div>
+
+      {/* Active items */}
+      {active.map(item => (
+        <div key={item.id} style={{ background:'rgba(255,255,255,0.03)', border:'1px solid rgba(255,255,255,0.08)', borderRadius:'1rem', padding:'0.9rem', marginBottom:'0.6rem' }}>
+          <div style={{ display:'flex', alignItems:'flex-start', gap:'0.75rem' }}>
+            <button onClick={() => toggleBought(item.id, item.bought)} style={{ width:22, height:22, borderRadius:6, border:'2px solid rgba(255,255,255,0.2)', background:'transparent', cursor:'pointer', flexShrink:0, marginTop:2 }} />
+            <div style={{ flex:1 }}>
+              <div style={{ fontWeight:700, color:'#f1f5f9', fontSize:'0.92rem' }}>{item.name}</div>
+              {item.description && <div style={{ fontSize:'0.78rem', color:'#64748b', marginTop:2 }}>{item.description}</div>}
+              <div style={{ display:'flex', gap:'0.5rem', marginTop:'0.4rem', flexWrap:'wrap' }}>
+                <span style={{ fontSize:'0.7rem', fontWeight:700, padding:'0.15rem 0.5rem', borderRadius:999, background:'rgba(255,255,255,0.07)', color:'#94a3b8' }}>{WISH_PRIORITY_LABELS[item.priority]}</span>
+                {item.price_est && <span style={{ fontSize:'0.7rem', color:'#10b981', fontWeight:700 }}>${parseFloat(item.price_est).toFixed(0)} budget</span>}
+              </div>
+            </div>
+            <div style={{ display:'flex', gap:'0.35rem', flexShrink:0 }}>
+              <button onClick={() => suggest(item)} disabled={sugLoading === item.id} style={{ padding:'0.3rem 0.55rem', borderRadius:'0.5rem', border:'1px solid rgba(167,139,250,0.3)', background:'rgba(167,139,250,0.1)', color:'#a78bfa', fontSize:'0.7rem', fontWeight:700, cursor:'pointer' }}>
+                {sugLoading === item.id ? '…' : '💡'}
+              </button>
+              <button onClick={() => remove(item.id)} style={{ padding:'0.3rem 0.5rem', borderRadius:'0.5rem', border:'none', background:'rgba(239,68,68,0.1)', color:'#f87171', fontSize:'0.7rem', cursor:'pointer' }}>✕</button>
+            </div>
+          </div>
+          {suggestion?.id === item.id && (
+            <div style={{ marginTop:'0.75rem', background:'rgba(167,139,250,0.08)', border:'1px solid rgba(167,139,250,0.2)', borderRadius:'0.75rem', padding:'0.75rem', fontSize:'0.8rem', color:'#cbd5e1', lineHeight:1.6, whiteSpace:'pre-wrap' }}>
+              {suggestion.text}
+            </div>
+          )}
+        </div>
+      ))}
+
+      {bought.length > 0 && (
+        <div style={{ marginTop:'1.25rem' }}>
+          <p style={{ fontSize:'0.68rem', fontWeight:800, color:'#374151', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'0.5rem' }}>Got It ✓</p>
+          {bought.map(item => (
+            <div key={item.id} style={{ display:'flex', alignItems:'center', gap:'0.6rem', padding:'0.5rem 0', borderBottom:'1px solid rgba(255,255,255,0.04)', opacity:0.45 }}>
+              <button onClick={() => toggleBought(item.id, item.bought)} style={{ width:18, height:18, borderRadius:4, border:'none', background:'#10b981', cursor:'pointer', flexShrink:0 }}>✓</button>
+              <span style={{ flex:1, color:'#64748b', fontSize:'0.85rem', textDecoration:'line-through' }}>{item.name}</span>
+              <button onClick={() => remove(item.id)} style={{ padding:'0.2rem 0.4rem', borderRadius:'0.4rem', border:'none', background:'transparent', color:'#475569', fontSize:'0.7rem', cursor:'pointer' }}>✕</button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {items.length === 0 && (
+        <div style={{ textAlign:'center', color:'#374151', fontSize:'0.85rem', padding:'3rem 0' }}>Your wish list is empty — add something!</div>
+      )}
+    </div>
+  );
+}
+
+// ── Interview Prep Tab ────────────────────────────────────────────────────────
+function InterviewTab() {
+  const [view, setView] = useState('prep'); // prep | mock
+  const [form, setForm] = useState({ job_title:'', company:'', job_description:'', background:'' });
+  const [prep, setPrep] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [mockQ, setMockQ] = useState('');
+  const [mockA, setMockA] = useState('');
+  const [feedback, setFeedback] = useState('');
+  const [fbLoading, setFbLoading] = useState(false);
+
+  const SAMPLE_QUESTIONS = [
+    'Tell me about yourself.',
+    'Why do you want to work here?',
+    'What\'s your greatest weakness?',
+    'Where do you see yourself in 5 years?',
+    'Tell me about a challenge you overcame.',
+    'Why are you leaving your current job?',
+    'What\'s your expected salary?',
+    'Why should we hire you?',
+  ];
+
+  async function generatePrep() {
+    if (!form.job_title.trim()) { alert('Enter the job title first.'); return; }
+    setLoading(true); setPrep('');
+    try {
+      const r = await fetch('/api/interview/prep', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(form) });
+      const d = await r.json();
+      setPrep(d.prep || d.error || 'Something went wrong.');
+    } catch { setPrep('Could not connect. Try again.'); }
+    setLoading(false);
+  }
+
+  async function getFeedback() {
+    if (!mockQ.trim() || !mockA.trim()) { alert('Enter a question and your answer.'); return; }
+    setFbLoading(true); setFeedback('');
+    try {
+      const r = await fetch('/api/interview/mock', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ job_title: form.job_title, question: mockQ, answer: mockA }) });
+      const d = await r.json();
+      setFeedback(d.feedback || d.error || 'Something went wrong.');
+    } catch { setFeedback('Could not connect.'); }
+    setFbLoading(false);
+  }
+
+  const inp = { width:'100%', padding:'0.65rem 0.85rem', borderRadius:'0.7rem', border:'1px solid rgba(255,255,255,0.1)', background:'rgba(255,255,255,0.05)', color:'#fff', fontSize:'0.86rem', outline:'none', boxSizing:'border-box' };
+  const lbl = { fontSize:'0.66rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', display:'block', marginBottom:'0.3rem' };
+
+  return (
+    <div style={{ maxWidth:560, margin:'0 auto', padding:'2rem 1.25rem 6rem' }}>
+      <div style={{ textAlign:'center', marginBottom:'1.5rem' }}>
+        <div style={{ fontSize:'2.5rem', marginBottom:'0.35rem' }}>💼</div>
+        <h1 style={{ fontWeight:900, fontSize:'clamp(1.4rem,5vw,1.9rem)', margin:'0 0 0.3rem', background:'linear-gradient(90deg,#38bdf8,#818cf8)', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent' }}>Interview Prep</h1>
+        <p style={{ color:'#64748b', fontSize:'0.82rem', margin:0 }}>Get ready. MAX coaches you like a pro.</p>
+      </div>
+
+      {/* Sub-tabs */}
+      <div style={{ display:'flex', gap:'0.5rem', marginBottom:'1.25rem' }}>
+        {[['prep','📋 Prep Guide'],['mock','🎤 Mock Interview']].map(([id,label]) => (
+          <button key={id} onClick={() => setView(id)} style={{ flex:1, padding:'0.6rem', borderRadius:'0.75rem', border:'none', background: view===id ? 'linear-gradient(135deg,#38bdf8,#818cf8)' : 'rgba(255,255,255,0.06)', color: view===id ? '#fff' : '#64748b', fontWeight:800, fontSize:'0.82rem', cursor:'pointer' }}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {view === 'prep' && (
+        <div style={{ display:'flex', flexDirection:'column', gap:'0.85rem' }}>
+          <div>
+            <label style={lbl}>Job Title *</label>
+            <input style={inp} placeholder="Software Engineer, Sales Manager…" value={form.job_title} onChange={e => setForm(f=>({...f,job_title:e.target.value}))} />
+          </div>
+          <div>
+            <label style={lbl}>Company</label>
+            <input style={inp} placeholder="Google, local startup, non-profit…" value={form.company} onChange={e => setForm(f=>({...f,company:e.target.value}))} />
+          </div>
+          <div>
+            <label style={lbl}>Job Description (paste it)</label>
+            <textarea style={{ ...inp, resize:'none', height:90, lineHeight:1.5 }} placeholder="Paste the job posting here for tailored prep…" value={form.job_description} onChange={e => setForm(f=>({...f,job_description:e.target.value}))} />
+          </div>
+          <div>
+            <label style={lbl}>Your Background (optional)</label>
+            <textarea style={{ ...inp, resize:'none', height:70, lineHeight:1.5 }} placeholder="Years of experience, key skills, past roles…" value={form.background} onChange={e => setForm(f=>({...f,background:e.target.value}))} />
+          </div>
+          <button onClick={generatePrep} disabled={loading} style={{ padding:'0.9rem', borderRadius:'1rem', border:'none', background: loading ? '#1e1e30' : 'linear-gradient(135deg,#38bdf8,#818cf8)', color: loading ? '#475569' : '#fff', fontWeight:900, fontSize:'0.95rem', cursor: loading ? 'default' : 'pointer' }}>
+            {loading ? '⏳ MAX is prepping you…' : '🚀 Generate Prep Guide'}
+          </button>
+          {prep && (
+            <div style={{ background:'rgba(56,189,248,0.07)', border:'1px solid rgba(56,189,248,0.2)', borderRadius:'1.25rem', padding:'1.25rem', fontSize:'0.83rem', color:'#cbd5e1', lineHeight:1.75, whiteSpace:'pre-wrap' }}>
+              {prep}
+            </div>
+          )}
+        </div>
+      )}
+
+      {view === 'mock' && (
+        <div style={{ display:'flex', flexDirection:'column', gap:'0.85rem' }}>
+          <p style={{ color:'#64748b', fontSize:'0.82rem', margin:0 }}>Pick a question or write your own, answer it, and MAX grades you.</p>
+          <div>
+            <label style={lbl}>Question</label>
+            <select style={{ ...inp, appearance:'none', marginBottom:'0.4rem' }} onChange={e => { if (e.target.value) setMockQ(e.target.value); }}>
+              <option value="">— Pick a common question —</option>
+              {SAMPLE_QUESTIONS.map(q => <option key={q} value={q}>{q}</option>)}
+            </select>
+            <input style={inp} placeholder="Or type your own question" value={mockQ} onChange={e => setMockQ(e.target.value)} />
+          </div>
+          <div>
+            <label style={lbl}>Your Answer</label>
+            <textarea style={{ ...inp, resize:'none', height:100, lineHeight:1.5 }} placeholder="Answer as if you're in the interview…" value={mockA} onChange={e => setMockA(e.target.value)} />
+          </div>
+          <button onClick={getFeedback} disabled={fbLoading} style={{ padding:'0.85rem', borderRadius:'1rem', border:'none', background: fbLoading ? '#1e1e30' : 'linear-gradient(135deg,#818cf8,#f472b6)', color: fbLoading ? '#475569' : '#fff', fontWeight:900, fontSize:'0.9rem', cursor: fbLoading ? 'default' : 'pointer' }}>
+            {fbLoading ? '⏳ Grading…' : '🎯 Get Feedback'}
+          </button>
+          {feedback && (
+            <div style={{ background:'rgba(129,140,248,0.08)', border:'1px solid rgba(129,140,248,0.2)', borderRadius:'1.25rem', padding:'1.25rem', fontSize:'0.83rem', color:'#cbd5e1', lineHeight:1.75, whiteSpace:'pre-wrap' }}>
+              {feedback}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Accounting Tab ────────────────────────────────────────────────────────────
+const ACCT_CATS = {
+  income:  ['Salary','Freelance','Business','Investment','Rental','Gift','Other Income'],
+  expense: ['Housing','Food','Transport','Utilities','Healthcare','Entertainment','Shopping','Education','Savings','Debt','Other'],
+};
+
+function AccountingTab() {
+  const [entries, setEntries] = useState([]);
+  const [summary, setSummary] = useState([]);
+  const [view, setView] = useState('dashboard'); // dashboard | add | history
+  const [form, setForm] = useState({ type:'expense', amount:'', category:'Food', description:'', entry_date:'' });
+  const [saving, setSaving] = useState(false);
+  const [currentMonth] = useState(() => new Date().toISOString().slice(0,7));
+
+  useEffect(() => { loadData(); }, []);
+
+  async function loadData() {
+    const [eRes, sRes] = await Promise.all([
+      fetch(`/api/accounting/entries?month=${currentMonth}`).then(r=>r.json()),
+      fetch('/api/accounting/summary').then(r=>r.json()),
+    ]);
+    if (Array.isArray(eRes)) setEntries(eRes);
+    if (Array.isArray(sRes)) setSummary(sRes);
+  }
+
+  async function addEntry() {
+    if (!form.amount || !form.category) return;
+    setSaving(true);
+    await fetch('/api/accounting/entries', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(form) });
+    setForm(f => ({ ...f, amount:'', description:'' }));
+    await loadData(); setSaving(false); setView('dashboard');
+  }
+
+  async function removeEntry(id) {
+    await fetch(`/api/accounting/entries/${id}`, { method:'DELETE' }); loadData();
+  }
+
+  const thisMonth = summary[0] || { income:0, expenses:0 };
+  const balance = parseFloat(thisMonth.income||0) - parseFloat(thisMonth.expenses||0);
+
+  const inp = { width:'100%', padding:'0.65rem 0.85rem', borderRadius:'0.7rem', border:'1px solid rgba(255,255,255,0.1)', background:'rgba(255,255,255,0.05)', color:'#fff', fontSize:'0.86rem', outline:'none', boxSizing:'border-box' };
+  const lbl = { fontSize:'0.66rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', display:'block', marginBottom:'0.3rem' };
+
+  return (
+    <div style={{ maxWidth:520, margin:'0 auto', padding:'2rem 1.25rem 6rem' }}>
+      <div style={{ textAlign:'center', marginBottom:'1.25rem' }}>
+        <div style={{ fontSize:'2.5rem', marginBottom:'0.35rem' }}>📊</div>
+        <h1 style={{ fontWeight:900, fontSize:'clamp(1.4rem,5vw,1.9rem)', margin:'0 0 0.3rem', background:'linear-gradient(90deg,#10b981,#38bdf8)', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent' }}>Accounting</h1>
+      </div>
+
+      {/* Sub-tabs */}
+      <div style={{ display:'flex', gap:'0.4rem', marginBottom:'1.25rem' }}>
+        {[['dashboard','📊'],['add','➕'],['history','📋']].map(([id,icon]) => (
+          <button key={id} onClick={() => setView(id)} style={{ flex:1, padding:'0.55rem', borderRadius:'0.7rem', border:'none', background: view===id ? 'linear-gradient(135deg,#10b981,#38bdf8)' : 'rgba(255,255,255,0.06)', color: view===id ? '#fff' : '#64748b', fontWeight:800, fontSize:'0.9rem', cursor:'pointer' }}>
+            {icon}
+          </button>
+        ))}
+      </div>
+
+      {view === 'dashboard' && (
+        <div style={{ display:'flex', flexDirection:'column', gap:'0.85rem' }}>
+          {/* Balance cards */}
+          <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:'0.5rem' }}>
+            {[
+              { label:'Income', value: parseFloat(thisMonth.income||0), color:'#10b981' },
+              { label:'Expenses', value: parseFloat(thisMonth.expenses||0), color:'#f87171' },
+              { label:'Balance', value: balance, color: balance >= 0 ? '#10b981' : '#f87171' },
+            ].map(c => (
+              <div key={c.label} style={{ background:'rgba(255,255,255,0.04)', border:'1px solid rgba(255,255,255,0.08)', borderRadius:'1rem', padding:'0.85rem 0.5rem', textAlign:'center' }}>
+                <div style={{ fontSize:'0.65rem', color:'#64748b', fontWeight:800, textTransform:'uppercase', letterSpacing:'0.05em', marginBottom:'0.3rem' }}>{c.label}</div>
+                <div style={{ fontSize:'1rem', fontWeight:900, color:c.color, fontVariantNumeric:'tabular-nums' }}>${Math.abs(c.value).toFixed(0)}</div>
+              </div>
+            ))}
+          </div>
+
+          {/* Monthly history */}
+          {summary.length > 0 && (
+            <div style={{ background:'rgba(255,255,255,0.03)', border:'1px solid rgba(255,255,255,0.07)', borderRadius:'1rem', padding:'0.9rem' }}>
+              <p style={{ fontSize:'0.68rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', margin:'0 0 0.65rem' }}>Monthly History</p>
+              {summary.map(m => {
+                const bal = parseFloat(m.income||0) - parseFloat(m.expenses||0);
+                return (
+                  <div key={m.month} style={{ display:'flex', alignItems:'center', gap:'0.5rem', padding:'0.4rem 0', borderBottom:'1px solid rgba(255,255,255,0.04)' }}>
+                    <span style={{ fontSize:'0.8rem', color:'#94a3b8', minWidth:60, fontVariantNumeric:'tabular-nums' }}>{m.month}</span>
+                    <span style={{ fontSize:'0.78rem', color:'#10b981', fontVariantNumeric:'tabular-nums', flex:1 }}>+${parseFloat(m.income||0).toFixed(0)}</span>
+                    <span style={{ fontSize:'0.78rem', color:'#f87171', fontVariantNumeric:'tabular-nums', flex:1 }}>-${parseFloat(m.expenses||0).toFixed(0)}</span>
+                    <span style={{ fontSize:'0.78rem', fontWeight:700, color: bal>=0 ? '#10b981' : '#f87171', fontVariantNumeric:'tabular-nums' }}>{bal>=0?'+':''}{bal.toFixed(0)}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* This month entries */}
+          {entries.slice(0,8).map(e => (
+            <div key={e.id} style={{ display:'flex', alignItems:'center', gap:'0.6rem', padding:'0.55rem 0.75rem', background:'rgba(255,255,255,0.03)', borderRadius:'0.75rem' }}>
+              <span style={{ fontSize:'1rem' }}>{e.type === 'income' ? '💚' : '🔴'}</span>
+              <div style={{ flex:1 }}>
+                <div style={{ fontSize:'0.83rem', color:'#f1f5f9', fontWeight:600 }}>{e.category}{e.description ? ` — ${e.description}` : ''}</div>
+                <div style={{ fontSize:'0.72rem', color:'#475569' }}>{e.entry_date}</div>
+              </div>
+              <span style={{ fontWeight:800, color: e.type==='income' ? '#10b981' : '#f87171', fontVariantNumeric:'tabular-nums', fontSize:'0.88rem' }}>
+                {e.type==='income'?'+':'-'}${parseFloat(e.amount).toFixed(2)}
+              </span>
+              <button onClick={() => removeEntry(e.id)} style={{ background:'none', border:'none', color:'#374151', cursor:'pointer', fontSize:'0.75rem' }}>✕</button>
+            </div>
+          ))}
+          {entries.length === 0 && <p style={{ textAlign:'center', color:'#374151', fontSize:'0.85rem', padding:'2rem 0' }}>No entries this month yet.</p>}
+        </div>
+      )}
+
+      {view === 'add' && (
+        <div style={{ display:'flex', flexDirection:'column', gap:'0.85rem' }}>
+          <div style={{ display:'flex', gap:'0.5rem' }}>
+            {['expense','income'].map(t => (
+              <button key={t} onClick={() => { setForm(f=>({...f, type:t, category: ACCT_CATS[t][0]})); }}
+                style={{ flex:1, padding:'0.6rem', borderRadius:'0.75rem', border:'none', background: form.type===t ? (t==='income'?'#10b981':'#ef4444') : 'rgba(255,255,255,0.06)', color:'#fff', fontWeight:800, fontSize:'0.85rem', cursor:'pointer' }}>
+                {t === 'income' ? '💚 Income' : '🔴 Expense'}
+              </button>
+            ))}
+          </div>
+          <div>
+            <label style={lbl}>Amount</label>
+            <input style={inp} type="number" placeholder="0.00" value={form.amount} onChange={e => setForm(f=>({...f,amount:e.target.value}))} />
+          </div>
+          <div>
+            <label style={lbl}>Category</label>
+            <select style={{ ...inp, appearance:'none' }} value={form.category} onChange={e => setForm(f=>({...f,category:e.target.value}))}>
+              {ACCT_CATS[form.type].map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </div>
+          <div>
+            <label style={lbl}>Description (optional)</label>
+            <input style={inp} placeholder="Grocery run, rent, etc." value={form.description} onChange={e => setForm(f=>({...f,description:e.target.value}))} />
+          </div>
+          <div>
+            <label style={lbl}>Date</label>
+            <input style={inp} type="date" value={form.entry_date || new Date().toISOString().slice(0,10)} onChange={e => setForm(f=>({...f,entry_date:e.target.value}))} />
+          </div>
+          <button onClick={addEntry} disabled={saving || !form.amount} style={{ padding:'0.85rem', borderRadius:'1rem', border:'none', background: saving ? '#1e1e30' : 'linear-gradient(135deg,#10b981,#38bdf8)', color: saving ? '#475569' : '#fff', fontWeight:900, fontSize:'0.92rem', cursor: saving ? 'default' : 'pointer' }}>
+            {saving ? 'Saving…' : 'Save Entry'}
+          </button>
+        </div>
+      )}
+
+      {view === 'history' && (
+        <div>
+          {entries.length === 0 && <p style={{ textAlign:'center', color:'#374151', fontSize:'0.85rem', padding:'2rem 0' }}>No entries this month.</p>}
+          {entries.map(e => (
+            <div key={e.id} style={{ display:'flex', alignItems:'center', gap:'0.6rem', padding:'0.6rem 0', borderBottom:'1px solid rgba(255,255,255,0.05)' }}>
+              <span style={{ fontSize:'0.9rem' }}>{e.type==='income'?'💚':'🔴'}</span>
+              <div style={{ flex:1 }}>
+                <div style={{ fontSize:'0.83rem', color:'#f1f5f9', fontWeight:600 }}>{e.category}{e.description ? ` — ${e.description}` : ''}</div>
+                <div style={{ fontSize:'0.7rem', color:'#475569' }}>{e.entry_date}</div>
+              </div>
+              <span style={{ fontWeight:800, color: e.type==='income'?'#10b981':'#f87171', fontVariantNumeric:'tabular-nums', fontSize:'0.85rem' }}>
+                {e.type==='income'?'+':'-'}${parseFloat(e.amount).toFixed(2)}
+              </span>
+              <button onClick={() => removeEntry(e.id)} style={{ background:'none', border:'none', color:'#374151', cursor:'pointer' }}>✕</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Grocery Tab ───────────────────────────────────────────────────────────────
+const GROCERY_CATS = ['Produce','Dairy','Meat','Bakery','Frozen','Beverages','Snacks','Household','Personal Care','Other'];
+
+function GroceryTab() {
+  const [items, setItems] = useState([]);
+  const [view, setView] = useState('list'); // list | store | coupons
+  const [newItem, setNewItem] = useState('');
+  const [newQty, setNewQty] = useState('');
+  const [newCat, setNewCat] = useState('Other');
+  const [storeName, setStoreName] = useState('');
+  const [coupons, setCoupons] = useState('');
+  const [couponLoading, setCouponLoading] = useState(false);
+
+  useEffect(() => { loadItems(); }, []);
+
+  async function loadItems() {
+    const r = await fetch('/api/grocery'); const d = await r.json();
+    if (Array.isArray(d)) setItems(d);
+  }
+
+  async function addItem() {
+    if (!newItem.trim()) return;
+    await fetch('/api/grocery', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ name: newItem.trim(), quantity: newQty || null, category: newCat }) });
+    setNewItem(''); setNewQty('');
+    loadItems();
+  }
+
+  async function toggle(id, checked) {
+    await fetch(`/api/grocery/${id}`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ checked: !checked }) });
+    loadItems();
+  }
+
+  async function remove(id) {
+    await fetch(`/api/grocery/${id}`, { method:'DELETE' }); loadItems();
+  }
+
+  async function uncheckAll() {
+    await fetch('/api/grocery/uncheck-all', { method:'POST' }); loadItems();
+  }
+
+  async function fetchCoupons() {
+    if (!storeName.trim()) { alert('Enter the store name first.'); return; }
+    setCouponLoading(true); setCoupons('');
+    const unchecked = items.filter(i => !i.checked).map(i => i.name);
+    const r = await fetch('/api/grocery/coupons', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ store: storeName, items: unchecked }) });
+    const d = await r.json();
+    setCoupons(d.coupons || d.error || 'No deals found.');
+    setCouponLoading(false);
+    setView('coupons');
+  }
+
+  const grouped = GROCERY_CATS.reduce((acc, cat) => {
+    const catItems = items.filter(i => i.category === cat && !i.checked);
+    if (catItems.length) acc[cat] = catItems;
+    return acc;
+  }, {});
+  const checked = items.filter(i => i.checked);
+  const total = items.length;
+  const doneCount = checked.length;
+
+  const inp = { padding:'0.6rem 0.8rem', borderRadius:'0.65rem', border:'1px solid rgba(255,255,255,0.1)', background:'rgba(255,255,255,0.05)', color:'#fff', fontSize:'0.85rem', outline:'none', boxSizing:'border-box' };
+
+  return (
+    <div style={{ maxWidth:520, margin:'0 auto', padding:'2rem 1.25rem 6rem' }}>
+      <div style={{ textAlign:'center', marginBottom:'1.25rem' }}>
+        <div style={{ fontSize:'2.5rem', marginBottom:'0.35rem' }}>🛒</div>
+        <h1 style={{ fontWeight:900, fontSize:'clamp(1.4rem,5vw,1.9rem)', margin:'0 0 0.3rem', background:'linear-gradient(90deg,#fbbf24,#10b981)', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent' }}>Grocery</h1>
+        {total > 0 && <p style={{ color:'#64748b', fontSize:'0.8rem', margin:0 }}>{doneCount}/{total} done</p>}
+      </div>
+
+      {/* Sub-tabs */}
+      <div style={{ display:'flex', gap:'0.4rem', marginBottom:'1.1rem' }}>
+        {[['list','🛒 List'],['store','🏪 At Store']].map(([id,label]) => (
+          <button key={id} onClick={() => setView(id)} style={{ flex:1, padding:'0.55rem', borderRadius:'0.7rem', border:'none', background: view===id||( view==='coupons'&&id==='store') ? 'linear-gradient(135deg,#fbbf24,#10b981)' : 'rgba(255,255,255,0.06)', color: view===id||( view==='coupons'&&id==='store') ? '#000' : '#64748b', fontWeight:800, fontSize:'0.82rem', cursor:'pointer' }}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* Add item row */}
+      {view === 'list' && (
+        <div style={{ display:'flex', gap:'0.4rem', marginBottom:'1rem', flexWrap:'wrap' }}>
+          <input style={{ ...inp, flex:2, minWidth:120 }} placeholder="Item name" value={newItem} onChange={e => setNewItem(e.target.value)} onKeyDown={e => e.key==='Enter' && addItem()} />
+          <input style={{ ...inp, width:60 }} placeholder="Qty" value={newQty} onChange={e => setNewQty(e.target.value)} />
+          <select style={{ ...inp, appearance:'none', flex:1, minWidth:90 }} value={newCat} onChange={e => setNewCat(e.target.value)}>
+            {GROCERY_CATS.map(c => <option key={c}>{c}</option>)}
+          </select>
+          <button onClick={addItem} style={{ padding:'0.6rem 1rem', borderRadius:'0.65rem', border:'none', background:'#fbbf24', color:'#000', fontWeight:900, fontSize:'0.85rem', cursor:'pointer', flexShrink:0 }}>+</button>
+        </div>
+      )}
+
+      {/* Grocery list grouped by category */}
+      {view === 'list' && (
+        <div>
+          {Object.entries(grouped).map(([cat, catItems]) => (
+            <div key={cat} style={{ marginBottom:'1rem' }}>
+              <p style={{ fontSize:'0.65rem', fontWeight:800, color:'#475569', textTransform:'uppercase', letterSpacing:'0.08em', margin:'0 0 0.4rem' }}>{cat}</p>
+              {catItems.map(item => (
+                <div key={item.id} style={{ display:'flex', alignItems:'center', gap:'0.6rem', padding:'0.55rem 0', borderBottom:'1px solid rgba(255,255,255,0.04)' }}>
+                  <button onClick={() => toggle(item.id, item.checked)} style={{ width:20, height:20, borderRadius:5, border:'2px solid rgba(255,255,255,0.2)', background:'transparent', cursor:'pointer', flexShrink:0 }} />
+                  <span style={{ flex:1, fontSize:'0.88rem', color:'#e2e8f0' }}>{item.name}{item.quantity ? ` (${item.quantity})` : ''}</span>
+                  <button onClick={() => remove(item.id)} style={{ background:'none', border:'none', color:'#374151', cursor:'pointer', fontSize:'0.75rem' }}>✕</button>
+                </div>
+              ))}
+            </div>
+          ))}
+
+          {checked.length > 0 && (
+            <div style={{ marginTop:'0.75rem' }}>
+              <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'0.4rem' }}>
+                <p style={{ fontSize:'0.65rem', fontWeight:800, color:'#374151', textTransform:'uppercase', letterSpacing:'0.08em', margin:0 }}>In Cart ✓</p>
+                <button onClick={uncheckAll} style={{ fontSize:'0.7rem', color:'#475569', background:'none', border:'none', cursor:'pointer', textDecoration:'underline' }}>Uncheck all</button>
+              </div>
+              {checked.map(item => (
+                <div key={item.id} style={{ display:'flex', alignItems:'center', gap:'0.6rem', padding:'0.45rem 0', opacity:0.45 }}>
+                  <button onClick={() => toggle(item.id, item.checked)} style={{ width:20, height:20, borderRadius:5, border:'none', background:'#10b981', cursor:'pointer', flexShrink:0, color:'#fff', fontSize:'0.7rem', fontWeight:900 }}>✓</button>
+                  <span style={{ flex:1, fontSize:'0.85rem', color:'#64748b', textDecoration:'line-through' }}>{item.name}</span>
+                  <button onClick={() => remove(item.id)} style={{ background:'none', border:'none', color:'#374151', cursor:'pointer', fontSize:'0.75rem' }}>✕</button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {items.length === 0 && <p style={{ textAlign:'center', color:'#374151', fontSize:'0.85rem', padding:'2.5rem 0' }}>List is empty — add your first item.</p>}
+        </div>
+      )}
+
+      {(view === 'store' || view === 'coupons') && (
+        <div style={{ display:'flex', flexDirection:'column', gap:'1rem' }}>
+          <div style={{ background:'rgba(251,191,36,0.08)', border:'1px solid rgba(251,191,36,0.25)', borderRadius:'1.1rem', padding:'1rem' }}>
+            <p style={{ fontSize:'0.7rem', fontWeight:800, color:'#92400e', textTransform:'uppercase', letterSpacing:'0.08em', margin:'0 0 0.5rem' }}>What store are you at?</p>
+            <div style={{ display:'flex', gap:'0.5rem' }}>
+              <input style={{ ...inp, flex:1 }} placeholder="Walmart, Target, Kroger…" value={storeName} onChange={e => setStoreName(e.target.value)} />
+              <button onClick={fetchCoupons} disabled={couponLoading} style={{ padding:'0.6rem 1rem', borderRadius:'0.7rem', border:'none', background: couponLoading ? '#1e1e30' : '#fbbf24', color: couponLoading ? '#475569' : '#000', fontWeight:900, fontSize:'0.82rem', cursor: couponLoading ? 'default' : 'pointer', flexShrink:0 }}>
+                {couponLoading ? '⏳' : '🏷️ Coupons'}
+              </button>
+            </div>
+          </div>
+
+          {/* Remaining items in store mode */}
+          <div>
+            <p style={{ fontSize:'0.68rem', fontWeight:800, color:'#64748b', textTransform:'uppercase', letterSpacing:'0.08em', margin:'0 0 0.5rem' }}>Still need ({items.filter(i=>!i.checked).length})</p>
+            {items.filter(i=>!i.checked).map(item => (
+              <div key={item.id} style={{ display:'flex', alignItems:'center', gap:'0.6rem', padding:'0.55rem 0.75rem', background:'rgba(255,255,255,0.03)', borderRadius:'0.75rem', marginBottom:'0.35rem' }}>
+                <button onClick={() => toggle(item.id, item.checked)} style={{ width:22, height:22, borderRadius:6, border:'2px solid rgba(251,191,36,0.4)', background:'transparent', cursor:'pointer', flexShrink:0 }} />
+                <span style={{ flex:1, fontSize:'0.88rem', color:'#e2e8f0' }}>{item.name}{item.quantity ? ` · ${item.quantity}` : ''}</span>
+                <span style={{ fontSize:'0.7rem', color:'#475569' }}>{item.category}</span>
+              </div>
+            ))}
+            {items.filter(i=>i.checked).length > 0 && (
+              <p style={{ fontSize:'0.78rem', color:'#10b981', marginTop:'0.5rem', textAlign:'center' }}>✓ {items.filter(i=>i.checked).length} item{items.filter(i=>i.checked).length!==1?'s':''} in cart</p>
+            )}
+          </div>
+
+          {coupons && (
+            <div style={{ background:'rgba(16,185,129,0.08)', border:'1px solid rgba(16,185,129,0.25)', borderRadius:'1.1rem', padding:'1.1rem', fontSize:'0.82rem', color:'#cbd5e1', lineHeight:1.7, whiteSpace:'pre-wrap' }}>
+              <p style={{ fontSize:'0.68rem', fontWeight:800, color:'#10b981', textTransform:'uppercase', letterSpacing:'0.08em', margin:'0 0 0.6rem' }}>🏷️ Deals at {storeName}</p>
+              {coupons}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Food Tab ──────────────────────────────────────────────────────────────────
+function FoodTab() {
+  const [view, setView] = useState('order'); // order | setup
+  const [creds, setCreds] = useState({ delivery_address: '', ue_email: '', ue_pass: '' });
+  const [configured, setConfigured] = useState(false);
+  const [restaurant, setRestaurant] = useState('');
+  const [itemsText, setItemsText] = useState('');
+  const [status, setStatus] = useState(null); // null | loading | result
+  const [result, setResult] = useState(null);
+  const [savingCreds, setSavingCreds] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/food/creds').then(r => r.json()).then(d => {
+      if (d.configured) {
+        setConfigured(true);
+        setCreds(c => ({ ...c, delivery_address: d.delivery_address || '', ue_email: d.ue_email || '' }));
+      }
+    }).catch(() => {});
+  }, []);
+
+  async function saveCreds() {
+    setSavingCreds(true);
+    try {
+      await fetch('/api/food/creds', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ delivery_address: creds.delivery_address, ue_email: creds.ue_email, ue_pass: creds.ue_pass || undefined }),
+      });
+      setConfigured(true);
+      setView('order');
+    } catch (e) { alert('Could not save settings.'); }
+    setSavingCreds(false);
+  }
+
+  async function placeOrder() {
+    const items = itemsText.split('\n').map(s => s.trim()).filter(Boolean);
+    if (!restaurant.trim() || !items.length) { alert('Enter restaurant and at least one item.'); return; }
+    setStatus('loading'); setResult(null);
+    try {
+      const r = await fetch('/api/food/order', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ restaurant: restaurant.trim(), items }),
+      });
+      const d = await r.json();
+      setResult(d); setStatus('done');
+    } catch (e) {
+      setResult({ error: e.message }); setStatus('done');
+    }
+  }
+
+  const inp = { width: '100%', padding: '0.7rem 0.9rem', borderRadius: '0.75rem', border: '1px solid rgba(255,255,255,0.1)', background: 'rgba(255,255,255,0.05)', color: '#fff', fontSize: '0.88rem', outline: 'none', boxSizing: 'border-box' };
+  const lbl = { fontSize: '0.68rem', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.08em', display: 'block', marginBottom: '0.35rem' };
+
+  if (view === 'setup') {
+    return (
+      <div style={{ maxWidth: 520, margin: '0 auto', padding: '2rem 1.25rem 6rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1.75rem' }}>
+          <button onClick={() => setView('order')} style={{ background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.1)', color: '#94a3b8', borderRadius: '0.6rem', padding: '0.4rem 0.8rem', cursor: 'pointer', fontSize: '0.82rem' }}>← Back</button>
+          <h2 style={{ fontWeight: 900, color: '#fff', fontSize: '1.1rem', margin: 0 }}>Uber Eats Setup</h2>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div>
+            <label style={lbl}>Delivery Address</label>
+            <input style={inp} value={creds.delivery_address} onChange={e => setCreds(c => ({ ...c, delivery_address: e.target.value }))} placeholder="123 Main St, City, State ZIP" />
+          </div>
+          <div>
+            <label style={lbl}>Uber Eats Email</label>
+            <input style={inp} type="email" value={creds.ue_email} onChange={e => setCreds(c => ({ ...c, ue_email: e.target.value }))} placeholder="you@email.com" />
+          </div>
+          <div>
+            <label style={lbl}>Uber Eats Password</label>
+            <input style={inp} type="password" value={creds.ue_pass} onChange={e => setCreds(c => ({ ...c, ue_pass: e.target.value }))} placeholder="Leave blank to keep existing" />
+          </div>
+          <p style={{ fontSize: '0.74rem', color: '#475569', lineHeight: 1.5, margin: 0 }}>
+            🔒 Your password is encrypted with AES-256 before storage. MAX uses it only to log into Uber Eats on your behalf.
+          </p>
+          <button onClick={saveCreds} disabled={savingCreds} style={{ padding: '0.85rem', borderRadius: '0.85rem', border: 'none', background: savingCreds ? '#1e1e30' : 'linear-gradient(135deg,#7c3aed,#ec4899)', color: savingCreds ? '#475569' : '#fff', fontWeight: 900, fontSize: '0.95rem', cursor: savingCreds ? 'default' : 'pointer' }}>
+            {savingCreds ? 'Saving…' : 'Save Settings'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ maxWidth: 520, margin: '0 auto', padding: '2rem 1.25rem 6rem' }}>
+      <div style={{ textAlign: 'center', marginBottom: '1.75rem' }}>
+        <div style={{ fontSize: '3rem', marginBottom: '0.4rem' }}>🍔</div>
+        <h1 style={{ fontWeight: 900, fontSize: 'clamp(1.5rem,5vw,2rem)', marginBottom: '0.35rem', background: 'linear-gradient(90deg,#f59e0b,#ef4444)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>Order Food</h1>
+        <p style={{ color: '#64748b', fontSize: '0.85rem' }}>Tell MAX what you want — it logs in and orders it.</p>
+      </div>
+
+      {!configured && (
+        <div style={{ background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.3)', borderRadius: '1rem', padding: '1rem', marginBottom: '1.25rem', display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+          <span style={{ fontSize: '1.25rem' }}>⚠️</span>
+          <div style={{ flex: 1, fontSize: '0.82rem', color: '#fcd34d' }}>Save your Uber Eats login first so MAX can order for you.</div>
+          <button onClick={() => setView('setup')} style={{ padding: '0.4rem 0.85rem', borderRadius: '0.6rem', background: '#f59e0b', border: 'none', color: '#000', fontWeight: 800, fontSize: '0.78rem', cursor: 'pointer', flexShrink: 0 }}>Setup</button>
+        </div>
+      )}
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        <div style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.09)', borderRadius: '1.25rem', padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div>
+            <label style={lbl}>Restaurant</label>
+            <input style={inp} value={restaurant} onChange={e => setRestaurant(e.target.value)} placeholder="McDonald's, Chipotle, Pizza Hut…" />
+          </div>
+          <div>
+            <label style={lbl}>Items — one per line</label>
+            <textarea value={itemsText} onChange={e => setItemsText(e.target.value)} placeholder={"Big Mac\nMedium fries\nLarge Coke"} style={{ ...inp, resize: 'none', height: 100, lineHeight: 1.6 }} />
+          </div>
+        </div>
+
+        <button onClick={placeOrder} disabled={status === 'loading' || !configured}
+          style={{ padding: '1rem', borderRadius: '1rem', border: 'none', background: status === 'loading' ? '#1e1e30' : 'linear-gradient(135deg,#f59e0b,#ef4444)', color: status === 'loading' ? '#475569' : '#fff', fontWeight: 900, fontSize: '1rem', cursor: (status === 'loading' || !configured) ? 'default' : 'pointer' }}>
+          {status === 'loading' ? '⏳ MAX is ordering…' : '🛵 Order Now'}
+        </button>
+
+        {status === 'loading' && (
+          <div style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.09)', borderRadius: '1rem', padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+            {['Logging into Uber Eats…','Searching for restaurant…','Finding your items…','Adding to cart…'].map((s, i) => (
+              <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', color: '#94a3b8', fontSize: '0.83rem' }}>
+                <span style={{ animation: 'spin 1.2s linear infinite', display: 'inline-block', fontSize: '0.9rem' }}>⏳</span> {s}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {status === 'done' && result && (
+          <div style={{ background: result.status === 'placed' ? 'rgba(16,185,129,0.1)' : result.error ? 'rgba(239,68,68,0.1)' : 'rgba(245,158,11,0.1)', border: `1px solid ${result.status === 'placed' ? 'rgba(16,185,129,0.3)' : result.error ? 'rgba(239,68,68,0.3)' : 'rgba(245,158,11,0.3)'}`, borderRadius: '1.25rem', padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+            <div style={{ fontSize: '1.75rem', textAlign: 'center' }}>{result.status === 'placed' ? '✅' : result.error ? '❌' : '🛒'}</div>
+            <p style={{ color: '#f1f5f9', fontWeight: 700, fontSize: '0.92rem', margin: 0, textAlign: 'center' }}>
+              {result.error || result.message}
+            </p>
+            {result.added?.length > 0 && (
+              <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
+                <span style={{ color: '#10b981', fontWeight: 700 }}>Added: </span>{result.added.join(', ')}
+              </div>
+            )}
+            {result.missed?.length > 0 && (
+              <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
+                <span style={{ color: '#f87171', fontWeight: 700 }}>Not found: </span>{result.missed.join(', ')}
+              </div>
+            )}
+            {result.restaurant_url && (
+              <a href={result.restaurant_url} target="_blank" rel="noreferrer"
+                style={{ display: 'block', textAlign: 'center', padding: '0.6rem', background: 'rgba(255,255,255,0.07)', borderRadius: '0.75rem', color: '#a78bfa', fontWeight: 700, fontSize: '0.82rem', textDecoration: 'none' }}>
+                Open in Uber Eats →
+              </a>
+            )}
+            <button onClick={() => { setStatus(null); setResult(null); }} style={{ padding: '0.6rem', borderRadius: '0.75rem', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', color: '#94a3b8', fontSize: '0.82rem', cursor: 'pointer', fontWeight: 700 }}>
+              New Order
+            </button>
+          </div>
+        )}
+
+        <button onClick={() => setView('setup')} style={{ background: 'transparent', border: 'none', color: '#475569', fontSize: '0.78rem', cursor: 'pointer', padding: '0.25rem', textDecoration: 'underline' }}>
+          ⚙️ {configured ? 'Update Uber Eats settings' : 'Add Uber Eats login'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ── Explain Tab (Universal Complexity Translator) ─────────────────────────────
+function ExplainTab() {
+  const [mode, setMode] = useState('paste'); // 'paste' | 'question'
+  const [content, setContent] = useState('');
+  const [question, setQuestion] = useState('');
+  const [level, setLevel] = useState('adult');
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState(null);
+
+  const LEVELS = [
+    { id: 'kid',     label: '🧒 Kid',     sub: '5th grade' },
+    { id: 'teen',    label: '🎒 Teen',    sub: '8th grade' },
+    { id: 'adult',   label: '👤 Adult',   sub: 'Plain English' },
+    { id: 'college', label: '🎓 College', sub: 'Nuanced' },
+    { id: 'expert',  label: '🔬 Expert',  sub: 'Technical' },
+  ];
+
+  async function run() {
+    setLoading(true); setResult(null);
+    try {
+      const r = await fetch('/api/explain', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: mode === 'paste' ? content : undefined, question: mode === 'question' ? question : undefined, level }),
+      });
+      setResult(await r.json());
+    } catch { setResult({ error: 'Failed. Try again.' }); }
+    setLoading(false);
+  }
+
+  const inp = { width: '100%', border: '1.5px solid #e2e8f0', borderRadius: '0.7rem', padding: '0.7rem 0.9rem', fontSize: '0.9rem', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit' };
+
+  return (
+    <div style={{ paddingTop: '1rem' }}>
+      <div style={{ marginBottom: '1rem' }}>
+        <h2 style={{ margin: '0 0 0.2rem', fontSize: '1.2rem', fontWeight: 800 }}>🔎 Explain It</h2>
+        <p style={{ margin: 0, fontSize: '0.78rem', color: '#64748b' }}>Paste anything confusing. MAX explains it at your level — and says when it's unsure.</p>
+      </div>
+
+      {!result && (
+        <>
+          {/* Mode toggle */}
+          <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem' }}>
+            {[['paste','📋 Paste text'],['question','❓ Ask a question']].map(([id, lbl]) => (
+              <button key={id} onClick={() => setMode(id)} style={{ flex: 1, background: mode === id ? '#1e1b4b' : '#f1f5f9', color: mode === id ? '#fff' : '#475569', border: 'none', borderRadius: '0.6rem', padding: '0.5rem', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer' }}>{lbl}</button>
+            ))}
+          </div>
+
+          {mode === 'paste'
+            ? <textarea value={content} onChange={e => setContent(e.target.value)} placeholder="Paste a legal clause, medical report, tax form, code, contract, article — anything confusing…" style={{ ...inp, minHeight: 130, resize: 'vertical', marginBottom: '0.75rem' }} />
+            : <input value={question} onChange={e => setQuestion(e.target.value)} onKeyDown={e => e.key === 'Enter' && run()} placeholder="What do you want explained? e.g. What is a variable rate mortgage?" style={{ ...inp, marginBottom: '0.75rem' }} />
+          }
+
+          {/* Level selector */}
+          <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.4rem' }}>Explain it like I'm…</div>
+          <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.9rem' }}>
+            {LEVELS.map(l => (
+              <button key={l.id} onClick={() => setLevel(l.id)} style={{ background: level === l.id ? '#1e1b4b' : '#f1f5f9', color: level === l.id ? '#fff' : '#475569', border: '1.5px solid', borderColor: level === l.id ? '#1e1b4b' : '#e2e8f0', borderRadius: '0.6rem', padding: '0.4rem 0.7rem', cursor: 'pointer', textAlign: 'center' }}>
+                <div style={{ fontWeight: 800, fontSize: '0.82rem' }}>{l.label}</div>
+                <div style={{ fontSize: '0.65rem', opacity: 0.7 }}>{l.sub}</div>
+              </button>
+            ))}
+          </div>
+
+          <button onClick={run} disabled={loading || (!content.trim() && !question.trim())} style={{ width: '100%', background: 'linear-gradient(135deg, #1e1b4b, #7c3aed)', color: '#fff', border: 'none', borderRadius: '0.7rem', padding: '0.7rem', fontWeight: 800, fontSize: '0.9rem', cursor: 'pointer' }}>
+            {loading ? 'Translating…' : '🔎 Explain This →'}
+          </button>
+        </>
+      )}
+
+      {loading && <div style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}><div style={{ fontSize: '2rem', animation: 'pulse 1.5s infinite', marginBottom: '0.5rem' }}>🧠</div><p style={{ margin: 0, fontWeight: 700 }}>Reading carefully…</p></div>}
+
+      {result && !result.error && (
+        <div>
+          {/* Confidence + uncertainty banner */}
+          {(result.uncertain_parts?.length > 0 || result.confidence < 80) && (
+            <div style={{ background: '#fff7ed', border: '1.5px solid #fde68a', borderRadius: '1rem', padding: '0.85rem 1rem', marginBottom: '0.75rem' }}>
+              <div style={{ fontWeight: 800, fontSize: '0.82rem', color: '#92400e', marginBottom: '0.35rem' }}>🤔 MAX isn't fully certain about these parts</div>
+              {result.uncertain_parts?.map((u, i) => <div key={i} style={{ fontSize: '0.8rem', color: '#78350f', marginBottom: '0.2rem', lineHeight: 1.45 }}>• {u}</div>)}
+              <div style={{ fontSize: '0.72rem', color: '#92400e', marginTop: '0.4rem', fontWeight: 600 }}>Confidence: {result.confidence}% — verify anything critical before acting on it.</div>
+            </div>
+          )}
+
+          {/* Summary */}
+          <div style={{ background: 'linear-gradient(135deg, #0f172a, #1e1b4b)', borderRadius: '1rem', padding: '1rem 1.1rem', marginBottom: '0.75rem', color: '#fff' }}>
+            <div style={{ fontSize: '0.7rem', color: 'rgba(255,255,255,0.5)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.3rem' }}>The Short Version</div>
+            <div style={{ fontSize: '0.9rem', lineHeight: 1.55 }}>{result.summary}</div>
+          </div>
+
+          {/* Full explanation */}
+          <div style={{ background: '#fff', border: '1.5px solid #e2e8f0', borderRadius: '1rem', padding: '1rem 1.1rem', marginBottom: '0.75rem' }}>
+            <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.5rem' }}>Full Explanation</div>
+            <div style={{ fontSize: '0.87rem', color: '#1e293b', lineHeight: 1.7, whiteSpace: 'pre-wrap' }}>{result.explanation}</div>
+          </div>
+
+          {/* Key terms */}
+          {result.key_terms?.length > 0 && (
+            <div style={{ background: '#f0f9ff', border: '1.5px solid #bae6fd', borderRadius: '1rem', padding: '0.9rem 1rem', marginBottom: '0.75rem' }}>
+              <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#0369a1', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.5rem' }}>Key Terms</div>
+              {result.key_terms.map((t, i) => (
+                <div key={i} style={{ marginBottom: '0.35rem' }}>
+                  <span style={{ fontWeight: 800, fontSize: '0.82rem', color: '#0c4a6e' }}>{t.term}: </span>
+                  <span style={{ fontSize: '0.82rem', color: '#334155' }}>{t.means}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Watch out + How to verify */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem', marginBottom: '0.75rem' }}>
+            {result.watch_out_for?.length > 0 && (
+              <div style={{ background: '#fef2f2', border: '1.5px solid #fca5a5', borderRadius: '1rem', padding: '0.85rem' }}>
+                <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#dc2626', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.4rem' }}>⚠️ Watch Out</div>
+                {result.watch_out_for.map((w, i) => <div key={i} style={{ fontSize: '0.77rem', color: '#991b1b', lineHeight: 1.4, marginBottom: '0.2rem' }}>• {w}</div>)}
+              </div>
+            )}
+            {result.how_to_verify?.length > 0 && (
+              <div style={{ background: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '1rem', padding: '0.85rem' }}>
+                <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#15803d', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.4rem' }}>✅ Verify With</div>
+                {result.how_to_verify.map((v, i) => <div key={i} style={{ fontSize: '0.77rem', color: '#166534', lineHeight: 1.4, marginBottom: '0.2rem' }}>• {v}</div>)}
+              </div>
+            )}
+          </div>
+
+          <button onClick={() => setResult(null)} style={{ width: '100%', background: '#f1f5f9', border: 'none', borderRadius: '0.7rem', padding: '0.65rem', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer', color: '#374151' }}>← Explain Something Else</button>
+        </div>
+      )}
+      {result?.error && <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '0.9rem', padding: '0.9rem', color: '#dc2626', fontSize: '0.85rem' }}>{result.error} <button onClick={() => setResult(null)} style={{ border: 'none', background: 'none', color: '#dc2626', cursor: 'pointer', fontWeight: 700 }}>Try again</button></div>}
+    </div>
+  );
+}
+
+// ── Negotiate Tab ──────────────────────────────────────────────────────────────
+function NegotiateTab() {
+  const [form, setForm] = useState({ situation: '', your_goal: '', their_position: '', context: '' });
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState(null);
+
+  const EXAMPLES = [
+    { situation: 'Salary negotiation for a new job offer', your_goal: '15% above their initial offer', their_position: 'They gave me an offer 10% below what I was expecting' },
+    { situation: 'Negotiating the price of a used car at a dealership', your_goal: 'Get $3,000 off the sticker price', their_position: 'The salesperson said the price is "firm"' },
+    { situation: 'Asking my landlord to fix issues before renewing my lease', your_goal: 'Get repairs done and keep rent the same', their_position: 'They want to raise rent 8%' },
+  ];
+
+  async function run() {
+    setLoading(true); setResult(null);
+    try {
+      const r = await fetch('/api/negotiate', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) });
+      setResult(await r.json());
+    } catch { setResult({ error: 'Failed. Try again.' }); }
+    setLoading(false);
+  }
+
+  const inp = (key, placeholder, multiline) => ({
+    value: form[key], onChange: e => setForm(f => ({ ...f, [key]: e.target.value })), placeholder,
+    style: { width: '100%', border: '1.5px solid #e2e8f0', borderRadius: '0.6rem', padding: '0.65rem 0.8rem', fontSize: '0.88rem', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit', resize: multiline ? 'vertical' : 'none', ...(multiline ? { minHeight: 70 } : {}) },
+  });
+
+  return (
+    <div style={{ paddingTop: '1rem' }}>
+      <div style={{ marginBottom: '1rem' }}>
+        <h2 style={{ margin: '0 0 0.2rem', fontSize: '1.2rem', fontWeight: 800 }}>🤝 Negotiate</h2>
+        <p style={{ margin: 0, fontSize: '0.78rem', color: '#64748b' }}>Salary, car, contract, rent — MAX builds your full strategy.</p>
+      </div>
+
+      {!result && (
+        <>
+          <div style={{ background: '#fff', borderRadius: '1rem', padding: '1rem', boxShadow: '0 1px 6px rgba(0,0,0,0.07)', marginBottom: '0.75rem' }}>
+            <div style={{ display: 'grid', gap: '0.6rem' }}>
+              <div><div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', marginBottom: '0.25rem' }}>What are you negotiating?</div><textarea {...inp('situation', 'e.g. Salary negotiation for a software engineering job at a startup', true)} /></div>
+              <div><div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', marginBottom: '0.25rem' }}>Your goal</div><input {...inp('your_goal', 'e.g. Get $10k more than their initial offer')} /></div>
+              <div><div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', marginBottom: '0.25rem' }}>What you know about their position (optional)</div><input {...inp('their_position', 'e.g. They said the budget is tight but really want to hire me')} /></div>
+              <div><div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', marginBottom: '0.25rem' }}>Any other context (optional)</div><input {...inp('context', 'e.g. I have a competing offer from another company')} /></div>
+            </div>
+            <button onClick={run} disabled={loading || !form.situation.trim()} style={{ width: '100%', marginTop: '0.75rem', background: 'linear-gradient(135deg, #14532d, #16a34a)', color: '#fff', border: 'none', borderRadius: '0.7rem', padding: '0.7rem', fontWeight: 800, fontSize: '0.9rem', cursor: 'pointer' }}>
+              {loading ? 'Building strategy…' : '🤝 Build My Strategy →'}
+            </button>
+          </div>
+
+          <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.4rem' }}>Quick starts</div>
+          {EXAMPLES.map((ex, i) => (
+            <button key={i} onClick={() => setForm(f => ({ ...f, ...ex }))} style={{ display: 'block', width: '100%', textAlign: 'left', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.7rem', padding: '0.6rem 0.85rem', marginBottom: '0.4rem', cursor: 'pointer', fontSize: '0.82rem', color: '#334155' }}>
+              🤝 {ex.situation}
+            </button>
+          ))}
+        </>
+      )}
+
+      {loading && <div style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}><div style={{ fontSize: '2rem', animation: 'pulse 1.5s infinite', marginBottom: '0.5rem' }}>⚖️</div><p style={{ margin: 0, fontWeight: 700 }}>Reading the room…</p></div>}
+
+      {result && !result.error && (
+        <div>
+          {/* Power read */}
+          <div style={{ background: 'linear-gradient(135deg, #14532d, #16a34a)', borderRadius: '1rem', padding: '1rem 1.1rem', marginBottom: '0.75rem', color: '#fff' }}>
+            <div style={{ fontSize: '0.7rem', color: 'rgba(255,255,255,0.6)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.3rem' }}>Power Read</div>
+            <div style={{ fontSize: '0.88rem', lineHeight: 1.5 }}>{result.power_read}</div>
+            {result.hidden_leverage && <div style={{ marginTop: '0.5rem', background: 'rgba(255,255,255,0.15)', borderRadius: '0.6rem', padding: '0.5rem 0.7rem', fontSize: '0.78rem' }}>💡 {result.hidden_leverage}</div>}
+          </div>
+
+          {/* Moves */}
+          {[
+            { label: '🎯 Your Opening Move', value: result.opening_move, bg: '#fff', border: '#e2e8f0' },
+            { label: '↩️ Their Likely Response', value: result.their_likely_response, bg: '#fef9c3', border: '#fde047', italic: true },
+            { label: '✅ Your Counter', value: result.your_counter, bg: '#f0fdf4', border: '#86efac' },
+            { label: '🚶 Walk Away When…', value: result.walk_away_point, bg: '#fef2f2', border: '#fca5a5' },
+          ].map((s, i) => s.value && (
+            <div key={i} style={{ background: s.bg, border: `1.5px solid ${s.border}`, borderRadius: '0.9rem', padding: '0.85rem 1rem', marginBottom: '0.55rem' }}>
+              <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.35rem' }}>{s.label}</div>
+              <div style={{ fontSize: '0.85rem', color: '#1e293b', lineHeight: 1.5, fontStyle: s.italic ? 'italic' : 'normal' }}>{s.value}</div>
+            </div>
+          ))}
+
+          {/* Phrases */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem', marginBottom: '0.75rem' }}>
+            {result.use_these_phrases?.length > 0 && (
+              <div style={{ background: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '1rem', padding: '0.85rem' }}>
+                <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#15803d', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.4rem' }}>✅ Use These</div>
+                {result.use_these_phrases.map((p, i) => <div key={i} style={{ fontSize: '0.77rem', color: '#166534', lineHeight: 1.4, marginBottom: '0.25rem', fontStyle: 'italic' }}>"{p}"</div>)}
+              </div>
+            )}
+            {result.never_say?.length > 0 && (
+              <div style={{ background: '#fef2f2', border: '1.5px solid #fca5a5', borderRadius: '1rem', padding: '0.85rem' }}>
+                <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#dc2626', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.4rem' }}>🚫 Never Say</div>
+                {result.never_say.map((p, i) => <div key={i} style={{ fontSize: '0.77rem', color: '#991b1b', lineHeight: 1.4, marginBottom: '0.25rem' }}>• {p}</div>)}
+              </div>
+            )}
+          </div>
+
+          {/* Red lines */}
+          {result.red_lines?.length > 0 && (
+            <div style={{ background: '#fff7ed', border: '1.5px solid #fed7aa', borderRadius: '1rem', padding: '0.9rem 1rem', marginBottom: '0.75rem' }}>
+              <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#c2410c', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.4rem' }}>🛑 Red Lines — Don't Agree To These</div>
+              {result.red_lines.map((r, i) => <div key={i} style={{ fontSize: '0.8rem', color: '#9a3412', lineHeight: 1.45, marginBottom: '0.2rem' }}>• {r}</div>)}
+            </div>
+          )}
+
+          <button onClick={() => setResult(null)} style={{ width: '100%', background: '#f1f5f9', border: 'none', borderRadius: '0.7rem', padding: '0.65rem', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer', color: '#374151' }}>← New Negotiation</button>
+        </div>
+      )}
+      {result?.error && <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '0.9rem', padding: '0.9rem', color: '#dc2626', fontSize: '0.85rem' }}>{result.error}</div>}
+    </div>
+  );
+}
+
+// ── What If Tab (Decision Time Machine) ───────────────────────────────────────
+function WhatIfTab() {
+  const [form, setForm] = useState({ decision: '', current_situation: '', context: '' });
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState(null);
+  const [openPeriod, setOpenPeriod] = useState('1_month');
+
+  async function run() {
+    setLoading(true); setResult(null);
+    try {
+      const r = await fetch('/api/whatif', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) });
+      setResult(await r.json());
+    } catch { setResult({ error: 'Failed. Try again.' }); }
+    setLoading(false);
+  }
+
+  const PERIODS = [
+    { id: '1_week', label: '1 Week' },
+    { id: '1_month', label: '1 Month' },
+    { id: '6_months', label: '6 Months' },
+    { id: '1_year', label: '1 Year' },
+  ];
+  const SCENARIO_COLORS = { best: '#16a34a', likely: '#2563eb', worst: '#dc2626' };
+  const SCENARIO_BG = { best: '#f0fdf4', likely: '#eff6ff', worst: '#fef2f2' };
+  const SCENARIO_LABELS = { best: '🚀 Best Case', likely: '📊 Most Likely', worst: '⚠️ Worst Case' };
+
+  return (
+    <div style={{ paddingTop: '1rem' }}>
+      <div style={{ marginBottom: '1rem' }}>
+        <h2 style={{ margin: '0 0 0.2rem', fontSize: '1.2rem', fontWeight: 800 }}>⏳ What If</h2>
+        <p style={{ margin: 0, fontSize: '0.78rem', color: '#64748b' }}>Describe a decision. MAX projects what happens over time — before you commit.</p>
+      </div>
+
+      {!result && (
+        <div style={{ background: '#fff', borderRadius: '1rem', padding: '1rem', boxShadow: '0 1px 6px rgba(0,0,0,0.07)' }}>
+          <div style={{ display: 'grid', gap: '0.6rem' }}>
+            <div>
+              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', marginBottom: '0.25rem' }}>What decision are you considering?</div>
+              <textarea value={form.decision} onChange={e => setForm(f => ({ ...f, decision: e.target.value }))} placeholder="e.g. Quit my job and start a freelance business&#10;e.g. Take out a $30k loan to buy equipment&#10;e.g. Move to a new city for a relationship" style={{ width: '100%', border: '1.5px solid #e2e8f0', borderRadius: '0.6rem', padding: '0.65rem 0.8rem', fontSize: '0.88rem', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit', resize: 'vertical', minHeight: 90 }} />
+            </div>
+            <div>
+              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', marginBottom: '0.25rem' }}>Your current situation (optional)</div>
+              <input value={form.current_situation} onChange={e => setForm(f => ({ ...f, current_situation: e.target.value }))} placeholder="e.g. Married, two kids, $15k savings, currently making $75k/yr" style={{ width: '100%', border: '1.5px solid #e2e8f0', borderRadius: '0.6rem', padding: '0.65rem 0.8rem', fontSize: '0.88rem', outline: 'none', boxSizing: 'border-box' }} />
+            </div>
+            <div>
+              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748b', marginBottom: '0.25rem' }}>Additional context (optional)</div>
+              <input value={form.context} onChange={e => setForm(f => ({ ...f, context: e.target.value }))} placeholder="e.g. I already have 3 potential clients lined up" style={{ width: '100%', border: '1.5px solid #e2e8f0', borderRadius: '0.6rem', padding: '0.65rem 0.8rem', fontSize: '0.88rem', outline: 'none', boxSizing: 'border-box' }} />
+            </div>
+          </div>
+          <button onClick={run} disabled={loading || !form.decision.trim()} style={{ width: '100%', marginTop: '0.75rem', background: 'linear-gradient(135deg, #1e1b4b, #4f46e5)', color: '#fff', border: 'none', borderRadius: '0.7rem', padding: '0.7rem', fontWeight: 800, fontSize: '0.9rem', cursor: 'pointer' }}>
+            {loading ? 'Projecting futures…' : '⏳ Project Outcomes →'}
+          </button>
+        </div>
+      )}
+
+      {loading && <div style={{ textAlign: 'center', padding: '2rem 1rem', marginTop: '0.75rem', color: '#64748b' }}><div style={{ fontSize: '2rem', animation: 'spin 2s linear infinite', marginBottom: '0.5rem' }}>⏳</div><p style={{ margin: 0, fontWeight: 700 }}>Running your futures…</p><p style={{ margin: '0.25rem 0 0', fontSize: '0.78rem' }}>Best case, likely, and worst case.</p></div>}
+
+      {result && !result.error && (
+        <div>
+          {/* Decision + tradeoff */}
+          <div style={{ background: 'linear-gradient(135deg, #1e1b4b, #312e81)', borderRadius: '1rem', padding: '1rem 1.2rem', marginBottom: '0.75rem', color: '#fff' }}>
+            <div style={{ fontSize: '0.7rem', color: 'rgba(255,255,255,0.5)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.25rem' }}>The Decision</div>
+            <div style={{ fontWeight: 800, fontSize: '0.92rem', marginBottom: '0.5rem' }}>{result.decision_summary}</div>
+            <div style={{ fontSize: '0.7rem', color: 'rgba(255,255,255,0.5)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.2rem' }}>The Real Tradeoff</div>
+            <div style={{ fontSize: '0.83rem', color: 'rgba(255,255,255,0.85)', lineHeight: 1.5 }}>{result.the_real_tradeoff}</div>
+          </div>
+
+          {/* Timeline nav */}
+          <div style={{ display: 'flex', gap: '0.4rem', marginBottom: '0.6rem' }}>
+            {PERIODS.map(p => (
+              <button key={p.id} onClick={() => setOpenPeriod(p.id)} style={{ flex: 1, background: openPeriod === p.id ? '#1e1b4b' : '#f1f5f9', color: openPeriod === p.id ? '#fff' : '#475569', border: 'none', borderRadius: '0.6rem', padding: '0.45rem 0.3rem', fontWeight: 700, fontSize: '0.75rem', cursor: 'pointer' }}>{p.label}</button>
+            ))}
+          </div>
+
+          {/* Scenario cards */}
+          {result.timeline?.[openPeriod] && (
+            <div style={{ display: 'grid', gap: '0.5rem', marginBottom: '0.75rem' }}>
+              {['best','likely','worst'].map(s => (
+                <div key={s} style={{ background: SCENARIO_BG[s], border: `1.5px solid`, borderColor: `${SCENARIO_COLORS[s]}40`, borderLeft: `4px solid ${SCENARIO_COLORS[s]}`, borderRadius: '0.9rem', padding: '0.8rem 1rem' }}>
+                  <div style={{ fontSize: '0.72rem', fontWeight: 800, color: SCENARIO_COLORS[s], textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.3rem' }}>{SCENARIO_LABELS[s]}</div>
+                  <div style={{ fontSize: '0.85rem', color: '#1e293b', lineHeight: 1.5 }}>{result.timeline[openPeriod][s]}</div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Pivotal variable */}
+          {result.pivotal_variable && (
+            <div style={{ background: '#faf5ff', border: '1.5px solid #e9d5ff', borderRadius: '1rem', padding: '0.9rem 1rem', marginBottom: '0.6rem' }}>
+              <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#7c3aed', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.3rem' }}>🎯 The Variable That Changes Everything</div>
+              <div style={{ fontSize: '0.85rem', color: '#4c1d95', lineHeight: 1.5 }}>{result.pivotal_variable}</div>
+            </div>
+          )}
+
+          {/* What if you wait */}
+          {result.what_if_you_wait && (
+            <div style={{ background: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '1rem', padding: '0.9rem 1rem', marginBottom: '0.6rem' }}>
+              <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.3rem' }}>⏸ If You Wait 30 Days…</div>
+              <div style={{ fontSize: '0.85rem', color: '#334155', lineHeight: 1.5 }}>{result.what_if_you_wait}</div>
+            </div>
+          )}
+
+          {/* MAX recommendation */}
+          {result.max_recommendation && (
+            <div style={{ background: '#0f172a', borderRadius: '1rem', padding: '0.9rem 1rem', marginBottom: '0.75rem', color: '#fff' }}>
+              <div style={{ fontSize: '0.7rem', fontWeight: 800, color: 'rgba(255,255,255,0.45)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.3rem' }}>MAX's Call</div>
+              <div style={{ fontSize: '0.88rem', lineHeight: 1.55, color: 'rgba(255,255,255,0.9)' }}>{result.max_recommendation}</div>
+            </div>
+          )}
+
+          {/* Irreversible elements */}
+          {result.irreversible_elements?.length > 0 && (
+            <div style={{ background: '#fff7ed', border: '1.5px solid #fed7aa', borderRadius: '1rem', padding: '0.85rem 1rem', marginBottom: '0.75rem' }}>
+              <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#c2410c', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.4rem' }}>🔒 Can't Undo</div>
+              {result.irreversible_elements.map((e, i) => <div key={i} style={{ fontSize: '0.8rem', color: '#9a3412', lineHeight: 1.4, marginBottom: '0.2rem' }}>• {e}</div>)}
+            </div>
+          )}
+
+          <button onClick={() => { setResult(null); setForm({ decision: '', current_situation: '', context: '' }); }} style={{ width: '100%', background: '#f1f5f9', border: 'none', borderRadius: '0.7rem', padding: '0.65rem', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer', color: '#374151' }}>← Try Another Decision</button>
+        </div>
+      )}
+      {result?.error && <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '0.9rem', padding: '0.9rem', color: '#dc2626', fontSize: '0.85rem', marginTop: '0.75rem' }}>{result.error}</div>}
+    </div>
+  );
+}
+
+// ── Invent Tab (Invention Engine) ─────────────────────────────────────────────
+function InventTab() {
+  const [mode, setMode] = useState('problem'); // 'problem' | 'combine'
+  const [problem, setProblem] = useState('');
+  const [fieldA, setFieldA] = useState('');
+  const [fieldB, setFieldB] = useState('');
+  const [context, setContext] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState(null);
+  const [expanded, setExpanded] = useState(null);
+
+  const FEASIBILITY_CONFIG = {
+    high:            { label: 'High',            color: '#16a34a', bg: '#f0fdf4' },
+    medium:          { label: 'Medium',          color: '#d97706', bg: '#fff7ed' },
+    low:             { label: 'Low',             color: '#dc2626', bg: '#fef2f2' },
+    very_speculative:{ label: 'Very Speculative', color: '#7c3aed', bg: '#faf5ff' },
+  };
+
+  async function run() {
+    setLoading(true); setResult(null); setExpanded(null);
+    try {
+      const r = await fetch('/api/invent', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ problem: mode === 'problem' ? problem : undefined, field_a: mode === 'combine' ? fieldA : undefined, field_b: mode === 'combine' ? fieldB : undefined, context }),
+      });
+      const d = await r.json();
+      setResult(d);
+      setExpanded(0);
+    } catch { setResult({ error: 'Failed. Try again.' }); }
+    setLoading(false);
+  }
+
+  const EXAMPLES_PROBLEM = [
+    'People forget to take their medication consistently',
+    'Small restaurants waste a lot of food every night',
+    'Remote workers feel isolated and disconnected from their team',
+  ];
+  const EXAMPLES_COMBINE = [
+    ['Beekeeping', 'Technology'],
+    ['Sleep science', 'Interior design'],
+    ['Ancient philosophy', 'App development'],
+  ];
+
+  const inp = { border: '1.5px solid #e2e8f0', borderRadius: '0.6rem', padding: '0.65rem 0.8rem', fontSize: '0.88rem', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit', width: '100%' };
+
+  return (
+    <div style={{ paddingTop: '1rem' }}>
+      <div style={{ marginBottom: '1rem' }}>
+        <h2 style={{ margin: '0 0 0.2rem', fontSize: '1.2rem', fontWeight: 800 }}>⚗️ Invent</h2>
+        <p style={{ margin: 0, fontSize: '0.78rem', color: '#64748b' }}>MAX combines ideas across fields to generate novel concepts — and labels what's proven vs. speculative.</p>
+      </div>
+
+      {!result && (
+        <>
+          <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem' }}>
+            {[['problem','🔧 Solve a problem'],['combine','⚡ Combine fields']].map(([id, lbl]) => (
+              <button key={id} onClick={() => setMode(id)} style={{ flex: 1, background: mode === id ? '#1e1b4b' : '#f1f5f9', color: mode === id ? '#fff' : '#475569', border: 'none', borderRadius: '0.6rem', padding: '0.5rem', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer' }}>{lbl}</button>
+            ))}
+          </div>
+
+          <div style={{ background: '#fff', borderRadius: '1rem', padding: '1rem', boxShadow: '0 1px 6px rgba(0,0,0,0.07)', marginBottom: '0.75rem' }}>
+            {mode === 'problem' ? (
+              <textarea value={problem} onChange={e => setProblem(e.target.value)} placeholder="Describe the problem you want to solve…&#10;&#10;e.g. People forget to take medication&#10;e.g. Small restaurants waste too much food&#10;e.g. Kids struggle to stay focused while studying" style={{ ...inp, minHeight: 100, resize: 'vertical', marginBottom: '0.5rem' }} />
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                <div><div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#64748b', marginBottom: '0.2rem' }}>Field A</div><input value={fieldA} onChange={e => setFieldA(e.target.value)} placeholder="e.g. Drones" style={inp} /></div>
+                <div><div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#64748b', marginBottom: '0.2rem' }}>Field B</div><input value={fieldB} onChange={e => setFieldB(e.target.value)} placeholder="e.g. Mental health" style={inp} /></div>
+              </div>
+            )}
+            <input value={context} onChange={e => setContext(e.target.value)} placeholder="Context (optional) — industry, constraints, target market…" style={{ ...inp, marginBottom: '0.75rem' }} />
+            <button onClick={run} disabled={loading || (mode === 'problem' ? !problem.trim() : !fieldA.trim())} style={{ width: '100%', background: 'linear-gradient(135deg, #1e1b4b, #7c3aed)', color: '#fff', border: 'none', borderRadius: '0.7rem', padding: '0.7rem', fontWeight: 800, fontSize: '0.9rem', cursor: 'pointer' }}>
+              {loading ? 'Inventing…' : '⚗️ Generate Ideas →'}
+            </button>
+          </div>
+
+          <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.4rem' }}>Try combining…</div>
+          {EXAMPLES_COMBINE.map(([a, b], i) => (
+            <button key={i} onClick={() => { setMode('combine'); setFieldA(a); setFieldB(b); }} style={{ display: 'block', width: '100%', textAlign: 'left', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.7rem', padding: '0.55rem 0.85rem', marginBottom: '0.35rem', cursor: 'pointer', fontSize: '0.82rem', color: '#334155' }}>
+              ⚡ {a} + {b}
+            </button>
+          ))}
+        </>
+      )}
+
+      {loading && <div style={{ textAlign: 'center', padding: '2rem', marginTop: '0.75rem' }}><div style={{ fontSize: '2.5rem', animation: 'spin 2s linear infinite', marginBottom: '0.5rem' }}>⚗️</div><p style={{ margin: 0, fontWeight: 700, color: '#1e293b' }}>Combining ideas across fields…</p><p style={{ margin: '0.25rem 0 0', fontSize: '0.78rem', color: '#64748b' }}>MAX is thinking across disciplines.</p></div>}
+
+      {result && !result.error && (
+        <div>
+          {/* Unexpected connection */}
+          {result.unexpected_connection && (
+            <div style={{ background: 'linear-gradient(135deg, #1e1b4b, #7c3aed)', borderRadius: '1rem', padding: '1rem 1.1rem', marginBottom: '0.75rem', color: '#fff' }}>
+              <div style={{ fontSize: '0.7rem', color: 'rgba(255,255,255,0.5)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.3rem' }}>⚡ Unexpected Connection</div>
+              <div style={{ fontSize: '0.88rem', lineHeight: 1.55 }}>{result.unexpected_connection}</div>
+            </div>
+          )}
+
+          {/* Invention cards */}
+          {(result.inventions || []).map((inv, i) => {
+            const fc = FEASIBILITY_CONFIG[inv.feasibility] || FEASIBILITY_CONFIG.medium;
+            const isOpen = expanded === i;
+            return (
+              <div key={i} style={{ background: '#fff', borderRadius: '1rem', marginBottom: '0.65rem', boxShadow: '0 1px 6px rgba(0,0,0,0.07)', overflow: 'hidden' }}>
+                <div onClick={() => setExpanded(isOpen ? null : i)} style={{ padding: '1rem 1.1rem', cursor: 'pointer' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontWeight: 900, fontSize: '0.95rem', color: '#1e293b' }}>{inv.name}</div>
+                      <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.15rem', fontStyle: 'italic' }}>{inv.tagline}</div>
+                    </div>
+                    <div style={{ background: fc.bg, color: fc.color, border: `1.5px solid ${fc.color}30`, borderRadius: '2rem', padding: '0.2rem 0.6rem', fontSize: '0.7rem', fontWeight: 700, flexShrink: 0 }}>{fc.label}</div>
+                  </div>
+                </div>
+                {isOpen && (
+                  <div style={{ borderTop: '1px solid #f1f5f9', padding: '0.85rem 1.1rem' }}>
+                    <div style={{ fontSize: '0.84rem', color: '#334155', lineHeight: 1.65, whiteSpace: 'pre-wrap', marginBottom: '0.75rem' }}>{inv.concept}</div>
+                    {[
+                      { label: '🔗 Inspired By', val: inv.inspired_by },
+                      { label: '🏪 Closest Existing', val: inv.what_exists_already },
+                      { label: '✨ What\'s New', val: inv.what_is_new },
+                      { label: '🎯 Feasibility', val: inv.feasibility_reason },
+                      { label: '👣 First Step', val: inv.first_step, highlight: true },
+                    ].filter(s => s.val).map((s, j) => (
+                      <div key={j} style={{ marginBottom: '0.5rem', background: s.highlight ? '#f0fdf4' : '#f8fafc', borderRadius: '0.6rem', padding: '0.55rem 0.7rem' }}>
+                        <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#475569', marginBottom: '0.15rem' }}>{s.label}</div>
+                        <div style={{ fontSize: '0.81rem', color: '#1e293b', lineHeight: 1.45 }}>{s.val}</div>
+                      </div>
+                    ))}
+                    <div style={{ fontSize: '0.68rem', color: '#94a3b8', fontStyle: 'italic', marginTop: '0.25rem' }}>Labels in the concept: [FACT] = proven · [POSSIBLE] = feasible but unbuilt · [SPECULATIVE] = unproven · [NEEDS RESEARCH] = MAX uncertain</div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          <button onClick={() => { setResult(null); setProblem(''); setFieldA(''); setFieldB(''); setContext(''); }} style={{ width: '100%', background: '#f1f5f9', border: 'none', borderRadius: '0.7rem', padding: '0.65rem', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer', color: '#374151' }}>← Invent Something Else</button>
+        </div>
+      )}
+      {result?.error && <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '0.9rem', padding: '0.9rem', color: '#dc2626', fontSize: '0.85rem', marginTop: '0.75rem' }}>{result.error}</div>}
+    </div>
+  );
+}
+
+// ── Life Dashboard Tab ────────────────────────────────────────────────────────
+function LifeTab() {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [actLog, setActLog] = useState([]);
+  const [showLog, setShowLog] = useState(false);
+  const [clearingLog, setClearingLog] = useState(false);
+
+  useEffect(() => { load(); }, []);
+
+  async function load() {
+    setLoading(true);
+    try {
+      const r = await fetch('/api/life-dashboard', { credentials: 'include' });
+      const d = await r.json();
+      setData(d);
+      setActLog(d.recent_activity || []);
+    } catch {}
+    setLoading(false);
+  }
+
+  async function clearLog() {
+    setClearingLog(true);
+    try {
+      await fetch('/api/activity', { method: 'DELETE', credentials: 'include' });
+      setActLog([]);
+    } catch {}
+    setClearingLog(false);
+  }
+
+  const PRIORITY_COLORS = { high: '#dc2626', medium: '#d97706', low: '#64748b' };
+  const PRIORITY_BG     = { high: '#fef2f2', medium: '#fff7ed', low: '#f8fafc' };
+  const PRIORITY_BORDER = { high: '#fca5a5', medium: '#fed7aa', low: '#e2e8f0' };
+  const CAT_ICONS = {
+    projects: '🗂', money: '💰', health: '🏃', learning: '📚',
+    personal: '🧘', home: '🏠', family: '👨‍👩‍👧', urgent: '🚨', general: '•',
+  };
+
+  if (loading) return (
+    <div style={{ paddingTop: '3rem', textAlign: 'center' }}>
+      <div style={{ fontSize: '2.5rem', animation: 'pulse 1.5s infinite', marginBottom: '0.75rem' }}>🌐</div>
+      <p style={{ fontWeight: 700, color: '#1e293b', margin: 0 }}>MAX is mapping your life…</p>
+      <p style={{ color: '#94a3b8', fontSize: '0.78rem', margin: '0.25rem 0 0' }}>Pulling together everything it knows about you.</p>
+    </div>
+  );
+
+  if (!data) return (
+    <div style={{ paddingTop: '2rem', textAlign: 'center', color: '#94a3b8' }}>
+      <p>Could not load dashboard. <button onClick={load} style={{ border: 'none', background: 'none', color: '#7c3aed', cursor: 'pointer', fontWeight: 700 }}>Try again</button></p>
+    </div>
+  );
+
+  const { greeting, attention_items = [], wins = [], quiet_zones = [], max_insight, stats = {} } = data;
+
+  return (
+    <div style={{ paddingTop: '1rem' }}>
+
+      {/* Hero greeting */}
+      <div style={{ background: 'linear-gradient(135deg, #0f172a, #1e1b4b, #312e81)', borderRadius: '1.25rem', padding: '1.25rem 1.5rem', marginBottom: '1.1rem', color: '#fff', position: 'relative', overflow: 'hidden' }}>
+        <div style={{ position: 'absolute', top: -20, right: -20, width: 100, height: 100, background: 'rgba(124,58,237,0.2)', borderRadius: '50%' }} />
+        <div style={{ fontSize: '0.72rem', color: 'rgba(255,255,255,0.5)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: '0.3rem' }}>
+          {new Date().toLocaleDateString('en-US', { weekday:'long', month:'long', day:'numeric' })}
+        </div>
+        <div style={{ fontSize: '1.35rem', fontWeight: 900, lineHeight: 1.2, position: 'relative' }}>{greeting}</div>
+
+        {/* Stat pills */}
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.9rem' }}>
+          {[
+            { label: `${stats.active_projects} projects`, icon: '🗂' },
+            { label: `${stats.open_tasks} tasks`, icon: '✅' },
+            stats.net !== 0 && { label: `$${Math.abs(stats.net).toFixed(0)} ${stats.net >= 0 ? 'ahead' : 'over'}`, icon: stats.net >= 0 ? '📈' : '📉' },
+            stats.grocery_items > 0 && { label: `${stats.grocery_items} grocery`, icon: '🛒' },
+            stats.memory_facts > 0 && { label: `${stats.memory_facts} memories`, icon: '🧠' },
+          ].filter(Boolean).map((s, i) => (
+            <div key={i} style={{ background: 'rgba(255,255,255,0.1)', borderRadius: '2rem', padding: '0.2rem 0.6rem', fontSize: '0.72rem', fontWeight: 600, color: 'rgba(255,255,255,0.85)' }}>
+              {s.icon} {s.label}
+            </div>
+          ))}
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.5rem' }}>
+          <button onClick={load} style={{ background: 'rgba(255,255,255,0.12)', border: 'none', borderRadius: '0.5rem', padding: '0.3rem 0.65rem', fontSize: '0.72rem', fontWeight: 600, color: 'rgba(255,255,255,0.7)', cursor: 'pointer' }}>🔄 Refresh</button>
+        </div>
+      </div>
+
+      {/* MAX Insight */}
+      {max_insight && (
+        <div style={{ background: '#faf5ff', border: '1.5px solid #e9d5ff', borderRadius: '1rem', padding: '0.85rem 1rem', marginBottom: '1rem' }}>
+          <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#7c3aed', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.3rem' }}>💡 MAX Noticed</div>
+          <div style={{ fontSize: '0.85rem', color: '#4c1d95', lineHeight: 1.55 }}>{max_insight}</div>
+        </div>
+      )}
+
+      {/* Attention Items */}
+      {attention_items.length > 0 && (
+        <div style={{ marginBottom: '1rem' }}>
+          <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.5rem' }}>What Needs Your Attention</div>
+          {attention_items.map((item, i) => (
+            <div key={item.id || i} style={{
+              background: PRIORITY_BG[item.priority] || '#f8fafc',
+              border: `1.5px solid ${PRIORITY_BORDER[item.priority] || '#e2e8f0'}`,
+              borderLeft: `4px solid ${PRIORITY_COLORS[item.priority] || '#94a3b8'}`,
+              borderRadius: '0.9rem', padding: '0.9rem 1rem', marginBottom: '0.55rem',
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
+                <div style={{ flex: 1 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.25rem' }}>
+                    <span style={{ fontSize: '1rem' }}>{CAT_ICONS[item.category] || '•'}</span>
+                    <span style={{ fontWeight: 800, fontSize: '0.9rem', color: '#1e293b' }}>{item.title}</span>
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: '#475569', lineHeight: 1.45, marginBottom: '0.35rem' }}>{item.why}</div>
+                  {item.action && (
+                    <div style={{ fontSize: '0.76rem', fontWeight: 700, color: PRIORITY_COLORS[item.priority] || '#64748b' }}>→ {item.action}</div>
+                  )}
+                </div>
+                {item.confidence && (
+                  <div style={{ flexShrink: 0, textAlign: 'center', minWidth: 38 }}>
+                    <div style={{ fontSize: '0.75rem', fontWeight: 900, color: item.confidence >= 80 ? '#16a34a' : item.confidence >= 60 ? '#d97706' : '#94a3b8' }}>{item.confidence}%</div>
+                    <div style={{ fontSize: '0.6rem', color: '#94a3b8', fontWeight: 600 }}>sure</div>
+                  </div>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Wins + Quiet Zones */}
+      {(wins.length > 0 || quiet_zones.length > 0) && (
+        <div style={{ display: 'grid', gridTemplateColumns: wins.length && quiet_zones.length ? '1fr 1fr' : '1fr', gap: '0.6rem', marginBottom: '1rem' }}>
+          {wins.length > 0 && (
+            <div style={{ background: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '1rem', padding: '0.85rem' }}>
+              <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#15803d', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.4rem' }}>🏆 Going Well</div>
+              {wins.map((w, i) => <div key={i} style={{ fontSize: '0.78rem', color: '#166534', lineHeight: 1.4, marginBottom: '0.2rem' }}>• {w}</div>)}
+            </div>
+          )}
+          {quiet_zones.length > 0 && (
+            <div style={{ background: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '1rem', padding: '0.85rem' }}>
+              <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.4rem' }}>✅ Handled</div>
+              {quiet_zones.map((q, i) => <div key={i} style={{ fontSize: '0.78rem', color: '#64748b', lineHeight: 1.4, marginBottom: '0.2rem' }}>• {q}</div>)}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Empty state */}
+      {attention_items.length === 0 && (
+        <div style={{ background: '#f8fafc', border: '1.5px dashed #e2e8f0', borderRadius: '1rem', padding: '1.5rem', textAlign: 'center', marginBottom: '1rem' }}>
+          <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>🌱</div>
+          <p style={{ margin: 0, fontWeight: 700, color: '#1e293b' }}>Nothing urgent right now</p>
+          <p style={{ margin: '0.25rem 0 0', fontSize: '0.78rem', color: '#94a3b8' }}>Add memories, projects, or notes and MAX will start surfacing what matters.</p>
+        </div>
+      )}
+
+      {/* Activity Log */}
+      <div style={{ marginBottom: '1rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+          <button onClick={() => setShowLog(s => !s)} style={{ background: 'none', border: 'none', fontWeight: 800, fontSize: '0.72rem', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.08em', cursor: 'pointer' }}>
+            📋 Activity Log {showLog ? '▲' : '▼'}
+          </button>
+          {showLog && actLog.length > 0 && (
+            <button onClick={clearLog} disabled={clearingLog} style={{ background: 'none', border: 'none', color: '#ef4444', fontSize: '0.72rem', fontWeight: 600, cursor: 'pointer' }}>{clearingLog ? 'Clearing…' : 'Clear log'}</button>
+          )}
+        </div>
+
+        {showLog && (
+          <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.9rem', overflow: 'hidden' }}>
+            {actLog.length === 0 ? (
+              <div style={{ padding: '1rem', textAlign: 'center', color: '#94a3b8', fontSize: '0.8rem' }}>No activity recorded yet.</div>
+            ) : (
+              <div style={{ maxHeight: 260, overflowY: 'auto' }}>
+                {actLog.map((a, i) => (
+                  <div key={i} style={{ display: 'flex', gap: '0.6rem', padding: '0.55rem 0.9rem', borderBottom: i < actLog.length - 1 ? '1px solid #f1f5f9' : 'none', alignItems: 'flex-start' }}>
+                    <span style={{ fontSize: '0.7rem', color: '#94a3b8', flexShrink: 0, paddingTop: '0.1rem', minWidth: 60, fontVariantNumeric: 'tabular-nums' }}>
+                      {new Date(a.created_at).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' })}
+                    </span>
+                    <div>
+                      <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#334155' }}>{a.action}</span>
+                      {a.detail && <span style={{ fontSize: '0.78rem', color: '#64748b', marginLeft: '0.35rem' }}>{a.detail}</span>}
+                      <span style={{ fontSize: '0.68rem', color: '#94a3b8', marginLeft: '0.35rem', textTransform: 'uppercase' }}>{a.category}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── Idea Tab ──────────────────────────────────────────────────────────────────
+function IdeaTab() {
+  const [idea, setIdea] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState(null);
+  const [followupAnswers, setFollowupAnswers] = useState({});
+  const [followupMode, setFollowupMode] = useState(false);
+  const [deepLoading, setDeepLoading] = useState(false);
+  const resultRef = React.useRef(null);
+
+  const VERDICT_CONFIG = {
+    go:    { label: 'Go For It',   color: '#16a34a', bg: 'linear-gradient(135deg, #14532d, #16a34a)', icon: '🚀' },
+    maybe: { label: 'Think Twice', color: '#d97706', bg: 'linear-gradient(135deg, #78350f, #d97706)', icon: '🤔' },
+    pass:  { label: 'Hard Pass',   color: '#dc2626', bg: 'linear-gradient(135deg, #7f1d1d, #dc2626)', icon: '🛑' },
+  };
+
+  async function evaluate(isDeepDive = false) {
+    if (!idea.trim()) return;
+    isDeepDive ? setDeepLoading(true) : setLoading(true);
+    setResult(null);
+    try {
+      const r = await fetch('/api/idea/evaluate', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          idea,
+          followup_answers: isDeepDive ? followupAnswers : undefined,
+        }),
+      });
+      const d = await r.json();
+      setResult(d);
+      setFollowupMode(false);
+      setTimeout(() => resultRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
+    } catch {
+      setResult({ error: 'Something went wrong. Try again.' });
+    }
+    isDeepDive ? setDeepLoading(false) : setLoading(false);
+  }
+
+  function reset() {
+    setIdea(''); setResult(null); setFollowupAnswers({}); setFollowupMode(false);
+  }
+
+  const vc = result ? (VERDICT_CONFIG[result.verdict] || VERDICT_CONFIG.maybe) : null;
+
+  return (
+    <div style={{ paddingTop: '1rem' }}>
+      <div style={{ marginBottom: '1rem' }}>
+        <h2 style={{ margin: '0 0 0.2rem', fontSize: '1.2rem', fontWeight: 800 }}>💡 Idea Advisor</h2>
+        <p style={{ margin: 0, fontSize: '0.78rem', color: '#64748b' }}>MAX gives you the honest truth — not hype.</p>
+      </div>
+
+      {/* Input */}
+      {!result && (
+        <div style={{ background: '#fff', borderRadius: '1rem', padding: '1rem', boxShadow: '0 1px 6px rgba(0,0,0,0.07)', marginBottom: '1rem' }}>
+          <textarea
+            value={idea}
+            onChange={e => setIdea(e.target.value)}
+            placeholder="Describe your idea…&#10;&#10;e.g. I want to start a food truck that sells gourmet grilled cheese sandwiches downtown&#10;e.g. I'm thinking about quitting my job to sell digital templates online&#10;e.g. Building an app that connects dog owners with local dog walkers"
+            style={{ width: '100%', border: 'none', outline: 'none', resize: 'none', fontSize: '0.92rem', lineHeight: 1.65, color: '#1e293b', background: 'transparent', fontFamily: 'inherit', minHeight: 130, boxSizing: 'border-box' }}
+          />
+          <div style={{ borderTop: '1px solid #f1f5f9', paddingTop: '0.75rem', marginTop: '0.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>MAX will be direct. No cheerleading.</span>
+            <button
+              onClick={() => evaluate(false)}
+              disabled={!idea.trim() || loading}
+              style={{ background: idea.trim() ? 'linear-gradient(135deg, #1e1b4b, #7c3aed)' : '#e2e8f0', color: idea.trim() ? '#fff' : '#94a3b8', border: 'none', borderRadius: '0.7rem', padding: '0.6rem 1.3rem', fontWeight: 800, fontSize: '0.9rem', cursor: idea.trim() ? 'pointer' : 'default' }}
+            >
+              {loading ? 'Thinking…' : 'Evaluate →'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {loading && (
+        <div style={{ background: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '1rem', padding: '2rem', textAlign: 'center', color: '#64748b' }}>
+          <div style={{ fontSize: '2rem', marginBottom: '0.5rem', animation: 'pulse 1.5s infinite' }}>🧠</div>
+          <p style={{ margin: 0, fontWeight: 700, color: '#1e293b' }}>MAX is thinking honestly…</p>
+          <p style={{ margin: '0.25rem 0 0', fontSize: '0.78rem' }}>No sugarcoating.</p>
+        </div>
+      )}
+
+      {/* Results */}
+      {result && !result.error && (
+        <div ref={resultRef}>
+          {/* Verdict hero */}
+          <div style={{ background: vc.bg, borderRadius: '1.25rem', padding: '1.25rem 1.5rem', marginBottom: '1rem', color: '#fff' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.4rem' }}>
+              <span style={{ fontSize: '1.6rem' }}>{vc.icon}</span>
+              <div>
+                <div style={{ fontSize: '0.7rem', color: 'rgba(255,255,255,0.65)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em' }}>MAX's Verdict</div>
+                <div style={{ fontSize: '1.3rem', fontWeight: 900 }}>{vc.label}</div>
+              </div>
+              <div style={{ marginLeft: 'auto', textAlign: 'right' }}>
+                <div style={{ fontSize: '2.2rem', fontWeight: 900, lineHeight: 1 }}>{result.score}<span style={{ fontSize: '1rem', opacity: 0.7 }}>/10</span></div>
+              </div>
+            </div>
+            <div style={{ fontSize: '0.9rem', fontWeight: 600, color: 'rgba(255,255,255,0.92)', lineHeight: 1.4, marginBottom: '0.35rem' }}>{result.verdict_headline}</div>
+            {result.score_reason && <div style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.7)' }}>{result.score_reason}</div>}
+          </div>
+
+          {/* MAX's Take */}
+          {result.max_take && (
+            <div style={{ background: '#1e1b4b', borderRadius: '1rem', padding: '1rem 1.1rem', marginBottom: '0.75rem', color: '#fff' }}>
+              <div style={{ fontSize: '0.7rem', color: 'rgba(255,255,255,0.5)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.4rem' }}>MAX's Take</div>
+              <div style={{ fontSize: '0.88rem', lineHeight: 1.65, color: 'rgba(255,255,255,0.9)' }}>{result.max_take}</div>
+            </div>
+          )}
+
+          {/* The Real Question */}
+          {result.the_real_question && (
+            <div style={{ background: '#fffbeb', border: '1.5px solid #fde68a', borderRadius: '1rem', padding: '0.9rem 1.1rem', marginBottom: '0.75rem' }}>
+              <div style={{ fontSize: '0.7rem', fontWeight: 700, color: '#92400e', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '0.35rem' }}>The Real Question</div>
+              <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#1e293b', lineHeight: 1.5 }}>"{result.the_real_question}"</div>
+            </div>
+          )}
+
+          {/* Pros and Cons side by side */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem', marginBottom: '0.75rem' }}>
+            {/* Pros */}
+            <div style={{ background: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '1rem', padding: '0.9rem' }}>
+              <div style={{ fontWeight: 800, fontSize: '0.82rem', color: '#15803d', marginBottom: '0.5rem' }}>✅ Pros</div>
+              {(result.pros || []).map((p, i) => (
+                <div key={i} style={{ fontSize: '0.78rem', color: '#166534', lineHeight: 1.45, marginBottom: '0.35rem', paddingLeft: '0.6rem', borderLeft: '2px solid #86efac' }}>{p}</div>
+              ))}
+            </div>
+            {/* Cons */}
+            <div style={{ background: '#fef2f2', border: '1.5px solid #fca5a5', borderRadius: '1rem', padding: '0.9rem' }}>
+              <div style={{ fontWeight: 800, fontSize: '0.82rem', color: '#dc2626', marginBottom: '0.5rem' }}>❌ Cons</div>
+              {(result.cons || []).map((c, i) => (
+                <div key={i} style={{ fontSize: '0.78rem', color: '#991b1b', lineHeight: 1.45, marginBottom: '0.35rem', paddingLeft: '0.6rem', borderLeft: '2px solid #fca5a5' }}>{c}</div>
+              ))}
+            </div>
+          </div>
+
+          {/* Risks */}
+          {(result.risks || []).length > 0 && (
+            <div style={{ background: '#fff7ed', border: '1.5px solid #fed7aa', borderRadius: '1rem', padding: '0.9rem 1rem', marginBottom: '0.75rem' }}>
+              <div style={{ fontWeight: 800, fontSize: '0.82rem', color: '#c2410c', marginBottom: '0.5rem' }}>⚠️ Risks to Know</div>
+              {result.risks.map((r, i) => (
+                <div key={i} style={{ fontSize: '0.8rem', color: '#9a3412', lineHeight: 1.5, marginBottom: '0.3rem' }}>• {r}</div>
+              ))}
+            </div>
+          )}
+
+          {/* Follow-up questions */}
+          {(result.follow_up_questions || []).length > 0 && !followupMode && (
+            <div style={{ background: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '1rem', padding: '0.9rem 1rem', marginBottom: '0.75rem' }}>
+              <div style={{ fontWeight: 800, fontSize: '0.82rem', color: '#1e293b', marginBottom: '0.4rem' }}>🤔 MAX wants to know more</div>
+              {result.follow_up_questions.map((q, i) => (
+                <div key={i} style={{ fontSize: '0.8rem', color: '#475569', marginBottom: '0.25rem' }}>• {q}</div>
+              ))}
+              <button
+                onClick={() => setFollowupMode(true)}
+                style={{ background: '#1e1b4b', color: '#fff', border: 'none', borderRadius: '0.6rem', padding: '0.45rem 0.9rem', fontWeight: 700, fontSize: '0.78rem', cursor: 'pointer', marginTop: '0.6rem' }}
+              >
+                Answer &amp; get deeper analysis →
+              </button>
+            </div>
+          )}
+
+          {/* Follow-up answer form */}
+          {followupMode && (result.follow_up_questions || []).length > 0 && (
+            <div style={{ background: '#f8fafc', border: '1.5px solid #c7d2fe', borderRadius: '1rem', padding: '1rem', marginBottom: '0.75rem' }}>
+              <div style={{ fontWeight: 800, fontSize: '0.88rem', color: '#1e293b', marginBottom: '0.75rem' }}>Answer MAX's questions for a deeper read:</div>
+              {result.follow_up_questions.map((q, i) => (
+                <div key={i} style={{ marginBottom: '0.75rem' }}>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '0.3rem' }}>{q}</div>
+                  <input
+                    value={followupAnswers[q] || ''}
+                    onChange={e => setFollowupAnswers(a => ({ ...a, [q]: e.target.value }))}
+                    placeholder="Your answer…"
+                    style={{ width: '100%', border: '1.5px solid #e2e8f0', borderRadius: '0.6rem', padding: '0.55rem 0.75rem', fontSize: '0.85rem', outline: 'none', boxSizing: 'border-box' }}
+                  />
+                </div>
+              ))}
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <button
+                  onClick={() => evaluate(true)}
+                  disabled={deepLoading}
+                  style={{ background: 'linear-gradient(135deg, #1e1b4b, #7c3aed)', color: '#fff', border: 'none', borderRadius: '0.6rem', padding: '0.6rem 1.1rem', fontWeight: 800, fontSize: '0.85rem', cursor: 'pointer' }}
+                >
+                  {deepLoading ? 'Re-evaluating…' : '🔍 Go deeper'}
+                </button>
+                <button onClick={() => setFollowupMode(false)} style={{ background: '#e2e8f0', border: 'none', borderRadius: '0.6rem', padding: '0.6rem 0.9rem', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer', color: '#374151' }}>Cancel</button>
+              </div>
+            </div>
+          )}
+
+          {/* Actions */}
+          <button onClick={reset} style={{ background: 'linear-gradient(135deg, #1e1b4b, #7c3aed)', color: '#fff', border: 'none', borderRadius: '0.7rem', padding: '0.7rem 1.2rem', fontWeight: 800, fontSize: '0.9rem', cursor: 'pointer', width: '100%' }}>
+            💡 Evaluate Another Idea
+          </button>
+        </div>
+      )}
+
+      {result?.error && (
+        <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '1rem', padding: '1rem', color: '#dc2626', fontSize: '0.85rem', marginBottom: '0.75rem' }}>
+          {result.error}
+          <button onClick={reset} style={{ display: 'block', marginTop: '0.5rem', background: 'none', border: 'none', color: '#dc2626', textDecoration: 'underline', cursor: 'pointer', fontSize: '0.82rem' }}>Try again</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Mission Tab (Autonomous Agent) ────────────────────────────────────────────
+function MissionTab() {
+  const [phase, setPhase] = useState('input'); // input | clarifying | running | needs_approval | complete | error
+  const [goal, setGoal] = useState('');
+  const [questions, setQuestions] = useState([]);
+  const [answers, setAnswers] = useState({});
+  const [log, setLog] = useState([]);
+  const [needsApproval, setNeedsApproval] = useState([]);
+  const [summary, setSummary] = useState('');
+  const [planSummary, setPlanSummary] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [approved, setApproved] = useState([]);
+  const logRef = React.useRef(null);
+
+  // Example missions the user can tap
+  const EXAMPLES = [
+    'Write a business plan for my plumbing company',
+    'Plan my kitchen renovation project',
+    'Help me prepare for a job interview at a tech company',
+    'Research the best CRM tools for small contractors',
+    'Create a social media strategy for my landscaping business',
+    'Draft a professional email to follow up with a client who hasn\'t paid',
+    'Build a weekly budget plan for a family of 4',
+    'Research electric vehicles under $40,000',
+  ];
+
+  async function runAgent(currentPhase = 'start', currentAnswers = {}) {
+    setLoading(true);
+    if (currentPhase === 'start') setPhase('running');
+    try {
+      const r = await fetch('/api/agent/run', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          goal,
+          answers: currentAnswers,
+          approved,
+          phase: currentPhase,
+        }),
+      });
+      const d = await r.json();
+      if (d.phase === 'clarify') {
+        setQuestions(d.questions || []);
+        setAnswers({});
+        setPhase('clarifying');
+      } else if (d.phase === 'complete' || d.phase === 'needs_approval') {
+        setLog(d.log || []);
+        setNeedsApproval(d.needs_approval || []);
+        setSummary(d.summary || '');
+        setPlanSummary(d.plan_summary || '');
+        setPhase(d.phase);
+        setTimeout(() => logRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
+      } else if (d.phase === 'error') {
+        setSummary(d.error || 'Something went wrong.');
+        setPhase('error');
+      }
+    } catch {
+      setSummary('Connection error. Please try again.');
+      setPhase('error');
+    }
+    setLoading(false);
+  }
+
+  function handleApprove(stepId) {
+    const next = [...approved, stepId];
+    setApproved(next);
+    const remaining = needsApproval.filter(s => !next.includes(s.id));
+    setNeedsApproval(remaining);
+    if (remaining.length === 0) {
+      // re-run with all approved
+      runAgent('start', answers);
+    }
+  }
+
+  function reset() {
+    setPhase('input'); setGoal(''); setQuestions([]); setAnswers({});
+    setLog([]); setNeedsApproval([]); setSummary(''); setPlanSummary(''); setApproved([]);
+  }
+
+  const TOOL_ICONS = {
+    research: '🔍', draft: '✍️', analyze: '🧠', save_note: '📝',
+    save_memory: '🧠', create_project: '🗂', email_draft: '📬',
+    web_action: '🌐', human: '👤',
+  };
+  const STATUS_ICON = { done: '✅', error: '❌', pending_approval: '⏳', human_required: '👤' };
+  const STATUS_COLOR = { done: '#22c55e', error: '#ef4444', pending_approval: '#f59e0b', human_required: '#94a3b8' };
+
+  return (
+    <div style={{ paddingTop: '1rem' }}>
+      {/* Header */}
+      <div style={{ marginBottom: '1.25rem' }}>
+        <h2 style={{ margin: '0 0 0.2rem', fontSize: '1.25rem', fontWeight: 800 }}>🚀 Mission Mode</h2>
+        <p style={{ margin: 0, fontSize: '0.78rem', color: '#64748b' }}>Give MAX a goal. It plans, executes, and reports back.</p>
+      </div>
+
+      {/* ── INPUT PHASE ── */}
+      {phase === 'input' && (
+        <div>
+          <div style={{ background: '#fff', borderRadius: '1rem', padding: '1rem', boxShadow: '0 1px 6px rgba(0,0,0,0.07)', marginBottom: '1rem' }}>
+            <textarea
+              value={goal}
+              onChange={e => setGoal(e.target.value)}
+              placeholder="Tell MAX what you want to accomplish…&#10;&#10;e.g. Build a website for my plumbing company&#10;e.g. Plan my kitchen renovation&#10;e.g. Draft a follow-up email to a client who hasn't paid"
+              style={{ width: '100%', border: 'none', outline: 'none', resize: 'none', fontSize: '0.95rem', lineHeight: 1.6, color: '#1e293b', background: 'transparent', fontFamily: 'inherit', minHeight: 100, boxSizing: 'border-box' }}
+            />
+            <div style={{ borderTop: '1px solid #f1f5f9', paddingTop: '0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.25rem' }}>
+              <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>MAX will ask only what it needs, then get to work.</span>
+              <button
+                onClick={() => runAgent('start')}
+                disabled={!goal.trim() || loading}
+                style={{ background: goal.trim() ? 'linear-gradient(135deg, #7c3aed, #4f46e5)' : '#e2e8f0', color: goal.trim() ? '#fff' : '#94a3b8', border: 'none', borderRadius: '0.7rem', padding: '0.6rem 1.2rem', fontWeight: 800, fontSize: '0.9rem', cursor: goal.trim() ? 'pointer' : 'default', transition: 'all 0.2s' }}
+              >
+                Launch →
+              </button>
+            </div>
+          </div>
+
+          {/* Example missions */}
+          <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.5rem' }}>Try asking MAX to…</div>
+          <div style={{ display: 'grid', gap: '0.4rem' }}>
+            {EXAMPLES.map((ex, i) => (
+              <button key={i} onClick={() => setGoal(ex)} style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.7rem', padding: '0.55rem 0.85rem', textAlign: 'left', fontSize: '0.82rem', color: '#334155', cursor: 'pointer', transition: 'background 0.15s' }}>
+                {ex}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ── RUNNING PHASE ── */}
+      {phase === 'running' && (
+        <div style={{ background: 'linear-gradient(135deg, #1e1b4b, #4c1d95)', borderRadius: '1.25rem', padding: '2rem', textAlign: 'center', color: '#fff' }}>
+          <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem', animation: 'spin 2s linear infinite' }}>⚙️</div>
+          <p style={{ margin: 0, fontWeight: 800, fontSize: '1.05rem' }}>MAX is working on it…</p>
+          <p style={{ margin: '0.4rem 0 0', fontSize: '0.82rem', color: 'rgba(255,255,255,0.7)', lineHeight: 1.5, maxWidth: 280, marginLeft: 'auto', marginRight: 'auto' }}>{goal}</p>
+        </div>
+      )}
+
+      {/* ── CLARIFYING PHASE ── */}
+      {phase === 'clarifying' && (
+        <div>
+          <div style={{ background: 'linear-gradient(135deg, #0c4a6e, #0ea5e9)', borderRadius: '1rem', padding: '1rem 1.2rem', marginBottom: '1rem', color: '#fff' }}>
+            <div style={{ fontWeight: 700, fontSize: '0.95rem', marginBottom: '0.25rem' }}>MAX has a couple of quick questions</div>
+            <div style={{ fontSize: '0.8rem', color: 'rgba(255,255,255,0.8)' }}>{goal}</div>
+          </div>
+          <div style={{ display: 'grid', gap: '0.75rem', marginBottom: '1rem' }}>
+            {questions.map((q, i) => (
+              <div key={i} style={{ background: '#fff', borderRadius: '0.9rem', padding: '0.9rem 1rem', boxShadow: '0 1px 6px rgba(0,0,0,0.07)' }}>
+                <div style={{ fontWeight: 700, fontSize: '0.85rem', color: '#1e293b', marginBottom: '0.5rem' }}>{q}</div>
+                <input
+                  value={answers[q] || ''}
+                  onChange={e => setAnswers(a => ({ ...a, [q]: e.target.value }))}
+                  placeholder="Your answer…"
+                  style={{ width: '100%', border: '1.5px solid #e2e8f0', borderRadius: '0.6rem', padding: '0.55rem 0.75rem', fontSize: '0.88rem', outline: 'none', boxSizing: 'border-box' }}
+                />
+              </div>
+            ))}
+          </div>
+          <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <button
+              onClick={() => { setPhase('running'); runAgent('clarify', answers); }}
+              disabled={loading || questions.some(q => !answers[q]?.trim())}
+              style={{ flex: 1, background: 'linear-gradient(135deg, #7c3aed, #4f46e5)', color: '#fff', border: 'none', borderRadius: '0.7rem', padding: '0.7rem', fontWeight: 800, fontSize: '0.9rem', cursor: 'pointer' }}
+            >
+              {loading ? 'Working…' : 'Let MAX proceed →'}
+            </button>
+            <button onClick={reset} style={{ background: '#e2e8f0', border: 'none', borderRadius: '0.7rem', padding: '0.7rem 1rem', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer', color: '#374151' }}>Cancel</button>
+          </div>
+        </div>
+      )}
+
+      {/* ── RESULTS (complete or needs_approval) ── */}
+      {(phase === 'complete' || phase === 'needs_approval') && (
+        <div ref={logRef}>
+          {/* Status bar */}
+          <div style={{ background: phase === 'complete' ? 'linear-gradient(135deg, #14532d, #16a34a)' : 'linear-gradient(135deg, #78350f, #f59e0b)', borderRadius: '1rem', padding: '1rem 1.2rem', marginBottom: '1rem', color: '#fff' }}>
+            <div style={{ fontWeight: 800, fontSize: '0.95rem', marginBottom: '0.15rem' }}>
+              {phase === 'complete' ? '✅ Mission Complete' : '⏳ Waiting on Your Approval'}
+            </div>
+            <div style={{ fontSize: '0.82rem', color: 'rgba(255,255,255,0.85)', lineHeight: 1.5 }}>{summary}</div>
+          </div>
+
+          {/* Goal recap */}
+          <div style={{ fontSize: '0.75rem', color: '#94a3b8', fontWeight: 600, marginBottom: '0.5rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Goal</div>
+          <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#1e293b', marginBottom: '1rem', padding: '0.5rem 0.75rem', background: '#f8fafc', borderRadius: '0.6rem' }}>{goal}</div>
+
+          {/* Approval items */}
+          {needsApproval.length > 0 && (
+            <div style={{ marginBottom: '1rem' }}>
+              <div style={{ fontSize: '0.75rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.5rem' }}>Needs Your Go-Ahead</div>
+              {needsApproval.map(step => (
+                <div key={step.id} style={{ background: '#fffbeb', border: '1.5px solid #fde68a', borderRadius: '1rem', padding: '0.9rem 1rem', marginBottom: '0.6rem' }}>
+                  <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start', justifyContent: 'space-between' }}>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#1e293b' }}>{TOOL_ICONS[step.tool] || '•'} {step.title}</div>
+                      <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.2rem' }}>{step.description}</div>
+                      {step.params?.content && (
+                        <div style={{ marginTop: '0.5rem', background: '#fff', border: '1px solid #e2e8f0', borderRadius: '0.6rem', padding: '0.6rem 0.75rem', fontSize: '0.78rem', color: '#334155', whiteSpace: 'pre-wrap', lineHeight: 1.5, maxHeight: 120, overflow: 'auto' }}>{step.params.content}</div>
+                      )}
+                    </div>
+                    <button onClick={() => handleApprove(step.id)} style={{ background: '#16a34a', color: '#fff', border: 'none', borderRadius: '0.6rem', padding: '0.5rem 0.9rem', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer', flexShrink: 0 }}>Approve</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Execution log */}
+          <div style={{ fontSize: '0.75rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.5rem' }}>What MAX Did</div>
+          {log.map((step, i) => (
+            <details key={i} style={{ background: '#fff', borderRadius: '0.9rem', marginBottom: '0.5rem', boxShadow: '0 1px 6px rgba(0,0,0,0.06)', overflow: 'hidden' }}>
+              <summary style={{ padding: '0.85rem 1rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.6rem', listStyle: 'none', userSelect: 'none' }}>
+                <span style={{ fontSize: '1rem' }}>{STATUS_ICON[step.status] || '•'}</span>
+                <span style={{ fontSize: '0.88rem', fontWeight: 700, color: '#1e293b', flex: 1 }}>
+                  {TOOL_ICONS[step.tool] || '•'} {step.title}
+                </span>
+                <span style={{ fontSize: '0.7rem', fontWeight: 600, color: STATUS_COLOR[step.status] || '#94a3b8', background: `${STATUS_COLOR[step.status]}18` || '#f1f5f9', padding: '0.15rem 0.5rem', borderRadius: '2rem' }}>
+                  {step.status === 'done' ? 'Done' : step.status === 'pending_approval' ? 'Pending' : step.status === 'human_required' ? 'Your action' : 'Error'}
+                </span>
+              </summary>
+              <div style={{ borderTop: '1px solid #f1f5f9', padding: '0.75rem 1rem' }}>
+                <div style={{ fontSize: '0.78rem', color: '#64748b', marginBottom: step.result ? '0.5rem' : 0 }}>{step.description}</div>
+                {step.result && (
+                  <div style={{ fontSize: '0.82rem', color: '#1e293b', lineHeight: 1.65, whiteSpace: 'pre-wrap', background: '#f8fafc', borderRadius: '0.6rem', padding: '0.65rem 0.8rem' }}>
+                    {step.result}
+                  </div>
+                )}
+              </div>
+            </details>
+          ))}
+
+          <button onClick={reset} style={{ background: 'linear-gradient(135deg, #7c3aed, #4f46e5)', color: '#fff', border: 'none', borderRadius: '0.7rem', padding: '0.7rem 1.2rem', fontWeight: 800, fontSize: '0.9rem', cursor: 'pointer', width: '100%', marginTop: '0.5rem' }}>
+            🚀 New Mission
+          </button>
+        </div>
+      )}
+
+      {/* ── ERROR ── */}
+      {phase === 'error' && (
+        <div>
+          <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '1rem', padding: '1rem', color: '#dc2626', marginBottom: '1rem' }}>{summary}</div>
+          <button onClick={reset} style={{ background: '#e2e8f0', border: 'none', borderRadius: '0.7rem', padding: '0.65rem 1.2rem', fontWeight: 700, fontSize: '0.88rem', cursor: 'pointer', color: '#374151' }}>← Try Again</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Memory Tab ────────────────────────────────────────────────────────────────
+function MemoryTab() {
+  const [memories, setMemories] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [key, setKey] = useState('');
+  const [value, setValue] = useState('');
+  const [category, setCategory] = useState('general');
+  const [freeText, setFreeText] = useState('');
+  const [extracting, setExtracting] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [view, setView] = useState('list'); // 'list' | 'add' | 'extract'
+  const [filter, setFilter] = useState('all');
+
+  const CATS = ['general','personal','work','health','preferences','goals','people','places'];
+
+  useEffect(() => { loadMemories(); }, []);
+
+  async function loadMemories() {
+    setLoading(true);
+    try {
+      const r = await fetch('/api/memory', { credentials: 'include' });
+      const d = await r.json();
+      setMemories(d.memories || []);
+    } catch {}
+    setLoading(false);
+  }
+
+  async function saveMemory() {
+    if (!key.trim() || !value.trim()) return;
+    setSaving(true);
+    try {
+      await fetch('/api/memory', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: key.trim(), value: value.trim(), category }),
+      });
+      setKey(''); setValue(''); setCategory('general');
+      setView('list');
+      await loadMemories();
+    } catch {}
+    setSaving(false);
+  }
+
+  async function deleteMemory(id) {
+    try {
+      await fetch(`/api/memory/${id}`, { method: 'DELETE', credentials: 'include' });
+      setMemories(m => m.filter(x => x.id !== id));
+    } catch {}
+  }
+
+  async function extractFromText() {
+    if (!freeText.trim()) return;
+    setExtracting(true);
+    try {
+      const r = await fetch('/api/memory/extract', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: freeText }),
+      });
+      const d = await r.json();
+      setFreeText('');
+      setView('list');
+      await loadMemories();
+      if (d.saved) alert(`MAX remembered ${d.saved} new ${d.saved === 1 ? 'fact' : 'facts'} about you.`);
+    } catch {}
+    setExtracting(false);
+  }
+
+  const displayed = filter === 'all' ? memories : memories.filter(m => m.category === filter);
+
+  const card = { background: '#fff', borderRadius: '1rem', padding: '1rem', marginBottom: '0.75rem', boxShadow: '0 1px 6px rgba(0,0,0,0.07)', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' };
+  const btn = (bg, c='#fff') => ({ background: bg, color: c, border: 'none', borderRadius: '0.6rem', padding: '0.55rem 1.1rem', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer' });
+  const inp = { width: '100%', borderRadius: '0.6rem', border: '1.5px solid #e2e8f0', padding: '0.6rem 0.8rem', fontSize: '0.9rem', outline: 'none', boxSizing: 'border-box' };
+
+  return (
+    <div style={{ paddingTop: '1rem' }}>
+      {/* Header */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+        <div>
+          <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800 }}>🧠 Memory</h2>
+          <p style={{ margin: 0, fontSize: '0.78rem', color: '#64748b' }}>{memories.length} facts stored</p>
+        </div>
+        <div style={{ display: 'flex', gap: '0.5rem' }}>
+          <button onClick={() => setView('extract')} style={btn('#7c3aed')}>✨ Tell MAX</button>
+          <button onClick={() => setView(view === 'add' ? 'list' : 'add')} style={btn(view === 'add' ? '#64748b' : '#0ea5e9')}>{view === 'add' ? 'Cancel' : '+ Add'}</button>
+        </div>
+      </div>
+
+      {/* Extract free text */}
+      {view === 'extract' && (
+        <div style={{ background: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '1rem', padding: '1rem', marginBottom: '1rem' }}>
+          <p style={{ margin: '0 0 0.5rem', fontWeight: 700, fontSize: '0.9rem' }}>Tell MAX about yourself — anything at all</p>
+          <p style={{ margin: '0 0 0.75rem', fontSize: '0.78rem', color: '#475569' }}>MAX will extract and remember the key facts automatically.</p>
+          <textarea
+            value={freeText}
+            onChange={e => setFreeText(e.target.value)}
+            placeholder="e.g. I'm a 34-year-old plumber in Denver. I have two dogs named Rex and Luna. I prefer morning appointments and I'm allergic to shellfish..."
+            style={{ ...inp, height: 100, resize: 'vertical', fontFamily: 'inherit' }}
+          />
+          <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem' }}>
+            <button onClick={extractFromText} disabled={extracting || !freeText.trim()} style={btn('#16a34a')}>{extracting ? 'Extracting…' : '✨ Extract & Remember'}</button>
+            <button onClick={() => { setView('list'); setFreeText(''); }} style={btn('#e2e8f0', '#374151')}>Cancel</button>
+          </div>
+        </div>
+      )}
+
+      {/* Add form */}
+      {view === 'add' && (
+        <div style={{ background: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '1rem', padding: '1rem', marginBottom: '1rem' }}>
+          <div style={{ display: 'grid', gap: '0.5rem' }}>
+            <input value={key} onChange={e => setKey(e.target.value)} placeholder="Fact name (e.g. Favorite color)" style={inp} />
+            <input value={value} onChange={e => setValue(e.target.value)} placeholder="Value (e.g. Deep blue)" style={inp} />
+            <select value={category} onChange={e => setCategory(e.target.value)} style={inp}>
+              {CATS.map(c => <option key={c} value={c}>{c.charAt(0).toUpperCase()+c.slice(1)}</option>)}
+            </select>
+          </div>
+          <button onClick={saveMemory} disabled={saving || !key.trim() || !value.trim()} style={{ ...btn('#0ea5e9'), marginTop: '0.75rem', width: '100%' }}>{saving ? 'Saving…' : 'Save Memory'}</button>
+        </div>
+      )}
+
+      {/* Filter chips */}
+      <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
+        {['all', ...CATS].map(c => (
+          <button key={c} onClick={() => setFilter(c)} style={{ background: filter === c ? '#7c3aed' : '#e2e8f0', color: filter === c ? '#fff' : '#374151', border: 'none', borderRadius: '2rem', padding: '0.25rem 0.7rem', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer' }}>
+            {c === 'all' ? `All (${memories.length})` : c}
+          </button>
+        ))}
+      </div>
+
+      {/* Memory list */}
+      {loading ? (
+        <div style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8' }}>Loading memories…</div>
+      ) : displayed.length === 0 ? (
+        <div style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8' }}>
+          <div style={{ fontSize: '2.5rem', marginBottom: '0.5rem' }}>🧠</div>
+          <p style={{ margin: 0, fontWeight: 600 }}>No memories yet</p>
+          <p style={{ margin: '0.25rem 0 0', fontSize: '0.78rem' }}>Click "Tell MAX" to let MAX learn about you automatically.</p>
+        </div>
+      ) : (
+        displayed.map(m => (
+          <div key={m.id} style={card}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontWeight: 700, fontSize: '0.85rem', color: '#1e293b' }}>{m.key}</div>
+              <div style={{ fontSize: '0.9rem', color: '#334155', marginTop: '0.15rem', wordBreak: 'break-word' }}>{m.value}</div>
+              <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginTop: '0.25rem' }}>{m.category}</div>
+            </div>
+            <button onClick={() => deleteMemory(m.id)} style={{ background: 'none', border: 'none', color: '#ef4444', fontSize: '1.1rem', cursor: 'pointer', padding: '0.2rem', flexShrink: 0 }}>🗑</button>
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+// ── Projects Tab ───────────────────────────────────────────────────────────────
+function ProjectsTab() {
+  const [projects, setProjects] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [creating, setCreating] = useState(false);
+  const [title, setTitle] = useState('');
+  const [desc, setDesc] = useState('');
+  const [showForm, setShowForm] = useState(false);
+  const [expanded, setExpanded] = useState(null);
+
+  useEffect(() => { loadProjects(); }, []);
+
+  async function loadProjects() {
+    setLoading(true);
+    try {
+      const r = await fetch('/api/projects', { credentials: 'include' });
+      const d = await r.json();
+      setProjects(d.projects || []);
+    } catch {}
+    setLoading(false);
+  }
+
+  async function createProject() {
+    if (!title.trim()) return;
+    setCreating(true);
+    try {
+      const r = await fetch('/api/projects', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: title.trim(), description: desc.trim() }),
+      });
+      const d = await r.json();
+      setTitle(''); setDesc(''); setShowForm(false);
+      setProjects(p => [d.project, ...p]);
+      setExpanded(d.project.id);
+    } catch {}
+    setCreating(false);
+  }
+
+  async function toggleTask(projectId, taskId, done) {
+    try {
+      await fetch(`/api/projects/${projectId}/tasks/${taskId}`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ done }),
+      });
+      setProjects(ps => ps.map(p => {
+        if (p.id !== projectId) return p;
+        return { ...p, tasks: p.tasks.map(t => t.id === taskId ? { ...t, done } : t) };
+      }));
+    } catch {}
+  }
+
+  async function deleteProject(id) {
+    try {
+      await fetch(`/api/projects/${id}`, { method: 'DELETE', credentials: 'include' });
+      setProjects(p => p.filter(x => x.id !== id));
+      if (expanded === id) setExpanded(null);
+    } catch {}
+  }
+
+  async function updateStatus(id, status) {
+    try {
+      await fetch(`/api/projects/${id}`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      setProjects(ps => ps.map(p => p.id === id ? { ...p, status } : p));
+    } catch {}
+  }
+
+  const STATUS_COLORS = { active: '#0ea5e9', paused: '#f59e0b', done: '#22c55e' };
+  const inp = { width: '100%', borderRadius: '0.6rem', border: '1.5px solid #e2e8f0', padding: '0.6rem 0.8rem', fontSize: '0.9rem', outline: 'none', boxSizing: 'border-box' };
+  const btn = (bg, c='#fff') => ({ background: bg, color: c, border: 'none', borderRadius: '0.6rem', padding: '0.55rem 1.1rem', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer' });
+
+  return (
+    <div style={{ paddingTop: '1rem' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+        <div>
+          <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800 }}>🗂 Projects</h2>
+          <p style={{ margin: 0, fontSize: '0.78rem', color: '#64748b' }}>MAX breaks goals into tasks</p>
+        </div>
+        <button onClick={() => setShowForm(f => !f)} style={btn(showForm ? '#64748b' : '#7c3aed')}>{showForm ? 'Cancel' : '+ New'}</button>
+      </div>
+
+      {showForm && (
+        <div style={{ background: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '1rem', padding: '1rem', marginBottom: '1rem' }}>
+          <div style={{ display: 'grid', gap: '0.5rem' }}>
+            <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Project goal (e.g. Launch my new service)" style={inp} />
+            <textarea value={desc} onChange={e => setDesc(e.target.value)} placeholder="More context (optional) — what's the outcome you want?" style={{ ...inp, height: 80, resize: 'vertical', fontFamily: 'inherit' }} />
+          </div>
+          <button onClick={createProject} disabled={creating || !title.trim()} style={{ ...btn('#7c3aed'), marginTop: '0.75rem', width: '100%' }}>
+            {creating ? '⏳ MAX is planning…' : '✨ Create Project'}
+          </button>
+        </div>
+      )}
+
+      {loading ? (
+        <div style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8' }}>Loading projects…</div>
+      ) : projects.length === 0 ? (
+        <div style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8' }}>
+          <div style={{ fontSize: '2.5rem', marginBottom: '0.5rem' }}>🗂</div>
+          <p style={{ margin: 0, fontWeight: 600 }}>No projects yet</p>
+          <p style={{ margin: '0.25rem 0 0', fontSize: '0.78rem' }}>Tell MAX your goal and it will break it into tasks.</p>
+        </div>
+      ) : (
+        projects.map(p => {
+          const total = (p.tasks || []).length;
+          const done = (p.tasks || []).filter(t => t.done).length;
+          const pct = total ? Math.round((done / total) * 100) : 0;
+          const isOpen = expanded === p.id;
+          return (
+            <div key={p.id} style={{ background: '#fff', borderRadius: '1rem', padding: '1rem', marginBottom: '0.75rem', boxShadow: '0 1px 6px rgba(0,0,0,0.07)' }}>
+              {/* Project header */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
+                <div style={{ flex: 1, cursor: 'pointer' }} onClick={() => setExpanded(isOpen ? null : p.id)}>
+                  <div style={{ fontWeight: 800, fontSize: '0.95rem', color: '#1e293b' }}>{p.title}</div>
+                  {p.description && <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '0.15rem' }}>{p.description}</div>}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.5rem' }}>
+                    <span style={{ background: STATUS_COLORS[p.status] || '#94a3b8', color: '#fff', borderRadius: '2rem', padding: '0.15rem 0.5rem', fontSize: '0.7rem', fontWeight: 700 }}>{p.status}</span>
+                    <span style={{ fontSize: '0.75rem', color: '#64748b' }}>{done}/{total} tasks · {pct}%</span>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: '0.35rem', flexShrink: 0 }}>
+                  <select value={p.status} onChange={e => updateStatus(p.id, e.target.value)} style={{ border: '1px solid #e2e8f0', borderRadius: '0.4rem', padding: '0.2rem 0.3rem', fontSize: '0.72rem', cursor: 'pointer' }}>
+                    <option value="active">Active</option>
+                    <option value="paused">Paused</option>
+                    <option value="done">Done</option>
+                  </select>
+                  <button onClick={() => deleteProject(p.id)} style={{ background: 'none', border: 'none', color: '#ef4444', fontSize: '1rem', cursor: 'pointer' }}>🗑</button>
+                </div>
+              </div>
+
+              {/* Progress bar */}
+              {total > 0 && (
+                <div style={{ height: 4, background: '#e2e8f0', borderRadius: 2, marginTop: '0.5rem', overflow: 'hidden' }}>
+                  <div style={{ height: '100%', width: `${pct}%`, background: '#7c3aed', borderRadius: 2, transition: 'width 0.3s' }} />
+                </div>
+              )}
+
+              {/* Tasks */}
+              {isOpen && (p.tasks || []).length > 0 && (
+                <div style={{ marginTop: '0.75rem', borderTop: '1px solid #f1f5f9', paddingTop: '0.75rem' }}>
+                  {p.tasks.map(t => (
+                    <label key={t.id} style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', marginBottom: '0.5rem', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={!!t.done}
+                        onChange={e => toggleTask(p.id, t.id, e.target.checked)}
+                        style={{ marginTop: '0.15rem', flexShrink: 0, accentColor: '#7c3aed', width: 16, height: 16 }}
+                      />
+                      <span style={{ fontSize: '0.85rem', color: t.done ? '#94a3b8' : '#1e293b', textDecoration: t.done ? 'line-through' : 'none', lineHeight: 1.4 }}>{t.title}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+
+              {/* AI breakdown */}
+              {isOpen && p.ai_breakdown && (
+                <div style={{ marginTop: '0.75rem', background: '#faf5ff', border: '1px solid #e9d5ff', borderRadius: '0.75rem', padding: '0.75rem', fontSize: '0.8rem', color: '#4c1d95', whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>
+                  <strong>MAX's Plan:</strong>{'\n'}{p.ai_breakdown}
+                </div>
+              )}
+            </div>
+          );
+        })
+      )}
+    </div>
+  );
+}
+
+// ── Notes Tab ─────────────────────────────────────────────────────────────────
+function NotesTab() {
+  const [notes, setNotes] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState('');
+  const [view, setView] = useState('list'); // 'list' | 'new' | 'edit'
+  const [current, setCurrent] = useState(null); // note being edited
+  const [form, setForm] = useState({ title: '', body: '', tags: '' });
+  const [saving, setSaving] = useState(false);
+  const [aiLoading, setAiLoading] = useState(null); // action name
+
+  useEffect(() => { loadNotes(); }, []);
+
+  async function loadNotes(q = '') {
+    setLoading(true);
+    try {
+      const r = await fetch(`/api/notes${q ? `?q=${encodeURIComponent(q)}` : ''}`, { credentials: 'include' });
+      const d = await r.json();
+      setNotes(d.notes || []);
+    } catch {}
+    setLoading(false);
+  }
+
+  function openNew() { setForm({ title: '', body: '', tags: '' }); setCurrent(null); setView('new'); }
+  function openEdit(n) { setForm({ title: n.title, body: n.body, tags: (n.tags || []).join(', ') }); setCurrent(n); setView('edit'); }
+
+  async function saveNote() {
+    if (!form.title.trim() && !form.body.trim()) return;
+    setSaving(true);
+    try {
+      const tags = form.tags.split(',').map(t => t.trim()).filter(Boolean);
+      const payload = { title: form.title.trim(), body: form.body.trim(), tags };
+      if (current) {
+        await fetch(`/api/notes/${current.id}`, { method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      } else {
+        await fetch('/api/notes', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      }
+      setView('list'); setCurrent(null);
+      await loadNotes(query);
+    } catch {}
+    setSaving(false);
+  }
+
+  async function deleteNote(id) {
+    try {
+      await fetch(`/api/notes/${id}`, { method: 'DELETE', credentials: 'include' });
+      setNotes(n => n.filter(x => x.id !== id));
+    } catch {}
+  }
+
+  async function runAI(noteId, action) {
+    setAiLoading(action);
+    try {
+      const r = await fetch(`/api/notes/${noteId}/ai`, {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      const d = await r.json();
+      if (d.result) {
+        setForm(f => ({ ...f, body: d.result }));
+        if (current) setCurrent(c => ({ ...c, body: d.result }));
+        if (action === 'rewrite' || action === 'expand' || action === 'summarize') {
+          await fetch(`/api/notes/${noteId}`, { method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body: d.result }) });
+          await loadNotes(query);
+        }
+      }
+    } catch {}
+    setAiLoading(null);
+  }
+
+  const inp = { width: '100%', borderRadius: '0.6rem', border: '1.5px solid #e2e8f0', padding: '0.6rem 0.8rem', fontSize: '0.9rem', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit' };
+  const aiBtn = (action, label, color) => (
+    <button
+      key={action}
+      onClick={() => runAI(current?.id, action)}
+      disabled={!!aiLoading || !current}
+      style={{ background: aiLoading === action ? '#94a3b8' : color, color: '#fff', border: 'none', borderRadius: '0.5rem', padding: '0.3rem 0.65rem', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}
+    >
+      {aiLoading === action ? '…' : label}
+    </button>
+  );
+
+  return (
+    <div style={{ paddingTop: '1rem' }}>
+      {view === 'list' && (
+        <>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+            <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800 }}>📝 Notes</h2>
+            <button onClick={openNew} style={{ background: '#0ea5e9', color: '#fff', border: 'none', borderRadius: '0.6rem', padding: '0.55rem 1.1rem', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer' }}>+ New Note</button>
+          </div>
+          <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem' }}>
+            <input
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && loadNotes(query)}
+              placeholder="Search notes…"
+              style={{ ...inp, width: 'auto', flex: 1 }}
+            />
+            <button onClick={() => loadNotes(query)} style={{ background: '#e2e8f0', border: 'none', borderRadius: '0.6rem', padding: '0.6rem 0.9rem', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 600 }}>🔍</button>
+            {query && <button onClick={() => { setQuery(''); loadNotes(''); }} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', fontSize: '0.85rem' }}>✕</button>}
+          </div>
+          {loading ? (
+            <div style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8' }}>Loading notes…</div>
+          ) : notes.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8' }}>
+              <div style={{ fontSize: '2.5rem', marginBottom: '0.5rem' }}>📝</div>
+              <p style={{ margin: 0, fontWeight: 600 }}>{query ? 'No notes match' : 'No notes yet'}</p>
+            </div>
+          ) : (
+            notes.map(n => (
+              <div key={n.id} style={{ background: '#fff', borderRadius: '1rem', padding: '0.9rem 1rem', marginBottom: '0.65rem', boxShadow: '0 1px 6px rgba(0,0,0,0.07)', cursor: 'pointer' }} onClick={() => openEdit(n)}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                  <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#1e293b', flex: 1 }}>{n.title || '(untitled)'}</div>
+                  <button onClick={e => { e.stopPropagation(); deleteNote(n.id); }} style={{ background: 'none', border: 'none', color: '#ef4444', fontSize: '1rem', cursor: 'pointer', padding: '0 0 0 0.5rem', flexShrink: 0 }}>🗑</button>
+                </div>
+                {n.body && <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.25rem', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{n.body}</div>}
+                {(n.tags || []).length > 0 && (
+                  <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap', marginTop: '0.4rem' }}>
+                    {n.tags.map(t => <span key={t} style={{ background: '#ede9fe', color: '#7c3aed', borderRadius: '2rem', padding: '0.1rem 0.45rem', fontSize: '0.68rem', fontWeight: 600 }}>#{t}</span>)}
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </>
+      )}
+
+      {(view === 'new' || view === 'edit') && (
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+            <h2 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800 }}>{view === 'new' ? 'New Note' : 'Edit Note'}</h2>
+            <button onClick={() => { setView('list'); setCurrent(null); }} style={{ background: '#e2e8f0', border: 'none', borderRadius: '0.6rem', padding: '0.45rem 0.8rem', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', color: '#374151' }}>← Back</button>
+          </div>
+
+          {/* AI Actions (only for existing notes) */}
+          {current && (
+            <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.75rem', padding: '0.6rem', background: '#faf5ff', borderRadius: '0.75rem' }}>
+              <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#7c3aed', alignSelf: 'center' }}>✨ MAX:</span>
+              {aiBtn('summarize', 'Summarize', '#7c3aed')}
+              {aiBtn('expand', 'Expand', '#0ea5e9')}
+              {aiBtn('action_items', 'Action Items', '#f59e0b')}
+              {aiBtn('rewrite', 'Rewrite', '#16a34a')}
+            </div>
+          )}
+
+          <div style={{ display: 'grid', gap: '0.5rem' }}>
+            <input value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} placeholder="Title" style={inp} />
+            <textarea
+              value={form.body}
+              onChange={e => setForm(f => ({ ...f, body: e.target.value }))}
+              placeholder="Write anything… ideas, meeting notes, reminders, plans."
+              style={{ ...inp, height: 220, resize: 'vertical' }}
+            />
+            <input value={form.tags} onChange={e => setForm(f => ({ ...f, tags: e.target.value }))} placeholder="Tags (comma-separated, e.g. work, ideas, urgent)" style={inp} />
+          </div>
+          <button onClick={saveNote} disabled={saving} style={{ background: '#0ea5e9', color: '#fff', border: 'none', borderRadius: '0.6rem', padding: '0.65rem 1.2rem', fontWeight: 700, fontSize: '0.9rem', cursor: 'pointer', width: '100%', marginTop: '0.75rem' }}>
+            {saving ? 'Saving…' : 'Save Note'}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Research Tab ───────────────────────────────────────────────────────────────
+function ResearchTab() {
+  const [topic, setTopic] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState(null);
+  const [history, setHistory] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('max_research_history') || '[]'); } catch { return []; }
+  });
+
+  async function runResearch() {
+    if (!topic.trim()) return;
+    setLoading(true);
+    setResult(null);
+    try {
+      const r = await fetch('/api/research', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topic: topic.trim() }),
+      });
+      const d = await r.json();
+      setResult(d);
+      const entry = { topic: topic.trim(), summary: d.summary || '', ts: Date.now() };
+      const updated = [entry, ...history].slice(0, 10);
+      setHistory(updated);
+      localStorage.setItem('max_research_history', JSON.stringify(updated));
+    } catch (e) {
+      setResult({ error: 'Research failed. Check your connection and try again.' });
+    }
+    setLoading(false);
+  }
+
+  const SECTION_ICONS = { Summary: '📋', 'Key Facts': '📌', Analysis: '🔍', 'Action Items': '✅', Sources: '🔗' };
+
+  function parseSection(text) {
+    if (!text) return null;
+    const lines = text.split('\n');
+    const sections = [];
+    let cur = null;
+    for (const line of lines) {
+      const heading = line.match(/^#+\s*(.+)/) || line.match(/^\*\*(.+)\*\*/);
+      if (heading) {
+        if (cur) sections.push(cur);
+        cur = { title: heading[1].replace(/\*\*/g, ''), lines: [] };
+      } else if (cur && line.trim()) {
+        cur.lines.push(line);
+      } else if (!cur && line.trim()) {
+        cur = { title: 'Summary', lines: [line] };
+      }
+    }
+    if (cur) sections.push(cur);
+    return sections.length > 0 ? sections : null;
+  }
+
+  return (
+    <div style={{ paddingTop: '1rem' }}>
+      <div style={{ marginBottom: '1rem' }}>
+        <h2 style={{ margin: '0 0 0.25rem', fontSize: '1.2rem', fontWeight: 800 }}>🔍 Research</h2>
+        <p style={{ margin: 0, fontSize: '0.78rem', color: '#64748b' }}>MAX searches the web and synthesizes a briefing for you.</p>
+      </div>
+
+      <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem' }}>
+        <input
+          value={topic}
+          onChange={e => setTopic(e.target.value)}
+          onKeyDown={e => e.key === 'Enter' && !loading && runResearch()}
+          placeholder="What do you want to know? (e.g. best HVAC systems 2025, how to write a business proposal)"
+          style={{ flex: 1, borderRadius: '0.7rem', border: '1.5px solid #e2e8f0', padding: '0.7rem 0.9rem', fontSize: '0.9rem', outline: 'none', fontFamily: 'inherit' }}
+        />
+        <button onClick={runResearch} disabled={loading || !topic.trim()} style={{ background: loading ? '#94a3b8' : '#7c3aed', color: '#fff', border: 'none', borderRadius: '0.7rem', padding: '0.7rem 1.1rem', fontWeight: 700, fontSize: '0.9rem', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+          {loading ? '⏳' : '🔍 Go'}
+        </button>
+      </div>
+
+      {loading && (
+        <div style={{ background: '#faf5ff', border: '1.5px solid #e9d5ff', borderRadius: '1rem', padding: '1.5rem', textAlign: 'center', color: '#7c3aed' }}>
+          <div style={{ fontSize: '2rem', marginBottom: '0.5rem', animation: 'pulse 1.5s infinite' }}>🔍</div>
+          <p style={{ margin: 0, fontWeight: 700 }}>MAX is researching…</p>
+          <p style={{ margin: '0.25rem 0 0', fontSize: '0.78rem', color: '#6d28d9' }}>Searching the web, reading sources, building your briefing.</p>
+        </div>
+      )}
+
+      {result && !result.error && (
+        <div style={{ background: '#fff', borderRadius: '1rem', boxShadow: '0 1px 8px rgba(0,0,0,0.08)', overflow: 'hidden', marginBottom: '1rem' }}>
+          <div style={{ background: 'linear-gradient(135deg, #7c3aed, #4f46e5)', padding: '1rem 1.2rem' }}>
+            <div style={{ color: 'rgba(255,255,255,0.7)', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.25rem' }}>RESEARCH BRIEFING</div>
+            <div style={{ color: '#fff', fontWeight: 800, fontSize: '1rem' }}>{topic}</div>
+          </div>
+          {result.briefing ? (() => {
+            const sections = parseSection(result.briefing);
+            if (!sections) return <div style={{ padding: '1rem', fontSize: '0.9rem', color: '#334155', whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>{result.briefing}</div>;
+            return sections.map((s, i) => (
+              <div key={i} style={{ padding: '0.9rem 1.1rem', borderBottom: i < sections.length - 1 ? '1px solid #f1f5f9' : 'none' }}>
+                <div style={{ fontWeight: 800, fontSize: '0.85rem', color: '#1e293b', marginBottom: '0.4rem' }}>
+                  {SECTION_ICONS[s.title] || '•'} {s.title}
+                </div>
+                <div style={{ fontSize: '0.85rem', color: '#334155', lineHeight: 1.65, whiteSpace: 'pre-wrap' }}>{s.lines.join('\n')}</div>
+              </div>
+            ));
+          })() : (
+            result.summary && <div style={{ padding: '1rem', fontSize: '0.9rem', color: '#334155', lineHeight: 1.6 }}>{result.summary}</div>
+          )}
+        </div>
+      )}
+
+      {result?.error && (
+        <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '1rem', padding: '1rem', color: '#dc2626', fontSize: '0.85rem' }}>
+          {result.error}
+        </div>
+      )}
+
+      {/* History */}
+      {history.length > 0 && !result && (
+        <div>
+          <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#94a3b8', marginBottom: '0.5rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Recent Searches</div>
+          {history.map((h, i) => (
+            <button key={i} onClick={() => { setTopic(h.topic); }} style={{ display: 'block', width: '100%', textAlign: 'left', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.7rem', padding: '0.6rem 0.8rem', marginBottom: '0.4rem', cursor: 'pointer', fontSize: '0.85rem', color: '#334155' }}>
+              🔍 {h.topic}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Daily Brief Tab ────────────────────────────────────────────────────────────
+function DailyBriefTab() {
+  const [brief, setBrief] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [lastFetched, setLastFetched] = useState(null);
+
+  useEffect(() => { fetchBrief(); }, []);
+
+  async function fetchBrief() {
+    setLoading(true);
+    setBrief(null);
+    try {
+      const r = await fetch('/api/daily-brief', { credentials: 'include' });
+      const d = await r.json();
+      setBrief(d);
+      setLastFetched(new Date());
+    } catch {
+      setBrief({ error: 'Could not load briefing.' });
+    }
+    setLoading(false);
+  }
+
+  function getGreeting() {
+    const h = new Date().getHours();
+    if (h < 12) return 'Good morning';
+    if (h < 17) return 'Good afternoon';
+    return 'Good evening';
+  }
+
+  const parseBriefing = (text) => {
+    if (!text) return null;
+    const sections = [];
+    const lines = text.split('\n');
+    let cur = null;
+    for (const line of lines) {
+      const h = line.match(/^#{1,3}\s+(.+)/) || line.match(/^\*\*(.+?)\*\*\s*$/);
+      if (h) {
+        if (cur) sections.push(cur);
+        cur = { title: h[1].replace(/\*\*/g, '').trim(), lines: [] };
+      } else if (line.trim()) {
+        if (!cur) cur = { title: null, lines: [] };
+        cur.lines.push(line.replace(/^\s*[-•]\s*/, '').trim());
+      }
+    }
+    if (cur) sections.push(cur);
+    return sections;
+  };
+
+  const SECTION_STYLES = {
+    default: { border: '#e2e8f0', icon: '📋' },
+    'Today\'s Focus': { border: '#7c3aed', icon: '🎯' },
+    'Active Projects': { border: '#0ea5e9', icon: '🗂' },
+    'Watch List': { border: '#f59e0b', icon: '👀' },
+    'Grocery Reminder': { border: '#22c55e', icon: '🛒' },
+    'Money': { border: '#ef4444', icon: '💰' },
+    'Your Day': { border: '#06b6d4', icon: '☀️' },
+  };
+
+  return (
+    <div style={{ paddingTop: '1rem' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+        <div>
+          <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800 }}>☀️ Daily Brief</h2>
+          <p style={{ margin: 0, fontSize: '0.78rem', color: '#64748b' }}>
+            {lastFetched ? `Updated ${lastFetched.toLocaleTimeString()}` : 'Personalized morning summary'}
+          </p>
+        </div>
+        <button onClick={fetchBrief} disabled={loading} style={{ background: loading ? '#94a3b8' : '#f59e0b', color: '#fff', border: 'none', borderRadius: '0.6rem', padding: '0.55rem 1rem', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer' }}>
+          {loading ? '⏳' : '🔄 Refresh'}
+        </button>
+      </div>
+
+      {loading && (
+        <div style={{ background: 'linear-gradient(135deg, #1e1b4b, #4c1d95)', borderRadius: '1.25rem', padding: '2rem', textAlign: 'center', color: '#fff' }}>
+          <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem', animation: 'pulse 1.5s infinite' }}>☀️</div>
+          <p style={{ margin: 0, fontWeight: 700, fontSize: '1.1rem' }}>{getGreeting()}…</p>
+          <p style={{ margin: '0.4rem 0 0', fontSize: '0.8rem', color: 'rgba(255,255,255,0.7)' }}>MAX is preparing your day.</p>
+        </div>
+      )}
+
+      {brief && !brief.error && (
+        <div>
+          {/* Hero greeting */}
+          <div style={{ background: 'linear-gradient(135deg, #1e1b4b, #4c1d95)', borderRadius: '1.25rem', padding: '1.25rem 1.5rem', marginBottom: '1rem', color: '#fff' }}>
+            <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.6)', fontWeight: 600, marginBottom: '0.25rem', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+              {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
+            </div>
+            <div style={{ fontSize: '1.4rem', fontWeight: 800 }}>{getGreeting()}, {brief.name || 'there'} 👋</div>
+            {brief.summary && <p style={{ margin: '0.5rem 0 0', fontSize: '0.88rem', color: 'rgba(255,255,255,0.85)', lineHeight: 1.5 }}>{brief.summary}</p>}
+          </div>
+
+          {/* Parsed sections */}
+          {brief.briefing && (() => {
+            const sections = parseBriefing(brief.briefing);
+            if (!sections || sections.length === 0) {
+              return <div style={{ background: '#fff', borderRadius: '1rem', padding: '1rem', boxShadow: '0 1px 6px rgba(0,0,0,0.07)', fontSize: '0.88rem', color: '#334155', whiteSpace: 'pre-wrap', lineHeight: 1.65 }}>{brief.briefing}</div>;
+            }
+            return sections.filter(s => s.lines.length > 0).map((s, i) => {
+              const style = SECTION_STYLES[s.title] || SECTION_STYLES.default;
+              return (
+                <div key={i} style={{ background: '#fff', borderRadius: '1rem', padding: '1rem 1.1rem', marginBottom: '0.65rem', boxShadow: '0 1px 6px rgba(0,0,0,0.06)', borderLeft: `4px solid ${style.border}` }}>
+                  {s.title && (
+                    <div style={{ fontWeight: 800, fontSize: '0.85rem', color: '#1e293b', marginBottom: '0.4rem' }}>
+                      {style.icon} {s.title}
+                    </div>
+                  )}
+                  {s.lines.map((l, j) => (
+                    <div key={j} style={{ fontSize: '0.85rem', color: '#334155', lineHeight: 1.6, marginBottom: j < s.lines.length - 1 ? '0.25rem' : 0 }}>
+                      {l.startsWith('-') || l.startsWith('•') ? l : `• ${l}`}
+                    </div>
+                  ))}
+                </div>
+              );
+            });
+          })()}
+        </div>
+      )}
+
+      {brief?.error && (
+        <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '1rem', padding: '1rem', color: '#dc2626', fontSize: '0.85rem' }}>
+          {brief.error}
+        </div>
+      )}
+
+      {!loading && !brief && (
+        <div style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8' }}>
+          <div style={{ fontSize: '2.5rem', marginBottom: '0.5rem' }}>☀️</div>
+          <p style={{ margin: 0, fontWeight: 600 }}>Your daily briefing is ready</p>
+          <p style={{ margin: '0.25rem 0 0', fontSize: '0.78rem' }}>MAX will summarize your day — projects, watchlist, reminders, and more.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── Card Tab ──────────────────────────────────────────────────────────────────
 function CardTab() {
   const TEMPLATES = [
@@ -5262,12 +7909,29 @@ export default function MaxDashboard() {
 
   const TABS = [
     { id: 'teacher',     icon: '👨‍🏫', label: 'Max'       },
+    { id: 'life',        icon: '🌐', label: 'Life'      },
+    { id: 'mission',     icon: '🚀', label: 'Mission'   },
+    { id: 'idea',        icon: '💡', label: 'Ideas'     },
+    { id: 'explain',     icon: '🔎', label: 'Explain'   },
+    { id: 'negotiate',   icon: '🤝', label: 'Negotiate' },
+    { id: 'whatif',      icon: '⏳', label: 'What If'   },
+    { id: 'invent',      icon: '⚗️', label: 'Invent'    },
+    { id: 'brief',       icon: '☀️', label: 'Brief'     },
+    { id: 'memory',      icon: '🧠', label: 'Memory'    },
+    { id: 'projects',    icon: '🗂', label: 'Projects'  },
+    { id: 'notes',       icon: '📝', label: 'Notes'     },
+    { id: 'research',    icon: '🔍', label: 'Research'  },
     { id: 'briefing',    icon: '📋', label: 'Briefing'  },
     { id: 'tutor',       icon: '🎒', label: 'Tutor'     },
     { id: 'email',       icon: '📬', label: 'Email'     },
     { id: 'social',      icon: '📣', label: 'Social'    },
     { id: 'banner',      icon: '📢', label: 'Banner'    },
     { id: 'trade',       icon: '📈', label: 'Trade'     },
+    { id: 'food',        icon: '🍔', label: 'Food'      },
+    { id: 'wishlist',    icon: '🎁', label: 'Wish List' },
+    { id: 'interview',   icon: '💼', label: 'Interview' },
+    { id: 'accounting',  icon: '📊', label: 'Money'     },
+    { id: 'grocery',     icon: '🛒', label: 'Grocery'   },
     { id: 'card',        icon: '🪪', label: 'Card'      },
     { id: 'vault',       icon: '🔑', label: 'Vault'     },
     { id: 'connectors',  icon: '🔌', label: 'Connect'   },
@@ -5366,12 +8030,25 @@ export default function MaxDashboard() {
       {/* Page content */}
       <div style={{ padding: '0 16px', maxWidth: 720, margin: '0 auto' }}>
         {tab === 'teacher'  && <TeacherTab  attorney={attorney} />}
+        {tab === 'life'     && <LifeTab />}
+        {tab === 'mission'  && <MissionTab />}
+        {tab === 'idea'     && <IdeaTab />}
+        {tab === 'brief'    && <DailyBriefTab />}
+        {tab === 'memory'   && <MemoryTab />}
+        {tab === 'projects' && <ProjectsTab />}
+        {tab === 'notes'    && <NotesTab />}
+        {tab === 'research' && <ResearchTab />}
         {tab === 'briefing' && <BriefingTab attorney={attorney} />}
         {tab === 'tutor'       && <TutorTab />}
         {tab === 'email'       && <EmailTab />}
         {tab === 'social'      && <SocialTab onBadgeChange={setSocialBadge} />}
         {tab === 'banner'      && <BannerTab />}
         {tab === 'trade'       && <TradeTab />}
+        {tab === 'food'        && <FoodTab />}
+        {tab === 'wishlist'    && <WishlistTab />}
+        {tab === 'interview'   && <InterviewTab />}
+        {tab === 'accounting'  && <AccountingTab />}
+        {tab === 'grocery'     && <GroceryTab />}
         {tab === 'card'        && <CardTab />}
         {tab === 'wallet'      && <WalletTab />}
         {tab === 'vault'       && <VaultTab onBadgeChange={setVaultBadge} />}

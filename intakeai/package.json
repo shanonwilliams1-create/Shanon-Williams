@@ -10,6 +10,7 @@
     "start": "node server.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.30.0",
     "axios": "^1.7.2",
     "express": "^4.19.2",
     "imapflow": "^1.4.6",

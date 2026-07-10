@@ -1,3 +1,5 @@
+providers = ["node"]
+
 [phases.setup]
 nixPkgs = [
   "ffmpeg",
@@ -23,10 +25,10 @@ nixPkgs = [
 ]
 
 [phases.install]
-cmds = ["npm install"]
+cmds = ["npm ci --prefer-offline || npm install"]
 
 [phases.build]
-cmds = ["NODE_OPTIONS=--max-old-space-size=512 npm run build"]
+cmds = ["NODE_OPTIONS=--max-old-space-size=1024 npm run build"]
 
 [start]
 cmd = "node server.js"
@@ -34,3 +36,4 @@ cmd = "node server.js"
 [variables]
 CHROMIUM_PATH = "/run/current-system/sw/bin/chromium"
 PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1"
+NODE_ENV = "production"

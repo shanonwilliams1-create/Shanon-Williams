@@ -29070,6 +29070,1518 @@ app.post('/api/trade/autopilot', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+/* ─── Food ordering ───────────────────────────────────────────────────────── */
+async function ensureFoodCredsTable() {
+  if (!dbPool) return;
+  await dbPool.query(`CREATE TABLE IF NOT EXISTS max_food_creds (
+    attorney_token   TEXT PRIMARY KEY,
+    delivery_address TEXT,
+    ue_email         TEXT,
+    ue_pass_enc      TEXT,
+    updated_at       TIMESTAMPTZ DEFAULT NOW()
+  )`);
+}
+
+app.get('/api/food/creds', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { rows } = await dbPool.query('SELECT delivery_address, ue_email FROM max_food_creds WHERE attorney_token=$1', [req.attorney.token]);
+    if (!rows.length) return res.json({ configured: false });
+    res.json({ configured: true, delivery_address: rows[0].delivery_address, ue_email: rows[0].ue_email });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/food/creds', requireAttorneyAuth, async (req, res) => {
+  const { delivery_address, ue_email, ue_pass } = req.body || {};
+  try {
+    const passEnc = ue_pass ? vaultEncrypt(ue_pass) : null;
+    await dbPool.query(`INSERT INTO max_food_creds (attorney_token, delivery_address, ue_email, ue_pass_enc)
+      VALUES ($1,$2,$3,$4)
+      ON CONFLICT (attorney_token) DO UPDATE SET
+        delivery_address = COALESCE(EXCLUDED.delivery_address, max_food_creds.delivery_address),
+        ue_email         = COALESCE(EXCLUDED.ue_email,         max_food_creds.ue_email),
+        ue_pass_enc      = COALESCE(EXCLUDED.ue_pass_enc,      max_food_creds.ue_pass_enc),
+        updated_at       = NOW()`,
+      [req.attorney.token, delivery_address || null, ue_email || null, passEnc]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/food/order', requireAttorneyAuth, async (req, res) => {
+  const { restaurant, items } = req.body || {};
+  if (!restaurant || !items?.length) return res.status(400).json({ error: 'restaurant and items required' });
+
+  const { rows } = await dbPool.query('SELECT * FROM max_food_creds WHERE attorney_token=$1', [req.attorney.token]);
+  if (!rows.length || !rows[0].ue_pass_enc) return res.status(400).json({ error: 'Save your Uber Eats login in settings first.' });
+
+  const creds = rows[0];
+  const pass = vaultDecrypt(creds.ue_pass_enc);
+
+  let pw, chromium;
+  try { pw = await import('playwright-core'); chromium = pw.chromium; }
+  catch { return res.status(500).json({ error: 'Browser not available on this server.' }); }
+
+  const CHROMIUM_PATHS = [
+    process.env.CHROMIUM_PATH,
+    '/usr/bin/chromium-browser', '/usr/bin/chromium',
+    '/run/current-system/sw/bin/chromium', '/opt/pw-browsers/chromium',
+  ].filter(Boolean);
+  let execPath = null;
+  for (const p of CHROMIUM_PATHS) {
+    try { if (fs.existsSync(p)) { execPath = p; break; } } catch {}
+  }
+  if (!execPath) return res.status(500).json({ error: 'Chromium not found on server.' });
+
+  const browser = await chromium.launch({
+    executablePath: execPath,
+    headless: true,
+    args: ['--no-sandbox','--disable-setuid-sandbox','--disable-dev-shm-usage','--disable-gpu'],
+  });
+
+  try {
+    const ctx = await browser.newContext({
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
+      viewport: { width: 390, height: 844 },
+      locale: 'en-US',
+    });
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(20000);
+
+    // ── 1. Login ──────────────────────────────────────────────────────────────
+    await page.goto('https://www.ubereats.com/login?next=%2Ffeed', { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(2000);
+
+    // Handle "Use email" button if shown
+    const useEmailBtn = page.locator('button:has-text("Use email")');
+    if (await useEmailBtn.count()) await useEmailBtn.first().click();
+    await page.waitForTimeout(800);
+
+    await page.fill('input[type="email"], input[name="email"]', creds.ue_email);
+    const nextBtn = page.locator('button[type="submit"], button:has-text("Next"), button:has-text("Continue")');
+    await nextBtn.first().click();
+    await page.waitForTimeout(1500);
+
+    await page.fill('input[type="password"], input[name="password"]', pass);
+    await page.locator('button[type="submit"], button:has-text("Sign in"), button:has-text("Log in")').first().click();
+    await page.waitForTimeout(4000);
+
+    // ── 2. Search restaurant ──────────────────────────────────────────────────
+    const searchUrl = `https://www.ubereats.com/search?q=${encodeURIComponent(restaurant)}`;
+    await page.goto(searchUrl, { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(3000);
+
+    // Set delivery address if prompted
+    if (creds.delivery_address) {
+      const addrInput = page.locator('input[placeholder*="ddress"], input[placeholder*="location"]');
+      if (await addrInput.count()) {
+        await addrInput.first().fill(creds.delivery_address);
+        await page.waitForTimeout(1200);
+        const suggestion = page.locator('[data-testid="location-suggestion"], li[role="option"]');
+        if (await suggestion.count()) await suggestion.first().click();
+        await page.waitForTimeout(1500);
+      }
+    }
+
+    // Click first restaurant result
+    const storeCard = page.locator('a[href*="/store/"], [data-testid="store-card"] a').first();
+    if (!await storeCard.count()) {
+      await browser.close();
+      return res.json({ status: 'not_found', message: `Could not find "${restaurant}" on Uber Eats.` });
+    }
+    const storeHref = await storeCard.getAttribute('href');
+    await storeCard.click();
+    await page.waitForTimeout(3000);
+
+    // ── 3. Add items ──────────────────────────────────────────────────────────
+    const added = [], missed = [];
+    for (const item of items) {
+      const itemLocator = page.locator(`[data-testid="menu-item"]:has-text("${item}"), li:has-text("${item}")`).first();
+      if (await itemLocator.count()) {
+        await itemLocator.click();
+        await page.waitForTimeout(1200);
+        // Add to order button inside modal
+        const addBtn = page.locator('button:has-text("Add to order"), button:has-text("Add 1")').first();
+        if (await addBtn.count()) { await addBtn.click(); added.push(item); }
+        else { missed.push(item); }
+        await page.waitForTimeout(800);
+      } else {
+        missed.push(item);
+      }
+    }
+
+    if (!added.length) {
+      await browser.close();
+      return res.json({ status: 'items_not_found', message: `Found restaurant but couldn't locate: ${items.join(', ')}. Check exact item names.`, missed });
+    }
+
+    // ── 4. Get cart summary ───────────────────────────────────────────────────
+    const cartBtn = page.locator('[data-testid="checkout-button"], button:has-text("View cart"), button:has-text("Go to checkout")').first();
+    let cartTotal = '';
+    if (await cartBtn.count()) {
+      cartTotal = (await cartBtn.textContent()) || '';
+    }
+
+    // ── 5. Checkout ───────────────────────────────────────────────────────────
+    if (await cartBtn.count()) {
+      await cartBtn.click();
+      await page.waitForTimeout(3000);
+    }
+
+    const placeBtn = page.locator('button:has-text("Place order"), button:has-text("Submit order")').first();
+    let placed = false;
+    if (await placeBtn.count()) {
+      await placeBtn.click();
+      await page.waitForTimeout(4000);
+      placed = true;
+    }
+
+    await browser.close();
+
+    return res.json({
+      status: placed ? 'placed' : 'cart_ready',
+      message: placed
+        ? `Order placed at ${restaurant}! Added: ${added.join(', ')}. Check your Uber Eats app for ETA.`
+        : `Added ${added.join(', ')} to your cart. Checkout manually to confirm — payment step requires your confirmation.`,
+      added,
+      missed,
+      cart_summary: cartTotal,
+      restaurant_url: storeHref ? `https://www.ubereats.com${storeHref}` : null,
+    });
+
+  } catch (e) {
+    try { await browser.close(); } catch {}
+    return res.status(500).json({ error: `Order failed: ${e.message}` });
+  }
+});
+
+/* ─── Wishlist ────────────────────────────────────────────────────────────── */
+async function ensureWishlistTable() {
+  if (!dbPool) return;
+  await dbPool.query(`CREATE TABLE IF NOT EXISTS max_wishlist (
+    id             BIGSERIAL PRIMARY KEY,
+    attorney_token TEXT NOT NULL,
+    name           TEXT NOT NULL,
+    description    TEXT,
+    price_est      NUMERIC,
+    priority       TEXT DEFAULT 'want',
+    url            TEXT,
+    bought         BOOLEAN DEFAULT FALSE,
+    created_at     TIMESTAMPTZ DEFAULT NOW()
+  )`);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_wishlist_atty ON max_wishlist(attorney_token)`);
+}
+
+app.get('/api/wishlist', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { rows } = await dbPool.query('SELECT * FROM max_wishlist WHERE attorney_token=$1 ORDER BY bought ASC, priority DESC, created_at DESC', [req.attorney.token]);
+    res.json(rows);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/wishlist', requireAttorneyAuth, async (req, res) => {
+  const { name, description, price_est, priority, url } = req.body || {};
+  if (!name?.trim()) return res.status(400).json({ error: 'name required' });
+  try {
+    const { rows } = await dbPool.query(
+      `INSERT INTO max_wishlist (attorney_token, name, description, price_est, priority, url) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+      [req.attorney.token, name.trim(), description || null, price_est || null, priority || 'want', url || null]
+    );
+    res.json(rows[0]);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.patch('/api/wishlist/:id', requireAttorneyAuth, async (req, res) => {
+  const { bought, name, description, price_est, priority, url } = req.body || {};
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE max_wishlist SET bought=COALESCE($1,bought), name=COALESCE($2,name), description=COALESCE($3,description),
+       price_est=COALESCE($4,price_est), priority=COALESCE($5,priority), url=COALESCE($6,url)
+       WHERE id=$7 AND attorney_token=$8 RETURNING *`,
+      [bought ?? null, name || null, description || null, price_est || null, priority || null, url || null, req.params.id, req.attorney.token]
+    );
+    res.json(rows[0] || {});
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.delete('/api/wishlist/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query('DELETE FROM max_wishlist WHERE id=$1 AND attorney_token=$2', [req.params.id, req.attorney.token]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/wishlist/:id/suggest', requireAttorneyAuth, async (req, res) => {
+  const { rows } = await dbPool.query('SELECT * FROM max_wishlist WHERE id=$1 AND attorney_token=$2', [req.params.id, req.attorney.token]);
+  if (!rows.length) return res.status(404).json({ error: 'not found' });
+  const item = rows[0];
+  const prompt = `The user wants: "${item.name}"${item.description ? ` — ${item.description}` : ''}${item.price_est ? `. Budget: $${item.price_est}` : ''}.
+Give them: (1) best places to buy it online with rough prices, (2) tips to save money or find it cheaper, (3) a brief "is it worth it" take. Be concise and practical.`;
+  try {
+    const ai = await import('@anthropic-ai/sdk');
+    const client = new ai.default({ apiKey: process.env.ANTHROPIC_API_KEY });
+    const msg = await client.messages.create({ model: MAX_MODEL, max_tokens: 600, messages: [{ role: 'user', content: prompt }] });
+    res.json({ suggestion: msg.content[0].text });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+/* ─── Accounting ──────────────────────────────────────────────────────────── */
+async function ensureAccountingTable() {
+  if (!dbPool) return;
+  await dbPool.query(`CREATE TABLE IF NOT EXISTS max_accounting (
+    id             BIGSERIAL PRIMARY KEY,
+    attorney_token TEXT NOT NULL,
+    type           TEXT NOT NULL,
+    amount         NUMERIC NOT NULL,
+    category       TEXT NOT NULL,
+    description    TEXT,
+    entry_date     DATE DEFAULT CURRENT_DATE,
+    created_at     TIMESTAMPTZ DEFAULT NOW()
+  )`);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_accounting_atty ON max_accounting(attorney_token)`);
+}
+
+app.get('/api/accounting/entries', requireAttorneyAuth, async (req, res) => {
+  const { month } = req.query;
+  try {
+    let q = 'SELECT * FROM max_accounting WHERE attorney_token=$1';
+    const params = [req.attorney.token];
+    if (month) { q += ' AND TO_CHAR(entry_date,\'YYYY-MM\')=$2'; params.push(month); }
+    q += ' ORDER BY entry_date DESC, created_at DESC LIMIT 200';
+    const { rows } = await dbPool.query(q, params);
+    res.json(rows);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.get('/api/accounting/summary', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { rows } = await dbPool.query(`
+      SELECT TO_CHAR(entry_date,'YYYY-MM') AS month,
+             SUM(CASE WHEN type='income'  THEN amount ELSE 0 END) AS income,
+             SUM(CASE WHEN type='expense' THEN amount ELSE 0 END) AS expenses
+      FROM max_accounting WHERE attorney_token=$1
+      GROUP BY month ORDER BY month DESC LIMIT 12`, [req.attorney.token]);
+    res.json(rows);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/accounting/entries', requireAttorneyAuth, async (req, res) => {
+  const { type, amount, category, description, entry_date } = req.body || {};
+  if (!type || !amount || !category) return res.status(400).json({ error: 'type, amount, category required' });
+  try {
+    const { rows } = await dbPool.query(
+      `INSERT INTO max_accounting (attorney_token, type, amount, category, description, entry_date) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+      [req.attorney.token, type, parseFloat(amount), category, description || null, entry_date || null]
+    );
+    res.json(rows[0]);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.delete('/api/accounting/entries/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query('DELETE FROM max_accounting WHERE id=$1 AND attorney_token=$2', [req.params.id, req.attorney.token]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+/* ─── Interview Prep ─────────────────────────────────────────────────────── */
+app.post('/api/interview/prep', requireAttorneyAuth, async (req, res) => {
+  const { job_title, company, job_description, background } = req.body || {};
+  if (!job_title) return res.status(400).json({ error: 'job_title required' });
+  const prompt = `You are a world-class career coach and interview specialist. The user is preparing for a job interview.
+
+Job Title: ${job_title}
+Company: ${company || 'Not specified'}
+${job_description ? `Job Description:\n${job_description}\n` : ''}
+${background ? `Their Background:\n${background}\n` : ''}
+
+Provide a complete interview prep package:
+
+1. **Top 10 Interview Questions** — most likely for this specific role, numbered
+2. **Suggested Answers** — for the top 3 hardest questions, give a full STAR-method answer
+3. **Company Insights** — key things to know about ${company || 'this company'} going into the interview
+4. **Salary Range** — realistic range for this role based on current market
+5. **Questions to Ask Them** — 5 smart questions that show genuine interest and intelligence
+6. **Common Mistakes** — 3 things people blow in this type of interview and how to avoid them
+
+Be direct, specific, and practical. No filler.`;
+
+  try {
+    const ai = await import('@anthropic-ai/sdk');
+    const client = new ai.default({ apiKey: process.env.ANTHROPIC_API_KEY });
+    const msg = await client.messages.create({ model: MAX_MODEL, max_tokens: 2000, messages: [{ role: 'user', content: prompt }] });
+    res.json({ prep: msg.content[0].text });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/interview/mock', requireAttorneyAuth, async (req, res) => {
+  const { job_title, question, answer } = req.body || {};
+  if (!question || !answer) return res.status(400).json({ error: 'question and answer required' });
+  const prompt = `You are a tough but fair interview coach. The candidate is interviewing for: ${job_title || 'a job'}.
+
+Question asked: "${question}"
+Candidate's answer: "${answer}"
+
+Give brutally honest feedback in 3 parts:
+1. **Score** (1–10) and why
+2. **What worked** — specific strengths in their answer
+3. **How to improve** — rewrite the answer better in 2–3 sentences
+
+Be direct. Don't sugarcoat.`;
+  try {
+    const ai = await import('@anthropic-ai/sdk');
+    const client = new ai.default({ apiKey: process.env.ANTHROPIC_API_KEY });
+    const msg = await client.messages.create({ model: MAX_MODEL, max_tokens: 500, messages: [{ role: 'user', content: prompt }] });
+    res.json({ feedback: msg.content[0].text });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+/* ─── Grocery + Coupons ──────────────────────────────────────────────────── */
+async function ensureGroceryTable() {
+  if (!dbPool) return;
+  await dbPool.query(`CREATE TABLE IF NOT EXISTS max_grocery (
+    id             BIGSERIAL PRIMARY KEY,
+    attorney_token TEXT NOT NULL,
+    name           TEXT NOT NULL,
+    quantity       TEXT,
+    category       TEXT DEFAULT 'other',
+    checked        BOOLEAN DEFAULT FALSE,
+    regular_item   BOOLEAN DEFAULT FALSE,
+    created_at     TIMESTAMPTZ DEFAULT NOW()
+  )`);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_grocery_atty ON max_grocery(attorney_token)`);
+}
+
+app.get('/api/grocery', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT * FROM max_grocery WHERE attorney_token=$1 ORDER BY checked ASC, category ASC, name ASC`,
+      [req.attorney.token]
+    );
+    res.json(rows);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/grocery', requireAttorneyAuth, async (req, res) => {
+  const { name, quantity, category, regular_item } = req.body || {};
+  if (!name?.trim()) return res.status(400).json({ error: 'name required' });
+  try {
+    const { rows } = await dbPool.query(
+      `INSERT INTO max_grocery (attorney_token, name, quantity, category, regular_item) VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+      [req.attorney.token, name.trim(), quantity || null, category || 'other', regular_item || false]
+    );
+    res.json(rows[0]);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.patch('/api/grocery/:id', requireAttorneyAuth, async (req, res) => {
+  const { checked, name, quantity, category, regular_item } = req.body || {};
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE max_grocery SET checked=COALESCE($1,checked), name=COALESCE($2,name),
+       quantity=COALESCE($3,quantity), category=COALESCE($4,category), regular_item=COALESCE($5,regular_item)
+       WHERE id=$6 AND attorney_token=$7 RETURNING *`,
+      [checked ?? null, name || null, quantity || null, category || null, regular_item ?? null, req.params.id, req.attorney.token]
+    );
+    res.json(rows[0] || {});
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.delete('/api/grocery/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query('DELETE FROM max_grocery WHERE id=$1 AND attorney_token=$2', [req.params.id, req.attorney.token]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/grocery/uncheck-all', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query('UPDATE max_grocery SET checked=FALSE WHERE attorney_token=$1', [req.attorney.token]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/grocery/coupons', requireAttorneyAuth, async (req, res) => {
+  const { store, items } = req.body || {};
+  if (!store) return res.status(400).json({ error: 'store required' });
+  const itemList = items?.length ? `\nItems they need: ${items.join(', ')}` : '';
+  const prompt = `The user is shopping at ${store} right now.${itemList}
+
+Give them:
+1. **Current deals and coupons** you know about at ${store} — specific products, % off, BOGO deals
+2. **Store app / loyalty tips** — how to save with their app or card
+3. **Best day/time to shop** at ${store} for markdowns and fresh stock
+4. **Coupon sites to check** — give direct URL examples for ${store} deals on coupons.com, retailmenot.com, ${store.toLowerCase().replace(/\s/g,'')}.com/deals etc.
+${itemList ? '5. **Item-specific deals** — any known deals on the items they listed' : ''}
+
+Be specific. Give real numbers and real product names where possible.`;
+  try {
+    const ai = await import('@anthropic-ai/sdk');
+    const client = new ai.default({ apiKey: process.env.ANTHROPIC_API_KEY });
+    const msg = await client.messages.create({ model: MAX_MODEL, max_tokens: 800, messages: [{ role: 'user', content: prompt }] });
+    res.json({ coupons: msg.content[0].text, store });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   MAX CORE — Memory · Projects · Research · Daily Brief
+═══════════════════════════════════════════════════════════════════════════ */
+async function ensureMaxCoretables() {
+  if (!dbPool) return;
+  // Memory
+  await dbPool.query(`CREATE TABLE IF NOT EXISTS max_memory (
+    id             BIGSERIAL PRIMARY KEY,
+    attorney_token TEXT NOT NULL,
+    category       TEXT DEFAULT 'general',
+    key            TEXT NOT NULL,
+    value          TEXT NOT NULL,
+    created_at     TIMESTAMPTZ DEFAULT NOW(),
+    updated_at     TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(attorney_token, key)
+  )`);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_memory_atty ON max_memory(attorney_token)`);
+  // Projects
+  await dbPool.query(`CREATE TABLE IF NOT EXISTS max_projects (
+    id             BIGSERIAL PRIMARY KEY,
+    attorney_token TEXT NOT NULL,
+    title          TEXT NOT NULL,
+    description    TEXT,
+    status         TEXT DEFAULT 'active',
+    ai_breakdown   TEXT,
+    created_at     TIMESTAMPTZ DEFAULT NOW()
+  )`);
+  await dbPool.query(`CREATE TABLE IF NOT EXISTS max_project_tasks (
+    id             BIGSERIAL PRIMARY KEY,
+    project_id     BIGINT NOT NULL,
+    attorney_token TEXT NOT NULL,
+    title          TEXT NOT NULL,
+    notes          TEXT,
+    done           BOOLEAN DEFAULT FALSE,
+    sort_order     INT DEFAULT 0,
+    created_at     TIMESTAMPTZ DEFAULT NOW()
+  )`);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_projects_atty ON max_projects(attorney_token)`);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_ptasks_proj  ON max_project_tasks(project_id)`);
+  // Notes
+  await dbPool.query(`CREATE TABLE IF NOT EXISTS max_notes (
+    id             BIGSERIAL PRIMARY KEY,
+    attorney_token TEXT NOT NULL,
+    title          TEXT,
+    body           TEXT NOT NULL,
+    tags           TEXT[],
+    created_at     TIMESTAMPTZ DEFAULT NOW(),
+    updated_at     TIMESTAMPTZ DEFAULT NOW()
+  )`);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_notes_atty ON max_notes(attorney_token)`);
+}
+
+/* ── Memory endpoints ──────────────────────────────────────────────────────── */
+app.get('/api/memory', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { rows } = await dbPool.query(
+      'SELECT * FROM max_memory WHERE attorney_token=$1 ORDER BY category, key',
+      [req.attorney.token]
+    );
+    res.json(rows);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/memory', requireAttorneyAuth, async (req, res) => {
+  const { key, value, category } = req.body || {};
+  if (!key || !value) return res.status(400).json({ error: 'key and value required' });
+  try {
+    const { rows } = await dbPool.query(
+      `INSERT INTO max_memory (attorney_token, key, value, category)
+       VALUES ($1,$2,$3,$4)
+       ON CONFLICT (attorney_token, key)
+       DO UPDATE SET value=$3, category=$4, updated_at=NOW()
+       RETURNING *`,
+      [req.attorney.token, key.trim(), value.trim(), category || 'general']
+    );
+    res.json(rows[0]);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.delete('/api/memory/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query('DELETE FROM max_memory WHERE id=$1 AND attorney_token=$2', [req.params.id, req.attorney.token]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// MAX extracts and saves facts from a free-text message
+app.post('/api/memory/extract', requireAttorneyAuth, async (req, res) => {
+  const { text } = req.body || {};
+  if (!text) return res.status(400).json({ error: 'text required' });
+  const prompt = `Extract factual information about the user from this text that would be useful to remember for future conversations. Return a JSON array of objects with "key", "value", and "category" fields. Categories: personal, preferences, goals, work, family, health, finance. Only extract clear facts — skip opinions or temporary states.
+
+Text: "${text}"
+
+Return ONLY valid JSON array, nothing else. Example: [{"key":"name","value":"John Smith","category":"personal"}]`;
+  try {
+    const ai = await import('@anthropic-ai/sdk');
+    const client = new ai.default({ apiKey: process.env.ANTHROPIC_API_KEY });
+    const msg = await client.messages.create({ model: MAX_MODEL, max_tokens: 500, messages: [{ role: 'user', content: prompt }] });
+    const raw = msg.content[0].text.trim();
+    const facts = JSON.parse(raw.replace(/^```json\n?|\n?```$/g, ''));
+    const saved = [];
+    for (const f of facts) {
+      if (f.key && f.value) {
+        const { rows } = await dbPool.query(
+          `INSERT INTO max_memory (attorney_token, key, value, category)
+           VALUES ($1,$2,$3,$4)
+           ON CONFLICT (attorney_token, key) DO UPDATE SET value=$3, updated_at=NOW()
+           RETURNING *`,
+          [req.attorney.token, f.key, f.value, f.category || 'general']
+        );
+        saved.push(rows[0]);
+      }
+    }
+    res.json({ saved, count: saved.length });
+  } catch (e) { res.status(500).json({ error: e.message, raw: e.message }); }
+});
+
+/* ── Project endpoints ─────────────────────────────────────────────────────── */
+app.get('/api/projects', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { rows: projects } = await dbPool.query(
+      'SELECT * FROM max_projects WHERE attorney_token=$1 ORDER BY created_at DESC',
+      [req.attorney.token]
+    );
+    const { rows: tasks } = await dbPool.query(
+      'SELECT * FROM max_project_tasks WHERE attorney_token=$1 ORDER BY sort_order, created_at',
+      [req.attorney.token]
+    );
+    const result = projects.map(p => ({
+      ...p,
+      tasks: tasks.filter(t => t.project_id === p.id),
+    }));
+    res.json(result);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/projects', requireAttorneyAuth, async (req, res) => {
+  const { title, description } = req.body || {};
+  if (!title) return res.status(400).json({ error: 'title required' });
+  try {
+    // Get user memory for context
+    const { rows: mem } = await dbPool.query(
+      'SELECT key, value FROM max_memory WHERE attorney_token=$1 LIMIT 20', [req.attorney.token]
+    );
+    const memCtx = mem.length ? `\nKnown about this person: ${mem.map(m=>`${m.key}: ${m.value}`).join(', ')}` : '';
+
+    // AI breaks down the project
+    const ai = await import('@anthropic-ai/sdk');
+    const client = new ai.default({ apiKey: process.env.ANTHROPIC_API_KEY });
+    const prompt = `You are MAX, a proactive AI assistant. The user wants to accomplish:
+
+Project: ${title}
+${description ? `Details: ${description}` : ''}${memCtx}
+
+Break this into a clear action plan. Return JSON with:
+{
+  "summary": "one sentence describing the project outcome",
+  "tasks": [{"title": "task name", "notes": "brief explanation or tip"}]
+}
+
+Be specific and practical. 5-10 tasks max. Return ONLY valid JSON.`;
+
+    const msg = await client.messages.create({ model: MAX_MODEL, max_tokens: 800, messages: [{ role: 'user', content: prompt }] });
+    let breakdown = { summary: '', tasks: [] };
+    try {
+      const raw = msg.content[0].text.trim().replace(/^```json\n?|\n?```$/g, '');
+      breakdown = JSON.parse(raw);
+    } catch {}
+
+    const { rows: [project] } = await dbPool.query(
+      'INSERT INTO max_projects (attorney_token, title, description, ai_breakdown) VALUES ($1,$2,$3,$4) RETURNING *',
+      [req.attorney.token, title.trim(), description || null, breakdown.summary || null]
+    );
+
+    const tasks = [];
+    for (let i = 0; i < (breakdown.tasks || []).length; i++) {
+      const t = breakdown.tasks[i];
+      const { rows: [task] } = await dbPool.query(
+        'INSERT INTO max_project_tasks (attorney_token, project_id, title, notes, sort_order) VALUES ($1,$2,$3,$4,$5) RETURNING *',
+        [req.attorney.token, project.id, t.title, t.notes || null, i]
+      );
+      tasks.push(task);
+    }
+
+    res.json({ ...project, tasks });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.patch('/api/projects/:id/tasks/:taskId', requireAttorneyAuth, async (req, res) => {
+  const { done, title, notes } = req.body || {};
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE max_project_tasks SET done=COALESCE($1,done), title=COALESCE($2,title), notes=COALESCE($3,notes)
+       WHERE id=$4 AND attorney_token=$5 RETURNING *`,
+      [done ?? null, title || null, notes || null, req.params.taskId, req.attorney.token]
+    );
+    res.json(rows[0] || {});
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/projects/:id/tasks', requireAttorneyAuth, async (req, res) => {
+  const { title, notes } = req.body || {};
+  if (!title) return res.status(400).json({ error: 'title required' });
+  try {
+    const { rows } = await dbPool.query(
+      'INSERT INTO max_project_tasks (attorney_token, project_id, title, notes) VALUES ($1,$2,$3,$4) RETURNING *',
+      [req.attorney.token, req.params.id, title, notes || null]
+    );
+    res.json(rows[0]);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.patch('/api/projects/:id', requireAttorneyAuth, async (req, res) => {
+  const { status, title, description } = req.body || {};
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE max_projects SET status=COALESCE($1,status), title=COALESCE($2,title), description=COALESCE($3,description)
+       WHERE id=$4 AND attorney_token=$5 RETURNING *`,
+      [status || null, title || null, description || null, req.params.id, req.attorney.token]
+    );
+    res.json(rows[0] || {});
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.delete('/api/projects/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query('DELETE FROM max_project_tasks WHERE project_id=$1', [req.params.id]);
+    await dbPool.query('DELETE FROM max_projects WHERE id=$1 AND attorney_token=$2', [req.params.id, req.attorney.token]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+/* ── Notes endpoints ───────────────────────────────────────────────────────── */
+app.get('/api/notes', requireAttorneyAuth, async (req, res) => {
+  const { q } = req.query;
+  try {
+    let sql = 'SELECT * FROM max_notes WHERE attorney_token=$1';
+    const params = [req.attorney.token];
+    if (q) { sql += ' AND (title ILIKE $2 OR body ILIKE $2)'; params.push(`%${q}%`); }
+    sql += ' ORDER BY updated_at DESC LIMIT 100';
+    const { rows } = await dbPool.query(sql, params);
+    res.json(rows);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/notes', requireAttorneyAuth, async (req, res) => {
+  const { title, body, tags } = req.body || {};
+  if (!body) return res.status(400).json({ error: 'body required' });
+  try {
+    const { rows } = await dbPool.query(
+      'INSERT INTO max_notes (attorney_token, title, body, tags) VALUES ($1,$2,$3,$4) RETURNING *',
+      [req.attorney.token, title || null, body, tags || []]
+    );
+    res.json(rows[0]);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.patch('/api/notes/:id', requireAttorneyAuth, async (req, res) => {
+  const { title, body, tags } = req.body || {};
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE max_notes SET title=COALESCE($1,title), body=COALESCE($2,body), tags=COALESCE($3,tags), updated_at=NOW()
+       WHERE id=$4 AND attorney_token=$5 RETURNING *`,
+      [title ?? null, body || null, tags || null, req.params.id, req.attorney.token]
+    );
+    res.json(rows[0] || {});
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.delete('/api/notes/:id', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query('DELETE FROM max_notes WHERE id=$1 AND attorney_token=$2', [req.params.id, req.attorney.token]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/notes/:id/ai', requireAttorneyAuth, async (req, res) => {
+  const { action } = req.body || {}; // summarize | expand | action_items | rewrite
+  const { rows } = await dbPool.query('SELECT * FROM max_notes WHERE id=$1 AND attorney_token=$2', [req.params.id, req.attorney.token]);
+  if (!rows.length) return res.status(404).json({ error: 'not found' });
+  const note = rows[0];
+  const prompts = {
+    summarize:    `Summarize this note in 2-3 sentences:\n\n${note.body}`,
+    expand:       `Expand this note with more detail, examples, and context:\n\n${note.body}`,
+    action_items: `Extract a clear numbered action item list from this note:\n\n${note.body}`,
+    rewrite:      `Rewrite this note to be clearer, more professional, and better organized:\n\n${note.body}`,
+  };
+  const prompt = prompts[action] || `Help me with this note:\n\n${note.body}`;
+  try {
+    const ai = await import('@anthropic-ai/sdk');
+    const client = new ai.default({ apiKey: process.env.ANTHROPIC_API_KEY });
+    const msg = await client.messages.create({ model: MAX_MODEL, max_tokens: 800, messages: [{ role: 'user', content: prompt }] });
+    res.json({ result: msg.content[0].text });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+/* ── Research endpoint ─────────────────────────────────────────────────────── */
+app.post('/api/research', requireAttorneyAuth, async (req, res) => {
+  const { topic, depth } = req.body || {};
+  if (!topic) return res.status(400).json({ error: 'topic required' });
+
+  // Get memory for personalization
+  const { rows: mem } = await dbPool.query(
+    'SELECT key, value FROM max_memory WHERE attorney_token=$1 LIMIT 15', [req.attorney.token]
+  );
+  const memCtx = mem.length ? `\nUser context: ${mem.map(m=>`${m.key}: ${m.value}`).join(', ')}` : '';
+
+  let webContext = '';
+  try {
+    const pw = await import('playwright-core');
+    const chromium = pw.chromium;
+    const CHROMIUM_PATHS = [
+      process.env.CHROMIUM_PATH, '/usr/bin/chromium-browser', '/usr/bin/chromium',
+      '/run/current-system/sw/bin/chromium', '/opt/pw-browsers/chromium',
+    ].filter(Boolean);
+    let execPath = null;
+    for (const p of CHROMIUM_PATHS) {
+      try { if (fs.existsSync(p)) { execPath = p; break; } } catch {}
+    }
+    if (execPath) {
+      const browser = await chromium.launch({ executablePath: execPath, headless: true, args: ['--no-sandbox','--disable-setuid-sandbox','--disable-dev-shm-usage'] });
+      try {
+        const page = await browser.newPage();
+        page.setDefaultTimeout(15000);
+        // Search DuckDuckGo for fresh results
+        await page.goto(`https://duckduckgo.com/?q=${encodeURIComponent(topic)}&ia=web`, { waitUntil: 'domcontentloaded' });
+        await page.waitForTimeout(2000);
+        // Get top result snippets
+        const snippets = await page.$$eval('[data-result="snippet"], .result__snippet, .OgdwYG', els =>
+          els.slice(0,5).map(el => el.innerText.trim()).filter(t => t.length > 30)
+        );
+        // Also grab titles + urls
+        const links = await page.$$eval('a[data-testid="result-title-a"], h2.result__title a', els =>
+          els.slice(0,5).map(el => ({ title: el.innerText.trim(), href: el.href }))
+        );
+
+        if (snippets.length > 0 || links.length > 0) {
+          webContext = `\n\nLive web results for "${topic}":\n`;
+          links.forEach((l, i) => { if (l.title) webContext += `${i+1}. ${l.title}\n`; });
+          if (snippets.length) webContext += '\nSnippets:\n' + snippets.join('\n\n');
+        }
+
+        // Try to read the top result
+        if (links[0]?.href && links[0].href.startsWith('http')) {
+          try {
+            await page.goto(links[0].href, { waitUntil: 'domcontentloaded', timeout: 10000 });
+            const content = await page.$eval('article, main, .content, body', el => el.innerText.slice(0, 3000)).catch(() => '');
+            if (content.length > 200) webContext += `\n\nTop source content:\n${content}`;
+          } catch {}
+        }
+      } finally { await browser.close(); }
+    }
+  } catch {}
+
+  const prompt = `You are MAX, an expert research assistant. Research this topic thoroughly and produce a professional briefing.${memCtx}
+
+Topic: ${topic}
+Depth: ${depth || 'standard'}${webContext}
+
+Write a research briefing with:
+1. **Summary** — 2-3 sentence bottom line up front
+2. **Key Facts** — 5-7 bullet points of the most important information
+3. **Analysis** — What this means, trends, implications
+4. **Action Items** — What the user should do with this information
+5. **Sources to check** — Where to learn more
+
+Be specific. Use numbers and data where possible. Write in plain language.`;
+
+  try {
+    const ai = await import('@anthropic-ai/sdk');
+    const client = new ai.default({ apiKey: process.env.ANTHROPIC_API_KEY });
+    const msg = await client.messages.create({ model: MAX_MODEL, max_tokens: 1500, messages: [{ role: 'user', content: prompt }] });
+    res.json({ briefing: msg.content[0].text, web_searched: webContext.length > 0 });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+/* ── Daily Briefing endpoint ───────────────────────────────────────────────── */
+app.get('/api/daily-brief', requireAttorneyAuth, async (req, res) => {
+  try {
+    const [{ rows: mem }, { rows: projects }, { rows: wishlist }, { rows: grocery }, { rows: acct }] = await Promise.all([
+      dbPool.query('SELECT key, value FROM max_memory WHERE attorney_token=$1 ORDER BY category', [req.attorney.token]),
+      dbPool.query(`SELECT p.title, p.status, COUNT(t.id) FILTER(WHERE NOT t.done) as open_tasks
+        FROM max_projects p LEFT JOIN max_project_tasks t ON t.project_id=p.id
+        WHERE p.attorney_token=$1 AND p.status='active' GROUP BY p.id ORDER BY p.created_at DESC LIMIT 5`, [req.attorney.token]),
+      dbPool.query('SELECT name, priority FROM max_wishlist WHERE attorney_token=$1 AND NOT bought ORDER BY priority DESC LIMIT 5', [req.attorney.token]),
+      dbPool.query('SELECT name, checked FROM max_grocery WHERE attorney_token=$1 ORDER BY checked, name LIMIT 20', [req.attorney.token]),
+      dbPool.query(`SELECT SUM(CASE WHEN type='income' THEN amount ELSE 0 END) as income, SUM(CASE WHEN type='expense' THEN amount ELSE 0 END) as expenses
+        FROM max_accounting WHERE attorney_token=$1 AND TO_CHAR(entry_date,'YYYY-MM')=TO_CHAR(NOW(),'YYYY-MM')`, [req.attorney.token]),
+    ]);
+
+    const today = new Date().toLocaleDateString('en-US', { weekday:'long', year:'numeric', month:'long', day:'numeric' });
+    const name = mem.find(m => m.key === 'name')?.value || 'there';
+    const memSummary = mem.length ? mem.map(m => `${m.key}: ${m.value}`).join(', ') : 'No stored information yet';
+    const projectSummary = projects.map(p => `"${p.title}" (${p.open_tasks} tasks left)`).join(', ') || 'No active projects';
+    const moneySummary = acct[0] ? `Income: $${parseFloat(acct[0].income||0).toFixed(0)}, Expenses: $${parseFloat(acct[0].expenses||0).toFixed(0)} this month` : 'No financial data';
+    const grocerySummary = grocery.filter(g=>!g.checked).map(g=>g.name).join(', ') || 'grocery list empty';
+
+    const prompt = `You are MAX, a personal AI assistant. Generate a warm, helpful morning briefing for ${name} for ${today}.
+
+What you know about them: ${memSummary}
+Active projects: ${projectSummary}
+Finances this month: ${moneySummary}
+Grocery list (unchecked): ${grocerySummary}
+Wish list top items: ${wishlist.map(w=>w.name).join(', ') || 'empty'}
+
+Write a personalized daily briefing that:
+1. Opens with a friendly greeting using their name
+2. Highlights the most important things they should focus on today from their projects
+3. Notes any financial awareness worth mentioning
+4. Mentions 1-2 personal things you know about them to show you remember them
+5. Ends with a motivating one-liner
+
+Keep it conversational, like a trusted assistant checking in. 150-200 words max.`;
+
+    const ai = await import('@anthropic-ai/sdk');
+    const client = new ai.default({ apiKey: process.env.ANTHROPIC_API_KEY });
+    const msg = await client.messages.create({ model: MAX_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] });
+    res.json({ briefing: msg.content[0].text, date: today, name });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+/* ── Mission Mode (Autonomous Agent) ──────────────────────────────────────── */
+// POST /api/agent/run
+// body: { goal, answers?, approved? }
+// Phases: 'clarify' → user answers questions → 'execute'
+// Approved is an array of step ids the user has approved for execution
+
+app.post('/api/agent/run', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { goal, answers, approved = [], phase = 'start' } = req.body;
+    if (!goal) return res.status(400).json({ error: 'goal required' });
+
+    const ai = await import('@anthropic-ai/sdk');
+    const client = new ai.default({ apiKey: process.env.ANTHROPIC_API_KEY });
+    const token = req.attorney.token;
+
+    // Load memory to personalize agent behavior
+    const { rows: mem } = dbPool
+      ? await dbPool.query('SELECT key, value FROM max_memory WHERE attorney_token=$1', [token])
+      : { rows: [] };
+    const memCtx = mem.length ? mem.map(m => `${m.key}: ${m.value}`).join('\n') : 'None yet';
+
+    /* ── Phase 1: Clarify or Plan ── */
+    if (phase === 'start' || phase === 'clarify') {
+      const answerCtx = answers && Object.keys(answers).length > 0
+        ? `\nUser answered clarifying questions:\n${Object.entries(answers).map(([q,a])=>`Q: ${q}\nA: ${a}`).join('\n')}`
+        : '';
+
+      const planPrompt = `You are MAX, an autonomous AI assistant. A user has given you this goal:
+"${goal}"
+${answerCtx}
+
+What MAX knows about this user:
+${memCtx}
+
+Your job: decide if you can proceed with planning, or if you need 1-2 quick clarifying questions first.
+
+Rules:
+- If the goal is clear enough to plan (you have enough context), return a plan immediately. Don't ask questions if you can make reasonable assumptions.
+- If critical information is genuinely missing (e.g. "build me a website" without knowing the business name), ask 1-2 questions max. Never more.
+- Questions should be short, direct, answerable in a sentence.
+
+Return a JSON object (and ONLY valid JSON, no markdown):
+{
+  "needs_clarification": true/false,
+  "questions": ["question 1?", "question 2?"],  // only if needs_clarification: true
+  "plan": [  // only if needs_clarification: false
+    {
+      "id": "step_1",
+      "title": "Brief step title",
+      "description": "What MAX will do here",
+      "tool": "research|draft|analyze|save_note|save_memory|create_project|email_draft|web_action|human",
+      "params": { "topic": "...", "content": "...", "note_title": "..." },
+      "auto": true,  // MAX executes this without asking
+      "requires_approval": false  // set true for: sending emails, making purchases, public posts
+    }
+  ],
+  "summary": "One sentence describing the overall approach"
+}
+
+Tool meanings:
+- research: MAX searches the web for information (auto)
+- draft: MAX writes content — copy, emails, plans, scripts (auto)
+- analyze: MAX thinks through a problem or data (auto)
+- save_note: MAX saves something to Notes (auto)
+- save_memory: MAX learns something about the user (auto)
+- create_project: MAX creates a tracked project with tasks (auto)
+- email_draft: MAX drafts an email for the user to review (requires_approval: true)
+- web_action: MAX takes an action on the web — post, submit, purchase (requires_approval: true)
+- human: Something only the human can do — MAX explains what and why (auto: false, just explains)`;
+
+      const planMsg = await client.messages.create({
+        model: MAX_MODEL,
+        max_tokens: 1500,
+        messages: [{ role: 'user', content: planPrompt }],
+      });
+
+      let parsed;
+      try {
+        const raw = planMsg.content[0].text.trim().replace(/^```json\s*/,'').replace(/```$/,'').trim();
+        parsed = JSON.parse(raw);
+      } catch {
+        return res.json({ phase: 'error', error: 'Could not parse plan. Try rephrasing your goal.' });
+      }
+
+      if (parsed.needs_clarification) {
+        return res.json({ phase: 'clarify', questions: parsed.questions || [], goal });
+      }
+
+      // Has a plan — execute auto steps immediately
+      const plan = parsed.plan || [];
+      const log = [];
+      const needsApproval = [];
+
+      for (const step of plan) {
+        if (step.requires_approval && !approved.includes(step.id)) {
+          needsApproval.push(step);
+          log.push({ ...step, status: 'pending_approval' });
+          continue;
+        }
+        if (!step.auto && step.tool === 'human') {
+          log.push({ ...step, status: 'human_required' });
+          continue;
+        }
+
+        // Execute the step
+        try {
+          let result = '';
+          if (step.tool === 'research') {
+            // Inline research via Claude (no Playwright in this sync path — summarize from knowledge)
+            const rMsg = await client.messages.create({
+              model: MAX_MODEL,
+              max_tokens: 600,
+              messages: [{ role: 'user', content: `Research this topic concisely for a user completing this goal: "${goal}"\n\nTopic: ${step.params?.topic || step.title}\n\nProvide: key facts, best practices, and 2-3 concrete recommendations. Be specific and actionable. 150 words max.` }],
+            });
+            result = rMsg.content[0].text;
+          } else if (step.tool === 'draft') {
+            const dMsg = await client.messages.create({
+              model: MAX_MODEL,
+              max_tokens: 800,
+              messages: [{ role: 'user', content: `The user's goal: "${goal}"\n\nDraft task: ${step.description}\n\nContext about user:\n${memCtx}\n\nWrite this professionally and completely. Ready to use as-is.` }],
+            });
+            result = dMsg.content[0].text;
+          } else if (step.tool === 'analyze') {
+            const aMsg = await client.messages.create({
+              model: MAX_MODEL,
+              max_tokens: 600,
+              messages: [{ role: 'user', content: `User goal: "${goal}"\n\nAnalysis task: ${step.description}\n\nUser context:\n${memCtx}\n\nProvide a sharp, actionable analysis. 150 words max.` }],
+            });
+            result = aMsg.content[0].text;
+          } else if (step.tool === 'save_note' && dbPool) {
+            const noteTitle = step.params?.note_title || step.title;
+            const noteBody = step.params?.content || step.description;
+            await dbPool.query(
+              'INSERT INTO max_notes (attorney_token, title, body, tags) VALUES ($1,$2,$3,$4)',
+              [token, noteTitle, noteBody, ['mission', 'auto-saved']]
+            );
+            result = `Saved note: "${noteTitle}"`;
+          } else if (step.tool === 'save_memory' && dbPool) {
+            const mKey = step.params?.key || step.title;
+            const mVal = step.params?.value || step.description;
+            await dbPool.query(
+              'INSERT INTO max_memory (attorney_token, key, value, category) VALUES ($1,$2,$3,$4) ON CONFLICT (attorney_token, key) DO UPDATE SET value=$3, updated_at=NOW()',
+              [token, mKey, mVal, 'goals']
+            );
+            result = `Remembered: ${mKey} = ${mVal}`;
+          } else if (step.tool === 'create_project' && dbPool) {
+            const projTitle = step.params?.title || goal;
+            const projDesc = step.params?.description || step.description;
+            const breakdown = await client.messages.create({
+              model: MAX_MODEL,
+              max_tokens: 600,
+              messages: [{ role: 'user', content: `Break this project into 4-7 concrete, actionable tasks:\nProject: ${projTitle}\nDescription: ${projDesc}\n\nReturn JSON: { "tasks": ["task 1", "task 2", ...] }` }],
+            });
+            let tasks = [];
+            try {
+              const raw = breakdown.content[0].text.trim().replace(/^```json\s*/,'').replace(/```$/,'').trim();
+              tasks = JSON.parse(raw).tasks || [];
+            } catch {}
+            const { rows: [proj] } = await dbPool.query(
+              'INSERT INTO max_projects (attorney_token, title, description, status) VALUES ($1,$2,$3,$4) RETURNING id',
+              [token, projTitle, projDesc, 'active']
+            );
+            for (let i = 0; i < tasks.length; i++) {
+              await dbPool.query(
+                'INSERT INTO max_project_tasks (project_id, attorney_token, title, sort_order) VALUES ($1,$2,$3,$4)',
+                [proj.id, token, tasks[i], i]
+              );
+            }
+            result = `Created project "${projTitle}" with ${tasks.length} tasks.`;
+          } else if (step.tool === 'email_draft') {
+            result = step.params?.content || step.description;
+          } else {
+            result = step.description;
+          }
+          log.push({ ...step, status: 'done', result });
+        } catch (e) {
+          log.push({ ...step, status: 'error', result: e.message });
+        }
+      }
+
+      // Generate final summary
+      const doneCnt = log.filter(s => s.status === 'done').length;
+      const summaryMsg = await client.messages.create({
+        model: MAX_MODEL,
+        max_tokens: 200,
+        messages: [{
+          role: 'user',
+          content: `Mission: "${goal}"\nCompleted ${doneCnt} of ${plan.length} steps.\nSteps done: ${log.filter(s=>s.status==='done').map(s=>s.title).join(', ')}\n${needsApproval.length > 0 ? `Waiting for approval: ${needsApproval.map(s=>s.title).join(', ')}` : ''}\n\nWrite a 2-3 sentence status update from MAX to the user. Be direct — say what was done, what's ready, and what needs their input. No fluff.`,
+        }],
+      });
+
+      return res.json({
+        phase: needsApproval.length > 0 ? 'needs_approval' : 'complete',
+        goal,
+        summary: summaryMsg.content[0].text,
+        log,
+        needs_approval: needsApproval,
+        plan_summary: parsed.summary,
+      });
+    }
+
+    res.status(400).json({ error: 'Unknown phase' });
+  } catch (e) {
+    console.error('Agent run error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+/* ── Idea Evaluator ────────────────────────────────────────────────────────── */
+app.post('/api/idea/evaluate', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { idea, followup_answers } = req.body;
+    if (!idea) return res.status(400).json({ error: 'idea required' });
+
+    const token = req.attorney.token;
+    const { rows: mem } = dbPool
+      ? await dbPool.query('SELECT key, value FROM max_memory WHERE attorney_token=$1 LIMIT 20', [token])
+      : { rows: [] };
+    const memCtx = mem.length ? mem.map(m => `${m.key}: ${m.value}`).join(', ') : '';
+
+    const followupCtx = followup_answers && Object.keys(followup_answers).length > 0
+      ? `\n\nAdditional context from the person:\n${Object.entries(followup_answers).map(([q,a]) => `Q: ${q}\nA: ${a}`).join('\n')}`
+      : '';
+
+    const prompt = `You are MAX — an honest, direct advisor. Someone just shared an idea with you. Your job is to give them the real picture: what's strong about it, what's weak, what risks exist, and whether they should actually pursue it.
+
+Be honest, not a cheerleader. If the idea is weak, say so clearly. If it's strong, say that too. Don't sugarcoat.
+
+The idea:
+"${idea}"
+${followupCtx}
+${memCtx ? `\nContext about this person: ${memCtx}` : ''}
+
+Return ONLY valid JSON (no markdown, no explanation outside the JSON):
+{
+  "title": "Short name for this idea (3-6 words)",
+  "verdict": "go" | "maybe" | "pass",
+  "verdict_headline": "One punchy sentence — your honest call",
+  "score": 1-10,
+  "score_reason": "One sentence explaining the score",
+  "pros": ["concrete pro 1", "concrete pro 2", "concrete pro 3"],
+  "cons": ["concrete con 1", "concrete con 2", "concrete con 3"],
+  "risks": ["risk 1", "risk 2"],
+  "the_real_question": "The one question this person needs to honestly answer before deciding — phrased directly, like a sharp advisor would ask it",
+  "max_take": "2-3 sentences. Your honest, direct opinion. Would you do this? Why or why not? Speak plainly — no corporate hedging.",
+  "follow_up_questions": ["question 1?", "question 2?"]
+}`;
+
+    const ai = await import('@anthropic-ai/sdk');
+    const client = new ai.default({ apiKey: process.env.ANTHROPIC_API_KEY });
+    const msg = await client.messages.create({
+      model: MAX_MODEL,
+      max_tokens: 900,
+      messages: [{ role: 'user', content: prompt }],
+    });
+
+    let result;
+    try {
+      const raw = msg.content[0].text.trim().replace(/^```json\s*/,'').replace(/```$/,'').trim();
+      result = JSON.parse(raw);
+    } catch {
+      return res.status(500).json({ error: 'Could not parse evaluation. Try again.' });
+    }
+
+    res.json(result);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+/* ── Explain It (Universal Complexity Translator) ─────────────────────────── */
+app.post('/api/explain', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { content, level = 'adult', question } = req.body;
+    if (!content && !question) return res.status(400).json({ error: 'content or question required' });
+
+    const LEVELS = {
+      kid:     'a 10-year-old child (5th grade). Use simple words, short sentences, fun analogies.',
+      teen:    'a 14-year-old teenager (8th grade). Plain language, some technical terms okay if explained.',
+      adult:   'an average adult with no specialist knowledge. Clear, direct, no jargon.',
+      college: 'a college graduate who is smart but not a specialist in this field. Can handle nuance.',
+      expert:  'a domain expert. Use correct technical terminology. Be precise and thorough.',
+    };
+
+    const prompt = `You are MAX, a universal complexity translator. Your job is to explain things at exactly the right level — and to be honest when you're uncertain.
+
+${question ? `The person wants to understand: "${question}"` : `Here is the content to explain:\n\n${content}`}
+
+Explain this to ${LEVELS[level] || LEVELS.adult}
+
+Return ONLY valid JSON:
+{
+  "summary": "The core point in 1-2 sentences at the chosen level",
+  "explanation": "Full explanation at the chosen level. Use paragraphs. Be thorough.",
+  "key_terms": [{"term": "word", "means": "plain-language definition"}],
+  "uncertain_parts": ["anything MAX is not fully confident about — quote the specific part and explain the uncertainty"],
+  "how_to_verify": ["specific step to verify or learn more — real sources, not vague advice"],
+  "watch_out_for": ["a hidden implication or risk that a non-expert might miss"],
+  "confidence": 85
+}
+
+CRITICAL: If you are not sure about something, say so explicitly in uncertain_parts. Never guess and present it as fact. It is better to say "I'm not certain about X — here's how to verify" than to get it wrong.`;
+
+    const ai = await import('@anthropic-ai/sdk');
+    const client = new ai.default({ apiKey: process.env.ANTHROPIC_API_KEY });
+    const msg = await client.messages.create({ model: MAX_MODEL, max_tokens: 1200, messages: [{ role: 'user', content: prompt }] });
+
+    let result;
+    try {
+      const raw = msg.content[0].text.trim().replace(/^```json\s*/,'').replace(/```$/,'').trim();
+      result = JSON.parse(raw);
+    } catch { return res.status(500).json({ error: 'Could not parse explanation.' }); }
+
+    if (req.attorney?.token) logActivity(req.attorney.token, 'explain', 'Explained content', (question || content || '').slice(0, 80));
+    res.json(result);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+/* ── Negotiate (Negotiation Assistant) ────────────────────────────────────── */
+app.post('/api/negotiate', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { situation, your_goal, their_position, context } = req.body;
+    if (!situation) return res.status(400).json({ error: 'situation required' });
+
+    const token = req.attorney.token;
+    const { rows: mem } = dbPool
+      ? await dbPool.query('SELECT key, value FROM max_memory WHERE attorney_token=$1 LIMIT 15', [token])
+      : { rows: [] };
+    const memCtx = mem.length ? mem.map(m => `${m.key}: ${m.value}`).join(', ') : '';
+
+    const prompt = `You are MAX, a negotiation strategist. The person needs help preparing for a real negotiation.
+
+Situation: ${situation}
+Their goal: ${your_goal || 'Not specified — infer from context'}
+What they know about the other side: ${their_position || 'Not specified'}
+Additional context: ${context || 'None'}
+${memCtx ? `About this person: ${memCtx}` : ''}
+
+Return ONLY valid JSON:
+{
+  "type": "salary|purchase|contract|business_deal|customer|other",
+  "power_read": "Who has more leverage right now and why — be honest even if it's not them",
+  "opening_move": "Exactly what to say or offer first — specific, not vague",
+  "their_likely_response": "What they will probably say back — be realistic",
+  "your_counter": "How to respond to their counter — specific language",
+  "red_lines": ["things not to agree to no matter what — with reasons"],
+  "use_these_phrases": ["actual phrases that work in this type of negotiation"],
+  "never_say": ["phrases that weaken your position — with brief explanation why"],
+  "walk_away_point": "The exact condition under which walking away is the right move",
+  "hidden_leverage": "Something this person may have that they haven't considered",
+  "confidence": 82
+}`;
+
+    const ai = await import('@anthropic-ai/sdk');
+    const client = new ai.default({ apiKey: process.env.ANTHROPIC_API_KEY });
+    const msg = await client.messages.create({ model: MAX_MODEL, max_tokens: 1000, messages: [{ role: 'user', content: prompt }] });
+
+    let result;
+    try {
+      const raw = msg.content[0].text.trim().replace(/^```json\s*/,'').replace(/```$/,'').trim();
+      result = JSON.parse(raw);
+    } catch { return res.status(500).json({ error: 'Could not parse strategy.' }); }
+
+    logActivity(token, 'negotiate', 'Built negotiation strategy', situation.slice(0, 80));
+    res.json(result);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+/* ── What If (Decision Time Machine) ─────────────────────────────────────── */
+app.post('/api/whatif', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { decision, current_situation, context } = req.body;
+    if (!decision) return res.status(400).json({ error: 'decision required' });
+
+    const token = req.attorney.token;
+    const { rows: mem } = dbPool
+      ? await dbPool.query('SELECT key, value FROM max_memory WHERE attorney_token=$1 LIMIT 15', [token])
+      : { rows: [] };
+    const memCtx = mem.length ? mem.map(m => `${m.key}: ${m.value}`).join(', ') : '';
+
+    const prompt = `You are MAX. Someone is about to make a significant decision and wants to see the likely consequences projected forward in time.
+
+Decision being considered: "${decision}"
+Current situation: ${current_situation || 'Not specified'}
+Context: ${context || 'None'}
+${memCtx ? `About this person: ${memCtx}` : ''}
+
+Project the realistic consequences. Be specific, not generic. Use what you know about this person.
+
+Return ONLY valid JSON:
+{
+  "decision_summary": "One sentence summarizing what they're deciding",
+  "the_real_tradeoff": "What they're actually trading — the core tension in this decision",
+  "timeline": {
+    "1_week":  { "best": "...", "likely": "...", "worst": "..." },
+    "1_month": { "best": "...", "likely": "...", "worst": "..." },
+    "6_months":{ "best": "...", "likely": "...", "worst": "..." },
+    "1_year":  { "best": "...", "likely": "...", "worst": "..." }
+  },
+  "pivotal_variable": "The one factor that determines which scenario plays out — and how to influence it",
+  "irreversible_elements": ["things that cannot be undone once this decision is made"],
+  "what_if_you_wait": "What happens if they delay this decision by 30 days instead of deciding now",
+  "max_recommendation": "direct: what MAX thinks is the right move and why",
+  "confidence": 78
+}`;
+
+    const ai = await import('@anthropic-ai/sdk');
+    const client = new ai.default({ apiKey: process.env.ANTHROPIC_API_KEY });
+    const msg = await client.messages.create({ model: MAX_MODEL, max_tokens: 1100, messages: [{ role: 'user', content: prompt }] });
+
+    let result;
+    try {
+      const raw = msg.content[0].text.trim().replace(/^```json\s*/,'').replace(/```$/,'').trim();
+      result = JSON.parse(raw);
+    } catch { return res.status(500).json({ error: 'Could not parse projection.' }); }
+
+    logActivity(token, 'whatif', 'Projected decision outcomes', decision.slice(0, 80));
+    res.json(result);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+/* ── Invent (Invention Engine) ────────────────────────────────────────────── */
+app.post('/api/invent', requireAttorneyAuth, async (req, res) => {
+  try {
+    const { problem, field_a, field_b, context } = req.body;
+    if (!problem && !field_a) return res.status(400).json({ error: 'problem or fields required' });
+
+    const prompt = `You are MAX, an invention engine. Your job is to generate genuinely novel ideas by combining concepts, spotting gaps, and thinking across disciplines.
+
+${problem ? `Problem to solve: "${problem}"` : ''}
+${field_a ? `Combine these fields: "${field_a}" + "${field_b || 'general innovation'}"` : ''}
+${context ? `Additional context: ${context}` : ''}
+
+Generate 3-4 distinct, genuinely novel ideas. Be creative but grounded.
+
+CRITICAL RULE: For every claim, label it clearly:
+- [FACT] = established, verified, already exists
+- [POSSIBLE] = technically feasible, not yet built
+- [SPECULATIVE] = interesting hypothesis, unproven
+- [NEEDS RESEARCH] = MAX doesn't know enough to be sure
+
+Return ONLY valid JSON:
+{
+  "inventions": [
+    {
+      "name": "Short memorable name",
+      "tagline": "One punchy sentence",
+      "concept": "What it is and how it works — with labels on every major claim",
+      "inspired_by": "What existing things this combines or builds on",
+      "what_exists_already": "The closest thing currently available",
+      "what_is_new": "The specific gap or leap this idea represents",
+      "feasibility": "high|medium|low|very_speculative",
+      "feasibility_reason": "Why MAX rated it that way",
+      "first_step": "The single smallest action to test or explore this idea"
+    }
+  ],
+  "unexpected_connection": "An insight MAX noticed while thinking about this — something surprising that connects the fields in a non-obvious way",
+  "confidence": 70
+}`;
+
+    const ai = await import('@anthropic-ai/sdk');
+    const client = new ai.default({ apiKey: process.env.ANTHROPIC_API_KEY });
+    const msg = await client.messages.create({ model: MAX_MODEL, max_tokens: 1200, messages: [{ role: 'user', content: prompt }] });
+
+    let result;
+    try {
+      const raw = msg.content[0].text.trim().replace(/^```json\s*/,'').replace(/```$/,'').trim();
+      result = JSON.parse(raw);
+    } catch { return res.status(500).json({ error: 'Could not parse inventions.' }); }
+
+    if (req.attorney?.token) logActivity(req.attorney.token, 'invent', 'Generated invention ideas', (problem || `${field_a} + ${field_b}`).slice(0, 80));
+    res.json(result);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+/* ── Activity Log ──────────────────────────────────────────────────────────── */
+async function ensureActivityLogTable() {
+  if (!dbPool) return;
+  await dbPool.query(`CREATE TABLE IF NOT EXISTS max_activity_log (
+    id           BIGSERIAL PRIMARY KEY,
+    attorney_token TEXT NOT NULL,
+    category     TEXT NOT NULL DEFAULT 'general',
+    action       TEXT NOT NULL,
+    detail       TEXT,
+    meta         JSONB DEFAULT '{}',
+    created_at   TIMESTAMPTZ DEFAULT NOW()
+  )`);
+  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_max_activity_token ON max_activity_log(attorney_token, created_at DESC)`);
+}
+
+async function logActivity(token, category, action, detail = '', meta = {}) {
+  if (!dbPool) return;
+  try {
+    await dbPool.query(
+      'INSERT INTO max_activity_log (attorney_token, category, action, detail, meta) VALUES ($1,$2,$3,$4,$5)',
+      [token, category, action, detail, JSON.stringify(meta)]
+    );
+  } catch {}
+}
+
+app.get('/api/activity', requireAttorneyAuth, async (req, res) => {
+  try {
+    const limit = Math.min(parseInt(req.query.limit || '50'), 200);
+    const offset = parseInt(req.query.offset || '0');
+    const category = req.query.category || null;
+    const { rows } = await dbPool.query(
+      `SELECT * FROM max_activity_log WHERE attorney_token=$1 ${category ? 'AND category=$3' : ''} ORDER BY created_at DESC LIMIT $2 OFFSET ${offset}`,
+      category ? [req.attorney.token, limit, category] : [req.attorney.token, limit]
+    );
+    res.json({ activities: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.delete('/api/activity', requireAttorneyAuth, async (req, res) => {
+  try {
+    await dbPool.query('DELETE FROM max_activity_log WHERE attorney_token=$1', [req.attorney.token]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+/* ── Life Dashboard ────────────────────────────────────────────────────────── */
+app.get('/api/life-dashboard', requireAttorneyAuth, async (req, res) => {
+  try {
+    const token = req.attorney.token;
+
+    const [
+      { rows: mem },
+      { rows: projects },
+      { rows: tasks },
+      { rows: notes },
+      { rows: wishlist },
+      { rows: grocery },
+      { rows: acct },
+      { rows: actLog },
+    ] = await Promise.all([
+      dbPool.query('SELECT * FROM max_memory WHERE attorney_token=$1 ORDER BY updated_at DESC', [token]),
+      dbPool.query(`SELECT * FROM max_projects WHERE attorney_token=$1 ORDER BY status='active' DESC, created_at DESC LIMIT 10`, [token]),
+      dbPool.query(`SELECT t.*, p.title as project_title FROM max_project_tasks t JOIN max_projects p ON p.id=t.project_id WHERE t.attorney_token=$1 AND NOT t.done ORDER BY t.sort_order`, [token]),
+      dbPool.query('SELECT id, title, body, created_at FROM max_notes WHERE attorney_token=$1 ORDER BY updated_at DESC LIMIT 5', [token]),
+      dbPool.query('SELECT * FROM max_wishlist WHERE attorney_token=$1 AND NOT bought ORDER BY priority DESC', [token]),
+      dbPool.query('SELECT * FROM max_grocery WHERE attorney_token=$1 AND NOT checked ORDER BY name', [token]),
+      dbPool.query(`SELECT
+          SUM(CASE WHEN type='income'  THEN amount ELSE 0 END) as income,
+          SUM(CASE WHEN type='expense' THEN amount ELSE 0 END) as expenses,
+          COUNT(*) as tx_count
+        FROM max_accounting WHERE attorney_token=$1
+        AND TO_CHAR(entry_date,'YYYY-MM')=TO_CHAR(NOW(),'YYYY-MM')`, [token]),
+      dbPool.query('SELECT category, action, detail, created_at FROM max_activity_log WHERE attorney_token=$1 ORDER BY created_at DESC LIMIT 20', [token]),
+    ]);
+
+    const name = mem.find(m => m.key === 'name')?.value || 'there';
+    const income = parseFloat(acct[0]?.income || 0);
+    const expenses = parseFloat(acct[0]?.expenses || 0);
+    const net = income - expenses;
+    const activeProjects = projects.filter(p => p.status === 'active');
+    const openTasks = tasks.length;
+
+    // Build structured context for Claude
+    const ctx = {
+      name,
+      memory_highlights: mem.slice(0, 10).map(m => `${m.key}: ${m.value}`),
+      active_projects: activeProjects.map(p => ({
+        title: p.title,
+        open_tasks: tasks.filter(t => t.project_id === p.id).length,
+      })),
+      next_tasks: tasks.slice(0, 5).map(t => `${t.title} (${t.project_title})`),
+      finances: { income, expenses, net, tx_count: parseInt(acct[0]?.tx_count || 0) },
+      grocery_needed: grocery.map(g => g.name),
+      wishlist_top: wishlist.slice(0, 3).map(w => w.name),
+      recent_notes: notes.map(n => n.title),
+      goals: mem.filter(m => m.category === 'goals').map(m => m.value),
+    };
+
+    const ai = await import('@anthropic-ai/sdk');
+    const client = new ai.default({ apiKey: process.env.ANTHROPIC_API_KEY });
+
+    const prompt = `You are MAX. A person named ${name} has asked for their Life Dashboard — a smart summary of what deserves their attention right now.
+
+Here's everything you know about their current situation:
+${JSON.stringify(ctx, null, 2)}
+
+Return ONLY valid JSON (no markdown):
+{
+  "greeting": "Short warm greeting, max 12 words",
+  "attention_items": [
+    {
+      "id": "unique_id",
+      "category": "projects|money|health|learning|personal|home|family|urgent",
+      "title": "What needs attention",
+      "why": "One sentence: why this matters right now",
+      "action": "Specific next step — one short sentence",
+      "priority": "high|medium|low",
+      "confidence": 85
+    }
+  ],
+  "wins": ["one positive thing going well", "another if applicable"],
+  "quiet_zones": ["one area of life that looks handled and doesn't need attention"],
+  "max_insight": "One observation about a pattern, opportunity, or risk MAX noticed across all this data — something the person might not have connected themselves"
+}
+
+Rules:
+- 3-6 attention items, sorted by priority (high first)
+- Be specific — reference actual data, not generic advice
+- confidence is how certain MAX is this matters (50-99)
+- wins and quiet_zones are optional (1-2 each max)
+- max_insight should be genuinely insightful, not obvious`;
+
+    const msg = await client.messages.create({
+      model: MAX_MODEL,
+      max_tokens: 900,
+      messages: [{ role: 'user', content: prompt }],
+    });
+
+    let dashboard;
+    try {
+      const raw = msg.content[0].text.trim().replace(/^```json\s*/,'').replace(/```$/,'').trim();
+      dashboard = JSON.parse(raw);
+    } catch {
+      dashboard = { greeting: `Hey ${name}`, attention_items: [], wins: [], quiet_zones: [], max_insight: '' };
+    }
+
+    // Attach raw stats for the UI to render independently of AI
+    dashboard.stats = {
+      name,
+      active_projects: activeProjects.length,
+      open_tasks: openTasks,
+      income, expenses, net,
+      grocery_items: grocery.length,
+      wishlist_items: wishlist.length,
+      notes_count: notes.length,
+      memory_facts: mem.length,
+    };
+    dashboard.recent_activity = actLog;
+
+    await logActivity(token, 'dashboard', 'Loaded Life Dashboard');
+    res.json(dashboard);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 async function ensureStickerTables() {
   if (!dbPool) return;
   await dbPool.query(`CREATE TABLE IF NOT EXISTS max_sticker_subscriptions (
@@ -29331,9 +30843,15 @@ app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
 // ── Static frontend ───────────────────────────────────────────────────────────
 // MAX standalone app at /m/*
-const MAX_DIST = join(__dirname, '..', 'max', 'dist');
-app.use('/m', express.static(MAX_DIST));
+// Try intakeai/max/dist (Railway deployment) then ../max/dist (local dev)
+const { existsSync } = require('fs');
+const MAX_DIST = existsSync(join(__dirname, 'max', 'dist'))
+  ? join(__dirname, 'max', 'dist')
+  : join(__dirname, '..', 'max', 'dist');
+console.log('[MAX] dist path:', MAX_DIST, existsSync(MAX_DIST) ? '(found)' : '(NOT FOUND - /m/ will fall through)');
 app.get('/m', (_req, res) => res.sendFile(join(MAX_DIST, 'index.html')));
+app.get('/m/', (_req, res) => res.sendFile(join(MAX_DIST, 'index.html')));
+app.use('/m', express.static(MAX_DIST));
 app.get('/m/*', (_req, res) => res.sendFile(join(MAX_DIST, 'index.html')));
 
 // Main intakeai SPA
@@ -29413,6 +30931,12 @@ httpServer.listen(PORT, () => {
     .then(() => ensureCardWalletTable())
     .then(() => ensureBannersTable())
     .then(() => ensureTradingTables())
+    .then(() => ensureFoodCredsTable())
+    .then(() => ensureWishlistTable())
+    .then(() => ensureAccountingTable())
+    .then(() => ensureGroceryTable())
+    .then(() => ensureMaxCoretables())
+    .then(() => ensureActivityLogTable())
     .then(() => ensureStickerTables())
     .then(() => startScheduler())
     .then(() => setTimeout(tryUpgradeClaudeModel, 10_000))

@@ -1,5 +1,11 @@
-const CACHE = 'max-v1';
-const SHELL = ['/', '/icon-192.png', '/icon-512.png', '/manifest.json'];
+const CACHE = 'max-v2';
+const BASE = '/m/';
+const SHELL = [
+  BASE,
+  BASE + 'icon-192.png',
+  BASE + 'icon-512.png',
+  BASE + 'manifest.json',
+];
 
 self.addEventListener('install', e => {
   e.waitUntil(
@@ -17,13 +23,17 @@ self.addEventListener('activate', e => {
 
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
+
+  // never intercept API calls
   if (url.pathname.startsWith('/api/')) return;
 
+  // navigation: try network first, fall back to cached shell
   if (e.request.mode === 'navigate') {
-    e.respondWith(fetch(e.request).catch(() => caches.match('/')));
+    e.respondWith(fetch(e.request).catch(() => caches.match(BASE)));
     return;
   }
 
+  // assets: cache-first
   e.respondWith(
     caches.match(e.request).then(cached => {
       if (cached) return cached;
