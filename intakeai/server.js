@@ -26213,9 +26213,16 @@ Return ONLY valid JSON:
       });
       const d2 = await r2.json();
       if (!r2.ok) throw new Error(d2.error?.message || 'AI error');
-      const raw2 = (d2.content?.[0]?.text || '{}').replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+      const rawText2 = d2.content?.[0]?.text || '';
+      if (!rawText2) throw new Error('AI returned an empty response — please try again.');
+      const raw2 = rawText2.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
       let p2;
       try { p2 = JSON.parse(raw2); } catch { p2 = { spoken: raw2, display: raw2 }; }
+      // Ensure we always have spoken + display fields
+      if (!p2.spoken && !p2.display) {
+        p2.spoken = typeof raw2 === 'string' && raw2.length > 10 ? raw2.slice(0, 300) : 'Your business plan is ready — check the details below.';
+        p2.display = raw2 || 'No plan returned. Please try again.';
+      }
       return res.json(p2);
     }
     // ── End business builder Phase 2 ───────────────────────────────────────────

@@ -449,13 +449,12 @@ function TeacherTab({ attorney }) {
           // All questions answered — build result returned
           setAwaitingBizAnswer(false); awaitingBizAnswerRef.current = false;
           setBizQIndex(0);
-          if (ad.spoken || ad.display) {
-            setBizResult(ad);
-            const spoken = ad.spoken || `Your business plan is ready! Check below for the full breakdown.`;
-            setAskDisplay(ad.display || spoken);
-            setAskResult(spoken);
-            speakText(spoken);
-          }
+          setBizResult(ad);
+          const spoken = ad.spoken || ad.summary || `Your business plan is ready! Check the details below.`;
+          const display = ad.display || ad.plan || ad.result || ad.spoken || JSON.stringify(ad, null, 2);
+          setAskDisplay(display);
+          setAskResult(spoken);
+          if (spoken) speakText(spoken);
         }
       } catch (e) {
         clearTimeout(timer);
