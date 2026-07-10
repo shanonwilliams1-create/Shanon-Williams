@@ -240,9 +240,10 @@ function TeacherTab({ attorney }) {
               window.speechSynthesis?.cancel();
               elevenlabsWon = true;
               const bufSrc = ctx.createBufferSource();
+              bufSrcRef.current = bufSrc;
               bufSrc.buffer = decoded;
               bufSrc.connect(ctx.destination);
-              bufSrc.onended = onDone;
+              bufSrc.onended = () => { bufSrcRef.current = null; onDone(); };
               bufSrc.start(0);
               // Show blob for manual replay
               const blob = new Blob([arrayBuffer], { type: 'audio/mpeg' });
@@ -316,6 +317,7 @@ function TeacherTab({ attorney }) {
   const wasListeningRef = useRef(false);
   const startVoiceRef   = useRef(null);
   const audioEndedRef   = useRef(null);
+  const bufSrcRef       = useRef(null);
 
   // Voice speaker recognition
   const [speakerName, setSpeakerName]   = useState(null);    // identified name or null
@@ -592,6 +594,24 @@ function TeacherTab({ attorney }) {
       .catch(() => nav('/login'));
   }, [fetchMemories, fetchNotes, fetchVoiceProfiles, nav]);
 
+  const stopMax = () => {
+    window.speechSynthesis?.cancel();
+    try { bufSrcRef.current?.stop(); } catch {}
+    bufSrcRef.current = null;
+    abortRef.current?.abort();
+    setMaxSpeaking(false);
+    setAskLoading(false);
+    setRouterLoading(false);
+    wasListeningRef.current = false;
+  };
+
+  // Escape key stops Max
+  useEffect(() => {
+    const onKey = e => { if (e.key === 'Escape') stopMax(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+
   const QUICK = [
     'Write me an email', 'Quiz me on math', 'How do I get more clients?',
     'Fix my writing', 'Calculate my fee', 'Help me start a business',
@@ -755,12 +775,18 @@ function TeacherTab({ attorney }) {
       {/* Max's answer */}
       {(askResult || askError || askLoading) && (
         <div style={{ background: '#fff', borderRadius: 16, border: '1px solid #e5e7eb', padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div style={{ fontWeight: 700, fontSize: 14, color: '#111', display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div style={{ fontWeight: 700, fontSize: 14, color: '#111', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             🤖 Max says
             {maxSpeaking && (
-              <span style={{ fontSize: 12, fontWeight: 600, color: '#7c3aed', background: '#ede9fe', borderRadius: 20, padding: '2px 10px', marginLeft: 4 }}>
+              <span style={{ fontSize: 12, fontWeight: 600, color: '#7c3aed', background: '#ede9fe', borderRadius: 20, padding: '2px 10px' }}>
                 🔊 Speaking…
               </span>
+            )}
+            {(maxSpeaking || askLoading) && (
+              <button onClick={stopMax} style={{
+                marginLeft: 'auto', background: '#ef4444', color: '#fff', border: 'none',
+                borderRadius: 8, padding: '3px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer',
+              }}>⏹ Stop</button>
             )}
           </div>
           {askLoading && (
