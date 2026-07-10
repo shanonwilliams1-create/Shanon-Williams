@@ -71,6 +71,7 @@ export default function LoginPage() {
                 <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#374151', marginBottom: 5 }}>Email</label>
                 <input
                   type="email" required value={email} onChange={e => setEmail(e.target.value)}
+                  autoComplete="email"
                   style={{ width: '100%', padding: '10px 12px', border: '1px solid #d1d5db', borderRadius: 10, fontSize: 14, outline: 'none' }}
                   placeholder="you@lawfirm.com"
                 />
@@ -82,6 +83,7 @@ export default function LoginPage() {
                   <input
                     type={showPw ? 'text' : 'password'} required value={password}
                     onChange={e => setPassword(e.target.value)}
+                    autoComplete="current-password"
                     style={{ width: '100%', padding: '10px 40px 10px 12px', border: '1px solid #d1d5db', borderRadius: 10, fontSize: 14, outline: 'none' }}
                     placeholder="••••••••"
                   />
