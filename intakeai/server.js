@@ -26178,38 +26178,52 @@ app.post('/api/teacher/ask', requireAttorneyAuth, async (req, res) => {
       bizConvStore.delete(attyToken);
       const userName2 = req.attorney?.name?.split(' ')[0] || 'Shanon';
       const answersText = BIZ_QUESTIONS.map((q2, i) => `Q: ${q2.spoken}\nA: ${activeConv.answers[q2.key] || '(not answered)'}`).join('\n\n');
-      const buildPrompt = `You are Max, a strategic business advisor for ${userName2}.
+      const buildPrompt = `You are Max, a strategic business builder for ${userName2}.
 
-The owner answered your intake questions. Their answers:
+Based on their intake answers, pick the single best online business and build the complete plan.
 
+THEIR ANSWERS:
 ${answersText}
 
-Original business idea they mentioned: "${activeConv.idea || 'any good online business'}"
+Original idea: "${activeConv.idea || 'any good online business'}"
 
-OWNER CONSTRAINTS (always apply):
-- Has NOT passed the bar exam — zero law practice, zero legal advice
+CONSTRAINTS:
+- Has NOT passed the bar exam — ZERO law practice, ZERO legal advice
 - CAN do: notary signing agent, paralegal document prep, virtual assistant, content creation, courses, bookkeeping, social media management, resume writing, grant writing, copywriting, digital products, tutoring
-- Must be 100% online, solo-operable from home
+- 100% online, solo-operable from home, startup cost under $500
 
-YOUR JOB: Based on their answers, pick the single best online business for their specific situation. Follow this decision process:
+Match the business to their exact skills, budget, hours, and device preference from the answers above.
 
-1. Match the business to their skills, budget, time, and device
-2. Find a real problem people pay to solve — painful, frequent, and connected to money
-3. Define a clear offer with a specific result
-4. Identify the smallest version that works
-5. Price it based on value, not just cost
-6. Give 10 concrete first steps with real platforms and timelines
-7. Tell them how to get their first paying customer within 2 weeks
-
-Return ONLY valid JSON:
+Return ONLY valid JSON (no markdown fences, no text outside the JSON):
 {
-  "spoken": "2-3 sentences: the business name, why it fits them perfectly based on their answers, and realistic income in 90 days",
-  "display": "Full plan: business name, what it does, target customer, offer description, pricing, 10 numbered steps with real platforms and timeframes, and how to get the first paying customer — be specific and actionable"
+  "businessName": "Official business name",
+  "businessType": "Category (e.g. Freelance Service, Digital Products, Online Course)",
+  "tagline": "One punchy tagline under 10 words",
+  "spoken": "2-3 sentences Max says aloud — name the business, explain why it fits their exact answers, and state realistic income in 90 days. Exciting and direct.",
+  "whyThisBusiness": "2 sentences: why this business matches their specific skills, budget, available hours, and device preference",
+  "estimatedIncome": "Realistic income range within 90 days (e.g. $1,500-$4,000/month)",
+  "startupCost": "Total startup cost with exact breakdown (e.g. $0 — Canva free, Google free)",
+  "steps": [
+    {"step": 1, "title": "Title", "action": "Exactly what to do with real platform names and specific details", "url": "https://real-platform.com", "timeframe": "Day 1", "cost": "$0"},
+    {"step": 2, "title": "Title", "action": "...", "url": "https://...", "timeframe": "Day 1-2", "cost": "$0"},
+    {"step": 3, "title": "Title", "action": "...", "url": "https://...", "timeframe": "Day 2-3", "cost": "$0"},
+    {"step": 4, "title": "Title", "action": "...", "url": "https://...", "timeframe": "Day 3-5", "cost": "$0"},
+    {"step": 5, "title": "Title", "action": "...", "url": "https://...", "timeframe": "Week 1", "cost": "$0"},
+    {"step": 6, "title": "Title", "action": "...", "url": "https://...", "timeframe": "Week 1", "cost": "$0"},
+    {"step": 7, "title": "Title", "action": "...", "url": "https://...", "timeframe": "Week 2", "cost": "$0"},
+    {"step": 8, "title": "Title", "action": "...", "url": "https://...", "timeframe": "Week 2-3", "cost": "$0"},
+    {"step": 9, "title": "Title", "action": "...", "url": "https://...", "timeframe": "Week 3-4", "cost": "$0"},
+    {"step": 10, "title": "Title", "action": "...", "url": "https://...", "timeframe": "Month 2", "cost": "$0"}
+  ],
+  "tools": [
+    {"name": "Tool name", "purpose": "Specific role in this business", "url": "https://...", "cost": "Free / $X/mo"}
+  ],
+  "firstClients": "Very specific 2-week plan to land first 3 paying clients — name exact platforms, Facebook groups, or outreach scripts with real URLs"
 }`;
       const r2 = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-        body: JSON.stringify({ model: MAX_MODEL, max_tokens: 3000, messages: [{ role: 'user', content: buildPrompt }] }),
+        body: JSON.stringify({ model: MAX_MODEL, max_tokens: 6000, messages: [{ role: 'user', content: buildPrompt }] }),
       });
       const d2 = await r2.json();
       if (!r2.ok) throw new Error(d2.error?.message || 'AI error');
@@ -26217,12 +26231,21 @@ Return ONLY valid JSON:
       if (!rawText2) throw new Error('AI returned an empty response — please try again.');
       const raw2 = rawText2.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
       let p2;
-      try { p2 = JSON.parse(raw2); } catch { p2 = { spoken: raw2, display: raw2 }; }
-      // Ensure we always have spoken + display fields
-      if (!p2.spoken && !p2.display) {
-        p2.spoken = typeof raw2 === 'string' && raw2.length > 10 ? raw2.slice(0, 300) : 'Your business plan is ready — check the details below.';
-        p2.display = raw2 || 'No plan returned. Please try again.';
+      try { p2 = JSON.parse(raw2); } catch {
+        // Try extracting JSON object from response
+        const m2 = raw2.match(/\{[\s\S]*\}/);
+        if (m2) { try { p2 = JSON.parse(m2[0]); } catch { p2 = null; } }
       }
+      if (!p2) {
+        // Fallback: wrap raw text so frontend still shows something
+        p2 = {
+          businessName: 'Your Business Plan',
+          businessType: 'Online Business',
+          spoken: raw2.slice(0, 300),
+          display: raw2,
+        };
+      }
+      if (!p2.spoken) p2.spoken = `Your business plan is ready! Check the details below.`;
       return res.json(p2);
     }
     // ── End business builder Phase 2 ───────────────────────────────────────────

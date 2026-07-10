@@ -277,6 +277,7 @@ function TeacherTab({ attorney }) {
   const startVoiceRef   = useRef(null);
   const audioEndedRef   = useRef(null);
   const bufSrcRef       = useRef(null);
+  const bizResultRef    = useRef(null);
 
   // Voice speaker recognition
   const [speakerName, setSpeakerName]   = useState(null);    // identified name or null
@@ -450,11 +451,20 @@ function TeacherTab({ attorney }) {
           setAwaitingBizAnswer(false); awaitingBizAnswerRef.current = false;
           setBizQIndex(0);
           setBizResult(ad);
-          const spoken = ad.spoken || ad.summary || `Your business plan is ready! Check the details below.`;
-          const display = ad.display || ad.plan || ad.result || ad.spoken || JSON.stringify(ad, null, 2);
-          setAskDisplay(display);
+          const spoken = ad.spoken || ad.summary || `Your business plan is ready! ${ad.businessName ? `It's called ${ad.businessName}.` : ''} Check the details below.`;
+          setAskDisplay(''); // bizResult card handles the display
           setAskResult(spoken);
-          if (spoken) speakText(spoken);
+          // Use ElevenLabs for clearer audio; fall back to Web Speech
+          const ttsUrl = `/api/tts?text=${encodeURIComponent(spoken.slice(0, 400))}`;
+          setAudioSrc(ttsUrl);
+          setMaxSpeaking(true);
+          wasListeningRef.current = listening;
+          if (listening) {
+            clearTimeout(submitTimerRef.current);
+            stopVoiceRef.current?.();
+            stopVoiceRef.current = null;
+            setListening(false);
+          }
         }
       } catch (e) {
         clearTimeout(timer);
@@ -547,6 +557,10 @@ function TeacherTab({ attorney }) {
     setRouterLoading(false);
   };
   handleRouteRef.current = handleRoute;
+  audioEndedRef.current = () => {
+    setMaxSpeaking(false);
+    if (wasListeningRef.current) startVoiceRef.current?.();
+  };
 
   const handleAsk = async () => {
     if (!askQ.trim() || askLoading) return;
@@ -681,6 +695,13 @@ function TeacherTab({ attorney }) {
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, []);
+
+  // Auto-scroll to business result when it appears
+  useEffect(() => {
+    if (bizResult) {
+      setTimeout(() => bizResultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+    }
+  }, [bizResult]);
 
   const QUICK = [
     'Write me an email', 'Quiz me on math', 'How do I get more clients?',
@@ -934,6 +955,11 @@ function TeacherTab({ attorney }) {
               {audioSrc && (
                 <audio ref={audioRef} key={audioSrc} src={audioSrc} controls autoPlay
                   onEnded={() => audioEndedRef.current?.()}
+                  onError={() => {
+                    // ElevenLabs unavailable — fall back to browser TTS
+                    setAudioSrc('');
+                    speakText(lastSpokenText || askResult);
+                  }}
                   style={{ width: '100%', borderRadius: 8 }} />
               )}
               <button onClick={() => speakText(lastSpokenText || askResult)} style={{
@@ -948,9 +974,9 @@ function TeacherTab({ attorney }) {
 
       {/* Business Builder Result */}
       {(bizLoading || bizResult || bizError) && (
-        <div style={{ background: '#fff', borderRadius: 16, border: '2px solid #7c3aed', padding: 18, display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div ref={bizResultRef} style={{ background: '#fff', borderRadius: 16, border: '2px solid #7c3aed', padding: 18, display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div style={{ fontWeight: 800, fontSize: 16, color: '#4c1d95', display: 'flex', alignItems: 'center', gap: 8 }}>
-            🔍 Max Is Researching the Market…
+            {bizResult ? '🏗️ Max Built This For You' : '🔍 Max Is Researching the Market…'}
           </div>
 
           {bizLoading && (
@@ -972,6 +998,14 @@ function TeacherTab({ attorney }) {
 
           {bizResult && (
             <>
+              {/* Fallback: plain text display when structured fields are unavailable */}
+              {!bizResult.businessName && bizResult.display && (
+                <div style={{ background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 12, padding: '16px 18px', fontSize: 14, color: '#1e293b', whiteSpace: 'pre-wrap', lineHeight: 1.75 }}>
+                  <div style={{ fontSize: 11, color: '#64748b', fontWeight: 700, marginBottom: 8, letterSpacing: 0.5 }}>📋 YOUR BUSINESS PLAN</div>
+                  {bizResult.display}
+                </div>
+              )}
+
               {/* What Max found */}
               {bizResult.marketResearch && (
                 <div style={{ background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 12, padding: '14px 16px' }}>
