@@ -45,7 +45,7 @@ export default function LoginPage() {
       );
       const data = await res.json();
       if (!res.ok) { setError(data.error || 'Invalid code.'); return; }
-      nav(`/attorney/set-password?token=${data.token}`);
+      window.location.href = `/attorney/set-password?token=${data.token}`;
     } catch {
       setError('Network error — please try again.');
     } finally {
