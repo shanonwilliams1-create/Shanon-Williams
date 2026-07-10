@@ -266,6 +266,7 @@ function TeacherTab({ attorney }) {
   const submitTimerRef                = useRef(null);
   const handleRouteRef                = useRef(null);
   const abortRef                      = useRef(null);
+  const routeGenRef                   = useRef(0);
   const [micError, setMicError]       = useState('');
   const stopVoiceRef = useRef(null);
   const audioCtxRef  = useRef(null);
@@ -386,10 +387,16 @@ function TeacherTab({ attorney }) {
 
   const handleRoute = async () => {
     if (!routerInput.trim()) return;
+    // Unlock AudioContext (safe — catches any browser restriction)
+    try {
+      if (!audioCtxRef.current) audioCtxRef.current = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtxRef.current.state === 'suspended') audioCtxRef.current.resume().catch(() => {});
+    } catch {}
     // Cancel any in-progress request so new voice always gets through
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
+    const gen = ++routeGenRef.current;
     const question = routerInput.trim();
     setRouterLoading(true);
     setRouterInput('');
@@ -407,6 +414,7 @@ function TeacherTab({ attorney }) {
       });
       clearTimeout(timer);
       const ad = await ar.json();
+      if (routeGenRef.current !== gen) return; // newer request took over
       if (!ar.ok) { setAskError(ad.error || 'Max is unavailable right now. Please try again.'); }
       else {
         const answer = ad.spoken || ad.display || ad.answer || ad.response || '';
@@ -415,6 +423,7 @@ function TeacherTab({ attorney }) {
       }
     } catch (e) {
       clearTimeout(timer);
+      if (routeGenRef.current !== gen) return; // aborted by newer request
       if (e.name !== 'AbortError') { setAskError('Connection error — check your internet and try again.'); }
     }
     setAskLoading(false);
@@ -657,11 +666,7 @@ function TeacherTab({ attorney }) {
           ))}
         </div>
 
-        <button onClick={() => {
-          if (!audioCtxRef.current) audioCtxRef.current = new (window.AudioContext || window.webkitAudioContext)();
-          if (audioCtxRef.current.state === 'suspended') audioCtxRef.current.resume();
-          handleRoute();
-        }} disabled={!routerInput.trim() || routerLoading} style={{
+        <button onClick={handleRoute} disabled={!routerInput.trim() || routerLoading} style={{
           background: '#7c3aed', color: '#fff', border: 'none', borderRadius: 12,
           padding: '12px 0', fontWeight: 700, fontSize: 14, opacity: (!routerInput.trim() || routerLoading) ? 0.5 : 1,
           display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
