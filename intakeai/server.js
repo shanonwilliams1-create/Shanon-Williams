@@ -26141,93 +26141,173 @@ Return ONLY valid JSON: {"spoken": "your answer to be read aloud", "display": "s
 });
 
 // ── Max Teacher: build a business ────────────────────────────────────────────
+// Helper: run Anthropic API with web-search tool loop
+async function callWithWebSearch(systemPrompt, userContent, maxTokens = 10000) {
+  const messages = [{ role: 'user', content: userContent }];
+  const hdrs = {
+    'Content-Type': 'application/json',
+    'x-api-key': ANTHROPIC_KEY,
+    'anthropic-version': '2023-06-01',
+    'anthropic-beta': 'web-search-2025-03-05',
+  };
+  const tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 8 }];
+
+  for (let round = 0; round < 12; round++) {
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: hdrs,
+      body: JSON.stringify({ model: MAX_MODEL, max_tokens: maxTokens, system: systemPrompt, tools, messages }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error?.message || 'AI error');
+
+    if (d.stop_reason === 'end_turn') {
+      return d.content.find(b => b.type === 'text')?.text || '';
+    }
+
+    if (d.stop_reason === 'tool_use') {
+      messages.push({ role: 'assistant', content: d.content });
+      const results = d.content
+        .filter(b => b.type === 'tool_use')
+        .map(b => ({ type: 'tool_result', tool_use_id: b.id, content: 'Search completed.' }));
+      if (results.length) messages.push({ role: 'user', content: results });
+      continue;
+    }
+
+    // Any other stop reason — return text if present
+    return d.content?.find(b => b.type === 'text')?.text || '';
+  }
+  throw new Error('Max search rounds exceeded');
+}
+
 app.post('/api/teacher/build-business', requireAttorneyAuth, async (req, res) => {
   if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
   const { idea } = req.body;
   const userName = req.attorney?.name?.split(' ')[0] || 'Shanon';
+  const todayStr = new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 
-  const prompt = `You are Max, an AI assistant building an online business for ${userName} Williams.
+  const systemPrompt = `You are Max, a strategic business analyst and builder for ${userName} Williams in ${todayStr}.
 
-IMPORTANT CONSTRAINTS:
-- ${userName} has NOT passed the bar exam — she CANNOT practice law or give legal advice
-- She CAN do notary work, paralegal document prep (document prep only, not legal advice), virtual assistant, freelancing, content creation, online courses, bookkeeping, social media management, resume writing, grant writing, etc.
-- This must be a real online business someone can start with under $500
-- Focus on something she can operate solo, from home, entirely online
+HARD CONSTRAINTS — never violate these:
+- ${userName} has NOT passed the bar exam — ZERO law practice, zero legal advice
+- She CAN do: notary signing agent, paralegal document preparation (docs only, not advice), virtual assistant, content creation, online courses, bookkeeping, social media management, resume writing, grant writing, copywriting, proofreading, translation, digital products, online tutoring, etc.
+- Startup budget: under $500
+- Must be 100% online, solo-operable from home, no employees needed
 
-${idea ? `Her request: "${idea}" — build this out if appropriate, otherwise pick the closest legal alternative.` : 'Pick the single best online business for her right now — be decisive, pick one, build it completely.'}
+YOUR PROCESS:
+STEP 1 — Search the web. Use all 8 searches to research:
+  • What online businesses/services are people looking for right now that nobody is providing well
+  • What is trending on TikTok, Instagram, YouTube for side hustles and freelance work
+  • What freelance services have high demand and low competition currently
+  • What do small businesses and entrepreneurs need but can't find
+  • What market gaps exist in the current online service economy
+  ${idea ? `• Also specifically research: "${idea}" to see if there's a market for it` : ''}
+  Be thorough — search multiple angles, look at what's trending, what's saturated, and what's missing.
 
-Build the COMPLETE business package. Return ONLY valid JSON (no markdown fences, no extra text before or after):
+STEP 2 — Evaluate exactly 4 business candidates based on your research. Score each:
+  • demand (1-10): real consumer/business demand you found evidence for
+  • competition (1-10): how crowded is this market (LOWER = less competition = better opportunity)
+  • income (1-10): realistic income potential within 90 days
+  • gap: the specific hole in the market — what are people actively searching for but not finding
+
+STEP 3 — Pick the winner: best combination of high demand + low competition + clear gap + suits ${userName}.
+
+STEP 4 — Build the complete plan. Generate a professional working HTML website. Provide 10 specific, actionable steps with real URLs.
+
+Return ONLY valid JSON (no markdown fences, no text outside the JSON):
 {
-  "businessName": "Professional business name",
-  "businessType": "Category (e.g. Freelance Paralegal Services, Online Courses, etc.)",
-  "tagline": "One-line tagline under 10 words",
-  "spoken": "2-3 sentences Max will say aloud — exciting, friendly, direct. Name the business and the income potential.",
-  "whyThisBusiness": "2 sentences: why this is perfect for ${userName} right now",
-  "estimatedIncome": "Realistic income range within first 3 months (e.g. $1,500-$4,000/month)",
-  "startupCost": "Total startup cost with brief breakdown",
+  "marketResearch": "3-4 sentences summarizing what you found: what's trending, what's saturated, and specifically what gap the winner fills — cite what people are actually searching for",
+  "searchedTopics": ["topic 1 you searched", "topic 2", "topic 3", "topic 4"],
+  "candidates": [
+    {
+      "name": "Business Name",
+      "type": "Category",
+      "demand": 8,
+      "competition": 3,
+      "income": 7,
+      "gap": "Specific market gap: what are people actively needing that nobody is providing well right now",
+      "pros": ["Pro 1", "Pro 2", "Pro 3"],
+      "cons": ["Con 1", "Con 2"]
+    },
+    { ... candidate 2 ... },
+    { ... candidate 3 ... },
+    { ... candidate 4 ... }
+  ],
+  "winnerIndex": 0,
+  "winnerReason": "Specific reason this one wins over the others — reference demand score, competition gap, and what ${userName}'s background gives her an edge",
+  "businessName": "Official business name",
+  "businessType": "Category",
+  "tagline": "One line tagline under 10 words",
+  "spoken": "2-3 sentences Max will say aloud — name the business, the specific market gap it fills, and realistic income. Exciting and direct.",
+  "whyThisBusiness": "2 sentences: why this fits ${userName} perfectly based on what you found in the market research",
+  "estimatedIncome": "Realistic income range within 90 days (e.g. $2,000-$5,000/month)",
+  "startupCost": "Total startup cost with exact breakdown",
   "steps": [
-    {"step": 1, "title": "Step title", "action": "Exactly what to do — specific and actionable", "url": "https://real-url.com", "timeframe": "Day 1", "cost": "$0"},
-    {"step": 2, "title": "Step title", "action": "Exactly what to do", "url": "https://real-url.com", "timeframe": "Day 1-2", "cost": "$X"},
-    {"step": 3, "title": "Step title", "action": "Exactly what to do", "url": "https://real-url.com", "timeframe": "Day 2-3", "cost": "$X"},
-    {"step": 4, "title": "Step title", "action": "Exactly what to do", "url": "https://real-url.com", "timeframe": "Day 3-5", "cost": "$X"},
-    {"step": 5, "title": "Step title", "action": "Exactly what to do", "url": "https://real-url.com", "timeframe": "Week 1", "cost": "$X"},
-    {"step": 6, "title": "Step title", "action": "Exactly what to do", "url": "https://real-url.com", "timeframe": "Week 1", "cost": "$X"},
-    {"step": 7, "title": "Step title", "action": "Exactly what to do", "url": "https://real-url.com", "timeframe": "Week 2", "cost": "$X"},
-    {"step": 8, "title": "Step title", "action": "Exactly what to do", "url": "https://real-url.com", "timeframe": "Week 2-3", "cost": "$X"},
-    {"step": 9, "title": "Step title", "action": "Exactly what to do", "url": "https://real-url.com", "timeframe": "Week 3-4", "cost": "$X"},
-    {"step": 10, "title": "Step title", "action": "Exactly what to do", "url": "https://real-url.com", "timeframe": "Month 2", "cost": "$X"}
+    {"step": 1, "title": "Title", "action": "Exactly what to do — specific and actionable with real platform names", "url": "https://real-platform.com", "timeframe": "Day 1", "cost": "$0"},
+    {"step": 2, "title": "Title", "action": "...", "url": "https://...", "timeframe": "Day 1-2", "cost": "$X"},
+    {"step": 3, "title": "Title", "action": "...", "url": "https://...", "timeframe": "Day 2-3", "cost": "$X"},
+    {"step": 4, "title": "Title", "action": "...", "url": "https://...", "timeframe": "Day 3-5", "cost": "$X"},
+    {"step": 5, "title": "Title", "action": "...", "url": "https://...", "timeframe": "Week 1", "cost": "$X"},
+    {"step": 6, "title": "Title", "action": "...", "url": "https://...", "timeframe": "Week 1", "cost": "$X"},
+    {"step": 7, "title": "Title", "action": "...", "url": "https://...", "timeframe": "Week 2", "cost": "$X"},
+    {"step": 8, "title": "Title", "action": "...", "url": "https://...", "timeframe": "Week 2-3", "cost": "$X"},
+    {"step": 9, "title": "Title", "action": "...", "url": "https://...", "timeframe": "Week 3-4", "cost": "$X"},
+    {"step": 10, "title": "Title", "action": "...", "url": "https://...", "timeframe": "Month 2", "cost": "$X"}
   ],
   "tools": [
-    {"name": "Tool name", "purpose": "What it does for this business", "url": "https://real-url.com", "cost": "Free / $X/mo"}
+    {"name": "Tool name", "purpose": "Specific role in this business", "url": "https://...", "cost": "Free / $X/mo"}
   ],
-  "firstClients": "Specific strategy to get the first 3 paying clients within 2 weeks — very specific steps",
-  "websiteHtml": "A COMPLETE self-contained professional single-page HTML website for this business. Requirements: (1) Must include nav, hero with headline and CTA button, services section, about section, contact form, footer. (2) Inline ALL CSS in a style tag — absolutely no external stylesheets, no CDN links, no Google Fonts. (3) Use professional colors. (4) Must start with <!DOCTYPE html> and be a complete valid HTML document. (5) The contact form action should be '#'. (6) Include placeholder content specific to this business type."
+  "firstClients": "Very specific 2-week plan to land first 3 paying clients — name exact platforms, groups, or outreach methods with real URLs",
+  "websiteHtml": "Complete self-contained HTML website: nav + hero with CTA + services section + about + contact form + footer. All CSS inline in <style> tag. No external links, no CDNs, no Google Fonts. Professional design specific to this business. Must start with <!DOCTYPE html>."
 }`;
 
   try {
-    const apiRes = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({
-        model: MAX_MODEL,
-        max_tokens: 8000,
-        messages: [{ role: 'user', content: prompt }],
-      }),
-    });
-    const apiData = await apiRes.json();
-    if (!apiRes.ok) throw new Error(apiData.error?.message || 'AI error');
+    const userMsg = idea
+      ? `Research the market and build a business for me. My idea is: "${idea}". If it's viable and legal for me, build that. If not, find the closest good alternative based on what the market actually needs right now.`
+      : `Research the market — search websites, social media trends, what people are searching for but can't find — then pick and build the best online business for me based on actual market gaps you discover.`;
 
-    let rawText = (apiData.content?.[0]?.text || '').trim();
-    // Strip markdown fences if present
-    rawText = rawText.replace(/^```json\n?/, '').replace(/^```\n?/, '').replace(/\n?```$/, '').trim();
+    let rawText;
+    try {
+      rawText = await callWithWebSearch(systemPrompt, userMsg, 10000);
+    } catch (searchErr) {
+      console.warn('[build-business] web search failed, falling back:', searchErr.message);
+      // Fallback: plain Claude call without web search
+      const r = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+        body: JSON.stringify({ model: MAX_MODEL, max_tokens: 8000, system: systemPrompt, messages: [{ role: 'user', content: userMsg }] }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error?.message || 'AI error');
+      rawText = d.content?.[0]?.text || '';
+    }
+
+    // Strip markdown fences
+    rawText = (rawText || '').trim().replace(/^```json\n?/, '').replace(/^```\n?/, '').replace(/\n?```$/, '').trim();
 
     let biz;
-    try {
-      biz = JSON.parse(rawText);
-    } catch {
-      // Try to extract JSON object from surrounding text
-      const match = rawText.match(/\{[\s\S]*\}/);
-      if (match) {
-        try { biz = JSON.parse(match[0]); } catch { biz = null; }
-      }
+    try { biz = JSON.parse(rawText); }
+    catch {
+      const m = rawText.match(/\{[\s\S]*\}/);
+      if (m) { try { biz = JSON.parse(m[0]); } catch { biz = null; } }
     }
 
     if (!biz) {
-      console.error('[build-business] parse error, raw:', rawText.slice(0, 500));
+      console.error('[build-business] parse error, raw:', rawText.slice(0, 600));
       return res.status(500).json({ error: 'Max had trouble generating the plan. Try again.' });
     }
 
-    // Write the website HTML to a serveable location
+    // Write the generated website to disk so it's a real live URL
     if (biz.websiteHtml) {
       try {
         const { mkdir, writeFile } = await import('fs/promises');
-        const slugName = (biz.businessName || 'mybusiness')
+        const slug = (biz.businessName || 'mybusiness')
           .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-        const bizDir = join(__dirname, 'public', 'biz', slugName);
+        const bizDir = join(__dirname, 'public', 'biz', slug);
         await mkdir(bizDir, { recursive: true });
         await writeFile(join(bizDir, 'index.html'), biz.websiteHtml, 'utf8');
-        biz.websiteUrl = `/biz/${slugName}/`;
-        biz.websiteSlug = slugName;
+        biz.websiteUrl = `/biz/${slug}/`;
+        biz.websiteSlug = slug;
       } catch (fsErr) {
         console.error('[build-business] file write error:', fsErr.message);
       }

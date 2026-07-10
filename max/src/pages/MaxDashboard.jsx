@@ -413,7 +413,7 @@ function TeacherTab({ attorney }) {
 
     if (isBizIntent(question)) {
       setBizResult(null); setBizError(''); setBizLoading(true);
-      const preview = "I'm on it! I'm picking the perfect business for you and building everything from scratch — give me about 30 seconds.";
+      const preview = "On it! I'm searching websites and social media right now to find what the market actually needs — then I'll pick the best option and build it out. Give me about 45 seconds.";
       setAskResult(preview);
       speakText(preview);
       const timer = setTimeout(() => ctrl.abort(), 90000);
@@ -819,75 +819,152 @@ function TeacherTab({ attorney }) {
 
       {/* Business Builder Result */}
       {(bizLoading || bizResult || bizError) && (
-        <div style={{ background: '#fff', borderRadius: 16, border: '2px solid #7c3aed', padding: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div style={{ background: '#fff', borderRadius: 16, border: '2px solid #7c3aed', padding: 18, display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div style={{ fontWeight: 800, fontSize: 16, color: '#4c1d95', display: 'flex', alignItems: 'center', gap: 8 }}>
-            🏢 Max Built Your Business
+            🔍 Max Is Researching the Market…
           </div>
+
           {bizLoading && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: '#7c3aed', fontSize: 14, padding: '8px 0' }}>
-              <Spin size={16} /> Building your business — researching the market, generating your website, writing your plan…
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: '#7c3aed', fontSize: 14 }}>
+                <Spin size={16} /> Searching websites &amp; social media for market gaps…
+              </div>
+              <div style={{ fontSize: 12, color: '#9ca3af', lineHeight: 1.6 }}>
+                Max is looking at what's trending on TikTok, Instagram, and YouTube, what services people are searching for but can't find, and what niches have demand with low competition. This takes ~45 seconds.
+              </div>
             </div>
           )}
+
           {bizError && (
             <div style={{ background: '#fef2f2', border: '1px solid #fca5a5', borderRadius: 12, padding: 14, fontSize: 13, color: '#b91c1c' }}>
               ⚠️ {bizError}
             </div>
           )}
+
           {bizResult && (
             <>
-              {/* Business header */}
-              <div style={{ background: 'linear-gradient(135deg, #4c1d95, #7c3aed)', borderRadius: 12, padding: '16px 18px', color: '#fff' }}>
-                <div style={{ fontWeight: 800, fontSize: 20, marginBottom: 4 }}>{bizResult.businessName}</div>
-                <div style={{ fontSize: 13, color: '#c4b5fd', marginBottom: 8 }}>{bizResult.businessType}</div>
-                {bizResult.tagline && <div style={{ fontSize: 15, fontStyle: 'italic', color: '#e9d5ff' }}>"{bizResult.tagline}"</div>}
-                <div style={{ display: 'flex', gap: 16, marginTop: 12, flexWrap: 'wrap' }}>
-                  {bizResult.estimatedIncome && (
-                    <div style={{ background: 'rgba(255,255,255,0.15)', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 700 }}>
-                      💰 {bizResult.estimatedIncome}
+              {/* What Max found */}
+              {bizResult.marketResearch && (
+                <div style={{ background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 12, padding: '14px 16px' }}>
+                  <div style={{ fontWeight: 700, fontSize: 13, color: '#0f172a', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
+                    🌐 What Max Found Online
+                  </div>
+                  <div style={{ fontSize: 13, color: '#374151', lineHeight: 1.7 }}>{bizResult.marketResearch}</div>
+                  {bizResult.searchedTopics?.length > 0 && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
+                      {bizResult.searchedTopics.map((t, i) => (
+                        <span key={i} style={{ fontSize: 11, color: '#6b7280', background: '#f1f5f9', border: '1px solid #e2e8f0', borderRadius: 20, padding: '2px 8px' }}>🔎 {t}</span>
+                      ))}
                     </div>
                   )}
-                  {bizResult.startupCost && (
-                    <div style={{ background: 'rgba(255,255,255,0.15)', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 700 }}>
-                      🚀 Startup: {bizResult.startupCost}
+                </div>
+              )}
+
+              {/* Candidate comparison */}
+              {bizResult.candidates?.length > 0 && (
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 13, color: '#0f172a', marginBottom: 10 }}>⚖️ Max Evaluated {bizResult.candidates.length} Options</div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {bizResult.candidates.map((c, i) => {
+                      const isWinner = i === (bizResult.winnerIndex ?? 0);
+                      const score = Math.round(((c.demand || 5) + (10 - (c.competition || 5)) + (c.income || 5)) / 3);
+                      return (
+                        <div key={i} style={{
+                          border: isWinner ? '2px solid #7c3aed' : '1px solid #e5e7eb',
+                          borderRadius: 12, padding: '12px 14px',
+                          background: isWinner ? '#faf5ff' : '#f9fafb',
+                          position: 'relative',
+                        }}>
+                          {isWinner && (
+                            <div style={{
+                              position: 'absolute', top: -10, right: 12,
+                              background: '#7c3aed', color: '#fff', borderRadius: 20,
+                              padding: '2px 10px', fontSize: 11, fontWeight: 700,
+                            }}>✓ Max's Pick</div>
+                          )}
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, flexWrap: 'wrap' }}>
+                            <div>
+                              <div style={{ fontWeight: 700, fontSize: 13, color: isWinner ? '#4c1d95' : '#111' }}>{c.name}</div>
+                              <div style={{ fontSize: 11, color: '#6b7280', marginTop: 1 }}>{c.type}</div>
+                            </div>
+                            <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                              <div style={{ textAlign: 'center', background: '#dbeafe', borderRadius: 6, padding: '3px 7px' }}>
+                                <div style={{ fontSize: 14, fontWeight: 800, color: '#1e40af' }}>{c.demand}</div>
+                                <div style={{ fontSize: 9, color: '#3b82f6' }}>demand</div>
+                              </div>
+                              <div style={{ textAlign: 'center', background: c.competition <= 4 ? '#dcfce7' : '#fee2e2', borderRadius: 6, padding: '3px 7px' }}>
+                                <div style={{ fontSize: 14, fontWeight: 800, color: c.competition <= 4 ? '#166534' : '#b91c1c' }}>{c.competition}</div>
+                                <div style={{ fontSize: 9, color: c.competition <= 4 ? '#16a34a' : '#dc2626' }}>competition</div>
+                              </div>
+                              <div style={{ textAlign: 'center', background: '#fef3c7', borderRadius: 6, padding: '3px 7px' }}>
+                                <div style={{ fontSize: 14, fontWeight: 800, color: '#92400e' }}>{c.income}</div>
+                                <div style={{ fontSize: 9, color: '#b45309' }}>income</div>
+                              </div>
+                            </div>
+                          </div>
+                          {c.gap && (
+                            <div style={{ fontSize: 12, color: '#374151', marginTop: 8, lineHeight: 1.5, fontStyle: 'italic' }}>
+                              💡 Gap: {c.gap}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {bizResult.winnerReason && (
+                    <div style={{ background: '#ede9fe', border: '1px solid #c4b5fd', borderRadius: 10, padding: '10px 12px', marginTop: 8, fontSize: 12, color: '#4c1d95', lineHeight: 1.6 }}>
+                      🏆 <strong>Why Max picked this one:</strong> {bizResult.winnerReason}
                     </div>
+                  )}
+                </div>
+              )}
+
+              {/* Winner header */}
+              <div style={{ background: 'linear-gradient(135deg, #4c1d95, #7c3aed)', borderRadius: 14, padding: '18px 20px', color: '#fff' }}>
+                <div style={{ fontSize: 11, color: '#a78bfa', fontWeight: 700, letterSpacing: 1, marginBottom: 6 }}>MAX BUILT THIS FOR YOU</div>
+                <div style={{ fontWeight: 900, fontSize: 22, marginBottom: 4 }}>{bizResult.businessName}</div>
+                <div style={{ fontSize: 13, color: '#c4b5fd', marginBottom: 8 }}>{bizResult.businessType}</div>
+                {bizResult.tagline && <div style={{ fontSize: 14, fontStyle: 'italic', color: '#e9d5ff', marginBottom: 12 }}>"{bizResult.tagline}"</div>}
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  {bizResult.estimatedIncome && (
+                    <div style={{ background: 'rgba(255,255,255,0.15)', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 700 }}>💰 {bizResult.estimatedIncome}</div>
+                  )}
+                  {bizResult.startupCost && (
+                    <div style={{ background: 'rgba(255,255,255,0.15)', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 700 }}>🚀 {bizResult.startupCost}</div>
                   )}
                 </div>
               </div>
 
-              {/* Why this business */}
+              {/* Why this */}
               {bizResult.whyThisBusiness && (
-                <div style={{ background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 12, padding: '12px 14px', fontSize: 13, color: '#166534', lineHeight: 1.6 }}>
+                <div style={{ background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 12, padding: '12px 14px', fontSize: 13, color: '#166534', lineHeight: 1.7 }}>
                   ✅ {bizResult.whyThisBusiness}
                 </div>
               )}
 
-              {/* Website link */}
+              {/* Website live */}
               {bizResult.websiteUrl && (
-                <div style={{ background: '#eff6ff', border: '1px solid #93c5fd', borderRadius: 12, padding: '12px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: 13, color: '#1e40af' }}>🌐 Your Website Is Live!</div>
-                    <div style={{ fontSize: 12, color: '#3b82f6', marginTop: 2 }}>{window.location.origin}{bizResult.websiteUrl}</div>
-                  </div>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <a href={bizResult.websiteUrl} target="_blank" rel="noreferrer" style={{
-                      background: '#1d4ed8', color: '#fff', borderRadius: 8, padding: '8px 14px',
-                      fontSize: 12, fontWeight: 700, textDecoration: 'none',
-                    }}>Open Site →</a>
-                  </div>
+                <div style={{ background: '#eff6ff', border: '1px solid #93c5fd', borderRadius: 12, padding: '14px 16px' }}>
+                  <div style={{ fontWeight: 700, fontSize: 13, color: '#1e40af', marginBottom: 4 }}>🌐 Your Website Is Live Right Now</div>
+                  <div style={{ fontSize: 12, color: '#3b82f6', marginBottom: 10 }}>{window.location.origin}{bizResult.websiteUrl}</div>
+                  <a href={bizResult.websiteUrl} target="_blank" rel="noreferrer" style={{
+                    display: 'inline-block', background: '#1d4ed8', color: '#fff',
+                    borderRadius: 8, padding: '8px 16px', fontSize: 12, fontWeight: 700, textDecoration: 'none',
+                  }}>Open Your Website →</a>
                 </div>
               )}
 
-              {/* Setup steps */}
+              {/* Steps */}
               {bizResult.steps?.length > 0 && (
                 <div>
-                  <div style={{ fontWeight: 700, fontSize: 14, color: '#111', marginBottom: 10 }}>📋 Your 10-Step Setup Plan</div>
+                  <div style={{ fontWeight: 700, fontSize: 14, color: '#111', marginBottom: 10 }}>📋 Your 10-Step Launch Plan</div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     {bizResult.steps.map((s, i) => (
                       <div key={i} style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 10, padding: '10px 12px', display: 'flex', gap: 10 }}>
-                        <div style={{ background: '#7c3aed', color: '#fff', borderRadius: 6, width: 24, height: 24, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 12, flexShrink: 0 }}>{s.step || i + 1}</div>
+                        <div style={{ background: '#7c3aed', color: '#fff', borderRadius: 6, width: 26, height: 26, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 12, flexShrink: 0 }}>{s.step || i + 1}</div>
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ fontWeight: 700, fontSize: 13, color: '#111' }}>{s.title}</div>
-                          <div style={{ fontSize: 12, color: '#374151', marginTop: 3, lineHeight: 1.5 }}>{s.action}</div>
+                          <div style={{ fontSize: 12, color: '#374151', marginTop: 3, lineHeight: 1.55 }}>{s.action}</div>
                           <div style={{ display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                             {s.timeframe && <span style={{ fontSize: 11, color: '#6b7280', background: '#f3f4f6', borderRadius: 4, padding: '2px 6px' }}>⏱ {s.timeframe}</span>}
                             {s.cost && s.cost !== '$0' && <span style={{ fontSize: 11, color: '#059669', background: '#ecfdf5', borderRadius: 4, padding: '2px 6px' }}>{s.cost}</span>}
@@ -910,7 +987,7 @@ function TeacherTab({ attorney }) {
                     {bizResult.tools.map((t, i) => (
                       <a key={i} href={t.url} target="_blank" rel="noreferrer" style={{
                         background: '#f5f3ff', border: '1px solid #ddd6fe', borderRadius: 8,
-                        padding: '8px 12px', textDecoration: 'none', display: 'flex', flexDirection: 'column', gap: 2,
+                        padding: '8px 12px', textDecoration: 'none', display: 'flex', flexDirection: 'column', gap: 2, minWidth: 120,
                       }}>
                         <div style={{ fontWeight: 700, fontSize: 12, color: '#4c1d95' }}>{t.name}</div>
                         <div style={{ fontSize: 11, color: '#6b7280' }}>{t.purpose}</div>
@@ -921,17 +998,17 @@ function TeacherTab({ attorney }) {
                 </div>
               )}
 
-              {/* First clients strategy */}
+              {/* First clients */}
               {bizResult.firstClients && (
-                <div style={{ background: '#fefce8', border: '1px solid #fbbf24', borderRadius: 12, padding: '12px 14px', fontSize: 13, color: '#78350f', lineHeight: 1.6 }}>
-                  <div style={{ fontWeight: 700, marginBottom: 4 }}>🎯 How to Get Your First Clients Fast</div>
+                <div style={{ background: '#fefce8', border: '1px solid #fbbf24', borderRadius: 12, padding: '14px 16px', fontSize: 13, color: '#78350f', lineHeight: 1.7 }}>
+                  <div style={{ fontWeight: 700, marginBottom: 6 }}>🎯 How to Get Your First 3 Clients in 2 Weeks</div>
                   {bizResult.firstClients}
                 </div>
               )}
 
-              <button onClick={() => speakText(bizResult.spoken || `Your business ${bizResult.businessName} is ready to launch!`)} style={{
+              <button onClick={() => speakText(bizResult.spoken || `Your business ${bizResult.businessName} is built and ready to launch!`)} style={{
                 alignSelf: 'flex-start', background: '#7c3aed', color: '#fff', border: 'none',
-                borderRadius: 8, padding: '9px 18px', fontWeight: 700, fontSize: 13,
+                borderRadius: 8, padding: '10px 20px', fontWeight: 700, fontSize: 13,
                 display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer',
               }}>🔊 Hear Max Explain It</button>
             </>
