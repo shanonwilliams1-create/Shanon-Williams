@@ -250,6 +250,7 @@ function TeacherTab({ attorney }) {
   const [micPrompt, setMicPrompt]     = useState(false);
   const submitTimerRef                = useRef(null);
   const handleRouteRef                = useRef(null);
+  const abortRef                      = useRef(null);
   const [micError, setMicError]       = useState('');
   const stopVoiceRef = useRef(null);
 
@@ -368,7 +369,11 @@ function TeacherTab({ attorney }) {
   };
 
   const handleRoute = async () => {
-    if (!routerInput.trim() || routerLoading) return;
+    if (!routerInput.trim()) return;
+    // Cancel any in-progress request so new voice always gets through
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
     const question = routerInput.trim();
     setRouterLoading(true);
     setRouterInput('');
@@ -376,9 +381,8 @@ function TeacherTab({ attorney }) {
     setAskOpen(true);
     setAskResult(''); setAskError(''); setRouterError(''); setRouterResult(null);
     setAskLoading(true);
+    const timer = setTimeout(() => ctrl.abort(), 30000);
     try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 30000);
       const ar = await fetch('/api/teacher/ask', {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -394,8 +398,8 @@ function TeacherTab({ attorney }) {
         speakText(answer);
       }
     } catch (e) {
-      if (e.name === 'AbortError') { setAskError('Max took too long — please try again.'); }
-      else { setAskError('Connection error — check your internet and try again.'); }
+      clearTimeout(timer);
+      if (e.name !== 'AbortError') { setAskError('Connection error — check your internet and try again.'); }
     }
     setAskLoading(false);
     setRouterLoading(false);
