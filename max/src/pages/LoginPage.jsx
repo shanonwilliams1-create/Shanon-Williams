@@ -8,6 +8,24 @@ export default function LoginPage() {
   const [error, setError]     = useState('');
   const [loading, setLoading] = useState(false);
   const [showPw, setShowPw]   = useState(false);
+  const [resent, setResent]   = useState(false);
+  const [resending, setResending] = useState(false);
+
+  const resendSetup = async () => {
+    if (!email) { setError('Enter your email first, then click Resend.'); return; }
+    setResending(true); setError('');
+    try {
+      const res = await fetch('/api/attorney/resend-setup', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      setResent(true);
+    } catch {
+      setError('Could not send — check your connection.');
+    } finally {
+      setResending(false);
+    }
+  };
 
   const submit = async e => {
     e.preventDefault();
@@ -92,6 +110,19 @@ export default function LoginPage() {
             }}>
               {loading ? 'Signing in…' : 'Sign in to Max'}
             </button>
+
+            {resent ? (
+              <p style={{ textAlign: 'center', fontSize: 13, color: '#059669', margin: 0 }}>
+                ✅ Setup email sent — check your inbox (and spam).
+              </p>
+            ) : (
+              <button type="button" onClick={resendSetup} disabled={resending} style={{
+                background: 'none', border: 'none', color: '#7c3aed',
+                fontSize: 13, textDecoration: 'underline', cursor: 'pointer', padding: 0, marginTop: 2,
+              }}>
+                {resending ? 'Sending…' : 'Resend setup email'}
+              </button>
+            )}
           </form>
         </div>
       </div>
