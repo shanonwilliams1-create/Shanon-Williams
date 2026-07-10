@@ -1,34 +1,40 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-// ── Web Speech API fallback (works in Chrome/Edge/Safari, no API key needed) ──
-// Uses single-utterance + auto-restart. continuous:true stops silently in PWA/mobile.
-// Guard flag prevents the double-restart race (onerror + onend both fire on no-speech).
+// ── Web Speech voice — stays on until user taps Stop ─────────────────────────
+// continuous:true dies silently on many browsers. Instead we restart instantly
+// on every onend so from the user's perspective it never stops.
+// Guard flag prevents the double-launch from onerror + onend both firing.
 function startWebSpeech(onTranscript, onState) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) { onState('idle'); return () => {}; }
 
   let active = true;
   let rec = null;
-  let restartScheduled = false;
+  let restarting = false;
 
-  function scheduleRestart(ms) {
-    if (!active || restartScheduled) return;
-    restartScheduled = true;
-    setTimeout(() => { restartScheduled = false; launch(); }, ms);
+  function restart() {
+    if (!active || restarting) return;
+    restarting = true;
+    setTimeout(launch, 80);
   }
 
   function launch() {
     if (!active) return;
+    restarting = false;
     rec = new SR();
     rec.lang = 'en-US';
-    rec.continuous = false;
+    rec.continuous = true;
     rec.interimResults = false;
 
     rec.onresult = e => {
       if (!active) return;
-      const t = (e.results[0]?.[0]?.transcript || '').trim();
-      if (t) onTranscript(t);
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) {
+          const t = (e.results[i][0].transcript || '').trim();
+          if (t) onTranscript(t);
+        }
+      }
     };
 
     rec.onerror = e => {
@@ -36,13 +42,12 @@ function startWebSpeech(onTranscript, onState) {
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
         active = false; onState('idle'); return;
       }
-      // no-speech / audio-capture / network — onend will also fire, guard handles it
-      scheduleRestart(150);
+      restart(); // transient error — onend will also fire; guard handles duplicate
     };
 
     rec.onend = () => {
-      if (active) scheduleRestart(150);
-      else onState('idle');
+      if (!active) { onState('idle'); return; }
+      restart(); // keep it alive
     };
 
     try { rec.start(); } catch { active = false; onState('idle'); }
@@ -53,7 +58,7 @@ function startWebSpeech(onTranscript, onState) {
 
   return () => {
     active = false;
-    restartScheduled = false;
+    restarting = false;
     try { rec?.abort(); } catch {}
     onState('idle');
   };
@@ -223,6 +228,8 @@ function TeacherTab({ attorney }) {
   // Voice mic state
   const [listening, setListening]     = useState(false);
   const [micPrompt, setMicPrompt]     = useState(false);
+  const submitTimerRef                = useRef(null);
+  const handleRouteRef                = useRef(null);
   const [micError, setMicError]       = useState('');
   const stopVoiceRef = useRef(null);
 
@@ -342,30 +349,32 @@ function TeacherTab({ attorney }) {
 
   const handleRoute = async () => {
     if (!routerInput.trim() || routerLoading) return;
+    const text = routerInput;
     setRouterLoading(true); setRouterResult(null); setAskResult(''); setRouterError('');
+    setRouterInput(''); // clear so next voice utterance starts fresh
     try {
       const r = await fetch('/api/teacher/route', {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: routerInput }),
+        body: JSON.stringify({ text }),
       });
       const d = await r.json();
       if (!r.ok) { setRouterError(d.error || 'Max is unavailable right now. Please try again.'); }
       else {
         setRouterResult(d);
-        // Route to sub-sections (server returns 'tool', not 'action')
         const tool = d.tool || d.action || '';
         if (tool === 'write') {
-          setWriteSubject(d.params?.topic || d.params?.subject || routerInput);
+          setWriteSubject(d.params?.topic || d.params?.subject || text);
           setWriteOpen(true);
         } else {
-          setAskQ(d.params?.question || routerInput);
+          setAskQ(d.params?.question || text);
           setAskOpen(true);
         }
       }
     } catch (e) { setRouterError('Connection error — check your internet and try again.'); }
     setRouterLoading(false);
   };
+  handleRouteRef.current = handleRoute;
 
   const handleAsk = async () => {
     if (!askQ.trim() || askLoading) return;
@@ -413,17 +422,18 @@ function TeacherTab({ attorney }) {
         t => {
           setRouterInput(prev => prev ? prev + ' ' + t : t);
           setUtteranceCount(c => c + 1);
+          // Auto-submit 2 seconds after you stop speaking
+          clearTimeout(submitTimerRef.current);
+          submitTimerRef.current = setTimeout(() => {
+            handleRouteRef.current?.();
+          }, 2000);
         },
-        s => {
-          if (s === 'idle') {
-            setListening(false);
-          }
-        },
+        s => { if (s === 'idle') setListening(false); },
         handleVoiceFeatures
       );
       if (!stopVoiceRef.current || stopVoiceRef.current.toString() === '() => {}') {
         setListening(false);
-        maxToast('Mic unavailable — add DEEPGRAM_API_KEY in Railway settings.');
+        maxToast('Mic unavailable — try again or check browser mic permissions.');
       }
     } catch (e) {
       setListening(false);
@@ -433,6 +443,7 @@ function TeacherTab({ attorney }) {
 
   const toggleVoice = async () => {
     if (listening) {
+      clearTimeout(submitTimerRef.current);
       stopVoiceRef.current?.();
       stopVoiceRef.current = null;
       setListening(false);
