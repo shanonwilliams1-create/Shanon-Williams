@@ -1,32 +1,32 @@
-import { useState, useEffect } from 'react';
-import { Scale, ChevronDown, Menu, X } from 'lucide-react';
+import { useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+import PageNav, { PagePrevNext } from '../components/PageNav.jsx';
 import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
-import SalesChatWidget from '../components/SalesChatWidget.jsx';
 
 const FAQS = [
   {
-    q: 'What makes IntakeAI different from Smith.ai or CaseGen?',
-    a: 'Smith.ai charges $1.60–$11.50 per call — meaning your monthly bill spikes whenever call volume does, and they auto-escalate to expensive human agents without warning. CaseGen starts at $995/month and does basic intake. Neither has a Reasoning Engine, evidence examination, confidence scoring, or firm-specific knowledge base. IntakeAI starts at $99 setup + $19.99/month for the website widget, or $299/month for full AI phone intake management — flat rate, no per-call billing, no surprises.',
+    q: 'How much does IntakeAI automation cost?',
+    a: 'Every business is different — the cost depends on what we automate, how many workflows, which tools we connect, and the size of your operation. That\'s why we start with a free consultation. We\'ll scope your needs and give you a custom quote with no surprises.',
   },
   {
-    q: 'Can IntakeAI fully replace our receptionist?',
-    a: 'Yes. IntakeAI runs 24 hours a day, 7 days a week — answering every call and chat, qualifying clients, and alerting attorneys instantly. Many firms use it as a complete receptionist replacement. A full-time receptionist costs $35,000–$50,000 per year plus benefits. IntakeAI starts at $149/month with no sick days, no vacation, and no missed calls.',
+    q: 'Is there a setup fee?',
+    a: 'Sometimes, sometimes not — it depends on the complexity of what we\'re building. Simple automations can go live quickly with no upfront cost. Custom integrations or complex multi-step workflows may have a one-time setup fee. We\'ll tell you exactly what to expect before you commit to anything.',
   },
   {
-    q: 'How fast is setup?',
-    a: 'Most firms go live within one business day. The Starter plan includes step-by-step docs. Pro and Elite include a dedicated onboarding call where our team configures everything. If you want custom routing logic, intake questions, or integrations, submit a request from your dashboard — standard configs typically go live same day. More complex builds are scoped with you before we start so there are no surprises.',
+    q: 'Do I have to sign a long contract?',
+    a: 'No long-term contracts required. We prefer to earn your business every month. Most clients stay because the automations save them real time and money — not because they\'re locked in.',
   },
   {
-    q: 'How much does IntakeAI cost?',
-    a: 'The Lead Capture Widget is $99 setup + $19.99/month — lead capture form for any website, instant alerts, optional appointment scheduling. Pro is $299/month — full IntakeAI management, unlimited leads, bilingual intake. Elite is $499/month — smart routing for up to 5 attorneys. Enterprise is custom. Compare that to Smith.ai at $292–$585/month with per-call overages, or CaseGen at $995/month.',
+    q: 'What if I\'m not sure what I need automated?',
+    a: "That's exactly what the free consultation is for. Tell us how your business runs — what takes too long, where you're losing leads, what you wish happened automatically. We'll identify the highest-value automations for your specific situation and show you a clear plan.",
   },
   {
-    q: 'Does IntakeAI work after hours?',
-    a: "That's the core value. The intake bot and AI phone line run 24/7: nights, weekends, holidays. For truly urgent matters — a DUI arrest at midnight, a domestic emergency — the system flags the lead as high-urgency and fires an alert directly to the attorney's cell so they can decide whether to call back immediately.",
+    q: 'How fast can you get it running?',
+    a: 'Simple automations — like missed-call follow-up or appointment reminders — can go live in one to two business days. More complex builds, like full CRM integrations or multi-step workflows, are scoped with you so you know the timeline before we start.',
   },
   {
-    q: 'Is client data secure?',
-    a: 'All intake data is encrypted in transit and at rest. Attorney-client confidentiality is built into the data architecture. We follow HIPAA-aware data handling practices throughout.',
+    q: 'Will it work with the software I already use?',
+    a: 'Yes. We integrate with Microsoft 365, Google Workspace, QuickBooks, Square, Stripe, Salesforce, HubSpot, GoHighLevel, Twilio, Gmail, Outlook, Google Calendar, Zapier, Make, and thousands more. If you use it, we can almost certainly connect to it.',
   },
 ];
 
@@ -34,394 +34,155 @@ function FaqItem({ q, a }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="border border-gray-800 rounded-xl overflow-hidden">
-      <button
-        onClick={() => setOpen(o => !o)}
+      <button onClick={() => setOpen(o => !o)}
         className="w-full flex items-center justify-between px-6 py-4 text-left hover:bg-white/5 transition-colors">
         <span className="font-semibold text-white text-sm pr-4">{q}</span>
         <ChevronDown size={15} className={`text-gray-500 flex-shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
-      {open && (
-        <div className="px-6 pb-5 text-sm text-gray-400 leading-relaxed border-t border-gray-800 pt-4">{a}</div>
-      )}
+      {open && <div className="px-6 pb-5 text-sm text-gray-400 leading-relaxed border-t border-gray-800 pt-4">{a}</div>}
     </div>
   );
 }
 
 export default function PricingPage() {
-  const [plans, setPlans] = useState([]);
-  const [checkoutLoading, setCheckoutLoading] = useState(null);
-  const [checkoutBanner, setCheckoutBanner] = useState(
-    () => new URLSearchParams(window.location.search).get('checkout') === 'success'
-  );
-  const [salesOpen, setSalesOpen] = useState(false);
-  const [salesPlan, setSalesPlan] = useState(null);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
-  useEffect(() => {
-    fetch('/api/plans').then(r => r.json()).then(setPlans).catch(() => {});
-  }, []);
-
-  const openSales = (plan) => { setSalesPlan(plan); setSalesOpen(true); };
-
-  const startCheckout = async (plan) => {
-    setCheckoutLoading(plan);
-    try {
-      const res = await fetch('/api/checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ plan }),
-      });
-      const data = await res.json();
-      if (data.url) { window.location.href = data.url; }
-      else { openSales(plan); }
-    } catch { openSales(plan); }
-    finally { setCheckoutLoading(null); }
-  };
-
   return (
     <div className="min-h-screen bg-gray-950 text-gray-100 font-sans">
+      <PageNav current="/pricing" />
 
-      {/* Checkout success banner */}
-      {checkoutBanner && (
-        <div className="bg-green-700 text-white text-sm font-medium px-4 py-3 flex items-center justify-between">
-          <span>🎉 Payment confirmed — welcome to IntakeAI! Our team will reach out within one business day.</span>
-          <button onClick={() => setCheckoutBanner(false)} className="ml-4 text-white/70 hover:text-white">✕</button>
-        </div>
-      )}
-
-      {/* ── Nav ── */}
-      <header className="sticky top-0 z-40 bg-gray-950/95 backdrop-blur border-b border-white/5">
-        <div className="max-w-7xl mx-auto px-5 py-3.5 flex items-center justify-between">
-          <a href="/" className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-violet-600 flex items-center justify-center">
-              <Scale size={15} className="text-white" />
-            </div>
-            <span className="font-extrabold text-white text-lg tracking-tight">IntakeAI</span>
+      {/* Hero */}
+      <section className="pt-16 pb-12 text-center px-5 relative overflow-hidden">
+        <div className="absolute inset-0 pointer-events-none"
+             style={{ background: 'radial-gradient(ellipse at center top, rgba(6,182,212,0.08) 0%, transparent 60%)' }} />
+        <div className="relative max-w-2xl mx-auto">
+          <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-4">Pricing</p>
+          <h1 className="text-4xl md:text-5xl font-black text-white mb-4 leading-tight">
+            Custom Pricing.<br />No Guesswork.
+          </h1>
+          <p className="text-gray-400 text-lg mb-8 leading-relaxed">
+            Every automation we build is tailored to your business. We don't sell packages — we scope your exact needs and give you a quote that reflects what you actually get.
+          </p>
+          <a href="mailto:hello@myintakeai.com"
+             className="inline-flex items-center gap-2 px-8 py-4 text-base font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl transition-colors shadow-lg shadow-cyan-900/20">
+            Book Your Free Consultation →
           </a>
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-gray-400">
-            <a href="/" className="hover:text-white transition-colors">Home</a>
-            <a href="/#judgment" className="hover:text-white transition-colors">Why We Win</a>
-            <a href="/#features" className="hover:text-white transition-colors">Features</a>
-            <span className="text-white font-semibold border-b border-violet-500 pb-0.5">Pricing</span>
-          </nav>
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => window.dispatchEvent(new Event('intakeai:open'))}
-              className="hidden md:flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-violet-300 border border-violet-700 rounded-lg hover:bg-violet-900/40 transition-colors cursor-pointer">
-              Live Demo
-            </button>
-            <button
-              onClick={() => setMobileMenuOpen(o => !o)}
-              className="md:hidden p-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition-colors"
-              aria-label="Toggle menu">
-              {mobileMenuOpen ? <X size={22} /> : <Menu size={22} />}
-            </button>
-          </div>
+          <p className="mt-4 text-sm text-gray-600">
+            Or call us: <a href="tel:+15126768893" className="text-gray-400 hover:text-white transition-colors">(512) 676-8893</a>
+          </p>
         </div>
-
-        {/* Mobile menu */}
-        {mobileMenuOpen && (
-          <div className="md:hidden bg-gray-950 border-t border-white/5 px-5 py-4 space-y-1">
-            <a href="/" onClick={() => setMobileMenuOpen(false)}
-               className="block px-4 py-3 rounded-xl text-sm font-semibold text-gray-300 hover:text-white hover:bg-white/5 transition-colors">
-              Home
-            </a>
-            <a href="/#features" onClick={() => setMobileMenuOpen(false)}
-               className="block px-4 py-3 rounded-xl text-sm font-semibold text-gray-300 hover:text-white hover:bg-white/5 transition-colors">
-              Features
-            </a>
-            <div className="pt-2">
-              <button
-                onClick={() => { setMobileMenuOpen(false); window.dispatchEvent(new Event('intakeai:open')); }}
-                className="w-full py-3 rounded-xl text-sm font-semibold text-violet-300 border border-violet-700 hover:bg-violet-900/40 transition-colors">
-                Try Live Demo
-              </button>
-            </div>
-          </div>
-        )}
-      </header>
-
-      {/* ── Hero ── */}
-      <section className="pt-14 pb-10 md:pt-20 md:pb-14 text-center px-5">
-        <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-4">Transparent pricing</p>
-        <h1 className="text-4xl md:text-5xl font-black text-white mb-4">No per-call billing. Ever.</h1>
-        <p className="text-gray-400 max-w-xl mx-auto text-sm md:text-base">
-          Flat monthly rate. No surprises. Cancel anytime. First month free on all self-serve plans.
-        </p>
       </section>
 
-      {/* ── Plans ── */}
-      <section className="max-w-7xl mx-auto px-5 pb-16">
-
-        {/* Standard plans */}
-        {(() => {
-          const standard = plans.filter(p => p.badge_style !== 'dark');
-          const cols = Math.min(standard.length, 3);
-          const colClass = cols <= 1
-            ? 'grid-cols-1'
-            : cols === 2
-            ? 'grid-cols-1 sm:grid-cols-2'
-            : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
-          return (
-            <div className={`grid gap-6 max-w-5xl mx-auto ${colClass}`}>
-              {standard.map(plan => {
-                const hl = plan.highlight;
-                return (
-                  <div key={plan.key}
-                       className={`rounded-2xl p-8 flex flex-col relative ${
-                         hl
-                           ? 'bg-violet-700 border border-violet-500 shadow-xl shadow-violet-900/30'
-                           : 'bg-gray-950 border border-gray-800'
-                       }`}>
-                    {plan.badge && (
-                      <div className={`absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full text-xs font-bold whitespace-nowrap
-                        ${plan.badge_style === 'yellow' ? 'bg-amber-400 text-amber-900'
-                          : plan.badge_style === 'gray' ? 'bg-gray-700 text-gray-200 border border-gray-600'
-                          : 'bg-indigo-600 text-white'}`}>
-                        {plan.badge}
-                      </div>
-                    )}
-                    <p className="font-black text-xl mb-1 text-white">{plan.name}</p>
-                    <p className={`text-sm mb-6 ${hl ? 'text-violet-200' : 'text-gray-500'}`}>{plan.tagline}</p>
-                    <div className="flex items-end gap-1 mb-2">
-                      <span className="text-4xl font-black text-white">${plan.price?.toLocaleString()}</span>
-                      <span className={`text-sm mb-1.5 ${hl ? 'text-violet-200' : 'text-gray-500'}`}>/{plan.interval}</span>
-                    </div>
-                    {plan.retainer ? (
-                      <p className={`text-xs mb-8 ${hl ? 'text-violet-300' : 'text-gray-500'}`}>
-                        ${plan.retainer.toLocaleString()} one-time retainer · {plan.trial_days > 0 ? 'First month free · ' : ''}Cancel anytime
-                      </p>
-                    ) : (
-                      <p className={`text-xs mb-8 ${hl ? 'text-violet-300' : 'text-gray-500'}`}>
-                        {plan.trial_days > 0 ? 'First month free · ' : ''}No retainer · Cancel anytime
-                      </p>
-                    )}
-                    <ul className="space-y-3 mb-8 flex-1">
-                      {plan.features?.map(f => (
-                        <li key={f} className={`flex items-start gap-2 text-sm ${hl ? 'text-violet-100' : 'text-gray-400'}`}>
-                          <span className={`font-bold mt-0.5 flex-shrink-0 ${hl ? 'text-amber-300' : 'text-violet-500'}`}>✓</span>
-                          {f}
-                        </li>
-                      ))}
-                    </ul>
-                    {plan.responsibility_notice && (
-                      <div className="mb-6 rounded-xl bg-amber-950/40 border border-amber-700/30 p-4">
-                        <p className="text-xs font-bold text-amber-400 uppercase tracking-wide mb-2">Self-Serve — Important to Know</p>
-                        <ul className="space-y-1.5">
-                          {plan.responsibility_notice.map((line, i) => (
-                            <li key={i} className="text-xs text-amber-200/70 leading-snug flex gap-2">
-                              <span className="mt-0.5 flex-shrink-0">•</span><span>{line}</span>
-                            </li>
-                          ))}
-                        </ul>
-                        <p className="text-xs text-amber-400 mt-2 font-medium">
-                          Need full management? <a href="/pricing" className="underline font-semibold">Upgrade to Pro →</a>
-                        </p>
-                      </div>
-                    )}
-                    <button
-                      onClick={() => {
-                        if (plan.key === 'starter') { window.location.href = '/get-widget'; return; }
-                        if (plan.contact_sales) { openSales(plan.key); return; }
-                        window.location.href = '/onboarding?plan=' + plan.key;
-                      }}
-                      disabled={checkoutLoading === plan.key}
-                      className={`w-full py-3.5 rounded-xl font-bold text-sm disabled:opacity-60 transition-colors flex items-center justify-center gap-2
-                        ${hl ? 'bg-white text-violet-700 hover:bg-violet-50' : 'bg-violet-600 text-white hover:bg-violet-500'}`}>
-                      {checkoutLoading === plan.key
-                        ? <><span className="w-4 h-4 border-2 border-current/40 border-t-current rounded-full animate-spin" />Redirecting…</>
-                        : plan.cta}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          );
-        })()}
-
-        {/* Enterprise plans */}
-        {plans.filter(p => p.badge_style === 'dark').map(plan => (
-          <div key={plan.key} className="mt-8 max-w-5xl mx-auto rounded-2xl border border-gray-700 bg-gradient-to-r from-slate-900 to-indigo-950 shadow-xl overflow-hidden">
-            <div className="flex flex-col md:flex-row items-center gap-8 p-8 md:p-10">
-              <div className="flex-1">
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400/10 border border-amber-400/30 mb-4">
-                  <span className="text-amber-400 text-xs font-black tracking-wider uppercase">Custom Enterprise</span>
+      {/* What you get */}
+      <section className="px-5 py-16 bg-gray-900 border-t border-b border-white/5">
+        <div className="max-w-4xl mx-auto">
+          <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-3 text-center">What's Included</p>
+          <h2 className="text-3xl font-black text-center mb-10">Every client gets all of this</h2>
+          <div className="grid sm:grid-cols-2 gap-4">
+            {[
+              { icon: '📞', title: 'Free Consultation', body: 'We talk through your business, your pain points, and exactly what we\'d automate. No pitch — just a clear plan.' },
+              { icon: '🔧', title: 'Custom Build', body: 'We build automations designed around your exact workflows, tools, and customers. Nothing off-the-shelf.' },
+              { icon: '🔌', title: 'Full Integration', body: 'We connect your existing software — CRM, calendar, phone, email, billing — so everything works together.' },
+              { icon: '📊', title: 'Ongoing Support', body: 'We monitor your automations, fix anything that breaks, and keep improving them. You\'re never left on your own.' },
+              { icon: '⚡', title: 'Fast Launch', body: 'Most automations go live within 1–2 business days. Complex builds are scoped with a clear timeline before we start.' },
+              { icon: '🔄', title: 'No Lock-In', body: 'Month-to-month. No long-term contracts. We earn your business every month by delivering real results.' },
+            ].map(({ icon, title, body }) => (
+              <div key={title} className="bg-gray-950 border border-white/5 rounded-2xl p-6 flex gap-4">
+                <div className="text-2xl flex-shrink-0 mt-0.5">{icon}</div>
+                <div>
+                  <h3 className="font-bold text-white mb-1">{title}</h3>
+                  <p className="text-sm text-gray-400 leading-relaxed">{body}</p>
                 </div>
-                <p className="text-2xl font-black text-white mb-2">{plan.tagline}</p>
-                {plan.description && <p className="text-slate-300 text-sm leading-relaxed mb-2">{plan.description}</p>}
-                {plan.price ? (
-                  <div className="flex flex-wrap gap-6 text-sm mt-4">
-                    <div>
-                      <p className="text-slate-400 text-xs mb-1">Monthly base</p>
-                      <p className="text-white font-black text-xl">${plan.price?.toLocaleString()}<span className="text-slate-400 font-normal text-sm">/mo</span></p>
-                    </div>
-                    {plan.seat_price && (
-                      <div>
-                        <p className="text-slate-400 text-xs mb-1">Per attorney seat</p>
-                        <p className="text-white font-black text-xl">${plan.seat_price}<span className="text-slate-400 font-normal text-sm">/seat/mo</span></p>
-                      </div>
-                    )}
-                    {plan.retainer && (
-                      <div>
-                        <p className="text-slate-400 text-xs mb-1">Setup retainer</p>
-                        <p className="text-white font-black text-xl">${plan.retainer?.toLocaleString()}<span className="text-slate-400 font-normal text-sm"> one-time</span></p>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="mt-4">
-                    <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-400/10 border border-amber-400/30">
-                      <span className="text-amber-300 font-black text-sm">Enterprise</span>
-                      <span className="text-slate-300 text-sm">— Custom Pricing</span>
-                    </div>
-                    <p className="text-slate-400 text-xs mt-2">Pricing is tailored to your firm's size and needs.</p>
-                  </div>
-                )}
               </div>
-              <div className="flex flex-col gap-3 min-w-[200px] w-full md:w-auto">
-                <ul className="space-y-2 mb-4">
-                  {plan.features?.map(f => (
-                    <li key={f} className="flex items-center gap-2 text-sm text-slate-200">
-                      <span className="text-amber-400 font-bold">✓</span>{f}
-                    </li>
-                  ))}
-                </ul>
-                {plan.features_footer && <p className="text-xs text-slate-400 mb-3 leading-snug">{plan.features_footer}</p>}
-                <a href="/quote"
-                   className="w-full py-3.5 rounded-xl font-bold text-sm bg-amber-400 text-slate-900 hover:bg-amber-300 transition-colors flex items-center justify-center gap-2">
-                  Build Your Quote →
-                </a>
-                <button onClick={() => openSales(plan.key)}
-                        className="w-full py-3 rounded-xl font-bold text-sm border border-slate-600 text-slate-300 hover:border-slate-400 transition-colors mt-2">
-                  {plan.cta}
-                </button>
-                {plan.sales_email && (
-                  <p className="text-xs text-slate-400 text-center mt-1">
-                    <a href={`mailto:${plan.sales_email}`} className="text-amber-400 hover:text-amber-300">{plan.sales_email}</a>
-                  </p>
-                )}
-              </div>
-            </div>
-            {plan.storage_notice && (
-              <div className="border-t border-white/10 px-8 md:px-10 py-5 bg-white/5">
-                <p className="text-xs font-black text-amber-400/80 uppercase tracking-wide mb-2">Storage &amp; Data — Enterprise Terms</p>
-                <ul className="space-y-1.5">
-                  {plan.storage_notice.map((line, i) => (
-                    <li key={i} className="text-xs text-slate-400 leading-snug flex gap-2">
-                      <span className="mt-0.5 flex-shrink-0 text-amber-400/60">•</span><span>{line}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </div>
-        ))}
-
-        <p className="text-center text-xs text-gray-600 mt-10">
-          Self-serve plans include your first month free. Enterprise pricing is scoped per firm. No per-call billing on any plan.
-        </p>
-      </section>
-
-      {/* ── Comparison table ── */}
-      <section className="bg-gray-900 border-y border-white/5 py-14">
-        <div className="max-w-4xl mx-auto px-5">
-          <h2 className="text-xl md:text-2xl font-black text-white text-center mb-8">IntakeAI vs. the Alternatives</h2>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-gray-800">
-                  <th className="text-left text-xs text-gray-500 font-semibold py-3 pr-4">Option</th>
-                  <th className="text-right text-xs text-gray-500 font-semibold py-3 px-3">Monthly cost</th>
-                  <th className="text-right text-xs text-gray-500 font-semibold py-3 px-3">24/7</th>
-                  <th className="text-right text-xs text-gray-500 font-semibold py-3 px-3">AI Reasoning</th>
-                  <th className="text-right text-xs text-gray-500 font-semibold py-3 px-3">No per-call billing</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-800/60">
-                {[
-                  { name: 'Full-time receptionist', cost: '$4,200–$5,400', always: '❌', reasoning: '❌', flat: '—' },
-                  { name: 'Ruby Receptionists', cost: '$449–$1,499', always: '⚠ Limited', reasoning: '❌', flat: '—' },
-                  { name: 'Smith.ai', cost: '$292–$585+', always: '✓', reasoning: '❌', flat: '❌' },
-                  { name: 'CaseGen AI', cost: '$995', always: '✓', reasoning: '❌', flat: '✓' },
-                  { name: 'Clio Grow', cost: 'Per user', always: '❌', reasoning: '❌', flat: '—' },
-                  { name: 'IntakeAI', cost: '$99+$19.99/mo–$499', always: '✓', reasoning: '✓', flat: '✓', highlight: true },
-                ].map(row => (
-                  <tr key={row.name} className={row.highlight ? 'bg-violet-950/40' : ''}>
-                    <td className={`py-3.5 pr-4 font-semibold ${row.highlight ? 'text-violet-300' : 'text-gray-300'}`}>{row.name}</td>
-                    <td className={`py-3.5 px-3 text-right font-mono text-xs ${row.highlight ? 'text-amber-300 font-bold' : 'text-gray-400'}`}>{row.cost}</td>
-                    <td className="py-3.5 px-3 text-right text-xs">{row.always}</td>
-                    <td className="py-3.5 px-3 text-right text-xs">{row.reasoning}</td>
-                    <td className="py-3.5 px-3 text-right text-xs">{row.flat}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            ))}
           </div>
         </div>
       </section>
 
-      {/* ── FAQ ── */}
+      {/* How pricing works */}
+      <section className="px-5 py-16">
+        <div className="max-w-3xl mx-auto text-center">
+          <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-3">How It Works</p>
+          <h2 className="text-3xl font-black mb-10">Three steps to a custom quote</h2>
+          <div className="grid sm:grid-cols-3 gap-6 text-left">
+            {[
+              { n: '1', title: 'Tell Us About Your Business', body: "Book a free call or send us an email. Tell us what you do, how many people you have, what's taking too long, and where you're losing money." },
+              { n: '2', title: 'We Scope Your Automations', body: "We map out exactly what we'd automate, what tools we'd connect, and how long it would take. You get a clear proposal — no hidden costs." },
+              { n: '3', title: 'We Build and Launch', body: "Once you say go, we build, test, and launch. Most clients see the automation running within days, not weeks." },
+            ].map(({ n, title, body }) => (
+              <div key={n} className="bg-gray-900 border border-white/5 rounded-2xl p-6">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500 to-violet-600 flex items-center justify-center font-black text-white mb-4">{n}</div>
+                <h3 className="font-bold text-white mb-2">{title}</h3>
+                <p className="text-sm text-gray-400 leading-relaxed">{body}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* What drives cost */}
+      <section className="px-5 py-16 bg-gray-900 border-t border-b border-white/5">
+        <div className="max-w-3xl mx-auto">
+          <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-3 text-center">What Affects Your Price</p>
+          <h2 className="text-3xl font-black text-center mb-10">Honest factors that shape your quote</h2>
+          <div className="space-y-3">
+            {[
+              { label: 'Number of automations', detail: 'One missed-call follow-up is simple. A full intake + CRM + calendar + billing system is more involved — and worth more.' },
+              { label: 'Integrations required', detail: 'Connecting to tools you already use takes work. More connections = more setup time, but also more value.' },
+              { label: 'Volume of activity', detail: 'A solo shop with 10 calls a week has different needs than a 20-person team handling 200 leads a month.' },
+              { label: 'Ongoing management', detail: 'Some clients want us to monitor and improve automations every month. Others just need a one-time build. Both work.' },
+            ].map(({ label, detail }) => (
+              <div key={label} className="bg-gray-950 border border-white/5 rounded-xl p-5 flex gap-4">
+                <div className="text-cyan-400 font-black mt-0.5 flex-shrink-0">✓</div>
+                <div>
+                  <p className="font-bold text-white text-sm">{label}</p>
+                  <p className="text-sm text-gray-400 mt-1 leading-relaxed">{detail}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* FAQ */}
       <section className="py-16 max-w-3xl mx-auto px-5">
         <div className="text-center mb-10">
           <h2 className="text-2xl md:text-3xl font-black text-white mb-2">Common questions</h2>
-          <p className="text-gray-400 text-sm">Especially about switching from Smith.ai or CaseGen.</p>
         </div>
         <div className="space-y-2">
           {FAQS.map(({ q, a }) => <FaqItem key={q} q={q} a={a} />)}
         </div>
       </section>
 
-      {/* ── Footer ── */}
-      <footer className="bg-gray-950 border-t border-white/5 py-10">
-        <div className="max-w-7xl mx-auto px-5 flex flex-col md:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded-lg bg-violet-600 flex items-center justify-center">
-              <Scale size={13} className="text-white" />
-            </div>
-            <span className="font-black text-white text-sm tracking-tight">IntakeAI</span>
+      {/* CTA */}
+      <section className="px-5 py-20 text-center bg-gray-900 border-t border-white/5">
+        <div className="max-w-xl mx-auto">
+          <h2 className="text-3xl font-black mb-4">Ready to see what your quote looks like?</h2>
+          <p className="text-gray-400 mb-8">Free consultation. No obligation. No tech knowledge needed.</p>
+          <div className="flex flex-col sm:flex-row gap-3 justify-center">
+            <a href="mailto:hello@myintakeai.com"
+               className="px-8 py-4 font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl transition-colors">
+              Email Us →
+            </a>
+            <a href="tel:+15126768893"
+               className="px-8 py-4 font-semibold text-gray-300 border border-gray-700 hover:border-gray-500 hover:text-white rounded-xl transition-colors">
+              Call (512) 676-8893
+            </a>
           </div>
-          <p className="text-xs text-gray-600 text-center">
-            © {new Date().getFullYear()} IntakeAI. All rights reserved.
-            &nbsp;|&nbsp; The AI that reasons through intakes, not just sorts them.
-          </p>
-          <div className="flex gap-5 text-xs text-gray-500 items-center flex-wrap justify-center">
+        </div>
+      </section>
+
+      <footer className="border-t border-white/5 py-6">
+        <div className="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <span className="font-bold text-white text-sm">IntakeAI</span>
+          <p className="text-xs text-gray-600">© {new Date().getFullYear()} IntakeAI. All rights reserved.</p>
+          <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
             <a href="mailto:hello@myintakeai.com" className="hover:text-white transition-colors">hello@myintakeai.com</a>
-            <a href="/privacy" className="hover:text-white transition-colors">Privacy</a>
-            <a href="/terms" className="hover:text-white transition-colors">Terms</a>
           </div>
         </div>
       </footer>
 
-      {/* Mobile bottom nav */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-gray-950/95 backdrop-blur border-t border-white/10 flex items-center justify-around px-2 py-2">
-        <a href="/"
-           className="flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-xl text-gray-500 hover:text-white hover:bg-white/5 transition-colors min-w-0">
-          <span className="text-base leading-none">🏠</span>
-          <span className="text-[10px] font-semibold leading-none mt-0.5">Home</span>
-        </a>
-        <a href="/#features"
-           className="flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-xl text-gray-500 hover:text-white hover:bg-white/5 transition-colors min-w-0">
-          <span className="text-base leading-none">🧠</span>
-          <span className="text-[10px] font-semibold leading-none mt-0.5">Features</span>
-        </a>
-        <a href="/pricing"
-           className="flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-xl text-violet-400 hover:text-violet-300 hover:bg-violet-900/20 transition-colors min-w-0">
-          <span className="text-base leading-none">💰</span>
-          <span className="text-[10px] font-semibold leading-none mt-0.5">Pricing</span>
-        </a>
-        <button
-          onClick={() => window.dispatchEvent(new Event('intakeai:open'))}
-          className="flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-xl text-gray-500 hover:text-white hover:bg-white/5 transition-colors min-w-0">
-          <span className="text-base leading-none">💬</span>
-          <span className="text-[10px] font-semibold leading-none mt-0.5">Demo</span>
-        </button>
-      </nav>
-
       <div className="md:hidden h-16" />
-
       <IntakeChatWidget />
-      <SalesChatWidget open={salesOpen} plan={salesPlan} onClose={() => setSalesOpen(false)} />
     </div>
   );
 }

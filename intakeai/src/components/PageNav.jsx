@@ -2,23 +2,20 @@ import { useState, useEffect } from 'react';
 import { Scale, Menu, X, ChevronLeft, ChevronRight } from 'lucide-react';
 
 const NAV_LINKS = [
-  { href: '/',              label: 'Home'        },
-  { href: '/why-we-win',   label: 'Why We Win'  },
-  { href: '/stats',        label: 'The Numbers' },
-  { href: '/how-it-works', label: 'How It Works'},
-  { href: '/features',     label: 'Features'    },
-  { href: '/evidence',     label: 'Evidence'    },
-  { href: '/demo',         label: 'Live Demo'   },
-  { href: '/pricing',      label: 'Pricing'     },
+  { href: '/',              label: 'Home'         },
+  { href: '/features',     label: 'What We Do'   },
+  { href: '/how-it-works', label: 'How It Works' },
+  { href: '/why-we-win',   label: 'Why IntakeAI' },
+  { href: '/pricing',      label: 'Pricing'      },
 ];
 
-const PAGE_ORDER = ['/', '/why-we-win', '/stats', '/how-it-works', '/features', '/evidence', '/demo', '/pricing'];
+const PAGE_ORDER = ['/', '/features', '/how-it-works', '/why-we-win', '/pricing'];
 
 const BOTTOM_TABS = [
-  { href: '/',              label: 'Home',    icon: '🏠' },
-  { href: '/why-we-win',   label: 'Why Us',  icon: '⚡' },
-  { href: '/features',     label: 'Features', icon: '🧠' },
-  { href: '/pricing',      label: 'Pricing',  icon: '💰' },
+  { href: '/',              label: 'Home',      icon: '🏠' },
+  { href: '/features',     label: 'What We Do', icon: '⚙️' },
+  { href: '/how-it-works', label: 'Process',    icon: '📋' },
+  { href: '/pricing',      label: 'Pricing',    icon: '💰' },
 ];
 
 const SUPPORTED_LANGS = new Set([
@@ -104,14 +101,10 @@ export default function PageNav({ current = '' }) {
 
           <div className="flex items-center gap-3">
             <div id="google_translate_element" className="hidden sm:block" />
-            <button
-              onClick={() => window.dispatchEvent(new Event('intakeai:open'))}
-              className="hidden md:flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-violet-300 border border-violet-700 rounded-lg hover:bg-violet-900/40 transition-colors cursor-pointer">
-              Live Demo
-            </button>
+            <a href="tel:+15126768893" className="hidden sm:block text-xs text-gray-500 hover:text-white transition-colors">(512) 676-8893</a>
             <a href="/pricing"
-               className="hidden md:flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-white bg-violet-600 hover:bg-violet-500 rounded-lg transition-colors">
-              Get Started
+               className="hidden md:flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-lg transition-colors">
+              Free Consultation
             </a>
             <button
               onClick={() => setOpen(o => !o)}
@@ -131,15 +124,10 @@ export default function PageNav({ current = '' }) {
                 {label}
               </a>
             ))}
-            <div className="pt-2 flex flex-col gap-2">
-              <button
-                onClick={() => { setOpen(false); window.dispatchEvent(new Event('intakeai:open')); }}
-                className="w-full py-3 rounded-xl text-sm font-semibold text-violet-300 border border-violet-700 hover:bg-violet-900/40 transition-colors">
-                Try Live Demo
-              </button>
+            <div className="pt-2">
               <a href="/pricing" onClick={() => setOpen(false)}
-                 className="w-full py-3 rounded-xl text-sm font-bold text-white bg-violet-600 hover:bg-violet-500 transition-colors text-center block">
-                Get Started
+                 className="w-full py-3 rounded-xl text-sm font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 transition-colors text-center block">
+                Free Consultation
               </a>
             </div>
           </div>

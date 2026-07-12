@@ -1,47 +1,72 @@
-import { ChevronRight } from 'lucide-react';
 import PageNav, { PagePrevNext } from '../components/PageNav.jsx';
 import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
 
 const STEPS = [
   {
     n: '01',
-    title: 'Client calls or messages',
-    desc: 'Rachel answers the phone. Alex handles the web chat. Both respond instantly — no hold music, no voicemail, no missed leads at 2am on a Sunday.',
-    detail: 'Natural conversation, bilingual English and Spanish, tailored to your firm\'s practice areas from day one.',
-    color: '#7c3aed',
+    title: 'Free Consultation',
+    desc: 'We start with a conversation — no pitch, no pressure. Tell us how your business runs, what\'s taking too long, and where you\'re losing leads or revenue.',
+    detail: 'Most consultations are 30 minutes. By the end, you\'ll have a clear picture of what we\'d automate and what it would save you.',
+    color: '#06b6d4',
   },
   {
     n: '02',
-    title: 'Reasoning engine fires',
-    desc: 'The AI thinks through the intake in real time — not just a category label. It identifies the primary matter, hidden secondary issues, urgency factors, and retention probability.',
-    detail: 'This happens in under 2 seconds. Every intake. Every time.',
-    color: '#0891b2',
+    title: 'We Map Your Automations',
+    desc: 'We identify the highest-value automations for your specific business — the ones that save the most time and capture the most revenue.',
+    detail: 'You get a written proposal with every automation, every integration, the timeline, and the cost. No surprises.',
+    color: '#7c3aed',
   },
   {
     n: '03',
-    title: 'Lead is scored and examined',
-    desc: 'An urgency score and confidence rating are assigned. If the client uploaded evidence — a photo, a dashcam frame — the AI runs a forensic examination and flags inconsistencies.',
-    detail: 'Low-confidence decisions automatically queue for human review. Nothing falls through the cracks.',
-    color: '#d97706',
+    title: 'We Build and Connect',
+    desc: 'Our team builds your automations and connects them to the tools you already use — your phone system, CRM, calendar, email, and billing software.',
+    detail: 'You don\'t touch any code or configure anything. We handle all of it. Most builds go live within 1–2 business days.',
+    color: '#059669',
   },
   {
     n: '04',
-    title: 'Attorney alerted immediately',
-    desc: 'SMS and email fire within 5 minutes of first contact — full case summary, AI reasoning, retention probability, and recommended next action.',
-    detail: 'Your attorney knows what the client called about before they pick up the phone.',
-    color: '#059669',
+    title: 'We Test Everything',
+    desc: 'Before we hand anything over, we run through every scenario — calls, missed calls, form submissions, appointments, follow-ups — and make sure every piece works.',
+    detail: 'You get a walkthrough of everything that\'s running before we go live. You see it working before it goes to your customers.',
+    color: '#d97706',
+  },
+  {
+    n: '05',
+    title: 'Go Live',
+    desc: 'We flip the switch. Your automations go live. Calls get answered. Leads get followed up. Appointments get booked. All without you doing a thing.',
+    detail: 'We\'re with you on launch day in case anything needs a quick adjustment.',
+    color: '#10b981',
+  },
+  {
+    n: '06',
+    title: 'We Monitor and Improve',
+    desc: 'We watch your automations run, fix anything that breaks, and keep looking for ways to make them better. This isn\'t a one-time setup — it\'s an ongoing service.',
+    detail: 'Most clients find new automations to add after the first month once they see how much time the first ones save.',
+    color: '#06b6d4',
   },
 ];
 
-const INTEGRATIONS = [
-  { name: 'Clio',         cat: 'Practice Management' },
-  { name: 'MyCase',       cat: 'Practice Management' },
-  { name: 'Lawmatics',    cat: 'CRM'                 },
-  { name: 'Filevine',     cat: 'Case Management'     },
-  { name: 'Google Cal',   cat: 'Scheduling'          },
-  { name: 'Outlook',      cat: 'Email'               },
-  { name: 'Twilio',       cat: 'SMS'                 },
-  { name: 'Zapier',       cat: 'Automation'          },
+const EXAMPLES = [
+  {
+    industry: '🔨 Contractor',
+    before: 'Misses calls during jobs. Leads go to voicemail. Half never call back.',
+    after: 'Every missed call gets an instant text. Lead is captured. Estimate request is scheduled automatically.',
+  },
+  {
+    industry: '🏥 Medical Office',
+    before: 'Front desk spends 3 hours a day on reminder calls and rescheduling.',
+    after: 'Automated reminders go out 48 hours before every appointment. Cancellations auto-fill from a waitlist.',
+  },
+  {
+    industry: '🍽️ Restaurant',
+    before: 'No system for following up after a reservation. Zero repeat customers being tracked.',
+    after: 'Every guest gets a thank-you text. Loyalty offers go out automatically. Reviews are requested after every visit.',
+  },
+  {
+    industry: '⚖️ Law Firm',
+    before: 'Intake calls go to a generic answering service. Attorney gets a message with no context.',
+    after: 'AI answers every call, qualifies the client, books a consult, and alerts the attorney with a full summary.',
+  },
 ];
 
 export default function HowItWorksPage() {
@@ -50,119 +75,97 @@ export default function HowItWorksPage() {
       <PageNav current="/how-it-works" />
 
       {/* Hero */}
-      <section className="pt-14 pb-10 md:pt-20 md:pb-14 text-center px-5">
-        <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-4">Under the hood</p>
-        <h1 className="text-4xl md:text-5xl font-black text-white mb-4">From First Ring to Attorney Alert in Under 5 Minutes</h1>
-        <p className="text-gray-400 max-w-2xl mx-auto text-sm md:text-base">
-          No scripts. No hold queues. No missed calls. Here's exactly what happens when a client contacts your firm.
-        </p>
+      <section className="pt-16 pb-12 text-center px-5 relative overflow-hidden">
+        <div className="absolute inset-0 pointer-events-none"
+             style={{ background: 'radial-gradient(ellipse at center top, rgba(6,182,212,0.08) 0%, transparent 60%)' }} />
+        <div className="relative max-w-3xl mx-auto">
+          <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-4">The Process</p>
+          <h1 className="text-4xl md:text-5xl font-black text-white mb-4 leading-tight">
+            From First Conversation<br />
+            <span className="text-cyan-400">to Fully Automated</span>
+          </h1>
+          <p className="text-gray-400 text-lg leading-relaxed">
+            Here's exactly what happens from the moment you reach out to the moment your automations are running.
+          </p>
+        </div>
       </section>
 
       {/* Steps */}
-      <section className="max-w-5xl mx-auto px-5 pb-20">
-        <div className="space-y-6">
-          {STEPS.map((step, i) => (
-            <div key={step.n} className="relative">
-              {/* Connector line */}
-              {i < STEPS.length - 1 && (
-                <div className="absolute left-8 top-full w-0.5 h-6 bg-gray-800 z-10" />
-              )}
-              <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 md:p-8 flex gap-6 items-start">
-                <div className="flex-shrink-0 w-14 h-14 rounded-2xl flex items-center justify-center font-black text-lg"
-                     style={{ background: step.color + '22', color: step.color, border: `1px solid ${step.color}44` }}>
-                  {step.n}
+      <section className="max-w-4xl mx-auto px-5 pb-20">
+        <div className="relative">
+          <div className="absolute left-8 top-0 bottom-0 w-px bg-gradient-to-b from-cyan-500 via-violet-600 to-cyan-500 opacity-20 hidden md:block" />
+          <div className="space-y-6">
+            {STEPS.map(({ n, title, desc, detail, color }) => (
+              <div key={n} className="bg-gray-900 border border-white/5 rounded-2xl p-7 md:ml-16 relative">
+                <div className="absolute -left-8 top-7 w-7 h-7 rounded-full border-2 flex items-center justify-center text-xs font-black hidden md:flex"
+                     style={{ borderColor: color, color, background: '#030712' }}>
+                  {n.replace('0','')}
                 </div>
-                <div className="flex-1 min-w-0">
-                  <h3 className="text-lg font-black text-white mb-2">{step.title}</h3>
-                  <p className="text-gray-300 leading-relaxed mb-2 text-sm">{step.desc}</p>
-                  <p className="text-xs text-gray-500 italic">{step.detail}</p>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Timeline summary */}
-        <div className="mt-12 bg-gradient-to-r from-violet-950 to-indigo-950 border border-violet-700/40 rounded-2xl p-6 md:p-8">
-          <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-6 text-center">Total elapsed time</p>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            {[
-              { time: '0:00', event: 'Client contacts firm' },
-              { time: '0:02', event: 'AI answers, intake begins' },
-              { time: '2:00', event: 'Reasoning complete, lead scored' },
-              { time: '5:00', event: 'Attorney alert sent' },
-            ].map(({ time, event }) => (
-              <div key={time} className="text-center">
-                <p className="text-2xl font-black text-violet-300 font-mono">{time}</p>
-                <p className="text-xs text-gray-400 mt-1 leading-snug">{event}</p>
+                <div className="absolute top-0 left-0 bottom-0 w-1 rounded-l-2xl" style={{ background: color }} />
+                <p className="text-xs font-black tracking-widest uppercase mb-2 pl-2" style={{ color }}>Step {n}</p>
+                <h3 className="text-xl font-black text-white mb-3 pl-2">{title}</h3>
+                <p className="text-sm text-gray-300 leading-relaxed mb-3 pl-2">{desc}</p>
+                <p className="text-xs text-gray-500 leading-relaxed pl-2 italic">{detail}</p>
               </div>
             ))}
           </div>
         </div>
       </section>
 
-      {/* Try it live */}
-      <section className="bg-gray-900 border-y border-white/5 py-16">
-        <div className="max-w-3xl mx-auto px-5 text-center">
-          <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-4">Try it right now</p>
-          <h2 className="text-2xl md:text-3xl font-black text-white mb-4">See What the Attorney Receives</h2>
-          <p className="text-gray-400 mb-8 text-sm md:text-base">
-            Try the intake as if you were a potential client — then see the structured report the attorney gets:
-            urgency score, retention probability, missing info flagged, and recommended next action.
-            Max collects. The attorney decides.
-          </p>
-          <button
-            onClick={() => window.dispatchEvent(new Event('intakeai:open'))}
-            className="inline-flex items-center gap-2 px-8 py-4 text-base font-bold text-white bg-violet-600 hover:bg-violet-500 rounded-xl transition-colors shadow-lg shadow-violet-900/50 cursor-pointer">
-            Start Live Demo <ChevronRight size={18} />
-          </button>
-          <p className="text-gray-600 text-xs mt-4">No signup required. Max collects intake — attorneys give legal advice.</p>
+      {/* Real examples */}
+      <section className="px-5 py-16 bg-gray-900 border-t border-b border-white/5">
+        <div className="max-w-5xl mx-auto">
+          <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-3 text-center">Real Examples</p>
+          <h2 className="text-3xl font-black text-center mb-10">Before and After Automation</h2>
+          <div className="grid sm:grid-cols-2 gap-5">
+            {EXAMPLES.map(({ industry, before, after }) => (
+              <div key={industry} className="bg-gray-950 border border-white/5 rounded-2xl overflow-hidden">
+                <div className="px-6 py-4 border-b border-white/5">
+                  <span className="font-black text-white">{industry}</span>
+                </div>
+                <div className="p-6 space-y-4">
+                  <div>
+                    <p className="text-xs font-bold text-red-400 uppercase tracking-wide mb-2">Before</p>
+                    <p className="text-sm text-gray-400 leading-relaxed">{before}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-cyan-400 uppercase tracking-wide mb-2">After IntakeAI</p>
+                    <p className="text-sm text-gray-200 leading-relaxed">{after}</p>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
-      </section>
-
-      {/* Integrations */}
-      <section className="py-16 max-w-5xl mx-auto px-5">
-        <div className="text-center mb-10">
-          <p className="text-xs font-bold tracking-widest text-gray-500 uppercase mb-4">Plays well with your stack</p>
-          <h2 className="text-xl md:text-2xl font-black text-white">Works With the Tools You Already Use</h2>
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          {INTEGRATIONS.map(({ name, cat }) => (
-            <div key={name} className="bg-gray-900 border border-gray-800 rounded-xl p-4 text-center">
-              <p className="font-bold text-white text-sm">{name}</p>
-              <p className="text-xs text-gray-500 mt-1">{cat}</p>
-            </div>
-          ))}
-        </div>
-        <p className="text-center text-xs text-gray-600 mt-6">+ Zapier connects to 5,000+ additional tools. Custom integrations scoped on request.</p>
       </section>
 
       {/* CTA */}
-      <section className="pb-20 px-5">
-        <div className="max-w-2xl mx-auto text-center">
-          <h2 className="text-2xl md:text-3xl font-black text-white mb-4">Ready to go live?</h2>
-          <p className="text-gray-400 mb-8 text-sm">Most firms are up and running the same business day they sign up.</p>
+      <section className="px-5 py-20 text-center">
+        <div className="max-w-xl mx-auto">
+          <h2 className="text-3xl font-black mb-4">Ready to get started?</h2>
+          <p className="text-gray-400 mb-8">The consultation is free. The conversation takes 30 minutes. The results last.</p>
           <a href="/pricing"
-             className="inline-flex items-center gap-2 px-8 py-4 text-base font-bold text-white bg-violet-600 hover:bg-violet-500 rounded-xl transition-colors shadow-lg shadow-violet-900/50">
-            See Pricing <ChevronRight size={18} />
+             className="inline-flex items-center gap-2 px-8 py-4 font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl transition-colors">
+            Book Your Free Consultation →
           </a>
+        </div>
+        <div className="max-w-6xl mx-auto px-5">
+          <PagePrevNext current="/how-it-works" />
         </div>
       </section>
 
-      <div className="max-w-5xl mx-auto px-5 pb-8">
-        <PagePrevNext current="/how-it-works" />
-      </div>
-
-      <footer className="border-t border-white/5 py-4 mb-16 md:mb-0">
-        <div className="max-w-7xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-2">
+      <footer className="border-t border-white/5 py-6">
+        <div className="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <span className="font-bold text-white text-sm">IntakeAI</span>
           <p className="text-xs text-gray-600">© {new Date().getFullYear()} IntakeAI. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
-            <a href="tel:+15126768893" className="hover:text-white">(512) 676-8893</a>
-            <a href="mailto:hello@myintakeai.com" className="hover:text-white">hello@myintakeai.com</a>
+            <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
+            <a href="mailto:hello@myintakeai.com" className="hover:text-white transition-colors">hello@myintakeai.com</a>
           </div>
         </div>
       </footer>
 
+      <div className="md:hidden h-16" />
       <IntakeChatWidget />
     </div>
   );

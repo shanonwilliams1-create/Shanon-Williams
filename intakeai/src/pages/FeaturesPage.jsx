@@ -1,81 +1,70 @@
-import {
-  Brain, Eye, Search, Layers, TrendingUp, Users,
-  MessageCircle, Bell, FileCheck, ChevronRight,
-} from 'lucide-react';
 import PageNav, { PagePrevNext } from '../components/PageNav.jsx';
 import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
 
 const FEATURES = [
   {
-    icon: Brain,
-    label: 'Reasoning Engine',
-    title: 'AI That Reasons, Not Just Sorts',
-    desc: 'Every intake is analyzed across 9 dimensions — primary matter, hidden secondary issues, urgency drivers, conflict risk, retention probability, and what\'s still missing. Not a category. A judgment.',
+    icon: '📞',
+    category: 'Never Miss a Call',
+    title: 'AI Phone Answering — 24/7',
+    desc: 'Your phone gets answered every time, day or night, weekends and holidays. The AI qualifies the caller, gathers information, books appointments, and alerts you instantly — all without you picking up.',
+    accent: '#06b6d4',
+  },
+  {
+    icon: '🎯',
+    category: 'Capture Every Lead',
+    title: 'Instant Lead Capture and Follow-Up',
+    desc: 'When someone reaches out — by phone, web form, text, or social media — the AI responds immediately, captures their information, and starts a follow-up sequence. No leads slip through the cracks at 2am.',
     accent: '#7c3aed',
   },
   {
-    icon: Eye,
-    label: 'Evidence Examination',
-    title: 'Upload a Photo. Get a Forensic Report.',
-    desc: 'Drop in a dashcam frame, accident photo, or property image. The AI acts as a forensic examiner — cataloging what\'s found, what\'s missing, and flagging inconsistencies before the attorney ever sees the file.',
-    accent: '#0891b2',
-  },
-  {
-    icon: Search,
-    label: 'Missing Info Detection',
-    title: 'Knows What\'s Not There',
-    desc: 'The AI tells you what information it still needs before intake is complete — date of incident, insurance information, police report number. No more attorneys picking up the phone without the full picture.',
-    accent: '#d97706',
-  },
-  {
-    icon: Layers,
-    label: 'Firm Knowledge Engine',
-    title: 'Learns Your Firm\'s Rules',
-    desc: 'Build a library of firm-specific rules — which cases to reject, geographic limits, routing preferences, pricing rules. Every intake decision is filtered through your firm\'s own knowledge base.',
+    icon: '📅',
+    category: 'Fill Your Calendar',
+    title: 'Automatic Appointment Scheduling',
+    desc: 'Customers book directly into your calendar without back-and-forth. The AI checks availability, confirms appointments, sends reminders, and fills cancellations automatically.',
     accent: '#059669',
   },
   {
-    icon: TrendingUp,
-    label: 'Retention Probability',
-    title: 'Predicts Who Will Retain',
-    desc: 'Every lead gets a 0–100 retention probability score with specific factors — urgency signals, budget indicators, competing representation, emotional state. Prioritize calls that will close.',
-    accent: '#7c3aed',
-  },
-  {
-    icon: Users,
-    label: 'Human Review Queue',
-    title: 'Uncertain Decisions Go to a Human',
-    desc: 'When AI confidence drops below your threshold, the lead automatically queues for attorney review. Staff corrections feed back into future decisions — the system gets smarter every week.',
-    accent: '#dc2626',
-  },
-  {
-    icon: MessageCircle,
-    label: '24/7 AI Phone + Web',
-    title: 'Every Call. Every Chat. Always.',
-    desc: 'Rachel handles inbound calls with natural conversation — bilingual English and Spanish. Alex handles web chat intake. Both run at 2am on Christmas. No voicemail. No missed leads.',
-    accent: '#7c3aed',
-  },
-  {
-    icon: Bell,
-    label: 'Instant Alerts',
-    title: 'Attorney Notified in Under 5 Minutes',
-    desc: 'Hot and urgent leads fire an immediate SMS + email with the full case summary, AI reasoning, retention probability, and next actions — before your competitor even knows the client called.',
+    icon: '🔄',
+    category: 'Stay Top of Mind',
+    title: 'Automated Follow-Up Sequences',
+    desc: "After every quote, appointment, or inquiry, the AI follows up at the right time with the right message. Customers who went quiet get re-engaged. Estimates that weren't accepted get a second chance.",
     accent: '#d97706',
   },
   {
-    icon: FileCheck,
-    label: 'Custom Config, Fast',
-    title: 'Built for Your Firm Specifically',
-    desc: 'Submit a custom request from your dashboard. Our team handles routing rules, intake questions, and firm-specific logic — most standard configs go live the same business day. Complex integrations scoped before start.',
-    accent: '#059669',
+    icon: '📄',
+    category: 'Kill the Paper Chase',
+    title: 'Document Collection and Forms',
+    desc: 'The AI requests the documents and information you need, chases down missing items, and confirms when everything is received. No more following up on paperwork by hand.',
+    accent: '#06b6d4',
   },
-];
-
-const PRACTICE_AREAS = [
-  'Personal Injury', 'Car Accident', 'Criminal Defense', 'DUI / DWI',
-  'Family Law', 'Divorce & Custody', 'Immigration', 'Workers\' Compensation',
-  'Bankruptcy', 'Employment Law', 'Medical Malpractice', 'Estate Planning',
-  'Real Estate Law', 'Social Security Disability', 'Civil Litigation', 'Business Law',
+  {
+    icon: '💳',
+    category: 'Get Paid Faster',
+    title: 'Invoice and Payment Reminders',
+    desc: 'Invoices go out automatically. Reminders fire when payment is overdue. The AI handles the awkward follow-up so you don\'t have to. Integrates with QuickBooks, Square, Stripe, and more.',
+    accent: '#10b981',
+  },
+  {
+    icon: '⭐',
+    category: 'Build Your Reputation',
+    title: 'Automatic Review Requests',
+    desc: 'After every completed job or appointment, the AI reaches out and asks for a review — at the right moment, with the right message. More reviews, more trust, more business.',
+    accent: '#f59e0b',
+  },
+  {
+    icon: '🔗',
+    category: 'Connect Everything',
+    title: 'CRM and Software Integration',
+    desc: 'Every lead, booking, and interaction flows into your CRM automatically. No manual data entry. Works with Salesforce, HubSpot, GoHighLevel, and thousands of other tools through Zapier, Make, and direct API.',
+    accent: '#7c3aed',
+  },
+  {
+    icon: '📱',
+    category: 'Reach Customers Anywhere',
+    title: 'SMS, Email, and Voice Campaigns',
+    desc: 'Send targeted messages to past customers, re-engage leads who went cold, announce promotions, and run seasonal campaigns — all automated, all personalized, none of it manual.',
+    accent: '#06b6d4',
+  },
 ];
 
 export default function FeaturesPage() {
@@ -84,184 +73,79 @@ export default function FeaturesPage() {
       <PageNav current="/features" />
 
       {/* Hero */}
-      <section className="pt-14 pb-10 md:pt-20 md:pb-14 text-center px-5">
-        <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-4">Everything included</p>
-        <h1 className="text-4xl md:text-5xl font-black text-white mb-4">Built for Law Firms. Not Generic Businesses.</h1>
-        <p className="text-gray-400 max-w-2xl mx-auto text-sm md:text-base">
-          Every feature exists because a law firm needed it. No bloat. No upsells on features that should be standard.
-        </p>
+      <section className="pt-16 pb-12 text-center px-5 relative overflow-hidden">
+        <div className="absolute inset-0 pointer-events-none"
+             style={{ background: 'radial-gradient(ellipse at center top, rgba(6,182,212,0.08) 0%, transparent 60%)' }} />
+        <div className="relative max-w-3xl mx-auto">
+          <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-4">What We Do</p>
+          <h1 className="text-4xl md:text-5xl font-black text-white mb-4 leading-tight">
+            Everything Running.<br />
+            <span className="text-cyan-400">Without You Doing It.</span>
+          </h1>
+          <p className="text-gray-400 text-lg leading-relaxed">
+            These are the automations we build for businesses across every industry. Mix and match what applies to you — we scope it together in your free consultation.
+          </p>
+        </div>
       </section>
 
-      {/* Feature grid */}
-      <section className="max-w-7xl mx-auto px-5 pb-16">
-        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {FEATURES.map(({ icon: Icon, label, title, desc, accent }) => (
-            <div key={label} className="bg-gray-900 border border-gray-800 rounded-2xl p-6 hover:border-gray-700 transition-colors">
-              <div className="flex items-center gap-3 mb-4">
-                <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
-                     style={{ background: accent + '22', border: `1px solid ${accent}44` }}>
-                  <Icon size={18} style={{ color: accent }} />
-                </div>
-                <span className="text-xs font-bold tracking-widest uppercase"
-                      style={{ color: accent }}>{label}</span>
+      {/* Feature cards */}
+      <section className="px-5 pb-20">
+        <div className="max-w-6xl mx-auto space-y-4">
+          {FEATURES.map(({ icon, category, title, desc, accent }) => (
+            <div key={title} className="bg-gray-900 border border-white/5 rounded-2xl p-7 flex gap-5 relative overflow-hidden">
+              <div className="absolute top-0 left-0 bottom-0 w-1 rounded-l-2xl" style={{ background: accent }} />
+              <div className="text-3xl flex-shrink-0 pl-2">{icon}</div>
+              <div>
+                <p className="text-xs font-bold tracking-widest uppercase mb-1" style={{ color: accent }}>{category}</p>
+                <h3 className="text-lg font-black text-white mb-2">{title}</h3>
+                <p className="text-sm text-gray-400 leading-relaxed">{desc}</p>
               </div>
-              <h3 className="text-base font-black text-white mb-2">{title}</h3>
-              <p className="text-sm text-gray-400 leading-relaxed">{desc}</p>
             </div>
           ))}
         </div>
       </section>
 
-      {/* Evidence examination detail */}
-      <section className="bg-gray-900 border-y border-white/5 py-16">
-        <div className="max-w-5xl mx-auto px-5">
-          <div className="grid md:grid-cols-2 gap-10 items-center">
-            <div>
-              <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-4">Evidence Examination</p>
-              <h2 className="text-2xl md:text-3xl font-black text-white mb-4">
-                Upload a Photo. Get a Forensic-Level Report.
-              </h2>
-              <p className="text-gray-300 leading-relaxed mb-6">
-                Attorneys and staff upload photos or video frames directly to a lead — a dashcam image,
-                accident scene photo, property damage shot. The AI produces a structured report in seconds.
-              </p>
-              <ul className="space-y-3">
-                {[
-                  'What\'s clearly visible and documented',
-                  'What\'s missing that should be there',
-                  'Inconsistencies that require attorney attention',
-                  'Evidence strength rating for case viability',
-                ].map(item => (
-                  <li key={item} className="flex items-start gap-2 text-sm text-gray-300">
-                    <span className="text-cyan-400 mt-0.5 flex-shrink-0">✓</span>
-                    {item}
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <div className="bg-gray-950 border border-gray-800 rounded-2xl p-6 font-mono text-xs space-y-3">
-              <p className="text-gray-500 mb-4">// Evidence report · dashcam_frame_002.jpg</p>
-              <div className="flex gap-2">
-                <span className="text-cyan-400 flex-shrink-0">visible</span>
-                <span className="text-green-300">["rear-end impact", "deployed airbag", "skid marks ~40ft"]</span>
-              </div>
-              <div className="flex gap-2">
-                <span className="text-cyan-400 flex-shrink-0">missing</span>
-                <span className="text-red-300">["traffic signal", "speed indicator", "second vehicle plates"]</span>
-              </div>
-              <div className="flex gap-2">
-                <span className="text-cyan-400 flex-shrink-0">flags</span>
-                <span className="text-amber-300">["airbag deployment inconsistent with reported 15mph impact"]</span>
-              </div>
-              <div className="flex gap-2">
-                <span className="text-cyan-400 flex-shrink-0">strength</span>
-                <span className="text-green-400">"strong" · 78/100</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Practice areas */}
-      <section className="py-16 max-w-5xl mx-auto px-5">
-        <div className="text-center mb-10">
-          <p className="text-xs font-bold tracking-widest text-gray-500 uppercase mb-4">Practice areas</p>
-          <h2 className="text-xl md:text-2xl font-black text-white">Works Across Every Area of Law</h2>
-        </div>
-        <div className="flex flex-wrap justify-center gap-2.5">
-          {PRACTICE_AREAS.map(area => (
-            <span key={area}
-                  className="px-3 py-1.5 rounded-full bg-gray-900 border border-gray-800 text-xs text-gray-400 font-medium">
-              {area}
-            </span>
-          ))}
-        </div>
-        <p className="text-center text-xs text-gray-600 mt-6">
-          Don't see your practice area? IntakeAI is fully configurable. <a href="mailto:hello@myintakeai.com" className="text-violet-400 hover:text-violet-300">Ask us.</a>
-        </p>
-      </section>
-
-      {/* Before / After */}
-      <section className="bg-gray-900 border-y border-white/5 py-16">
-        <div className="max-w-5xl mx-auto px-5">
-          <div className="text-center mb-10">
-            <p className="text-xs font-bold tracking-widest text-gray-500 uppercase mb-4">The difference</p>
-            <h2 className="text-xl md:text-2xl font-black text-white">Before IntakeAI vs. After</h2>
-          </div>
-          <div className="grid md:grid-cols-2 gap-6">
-            <div className="bg-red-950/30 border border-red-900/30 rounded-2xl p-6">
-              <p className="text-xs font-bold text-red-400 uppercase tracking-widest mb-4">Before</p>
-              <ul className="space-y-3">
-                {[
-                  'Calls go to voicemail after hours',
-                  'Attorney picks up the phone blind',
-                  'Intake quality depends on who answers',
-                  'Evidence reviewed during the consultation',
-                  'No urgency scoring — every lead treated the same',
-                  'Firm-specific rules exist only in people\'s heads',
-                ].map(item => (
-                  <li key={item} className="flex items-start gap-2 text-sm text-gray-400">
-                    <span className="text-red-400 mt-0.5 flex-shrink-0">✗</span>
-                    {item}
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <div className="bg-green-950/30 border border-green-900/30 rounded-2xl p-6">
-              <p className="text-xs font-bold text-green-400 uppercase tracking-widest mb-4">After</p>
-              <ul className="space-y-3">
-                {[
-                  'Every call answered instantly, 24/7',
-                  'Attorney gets full reasoning before they call back',
-                  'Consistent AI intake quality every single time',
-                  'Evidence examined and flagged before consultation',
-                  'Leads ranked by urgency and retention probability',
-                  'Firm rules encoded — AI enforces them automatically',
-                ].map(item => (
-                  <li key={item} className="flex items-start gap-2 text-sm text-gray-300">
-                    <span className="text-green-400 mt-0.5 flex-shrink-0">✓</span>
-                    {item}
-                  </li>
-                ))}
-              </ul>
-            </div>
+      {/* What we connect to */}
+      <section className="px-5 py-16 bg-gray-900 border-t border-b border-white/5 text-center">
+        <div className="max-w-4xl mx-auto">
+          <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-3">Integrations</p>
+          <h2 className="text-3xl font-black mb-3">Works With What You Already Use</h2>
+          <p className="text-gray-400 mb-10">No switching tools. No new logins. We connect to what you already have.</p>
+          <div className="flex flex-wrap gap-3 justify-center">
+            {['Microsoft 365','Google Workspace','QuickBooks','Square','Stripe','Salesforce','HubSpot','GoHighLevel','Twilio','Gmail','Outlook','Google Calendar','Zapier','Make','+ Thousands More'].map(name => (
+              <div key={name} className="px-4 py-2 bg-gray-950 border border-white/5 rounded-lg text-sm font-semibold text-gray-400">{name}</div>
+            ))}
           </div>
         </div>
       </section>
 
       {/* CTA */}
-      <section className="py-20 px-5">
-        <div className="max-w-2xl mx-auto text-center">
-          <h2 className="text-2xl md:text-3xl font-black text-white mb-4">See every feature in action</h2>
-          <p className="text-gray-400 mb-8 text-sm">Talk to Max right now. Ask about a car accident case and watch the reasoning engine work.</p>
-          <div className="flex flex-col sm:flex-row gap-4 justify-center">
-            <button
-              onClick={() => window.dispatchEvent(new Event('intakeai:open'))}
-              className="inline-flex items-center justify-center gap-2 px-8 py-4 text-base font-bold text-white bg-violet-600 hover:bg-violet-500 rounded-xl transition-colors shadow-lg shadow-violet-900/50 cursor-pointer">
-              Try Live Demo <ChevronRight size={18} />
-            </button>
-            <a href="/pricing"
-               className="inline-flex items-center justify-center gap-2 px-8 py-4 text-base font-semibold text-gray-300 border border-gray-700 hover:border-gray-500 hover:text-white rounded-xl transition-colors">
-              See Pricing <ChevronRight size={18} />
-            </a>
-          </div>
+      <section className="px-5 py-20 text-center">
+        <div className="max-w-xl mx-auto">
+          <h2 className="text-3xl font-black mb-4">See what we'd automate for your business</h2>
+          <p className="text-gray-400 mb-8">Free consultation. We'll map out the highest-value automations for your specific situation.</p>
+          <a href="/pricing"
+             className="inline-flex items-center gap-2 px-8 py-4 font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl transition-colors">
+            Book a Free Consultation →
+          </a>
+        </div>
+        <div className="max-w-6xl mx-auto px-5">
+          <PagePrevNext current="/features" />
         </div>
       </section>
 
-      <div className="max-w-5xl mx-auto px-5 pb-8">
-        <PagePrevNext current="/features" />
-      </div>
-
-      <footer className="border-t border-white/5 py-4 mb-16 md:mb-0">
-        <div className="max-w-7xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-2">
+      <footer className="border-t border-white/5 py-6">
+        <div className="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <span className="font-bold text-white text-sm">IntakeAI</span>
           <p className="text-xs text-gray-600">© {new Date().getFullYear()} IntakeAI. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
-            <a href="tel:+15126768893" className="hover:text-white">(512) 676-8893</a>
-            <a href="mailto:hello@myintakeai.com" className="hover:text-white">hello@myintakeai.com</a>
+            <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
+            <a href="mailto:hello@myintakeai.com" className="hover:text-white transition-colors">hello@myintakeai.com</a>
           </div>
         </div>
       </footer>
 
+      <div className="md:hidden h-16" />
       <IntakeChatWidget />
     </div>
   );
