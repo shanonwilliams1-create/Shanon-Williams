@@ -1,0 +1,56 @@
+/* Injected into the guided page by the content script. Kept in the extension's
+   own class namespace (stepguide-*) and pointer-events:none so it can never
+   block the user's clicks. High z-index so it sits above page chrome. */
+
+#stepguide-ring {
+  position: fixed;
+  z-index: 2147483646;
+  pointer-events: none;
+  border: 3px solid #2563eb;
+  border-radius: 10px;
+  box-shadow:
+    0 0 0 3px rgba(37, 99, 235, 0.35),
+    0 0 18px 4px rgba(37, 99, 235, 0.55);
+  transition: none;
+  animation: stepguide-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes stepguide-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 3px rgba(37, 99, 235, 0.35),
+      0 0 18px 4px rgba(37, 99, 235, 0.55);
+  }
+  50% {
+    box-shadow:
+      0 0 0 5px rgba(37, 99, 235, 0.5),
+      0 0 26px 8px rgba(37, 99, 235, 0.7);
+  }
+}
+
+#stepguide-label {
+  position: fixed;
+  z-index: 2147483647;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #2563eb;
+  color: #ffffff;
+  font: 700 15px/1.2 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  padding: 8px 12px;
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+  white-space: nowrap;
+}
+
+#stepguide-label .stepguide-label__arrow {
+  font-size: 18px;
+  line-height: 1;
+}
+
+/* Point the arrow up when the label sits below the target. */
+#stepguide-label.stepguide-label--below .stepguide-label__arrow {
+  transform: rotate(180deg);
+}

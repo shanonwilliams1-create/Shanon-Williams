@@ -1,0 +1,320 @@
+/* StepGuide side panel — designed for people who find reading, memory, or
+   complex screens hard. Large text, high contrast, one task at a time,
+   clear focus rings, generous tap targets. */
+
+:root {
+  --sg-blue: #1d4ed8;
+  --sg-blue-dark: #1e3a8a;
+  --sg-ink: #0f172a;
+  --sg-muted: #475569;
+  --sg-bg: #ffffff;
+  --sg-card: #f1f5f9;
+  --sg-warn-bg: #fef3c7;
+  --sg-warn-ink: #78350f;
+  --sg-ok-bg: #dcfce7;
+  --sg-ok-ink: #14532d;
+  --sg-focus: #f59e0b;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--sg-ink);
+  background: var(--sg-bg);
+  font-size: 18px;
+  line-height: 1.5;
+}
+
+.sg-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px 16px 24px;
+  min-height: 100%;
+}
+
+.sg-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sg-title {
+  font-size: 24px;
+  font-weight: 800;
+  margin: 0;
+  color: var(--sg-blue-dark);
+}
+
+.sg-subtitle {
+  font-size: 19px;
+  color: var(--sg-muted);
+  margin: 0;
+}
+
+/* progress bar */
+.sg-progress {
+  height: 12px;
+  background: var(--sg-card);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.sg-progress__bar {
+  height: 100%;
+  background: var(--sg-blue);
+  border-radius: 999px;
+  transition: width 0.3s ease;
+}
+
+/* step */
+.sg-step {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.sg-stepcount {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--sg-muted);
+  margin: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.sg-instruction {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.35;
+  margin: 0;
+}
+
+/* notices */
+.sg-notice {
+  background: var(--sg-warn-bg);
+  color: var(--sg-warn-ink);
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 18px;
+  margin: 0;
+}
+.sg-nudge {
+  background: var(--sg-ok-bg);
+  color: var(--sg-ok-ink);
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 18px;
+  margin: 0;
+}
+
+/* fallback block */
+.sg-fallback {
+  background: var(--sg-warn-bg);
+  color: var(--sg-warn-ink);
+  border: 2px solid #f59e0b;
+  border-radius: 12px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sg-fallback__title {
+  font-weight: 800;
+  font-size: 19px;
+  margin: 0;
+}
+.sg-fallback__body {
+  font-size: 18px;
+  margin: 0;
+}
+
+/* buttons */
+.sg-btn {
+  font: inherit;
+  font-weight: 700;
+  font-size: 18px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 2px solid var(--sg-blue);
+  background: #fff;
+  color: var(--sg-blue-dark);
+  cursor: pointer;
+  min-height: 52px;
+  transition: transform 0.05s ease, background 0.15s ease;
+}
+.sg-btn:hover {
+  background: #eff6ff;
+}
+.sg-btn:active {
+  transform: translateY(1px);
+}
+.sg-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.sg-btn--primary {
+  background: var(--sg-blue);
+  color: #fff;
+}
+.sg-btn--primary:hover {
+  background: var(--sg-blue-dark);
+}
+.sg-btn--show {
+  width: 100%;
+  font-size: 21px;
+  min-height: 60px;
+  background: var(--sg-blue);
+  color: #fff;
+}
+.sg-btn--show:hover {
+  background: var(--sg-blue-dark);
+}
+.sg-btn--small {
+  font-size: 16px;
+  padding: 10px 12px;
+  min-height: 46px;
+  flex: 1;
+}
+.sg-btn--ready {
+  animation: sg-ready 1.1s ease-in-out infinite;
+}
+@keyframes sg-ready {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(29, 78, 216, 0.5);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(29, 78, 216, 0);
+  }
+}
+
+.sg-controls {
+  display: flex;
+  gap: 12px;
+}
+.sg-controls .sg-btn {
+  flex: 1;
+}
+.sg-controls--secondary {
+  gap: 8px;
+}
+
+.sg-actions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.sg-actions .sg-btn {
+  flex: 1;
+}
+
+.sg-link {
+  background: none;
+  border: none;
+  color: var(--sg-blue-dark);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 8px;
+  min-height: 44px;
+}
+
+.sg-autoread {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
+  color: var(--sg-muted);
+}
+.sg-autoread input {
+  width: 22px;
+  height: 22px;
+}
+
+/* home / guide list */
+.sg-home {
+  gap: 18px;
+}
+.sg-guidelist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sg-guidecard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  padding: 18px;
+  border-radius: 14px;
+  border: 2px solid var(--sg-blue);
+  background: #fff;
+  cursor: pointer;
+}
+.sg-guidecard:hover {
+  background: #eff6ff;
+}
+.sg-guidecard__title {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--sg-blue-dark);
+}
+.sg-guidecard__desc {
+  font-size: 17px;
+  color: var(--sg-muted);
+}
+.sg-privacy {
+  margin-top: auto;
+  font-size: 15px;
+  color: var(--sg-muted);
+  background: var(--sg-card);
+  padding: 12px 14px;
+  border-radius: 10px;
+}
+
+/* strong, always-visible keyboard focus */
+:focus-visible {
+  outline: 4px solid var(--sg-focus);
+  outline-offset: 2px;
+}
+
+/* high-contrast / dark preference */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --sg-ink: #f8fafc;
+    --sg-muted: #cbd5e1;
+    --sg-bg: #0f172a;
+    --sg-card: #1e293b;
+    --sg-blue: #60a5fa;
+    --sg-blue-dark: #93c5fd;
+  }
+  .sg-btn {
+    background: #1e293b;
+  }
+  .sg-btn:hover {
+    background: #334155;
+  }
+  .sg-btn--primary,
+  .sg-btn--show {
+    background: var(--sg-blue);
+    color: #0f172a;
+  }
+  .sg-guidecard,
+  .sg-btn {
+    border-color: var(--sg-blue);
+  }
+}
