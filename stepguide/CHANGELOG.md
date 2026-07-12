@@ -2,6 +2,17 @@
 
 All notable changes to StepGuide are documented here.
 
+## [0.2.0] — 2026-07-11
+
+### Added
+- **Second guide: “Send Your First Email in Gmail”** (11 steps). Added with
+  DATA ONLY — a new `src/guides/gmail-send-email-guide.ts` plus one line in the
+  registry; no changes to the step engine, element finder, side panel, or content
+  script. This demonstrates the intended extensibility path.
+- Guide-validation tests (`src/guides/__tests__/guides.test.ts`): registry
+  integrity, unique guide/step ids, and every step well-formed (valid action and
+  completion-check types, non-empty instruction and fallback). Test count: 33.
+
 ## [0.1.0] — 2026-07-11
 
 First working MVP. Built and tested phase by phase.

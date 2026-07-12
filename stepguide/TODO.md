@@ -23,5 +23,7 @@ Things intentionally left for later. None block the MVP.
       they can be made reliable enough to auto-advance.
 
 ## Future guides
-- [ ] Second website guide to prove the “data-only, no rewrite” extensibility path
-      (see README → “Adding another website guide later”).
+- [x] Second website guide to prove the “data-only, no rewrite” extensibility path
+      — added “Send Your First Email in Gmail” (`src/guides/gmail-send-email-guide.ts`).
+- [ ] Confirm the Gmail aria-labels/selectors against the live site (same best-effort
+      caveat as LinkedIn) and adjust where they miss.

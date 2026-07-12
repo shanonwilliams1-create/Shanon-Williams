@@ -9,7 +9,10 @@ The user does everything themselves. StepGuide **never** clicks, types, submits,
 connects, applies, messages, scrapes, or automates anything. It only *shows* and
 *waits*.
 
-The first guide is **“Build Your LinkedIn Profile.”**
+Two guides ship in this MVP: **“Build Your LinkedIn Profile”** and **“Send Your
+First Email in Gmail.”** The Gmail guide was added with *data only* (a guide file
+plus one registry line) — no engine, finder, panel, or content-script changes —
+to demonstrate the extensibility path below.
 
 ---
 

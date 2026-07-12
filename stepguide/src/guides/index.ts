@@ -5,8 +5,9 @@
 import type { Guide } from "../types";
 import { sampleGuide } from "./sample-guide";
 import { linkedinProfileGuide } from "./linkedin-profile-guide";
+import { gmailSendEmailGuide } from "./gmail-send-email-guide";
 
-export const guides: Guide[] = [linkedinProfileGuide, sampleGuide];
+export const guides: Guide[] = [linkedinProfileGuide, gmailSendEmailGuide, sampleGuide];
 
 export function getGuide(id: string): Guide | undefined {
   return guides.find((g) => g.id === id);

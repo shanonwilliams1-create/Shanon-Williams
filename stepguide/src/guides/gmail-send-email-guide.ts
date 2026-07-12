@@ -1,0 +1,183 @@
+import type { Guide } from "../types";
+
+// "Send Your First Email in Gmail"
+//
+// A second guide, added with DATA ONLY — no changes to the step engine, the
+// element finder, the side panel, or the content script were needed. This is
+// the extensibility path described in the README.
+//
+// Like the LinkedIn guide, StepGuide only highlights and observes. The user
+// types the address, the subject, the message, and clicks Send themselves.
+// Gmail's aria-labels/selectors below are best-effort; when they miss, each
+// step still shows a plain-language fallback plus Try again / Skip.
+export const gmailSendEmailGuide: Guide = {
+  id: "gmail-send-email",
+  title: "Send Your First Email in Gmail",
+  description: "A calm, step-by-step walk through writing and sending one email.",
+  supportedDomains: ["mail.google.com"],
+  steps: [
+    {
+      id: "open-gmail",
+      title: "Open Gmail",
+      instruction: "First, open your Gmail inbox. If you already see your emails, press Next.",
+      spokenInstruction: "First, open your Gmail inbox. If you already see your emails, press Next.",
+      pageMatch: ["mail.google.com"],
+      target: {},
+      expectedAction: "page_change",
+      completionCheck: { type: "url_contains", value: "mail.google.com" },
+      fallbackInstruction: "Go to mail.google.com and sign in. When you can see your list of emails, press Next.",
+    },
+    {
+      id: "find-compose",
+      title: "Find the Compose button",
+      instruction: "Look at the top-left for the 'Compose' button. The blue box points to it.",
+      spokenInstruction: "Look at the top left for the Compose button.",
+      pageMatch: ["mail.google.com"],
+      target: {
+        ariaLabels: ["Compose"],
+        visibleTexts: ["Compose"],
+        roles: ["button"],
+        selectors: ["div[role='button'][gh='cm']", "[data-tooltip='Compose']"],
+        nearbyTexts: ["Compose"],
+      },
+      expectedAction: "manual_confirmation",
+      completionCheck: { type: "manual" },
+      fallbackInstruction: "Near the top-left corner, find a button that says 'Compose' (sometimes a pencil). Then press Next.",
+    },
+    {
+      id: "click-compose",
+      title: "Click Compose",
+      instruction: "Click the 'Compose' button. A new message window opens.",
+      spokenInstruction: "Click the Compose button. A new message window opens.",
+      pageMatch: ["mail.google.com"],
+      target: {
+        ariaLabels: ["Compose"],
+        visibleTexts: ["Compose"],
+        roles: ["button"],
+        selectors: ["div[role='button'][gh='cm']", "[data-tooltip='Compose']"],
+        nearbyTexts: ["Compose"],
+      },
+      expectedAction: "click",
+      completionCheck: { type: "element_appears", value: "Subject" },
+      fallbackInstruction: "Click the 'Compose' button. If nothing opens, try again, or press Skip.",
+    },
+    {
+      id: "find-to",
+      title: "Find the 'To' box",
+      instruction: "In the new window, find the 'To' box. This is who your email goes to.",
+      pageMatch: ["mail.google.com"],
+      target: {
+        ariaLabels: ["To recipients", "To"],
+        selectors: ["input[aria-label='To recipients']", "input[name='to']", "textarea[name='to']"],
+        nearbyTexts: ["To"],
+      },
+      expectedAction: "manual_confirmation",
+      completionCheck: { type: "manual" },
+      fallbackInstruction: "The 'To' box is the first line in the new message window. Then press Next.",
+    },
+    {
+      id: "type-to",
+      title: "Type the email address",
+      instruction: "Type the email address of the person you want to write to. Then press Next.",
+      spokenInstruction: "Type the email address of the person you want to write to.",
+      pageMatch: ["mail.google.com"],
+      target: {
+        ariaLabels: ["To recipients", "To"],
+        selectors: ["input[aria-label='To recipients']", "input[name='to']", "textarea[name='to']"],
+        nearbyTexts: ["To"],
+      },
+      expectedAction: "type",
+      completionCheck: { type: "manual" },
+      fallbackInstruction: "Click inside the 'To' box and type an email address, like name@example.com.",
+    },
+    {
+      id: "find-subject",
+      title: "Find the Subject box",
+      instruction: "Now find the 'Subject' box. The subject is a short title for your email.",
+      pageMatch: ["mail.google.com"],
+      target: {
+        ariaLabels: ["Subject"],
+        selectors: ["input[name='subjectbox']", "input[aria-label='Subject']"],
+        nearbyTexts: ["Subject"],
+      },
+      expectedAction: "manual_confirmation",
+      completionCheck: { type: "manual" },
+      fallbackInstruction: "The 'Subject' box sits under the 'To' box. Then press Next.",
+    },
+    {
+      id: "type-subject",
+      title: "Type a subject",
+      instruction: "Type a short subject, like 'Hello' or 'A quick question'. Then press Next.",
+      spokenInstruction: "Type a short subject, like Hello, or A quick question.",
+      pageMatch: ["mail.google.com"],
+      target: {
+        ariaLabels: ["Subject"],
+        selectors: ["input[name='subjectbox']", "input[aria-label='Subject']"],
+        nearbyTexts: ["Subject"],
+      },
+      expectedAction: "type",
+      completionCheck: { type: "manual" },
+      fallbackInstruction: "Click inside the 'Subject' box and type a few words.",
+    },
+    {
+      id: "type-message",
+      title: "Write your message",
+      instruction: "Click in the big box and type your message. Say what you want to say. Then press Next.",
+      spokenInstruction: "Click in the big box and type your message. Say what you want to say.",
+      pageMatch: ["mail.google.com"],
+      target: {
+        ariaLabels: ["Message Body", "Message body"],
+        roles: ["textbox"],
+        selectors: ["div[aria-label='Message Body']", "div[role='textbox'][g_editable='true']"],
+        nearbyTexts: ["Subject"],
+      },
+      expectedAction: "type",
+      completionCheck: { type: "manual" },
+      fallbackInstruction: "Click inside the large empty area below the Subject box and type your message.",
+    },
+    {
+      id: "find-send",
+      title: "Find the Send button",
+      instruction: "Find the blue 'Send' button at the bottom of the window. The blue box points to it.",
+      pageMatch: ["mail.google.com"],
+      target: {
+        ariaLabels: ["Send"],
+        visibleTexts: ["Send"],
+        roles: ["button"],
+        selectors: ["div[role='button'][aria-label^='Send']", "div[data-tooltip^='Send']"],
+        nearbyTexts: ["Send"],
+      },
+      expectedAction: "manual_confirmation",
+      completionCheck: { type: "manual" },
+      fallbackInstruction: "The blue 'Send' button is at the bottom-left of the message window. Then press Next.",
+    },
+    {
+      id: "click-send",
+      title: "Click Send",
+      instruction: "When you are ready, click the blue 'Send' button to send your email.",
+      spokenInstruction: "When you are ready, click the blue Send button to send your email.",
+      pageMatch: ["mail.google.com"],
+      target: {
+        ariaLabels: ["Send"],
+        visibleTexts: ["Send"],
+        roles: ["button"],
+        selectors: ["div[role='button'][aria-label^='Send']", "div[data-tooltip^='Send']"],
+        nearbyTexts: ["Send"],
+      },
+      expectedAction: "click",
+      completionCheck: { type: "element_disappears", value: "Subject" },
+      fallbackInstruction: "Click the blue 'Send' button. The message window will close when it is sent.",
+    },
+    {
+      id: "complete",
+      title: "You did it!",
+      instruction: "Well done. Your email is on its way. You finished the guide. Press Next to complete it.",
+      spokenInstruction: "Well done. Your email is on its way. You finished the guide.",
+      pageMatch: ["mail.google.com"],
+      target: {},
+      expectedAction: "manual_confirmation",
+      completionCheck: { type: "manual" },
+      fallbackInstruction: "Press Next to finish the guide.",
+    },
+  ],
+};
