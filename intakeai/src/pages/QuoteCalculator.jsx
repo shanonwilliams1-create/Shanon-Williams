@@ -80,7 +80,7 @@ export default function QuoteCalculator() {
       if (!res.ok) throw new Error('Failed to send');
       setSent(true);
     } catch {
-      setError('Something went wrong. Please email hello@myintakeai.com directly.');
+      setError('Something went wrong. Please email sales@myintakeai.com directly.');
     } finally {
       setSending(false);
     }
@@ -255,7 +255,7 @@ export default function QuoteCalculator() {
                 <div className="text-4xl mb-3">✓</div>
                 <h3 className="text-lg font-black text-white mb-2">Quote sent to {email}</h3>
                 <p className="text-gray-400 text-sm">Our team will follow up within one business day to walk through it with you.</p>
-                <p className="text-gray-500 text-xs mt-4">Questions in the meantime? <a href="mailto:hello@myintakeai.com" className="text-violet-400 hover:text-violet-300">hello@myintakeai.com</a></p>
+                <p className="text-gray-500 text-xs mt-4">Questions in the meantime? <a href="mailto:sales@myintakeai.com" className="text-violet-400 hover:text-violet-300">sales@myintakeai.com</a></p>
               </div>
             )}
           </div>

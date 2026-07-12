@@ -227,7 +227,7 @@ export default function LandingPage() {
           <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-4">Get Started</p>
           <h2 className="text-3xl sm:text-4xl font-black tracking-tight mb-4">Book Your Free Automation Consultation</h2>
           <p className="text-gray-400 text-lg mb-10">Tell us about your business. We'll show you exactly what we'd automate and what it would save you. Free, no obligation, no tech knowledge required.</p>
-          <a href="mailto:hello@myintakeai.com"
+          <a href="mailto:sales@myintakeai.com"
              className="inline-flex items-center gap-2 px-8 py-4 text-base font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl transition-colors shadow-lg shadow-cyan-900/30">
             Book My Free Consultation →
           </a>
@@ -245,7 +245,7 @@ export default function LandingPage() {
           <p className="text-xs text-gray-600">© {new Date().getFullYear()} IntakeAI. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
-            <a href="mailto:hello@myintakeai.com" className="hover:text-white transition-colors">hello@myintakeai.com</a>
+            <a href="mailto:sales@myintakeai.com" className="hover:text-white transition-colors">sales@myintakeai.com</a>
           </div>
         </div>
       </footer>
