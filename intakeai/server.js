@@ -2828,7 +2828,9 @@ async function fetchUlawTts(text) {
     if (!r.ok) { console.warn(`[ulaw-tts] ${fmt} HTTP ${r.status}`); return null; }
     const ct  = r.headers.get('content-type') || '';
     const raw = Buffer.from(await r.arrayBuffer());
-    if (ct.includes('mpeg') || ct.includes('mp3')) {
+    // Sniff the bytes as well as the header — ElevenLabs sometimes returns MP3
+    // with a non-mpeg content-type, and mulaw-encoding MP3 bytes yields static.
+    if (ct.includes('mpeg') || ct.includes('mp3') || looksLikeMp3(raw)) {
       console.warn(`[ulaw-tts] ${fmt} returned MP3 (ct="${ct}")`);
       return null;
     }
