@@ -2894,104 +2894,208 @@ async function getUlawTts(text) {
   return buf;
 }
 
-// ── Stream intake state machine ───────────────────────────────────────────────
+// ── Stream intake state machine — THE CALL SHELL ──────────────────────────────
+// Implements intakeai-call-script.md §1-§7 for the Media Streams path.
 // Returns { text: string, hangup?: boolean } — never calls res or ws directly.
+//
+// Phase order:
+//   reason → name → (name_pick | name_confirm) → phone_confirm [→ phone_collect]
+//          → attorney_now (office open) | appt_pref (office closed) → done
+// emergency_check can interrupt from any phase.
+//
+// NOT YET BUILT (deliberate — see the script's build order):
+//   §3 scope check      → needs firm practice areas + their out-of-scope wording
+//   §6 live transfer    → build step 6
+//   §6 numbered slots   → needs calendar, build step 5
+//   §4 name/contact form→ the fallback SMS currently links the email-capture page
 
-function streamToIntake(session) {
-  session.phase = 'intake';
-  session.step  = 0;
-  session.hasSms = true;
-  const steps = getPhoneIntakeSteps(session);
+// "Shanon" → "S-H-A-N-O-N"
+function spellOut(word) {
+  return (word || '').toUpperCase().split('').join('-');
+}
+
+// Numbered spelling options for a first name. The script is explicit: never ask
+// a caller to spell out loud — the phone line mangles letters. Offer numbers
+// instead; they come through clean. Returns [] when the name has no variants.
+function spellingOptionsFor(name) {
+  const lower = (name || '').toLowerCase();
+  const group = PHONETIC_NAME_GROUPS.find(g => g.some(n => n.toLowerCase() === lower));
+  if (!group) return [];
+  const others = group.filter(n => n.toLowerCase() !== lower);
+  return [name, ...others].slice(0, 3); // 3 max — a longer list is unsayable
+}
+
+// "one" / "1" / "number two" / "the third" → 1-based choice, or 0 if unclear.
+function parseChoiceNumber(speech, max) {
+  const s = (speech || '').toLowerCase();
+  const forms = [
+    [1, /\b(one|1|first|uno|primero)\b/],
+    [2, /\b(two|2|second|dos|segundo)\b/],
+    [3, /\b(three|3|third|tres|tercero)\b/],
+    [4, /\b(four|4|fourth|cuatro|cuarto)\b/],
+  ];
+  for (const [n, re] of forms) if (n <= max && re.test(s)) return n;
+  return 0;
+}
+
+function saidYes(speech) {
+  return /\b(yes|yeah|yep|yup|correct|right|sure|please|ok|okay|si|s[ií]|claro|correcto)\b/i.test(speech || '');
+}
+function saidNo(speech) {
+  return /\b(no|nope|nah|wrong|incorrect|different|another|incorrecto|otro)\b/i.test(speech || '');
+}
+
+// §1 + §2, spoken as one turn: firm, open/closed, who Rachel is, why they called.
+// The recording disclosure is ALWAYS spoken — it is not a firm setting.
+function shellGreeting(session) {
+  const firm = session.firmName || 'this law office';
+  return P(session,
+    `You've reached the office of ${firm}. `
+      + `${session.officeOpen ? 'Our office is open.' : 'Our office is currently closed.'} `
+      + `This call may be monitored or recorded for quality assurance purposes. `
+      + `I'm Rachel, an AI intake assistant. `
+      + `Can you tell me briefly why you're calling? For example — a car accident, a divorce, a criminal matter.`,
+    `Ha llamado a la oficina de ${firm}. `
+      + `${session.officeOpen ? 'Nuestra oficina está abierta.' : 'Nuestra oficina está cerrada en este momento.'} `
+      + `Esta llamada puede ser monitoreada o grabada con fines de control de calidad. `
+      + `Soy Rachel, una asistente de admisión con inteligencia artificial. `
+      + `¿Puede decirme brevemente por qué llama? Por ejemplo — un accidente de auto, un divorcio, o un asunto penal.`
+  );
+}
+
+function namePickPrompt(session) {
+  const opts    = session.nameOptions || [];
+  const words   = P(session, ['one', 'two', 'three'], ['uno', 'dos', 'tres']);
+  const parts   = opts.map((o, i) => `${words[i]} — ${spellOut(o)}`);
+  const list    = parts.map((p, i) => (i === 0 ? p : p.charAt(0).toUpperCase() + p.slice(1))).join('. ');
+  return P(session,
+    `${session.name} can be spelled a few ways. Is it ${list}?`,
+    `${session.name} se puede escribir de varias maneras. ¿Es ${list}?`
+  );
+}
+
+// §5 — Twilio already handed us the number they called from. Confirm it; don't
+// ask cold.
+function phoneConfirmPrompt(session) {
+  const last4 = (session.phone || '').replace(/\D/g, '').slice(-4);
+  if (!last4) {
+    return P(session,
+      `What's the best number to reach you?`,
+      `¿Cuál es el mejor número para comunicarnos con usted?`
+    );
+  }
+  const spoken = last4.split('').join(' ');
+  return P(session,
+    `Is the number you're calling from, ending in ${spoken}, the best number to reach you?`,
+    `¿El número desde el que llama, terminado en ${spoken}, es el mejor número para comunicarnos con usted?`
+  );
+}
+
+// §6 — what happens next. Branches on whether the office is open right now.
+// Sets the next phase as a side effect.
+function nextStepPrompt(session) {
+  if (session.officeOpen) {
+    session.phase = 'attorney_now';
+    const names = (session.attorneys || []).map(a => a.name).filter(Boolean).slice(0, 2);
+    const whoEn = names.length === 2 ? ` We have ${names[0]} and ${names[1]} available.`
+                : names.length === 1 ? ` We have ${names[0]} available.` : '';
+    const whoEs = names.length === 2 ? ` Tenemos a ${names[0]} y ${names[1]} disponibles.`
+                : names.length === 1 ? ` Tenemos a ${names[0]} disponible.` : '';
+    return P(session,
+      `Would you like to speak with an attorney now?${whoEn}`,
+      `¿Le gustaría hablar con un abogado ahora?${whoEs}`
+    );
+  }
+  session.phase = 'appt_pref';
+  return P(session,
+    `I can schedule a phone consultation or an in-person visit. Which would you prefer?`,
+    `Puedo agendar una consulta telefónica o una visita en persona. ¿Cuál prefiere?`
+  );
+}
+
+// Re-prompt for whatever phase we're in — used after silence or an internal error.
+function currentShellPrompt(session) {
+  switch (session?.phase) {
+    case 'reason':
+      return P(session, `Can you tell me briefly why you're calling?`, `¿Puede decirme brevemente por qué llama?`);
+    case 'name':
+      return P(session, `May I have your first and last name?`, `¿Me puede dar su nombre y apellido?`);
+    case 'name_pick':
+      return namePickPrompt(session);
+    case 'name_confirm':
+      return P(session, `Is that correct?`, `¿Es correcto?`);
+    case 'phone_confirm':
+      return phoneConfirmPrompt(session);
+    case 'phone_collect':
+      return P(session, `What's the best number to reach you?`, `¿Cuál es el mejor número para comunicarnos?`);
+    case 'attorney_now':
+      return P(session, `Would you like to speak with an attorney now?`, `¿Le gustaría hablar con un abogado ahora?`);
+    case 'appt_pref':
+      return P(session, `Would you prefer a phone consultation or an in-person visit?`, `¿Prefiere una consulta telefónica o una visita en persona?`);
+    case 'emergency_check':
+      return P(session,
+        `Do you or anyone with you need emergency services right now?`,
+        `¿Usted o alguien con usted necesita servicios de emergencia ahora mismo?`);
+    default:
+      return P(session, `I'm sorry, could you repeat that?`, `¿Podría repetir eso?`);
+  }
+}
+
+// §4 — two failed spelling tries: text them a form and KEEP TALKING. Never stop
+// the call to wait on a form.
+// NOTE: the link is currently the email-capture page — a proper name/contact
+// form is build step 7. Rachel's wording stays truthful to what the text says.
+function nameFallbackSms(session) {
+  const canSms = !!(TWILIO_SID && TWILIO_TOKEN && TWILIO_FROM) && session.hasSms !== false;
+  if (canSms) sendEmailCaptureSms(session.phone, session.name).catch(() => {});
+  session.phase = 'phone_confirm';
   return { text: P(session,
-    `Thank you, ${session.name}. ` + steps[0].prompt(session),
-    `Gracias, ${session.name}. ` + steps[0].prompt(session)
-  )};
+    `That's alright. I'm sending you a text right now with a short link so we get your details right. Fill it out when you can. In the meantime, let's keep going. `,
+    `Está bien. Le envío un mensaje de texto con un enlace corto para tener bien sus datos. Complételo cuando pueda. Mientras tanto, sigamos. `
+  ) + phoneConfirmPrompt(session) };
 }
 
-function processStreamNameVariant(session, speech) {
-  const lower     = speech.toLowerCase();
-  const confirmed = /\byes\b|\byeah\b|\byep\b|\bcorrect\b|\bright\b/.test(lower);
-  const denied    = /\bno\b|\bnope\b|\bwrong\b|\bincorrect\b/.test(lower);
-
-  if (typeof session.nameVariantPending === 'boolean') {
-    if (confirmed) { delete session.nameVariantPending; return streamToIntake(session); }
-    if (denied) {
-      session.nameVariantPending = 'spelling_first';
-      return { text: P(session,
-        "No problem — please spell your first name, one letter at a time.",
-        "Sin problema — por favor deletree su primer nombre, una letra a la vez."
-      )};
-    }
-    const alt = speech.trim().split(/\s+/)[0];
-    if (alt && alt.length >= 2) session.name = alt.charAt(0).toUpperCase() + alt.slice(1).toLowerCase();
-    delete session.nameVariantPending;
-    return streamToIntake(session);
-  }
-
-  if (session.nameVariantPending === 'spelling_first') {
-    const parsed = parseLetterStrict(speech).trim();
-    if (parsed.length >= 2) session.name = parsed.charAt(0).toUpperCase() + parsed.slice(1).toLowerCase();
-    if (session.lastName) {
-      session.nameVariantPending = 'spelling_last_confirm';
-      const lastSpelled = session.lastName.toUpperCase().split('').join('. ');
-      return { text: `Got it — ${session.name}. For your last name, is that spelled ${lastSpelled}? Say yes or no.` };
-    }
-    delete session.nameVariantPending;
-    return streamToIntake(session);
-  }
-
-  if (session.nameVariantPending === 'spelling_last_confirm') {
-    if (/\byes\b|\byeah\b|\bcorrect\b|\bright\b/.test(lower)) {
-      delete session.nameVariantPending;
-      return streamToIntake(session);
-    }
-    session.nameVariantPending = 'spelling_last';
-    return { text: P(session,
-      "No problem — please spell your last name, one letter at a time.",
-      "Sin problema — por favor deletree su apellido, una letra a la vez."
-    )};
-  }
-
-  if (session.nameVariantPending === 'spelling_last') {
-    const parsed = parseLetterStrict(speech).trim();
-    if (parsed.length >= 2) session.lastName = parsed.charAt(0).toUpperCase() + parsed.slice(1).toLowerCase();
-    delete session.nameVariantPending;
-    return streamToIntake(session);
-  }
-
-  delete session.nameVariantPending;
-  return streamToIntake(session);
-}
-
-async function streamCompleteIntake(session, callSid) {
-  const score   = scoreIntake(session);
-  const urgent  = score >= 8;
-  const holiday = getHolidayGreeting();
-  const suffix  = holiday ? ` ${holiday}!` : '';
+// §7 + §8 — close the call, save the lead, fire the text.
+async function streamCompleteShell(session, callSid) {
+  const score = scoreIntake(session);
+  const phone = session.callbackPhone || session.phone;
   try {
     await saveLead({
-      client_token: session.clientToken, name: fullName(session), phone: session.phone,
-      email: session.email, case_type: session.caseType, description: session.description,
-      urgency: session.urgency, score, source: session.source || 'phone',
-      attorneys: session.attorneys || [],
+      client_token: session.clientToken,
+      name:         fullName(session),
+      phone,
+      email:        '',
+      case_type:    session.caseType || '',
+      description:  session.description || '',
+      urgency:      session.urgency || '',
+      score,
+      source:       session.source || 'phone',
+      attorneys:    session.attorneys || [],
     });
   } catch (e) { console.error('[stream] saveLead error:', e.message); }
   phoneSessions.delete(callSid);
-  sendPostCallSms(session.phone, fullName(session), session.email, session.firmName, session).catch(() => {});
-  const closing = urgent
+
+  // §8 — the text goes out the moment the call ends.
+  sendPostCallSms(phone, fullName(session), '', session.firmName, session).catch(() => {});
+
+  const firm      = session.firmName || 'our office';
+  const timeframe = session.followUpTimeframe || P(session, 'one business day', 'un día hábil');
+
+  // Live transfer is build step 6. Rachel must not promise a transfer she cannot
+  // perform, so a caller who asked for an attorney is promised a call back.
+  const closing = session.wantsAttorneyNow
     ? P(session,
-        `Thank you, ${session.name}. I have flagged your case as urgent. An attorney will reach out to you as soon as possible — please keep your phone nearby. You did the right thing by calling.${suffix} Take care.`,
-        `Gracias, ${session.name}. He marcado su caso como urgente. Un abogado se comunicará lo antes posible — por favor mantenga su teléfono cerca. Hizo lo correcto al llamar.${suffix} Cuídese.`
-      )
+        `Thank you. An attorney from ${firm} will call you right back at the number we confirmed. Take care.`,
+        `Gracias. Un abogado de ${firm} le devolverá la llamada al número que confirmamos. Cuídese.`)
     : P(session,
-        `Thank you, ${session.name}. Everything has been sent to the attorneys and someone will follow up with you within one business day. You are in good hands.${suffix} Take care.`,
-        `Gracias, ${session.name}. Todo ha sido enviado a los abogados y alguien se comunicará dentro de un día hábil. Está en buenas manos.${suffix} Cuídese.`
-      );
+        `Thank you. Someone from ${firm} will contact you to go over next steps. You'll hear from us within ${timeframe}. Take care.`,
+        `Gracias. Alguien de ${firm} se comunicará con usted para revisar los siguientes pasos. Sabrá de nosotros dentro de ${timeframe}. Cuídese.`);
+
   return { text: closing, hangup: true };
 }
 
 async function processStreamIntake(session, speech, callSid) {
-  // Empty/silence guard
+  // Silence guard
   if (!speech || speech.length < 2) {
     session.emptyCount = (session.emptyCount || 0) + 1;
     if (session.emptyCount >= 4) {
@@ -3002,14 +3106,15 @@ async function processStreamIntake(session, speech, callSid) {
         "Estoy teniendo problemas para escucharle. Hemos anotado su número y alguien se comunicará pronto. Cuídese."
       )};
     }
-    return { text: P(session, "I didn't catch that — ", "No escuché bien — ") + getCurrentPhasePrompt(session) };
+    return { text: P(session, "I didn't catch that — ", "No escuché bien — ") + currentShellPrompt(session) };
   }
   session.emptyCount = 0;
 
-  // Spanish auto-detect
   if (detectSpanishSpeech(speech)) session.lang = 'es';
 
-  // Emergency intercept
+  // ── Emergency intercept — fires from any phase ──────────────────────────────
+  // Rachel NEVER contacts emergency services. She tells the caller to hang up and
+  // dial 911 themselves, then ends the call. Nothing else. See the script.
   if (session.phase !== 'emergency_check' && detectDistress(speech).emergency) {
     session.preEmergencyPhase = session.phase;
     session.phase = 'emergency_check';
@@ -3019,143 +3124,171 @@ async function processStreamIntake(session, speech, callSid) {
     )};
   }
 
-  // ── Emergency check ──────────────────────────────────────────────────────────
   if (session.phase === 'emergency_check') {
-    const lower = speech.toLowerCase();
-    if (/\byes\b|\byeah\b|\bplease\b|\bhelp\b|\bneed\b/.test(lower)) {
+    if (saidYes(speech) || /\b(help|need|ayuda|necesito)\b/i.test(speech)) {
       phoneSessions.delete(callSid);
-      sendPostCallSms(session.phone, fullName(session), '', session.firmName, session).catch(() => {});
       return { hangup: true, text: P(session,
-        'Please call 9-1-1 immediately. Our team will also follow up with you. Please stay safe.',
-        'Por favor llame al 9-1-1 inmediatamente. Nuestro equipo también hará seguimiento. Por favor quédese a salvo.'
+        'Please hang up and dial 9-1-1 yourself, right now.',
+        'Por favor cuelgue y marque el 9-1-1 usted mismo, ahora mismo.'
       )};
     }
-    session.phase = session.preEmergencyPhase || 'intro';
-    return { text: P(session, "I'm glad you're safe. Let's continue. ", "Me alegra que esté bien. Continuemos. ") + getCurrentPhasePrompt(session) };
+    session.phase = session.preEmergencyPhase || 'reason';
+    return { text: P(session, "I'm glad you're safe. Let's continue. ", "Me alegra que esté bien. Continuemos. ")
+                 + currentShellPrompt(session) };
   }
 
-  // ── Intro: collect caller name ───────────────────────────────────────────────
-  if (session.phase === 'intro') {
-    if (session.nameVariantPending) return processStreamNameVariant(session, speech);
-
-    const nameParts   = speech.trim().split(/\s+/).filter(w => w.length >= 2);
-    const firstName   = nameParts[0] || '';
-    const lastName    = nameParts.slice(1).join(' ') || '';
-    const greetingWord = /^(hello|hi|hey|yes|yeah|okay|ok|sure|what|huh|um|uh|yo|howdy|help|there|good|great|fine|thanks|thank)$/i;
-    if (firstName.length < 2 || greetingWord.test(firstName)) {
+  switch (session.phase) {
+    // ── §2 Why are you calling ───────────────────────────────────────────────
+    case 'reason': {
+      if (speech.length < 3) {
+        return { text: P(session, "I didn't quite catch that. ", "No escuché bien. ") + currentShellPrompt(session) };
+      }
+      session.caseType = speech;
+      session.phase    = 'name';
+      // §3 scope check needs the firm's practice areas and their own out-of-scope
+      // wording (build step 4). Until then Rachel acknowledges WITHOUT asserting
+      // the office handles the matter — the script forbids implying that.
       return { text: P(session,
-        "I didn't catch that. May I have your first and last name, please?",
-        "No escuché. ¿Me puede dar su nombre y apellido, por favor?"
-      )};
-    }
-    session.name     = firstName;
-    session.lastName = lastName;
-    const displayName = lastName ? `${firstName} ${lastName}` : firstName;
-    session.nameVariantPending = true;
-    return { text: P(session,
-      `Nice to meet you, ${displayName}. Is that the correct spelling? Say yes to continue, or no to spell it out.`,
-      `Mucho gusto, ${displayName}. ¿Es la ortografía correcta? Diga sí para continuar, o no para deletrearlo.`
-    )};
-  }
-
-  // ── Intake steps ─────────────────────────────────────────────────────────────
-  if (session.phase === 'intake') {
-    const steps        = getPhoneIntakeSteps(session);
-    const currentField = steps[session.step]?.field;
-
-    if (detectDistress(speech).emergency) {
-      session.preEmergencyPhase = 'intake';
-      session.phase = 'emergency_check';
-      return { text: P(session,
-        'I want to stop for a moment — do you or anyone with you need emergency services right now?',
-        'Quiero detenerme un momento — ¿usted o alguien con usted necesita servicios de emergencia ahora mismo?'
+        `Thank you. May I have your first and last name?`,
+        `Gracias. ¿Me puede dar su nombre y apellido?`
       )};
     }
 
-    // Email — spelling only
-    if (currentField === 'email') {
-      if (noEmailDetected(speech)) {
-        phoneSessions.delete(callSid);
-        sendPostCallSms(session.phone, fullName(session), '', session.firmName, session).catch(() => {});
-        return { hangup: true, text: P(session,
-          `That is perfectly okay. ${contactClosingPhrase(session)} Your information has been sent to the attorneys and someone will be in touch soon. You are in good hands. Take care.`,
-          `Está bien. Su información ha sido enviada y alguien se comunicará pronto. Está en buenas manos. Cuídese.`
+    // ── §4 Name ──────────────────────────────────────────────────────────────
+    case 'name': {
+      const junk  = /^(hello|hi|hey|yes|yeah|okay|ok|sure|what|huh|um|uh|yo|howdy|help|there|good|great|fine|thanks|thank|my|name|is|this|hola|soy|me|llamo|mi|nombre)$/i;
+      const words = speech.trim().split(/\s+/).filter(w => /^[a-záéíóúñü'-]{2,}$/i.test(w) && !junk.test(w));
+      const fname = words[0] || '';
+      if (fname.length < 2) {
+        return { text: P(session,
+          "I didn't catch that. May I have your first and last name, please?",
+          "No escuché. ¿Me puede dar su nombre y apellido, por favor?"
         )};
       }
-      const parsed = parseLetterStrict(speech);
-      session.email = parsed; session.emailRaw = speech; session.emailAttempts = 1;
-      session.phase = 'email_confirm'; session.emailPhaseReturn = 'intake';
+      session.name     = normalizeNameSpelling(fname);
+      session.lastName = words.slice(1).map(normalizeNameSpelling).filter(Boolean).join(' ');
+
+      const opts = spellingOptionsFor(session.name);
+      if (opts.length >= 2) {
+        session.nameOptions = opts;
+        session.phase = 'name_pick';
+        return { text: P(session, 'Thank you. ', 'Gracias. ') + namePickPrompt(session) };
+      }
+      session.phase = 'name_confirm';
       return { text: P(session,
-        `I have your email as: ${readEmail(parsed)}. Is that correct? Say yes or no.`,
-        `Tengo su correo como: ${readEmail(parsed)}. ¿Es correcto? Diga sí o no.`
+        `Thank you. ${fullName(session)}. Is that correct?`,
+        `Gracias. ${fullName(session)}. ¿Es correcto?`
       )};
     }
 
-    // Too-short guard
-    const MIN_LEN = { caseType: 3, description: 5, urgency: 2 };
-    if (speech.length < (MIN_LEN[currentField] || 2)) {
-      const reprompt = steps[session.step]?.prompt(session) || P(session, "Could you say that again?", "¿Podría repetir eso?");
-      return { text: P(session, "I didn't quite catch that. ", "No escuché bien. ") + reprompt };
+    case 'name_pick': {
+      const n = parseChoiceNumber(speech, (session.nameOptions || []).length);
+      if (n) {
+        session.name  = session.nameOptions[n - 1];
+        session.phase = 'phone_confirm';
+        return { text: P(session, 'Thank you. ', 'Gracias. ') + phoneConfirmPrompt(session) };
+      }
+      session.nameAttempts = (session.nameAttempts || 0) + 1;
+      if (session.nameAttempts < 2) {
+        return { text: P(session, 'Sorry — just the number. ', 'Disculpe — solo el número. ') + namePickPrompt(session) };
+      }
+      return nameFallbackSms(session);
     }
 
-    session[currentField] = speech;
-    session.step += 1;
-    if (session.step >= steps.length) return await streamCompleteIntake(session, callSid);
-    return { text: steps[session.step].prompt(session) };
-  }
-
-  // ── Email confirm ─────────────────────────────────────────────────────────────
-  if (session.phase === 'email_confirm') {
-    const lower = speech.toLowerCase();
-    if (/\b(yes|yeah|yep|correct|right|that.?s right|sure|good|perfect)\b/.test(lower)) {
-      return await streamCompleteIntake(session, callSid);
+    case 'name_confirm': {
+      if (saidYes(speech)) {
+        session.phase = 'phone_confirm';
+        return { text: phoneConfirmPrompt(session) };
+      }
+      session.nameAttempts = (session.nameAttempts || 0) + 1;
+      if (session.nameAttempts < 2) {
+        session.phase = 'name';
+        return { text: P(session,
+          "Sorry about that. May I have your first and last name again?",
+          "Disculpe. ¿Me puede repetir su nombre y apellido?"
+        )};
+      }
+      return nameFallbackSms(session);
     }
-    if ((session.emailAttempts || 1) < 2) {
-      session.emailAttempts = 2;
-      session.phase = 'email_respell';
+
+    // ── §5 Phone number ──────────────────────────────────────────────────────
+    case 'phone_confirm': {
+      if (saidNo(speech)) {
+        session.phase = 'phone_collect';
+        return { text: P(session,
+          `What's the best number to reach you?`,
+          `¿Cuál es el mejor número para comunicarnos con usted?`
+        )};
+      }
+      if (saidYes(speech)) {
+        session.callbackPhone = session.phone;
+        return { text: nextStepPrompt(session) };
+      }
+      const digits = (speech.match(/\d/g) || []).join('');
+      if (digits.length >= 10) {
+        session.callbackPhone = digits.slice(-10);
+        return { text: nextStepPrompt(session) };
+      }
+      session.phoneAttempts = (session.phoneAttempts || 0) + 1;
+      if (session.phoneAttempts >= 2) {
+        session.callbackPhone = session.phone; // fall back to the ANI, keep moving
+        return { text: nextStepPrompt(session) };
+      }
+      return { text: phoneConfirmPrompt(session) };
+    }
+
+    case 'phone_collect': {
+      const digits = (speech.match(/\d/g) || []).join('');
+      if (digits.length >= 10) {
+        session.callbackPhone = digits.slice(-10);
+        return { text: nextStepPrompt(session) };
+      }
+      session.phoneAttempts = (session.phoneAttempts || 0) + 1;
+      if (session.phoneAttempts >= 2) {
+        session.callbackPhone = session.phone;
+        return { text: nextStepPrompt(session) };
+      }
       return { text: P(session,
-        `No problem — one more try. Please spell each letter slowly with a pause between them. For example: S... H... A... N... O... N, at, icloud, dot, com.`,
-        `Sin problema — un intento más. Deletree cada letra lentamente con una pausa entre ellas.`
+        `Sorry — could you say the ten digits slowly?`,
+        `Disculpe — ¿puede decir los diez dígitos lentamente?`
       )};
     }
-    // 2 attempts exhausted
-    session.email = '';
-    phoneSessions.delete(callSid);
-    const canSms = !!(TWILIO_SID && TWILIO_TOKEN && TWILIO_FROM) && session.hasSms !== false;
-    sendPostCallSms(session.phone, fullName(session), '', session.firmName, session).catch(() => {});
-    if (canSms) sendEmailCaptureSms(session.phone, session.name).catch(() => {});
-    return { hangup: true, text: canSms
-      ? P(session,
-          `That is perfectly okay. We are sending you a short link by text — just tap it to add your email. Your information has been sent and someone will be in touch soon. You are in good hands. Take care.`,
-          `Está bien. Le enviamos un enlace por mensaje de texto. Su información ha sido enviada. Está en buenas manos. Cuídese.`
-        )
-      : P(session,
-          `That is perfectly okay. We have your phone number on file and someone will reach out within one business day. You are in good hands. Take care.`,
-          `Está bien. Tenemos su número y alguien se comunicará dentro de un día hábil. Está en buenas manos. Cuídese.`
-        )
-    };
-  }
 
-  // ── Email respell ─────────────────────────────────────────────────────────────
-  if (session.phase === 'email_respell') {
-    if (noEmailDetected(speech)) {
-      session.email = '';
-      phoneSessions.delete(callSid);
-      sendPostCallSms(session.phone, fullName(session), '', session.firmName, session).catch(() => {});
-      return { hangup: true, text: P(session,
-        `That is perfectly okay. We have your phone number on file. Someone will reach out soon. Take care.`,
-        `Está bien. Tenemos su número y alguien se comunicará pronto. Cuídese.`
+    // ── §6 What happens next ─────────────────────────────────────────────────
+    case 'attorney_now': {
+      if (saidYes(speech)) {
+        session.wantsAttorneyNow = true;   // transfer is build step 6
+        return await streamCompleteShell(session, callSid);
+      }
+      session.phase = 'appt_pref';
+      return { text: P(session,
+        `No problem. I can schedule a phone consultation or an in-person visit. Which would you prefer?`,
+        `Sin problema. Puedo agendar una consulta telefónica o una visita en persona. ¿Cuál prefiere?`
       )};
     }
-    const parsed2 = parseLetterStrict(speech);
-    session.email = parsed2; session.emailRaw = speech; session.phase = 'email_confirm';
-    return { text: P(session,
-      `I have your email as: ${readEmail(parsed2)}. Is that correct? Say yes or no.`,
-      `Tengo su correo como: ${readEmail(parsed2)}. ¿Es correcto? Diga sí o no.`
-    )};
-  }
 
-  return { text: P(session, "I'm sorry, could you repeat that?", "¿Podría repetir eso?") };
+    case 'appt_pref': {
+      const lower = speech.toLowerCase();
+      if (/in.?person|office|visit|en persona|oficina/.test(lower))          session.apptType = 'in_person';
+      else if (/phone|call|tele|telefónica|telefonica|llamada/.test(lower))  session.apptType = 'phone';
+      else {
+        session.apptAttempts = (session.apptAttempts || 0) + 1;
+        if (session.apptAttempts < 2) {
+          return { text: P(session,
+            `Sorry — a phone consultation, or an in-person visit?`,
+            `Disculpe — ¿una consulta telefónica, o una visita en persona?`
+          )};
+        }
+        session.apptType = 'phone';
+      }
+      // Reading four numbered times off the firm's calendar is build step 5.
+      // Until that lands, the office sets the exact time on the callback.
+      return await streamCompleteShell(session, callSid);
+    }
+
+    default:
+      return { text: currentShellPrompt(session) };
+  }
 }
 
 // ── Twilio Media Streams WebSocket handler ────────────────────────────────────
@@ -3250,7 +3383,7 @@ function setupStreamWss(wss) {
         if (result.hangup && ws.readyState === 1) ws.close();
       } catch (e) {
         log(`handleSpeech err: ${e.message}`);
-        try { await speak("I'm sorry, I ran into a technical issue. Let me try again. " + getCurrentPhasePrompt(session)); } catch {}
+        try { await speak("I'm sorry, I ran into a technical issue. Let me try again. " + currentShellPrompt(session)); } catch {}
       }
     };
 
@@ -3265,44 +3398,45 @@ function setupStreamWss(wss) {
           log(`started from ${from || 'unknown'}`);
 
           session = {
-            phase: 'intro', step: 0, phone: from, name: '', lastName: '',
+            phase: 'reason', step: 0, phone: from, name: '', lastName: '',
             caseType: '', description: '', urgency: '', email: '',
             source: 'phone', lang: langHint === 'es' ? 'es' : 'en',
             firmName: '', clientToken: token, attorneys: [],
             firmTz: tz, firmOpen: openT, firmClose: closeT, hasSms: true,
+            officeOpen: isBusinessHours(tz, openT, closeT),
           };
           phoneSessions.set(callSid, session);
 
-          // DB enrichment async (runs while greeting plays)
+          // The greeting names the firm ("You've reached the office of ..."), so
+          // this has to resolve BEFORE Rachel speaks — it can't run alongside the
+          // greeting the way it used to.
           if (token && dbPool) {
-            (async () => {
-              try {
-                const callerEntry = callerRegistry.get(session.callSid || '');
-                const callerStateCode = callerEntry?.callerState || '';
-                const [{ rows: cr }, { rows: ar }] = await Promise.all([
-                  dbPool.query(`SELECT firm_name FROM intakeai_clients WHERE client_token=$1`, [token]),
-                  dbPool.query(
-                    `SELECT a.* FROM intakeai_attorneys a
-                     LEFT JOIN intakeai_offices o ON o.id=a.office_id AND o.client_token=a.client_token
-                     WHERE a.client_token=$1 AND a.active=true
-                     ORDER BY
-                       CASE WHEN $2 != '' AND o.state_code=$2 THEN 0 ELSE 1 END,
-                       a.rotation_order, a.id`,
-                    [token, callerStateCode]
-                  ),
-                ]);
-                session.firmName  = cr[0]?.firm_name || '';
-                session.attorneys = ar || [];
-                if (callerStateCode) log(`State routing: caller from ${callerStateCode}, prioritized ${ar.filter(a => a.office_id).length} office attorneys`);
-              } catch (e) { log(`db err: ${e.message}`); }
-            })();
+            try {
+              const callerEntry = callerRegistry.get(session.callSid || '');
+              const callerStateCode = callerEntry?.callerState || '';
+              const [{ rows: cr }, { rows: ar }] = await Promise.all([
+                dbPool.query(`SELECT firm_name FROM intakeai_clients WHERE client_token=$1`, [token]),
+                dbPool.query(
+                  `SELECT a.* FROM intakeai_attorneys a
+                   LEFT JOIN intakeai_offices o ON o.id=a.office_id AND o.client_token=a.client_token
+                   WHERE a.client_token=$1 AND a.active=true
+                   ORDER BY
+                     CASE WHEN $2 != '' AND o.state_code=$2 THEN 0 ELSE 1 END,
+                     a.rotation_order, a.id`,
+                  [token, callerStateCode]
+                ),
+              ]);
+              session.firmName  = cr[0]?.firm_name || '';
+              session.attorneys = ar || [];
+              if (callerStateCode) log(`State routing: caller from ${callerStateCode}, prioritized ${ar.filter(a => a.office_id).length} office attorneys`);
+            } catch (e) { log(`db err: ${e.message}`); }
           }
+          log(`firm="${session.firmName || '(none)'}" open=${session.officeOpen} attorneys=${session.attorneys.length}`);
 
           // Connect Deepgram while greeting fetches
           dgWs = initDeepgram();
 
-          const greeting = langHint === 'es' ? phoneGreetingEs('') : phoneGreeting('');
-          await speak(greeting);
+          await speak(shellGreeting(session));
           if (!dgReady) await new Promise(r => setTimeout(r, 500));
           listening = true;
         }
