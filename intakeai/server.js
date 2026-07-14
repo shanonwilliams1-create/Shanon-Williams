@@ -2879,11 +2879,24 @@ async function getUlawTts(text) {
 //   §6 numbered slots   → needs calendar, build step 5
 //   §4 name/contact form→ the fallback SMS currently links the email-capture page
 
-// "Shanon" → "S. H. A. N. O. N." — periods, not hyphens. TTS reads a hyphenated
-// run as one fast token; periods force a beat between letters. The script writes
-// them with hyphens for the human reader; this is the spoken form of the same thing.
+// Pause markers. [[pause]] uses the default; [[pause:180]] sets milliseconds.
+// speak() splits on these and injects real silence — see setupStreamWss.
+const PAUSE_SPLIT_RE = /(\[\[pause(?::\d+)?\]\])/;
+const PAUSE_MATCH_RE = /^\[\[pause(?::(\d+))?\]\]$/;
+
+// How long to rest between spoken letters. Long enough to hear each one land,
+// short enough that a 7-letter name doesn't take all day.
+const LETTER_PAUSE_MS = 220;
+
+// "Shanon" → "S [[pause:220]] H [[pause:220]] A ..." — ONE LETTER PER TTS REQUEST.
+//
+// This is the whole point. Handing ElevenLabs "S-H-A-N-O-N" or "S. H. A. N. O. N."
+// does not work: its text normalisation re-merges the letters and reads the word
+// "Shanon" aloud, which makes the menu useless — Shanon, Shannon and Shannen all
+// sound identical. A lone "S" cannot be re-merged into anything. It can only be
+// read as the letter.
 function spellOut(word) {
-  return (word || '').toUpperCase().split('').join('. ') + '.';
+  return (word || '').toUpperCase().split('').join(` [[pause:${LETTER_PAUSE_MS}]] `);
 }
 
 // Numbered spelling options for a first name. The script is explicit: never ask
@@ -2941,7 +2954,7 @@ function shellGreeting(session) {
 function namePickPrompt(session) {
   const opts  = session.nameOptions || [];
   const words = P(session, ['One', 'Two', 'Three'], ['Uno', 'Dos', 'Tres']);
-  const menu  = opts.map((o, i) => `${words[i]}. ${spellOut(o)}`).join(' [[pause]] ');
+  const menu  = opts.map((o, i) => `${words[i]}. [[pause:${LETTER_PAUSE_MS}]] ${spellOut(o)}`).join(' [[pause]] ');
   const pick  = opts.length >= 3
     ? P(session, 'Please say one, two, or three.', 'Por favor diga uno, dos, o tres.')
     : P(session, 'Please say one or two.',         'Por favor diga uno o dos.');
@@ -3390,7 +3403,7 @@ function setupStreamWss(wss) {
       return dg;
     };
 
-    // [[pause]] in the text injects real silence into the stream — not a TTS
+    // [[pause]] / [[pause:250]] inject real silence into the stream — not a TTS
     // punctuation trick. The spelling menu is unusable without it (§4).
     const PAUSE_MS = 700;
 
@@ -3400,9 +3413,7 @@ function setupStreamWss(wss) {
       listening = false;
       startDgKa();
       try {
-        const CHUNK    = 160;                              // 20ms @ 8kHz
-        const segments = String(text).split('[[pause]]').map(s => s.trim()).filter(Boolean);
-        const silence  = Buffer.alloc(8 * PAUSE_MS, 0xFF); // mu-law silence, 8 bytes per ms
+        const CHUNK    = 160; // 20ms @ 8kHz
         let totalBytes = 0;
 
         const sendBuf = (buf) => {
@@ -3414,10 +3425,32 @@ function setupStreamWss(wss) {
           return true;
         };
 
-        for (let s = 0; s < segments.length; s++) {
-          const audio = await getUlawTts(segments[s]);
-          if (!sendBuf(audio)) return;
-          if (s < segments.length - 1 && !sendBuf(silence)) return;
+        // Split on pause markers, KEEPING them (capture group), so each spoken
+        // run becomes its own ElevenLabs request and each pause becomes real
+        // mulaw silence. This is what makes letter-by-letter spelling possible:
+        // ElevenLabs never sees a letter sequence it could re-merge into a word.
+        const parts = String(text).split(PAUSE_SPLIT_RE).filter(s => s && s.trim());
+
+        // Fetch every spoken run UP FRONT and in parallel, de-duplicated. A
+        // spelling menu is ~11 separate requests; doing them one at a time mid-
+        // stream would stall between letters and the menu would stutter.
+        const inflight = new Map();
+        const fetchOnce = (t) => {
+          if (!inflight.has(t)) inflight.set(t, getUlawTts(t));
+          return inflight.get(t);
+        };
+        const resolved = await Promise.all(parts.map(async (part) => {
+          const p = part.trim();
+          const m = p.match(PAUSE_MATCH_RE);
+          if (m) return { silenceMs: m[1] ? parseInt(m[1], 10) : PAUSE_MS };
+          return { audio: await fetchOnce(p) };
+        }));
+
+        for (const r of resolved) {
+          const buf = r.silenceMs != null
+            ? Buffer.alloc(8 * r.silenceMs, 0xFF) // mulaw silence, 8 bytes/ms
+            : r.audio;
+          if (!sendBuf(buf)) return;
         }
 
         // Mark — Twilio echoes when it finishes playing all buffered audio up to this point
