@@ -3096,23 +3096,40 @@ async function dialAttorneyFromStream(callSid, atty, session) {
 }
 
 // §7 + §8 — close the call, save the lead, fire the text.
+//
+// NOTHING HERE IS AWAITED. The caller is the only party waiting in real time.
+// saveLead() is 212 lines of blocking network work — a 4-second LLM reasoning
+// race, a SendGrid email per attorney, a Twilio SMS per attorney, none of them
+// with a timeout. Awaiting it left the caller in dead silence for 5-15+ seconds
+// after they answered, so they hung up and the call died. Rachel speaks FIRST;
+// the lead saves and the attorneys get alerted on their own time.
 async function streamCompleteShell(session, callSid) {
   const score = scoreIntake(session);
   const phone = session.callbackPhone || session.phone;
-  try {
-    await saveLead({
-      client_token: session.clientToken,
-      name:         fullName(session),
-      phone,
-      email:        '',
-      case_type:    session.caseType || '',
-      description:  session.description || '',
-      urgency:      session.urgency || '',
-      score,
-      source:       session.source || 'phone',
-      attorneys:    session.attorneys || [],
-    });
-  } catch (e) { console.error('[stream] saveLead error:', e.message); }
+
+  const lead = {
+    client_token: session.clientToken,
+    name:         fullName(session),
+    phone,
+    email:        '',
+    case_type:    session.caseType || '',
+    description:  session.description || '',
+    urgency:      session.urgency || '',
+    score,
+    source:       session.source || 'phone',
+    attorneys:    session.attorneys || [],
+  };
+
+  // Fire-and-forget. A watchdog logs if it wedges, but the caller never waits.
+  const slow = setTimeout(
+    () => console.error(`[stream] saveLead STILL PENDING after 30s for ${lead.name || 'unknown'} — check SendGrid/Twilio`),
+    30000
+  );
+  saveLead(lead)
+    .then(() => console.log(`[stream] lead saved: ${lead.name || 'unknown'} (${lead.phone || 'no phone'})`))
+    .catch(e => console.error('[stream] saveLead error:', e.message))
+    .finally(() => clearTimeout(slow));
+
   phoneSessions.delete(callSid);
 
   // §8 — the text goes out the moment the call ends.
