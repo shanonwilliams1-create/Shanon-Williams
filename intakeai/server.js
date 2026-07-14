@@ -1604,115 +1604,85 @@ const NAME_EQUIVALENTS = {
 // Phonetically similar name groups — any name in a group sounds like the others.
 // Used in email readback to surface specific variant questions when STT picks one
 // spelling but the caller likely meant another (e.g. "shannon" vs "shanon").
+// Names where a caller could genuinely have ANY of these spellings and you
+// cannot tell which by ear. That is the ONLY reason a group belongs here.
+//
+// Deliberately NOT here: names with one dominant spelling (Kyle, Michael, Ryan,
+// Tyler, Taylor, Jessica), nicknames (Barb), and distinct names that merely
+// sound alike (Erin is not a spelling of Aaron; Javier is not a spelling of
+// Xavier; Monique is not a spelling of Monica). Offering those insults the
+// caller and wastes the call. See intakeai-call-script.md §4.
 const PHONETIC_NAME_GROUPS = [
   // S names
-  ['Sean', 'Shawn', 'Shaun', 'Shon', 'Shawn', 'Shawon'],
-  ['Shanon', 'Shannon', 'Shannan', 'Shannen', 'Shanyn'],
-  ['Sara', 'Sarah', 'Sera', 'Serra'],
-  ['Stacy', 'Stacey', 'Stacie', 'Staci'],
-  ['Steven', 'Stephen', 'Stephan', 'Stefan', 'Stevan'],
-  ['Sandra', 'Sondra', 'Saundra'],
-  ['Cynthia', 'Synthia'],
+  ['Sean', 'Shawn', 'Shaun'],
+  ['Shanon', 'Shannon', 'Shannen'],
+  ['Sarah', 'Sara'],
+  ['Stacy', 'Stacey', 'Stacie'],
+  ['Steven', 'Stephen', 'Stephan'],
+  ['Sandra', 'Sondra'],
   ['Sylvia', 'Silvia'],
   // C / K names
-  ['Caitlin', 'Katelyn', 'Kaitlyn', 'Kaitlin', 'Caitlyn', 'Catelyn', 'Katelynn'],
-  ['Kayla', 'Cayla', 'Kaela', 'Kaylah'],
-  ['Kelsey', 'Kelsie', 'Kelci', 'Kelcey'],
-  ['Kristen', 'Kristin', 'Christen', 'Christin', 'Kristyn', 'Cristin'],
-  ['Chris', 'Kris', 'Cris'],
-  ['Corey', 'Cory', 'Kory', 'Korey'],
-  ['Katherine', 'Catherine', 'Kathryn', 'Kathryne', 'Katharine', 'Kathrine', 'Kathryne'],
-  ['Kenneth', 'Kennith', 'Kenith'],
-  ['Kellie', 'Kelly', 'Kelli'],
-  ['Kassandra', 'Cassandra', 'Kasandra'],
-  ['Courtney', 'Kortney', 'Kourtney'],
+  ['Caitlin', 'Katelyn', 'Kaitlyn'],
+  ['Kayla', 'Cayla', 'Kaela'],
+  ['Kelsey', 'Kelsie'],
+  ['Kristen', 'Kristin', 'Christen'],
+  ['Chris', 'Kris'],
+  ['Corey', 'Cory', 'Kory'],
+  ['Katherine', 'Catherine', 'Kathryn'],
+  ['Kelly', 'Kellie', 'Kelli'],
+  ['Cassandra', 'Kassandra'],
+  ['Courtney', 'Kourtney'],
   // A names
-  ['Aidan', 'Aiden', 'Ayden', 'Aden', 'Aidyn', 'Aydin'],
-  ['Aaron', 'Aron', 'Arron', 'Erin'],
-  ['Alexis', 'Alexus', 'Alexes'],
-  ['Allison', 'Alison', 'Allyson', 'Alyson', 'Alysson'],
-  ['Andrea', 'Andria', 'Ondrea'],
-  ['Amber', 'Ambur', 'Ambar'],
-  ['Amy', 'Aimee', 'Amie', 'Aime'],
-  ['Ashley', 'Ashlee', 'Ashleigh', 'Ashlie', 'Ashly'],
-  ['Andre', 'Andrae', 'Andrey'],
-  ['Alicia', 'Alysha', 'Alisha', 'Alycia'],
-  ['Alexia', 'Alexya'],
+  ['Aidan', 'Aiden', 'Ayden'],
+  ['Allison', 'Alison', 'Allyson'],
+  ['Amy', 'Aimee', 'Amie'],
+  ['Ashley', 'Ashlee', 'Ashleigh'],
+  ['Alicia', 'Alisha', 'Alysha'],
   // B names
-  ['Brittany', 'Brittney', 'Britany', 'Britney', 'Brittani', 'Brittanie'],
-  ['Bryan', 'Brian', 'Bryon', 'Brien'],
-  ['Barbara', 'Barbra', 'Barb'],
-  ['Brianna', 'Breanna', 'Briana', 'Breana'],
+  ['Brittany', 'Brittney', 'Britney'],
+  ['Bryan', 'Brian'],
+  ['Barbara', 'Barbra'],
+  ['Brianna', 'Breanna', 'Briana'],
   // D names
-  ['Danielle', 'Danyelle', 'Daniell', 'Danele'],
-  ['Deborah', 'Debra', 'Debborah', 'Debora', 'Deborah'],
-  ['Desiree', 'Deseray', 'Desirée', 'Deseree'],
-  ['Donna', 'Danna', 'Dona'],
-  ['Destiny', 'Destinee', 'Destany'],
+  ['Deborah', 'Debra', 'Debora'],
   // E names
-  ['Erica', 'Erika', 'Errica'],
+  ['Erica', 'Erika'],
   ['Elena', 'Elaina', 'Elana'],
-  // G names
-  ['Geoffrey', 'Jeffrey', 'Jeffery', 'Geofrey'],
-  ['Gregory', 'Gregorie', 'Gregori'],
+  // G / J names
+  ['Geoffrey', 'Jeffrey', 'Jeffery'],
+  ['Jon', 'John'],
+  ['Jayden', 'Jaden', 'Jaiden'],
+  ['Jamie', 'Jaime', 'Jayme'],
+  ['Jasmine', 'Jazmine'],
+  ['Jordan', 'Jordyn'],
   // H names
-  ['Haley', 'Hayley', 'Hailey', 'Hailee', 'Haylee', 'Haleigh'],
-  ['Holly', 'Hollie', 'Holley'],
-  // J names
-  ['Jayden', 'Jaden', 'Jaiden', 'Jaydon', 'Jadyn'],
-  ['Jamie', 'Jaime', 'Jayme', 'Jaimie'],
-  ['Jenna', 'Jena', 'Jennah'],
-  ['Jon', 'John', 'Jhon'],
-  ['Janet', 'Janette', 'Jannette', 'Janett'],
-  ['Jasmine', 'Jazmine', 'Jasmin', 'Jazmin'],
-  ['Jessica', 'Jessika', 'Jesica'],
-  ['Jordan', 'Jordyn', 'Jordon'],
+  ['Haley', 'Hayley', 'Hailey'],
+  ['Holly', 'Hollie'],
   // L names
-  ['Lindsey', 'Lindsay', 'Lyndsay', 'Lyndsey', 'Lynsey'],
-  ['Linda', 'Lynda', 'Lenda'],
-  ['Lisa', 'Lissa', 'Liza'],
-  ['Lawrence', 'Laurence', 'Lawrense'],
-  ['Lydia', 'Lidia'],
+  ['Lindsey', 'Lindsay'],
+  ['Linda', 'Lynda'],
+  ['Lawrence', 'Laurence'],
   // M names
-  ['Mackenzie', 'Makenzie', 'Mckenzie', 'Mackensie'],
-  ['Matthew', 'Mathew', 'Mathieu'],
-  ['Meagan', 'Megan', 'Meghan', 'Meaghan', 'Meghen'],
-  ['Michael', 'Micheal', 'Mikael', 'Mikeal'],
-  ['Michelle', 'Michele', 'Michell'],
-  ['Miranda', 'Meranda', 'Mirenda'],
-  ['Monica', 'Monique', 'Monika'],
+  ['Mackenzie', 'Makenzie', 'Mckenzie'],
+  ['Matthew', 'Mathew'],
+  ['Megan', 'Meagan', 'Meghan'],
+  ['Michelle', 'Michele'],
   // N names
-  ['Nichole', 'Nicole', 'Nichol', 'Nikol'],
-  ['Natalie', 'Nathalie', 'Natalee'],
+  ['Nicole', 'Nichole'],
+  ['Natalie', 'Nathalie'],
   // P names
-  ['Phillip', 'Philip', 'Filip', 'Fillip'],
-  ['Patricia', 'Patrica', 'Patrisha', 'Patricka'],
+  ['Phillip', 'Philip'],
   ['Paige', 'Page'],
   // R names
-  ['Renee', 'Renée', 'Rene', 'Renae'],
-  ['Riley', 'Rylee', 'Rylie', 'Reily', 'Ryleigh'],
-  ['Ryan', 'Ryon', 'Ryen'],
-  ['Rachael', 'Rachel', 'Rachelle'],
-  ['Rebecca', 'Rebekah', 'Rebeka'],
+  ['Renee', 'Rene', 'Renae'],
+  ['Riley', 'Rylee', 'Rylie'],
+  ['Rachel', 'Rachael'],
+  ['Rebecca', 'Rebekah'],
   // T names
-  ['Tiffany', 'Tiffaney', 'Tiphany', 'Tifany'],
-  ['Theresa', 'Teresa', 'Theressa'],
-  ['Tracy', 'Tracey', 'Tracie', 'Traci'],
-  ['Tyler', 'Tylar', 'Tiler'],
-  ['Taylor', 'Tayler', 'Tailor'],
-  ['Tamara', 'Tamera', 'Tamra'],
-  // V names
-  ['Vanessa', 'Vanesa', 'Venessa'],
-  ['Victoria', 'Viktoria'],
-  // W names
-  ['Williams', 'Wiliams', 'Willams'],
-  // Other
-  ['Kyle', 'Kile', 'Kyel'],
-  ['Douglas', 'Douglass', 'Duglas'],
-  ['Anthony', 'Antony', 'Anthoney'],
-  ['Destiny', 'Destinee'],
-  ['Xavier', 'Javier', 'Zavier'],
-  ['Zachary', 'Zachery', 'Zackery', 'Zackary'],
+  ['Theresa', 'Teresa'],
+  ['Tracy', 'Tracey', 'Tracie'],
+  // Z names
+  ['Zachary', 'Zachery', 'Zackary'],
 ];
 
 // Flags whether a name has known phonetic variants (for logging)
@@ -2909,9 +2879,11 @@ async function getUlawTts(text) {
 //   §6 numbered slots   → needs calendar, build step 5
 //   §4 name/contact form→ the fallback SMS currently links the email-capture page
 
-// "Shanon" → "S-H-A-N-O-N"
+// "Shanon" → "S. H. A. N. O. N." — periods, not hyphens. TTS reads a hyphenated
+// run as one fast token; periods force a beat between letters. The script writes
+// them with hyphens for the human reader; this is the spoken form of the same thing.
 function spellOut(word) {
-  return (word || '').toUpperCase().split('').join('-');
+  return (word || '').toUpperCase().split('').join('. ') + '.';
 }
 
 // Numbered spelling options for a first name. The script is explicit: never ask
@@ -2963,14 +2935,19 @@ function shellGreeting(session) {
   );
 }
 
+// §4 — tell the caller what's coming BEFORE reading letters, read the options
+// slowly with a real pause between each, then close with the instruction.
+// [[pause]] is honoured by speak(), which injects actual silence into the stream.
 function namePickPrompt(session) {
-  const opts    = session.nameOptions || [];
-  const words   = P(session, ['one', 'two', 'three'], ['uno', 'dos', 'tres']);
-  const parts   = opts.map((o, i) => `${words[i]} — ${spellOut(o)}`);
-  const list    = parts.map((p, i) => (i === 0 ? p : p.charAt(0).toUpperCase() + p.slice(1))).join('. ');
+  const opts  = session.nameOptions || [];
+  const words = P(session, ['One', 'Two', 'Three'], ['Uno', 'Dos', 'Tres']);
+  const menu  = opts.map((o, i) => `${words[i]}. ${spellOut(o)}`).join(' [[pause]] ');
+  const pick  = opts.length >= 3
+    ? P(session, 'Please say one, two, or three.', 'Por favor diga uno, dos, o tres.')
+    : P(session, 'Please say one or two.',         'Por favor diga uno o dos.');
   return P(session,
-    `${session.name} can be spelled a few ways. Is it ${list}?`,
-    `${session.name} se puede escribir de varias maneras. ¿Es ${list}?`
+    `I'm going to give you a few spellings of your name. Pick the correct one by the number. [[pause]] ${menu} [[pause]] ${pick}`,
+    `Le voy a dar algunas formas de escribir su nombre. Elija la correcta por el número. [[pause]] ${menu} [[pause]] ${pick}`
   );
 }
 
@@ -3053,6 +3030,56 @@ function nameFallbackSms(session) {
     `That's alright. I'm sending you a text right now with a short link so we get your details right. Fill it out when you can. In the meantime, let's keep going. `,
     `Está bien. Le envío un mensaje de texto con un enlace corto para tener bien sus datos. Complételo cuando pueda. Mientras tanto, sigamos. `
   ) + phoneConfirmPrompt(session) };
+}
+
+function escapeXmlAttr(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+// The line Rachel says when the attorney doesn't pick up (§6).
+// The script writes "he may be on another call" — using "they" here, since we
+// don't know the attorney's pronouns and a wrong guess misgenders a real person.
+function attorneyUnavailableLine(session) {
+  return P(session,
+    `The attorney isn't available right now — they may be on another call. I can schedule a phone consultation or an in-person visit instead. Which would you prefer?`,
+    `El abogado no está disponible en este momento — puede estar en otra llamada. Puedo agendar una consulta telefónica o una visita en persona. ¿Cuál prefiere?`
+  );
+}
+
+// §6 — hand the live call to Twilio's <Dial>. A Media Stream cannot dial, so we
+// rewrite the in-progress call's TwiML over the REST API. The <Dial action> URL
+// brings Rachel back if nobody answers. THE CALL NEVER JUST DIES.
+async function dialAttorneyFromStream(callSid, atty, session) {
+  if (!TWILIO_SID || !TWILIO_TOKEN || !callSid || !atty?.phone) return false;
+  const qs = new URLSearchParams({
+    sid:   callSid,
+    token: session.clientToken || '',
+    tz:    session.firmTz      || 'America/Chicago',
+    open:  session.firmOpen    || '09:00',
+    close: session.firmClose   || '17:00',
+    lang:  session.lang        || 'en',
+    from:  session.phone       || '',
+  }).toString();
+  const action = escapeXmlAttr(`${APP_URL}/api/phone/stream-dial-fallback?${qs}`);
+  // Four rings. US ring cadence is ~6s, so 24s.
+  const xml = `<Response><Dial timeout="24" action="${action}" method="POST"><Number>${atty.phone}</Number></Dial></Response>`;
+  try {
+    const auth = Buffer.from(`${TWILIO_SID}:${TWILIO_TOKEN}`).toString('base64');
+    const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Calls/${callSid}.json`, {
+      method:  'POST',
+      headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body:    new URLSearchParams({ Twiml: xml }).toString(),
+    });
+    if (!r.ok) {
+      console.error(`[stream] transfer failed ${r.status}: ${(await r.text()).slice(0, 200)}`);
+      return false;
+    }
+    console.log(`[stream] transferring to ${atty.name} (${atty.phone}) — 24s / ~4 rings`);
+    return true;
+  } catch (e) {
+    console.error('[stream] transfer error:', e.message);
+    return false;
+  }
 }
 
 // §7 + §8 — close the call, save the lead, fire the text.
@@ -3257,8 +3284,22 @@ async function processStreamIntake(session, speech, callSid) {
     // ── §6 What happens next ─────────────────────────────────────────────────
     case 'attorney_now': {
       if (saidYes(speech)) {
-        session.wantsAttorneyNow = true;   // transfer is build step 6
-        return await streamCompleteShell(session, callSid);
+        const atty = (session.attorneys || []).find(a => a.phone);
+        if (!atty) {
+          // No number on file. Never promise a transfer we cannot place — this is
+          // exactly the case that made the transfer "not ring" (see the script).
+          console.warn(`[stream] attorney requested but NO PHONE on file for firm "${session.firmName || '?'}" — ${(session.attorneys || []).length} attorney rows`);
+          session.phase = 'appt_pref';
+          return { text: P(session,
+            `I'm not able to reach an attorney directly right now. I can schedule a phone consultation or an in-person visit instead. Which would you prefer?`,
+            `No puedo comunicarle con un abogado directamente ahora. Puedo agendar una consulta telefónica o una visita en persona. ¿Cuál prefiere?`
+          )};
+        }
+        session.transferTo = atty;
+        return {
+          text: P(session, `Please hold while I connect you.`, `Por favor espere mientras le conecto.`),
+          transfer: atty,
+        };
       }
       session.phase = 'appt_pref';
       return { text: P(session,
@@ -3302,6 +3343,7 @@ function setupStreamWss(wss) {
     const openT    = url.searchParams.get('open')    || '09:00';
     const closeT   = url.searchParams.get('close')   || '17:00';
     const mode     = url.searchParams.get('mode')    || 'afterhours';
+    const resume   = url.searchParams.get('resume')  || '';
 
     let callSid = null, streamSid = null, session = null;
     let dgWs = null, dgReady = false, listening = false, processing = false;
@@ -3348,21 +3390,39 @@ function setupStreamWss(wss) {
       return dg;
     };
 
+    // [[pause]] in the text injects real silence into the stream — not a TTS
+    // punctuation trick. The spelling menu is unusable without it (§4).
+    const PAUSE_MS = 700;
+
     const speak = async (text) => {
       if (!streamSid || !text || ws.readyState !== 1) return;
       log(`speak: ${text.slice(0, 70)}`);
       listening = false;
       startDgKa();
       try {
-        const audio = await getUlawTts(text);
-        const CHUNK = 160; // 20ms @ 8kHz
-        for (let i = 0; i < audio.length; i += CHUNK) {
-          if (ws.readyState !== 1) return;
-          ws.send(JSON.stringify({ event: 'media', streamSid, media: { payload: audio.slice(i, i + CHUNK).toString('base64') } }));
+        const CHUNK    = 160;                              // 20ms @ 8kHz
+        const segments = String(text).split('[[pause]]').map(s => s.trim()).filter(Boolean);
+        const silence  = Buffer.alloc(8 * PAUSE_MS, 0xFF); // mu-law silence, 8 bytes per ms
+        let totalBytes = 0;
+
+        const sendBuf = (buf) => {
+          for (let i = 0; i < buf.length; i += CHUNK) {
+            if (ws.readyState !== 1) return false;
+            ws.send(JSON.stringify({ event: 'media', streamSid, media: { payload: buf.slice(i, i + CHUNK).toString('base64') } }));
+          }
+          totalBytes += buf.length;
+          return true;
+        };
+
+        for (let s = 0; s < segments.length; s++) {
+          const audio = await getUlawTts(segments[s]);
+          if (!sendBuf(audio)) return;
+          if (s < segments.length - 1 && !sendBuf(silence)) return;
         }
+
         // Mark — Twilio echoes when it finishes playing all buffered audio up to this point
         ws.send(JSON.stringify({ event: 'mark', streamSid, mark: { name: `s${Date.now()}` } }));
-        const durationMs = Math.ceil(audio.length / 8000 * 1000);
+        const durationMs = Math.ceil(totalBytes / 8000 * 1000);
         await Promise.race([
           new Promise(r => { markResolver = r; }),
           new Promise(r => setTimeout(r, durationMs + 5000)),
@@ -3380,6 +3440,18 @@ function setupStreamWss(wss) {
         const result = await processStreamIntake(session, speech, callSid);
         if (!result) return;
         await speak(result.text);
+
+        if (result.transfer) {
+          const placed = await dialAttorneyFromStream(callSid, result.transfer, session);
+          if (!placed) {
+            // The transfer couldn't even be placed. Stay on the line and keep going.
+            session.phase = 'appt_pref';
+            await speak(attorneyUnavailableLine(session));
+            return;
+          }
+          return; // Twilio tears this stream down as the <Dial> takes over
+        }
+
         if (result.hangup && ws.readyState === 1) ws.close();
       } catch (e) {
         log(`handleSpeech err: ${e.message}`);
@@ -3395,7 +3467,24 @@ function setupStreamWss(wss) {
         if (msg.event === 'start') {
           callSid   = msg.start.callSid;
           streamSid = msg.streamSid;
-          log(`started from ${from || 'unknown'}`);
+          log(`started from ${from || 'unknown'}${resume ? ` [resume=${resume}]` : ''}`);
+
+          // Coming back from a transfer nobody answered. phoneSessions is keyed by
+          // CallSid and survives the stream teardown, so the caller keeps their
+          // name and their matter — they do NOT start over.
+          if (resume === 'attorney_unavailable') {
+            const prior = phoneSessions.get(callSid);
+            if (prior) {
+              session = prior;
+              session.phase = 'appt_pref';
+              dgWs = initDeepgram();
+              await speak(attorneyUnavailableLine(session));
+              if (!dgReady) await new Promise(r => setTimeout(r, 500));
+              listening = true;
+              return;
+            }
+            log('resume requested but no prior session — starting fresh');
+          }
 
           session = {
             phase: 'reason', step: 0, phone: from, name: '', lastName: '',
@@ -5600,6 +5689,36 @@ app.post('/api/phone/screen-accept', (req, res) => {
     ));
   }
   return res.type('text/xml').send(twiml('<Hangup/>'));
+});
+
+// Media Streams transfer fallback (§6). The attorney was rung for ~4 rings and
+// didn't pick up (or the call failed) — put Rachel back on the line with the
+// caller's session intact. THE CALL NEVER JUST DIES.
+app.post('/api/phone/stream-dial-fallback', (req, res) => {
+  const status  = req.body?.DialCallStatus || '';
+  const callSid = req.query.sid || '';
+  console.log(`[stream] dial-fallback sid=...${callSid.slice(-6)} status=${status || '(none)'}`);
+
+  // The attorney answered and the call has run its course — nothing to come back to.
+  if (status === 'completed') {
+    return res.type('text/xml').send('<Response><Hangup/></Response>');
+  }
+
+  // no-answer | busy | failed | canceled → Rachel resumes.
+  const wsBase = APP_URL.startsWith('https://')
+    ? APP_URL.replace('https://', 'wss://')
+    : APP_URL.replace('http://', 'ws://');
+  const qs = new URLSearchParams({
+    token:  req.query.token || '',
+    tz:     req.query.tz    || 'America/Chicago',
+    open:   req.query.open  || '09:00',
+    close:  req.query.close || '17:00',
+    lang:   req.query.lang  || 'en',
+    from:   req.query.from  || '',
+    resume: 'attorney_unavailable',
+  }).toString();
+  const url = `${wsBase}/api/phone/stream?${qs}`.replace(/&/g, '&amp;');
+  res.type('text/xml').send(`<Response><Connect><Stream url="${url}"/></Connect></Response>`);
 });
 
 // If an attorney doesn't answer, try the next available one, then fall back to AI intake
