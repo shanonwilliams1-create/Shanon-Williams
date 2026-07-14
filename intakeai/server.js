@@ -2692,13 +2692,19 @@ async function fetchTtsEntry(text) {
   const voice_settings = { stability: 0.75, similarity_boost: 0.75, speed: 0.75 };
   const base    = `https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}/stream`;
   const headers = { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' };
-  const body    = (fmt) => JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings, output_format: fmt });
+  // output_format is a QUERY param on this endpoint — sent in the body it is
+  // silently ignored and ElevenLabs falls back to its mp3_44100_128 default.
+  const url     = (fmt) => `${base}?output_format=${encodeURIComponent(fmt)}`;
+  const body    = JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings });
 
   // 1st: ulaw_8000 — native G.711 μ-law, no conversion needed.
-  // ElevenLabs occasionally returns MP3 even when ulaw_8000 is requested; detect
-  // that by Content-Type header and by inspecting the first bytes, then fall through.
+  // The MP3 checks below are a defensive guard, not the normal path: with
+  // output_format on the query string ElevenLabs honours the request. They stay
+  // in case a future API change or an unsupported voice/plan silently downgrades
+  // us back to the mp3_44100_128 default, which would otherwise be mulaw-wrapped
+  // and served to Twilio as static.
   try {
-    const r = await fetch(base, { method: 'POST', headers, body: body('ulaw_8000') });
+    const r = await fetch(url('ulaw_8000'), { method: 'POST', headers, body });
     if (r.ok) {
       const ct  = r.headers.get('content-type') || '';
       const raw = Buffer.from(await r.arrayBuffer());
@@ -2715,7 +2721,7 @@ async function fetchTtsEntry(text) {
 
   // 2nd: pcm_16000 → downsample to 8kHz → standard PCM WAV (format tag 1, most compatible)
   try {
-    const r = await fetch(base, { method: 'POST', headers, body: body('pcm_16000') });
+    const r = await fetch(url('pcm_16000'), { method: 'POST', headers, body });
     if (r.ok) {
       const ct  = r.headers.get('content-type') || '';
       const raw = Buffer.from(await r.arrayBuffer());
@@ -2731,7 +2737,7 @@ async function fetchTtsEntry(text) {
   } catch (e) { console.warn('[tts] pcm_16000:', e.message); }
 
   // Last resort: mp3_44100_64 — Twilio's <Play> handles MP3 natively
-  const r3 = await fetch(base, { method: 'POST', headers, body: body('mp3_44100_64') });
+  const r3 = await fetch(url('mp3_44100_64'), { method: 'POST', headers, body });
   if (!r3.ok) throw new Error(`ElevenLabs ${r3.status}: ${await r3.text()}`);
   const buf = Buffer.from(await r3.arrayBuffer());
   console.log(`[tts] mp3_44100_64 fallback bytes=${buf.length}`);
@@ -2820,10 +2826,12 @@ async function fetchUlawTts(text) {
   const headers = { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' };
   const voice_settings = { stability: 0.75, similarity_boost: 0.75, speed: 0.75 };
 
+  // output_format is a QUERY param on this endpoint — sent in the body it is
+  // silently ignored and ElevenLabs falls back to its mp3_44100_128 default.
   const tryFetch = async (fmt) => {
-    const r = await fetch(base, {
+    const r = await fetch(`${base}?output_format=${encodeURIComponent(fmt)}`, {
       method: 'POST', headers,
-      body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings, output_format: fmt }),
+      body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings }),
     });
     if (!r.ok) { console.warn(`[ulaw-tts] ${fmt} HTTP ${r.status}`); return null; }
     const ct  = r.headers.get('content-type') || '';
