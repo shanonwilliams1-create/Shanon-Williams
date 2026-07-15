@@ -3621,7 +3621,13 @@ function setupStreamWss(wss) {
         if (msg.event === 'start') {
           callSid   = msg.start.callSid;
           streamSid = msg.streamSid;
-          log(`started from ${from || 'unknown'}${resume ? ` [resume=${resume}]` : ''}`);
+          // Resolve the caller's number from the most reliable source available:
+          // the <Parameter> Twilio guarantees in the start event, else the URL query
+          // string, else the callerRegistry entry keyed by CallSid (set at the
+          // inbound webhook). She only asks blind if all three are empty.
+          const paramFrom   = msg.start?.customParameters?.from || '';
+          const callerPhone = paramFrom || from || callerRegistry.get(callSid)?.phone || '';
+          log(`started from ${callerPhone || 'unknown'} [src=${paramFrom ? 'param' : from ? 'qs' : callerPhone ? 'registry' : 'none'}]${resume ? ` [resume=${resume}]` : ''}`);
 
           // Coming back from a transfer nobody answered. phoneSessions is keyed by
           // CallSid and survives the stream teardown, so the caller keeps their
@@ -3630,6 +3636,7 @@ function setupStreamWss(wss) {
             const prior = phoneSessions.get(callSid);
             if (prior) {
               session = prior;
+              if (!session.phone && callerPhone) session.phone = callerPhone;
               session.phase = 'appt_pref';
               dgWs = initDeepgram();
               await speak(attorneyUnavailableLine(session));
@@ -3641,7 +3648,7 @@ function setupStreamWss(wss) {
           }
 
           session = {
-            phase: 'reason', step: 0, phone: from, name: '', lastName: '',
+            phase: 'reason', step: 0, phone: callerPhone, name: '', lastName: '',
             caseType: '', description: '', urgency: '', email: '',
             source: 'phone', lang: langHint === 'es' ? 'es' : 'en',
             firmName: '', clientToken: token, attorneys: [],
@@ -5721,8 +5728,14 @@ app.post('/api/phone/inbound', async (req, res) => {
     const streamQs = new URLSearchParams({ token: clientToken, forward: forwardTo, tz, open, close, mode, lang, from }).toString();
     const streamUrl = `${wsBase}/api/phone/stream?${streamQs}`.replace(/&/g, '&amp;');
     console.log(`Phone: media-streams for ${from || 'unknown'} [sid=...${callSid.slice(-6)}]`);
+    // Pass the caller ID as a <Parameter> as well as on the URL: Twilio always
+    // delivers <Parameter> values in the stream's `start` event, whereas the URL
+    // query string is not reliably handed to the socket — which left session.phone
+    // empty and made Rachel ask for the number blind. Belt and suspenders.
     return res.type('text/xml').send(twiml(
-      `<Connect><Stream url="${streamUrl}"/></Connect>`
+      `<Connect><Stream url="${streamUrl}">` +
+      `<Parameter name="from" value="${escapeXmlAttr(from)}"/>` +
+      `</Stream></Connect>`
     ));
   }
 
