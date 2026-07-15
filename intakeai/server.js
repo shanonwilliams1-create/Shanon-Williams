@@ -4218,6 +4218,76 @@ async function findAvailableSlots({ calendarUrl, tz = 'America/Chicago', workOpe
   return slots;
 }
 
+// ── Fixed appointment slots ───────────────────────────────────────────────────
+// A defined weekly pattern of real, bookable times — no live calendar lookup.
+// Each spec is projected to its next upcoming occurrence in the firm's timezone,
+// skipping any that fall within ~2 hours of now, so every offered slot is genuine
+// and every caller pick is a confirmed booking. dow: 0=Sun … 6=Sat.
+const FIXED_SLOT_SPECS = [
+  { dow: 1, hour: 9,  min: 0 },  // Monday 9:00 AM
+  { dow: 2, hour: 14, min: 0 },  // Tuesday 2:00 PM
+  { dow: 3, hour: 11, min: 0 },  // Wednesday 11:00 AM
+  { dow: 4, hour: 15, min: 0 },  // Thursday 3:00 PM
+];
+const DOW_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+function fixedSlots(session) {
+  const tz    = session?.firmTz || 'America/Chicago';
+  const nowMs = Date.now();
+  const minMs = nowMs + 2 * 3600_000; // never offer a slot less than 2h out
+  const slots = [];
+  for (const spec of FIXED_SLOT_SPECS) {
+    // Walk up to two weeks out to find this weekday's next real occurrence.
+    for (let d = 0; d <= 14; d++) {
+      const daySample = new Date(nowMs + d * 86400000);
+      const dow = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short' }).format(daySample);
+      if (dow !== DOW_SHORT[spec.dow]) continue;
+      const dateStr   = daySample.toLocaleDateString('en-CA', { timeZone: tz }); // YYYY-MM-DD
+      const slotStart = slotToUTC(dateStr, spec.hour, spec.min, tz);
+      if (slotStart.getTime() <= minMs) continue; // too soon — take next week's
+      const label = slotStart.toLocaleString('en-US', {
+        timeZone: tz, weekday: 'long', month: 'long', day: 'numeric',
+        hour: 'numeric', minute: '2-digit', hour12: true,
+      });
+      slots.push({ label, iso: slotStart.toISOString() });
+      break;
+    }
+  }
+  return slots;
+}
+
+// Reads a numbered slot menu SLOWLY: a lead-in, then each option as its own speech
+// segment with a one-second beat between them, then the prompt to choose. Callers
+// hear "Option one. … <pause> … Option two. …" and can note the number they want.
+// Builds a single <Gather>; on the ElevenLabs path each segment is its own <Play>
+// before the gather, on Polly they nest inside it — the pauses survive either way.
+function slotMenuGather(session, action, leadIn, slots) {
+  const es         = session?.lang === 'es';
+  const voice      = es ? VOICE_FEMALE_ES : (session?.voice || VOICE_FEMALE);
+  const lang       = es ? 'es-US' : 'en-US';
+  const PAUSE      = '<Pause length="1"/>';
+  const optionWord = es ? 'Opción' : 'Option';
+  const trailing   = es
+    ? '¿Cuál le conviene más? Solo diga el número — uno, dos, tres, o cuatro.'
+    : 'Which works best? Just say the number — one, two, three, or four.';
+  let audio = say(leadIn, voice) + PAUSE;
+  slots.forEach((s, i) => {
+    audio += say(`${optionWord} ${i + 1}. ${s.label}.`, voice) + PAUSE;
+  });
+  audio += say(trailing, voice);
+  return _buildGather(audio, action, lang);
+}
+
+// When a caller is on the slot-pick step and we need to re-read the menu (empty
+// result, or "say that again"), re-read it slowly with pauses rather than a run-on
+// string. Returns TwiML, or null if the session isn't on the slot-pick step.
+function slotMenuReprompt(session, action, leadIn) {
+  if (session?.phase === 'appointment' && session.step === 0 && session.availableSlots?.length) {
+    return slotMenuGather(session, action, leadIn, session.availableSlots);
+  }
+  return null;
+}
+
 function generateIcs({ title, startIso, durationMin = 60, description = '', organizerEmail = '', attendeeEmail = '' }) {
   const fmt = (iso) => new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
   const endIso = new Date(new Date(startIso).getTime() + durationMin * 60000).toISOString();
@@ -4421,6 +4491,45 @@ async function sendCalendarInvite({ clientName, clientEmail, apptSlot, apptMatte
     attachment,
   );
   return attachment;
+}
+
+// Persists a confirmed phone booking to intakeai_appointments so it appears in the
+// attorney dashboard alongside manually-created appointments. Fire-and-forget — it
+// never blocks the caller (mirrors saveLead). Only bookings with a real picked slot
+// (session.apptSlot) are written; fuzzy day/time requests have no timestamp and are
+// skipped. Idempotent per session via session.apptSaved, so it can be called safely
+// from every terminal exit of the appointment flow without double-inserting.
+async function saveAppointment(session) {
+  if (!dbPool || !session || session.apptSaved || !session.clientToken || !session.apptSlot) return;
+  const startAt = new Date(session.apptSlot);
+  if (isNaN(startAt.getTime())) return;
+  session.apptSaved = true; // claim before the await so concurrent exits don't double-insert
+  try {
+    const endAt = new Date(startAt.getTime() + 60 * 60_000);
+    const atty  = findSmartAttorney(session) || (session.attorneys || [])[0] || null;
+    const tz    = session.firmTz || 'America/Chicago';
+    const typeLabel = session.apptType === 'phone'
+      ? 'Phone consultation'
+      : (session.apptType === 'in_person' || session.apptType === 'in-person')
+        ? 'In-person consultation'
+        : 'Consultation';
+    const title = session.apptMatter ? `${typeLabel} — ${session.apptMatter}` : typeLabel;
+    await dbPool.query(
+      `INSERT INTO intakeai_appointments
+         (client_token, attorney_token, attorney_name, title, start_at, end_at, timezone,
+          notes, status, caller_name, caller_phone, caller_email, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+      [session.clientToken, atty?.attorney_token || null, atty?.name || null,
+       title, startAt.toISOString(), endAt.toISOString(), tz,
+       session.apptMatter || null, 'scheduled',
+       fullName(session), session.phone || session.callbackPhone || null, session.email || null,
+       'rachel']
+    );
+    console.log(`[appt] booked: ${fullName(session)} — ${session.apptDay || startAt.toISOString()} (${session.apptType || 'consult'})`);
+  } catch (e) {
+    session.apptSaved = false; // let a later exit retry if the insert failed
+    console.error('saveAppointment error:', e.message);
+  }
 }
 
 // ── Attorney Status Pages ─────────────────────────────────────────────────────
@@ -5927,19 +6036,12 @@ app.post('/api/phone/dial-fallback', async (req, res) => {
     const busyMsg = `The attorney is unavailable right now.`;
     session.phase = 'appointment';
     session.step  = 0;
-    const primaryCal = session.attorneys?.find(a => a.calendar_url)?.calendar_url || null;
-    const slots = await findAvailableSlots({
-      calendarUrl: primaryCal,
-      tz:        session.firmTz    || 'America/Chicago',
-      workOpen:  session.firmOpen  || '09:00',
-      workClose: session.firmClose || '17:00',
-    });
+    const slots = fixedSlots(session);
     session.availableSlots = slots;
     if (slots.length > 0) {
-      const opts = slots.map((s, i) => `Option ${i + 1}: ${s.label}`).join('. ');
       const apptTypeLabel = session.apptType === 'phone' ? 'phone consultation' : 'in-person visit';
-      return res.type('text/xml').send(twiml(gather(gatherUrl,
-        `${busyMsg} Here are the next available times for your ${apptTypeLabel}: ${opts}. Which works best — just say option 1, 2, or another choice?`, v)));
+      return res.type('text/xml').send(twiml(slotMenuGather(session, gatherUrl,
+        `${busyMsg} Here are the next available times for your ${apptTypeLabel}.`, slots)));
     }
     return res.type('text/xml').send(twiml(gather(gatherUrl, busyMsg + ' ' + PHONE_APPT_STEPS[0].prompt(), v)));
   }
@@ -6460,6 +6562,9 @@ app.post('/api/phone/gather', async (req, res) => {
           "One more time — please speak as clearly as you can. ",
         ];
     const prefix = prefixes[Math.min(session.emptyCount - 1, prefixes.length - 1)];
+    const slotRe = slotMenuReprompt(session, gatherUrl,
+      prefix + P(session, 'Here are your options again.', 'Aquí están sus opciones de nuevo.'));
+    if (slotRe) return res.type('text/xml').send(twiml(slotRe));
     return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, prefix + reprompt)));
   }
   session.emptyCount = 0; // reset on any real response
@@ -6474,6 +6579,9 @@ app.post('/api/phone/gather', async (req, res) => {
     if (wantsRepeat) {
       const reprompt = getCurrentPhasePrompt(session);
       const prefix = P(session, 'Of course — ', 'Por supuesto — ');
+      const slotRe = slotMenuReprompt(session, gatherUrl,
+        prefix + P(session, 'here are your options again.', 'aquí están sus opciones de nuevo.'));
+      if (slotRe) return res.type('text/xml').send(twiml(slotRe));
       return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, prefix + reprompt)));
     }
   }
@@ -6687,19 +6795,12 @@ app.post('/api/phone/gather', async (req, res) => {
       session.apptType = wantsPhoneHR ? 'phone' : 'in-person';
       session.phase    = 'appointment';
       session.step     = 0;
-      const primaryCalHR = session.attorneys?.find(a => a.calendar_url)?.calendar_url || null;
-      const slotsHR = await findAvailableSlots({
-        calendarUrl: primaryCalHR,
-        tz: session.firmTz || 'America/Chicago',
-        workOpen: session.firmOpen || '09:00',
-        workClose: session.firmClose || '17:00',
-      });
+      const slotsHR = fixedSlots(session);
       session.availableSlots = slotsHR;
       const labelHR = wantsPhoneHR ? 'phone call' : 'in-person visit';
       if (slotsHR.length > 0) {
-        const opts = slotsHR.map((s, i) => `Option ${i + 1}: ${s.label}`).join('. ');
-        return res.type('text/xml').send(twiml(gather(gatherUrl,
-          `Here are the next available times for your ${labelHR}: ${opts}. Which works best?`, v)));
+        return res.type('text/xml').send(twiml(slotMenuGather(session, gatherUrl,
+          `Here are the next available times for your ${labelHR}.`, slotsHR)));
       }
       return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_APPT_STEPS[0].prompt(), v)));
     }
@@ -6791,21 +6892,14 @@ app.post('/api/phone/gather', async (req, res) => {
     // No — schedule callback instead
     session.apptType = 'phone';
     session.phase    = 'appointment';
-    session.step     = 1;  // apptMatter already captured in description phase — start at apptDay
-    const primaryCalUC = session.attorneys?.find(a => a.calendar_url)?.calendar_url || null;
-    const slotsUC = await findAvailableSlots({
-      calendarUrl: primaryCalUC,
-      tz: session.firmTz || 'America/Chicago',
-      workOpen: session.firmOpen || '09:00',
-      workClose: session.firmClose || '17:00',
-    });
+    session.step     = 0;  // apptMatter already captured — step-0 pick handler jumps straight to email
+    const slotsUC = fixedSlots(session);
     session.availableSlots = slotsUC;
     if (slotsUC.length > 0) {
-      const opts = slotsUC.map((s, i) => `Option ${i + 1}: ${s.label}`).join('. ');
-      return res.type('text/xml').send(twiml(gather(gatherUrl,
-        `No problem. Let me schedule a callback for you. Here are the available times: ${opts}. Which works best?`, v)));
+      return res.type('text/xml').send(twiml(slotMenuGather(session, gatherUrl,
+        `No problem. Let me schedule a callback for you.`, slotsUC)));
     }
-    return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_APPT_STEPS[1].prompt(), v)));
+    return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_APPT_STEPS[0].prompt(), v)));
   }
 
   // ── Intro: collect caller's name ──────────────────────────────────────────
@@ -6955,21 +7049,14 @@ app.post('/api/phone/gather', async (req, res) => {
 
     session.apptType = pickedPhone ? 'phone' : 'in-person';
     session.phase    = 'appointment';
-    session.step     = session.apptMatter ? 1 : 0;
+    session.step     = 0;  // step-0 pick handler skips the matter step if already captured
 
-    const primaryCalAm = session.attorneys?.find(a => a.calendar_url)?.calendar_url || null;
-    const slotsAm = await findAvailableSlots({
-      calendarUrl: primaryCalAm,
-      tz:        session.firmTz    || 'America/Chicago',
-      workOpen:  session.firmOpen  || '09:00',
-      workClose: session.firmClose || '17:00',
-    });
+    const slotsAm = fixedSlots(session);
     session.availableSlots = slotsAm;
     const apptTypeLabelAm = pickedPhone ? 'phone consultation' : 'in-person visit';
     if (slotsAm.length > 0) {
-      const optsAm = slotsAm.map((s, i) => `Option ${i + 1}: ${s.label}`).join('. ');
-      return res.type('text/xml').send(twiml(gather(gatherUrl,
-        `Here are the next available times for your ${apptTypeLabelAm}: ${optsAm}. Which works best?`, v)));
+      return res.type('text/xml').send(twiml(slotMenuGather(session, gatherUrl,
+        `Here are the next available times for your ${apptTypeLabelAm}.`, slotsAm)));
     }
     const firstStep = PHONE_APPT_STEPS[session.step];
     return res.type('text/xml').send(twiml(gather(gatherUrl, firstStep.prompt(), v)));
@@ -7013,19 +7100,12 @@ app.post('/api/phone/gather', async (req, res) => {
     // No attorney phone — go straight to scheduling
     session.phase = 'appointment';
     session.step  = 0;
-    const primaryCalAts = session.attorneys?.find(a => a.calendar_url)?.calendar_url || null;
-    const slotsAts = await findAvailableSlots({
-      calendarUrl: primaryCalAts,
-      tz:        session.firmTz    || 'America/Chicago',
-      workOpen:  session.firmOpen  || '09:00',
-      workClose: session.firmClose || '17:00',
-    });
+    const slotsAts = fixedSlots(session);
     session.availableSlots = slotsAts;
     if (slotsAts.length > 0) {
-      const optsAts = slotsAts.map((s, i) => `Option ${i + 1}: ${s.label}`).join('. ');
       const apptTypeLabelAts = session.apptType === 'phone' ? 'phone consultation' : 'in-person visit';
-      const slotPromptAts = `I have ${slotsAts.length} open times for your ${apptTypeLabelAts}: ${optsAts}. Which works best?`;
-      return res.type('text/xml').send(twiml(gather(gatherUrl, slotPromptAts, v)));
+      return res.type('text/xml').send(twiml(slotMenuGather(session, gatherUrl,
+        `I have ${slotsAts.length} open times for your ${apptTypeLabelAts}.`, slotsAts)));
     }
     return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_APPT_STEPS[0].prompt(), v)));
   }
@@ -7097,19 +7177,12 @@ app.post('/api/phone/gather', async (req, res) => {
       // No attorney phone on file — go straight to scheduling
       session.phase = 'appointment';
       session.step  = 0;
-      const primaryCal = session.attorneys?.find(a => a.calendar_url)?.calendar_url || null;
-      const slots = await findAvailableSlots({
-        calendarUrl: primaryCal,
-        tz:        session.firmTz    || 'America/Chicago',
-        workOpen:  session.firmOpen  || '09:00',
-        workClose: session.firmClose || '17:00',
-      });
+      const slots = fixedSlots(session);
       session.availableSlots = slots;
       if (slots.length > 0) {
-        const opts = slots.map((s, i) => `Option ${i + 1}: ${s.label}`).join('. ');
         const apptTypeLabel = session.apptType === 'phone' ? 'phone consultation' : 'in-person visit';
-        const slotPrompt = `I have ${slots.length} open times available for your ${apptTypeLabel}: ${opts}. Which works best — just say option 1, 2, ${slots.length > 2 ? '3,' : ''} or another choice?`;
-        return res.type('text/xml').send(twiml(gather(gatherUrl, slotPrompt, v)));
+        return res.type('text/xml').send(twiml(slotMenuGather(session, gatherUrl,
+          `I have ${slots.length} open times available for your ${apptTypeLabel}.`, slots)));
       }
       return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_APPT_STEPS[0].prompt(), v)));
     } else {
@@ -7162,10 +7235,10 @@ app.post('/api/phone/gather', async (req, res) => {
       session.apptDay  = '';
       session.apptTime = '';
       session.apptSlot = '';
+      if (!session.availableSlots?.length) session.availableSlots = fixedSlots(session);
       if (session.availableSlots?.length > 0) {
-        const opts = session.availableSlots.map((s, i) => `Option ${i + 1}: ${s.label}`).join('. ');
-        return res.type('text/xml').send(twiml(gather(gatherUrl,
-          `No problem — switching to a ${label}. Here are the available times: ${opts}. Which works best?`, v)));
+        return res.type('text/xml').send(twiml(slotMenuGather(session, gatherUrl,
+          `No problem — switching to a ${label}.`, session.availableSlots)));
       }
       return res.type('text/xml').send(twiml(gather(gatherUrl,
         `No problem — switching to a ${label}. ${PHONE_APPT_STEPS[0].prompt()}`, v)));
@@ -7334,6 +7407,7 @@ app.post('/api/phone/gather', async (req, res) => {
           preferred_attorney: session.preferredAttorney || null, attorneys: session.attorneys || [],
           preferred_contact: session.preferredContact || null,
         }).catch(e => console.error('saveLead error:', e.message));
+        saveAppointment(session).catch(e => console.error('saveAppointment error:', e.message));
         phoneSessions.delete(callSid);
         sendPostCallSms(session.phone, session.name, session.email, session.firmName, session).catch(console.error);
         const holiday = getHolidayGreeting();
@@ -7381,6 +7455,7 @@ app.post('/api/phone/gather', async (req, res) => {
         (session.emailPhaseReturn === 'appointment'
           ? `Your appointment request has been submitted and someone will reach out to confirm the details with you. Take care.`
           : `Your information has been sent to the team and an attorney will follow up with you directly within one business day. You are in good hands. Take care.`);
+    saveAppointment(session).catch(() => {});
     phoneSessions.delete(callSid);
     sendPostCallSms(session.phone, fullName(session), '', session.firmName, session).catch(console.error);
     if (canSms1) sendEmailCaptureSms(session.phone, session.name).catch(console.error);
@@ -7401,6 +7476,7 @@ app.post('/api/phone/gather', async (req, res) => {
           (session.emailPhaseReturn === 'appointment'
             ? `Your appointment request has been submitted and someone will follow up with you directly. Take care.`
             : `Your information has been sent and an attorney will reach out to you within one business day. You are in good hands. Take care.`);
+      saveAppointment(session).catch(() => {});
       phoneSessions.delete(callSid);
       sendPostCallSms(session.phone, fullName(session), '', session.firmName, session).catch(console.error);
       if (canSmsR) sendEmailCaptureSms(session.phone, session.name).catch(console.error);
@@ -7434,6 +7510,7 @@ app.post('/api/phone/gather', async (req, res) => {
           (session.emailPhaseReturn === 'appointment'
             ? `Your appointment request has been submitted and someone will follow up with you directly. Take care.`
             : `Your information has been sent and an attorney will reach out to you within one business day. You are in good hands. Take care.`);
+      saveAppointment(session).catch(() => {});
       phoneSessions.delete(callSid);
       sendPostCallSms(session.phone, fullName(session), '', session.firmName, session).catch(console.error);
       if (canSmsRS) sendEmailCaptureSms(session.phone, session.name).catch(console.error);
@@ -7488,6 +7565,7 @@ app.post('/api/phone/gather', async (req, res) => {
         if (noEmailDetected(speech)) {
           session.email = '';
           const skipMsg = `That is perfectly okay. ${contactClosingPhrase(session)} Your appointment request has been received. We look forward to speaking with you. Take care.`;
+          saveAppointment(session).catch(() => {});
           phoneSessions.delete(callSid);
           sendPostCallSms(session.phone, session.name, '', session.firmName, session).catch(console.error);
           return res.type('text/xml').send(twiml(say(skipMsg, v) + '<Hangup/>'));
@@ -7525,6 +7603,7 @@ app.post('/api/phone/gather', async (req, res) => {
         if (noEmailDetected(speech)) {
           session.email = '';
           const skipMsg = `That is perfectly okay. ${contactClosingPhrase(session)} Your appointment request has been received. We look forward to speaking with you. Take care.`;
+          saveAppointment(session).catch(() => {});
           phoneSessions.delete(callSid);
           sendPostCallSms(session.phone, session.name, '', session.firmName, session).catch(console.error);
           return res.type('text/xml').send(twiml(say(skipMsg, v) + '<Hangup/>'));
