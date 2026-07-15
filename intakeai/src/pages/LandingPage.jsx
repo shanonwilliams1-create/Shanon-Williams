@@ -243,7 +243,10 @@ export default function LandingPage() {
             <span className="font-bold text-white">IntakeAI</span>
           </div>
           <p className="text-xs text-gray-600">© {new Date().getFullYear()} IntakeAI. All rights reserved.</p>
-          <div className="flex gap-4 text-xs text-gray-600">
+          <div className="flex flex-wrap justify-center gap-4 text-xs text-gray-600">
+            <a href="/policy" className="hover:text-white transition-colors">Privacy Policy</a>
+            <a href="/terms" className="hover:text-white transition-colors">Terms</a>
+            <a href="/sms-consent" className="hover:text-white transition-colors">SMS Policy</a>
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
             <a href="mailto:sales@myintakeai.com" className="hover:text-white transition-colors">sales@myintakeai.com</a>
           </div>

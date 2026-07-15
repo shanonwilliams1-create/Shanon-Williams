@@ -12166,7 +12166,7 @@ app.get('/policy', (_req, res) => {
   <h2>9. Contact Us</h2>
   <p>For privacy-related questions: <a href="mailto:support@myintakeai.com">support@myintakeai.com</a></p>
 
-  <div class="footer">© ${new Date().getFullYear()} IntakeAI. All rights reserved. &nbsp;·&nbsp; <a href="/terms">Terms of Service</a></div>
+  <div class="footer">© ${new Date().getFullYear()} IntakeAI. All rights reserved. &nbsp;·&nbsp; <a href="/terms">Terms of Service</a> &nbsp;·&nbsp; <a href="/sms-consent">SMS Policy</a></div>
 </div></body></html>`);
 });
 
@@ -12206,7 +12206,40 @@ app.get('/terms', (_req, res) => {
   <h2>10. Contact Us</h2>
   <p>For questions about these Terms: <a href="mailto:support@myintakeai.com">support@myintakeai.com</a></p>
 
-  <div class="footer">© ${new Date().getFullYear()} IntakeAI. All rights reserved. &nbsp;·&nbsp; <a href="/policy">Privacy Policy</a></div>
+  <div class="footer">© ${new Date().getFullYear()} IntakeAI. All rights reserved. &nbsp;·&nbsp; <a href="/policy">Privacy Policy</a> &nbsp;·&nbsp; <a href="/sms-consent">SMS Policy</a></div>
+</div></body></html>`);
+});
+
+// SMS consent / messaging policy — the standalone page Twilio toll-free
+// verification links to. /messaging-policy is an alias for the same page.
+app.get(['/sms-consent', '/messaging-policy'], (_req, res) => {
+  res.type('text/html').send(`<!doctype html><html lang="en"><head>${LEGAL_STYLE}<title>SMS Messaging Policy — IntakeAI</title></head><body>
+<div class="wrap">
+  <h1>SMS Messaging Policy</h1>
+  <p class="sub">IntakeAI &nbsp;·&nbsp; Last updated: ${new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})}</p>
+
+  <h2>1. Consent to Receive Text Messages</h2>
+  <p>By providing your phone number during a call to our intake service, you consent to receive text messages (SMS) from IntakeAI at that number. Consent is not a condition of any purchase.</p>
+
+  <h2>2. What Messages You Will Receive</h2>
+  <p>Texts are contact and appointment confirmations and follow-up communications about the inquiry you made during your call. We do not send marketing or promotional text messages.</p>
+
+  <h2>3. Message Frequency</h2>
+  <p>Message frequency varies depending on your inquiry and any follow-up needed.</p>
+
+  <h2>4. Message and Data Rates</h2>
+  <p>Message and data rates may apply. Please check with your mobile carrier for details about your plan.</p>
+
+  <h2>5. Opt Out and Help</h2>
+  <p>You can opt out at any time by replying <strong>STOP</strong> to any message; you will receive one final message confirming that you have been unsubscribed, and no further texts will be sent. For help, reply <strong>HELP</strong> or contact us at <a href="mailto:support@myintakeai.com">support@myintakeai.com</a>.</p>
+
+  <h2>6. Privacy</h2>
+  <p>Your information is handled in accordance with our <a href="/policy">Privacy Policy</a>. We do not sell or share mobile information with third parties for their marketing purposes.</p>
+
+  <h2>7. Contact Us</h2>
+  <p>For questions about our messaging program: <a href="mailto:support@myintakeai.com">support@myintakeai.com</a></p>
+
+  <div class="footer">© ${new Date().getFullYear()} IntakeAI. All rights reserved. &nbsp;·&nbsp; <a href="/policy">Privacy Policy</a> &nbsp;·&nbsp; <a href="/terms">Terms of Service</a></div>
 </div></body></html>`);
 });
 
