@@ -3162,6 +3162,34 @@ async function streamCompleteShell(session, callSid) {
   return { text: closing, hangup: true };
 }
 
+// §2→§3 — a warm, human reply after the caller says why they're calling, before
+// moving on. Empathy for their SITUATION, tuned to the kind of matter, but NEVER
+// a judgment of the case: no comment on fault, guilt, blame, or how strong it is.
+// For criminal matters especially, "I'm sorry" could read as presuming guilt, so
+// it's steady and supportive instead. Reassure — never promise an outcome.
+function comfortLine(session) {
+  const c = (session.caseType || '').toLowerCase();
+  if (/accident|crash|wreck|injur|hurt|hospital|fell|fall|slip|bit/.test(c))
+    return P(session,
+      `I'm so sorry you're going through this — that sounds really difficult.`,
+      `Lamento mucho que esté pasando por esto — sé que es muy difícil.`);
+  if (/arrest|charge|criminal|dui|dwi|jail|police|court|ticket|warrant/.test(c))
+    return P(session,
+      `Thank you for telling me. I know this is a stressful situation, and you don't have to face it alone.`,
+      `Gracias por contarme. Sé que es una situación estresante, y no tiene que enfrentarla solo.`);
+  if (/divorce|custody|child|family|spouse|marriage|separation|support/.test(c))
+    return P(session,
+      `I'm sorry you're dealing with this — I know it's a hard time.`,
+      `Lamento que esté pasando por esto — sé que es un momento difícil.`);
+  if (/will|estate|probate|death|passed|died|inherit|deceased/.test(c))
+    return P(session,
+      `I'm sorry for what you're going through.`,
+      `Lamento lo que está pasando.`);
+  return P(session,
+    `Thank you for sharing that — I understand this is important.`,
+    `Gracias por compartir eso — entiendo que esto es importante.`);
+}
+
 async function processStreamIntake(session, speech, callSid) {
   // Silence guard
   if (!speech || speech.length < 2) {
@@ -3213,13 +3241,17 @@ async function processStreamIntake(session, speech, callSid) {
       }
       session.caseType = speech;
       session.phase    = 'name';
-      // §3 scope check needs the firm's practice areas and their own out-of-scope
-      // wording (build step 4). Until then Rachel acknowledges WITHOUT asserting
-      // the office handles the matter — the script forbids implying that.
-      return { text: P(session,
-        `Thank you. May I have your first and last name?`,
-        `Gracias. ¿Me puede dar su nombre y apellido?`
-      )};
+      // Warm reply → reassurance → move on. The reassurance deliberately does NOT
+      // assert the firm handles this matter — the per-firm practice-area /
+      // out-of-scope filter (script §3, build step 6) isn't wired yet, so claiming
+      // scope for every caller would tell out-of-scope callers they're handled
+      // when they may not be. Restore "that's the kind of matter our attorneys
+      // handle" once §3 lands. Reassurance only — no promise of any outcome.
+      return { text:
+        comfortLine(session) + ' ' + P(session,
+          `I've got that down, and someone from our office will reach out to you. May I have your first and last name?`,
+          `Ya lo anoté, y alguien de nuestra oficina se comunicará con usted. ¿Me puede dar su nombre y apellido?`
+        )};
     }
 
     // ── §4 Name ──────────────────────────────────────────────────────────────
