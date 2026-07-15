@@ -3378,6 +3378,10 @@ function setupStreamWss(wss) {
     let callSid = null, streamSid = null, session = null;
     let dgWs = null, dgReady = false, listening = false, processing = false;
     let pendingTranscript = '', markResolver = null, dgKaTimer = null;
+    // Barge-in: caller talks over Rachel → she stops instantly and listens.
+    let speaking = false;       // true while TTS frames are being streamed out
+    let bargeRequested = false; // set the moment caller speech is detected mid-speak
+    let speakStartAt = 0;       // ms; a short guard so her own onset can't self-trigger
 
     const log = (msg) => console.log(`[stream:${(callSid || '??????').slice(-6)}] ${msg}`);
 
@@ -3394,7 +3398,9 @@ function setupStreamWss(wss) {
       const params = new URLSearchParams({
         encoding: 'mulaw', sample_rate: '8000', channels: '1',
         model: 'nova-2', language: dgLang,
-        smart_format: 'true', endpointing: '700', interim_results: 'false',
+        // interim_results is ON for barge-in: we need the caller's first words
+        // while Rachel is still talking, not only at the endpoint.
+        smart_format: 'true', endpointing: '700', interim_results: 'true',
       });
       const dg = new WsClient(`wss://api.deepgram.com/v1/listen?${params}`, {
         headers: { Authorization: `Token ${DEEPGRAM_API_KEY}` },
@@ -3404,8 +3410,31 @@ function setupStreamWss(wss) {
         try {
           const msg = JSON.parse(data.toString());
           if (msg.type !== 'Results') return;
-          const t = msg.channel?.alternatives?.[0]?.transcript || '';
-          if (t) pendingTranscript += (pendingTranscript ? ' ' : '') + t;
+          const t = (msg.channel?.alternatives?.[0]?.transcript || '').trim();
+
+          // ── Barge-in ──────────────────────────────────────────────────────
+          // Caller speaks while Rachel is talking → stop her instantly. Fire on
+          // the first real words (interim OR final), after a short guard so the
+          // onset of her own audio bleeding back can't self-trigger. The `clear`
+          // event flushes the audio Twilio has buffered but not yet played — the
+          // frame-send loop in speak() halts on the same flag.
+          if (t && speaking && !bargeRequested && t.length >= BARGE_MIN_CHARS
+              && (Date.now() - speakStartAt) > BARGE_GUARD_MS) {
+            bargeRequested = true;
+            try { ws.send(JSON.stringify({ event: 'clear', streamSid })); } catch {}
+            // Release speak()'s mark-wait NOW. All frames were already queued to
+            // Twilio in one burst, so `clear` (not the send-loop guard) is what
+            // stops playback — but speak() is parked awaiting a mark echo that
+            // will never come for flushed audio. Without this it would hang for
+            // the full fallback timeout before Rachel starts listening.
+            if (markResolver) { markResolver(); markResolver = null; }
+            log(`barge-in: "${t.slice(0, 40)}"`);
+          }
+
+          // Only accumulate FINAL segments. Interims are provisional and would
+          // otherwise pile duplicate words into the transcript.
+          if (t && msg.is_final) pendingTranscript += (pendingTranscript ? ' ' : '') + t;
+
           if (msg.speech_final && pendingTranscript.trim() && !processing) {
             const speech = pendingTranscript.trim();
             pendingTranscript = '';
@@ -3424,10 +3453,17 @@ function setupStreamWss(wss) {
     // punctuation trick. The spelling menu is unusable without it (§4).
     const PAUSE_MS = 700;
 
+    // Barge-in tuning.
+    const BARGE_MIN_CHARS = 2;   // ignore single stray letters / clicks
+    const BARGE_GUARD_MS  = 350; // don't let the first ~third of a second self-trigger
+
     const speak = async (text) => {
       if (!streamSid || !text || ws.readyState !== 1) return;
       log(`speak: ${text.slice(0, 70)}`);
       listening = false;
+      speaking = true;
+      bargeRequested = false;
+      speakStartAt = Date.now();
       startDgKa();
       try {
         const CHUNK    = 160; // 20ms @ 8kHz
@@ -3435,7 +3471,7 @@ function setupStreamWss(wss) {
 
         const sendBuf = (buf) => {
           for (let i = 0; i < buf.length; i += CHUNK) {
-            if (ws.readyState !== 1) return false;
+            if (ws.readyState !== 1 || bargeRequested) return false; // caller cut in → stop now
             ws.send(JSON.stringify({ event: 'media', streamSid, media: { payload: buf.slice(i, i + CHUNK).toString('base64') } }));
           }
           totalBytes += buf.length;
@@ -3463,22 +3499,28 @@ function setupStreamWss(wss) {
           return { audio: await fetchOnce(p) };
         }));
 
+        let barged = false;
         for (const r of resolved) {
           const buf = r.silenceMs != null
             ? Buffer.alloc(8 * r.silenceMs, 0xFF) // mulaw silence, 8 bytes/ms
             : r.audio;
-          if (!sendBuf(buf)) return;
+          if (!sendBuf(buf)) { barged = bargeRequested; break; }
         }
 
-        // Mark — Twilio echoes when it finishes playing all buffered audio up to this point
-        ws.send(JSON.stringify({ event: 'mark', streamSid, mark: { name: `s${Date.now()}` } }));
-        const durationMs = Math.ceil(totalBytes / 8000 * 1000);
-        await Promise.race([
-          new Promise(r => { markResolver = r; }),
-          new Promise(r => setTimeout(r, durationMs + 5000)),
-        ]);
-        markResolver = null;
+        // Barged: Twilio's buffer was already flushed by the `clear` event, and
+        // no mark is coming for audio we never sent. Don't wait on one.
+        if (!barged && ws.readyState === 1) {
+          // Mark — Twilio echoes when it finishes playing all buffered audio up to this point
+          ws.send(JSON.stringify({ event: 'mark', streamSid, mark: { name: `s${Date.now()}` } }));
+          const durationMs = Math.ceil(totalBytes / 8000 * 1000);
+          await Promise.race([
+            new Promise(r => { markResolver = r; }),
+            new Promise(r => setTimeout(r, durationMs + 5000)),
+          ]);
+          markResolver = null;
+        }
       } catch (e) { log(`speak err: ${e.message}`); }
+      speaking = false;
       stopDgKa();
       if (ws.readyState === 1) listening = true;
     };
@@ -3581,7 +3623,11 @@ function setupStreamWss(wss) {
         }
 
         if (msg.event === 'media' && msg.media.track === 'inbound') {
-          if (listening && dgReady && dgWs?.readyState === 1) {
+          // Forward the caller's audio to Deepgram AT ALL TIMES, including while
+          // Rachel is speaking — that is what makes barge-in possible. The old
+          // `listening` gate muted the caller during playback (half-duplex), so
+          // she finished her whole prompt before hearing them.
+          if (dgReady && dgWs?.readyState === 1) {
             dgWs.send(Buffer.from(msg.media.payload, 'base64'));
           }
         }
