@@ -3322,17 +3322,17 @@ async function processStreamIntake(session, speech, callSid) {
       }
       if (saidYes(speech)) {
         session.callbackPhone = session.phone;
-        return { text: nextStepPrompt(session) };
+        return await streamCompleteShell(session, callSid);
       }
       const digits = (speech.match(/\d/g) || []).join('');
       if (digits.length >= 10) {
         session.callbackPhone = digits.slice(-10);
-        return { text: nextStepPrompt(session) };
+        return await streamCompleteShell(session, callSid);
       }
       session.phoneAttempts = (session.phoneAttempts || 0) + 1;
       if (session.phoneAttempts >= 2) {
         session.callbackPhone = session.phone; // fall back to the ANI, keep moving
-        return { text: nextStepPrompt(session) };
+        return await streamCompleteShell(session, callSid);
       }
       return { text: phoneConfirmPrompt(session) };
     }
@@ -3341,12 +3341,12 @@ async function processStreamIntake(session, speech, callSid) {
       const digits = (speech.match(/\d/g) || []).join('');
       if (digits.length >= 10) {
         session.callbackPhone = digits.slice(-10);
-        return { text: nextStepPrompt(session) };
+        return await streamCompleteShell(session, callSid);
       }
       session.phoneAttempts = (session.phoneAttempts || 0) + 1;
       if (session.phoneAttempts >= 2) {
         session.callbackPhone = session.phone;
-        return { text: nextStepPrompt(session) };
+        return await streamCompleteShell(session, callSid);
       }
       return { text: P(session,
         `Sorry — could you say the ten digits slowly?`,
@@ -3355,6 +3355,10 @@ async function processStreamIntake(session, speech, callSid) {
     }
 
     // ── §6 What happens next ─────────────────────────────────────────────────
+    // DORMANT (leads-only): phone_confirm/phone_collect now go straight to the
+    // closing via streamCompleteShell, so these phases and nextStepPrompt() are no
+    // longer reached on a live call. Left in place — like the appointment/slot code
+    // — so scheduling and live transfer can be switched back on as a paid upgrade.
     case 'attorney_now': {
       if (saidYes(speech)) {
         const atty = (session.attorneys || []).find(a => a.phone);
