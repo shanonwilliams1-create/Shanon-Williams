@@ -3379,9 +3379,10 @@ function setupStreamWss(wss) {
     let dgWs = null, dgReady = false, listening = false, processing = false;
     let pendingTranscript = '', markResolver = null, dgKaTimer = null;
     // Barge-in: caller talks over Rachel → she stops instantly and listens.
-    let speaking = false;       // true while TTS frames are being streamed out
-    let bargeRequested = false; // set the moment caller speech is detected mid-speak
-    let speakStartAt = 0;       // ms; a short guard so her own onset can't self-trigger
+    let speaking = false;            // true while TTS frames are being streamed out
+    let bargeRequested = false;      // set the moment caller speech is detected mid-speak
+    let speakStartAt = 0;            // ms; a short guard so her own onset can't self-trigger
+    let currentWords = new Set();    // words in Rachel's current line — to reject her own echo
 
     const log = (msg) => console.log(`[stream:${(callSid || '??????').slice(-6)}] ${msg}`);
 
@@ -3411,29 +3412,44 @@ function setupStreamWss(wss) {
           const msg = JSON.parse(data.toString());
           if (msg.type !== 'Results') return;
           const t = (msg.channel?.alternatives?.[0]?.transcript || '').trim();
+          const words = t ? t.split(/\s+/).filter(Boolean) : [];
 
-          // ── Barge-in ──────────────────────────────────────────────────────
-          // Caller speaks while Rachel is talking → stop her instantly. Fire on
-          // the first real words (interim OR final), after a short guard so the
-          // onset of her own audio bleeding back can't self-trigger. The `clear`
-          // event flushes the audio Twilio has buffered but not yet played — the
-          // frame-send loop in speak() halts on the same flag.
-          if (t && speaking && !bargeRequested && t.length >= BARGE_MIN_CHARS
-              && (Date.now() - speakStartAt) > BARGE_GUARD_MS) {
-            bargeRequested = true;
-            try { ws.send(JSON.stringify({ event: 'clear', streamSid })); } catch {}
-            // Release speak()'s mark-wait NOW. All frames were already queued to
-            // Twilio in one burst, so `clear` (not the send-loop guard) is what
-            // stops playback — but speak() is parked awaiting a mark echo that
-            // will never come for flushed audio. Without this it would hang for
-            // the full fallback timeout before Rachel starts listening.
-            if (markResolver) { markResolver(); markResolver = null; }
-            log(`barge-in: "${t.slice(0, 40)}"`);
+          // ── Self-echo rejection ─────────────────────────────────────────────
+          // STT runs while Rachel is talking (that is what enables barge-in), so
+          // her own voice echoing back on the inbound track — PSTN line echo, or
+          // acoustic echo on speakerphone — gets transcribed too. If every word
+          // is already in the line she is currently speaking, it is her, not the
+          // caller. Ignore it completely: no barge, no transcript. Without this
+          // she barges herself, `clear`s mid-word, and the stray final drives a
+          // new prompt — a self-chopping loop that sounds like badly broken audio.
+          const selfEcho = speaking && words.length > 0 &&
+            words.every(w => currentWords.has(w.toLowerCase().replace(/[^a-z]/g, '')));
+
+          if (!selfEcho) {
+            // ── Barge-in ──────────────────────────────────────────────────────
+            // Fire on a CONFIDENT, endpointed segment (is_final) of at least two
+            // words — not a bare interim — past a short onset guard. That
+            // combination filters echo blips and line noise while still catching
+            // a real interruption. `clear` flushes the audio Twilio has buffered
+            // but not yet played; the send loop halts on the same flag.
+            if (speaking && !bargeRequested && msg.is_final
+                && words.length >= BARGE_MIN_WORDS
+                && (Date.now() - speakStartAt) > BARGE_GUARD_MS) {
+              bargeRequested = true;
+              try { ws.send(JSON.stringify({ event: 'clear', streamSid })); } catch {}
+              // Release speak()'s mark-wait NOW. All frames were already queued to
+              // Twilio in one burst, so `clear` (not the send-loop guard) is what
+              // stops playback — but speak() is parked awaiting a mark echo that
+              // will never come for flushed audio. Without this it would hang for
+              // the full fallback timeout before Rachel starts listening.
+              if (markResolver) { markResolver(); markResolver = null; }
+              log(`barge-in: "${t.slice(0, 40)}"`);
+            }
+
+            // Only accumulate FINAL segments. Interims are provisional and would
+            // otherwise pile duplicate words into the transcript.
+            if (t && msg.is_final) pendingTranscript += (pendingTranscript ? ' ' : '') + t;
           }
-
-          // Only accumulate FINAL segments. Interims are provisional and would
-          // otherwise pile duplicate words into the transcript.
-          if (t && msg.is_final) pendingTranscript += (pendingTranscript ? ' ' : '') + t;
 
           if (msg.speech_final && pendingTranscript.trim() && !processing) {
             const speech = pendingTranscript.trim();
@@ -3454,7 +3470,7 @@ function setupStreamWss(wss) {
     const PAUSE_MS = 700;
 
     // Barge-in tuning.
-    const BARGE_MIN_CHARS = 2;   // ignore single stray letters / clicks
+    const BARGE_MIN_WORDS = 2;   // a confident 2+ word segment, not a blip
     const BARGE_GUARD_MS  = 350; // don't let the first ~third of a second self-trigger
 
     const speak = async (text) => {
@@ -3464,6 +3480,9 @@ function setupStreamWss(wss) {
       speaking = true;
       bargeRequested = false;
       speakStartAt = Date.now();
+      // Remember every word (and spelled letter) she is about to say, so the
+      // Deepgram handler can recognise her own echo and refuse to barge on it.
+      currentWords = new Set(String(text).replace(PAUSE_SPLIT_RE, ' ').toLowerCase().match(/[a-z]+/g) || []);
       startDgKa();
       try {
         const CHUNK    = 160; // 20ms @ 8kHz
