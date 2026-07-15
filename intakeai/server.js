@@ -2964,20 +2964,31 @@ function namePickPrompt(session) {
   );
 }
 
-// §5 — Twilio already handed us the number they called from. Confirm it; don't
-// ask cold.
+// Speak a phone number as grouped digits — "5 1 2, 5 5 5, 0 1 3 7" — which reads
+// cleanly over a phone line, the same reason names are spelled letter by letter.
+// Commas give the TTS a natural beat between groups.
+function sayNumber(phone) {
+  const d = (phone || '').replace(/\D/g, '').slice(-10);
+  if (d.length !== 10) return d.split('').join(' ');
+  const g = (s) => s.split('').join(' ');
+  return `${g(d.slice(0, 3))}, ${g(d.slice(3, 6))}, ${g(d.slice(6))}`;
+}
+
+// §5 — Twilio already handed us the number they called from (caller ID). Read the
+// WHOLE number back so the caller can confirm it; only ask cold if it's missing
+// (anonymous / blocked caller ID). yes → move on; no or a different number → collect.
 function phoneConfirmPrompt(session) {
-  const last4 = (session.phone || '').replace(/\D/g, '').slice(-4);
-  if (!last4) {
+  const digits = (session.phone || '').replace(/\D/g, '');
+  if (digits.length < 10) {
     return P(session,
       `What's the best number to reach you?`,
       `¿Cuál es el mejor número para comunicarnos con usted?`
     );
   }
-  const spoken = last4.split('').join(' ');
+  const spoken = sayNumber(digits);
   return P(session,
-    `Is the number you're calling from, ending in ${spoken}, the best number to reach you?`,
-    `¿El número desde el que llama, terminado en ${spoken}, es el mejor número para comunicarnos con usted?`
+    `Is ${spoken} the best number to reach you on?`,
+    `¿Es ${spoken} el mejor número para comunicarnos con usted?`
   );
 }
 
