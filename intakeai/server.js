@@ -2585,38 +2585,6 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
 
 
 
-// Standard PCM WAV at 8kHz mono 16-bit — universally handled by Twilio, no non-PCM parsing needed.
-// Twilio transcodes PCM 8kHz → G.711 with no resampling (trivial encoding step only).
-function buildPcm8kWav(pcm8k) {
-  const hdr = Buffer.allocUnsafe(44);
-  hdr.write('RIFF', 0, 'ascii');
-  hdr.writeUInt32LE(36 + pcm8k.length, 4);
-  hdr.write('WAVE', 8, 'ascii');
-  hdr.write('fmt ', 12, 'ascii');
-  hdr.writeUInt32LE(16, 16);     // standard PCM fmt = 16 bytes (no cbSize needed)
-  hdr.writeUInt16LE(1, 20);      // WAVE_FORMAT_PCM
-  hdr.writeUInt16LE(1, 22);      // mono
-  hdr.writeUInt32LE(8000, 24);   // sample rate
-  hdr.writeUInt32LE(16000, 28);  // byte rate (8000 × 2 bytes)
-  hdr.writeUInt16LE(2, 32);      // block align (2 bytes per 16-bit sample)
-  hdr.writeUInt16LE(16, 34);     // 16-bit
-  hdr.write('data', 36, 'ascii');
-  hdr.writeUInt32LE(pcm8k.length, 40);
-  return Buffer.concat([hdr, pcm8k]);
-}
-
-// Downsample 16kHz 16-bit PCM → 8kHz 16-bit PCM by averaging pairs (box filter, 2:1)
-function downsample16kTo8k(pcm16) {
-  const n = Math.floor(pcm16.length / 4);
-  const out = Buffer.allocUnsafe(n * 2);
-  for (let i = 0; i < n; i++) {
-    const s0 = pcm16.readInt16LE(i * 4);
-    const s1 = pcm16.readInt16LE(i * 4 + 2);
-    out.writeInt16LE(Math.round((s0 + s1) / 2), i * 2);
-  }
-  return out;
-}
-
 // MULAW WAV container with correct 18-byte fmt chunk (non-PCM requires cbSize)
 function buildMulawWav(mulawData) {
   const hdr = Buffer.allocUnsafe(46);
@@ -2679,9 +2647,12 @@ async function fetchTtsEntry(text) {
       const ct  = r.headers.get('content-type') || '';
       const raw = Buffer.from(await r.arrayBuffer());
       if (!ct.includes('mpeg') && !ct.includes('mp3') && !looksLikeMp3(raw)) {
-        const isWav = raw.length >= 4 && raw.toString('ascii', 0, 4) === 'RIFF';
-        console.log(`[tts] ulaw_8000 OK bytes=${raw.length} isWav=${isWav}`);
-        return { buf: isWav ? raw : buildMulawWav(raw), mime: 'audio/wav' };
+        // Normalize by what was ACTUALLY returned (see toMulaw8k), then wrap in a
+        // correct μ-law WAV — a PCM or off-rate response can't be served to <Play>
+        // as mislabeled μ-law.
+        const mulaw = toMulaw8k(raw, 'ulaw_8000');
+        console.log(`[tts] ulaw_8000 OK bytes=${raw.length} → ${mulaw.length} mulaw`);
+        return { buf: buildMulawWav(mulaw), mime: 'audio/wav' };
       }
       console.warn(`[tts] ulaw_8000 returned MP3 (ct="${ct}") — falling back to pcm_16000`);
     } else {
@@ -2696,9 +2667,9 @@ async function fetchTtsEntry(text) {
       const ct  = r.headers.get('content-type') || '';
       const raw = Buffer.from(await r.arrayBuffer());
       if (!ct.includes('mpeg') && !ct.includes('mp3') && !looksLikeMp3(raw)) {
-        const pcm8k = downsample16kTo8k(raw);
-        console.log(`[tts] pcm_16000 OK bytes=${raw.length} → pcm8k ${pcm8k.length} bytes`);
-        return { buf: buildPcm8kWav(pcm8k), mime: 'audio/wav' };
+        const mulaw = toMulaw8k(raw, 'pcm_16000');
+        console.log(`[tts] pcm_16000 OK bytes=${raw.length} → ${mulaw.length} mulaw`);
+        return { buf: buildMulawWav(mulaw), mime: 'audio/wav' };
       }
       console.warn(`[tts] pcm_16000 returned MP3 (ct="${ct}") — falling back to mp3`);
     } else {
