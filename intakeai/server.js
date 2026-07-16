@@ -2752,18 +2752,6 @@ const phoneSessions = new Map();
 // ── Media Streams — ElevenLabs pcm_16000 → mulaw 8kHz + Deepgram STT ────────
 const ulawTtsCache = new Map();
 
-// Walk a WAV/RIFF buffer and return the byte offset of the 'data' chunk payload.
-function wavDataOffset(buf) {
-  let off = 12; // skip RIFF(4) + size(4) + WAVE(4)
-  while (off + 8 <= buf.length) {
-    const tag = buf.toString('ascii', off, off + 4);
-    const sz  = buf.readUInt32LE(off + 4);
-    if (tag === 'data') return off + 8;
-    off += 8 + sz;
-  }
-  return 44; // fallback: standard header length
-}
-
 // G.711 μ-law encoder (ITU-T G.711)
 function linearToMulaw(sample) {
   const BIAS = 0x84;
@@ -2777,16 +2765,138 @@ function linearToMulaw(sample) {
   return (~(sign | (exp << 4) | ((sample >> (exp + 3)) & 0x0F))) & 0xFF;
 }
 
-// Convert raw 16-bit signed LE PCM at 16kHz → 8-bit μ-law at 8kHz (2:1 decimate)
-function pcm16leToMulaw8(pcm) {
-  const out = Buffer.allocUnsafe(Math.floor(pcm.length / 4));
-  for (let i = 0; i < out.length; i++) {
-    const off = i * 4;
-    let s = (pcm[off + 1] << 8) | pcm[off];
-    if (s >= 0x8000) s -= 0x10000;
-    out[i] = linearToMulaw(s);
+// ── Robust ElevenLabs → 8 kHz μ-law conversion ────────────────────────────────
+// Trusts the BYTES, not the requested format. ElevenLabs can return a WAV whose
+// real format/sample-rate differs from what we asked for (an incident or a silent
+// backend change); streaming those bytes to Twilio as if they were 8 kHz μ-law is
+// exactly what produces the static/distortion. We parse the container and convert
+// from whatever was actually returned.
+
+// G.711 μ-law expand (one byte → int16 linear).
+function mulawToLinear(u) {
+  const BIAS = 0x84;
+  u = (~u) & 0xFF;
+  let t = ((u & 0x0F) << 3) + BIAS;
+  t <<= (u & 0x70) >> 4;
+  return (u & 0x80) ? (BIAS - t) : (t - BIAS);
+}
+
+// G.711 A-law expand (one byte → int16 linear).
+function alawToLinear(a) {
+  a ^= 0x55;
+  let t = (a & 0x0F) << 4;
+  const seg = (a & 0x70) >> 4;
+  if (seg === 0) t += 8;
+  else if (seg === 1) t += 0x108;
+  else { t += 0x108; t <<= seg - 1; }
+  return (a & 0x80) ? t : -t;
+}
+
+// Read a Buffer of 16-bit little-endian PCM as an Int16Array.
+function bufToInt16(buf) {
+  const n = buf.length >> 1;
+  const a = new Int16Array(n);
+  for (let i = 0; i < n; i++) a[i] = buf.readInt16LE(i * 2);
+  return a;
+}
+
+// Parse a RIFF/WAVE header: real format tag, channels, sample rate, bit depth, and
+// the data chunk. Walks chunks by size (word-aligned) so extra chunks don't break it.
+function parseWav(buf) {
+  try {
+    if (buf.length < 12 || buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') return null;
+    let off = 12, fmt = null, data = null;
+    while (off + 8 <= buf.length) {
+      const tag  = buf.toString('ascii', off, off + 4);
+      const sz   = buf.readUInt32LE(off + 4);
+      const body = off + 8;
+      if (tag === 'fmt ' && body + 16 <= buf.length) {
+        fmt = {
+          audioFormat:   buf.readUInt16LE(body),
+          channels:      buf.readUInt16LE(body + 2),
+          sampleRate:    buf.readUInt32LE(body + 4),
+          bitsPerSample: buf.readUInt16LE(body + 14),
+        };
+      } else if (tag === 'data') {
+        data = buf.slice(body, Math.min(body + sz, buf.length));
+      }
+      off = body + sz + (sz & 1); // chunks are word-aligned
+    }
+    if (!fmt || !data) return null;
+    return { ...fmt, data };
+  } catch { return null; }
+}
+
+// Decode a parsed WAV's data chunk to mono Int16 (μ-law, A-law, PCM8/16, or float32).
+// Returns null for a format we don't handle so the caller can fall back.
+function wavToInt16Mono(w) {
+  const { audioFormat, bitsPerSample, data } = w;
+  const ch = Math.max(1, w.channels || 1);
+  if (audioFormat === 7 && bitsPerSample === 8) {          // μ-law
+    const n = Math.floor(data.length / ch), out = new Int16Array(n);
+    for (let i = 0; i < n; i++) out[i] = mulawToLinear(data[i * ch]);
+    return out;
   }
+  if (audioFormat === 6 && bitsPerSample === 8) {          // A-law
+    const n = Math.floor(data.length / ch), out = new Int16Array(n);
+    for (let i = 0; i < n; i++) out[i] = alawToLinear(data[i * ch]);
+    return out;
+  }
+  if (audioFormat === 1 && bitsPerSample === 16) {         // PCM16
+    const frame = 2 * ch, n = Math.floor(data.length / frame), out = new Int16Array(n);
+    for (let i = 0; i < n; i++) out[i] = data.readInt16LE(i * frame); // first channel
+    return out;
+  }
+  if (audioFormat === 3 && bitsPerSample === 32) {         // IEEE float32
+    const frame = 4 * ch, n = Math.floor(data.length / frame), out = new Int16Array(n);
+    for (let i = 0; i < n; i++) { const f = Math.max(-1, Math.min(1, data.readFloatLE(i * frame))); out[i] = Math.round(f * 32767); }
+    return out;
+  }
+  if (audioFormat === 1 && bitsPerSample === 8) {          // unsigned 8-bit PCM
+    const n = Math.floor(data.length / ch), out = new Int16Array(n);
+    for (let i = 0; i < n; i++) out[i] = (data[i * ch] - 128) << 8;
+    return out;
+  }
+  return null;
+}
+
+// Resample mono Int16 from srcRate → 8 kHz (nearest sample) and μ-law encode.
+function int16ToMulaw8k(pcm, srcRate) {
+  if (srcRate === 8000) {
+    const out = Buffer.allocUnsafe(pcm.length);
+    for (let i = 0; i < pcm.length; i++) out[i] = linearToMulaw(pcm[i]);
+    return out;
+  }
+  const ratio = srcRate / 8000;
+  const outLen = Math.max(0, Math.floor(pcm.length / ratio));
+  const out = Buffer.allocUnsafe(outLen);
+  for (let i = 0; i < outLen; i++) out[i] = linearToMulaw(pcm[Math.floor(i * ratio)]);
   return out;
+}
+
+// Main entry: whatever ElevenLabs returned → 8 kHz mono μ-law bytes for Twilio.
+function toMulaw8k(raw, requestedFmt) {
+  const w = parseWav(raw);
+  if (w) {
+    // Already exactly what Twilio wants — pass the data chunk through untouched.
+    if (w.audioFormat === 7 && w.sampleRate === 8000 && w.channels === 1) {
+      return w.data;
+    }
+    const mono = wavToInt16Mono(w);
+    if (mono) {
+      console.log(`[ulaw-tts] WAV fmt=${w.audioFormat} rate=${w.sampleRate} ch=${w.channels} bits=${w.bitsPerSample} → resampled to 8kHz mulaw`);
+      return int16ToMulaw8k(mono, w.sampleRate);
+    }
+    console.warn(`[ulaw-tts] unhandled WAV fmt=${w.audioFormat} bits=${w.bitsPerSample} rate=${w.sampleRate} — treating data as requested ${requestedFmt}`);
+    // fall through: treat the data chunk per the requested format
+  }
+
+  // Headerless payload (or unparseable WAV): interpret by the documented shape of
+  // the requested format — ulaw_8000 = 8 kHz μ-law; pcm_<rate> = 16-bit PCM.
+  const payload = w ? w.data : raw;
+  if (requestedFmt.startsWith('ulaw')) return payload;
+  const m = requestedFmt.match(/^pcm_(\d+)$/);
+  return int16ToMulaw8k(bufToInt16(payload), m ? parseInt(m[1], 10) : 16000);
 }
 
 async function fetchUlawTts(text) {
@@ -2836,24 +2946,11 @@ async function fetchUlawTts(text) {
   }
 
   const { raw, fmt } = result;
-
-  if (fmt === 'ulaw_8000') {
-    if (raw.length >= 4 && raw.toString('ascii', 0, 4) === 'RIFF') {
-      const mulaw = raw.slice(wavDataOffset(raw));
-      console.log(`[ulaw-tts] ulaw_8000 RIFF → ${mulaw.length} bytes`);
-      return mulaw;
-    }
-    console.log(`[ulaw-tts] ulaw_8000 raw → ${raw.length} bytes`);
-    return raw;
-  } else {
-    // pcm_16000 → downsample 2:1 + encode to mulaw
-    const pcm = (raw.length >= 4 && raw.toString('ascii', 0, 4) === 'RIFF')
-      ? raw.slice(wavDataOffset(raw))
-      : raw;
-    const mulaw = pcm16leToMulaw8(pcm);
-    console.log(`[ulaw-tts] pcm_16000 → ${mulaw.length} bytes mulaw`);
-    return mulaw;
-  }
+  // Convert based on what ElevenLabs ACTUALLY returned, not what we requested —
+  // a PCM or off-rate response can never be streamed to Twilio as raw μ-law now.
+  const mulaw = toMulaw8k(raw, fmt);
+  console.log(`[ulaw-tts] ${fmt} → ${mulaw.length} bytes mulaw (8kHz)`);
+  return mulaw;
 }
 
 async function getUlawTts(text) {
