@@ -3108,7 +3108,7 @@ function currentShellPrompt(session) {
     case 'name_pick':
       return namePickPrompt(session);
     case 'name_confirm':
-      return P(session, `Is that correct?`, `¿Es correcto?`);
+      return P(session, `I have your name as ${fullName(session)}. Is that correct?`, `Tengo su nombre como ${fullName(session)}. ¿Es correcto?`);
     case 'phone_confirm':
       return phoneConfirmPrompt(session);
     case 'phone_collect':
@@ -3394,16 +3394,13 @@ async function processStreamIntake(session, speech, callSid) {
       session.name     = normalizeNameSpelling(fname);
       session.lastName = words.slice(1).map(normalizeNameSpelling).filter(Boolean).join(' ');
 
-      const opts = spellingOptionsFor(session.name);
-      if (opts.length >= 2) {
-        session.nameOptions = opts;
-        session.phase = 'name_pick';
-        return { text: P(session, 'Thank you. ', 'Gracias. ') + namePickPrompt(session) };
-      }
+      // Read the full name back naturally — fast and conversational, no letter-by-
+      // letter spelling. Exact spelling is confirmed later by the follow-up text.
+      // (The name_pick / spellOut spelling menu stays in place but is no longer reached.)
       session.phase = 'name_confirm';
       return { text: P(session,
-        `Thank you. ${fullName(session)}. Is that correct?`,
-        `Gracias. ${fullName(session)}. ¿Es correcto?`
+        `I have your name as ${fullName(session)}. Is that correct?`,
+        `Tengo su nombre como ${fullName(session)}. ¿Es correcto?`
       )};
     }
 
