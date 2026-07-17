@@ -12234,7 +12234,7 @@ app.get('/policy', (_req, res) => {
   <h2>9. Contact Us</h2>
   <p>For privacy-related questions: <a href="mailto:support@myintakeai.com">support@myintakeai.com</a></p>
 
-  <div class="footer">© ${new Date().getFullYear()} IntakeAI. All rights reserved. &nbsp;·&nbsp; <a href="/terms">Terms of Service</a> &nbsp;·&nbsp; <a href="/sms-consent">SMS Policy</a></div>
+  <div class="footer">© ${new Date().getFullYear()} IntakeAI. All rights reserved. &nbsp;·&nbsp; <a href="/terms">Terms of Service</a> &nbsp;·&nbsp; <a href="/sms-consent">SMS Policy</a><br>IntakeAI is a service of D&amp;S Lawn Services.</div>
 </div></body></html>`);
 });
 
@@ -12274,7 +12274,7 @@ app.get('/terms', (_req, res) => {
   <h2>10. Contact Us</h2>
   <p>For questions about these Terms: <a href="mailto:support@myintakeai.com">support@myintakeai.com</a></p>
 
-  <div class="footer">© ${new Date().getFullYear()} IntakeAI. All rights reserved. &nbsp;·&nbsp; <a href="/policy">Privacy Policy</a> &nbsp;·&nbsp; <a href="/sms-consent">SMS Policy</a></div>
+  <div class="footer">© ${new Date().getFullYear()} IntakeAI. All rights reserved. &nbsp;·&nbsp; <a href="/policy">Privacy Policy</a> &nbsp;·&nbsp; <a href="/sms-consent">SMS Policy</a><br>IntakeAI is a service of D&amp;S Lawn Services.</div>
 </div></body></html>`);
 });
 
@@ -12307,7 +12307,7 @@ app.get(['/sms-consent', '/messaging-policy'], (_req, res) => {
   <h2>7. Contact Us</h2>
   <p>For questions about our messaging program: <a href="mailto:support@myintakeai.com">support@myintakeai.com</a></p>
 
-  <div class="footer">© ${new Date().getFullYear()} IntakeAI. All rights reserved. &nbsp;·&nbsp; <a href="/policy">Privacy Policy</a> &nbsp;·&nbsp; <a href="/terms">Terms of Service</a></div>
+  <div class="footer">© ${new Date().getFullYear()} IntakeAI. All rights reserved. &nbsp;·&nbsp; <a href="/policy">Privacy Policy</a> &nbsp;·&nbsp; <a href="/terms">Terms of Service</a><br>IntakeAI is a service of D&amp;S Lawn Services.</div>
 </div></body></html>`);
 });
 
