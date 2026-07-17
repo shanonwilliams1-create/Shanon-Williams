@@ -3594,8 +3594,14 @@ function setupStreamWss(wss) {
           // caller. Ignore it completely: no barge, no transcript. Without this
           // she barges herself, `clear`s mid-word, and the stray final drives a
           // new prompt — a self-chopping loop that sounds like badly broken audio.
-          const selfEcho = speaking && words.length > 0 &&
-            words.every(w => currentWords.has(w.toLowerCase().replace(/[^a-z]/g, '')));
+          const norm = (w) => w.toLowerCase().replace(/[^a-z]/g, '');
+          const allHers = words.length > 0 && words.every(w => currentWords.has(norm(w)));
+          // Real self-echo comes back as CONTINUOUS speech — a multi-word run of her
+          // own line, or an interim blip. A lone, FINAL word that also appears in her
+          // prompt ("yes", "no", "okay") is almost always the caller answering the
+          // instant she finishes, so DON'T treat it as echo — otherwise their first
+          // yes/no is swallowed and they have to repeat themselves.
+          const selfEcho = speaking && allHers && (words.length >= 2 || !msg.is_final);
 
           if (!selfEcho) {
             // ── Barge-in ──────────────────────────────────────────────────────
@@ -3701,12 +3707,17 @@ function setupStreamWss(wss) {
         // Barged: Twilio's buffer was already flushed by the `clear` event, and
         // no mark is coming for audio we never sent. Don't wait on one.
         if (!barged && ws.readyState === 1) {
-          // Mark — Twilio echoes when it finishes playing all buffered audio up to this point
+          // Mark — Twilio echoes it when it finishes playing the buffered audio; that
+          // echo is the precise "playback done" signal and resolves the wait exactly.
           ws.send(JSON.stringify({ event: 'mark', streamSid, mark: { name: `s${Date.now()}` } }));
+          // Fallback is a SHORT grace past the computed playback end, not a 5s stall.
+          // A slow/absent mark echo used to leave Rachel "speaking" — and deaf to the
+          // caller's first answer — for seconds after her audio actually finished.
           const durationMs = Math.ceil(totalBytes / 8000 * 1000);
+          const remaining  = Math.max(0, speakStartAt + durationMs - Date.now());
           await Promise.race([
             new Promise(r => { markResolver = r; }),
-            new Promise(r => setTimeout(r, durationMs + 5000)),
+            new Promise(r => setTimeout(r, remaining + 1000)),
           ]);
           markResolver = null;
         }
