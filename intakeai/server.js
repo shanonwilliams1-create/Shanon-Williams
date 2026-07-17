@@ -133,9 +133,9 @@ const APP_URL      = process.env.APP_URL || 'https://www.myintakeai.com';
 const APOLLO_KEY   = process.env.APOLLO_API_KEY  || '';
 const HUNTER_KEY   = process.env.HUNTER_API_KEY  || '';
 
-const ELEVENLABS_API_KEY  = process.env.ELEVENLABS_API_KEY  || '';
+let   ELEVENLABS_API_KEY  = process.env.ELEVENLABS_API_KEY  || ''; // let: health monitor may fail over to a backup key
 const ELEVENLABS_VOICE_ID = process.env.ELEVENLABS_VOICE_ID || ''; // must be set in env; no default so Polly is used when unset
-const DEEPGRAM_API_KEY    = process.env.DEEPGRAM_API_KEY    || '';
+let   DEEPGRAM_API_KEY    = process.env.DEEPGRAM_API_KEY    || ''; // let: health monitor may fail over to a backup key
 
 // ── Claude model — auto-upgrades to newest Haiku when account allows it ──────
 const CLAUDE_MODEL_PREFERRED = 'claude-haiku-4-5-20251001';
@@ -2926,6 +2926,8 @@ async function fetchUlawTts(text) {
 
   if (!result) {
     console.error(`[ulaw-tts] all attempts failed — sending 1s silence for: ${text.slice(0, 60)}`);
+    // A live call just lost Rachel's voice — surface it as a health signal (throttled).
+    if (typeof reportCallError === 'function') reportCallError('elevenlabs', 'Voice generation failed on a live call — all TTS attempts failed. Check the ElevenLabs key, quota, and audio format.');
     return Buffer.alloc(8000, 0xFF); // 1 second of MULAW silence (0xFF = quiet)
   }
 
@@ -33094,6 +33096,151 @@ Return ONLY valid JSON:
 
 // ── Health check (Railway) ────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
+
+// ── Rachel call-path health monitor ───────────────────────────────────────────
+// Every few minutes, actively verify the three services the phone agent depends on:
+// Twilio (calls), Deepgram (speech-to-text), ElevenLabs (voice). Retries to ride out
+// blips, fails over to a verified-good backup API key when one is configured, and
+// only texts HEALTH_ALERT_PHONE when something is actually broken (throttled). Each
+// alert names the component and the likely cause and points to runbook.md.
+const HEALTH_ALERT_PHONE       = process.env.HEALTH_ALERT_PHONE || OWNER_PHONE;
+const HEALTH_INTERVAL_MS       = 3 * 60 * 1000;
+const HEALTH_ALERT_COOLDOWN_MS = 30 * 60 * 1000; // don't repeat the same alert more often than this
+const HEALTH_LABEL = { twilio: 'Twilio (calls)', deepgram: 'Deepgram (speech-to-text)', elevenlabs: 'ElevenLabs (voice)' };
+const healthState  = {
+  twilio:     { down: false, lastAlert: 0 },
+  deepgram:   { down: false, lastAlert: 0 },
+  elevenlabs: { down: false, lastAlert: 0 },
+};
+
+const netErr = (e) => e?.name === 'TimeoutError' ? 'timeout' : (e?.message || 'network error');
+
+async function checkTwilioKey(sid, token) {
+  if (!sid || !token) return { ok: false, cause: 'Twilio credentials not set (TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN)' };
+  try {
+    const auth = Buffer.from(`${sid}:${token}`).toString('base64');
+    const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}.json`, { headers: { Authorization: `Basic ${auth}` }, signal: AbortSignal.timeout(6000) });
+    if (r.status === 401) return { ok: false, cause: 'Twilio rejected the credentials (401) — the auth token is wrong or was rotated' };
+    if (!r.ok)            return { ok: false, cause: `Twilio API returned ${r.status} — likely a Twilio outage` };
+    return { ok: true };
+  } catch (e) { return { ok: false, cause: `Can't reach Twilio (${netErr(e)}) — network problem or Twilio outage` }; }
+}
+
+async function checkDeepgramKey(key) {
+  if (!key) return { ok: false, cause: 'Deepgram key not set (DEEPGRAM_API_KEY)' };
+  try {
+    const r = await fetch('https://api.deepgram.com/v1/projects', { headers: { Authorization: `Token ${key}` }, signal: AbortSignal.timeout(6000) });
+    if (r.status === 401 || r.status === 403) return { ok: false, cause: 'Deepgram rejected the key (401/403) — the key is wrong, expired, or out of credit' };
+    if (!r.ok)                                return { ok: false, cause: `Deepgram API returned ${r.status} — likely a Deepgram outage` };
+    return { ok: true };
+  } catch (e) { return { ok: false, cause: `Can't reach Deepgram (${netErr(e)}) — network problem or Deepgram outage` }; }
+}
+
+async function checkElevenLabsKey(key) {
+  if (!key) return { ok: false, cause: 'ElevenLabs key not set (ELEVENLABS_API_KEY)' };
+  try {
+    const r = await fetch('https://api.elevenlabs.io/v1/user/subscription', { headers: { 'xi-api-key': key }, signal: AbortSignal.timeout(6000) });
+    if (r.status === 401) return { ok: false, cause: 'ElevenLabs rejected the key (401) — the key is wrong or was rotated' };
+    if (!r.ok)            return { ok: false, cause: `ElevenLabs API returned ${r.status} — likely an ElevenLabs outage` };
+    const sub = await r.json().catch(() => ({}));
+    const used = sub.character_count, limit = sub.character_limit;
+    if (typeof used === 'number' && typeof limit === 'number' && limit > 0 && used >= limit) {
+      return { ok: false, cause: `ElevenLabs character quota is used up (${used}/${limit}) — voice fails until it resets or you upgrade the plan` };
+    }
+    return { ok: true, note: (typeof used === 'number' && typeof limit === 'number') ? `${used}/${limit} chars` : '' };
+  } catch (e) { return { ok: false, cause: `Can't reach ElevenLabs (${netErr(e)}) — network problem or ElevenLabs outage` }; }
+}
+
+// Auto-recover step 1: retry a check a few times with backoff to ride out transient blips.
+async function checkWithRetry(fn, attempts = 3) {
+  let last;
+  for (let i = 0; i < attempts; i++) {
+    last = await fn();
+    if (last.ok) return last;
+    if (i < attempts - 1) await new Promise(r => setTimeout(r, 4000 * (i + 1))); // 4s, then 8s
+  }
+  return last;
+}
+
+// Throttled SMS alert. Texts on a healthy→down transition (or after the cooldown while
+// still down) and once on recovery. Called by the scheduled monitor AND live call-error
+// hooks, so you're texted even between checks — but never spammed.
+function alertHealth(component, result) {
+  const st = healthState[component];
+  if (!st) return;
+  const now = Date.now();
+  const label = HEALTH_LABEL[component] || component;
+  if (!result.ok) {
+    if (st.down && now - st.lastAlert < HEALTH_ALERT_COOLDOWN_MS) return;
+    st.down = true; st.lastAlert = now;
+    sendSMS(HEALTH_ALERT_PHONE, `⚠️ Rachel is broken: ${label} is DOWN.\nLikely cause: ${result.cause || 'unknown'}\nWhat to do: see runbook.md.`)
+      .catch(e => console.error('[health] alert SMS failed:', e.message));
+    console.error(`[health] ALERT ${component}: ${result.cause}`);
+  } else if (st.down) {
+    st.down = false; st.lastAlert = 0;
+    sendSMS(HEALTH_ALERT_PHONE, `✅ Rachel recovered: ${label} is back to normal.`).catch(() => {});
+    console.log(`[health] ${component} recovered`);
+  }
+}
+
+// A live call hit a hard failure — surface it as a health signal (throttled) so you're
+// texted right away, not only at the next scheduled check.
+function reportCallError(component, cause) { alertHealth(component, { ok: false, cause }); }
+
+// Full check with retry + verified backup-key failover (auto-recover step 2).
+async function runRachelHealth() {
+  const twilio = await checkWithRetry(() => checkTwilioKey(TWILIO_SID, TWILIO_TOKEN));
+
+  let deepgram = await checkWithRetry(() => checkDeepgramKey(DEEPGRAM_API_KEY));
+  let deepgramFailover = false;
+  if (!deepgram.ok && process.env.DEEPGRAM_API_KEY_BACKUP && process.env.DEEPGRAM_API_KEY_BACKUP !== DEEPGRAM_API_KEY) {
+    const backup = await checkDeepgramKey(process.env.DEEPGRAM_API_KEY_BACKUP); // only swap to a VERIFIED-good backup
+    if (backup.ok) { DEEPGRAM_API_KEY = process.env.DEEPGRAM_API_KEY_BACKUP; deepgram = backup; deepgramFailover = true; }
+  }
+
+  let elevenlabs = await checkWithRetry(() => checkElevenLabsKey(ELEVENLABS_API_KEY));
+  let elevenFailover = false;
+  if (!elevenlabs.ok && process.env.ELEVENLABS_API_KEY_BACKUP && process.env.ELEVENLABS_API_KEY_BACKUP !== ELEVENLABS_API_KEY) {
+    const backup = await checkElevenLabsKey(process.env.ELEVENLABS_API_KEY_BACKUP);
+    if (backup.ok) { ELEVENLABS_API_KEY = process.env.ELEVENLABS_API_KEY_BACKUP; elevenlabs = backup; elevenFailover = true; }
+  }
+
+  return { twilio, deepgram, elevenlabs, deepgramFailover, elevenFailover, ok: twilio.ok && deepgram.ok && elevenlabs.ok };
+}
+
+async function rachelHealthCheck() {
+  try {
+    const h = await runRachelHealth();
+    if (h.deepgramFailover) sendSMS(HEALTH_ALERT_PHONE, `🔄 Rachel: Deepgram failed over to the BACKUP key. The primary key is bad or out of credit — fix it when you can. See runbook.md.`).catch(() => {});
+    if (h.elevenFailover)   sendSMS(HEALTH_ALERT_PHONE, `🔄 Rachel: ElevenLabs failed over to the BACKUP key. The primary key is bad or over quota — fix it when you can. See runbook.md.`).catch(() => {});
+    alertHealth('twilio', h.twilio);
+    alertHealth('deepgram', h.deepgram);
+    alertHealth('elevenlabs', h.elevenlabs);
+    console.log(`[health] twilio=${h.twilio.ok ? 'ok' : 'DOWN'} deepgram=${h.deepgram.ok ? 'ok' : 'DOWN'} elevenlabs=${h.elevenlabs.ok ? 'ok' : 'DOWN'}${h.elevenlabs.note ? ' (' + h.elevenlabs.note + ')' : ''}`);
+  } catch (e) { console.error('[health] check error:', e.message); }
+}
+
+// Deep status for an external uptime monitor (UptimeRobot/BetterStack). Single-shot
+// (no retries/failover side effects) so it responds fast; 200 when all three are up,
+// 503 when any is down — so the monitor catches total-server-down too, which the
+// in-app timer can't (it's down with the server). See runbook.md to set one up.
+app.get('/api/health/rachel', async (_req, res) => {
+  try {
+    const [twilio, deepgram, elevenlabs] = await Promise.all([
+      checkTwilioKey(TWILIO_SID, TWILIO_TOKEN),
+      checkDeepgramKey(DEEPGRAM_API_KEY),
+      checkElevenLabsKey(ELEVENLABS_API_KEY),
+    ]);
+    const ok = twilio.ok && deepgram.ok && elevenlabs.ok;
+    res.status(ok ? 200 : 503).json({ ok, twilio, deepgram, elevenlabs, checked_at: new Date().toISOString() });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+// Kick the monitor 20s after boot, then every few minutes. Not gated on the DB — the
+// call path must be watched even when the database is down.
+setTimeout(() => { rachelHealthCheck(); }, 20_000);
+setInterval(() => { rachelHealthCheck(); }, HEALTH_INTERVAL_MS);
+console.log(`[health] Rachel call-path monitor on — every ${HEALTH_INTERVAL_MS / 60000} min, alerts → ...${HEALTH_ALERT_PHONE.slice(-4)}`);
 
 // ── Static frontend ───────────────────────────────────────────────────────────
 // MAX standalone app at /m/*
