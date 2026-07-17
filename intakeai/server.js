@@ -2022,6 +2022,19 @@ async function sendEmailCaptureSms(to, name) {
   await sendSMS(to, body);
 }
 
+// Post-call text for Rachel's calls, sent ONLY when the caller consented during the
+// greeting. Asks them to reply with their email and to confirm their name spelling.
+// No mailing address is requested.
+async function sendCallerConfirmSms(to, name, firmName, session) {
+  if (!to || isRestrictedLine(to)) return;
+  if (session) session.smsSent = true;
+  const firmLine = firmName ? ` from ${firmName}` : '';
+  const nm = name || 'there';
+  const body = `Hi ${nm} — thanks for calling${firmLine}. Please reply with your email address so we can send your case summary, and reply YES to confirm we spelled your name right: "${nm}". Reply STOP to opt out.`;
+  const ok = await sendSMS(to, body);
+  console.log(`SMS caller-confirm: ${ok ? 'sent' : 'FAILED'} to ...${to.slice(-4)}`);
+}
+
 function parseIntakeInput(step, input, session) {
   const txt = input.trim();
   if (step === 0) {
@@ -3005,14 +3018,14 @@ function shellGreeting(session) {
   return P(session,
     `You've reached the office of ${firm}. `
       + `${session.officeOpen ? 'Our office is open.' : 'Our office is currently closed.'} `
-      + `This call may be monitored or recorded for quality assurance purposes. `
       + `I'm Rachel, an AI intake assistant. `
-      + `Can you tell me briefly why you're calling? For example — a car accident, a divorce, a criminal matter.`,
+      + `This call may be monitored or recorded for quality assurance purposes. `
+      + `Our intake system can also send you a text to confirm your details. Message and data rates may apply. Is that okay — yes or no?`,
     `Ha llamado a la oficina de ${firm}. `
       + `${session.officeOpen ? 'Nuestra oficina está abierta.' : 'Nuestra oficina está cerrada en este momento.'} `
-      + `Esta llamada puede ser monitoreada o grabada con fines de control de calidad. `
       + `Soy Rachel, una asistente de admisión con inteligencia artificial. `
-      + `¿Puede decirme brevemente por qué llama? Por ejemplo — un accidente de auto, un divorcio, o un asunto penal.`
+      + `Esta llamada puede ser monitoreada o grabada con fines de control de calidad. `
+      + `Nuestro sistema de admisión también puede enviarle un mensaje de texto para confirmar sus datos. Pueden aplicarse tarifas de mensajes y datos. ¿Está bien — sí o no?`
   );
 }
 
@@ -3085,6 +3098,8 @@ function nextStepPrompt(session) {
 // Re-prompt for whatever phase we're in — used after silence or an internal error.
 function currentShellPrompt(session) {
   switch (session?.phase) {
+    case 'sms_consent':
+      return P(session, `Is it okay if we send you a text to confirm your details? Yes or no.`, `¿Está bien si le enviamos un mensaje de texto para confirmar sus datos? Sí o no.`);
     case 'reason':
       return P(session, `Can you tell me briefly why you're calling?`, `¿Puede decirme brevemente por qué llama?`);
     case 'name':
@@ -3186,6 +3201,11 @@ async function streamCompleteShell(session, callSid) {
   const score = scoreIntake(session);
   const phone = session.callbackPhone || session.phone;
 
+  const callTime = new Date().toLocaleString('en-US', {
+    timeZone: session.firmTz || 'America/Chicago',
+    month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true,
+  });
+
   const lead = {
     client_token: session.clientToken,
     name:         fullName(session),
@@ -3197,6 +3217,8 @@ async function streamCompleteShell(session, callSid) {
     score,
     source:       session.source || 'phone',
     attorneys:    session.attorneys || [],
+    callTime,                 // for the attorney alert text
+    attorneySmsDetail: true,  // richer attorney SMS: name, callback #, reason, time
   };
 
   // Fire-and-forget. A watchdog logs if it wedges, but the caller never waits.
@@ -3211,8 +3233,16 @@ async function streamCompleteShell(session, callSid) {
 
   phoneSessions.delete(callSid);
 
-  // §8 — the text goes out the moment the call ends.
-  sendPostCallSms(phone, fullName(session), '', session.firmName, session).catch(() => {});
+  // §8 — post-call caller text, ONLY if they consented during the greeting.
+  // Either way, mark the registry so the call-status webhook doesn't also text.
+  const reg = callerRegistry.get(callSid);
+  if (session.smsConsent) {
+    sendCallerConfirmSms(phone, fullName(session), session.firmName, session).catch(() => {});
+    if (reg) reg.smsSent = true;
+  } else {
+    if (reg) reg.smsSent = true;
+    console.log('[stream] caller declined SMS consent — no caller text sent');
+  }
 
   const firm      = session.firmName || 'our office';
   const timeframe = session.followUpTimeframe || P(session, 'one business day', 'un día hábil');
@@ -3302,6 +3332,33 @@ async function processStreamIntake(session, speech, callSid) {
   }
 
   switch (session.phase) {
+    // ── SMS consent — asked at the end of the greeting, before intake ─────────
+    // yes → text the caller after the call; no → never text them. The decision is
+    // mirrored into callerRegistry (keyed by CallSid) because it must outlive the
+    // session, which is deleted before the post-call texts and status webhook fire.
+    case 'sms_consent': {
+      if (saidYes(speech)) session.smsConsent = true;
+      else if (saidNo(speech)) session.smsConsent = false;
+      else {
+        session.consentAttempts = (session.consentAttempts || 0) + 1;
+        if (session.consentAttempts < 2) {
+          return { text: P(session,
+            `Sorry — is it okay if we send you a text to confirm your details? Please say yes or no.`,
+            `Disculpe — ¿está bien si le enviamos un mensaje de texto para confirmar sus datos? Diga sí o no.`
+          )};
+        }
+        session.smsConsent = false; // unclear twice → treat as no, continue normally
+      }
+      const reg = callerRegistry.get(callSid);
+      if (reg) reg.smsConsent = session.smsConsent;
+      session.phase = 'reason';
+      console.log(`[stream] SMS consent = ${session.smsConsent}`);
+      return { text: P(session,
+        `Thank you. Can you tell me briefly why you're calling? For example — a car accident, a divorce, a criminal matter.`,
+        `Gracias. ¿Puede decirme brevemente por qué llama? Por ejemplo — un accidente de auto, un divorcio, o un asunto penal.`
+      )};
+    }
+
     // ── §2 Why are you calling ───────────────────────────────────────────────
     case 'reason': {
       if (speech.length < 3) {
@@ -3720,7 +3777,7 @@ function setupStreamWss(wss) {
           }
 
           session = {
-            phase: 'reason', step: 0, phone: callerPhone, name: '', lastName: '',
+            phase: 'sms_consent', step: 0, phone: callerPhone, name: '', lastName: '',
             caseType: '', description: '', urgency: '', email: '',
             source: 'phone', lang: langHint === 'es' ? 'es' : 'en',
             firmName: '', clientToken: token, attorneys: [],
@@ -5995,10 +6052,17 @@ app.post('/api/phone/call-status', async (req, res) => {
   const email     = session?.email || '';
   const firmName  = session?.firmName || caller?.firmName || '';
 
-  // Skip if sendPostCallSms already fired at intake completion (session cleaned up = already sent)
-  // But if session still exists or never existed (early hangup), we should text
-  const alreadySent = session?.smsSent;
-  if (alreadySent) return;
+  // Respect the caller's SMS consent (asked during Rachel's greeting). Only skip on an
+  // explicit "no" — calls that never reached the consent question keep prior behavior.
+  const consent = session?.smsConsent ?? caller?.smsConsent;
+  if (consent === false) {
+    console.log(`Phone status-callback: ${status} for ...${phone.slice(-4)} — caller declined SMS, no text`);
+    return;
+  }
+
+  // Skip if the post-call text already fired. The session is deleted before this
+  // webhook runs, so the flag is mirrored onto the callerRegistry entry too.
+  if (session?.smsSent || caller?.smsSent) return;
 
   // Build the text message based on how much info was collected
   let body;
@@ -8077,9 +8141,13 @@ async function saveLead(leadData) {
 
       // SMS alert too (brief)
       if (atty.phone) {
-        const smsText = urgent
-          ? `🚨 URGENT IntakeAI lead — ${lead.name} (${lead.case_type}). Claim: ${APP}/claim/${leadToken}/${atty.attorney_token}`
-          : `New lead — ${lead.name}. Call: ${lead.phone || 'no phone'}. Claim: ${APP}/claim/${leadToken}/${atty.attorney_token}`;
+        const claim = `Claim: ${APP}/claim/${leadToken}/${atty.attorney_token}`;
+        const smsText = lead.attorneySmsDetail
+          // Rachel's calls: one richer notification — name, callback #, reason, time.
+          ? `${urgent ? '🚨 URGENT lead' : 'New lead'} — ${lead.name}. Call back: ${lead.phone || 'no number'}. Reason: ${lead.case_type || 'not stated'}.${lead.callTime ? ` Time: ${lead.callTime}.` : ''} ${claim}`
+          : urgent
+            ? `🚨 URGENT IntakeAI lead — ${lead.name} (${lead.case_type}). ${claim}`
+            : `New lead — ${lead.name}. Call: ${lead.phone || 'no phone'}. ${claim}`;
         await sendSMS(atty.phone, smsText);
       }
     }
