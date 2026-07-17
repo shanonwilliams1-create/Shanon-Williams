@@ -2,6 +2,10 @@
 
 LeadForge is a lead-generation SaaS for contractors and tradespeople. It scrapes construction and renovation opportunities from social media, classifieds, job boards, and permit filings, then provides a dashboard for outreach, follow-up, appointment scheduling, review requests, and referral management.
 
+## Working Approach
+
+**Before writing or changing any code, always check whether there's a better-established library, tool, or service for the task, and suggest it with a short reason before proceeding.**
+
 ## Project Structure
 
 ```
