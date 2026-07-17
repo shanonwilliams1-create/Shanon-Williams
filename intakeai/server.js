@@ -2965,9 +2965,10 @@ async function getUlawTts(text) {
 const PAUSE_SPLIT_RE = /(\[\[pause(?::\d+)?\]\])/;
 const PAUSE_MATCH_RE = /^\[\[pause(?::(\d+))?\]\]$/;
 
-// How long to rest between spoken letters. Long enough to hear each one land,
-// short enough that a 7-letter name doesn't take all day.
-const LETTER_PAUSE_MS = 220;
+// How long to rest between spoken letters. Long enough to hear each one land clearly
+// and unrushed, short enough that a 7-letter name doesn't take all day. Paired with a
+// short silence cushion around each letter clip (see speak) so none get clipped.
+const LETTER_PAUSE_MS = 300;
 
 // "Shanon" → "S [[pause:220]] H [[pause:220]] A ..." — ONE LETTER PER TTS REQUEST.
 //
@@ -3693,14 +3694,23 @@ function setupStreamWss(wss) {
           const p = part.trim();
           const m = p.match(PAUSE_MATCH_RE);
           if (m) return { silenceMs: m[1] ? parseInt(m[1], 10) : PAUSE_MS };
-          return { audio: await fetchOnce(p) };
+          // A single character is a spelled-out letter — flag it so we cushion the
+          // clip with silence and its onset/tail is never clipped at the boundary.
+          return { audio: await fetchOnce(p), letter: p.length === 1 };
         }));
+
+        // ~80ms of μ-law silence (8 bytes/ms) padded onto each side of a spelled
+        // letter. ElevenLabs renders a lone letter as a very short clip; without a
+        // guard the first phoneme can clip the moment Twilio starts playing it, so
+        // letters sound cut off. The pad also gives each letter room to breathe.
+        const LETTER_PAD = Buffer.alloc(8 * 80, 0xFF);
 
         let barged = false;
         for (const r of resolved) {
-          const buf = r.silenceMs != null
+          let buf = r.silenceMs != null
             ? Buffer.alloc(8 * r.silenceMs, 0xFF) // mulaw silence, 8 bytes/ms
             : r.audio;
+          if (r.letter && buf && buf.length) buf = Buffer.concat([LETTER_PAD, buf, LETTER_PAD]);
           if (!sendBuf(buf)) { barged = bargeRequested; break; }
         }
 
