@@ -251,6 +251,9 @@ export default function LandingPage() {
             <a href="mailto:sales@myintakeai.com" className="hover:text-white transition-colors">sales@myintakeai.com</a>
           </div>
         </div>
+        <p className="max-w-6xl mx-auto px-5 mt-4 text-center text-xs text-gray-600">
+          IntakeAI is a service of D&amp;S Lawn Services.
+        </p>
       </footer>
 
       {/* Mobile bottom nav */}
