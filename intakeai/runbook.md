@@ -4,6 +4,12 @@ This is a plain-language guide. You do **not** need to be a coder. When Rachel (
 phone assistant) breaks, you'll get a **text message**. Find the matching section
 below and follow the steps in order. Stop as soon as it's working again.
 
+> ⚠️ **Heads up — alert texts can't reach you yet.** The toll-free number's SMS isn't
+> verified yet, so the alert **texts described in this guide will not arrive**. Until
+> that clears, **watch your UptimeRobot emails and the Railway logs** (search `[health]`)
+> instead. Once toll-free SMS is verified, the text alerts start working automatically —
+> nothing to change here.
+
 **Where you do most of these fixes:** the **Railway dashboard** (railway.app) → your
 project → the **IntakeAI** service. Two tabs matter:
 - **Variables** — where API keys and settings live (this is where you swap a key).
@@ -26,9 +32,16 @@ You'll get one of these. Match the first line of your text to a section below.
 | 🔄 Rachel: … **failed over to the BACKUP key** | [Failover happened](#failover-happened) |
 | ✅ Rachel recovered | Nothing to do — it fixed itself. |
 | Callers say the audio is **distorted / robotic** | [Audio sounds wrong](#audio-sounds-wrong-distorted-or-robotic) |
+| Rachel **broke right after a deploy** | [Roll back a bad deploy](#rachel-broke-right-after-a-deploy) |
+| Call sounds fine but **no lead was saved** | [Leads not saving](#leads-not-saving-database) |
 
 The system **tries to fix itself first** (it retries, and swaps to a backup key if you
 set one up). You only get a text when it **couldn't** fix it on its own.
+
+> **Self-heal only covers key problems and outages — not quota.** If a service is
+> **over its quota/limit**, retries and backup keys **cannot** fix it — it always needs
+> a **top-up or upgrade**. (A backup key on the same used-up plan won't help.) See the
+> ElevenLabs / Deepgram sections for how to top up.
 
 ---
 
@@ -93,6 +106,43 @@ The text will name the likely cause. Do the matching one:
 
 ---
 
+## Rachel broke right after a deploy
+
+**Symptom:** Rachel was working, someone deployed a change, and now she's broken —
+won't answer, errors out, or sounds wrong. The fastest fix is to **roll back** to the
+version that worked. You don't need to know what changed.
+
+1. Go to **Railway → your project → the IntakeAI service → Deployments**.
+2. Find the **last working deployment** — the most recent **green / successful** one
+   from **before** the break.
+3. Click its **"…" menu** → **Redeploy**.
+4. Wait ~1–3 minutes for it to go live. This reverts to the good version.
+5. **Call the number and confirm Rachel answers** and sounds normal.
+
+Once she's back up, whoever made the change can look into what broke without the phone
+line being down.
+
+---
+
+## Leads not saving (database)
+
+**Symptom:** the **call sounds completely fine**, but afterward **no lead shows up** —
+no record, no new-lead text/email to the attorney. That almost always means a
+**database (Postgres) problem**: the call worked, but there was nowhere to save the lead.
+
+1. Go to **Railway → your project → the Postgres service** (this is separate from the
+   IntakeAI app service).
+2. Check that it's **running** — not crashed, paused, or restarting.
+3. Check it's **not out of storage** — a full disk makes saves fail. Free up space or
+   upgrade the storage/plan.
+4. If it was down or full, restart it, then place a **test call and confirm the lead
+   saves**.
+
+The phone call itself doesn't depend on the database, which is why Rachel still sounds
+fine even when saving is broken.
+
+---
+
 ## Failover happened
 
 You got a **🔄 failed over to the BACKUP key** text.
@@ -150,7 +200,8 @@ and **error (503)** when any is down — so UptimeRobot will alert you either wa
 ## Quick reference
 
 - **Alert phone:** set by the **`HEALTH_ALERT_PHONE`** variable in Railway. (If it's not
-  set, alerts go to the owner number.)
+  set, alerts go to the owner number.) **Note: SMS alerts don't work until toll-free is
+  verified — see the banner at the top; use UptimeRobot email + Railway logs for now.**
 - **How often it checks:** every 3 minutes.
 - **How to restart everything:** Railway → Deployments → **Redeploy**.
 - **How to swap any API key:** Railway → Variables → edit the value → save (auto-redeploys).
