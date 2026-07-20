@@ -1,0 +1,287 @@
+package main
+
+import (
+    "bytes"
+    "database/sql"
+    "embed"
+    "encoding/base64"
+    "encoding/json"
+    "fmt"
+    "io"
+    "io/fs"
+    "log"
+    "net/http"
+    "os"
+    "path/filepath"
+    "strings"
+    "time"
+    "crypto/rand"
+    _ "modernc.org/sqlite"
+)
+
+//go:embed static
+var staticFiles embed.FS
+
+var DB *sql.DB
+var openAIKey string
+
+func main() {
+    openAIKey = os.Getenv("OPENAI_API_KEY")
+    port := os.Getenv("PORT")
+    if port == "" {
+        port = "8082"
+    }
+
+    dbPath := os.Getenv("INTAKE_DB_PATH")
+    if dbPath == "" {
+        home, _ := os.UserHomeDir()
+        dbPath = filepath.Join(home, ".intake-assistant", "intake.db")
+        os.MkdirAll(filepath.Dir(dbPath), 0755)
+    }
+
+    var err error
+    DB, err = sql.Open("sqlite", dbPath)
+    if err != nil {
+        log.Fatalf("cannot open database: %v", err)
+    }
+    DB.Exec("PRAGMA journal_mode=WAL")
+    DB.Exec("PRAGMA foreign_keys=ON")
+
+    initDB()
+    os.MkdirAll("./uploads", 0755)
+
+    staticFS, _ := fs.Sub(staticFiles, "static")
+    fileServer := http.FileServer(http.FS(staticFS))
+
+    mux := http.NewServeMux()
+    mux.HandleFunc("/api/upload", corsMiddleware(handleUpload))
+    mux.HandleFunc("/api/extract/", corsMiddleware(handleExtract))
+    mux.HandleFunc("/api/health", corsMiddleware(func(w http.ResponseWriter, r *http.Request) {
+        jsonResponse(w, http.StatusOK, map[string]string{"status": "ok"})
+    }))
+    mux.Handle("/", fileServer)
+
+    log.Printf("Document Extractor running on port %s", port)
+    if openAIKey == "" {
+        log.Println("OPENAI_API_KEY not set — using mock data")
+    }
+    log.Fatal(http.ListenAndServe(":"+port, mux))
+}
+
+func initDB() {
+    DB.Exec(`
+        CREATE TABLE IF NOT EXISTS files (
+            id TEXT PRIMARY KEY,
+            original_name TEXT NOT NULL,
+            content_type TEXT NOT NULL DEFAULT '',
+            storage_path TEXT NOT NULL,
+            file_size INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE TABLE IF NOT EXISTS extractions (
+            id TEXT PRIMARY KEY,
+            file_id TEXT NOT NULL,
+            raw_json TEXT NOT NULL DEFAULT '{}',
+            status TEXT NOT NULL DEFAULT 'pending',
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            FOREIGN KEY (file_id) REFERENCES files(id)
+        );
+    `)
+}
+
+func corsMiddleware(next http.HandlerFunc) http.HandlerFunc {
+    return func(w http.ResponseWriter, r *http.Request) {
+        w.Header().Set("Access-Control-Allow-Origin", "*")
+        w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+        if r.Method == "OPTIONS" {
+            w.WriteHeader(http.StatusOK)
+            return
+        }
+        next(w, r)
+    }
+}
+
+func jsonResponse(w http.ResponseWriter, status int, data interface{}) {
+    w.Header().Set("Content-Type", "application/json")
+    w.WriteHeader(status)
+    json.NewEncoder(w).Encode(data)
+}
+
+func errorResponse(w http.ResponseWriter, status int, msg string) {
+    jsonResponse(w, status, map[string]string{"error": msg})
+}
+
+func generateID() string {
+    b := make([]byte, 16)
+    rand.Read(b)
+    return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+func handleUpload(w http.ResponseWriter, r *http.Request) {
+    if r.Method != "POST" {
+        errorResponse(w, http.StatusMethodNotAllowed, "Use POST to upload a file.")
+        return
+    }
+    r.Body = http.MaxBytesReader(w, r.Body, 50<<20)
+    if err := r.ParseMultipartForm(50 << 20); err != nil {
+        errorResponse(w, http.StatusBadRequest, "File too large or invalid. Maximum 50MB.")
+        return
+    }
+    file, header, err := r.FormFile("file")
+    if err != nil {
+        errorResponse(w, http.StatusBadRequest, "No file found in the upload.")
+        return
+    }
+    defer file.Close()
+
+    contentType := header.Header.Get("Content-Type")
+    ext := strings.ToLower(filepath.Ext(header.Filename))
+    if contentType == "" || contentType == "application/octet-stream" {
+        switch ext {
+        case ".pdf": contentType = "application/pdf"
+        case ".jpg", ".jpeg": contentType = "image/jpeg"
+        case ".png": contentType = "image/png"
+        default: contentType = "application/octet-stream"
+        }
+    }
+    if !strings.HasPrefix(contentType, "image/") && contentType != "application/pdf" {
+        errorResponse(w, http.StatusBadRequest, "Unsupported file type. Please upload a PDF, JPEG, or PNG.")
+        return
+    }
+
+    fileID := generateID()
+    storagePath := filepath.Join("./uploads", fileID+ext)
+    dst, _ := os.Create(storagePath)
+    defer dst.Close()
+    written, _ := io.Copy(dst, file)
+
+    DB.Exec("INSERT INTO files (id, original_name, content_type, storage_path, file_size) VALUES (?, ?, ?, ?, ?)",
+        fileID, header.Filename, contentType, storagePath, written)
+
+    jsonResponse(w, http.StatusCreated, map[string]interface{}{
+        "file_id": fileID, "original_name": header.Filename,
+        "content_type": contentType, "size": written,
+    })
+}
+
+func handleExtract(w http.ResponseWriter, r *http.Request) {
+    path := strings.TrimPrefix(r.URL.Path, "/api/extract/")
+    fileID := strings.TrimSuffix(path, "/")
+    if fileID == "" {
+        errorResponse(w, http.StatusBadRequest, "file_id is required")
+        return
+    }
+    if r.Method == "GET" {
+        var rawJSON string
+        err := DB.QueryRow("SELECT raw_json FROM extractions WHERE file_id = ? ORDER BY created_at DESC LIMIT 1", fileID).Scan(&rawJSON)
+        if err == sql.ErrNoRows {
+            errorResponse(w, http.StatusNotFound, "No extraction found.")
+            return
+        }
+        var data map[string]interface{}
+        json.Unmarshal([]byte(rawJSON), &data)
+        jsonResponse(w, http.StatusOK, map[string]interface{}{"file_id": fileID, "data": data})
+        return
+    }
+    if r.Method != "POST" {
+        errorResponse(w, http.StatusMethodNotAllowed, "Use POST or GET.")
+        return
+    }
+
+    var originalName, contentType, storagePath string
+    err := DB.QueryRow("SELECT original_name, content_type, storage_path FROM files WHERE id = ?", fileID).
+        Scan(&originalName, &contentType, &storagePath)
+    if err != nil {
+        errorResponse(w, http.StatusNotFound, "File not found.")
+        return
+    }
+
+    extractionID := generateID()
+    var extractedData map[string]interface{}
+    var source string
+    if openAIKey != "" {
+        d, e := extractWithOpenAI(storagePath, contentType)
+        if e != nil {
+            log.Printf("AI failed: %v — falling back to mock", e)
+            extractedData = mockExtract(contentType)
+            source = "mock_fallback"
+        } else {
+            extractedData = d
+            source = "ai"
+        }
+    } else {
+        extractedData = mockExtract(contentType)
+        source = "mock"
+    }
+    rawJSON, _ := json.Marshal(extractedData)
+    DB.Exec("INSERT INTO extractions (id, file_id, raw_json, status) VALUES (?, ?, ?, 'completed')", extractionID, fileID, string(rawJSON))
+    jsonResponse(w, http.StatusOK, map[string]interface{}{
+        "extraction_id": extractionID, "file_id": fileID, "original_name": originalName,
+        "data": extractedData, "source": source,
+    })
+}
+
+func extractWithOpenAI(filePath, contentType string) (map[string]interface{}, error) {
+    data, _ := os.ReadFile(filePath)
+    b64Data := base64.StdEncoding.EncodeToString(data)
+    mediaType := contentType
+    if mediaType == "" { mediaType = "application/octet-stream" }
+
+    prompt := `You are a data extraction assistant. Extract the following fields from this document and return ONLY valid JSON (no markdown, no code blocks):
+{ "customer_name": "Full customer name", "phone": "Phone number", "email": "Email", "address": "Full address",
+  "invoice_number": "Invoice number", "date": "Date (YYYY-MM-DD)", "amount": 0.00,
+  "line_items": [{"description": "Item", "quantity": 1, "rate": 0.00}] }
+Missing fields: empty string or 0. Extract as many line items as possible. Return ONLY JSON.`
+
+    body, _ := json.Marshal(map[string]interface{}{
+        "model": "gpt-4o",
+        "messages": []map[string]interface{}{{"role": "user", "content": []map[string]interface{}{
+            {"type": "text", "text": prompt},
+            {"type": "image_url", "image_url": map[string]string{"url": fmt.Sprintf("data:%s;base64,%s", mediaType, b64Data)}},
+        }}},
+        "max_tokens": 2000, "temperature": 0.1,
+    })
+    req, _ := http.NewRequest("POST", "https://api.openai.com/v1/chat/completions", bytes.NewReader(body))
+    req.Header.Set("Content-Type", "application/json")
+    req.Header.Set("Authorization", "Bearer "+openAIKey)
+    resp, _ := http.DefaultClient.Do(req)
+    defer resp.Body.Close()
+    respBody, _ := io.ReadAll(resp.Body)
+
+    var r struct{ Choices []struct{ Message struct{ Content string } } }
+    json.Unmarshal(respBody, &r)
+    content := strings.TrimSpace(r.Choices[0].Message.Content)
+    content = strings.TrimPrefix(content, "```json")
+    content = strings.TrimPrefix(content, "```")
+    content = strings.TrimSuffix(content, "```")
+    var result map[string]interface{}
+    json.Unmarshal([]byte(content), &result)
+    return result, nil
+}
+
+func mockExtract(contentType string) map[string]interface{} {
+    now := time.Now().Format("2006-01-02")
+    if contentType == "application/pdf" {
+        return map[string]interface{}{
+            "customer_name": "ABC Construction Co.", "phone": "(555) 123-4567",
+            "email": "billing@abcconstruction.com", "address": "123 Main Street, Portland, OR 97201",
+            "invoice_number": "INV-2026-0842", "date": now, "amount": 8475.50,
+            "line_items": []map[string]interface{}{
+                {"description": "Framing — Phase 1 (Labor)", "quantity": 120, "rate": 45.00},
+                {"description": "Materials — Lumber Package A", "quantity": 1, "rate": 2850.00},
+                {"description": "Equipment Rental — Forklift (3 days)", "quantity": 3, "rate": 195.00},
+            },
+        }
+    }
+    return map[string]interface{}{
+        "customer_name": "Johnson Electric", "phone": "(503) 555-9012",
+        "email": "office@johnsonelectric.com", "address": "456 Oak Avenue, Portland, OR 97202",
+        "invoice_number": "JE-2026-0331", "date": now, "amount": 3240.00,
+        "line_items": []map[string]interface{}{
+            {"description": "Electrical Rough-In — Unit 4B", "quantity": 1, "rate": 1800.00},
+            {"description": "Panel Upgrade — 200A Service", "quantity": 1, "rate": 1200.00},
+            {"description": "Permit and Inspection Fee", "quantity": 1, "rate": 240.00},
+        },
+    }
+}
