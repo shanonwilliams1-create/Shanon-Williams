@@ -1,7 +1,8 @@
 package main
 
 import (
-    "bytes"
+    "context"
+    "crypto/rand"
     "database/sql"
     "embed"
     "encoding/base64"
@@ -15,7 +16,9 @@ import (
     "path/filepath"
     "strings"
     "time"
-    "crypto/rand"
+
+    "github.com/anthropics/anthropic-sdk-go"
+    "github.com/anthropics/anthropic-sdk-go/option"
     _ "modernc.org/sqlite"
 )
 
@@ -23,10 +26,10 @@ import (
 var staticFiles embed.FS
 
 var DB *sql.DB
-var openAIKey string
+var anthropicKey string
 
 func main() {
-    openAIKey = os.Getenv("OPENAI_API_KEY")
+    anthropicKey = os.Getenv("ANTHROPIC_API_KEY")
     port := os.Getenv("PORT")
     if port == "" {
         port = "8082"
@@ -62,8 +65,8 @@ func main() {
     mux.Handle("/", fileServer)
 
     log.Printf("Document Extractor running on port %s", port)
-    if openAIKey == "" {
-        log.Println("OPENAI_API_KEY not set — using mock data")
+    if anthropicKey == "" {
+        log.Println("ANTHROPIC_API_KEY not set — using mock data")
     }
     log.Fatal(http.ListenAndServe(":"+port, mux))
 }
@@ -200,8 +203,8 @@ func handleExtract(w http.ResponseWriter, r *http.Request) {
     extractionID := generateID()
     var extractedData map[string]interface{}
     var source string
-    if openAIKey != "" {
-        d, e := extractWithOpenAI(storagePath, contentType)
+    if anthropicKey != "" {
+        d, e := extractWithClaude(storagePath, contentType)
         if e != nil {
             log.Printf("AI failed: %v — falling back to mock", e)
             extractedData = mockExtract(contentType)
@@ -222,8 +225,11 @@ func handleExtract(w http.ResponseWriter, r *http.Request) {
     })
 }
 
-func extractWithOpenAI(filePath, contentType string) (map[string]interface{}, error) {
-    data, _ := os.ReadFile(filePath)
+func extractWithClaude(filePath, contentType string) (map[string]interface{}, error) {
+    data, err := os.ReadFile(filePath)
+    if err != nil {
+        return nil, err
+    }
     b64Data := base64.StdEncoding.EncodeToString(data)
     mediaType := contentType
     if mediaType == "" { mediaType = "application/octet-stream" }
@@ -234,29 +240,42 @@ func extractWithOpenAI(filePath, contentType string) (map[string]interface{}, er
   "line_items": [{"description": "Item", "quantity": 1, "rate": 0.00}] }
 Missing fields: empty string or 0. Extract as many line items as possible. Return ONLY JSON.`
 
-    body, _ := json.Marshal(map[string]interface{}{
-        "model": "gpt-4o",
-        "messages": []map[string]interface{}{{"role": "user", "content": []map[string]interface{}{
-            {"type": "text", "text": prompt},
-            {"type": "image_url", "image_url": map[string]string{"url": fmt.Sprintf("data:%s;base64,%s", mediaType, b64Data)}},
-        }}},
-        "max_tokens": 2000, "temperature": 0.1,
-    })
-    req, _ := http.NewRequest("POST", "https://api.openai.com/v1/chat/completions", bytes.NewReader(body))
-    req.Header.Set("Content-Type", "application/json")
-    req.Header.Set("Authorization", "Bearer "+openAIKey)
-    resp, _ := http.DefaultClient.Do(req)
-    defer resp.Body.Close()
-    respBody, _ := io.ReadAll(resp.Body)
+    // PDFs go in a document block; images go in an image block.
+    var fileBlock anthropic.ContentBlockParamUnion
+    if mediaType == "application/pdf" {
+        fileBlock = anthropic.NewDocumentBlock(anthropic.Base64PDFSourceParam{Data: b64Data})
+    } else {
+        fileBlock = anthropic.NewImageBlockBase64(mediaType, b64Data)
+    }
 
-    var r struct{ Choices []struct{ Message struct{ Content string } } }
-    json.Unmarshal(respBody, &r)
-    content := strings.TrimSpace(r.Choices[0].Message.Content)
+    client := anthropic.NewClient(option.WithAPIKey(anthropicKey))
+    msg, err := client.Messages.New(context.Background(), anthropic.MessageNewParams{
+        // Opus 4.8: adaptive thinking is off unless set, and sampling params
+        // (temperature/top_p/top_k) are rejected — so we send neither.
+        Model:     "claude-opus-4-8",
+        MaxTokens: 2000,
+        Messages: []anthropic.MessageParam{
+            anthropic.NewUserMessage(fileBlock, anthropic.NewTextBlock(prompt)),
+        },
+    })
+    if err != nil {
+        return nil, err
+    }
+
+    var sb strings.Builder
+    for _, block := range msg.Content {
+        sb.WriteString(block.Text)
+    }
+    content := strings.TrimSpace(sb.String())
     content = strings.TrimPrefix(content, "```json")
     content = strings.TrimPrefix(content, "```")
     content = strings.TrimSuffix(content, "```")
+    content = strings.TrimSpace(content)
+
     var result map[string]interface{}
-    json.Unmarshal([]byte(content), &result)
+    if err := json.Unmarshal([]byte(content), &result); err != nil {
+        return nil, err
+    }
     return result, nil
 }
 

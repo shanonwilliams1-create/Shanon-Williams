@@ -1,6 +1,7 @@
 # Compiled binary
 max-extractor
 max-extractor.exe
+max-extractor.exe~
 # Runtime artifacts
 /uploads/
 *.log
