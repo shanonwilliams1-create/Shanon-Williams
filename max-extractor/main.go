@@ -222,9 +222,16 @@ func handleExtract(w http.ResponseWriter, r *http.Request) {
     rawJSON, _ := json.Marshal(extractedData)
     DB.Exec("INSERT INTO extractions (id, file_id, raw_json, status) VALUES (?, ?, ?, 'completed')", extractionID, fileID, string(rawJSON))
 
-    // Hold the extracted text in memory for this session (sessionId = file_id) so /chat can use it.
+    // Hold the document's FULL TEXT in memory for this session (sessionId = file_id)
+    // so /chat can answer questions about the whole document, not just the extracted
+    // fields. Fall back to the extracted JSON if transcription fails.
+    docText, terr := transcribeWithClaude(storagePath, contentType)
+    if terr != nil {
+        log.Printf("transcription failed for %s: %v — chat will use extracted fields only", fileID, terr)
+        docText = string(rawJSON)
+    }
     sessionsMu.Lock()
-    sessions[fileID] = string(rawJSON)
+    sessions[fileID] = docText
     sessionsMu.Unlock()
 
     jsonResponse(w, http.StatusOK, map[string]interface{}{
@@ -273,8 +280,8 @@ func handleChat(w http.ResponseWriter, r *http.Request) {
 
 func chatWithClaude(docText, question string) (string, error) {
     system := "You are a helpful assistant answering questions about a document the user uploaded. " +
-        "Here is the structured data extracted from that document (JSON):\n\n" + docText + "\n\n" +
-        "Answer the user's question using this data. If the answer is not present in the document, say so plainly."
+        "Here is the full text of the document:\n\n" + docText + "\n\n" +
+        "Answer the user's question using this document. If the answer is not in the document, say so plainly."
     client := anthropic.NewClient(option.WithAPIKey(anthropicKey))
     msg, err := client.Messages.New(context.Background(), anthropic.MessageNewParams{
         Model:     "claude-opus-4-8",
@@ -282,6 +289,42 @@ func chatWithClaude(docText, question string) (string, error) {
         System:    []anthropic.TextBlockParam{{Text: system}},
         Messages: []anthropic.MessageParam{
             anthropic.NewUserMessage(anthropic.NewTextBlock(question)),
+        },
+    })
+    if err != nil {
+        return "", err
+    }
+    var sb strings.Builder
+    for _, block := range msg.Content {
+        sb.WriteString(block.Text)
+    }
+    return strings.TrimSpace(sb.String()), nil
+}
+
+// transcribeWithClaude returns the full plain-text of the document, used as chat context.
+func transcribeWithClaude(filePath, contentType string) (string, error) {
+    data, err := os.ReadFile(filePath)
+    if err != nil {
+        return "", err
+    }
+    b64Data := base64.StdEncoding.EncodeToString(data)
+    mediaType := contentType
+    if mediaType == "" { mediaType = "application/octet-stream" }
+
+    var fileBlock anthropic.ContentBlockParamUnion
+    if mediaType == "application/pdf" {
+        fileBlock = anthropic.NewDocumentBlock(anthropic.Base64PDFSourceParam{Data: b64Data})
+    } else {
+        fileBlock = anthropic.NewImageBlockBase64(mediaType, b64Data)
+    }
+    prompt := "Transcribe all of the text in this document exactly as it appears, preserving structure (headings, lists, tables) as best you can in plain text. Output only the transcription — no commentary or explanations."
+
+    client := anthropic.NewClient(option.WithAPIKey(anthropicKey))
+    msg, err := client.Messages.New(context.Background(), anthropic.MessageNewParams{
+        Model:     "claude-opus-4-8",
+        MaxTokens: 4096,
+        Messages: []anthropic.MessageParam{
+            anthropic.NewUserMessage(fileBlock, anthropic.NewTextBlock(prompt)),
         },
     })
     if err != nil {
