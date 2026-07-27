@@ -15,6 +15,7 @@ import (
     "os"
     "path/filepath"
     "strings"
+    "sync"
     "time"
 
     "github.com/anthropics/anthropic-sdk-go"
@@ -27,6 +28,13 @@ var staticFiles embed.FS
 
 var DB *sql.DB
 var anthropicKey string
+
+// In-memory per-session store: sessionID (= the file_id returned by extraction)
+// -> the extracted document text (JSON), held so /chat can answer questions about it.
+var (
+    sessionsMu sync.Mutex
+    sessions   = map[string]string{}
+)
 
 func main() {
     anthropicKey = os.Getenv("ANTHROPIC_API_KEY")
@@ -59,6 +67,7 @@ func main() {
     mux := http.NewServeMux()
     mux.HandleFunc("/api/upload", corsMiddleware(handleUpload))
     mux.HandleFunc("/api/extract/", corsMiddleware(handleExtract))
+    mux.HandleFunc("/chat", corsMiddleware(handleChat))
     mux.HandleFunc("/api/health", corsMiddleware(func(w http.ResponseWriter, r *http.Request) {
         jsonResponse(w, http.StatusOK, map[string]string{"status": "ok"})
     }))
@@ -66,7 +75,7 @@ func main() {
 
     log.Printf("Document Extractor running on port %s", port)
     if anthropicKey == "" {
-        log.Println("ANTHROPIC_API_KEY not set — using mock data")
+        log.Println("WARNING: ANTHROPIC_API_KEY not set — /api/extract and /chat will return a clear error until it is set")
     }
     log.Fatal(http.ListenAndServe(":"+port, mux))
 }
@@ -201,28 +210,88 @@ func handleExtract(w http.ResponseWriter, r *http.Request) {
     }
 
     extractionID := generateID()
-    var extractedData map[string]interface{}
-    var source string
-    if anthropicKey != "" {
-        d, e := extractWithClaude(storagePath, contentType)
-        if e != nil {
-            log.Printf("AI failed: %v — falling back to mock", e)
-            extractedData = mockExtract(contentType)
-            source = "mock_fallback"
-        } else {
-            extractedData = d
-            source = "ai"
-        }
-    } else {
-        extractedData = mockExtract(contentType)
-        source = "mock"
+    if anthropicKey == "" {
+        errorResponse(w, http.StatusServiceUnavailable, "ANTHROPIC_API_KEY is not set on the server. Set it and restart to enable extraction.")
+        return
+    }
+    extractedData, err := extractWithClaude(storagePath, contentType)
+    if err != nil {
+        errorResponse(w, http.StatusBadGateway, "Extraction failed: "+err.Error())
+        return
     }
     rawJSON, _ := json.Marshal(extractedData)
     DB.Exec("INSERT INTO extractions (id, file_id, raw_json, status) VALUES (?, ?, ?, 'completed')", extractionID, fileID, string(rawJSON))
+
+    // Hold the extracted text in memory for this session (sessionId = file_id) so /chat can use it.
+    sessionsMu.Lock()
+    sessions[fileID] = string(rawJSON)
+    sessionsMu.Unlock()
+
     jsonResponse(w, http.StatusOK, map[string]interface{}{
         "extraction_id": extractionID, "file_id": fileID, "original_name": originalName,
-        "data": extractedData, "source": source,
+        "data": extractedData, "source": "ai",
     })
+}
+
+// POST /chat — {sessionId, message}. Sends the session's extracted document text plus
+// the user's question to Claude and returns {"answer": "..."} as JSON.
+func handleChat(w http.ResponseWriter, r *http.Request) {
+    if r.Method != "POST" {
+        errorResponse(w, http.StatusMethodNotAllowed, "Use POST to chat.")
+        return
+    }
+    if anthropicKey == "" {
+        errorResponse(w, http.StatusServiceUnavailable, "ANTHROPIC_API_KEY is not set on the server. Set it and restart to enable chat.")
+        return
+    }
+    var req struct {
+        SessionID string `json:"sessionId"`
+        Message   string `json:"message"`
+    }
+    if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+        errorResponse(w, http.StatusBadRequest, "Invalid JSON body.")
+        return
+    }
+    if strings.TrimSpace(req.Message) == "" {
+        errorResponse(w, http.StatusBadRequest, "message is required.")
+        return
+    }
+    sessionsMu.Lock()
+    docText, ok := sessions[req.SessionID]
+    sessionsMu.Unlock()
+    if !ok {
+        errorResponse(w, http.StatusNotFound, "No document found for this session. Upload and extract a document first.")
+        return
+    }
+    answer, err := chatWithClaude(docText, req.Message)
+    if err != nil {
+        errorResponse(w, http.StatusBadGateway, "Chat failed: "+err.Error())
+        return
+    }
+    jsonResponse(w, http.StatusOK, map[string]string{"answer": answer})
+}
+
+func chatWithClaude(docText, question string) (string, error) {
+    system := "You are a helpful assistant answering questions about a document the user uploaded. " +
+        "Here is the structured data extracted from that document (JSON):\n\n" + docText + "\n\n" +
+        "Answer the user's question using this data. If the answer is not present in the document, say so plainly."
+    client := anthropic.NewClient(option.WithAPIKey(anthropicKey))
+    msg, err := client.Messages.New(context.Background(), anthropic.MessageNewParams{
+        Model:     "claude-opus-4-8",
+        MaxTokens: 1024,
+        System:    []anthropic.TextBlockParam{{Text: system}},
+        Messages: []anthropic.MessageParam{
+            anthropic.NewUserMessage(anthropic.NewTextBlock(question)),
+        },
+    })
+    if err != nil {
+        return "", err
+    }
+    var sb strings.Builder
+    for _, block := range msg.Content {
+        sb.WriteString(block.Text)
+    }
+    return strings.TrimSpace(sb.String()), nil
 }
 
 func extractWithClaude(filePath, contentType string) (map[string]interface{}, error) {

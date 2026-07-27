@@ -2,75 +2,165 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Max Document Extractor</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Max Document Chat</title>
 <style>
-  :root { color-scheme: light dark; }
-  * { box-sizing: border-box; }
-  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; max-width: 720px; margin: 40px auto; padding: 0 20px; line-height: 1.5; }
-  h1 { font-size: 22px; margin-bottom: 4px; }
-  .sub { color: #6b7280; font-size: 14px; margin-bottom: 24px; }
-  .card { border: 1px solid #e5e7eb33; border-radius: 12px; padding: 20px; margin-bottom: 16px; }
-  input[type=file] { display: block; margin: 12px 0; }
-  button { background: #7c3aed; color: #fff; border: 0; border-radius: 8px; padding: 10px 16px; font-size: 15px; cursor: pointer; }
-  button:disabled { opacity: .5; cursor: default; }
-  pre { background: #11182722; padding: 14px; border-radius: 8px; overflow-x: auto; font-size: 13px; }
-  .status { font-size: 13px; color: #6b7280; margin-top: 8px; min-height: 18px; }
+  :root { color-scheme: light dark; --accent:#7c3aed; --border:#8884; --bg2:#88888818; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin:0; height:100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    line-height: 1.45;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .wrap { max-width: 640px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 20px; margin: 4px 0 2px; }
+  .sub { color:#8a8a8a; font-size: 13px; margin: 0 0 16px; }
+  .card { border:1px solid var(--border); border-radius:14px; padding:16px; margin-bottom:16px; }
+  label.file {
+    display:block; border:2px dashed var(--border); border-radius:12px; padding:20px;
+    text-align:center; cursor:pointer; font-size:15px; background:var(--bg2);
+  }
+  input[type=file] { display:none; }
+  .fname { font-size:13px; color:#8a8a8a; margin-top:8px; word-break:break-all; }
+  button {
+    width:100%; min-height:48px; margin-top:12px; border:0; border-radius:12px;
+    background:var(--accent); color:#fff; font-size:16px; font-weight:600; cursor:pointer;
+  }
+  button:disabled { opacity:.5; cursor:default; }
+  .status { font-size:13px; margin-top:10px; min-height:18px; }
+  .err { color:#dc2626; font-weight:600; }
+  details { margin-top:12px; }
+  summary { cursor:pointer; font-size:14px; font-weight:600; }
+  pre { background:var(--bg2); padding:12px; border-radius:10px; overflow-x:auto; font-size:12px; margin:8px 0 0; }
+  /* chat */
+  #chatCard[hidden] { display:none; }
+  #messages { display:flex; flex-direction:column; gap:10px; margin-bottom:12px; }
+  .msg { padding:10px 14px; border-radius:14px; max-width:85%; font-size:15px; white-space:pre-wrap; word-wrap:break-word; }
+  .me { align-self:flex-end; background:var(--accent); color:#fff; border-bottom-right-radius:4px; }
+  .bot { align-self:flex-start; background:var(--bg2); border-bottom-left-radius:4px; }
+  .bot.err { background:#dc262622; color:#dc2626; }
+  .row { display:flex; gap:8px; }
+  .row textarea {
+    flex:1; font-size:16px; padding:12px; border:1px solid var(--border); border-radius:12px;
+    resize:none; font-family:inherit; min-height:48px; max-height:140px;
+  }
+  .row button { width:auto; margin-top:0; padding:0 18px; }
 </style>
 </head>
 <body>
-  <h1>Max Document Extractor</h1>
-  <div class="sub">Upload a PDF, JPEG, or PNG invoice and pull out the structured fields.</div>
+<div class="wrap">
+  <h1>Max Document Chat</h1>
+  <p class="sub">Upload a PDF, JPEG, or PNG, then ask questions about it.</p>
 
   <div class="card">
-    <strong>1. Upload a document</strong>
-    <input type="file" id="file" accept=".pdf,.jpg,.jpeg,.png">
-    <button id="uploadBtn">Upload</button>
-    <div class="status" id="uploadStatus"></div>
+    <label class="file" for="file">
+      📄 Tap to choose a document
+      <div class="fname" id="fname">PDF, JPG, or PNG</div>
+    </label>
+    <input type="file" id="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
+    <button id="uploadBtn">Upload &amp; Extract</button>
+    <div class="status" id="status"></div>
+    <details id="dataWrap" hidden>
+      <summary>Extracted data</summary>
+      <pre id="data"></pre>
+    </details>
   </div>
 
-  <div class="card">
-    <strong>2. Extract fields</strong>
-    <div class="status">file_id: <code id="fileId">—</code></div>
-    <button id="extractBtn" disabled>Extract</button>
-    <div class="status" id="extractStatus"></div>
-    <pre id="result" hidden></pre>
+  <div class="card" id="chatCard" hidden>
+    <div id="messages"></div>
+    <div class="row">
+      <textarea id="msg" placeholder="Ask about this document…" rows="1"></textarea>
+      <button id="sendBtn">Send</button>
+    </div>
   </div>
+</div>
 
 <script>
   const $ = (id) => document.getElementById(id);
-  let fileId = null;
+  let sessionId = null;
+
+  $("file").onchange = () => {
+    const f = $("file").files[0];
+    $("fname").textContent = f ? f.name : "PDF, JPG, or PNG";
+  };
+
+  async function readErr(res) {
+    try { const j = await res.json(); return j.error || ("HTTP " + res.status); }
+    catch { return "HTTP " + res.status; }
+  }
 
   $("uploadBtn").onclick = async () => {
     const f = $("file").files[0];
-    if (!f) { $("uploadStatus").textContent = "Pick a file first."; return; }
-    $("uploadStatus").textContent = "Uploading…";
-    const fd = new FormData();
-    fd.append("file", f);
+    if (!f) { $("status").innerHTML = '<span class="err">Choose a file first.</span>'; return; }
+    $("uploadBtn").disabled = true;
+    $("status").textContent = "Uploading…";
+    $("dataWrap").hidden = true;
     try {
-      const r = await fetch("/api/upload", { method: "POST", body: fd });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error || "Upload failed");
-      fileId = j.file_id;
-      $("fileId").textContent = fileId;
-      $("uploadStatus").textContent = `Uploaded "${j.original_name}" (${j.size} bytes).`;
-      $("extractBtn").disabled = false;
-    } catch (e) { $("uploadStatus").textContent = "Error: " + e.message; }
+      const fd = new FormData();
+      fd.append("file", f);
+      const up = await fetch("/api/upload", { method: "POST", body: fd });
+      if (!up.ok) throw new Error(await readErr(up));
+      const { file_id } = await up.json();
+
+      $("status").textContent = "Extracting… (this can take a few seconds)";
+      const ex = await fetch("/api/extract/" + file_id, { method: "POST" });
+      if (!ex.ok) throw new Error(await readErr(ex));
+      const { data } = await ex.json();
+
+      sessionId = file_id;
+      $("data").textContent = JSON.stringify(data, null, 2);
+      $("dataWrap").hidden = false;
+      $("status").innerHTML = "✅ Ready — ask questions below.";
+      $("chatCard").hidden = false;
+      $("messages").innerHTML = "";
+      $("msg").focus();
+    } catch (e) {
+      $("status").innerHTML = '<span class="err">' + e.message + '</span>';
+    } finally {
+      $("uploadBtn").disabled = false;
+    }
   };
 
-  $("extractBtn").onclick = async () => {
-    if (!fileId) return;
-    $("extractStatus").textContent = "Extracting…";
-    $("result").hidden = true;
+  function bubble(text, cls) {
+    const d = document.createElement("div");
+    d.className = "msg " + cls;
+    d.textContent = text;
+    $("messages").appendChild(d);
+    d.scrollIntoView({ behavior: "smooth", block: "end" });
+    return d;
+  }
+
+  const ta = $("msg");
+  ta.addEventListener("input", () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 140) + "px"; });
+  ta.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+  });
+  $("sendBtn").onclick = send;
+
+  async function send() {
+    const text = ta.value.trim();
+    if (!text || !sessionId) return;
+    ta.value = ""; ta.style.height = "auto";
+    bubble(text, "me");
+    const thinking = bubble("…", "bot");
+    $("sendBtn").disabled = true;
     try {
-      const r = await fetch("/api/extract/" + fileId, { method: "POST" });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error || "Extraction failed");
-      $("extractStatus").textContent = "Source: " + (j.source || "unknown");
-      $("result").textContent = JSON.stringify(j.data, null, 2);
-      $("result").hidden = false;
-    } catch (e) { $("extractStatus").textContent = "Error: " + e.message; }
-  };
+      const res = await fetch("/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId, message: text }),
+      });
+      if (!res.ok) throw new Error(await readErr(res));
+      const { answer } = await res.json();
+      thinking.textContent = answer;
+    } catch (e) {
+      thinking.className = "msg bot err";
+      thinking.textContent = "Error: " + e.message;
+    } finally {
+      $("sendBtn").disabled = false;
+    }
+  }
 </script>
 </body>
 </html>
