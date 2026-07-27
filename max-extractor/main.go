@@ -303,11 +303,11 @@ func extractWithClaude(filePath, contentType string) (map[string]interface{}, er
     mediaType := contentType
     if mediaType == "" { mediaType = "application/octet-stream" }
 
-    prompt := `You are a data extraction assistant. Extract the following fields from this document and return ONLY valid JSON (no markdown, no code blocks):
-{ "customer_name": "Full customer name", "phone": "Phone number", "email": "Email", "address": "Full address",
-  "invoice_number": "Invoice number", "date": "Date (YYYY-MM-DD)", "amount": 0.00,
-  "line_items": [{"description": "Item", "quantity": 1, "rate": 0.00}] }
-Missing fields: empty string or 0. Extract as many line items as possible. Return ONLY JSON.`
+    prompt := `You are a data extraction assistant. Return ONLY a single JSON object and nothing else — no explanations, no commentary, no markdown, and no text before or after it. Use exactly this shape:
+{ "customer_name": null, "phone": null, "email": null, "address": null,
+  "invoice_number": null, "date": null, "amount": null,
+  "line_items": [{"description": null, "quantity": null, "rate": null}] }
+Fill in the values found in the document (date as YYYY-MM-DD, amount as a number). For any field not present, use null. If there are no line items, use an empty array. Do not add fields. Output valid JSON only.`
 
     // PDFs go in a document block; images go in an image block.
     var fileBlock anthropic.ContentBlockParamUnion
@@ -335,15 +335,24 @@ Missing fields: empty string or 0. Extract as many line items as possible. Retur
     for _, block := range msg.Content {
         sb.WriteString(block.Text)
     }
-    content := strings.TrimSpace(sb.String())
-    content = strings.TrimPrefix(content, "```json")
-    content = strings.TrimPrefix(content, "```")
-    content = strings.TrimSuffix(content, "```")
-    content = strings.TrimSpace(content)
+    raw := sb.String()
+
+    // Claude sometimes wraps the JSON in prose or code fences (common on non-invoice
+    // docs, e.g. "{...}\n\nThis is not an invoice."). Pull out the JSON object — from
+    // the first '{' to the last '}' — instead of parsing the whole reply.
+    start := strings.Index(raw, "{")
+    end := strings.LastIndex(raw, "}")
+    if start < 0 || end < start {
+        snippet := strings.TrimSpace(raw)
+        if len(snippet) > 200 {
+            snippet = snippet[:200]
+        }
+        return nil, fmt.Errorf("no JSON object found in model reply: %q", snippet)
+    }
 
     var result map[string]interface{}
-    if err := json.Unmarshal([]byte(content), &result); err != nil {
-        return nil, err
+    if err := json.Unmarshal([]byte(raw[start:end+1]), &result); err != nil {
+        return nil, fmt.Errorf("could not parse extracted JSON: %w", err)
     }
     return result, nil
 }
