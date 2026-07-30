@@ -68,6 +68,11 @@ func main() {
     mux.HandleFunc("/api/upload", corsMiddleware(handleUpload))
     mux.HandleFunc("/api/extract/", corsMiddleware(handleExtract))
     mux.HandleFunc("/chat", corsMiddleware(handleChat))
+    // Railway healthcheck target — always 200, no dependencies (works even without a key).
+    mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+        w.WriteHeader(http.StatusOK)
+        w.Write([]byte("ok"))
+    })
     mux.HandleFunc("/api/health", corsMiddleware(func(w http.ResponseWriter, r *http.Request) {
         jsonResponse(w, http.StatusOK, map[string]string{"status": "ok"})
     }))

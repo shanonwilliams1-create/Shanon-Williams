@@ -6,3 +6,9 @@ max-extractor.exe~
 /uploads/
 *.log
 *.db
+
+# Secrets — never commit the API key or any env file (examples are allowed)
+.env
+.env.*
+!.env.example
+*.key
