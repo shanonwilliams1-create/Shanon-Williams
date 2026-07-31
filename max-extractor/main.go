@@ -1,6 +1,7 @@
 package main
 
 import (
+    "bytes"
     "context"
     "crypto/rand"
     "database/sql"
@@ -28,6 +29,7 @@ var staticFiles embed.FS
 
 var DB *sql.DB
 var anthropicKey string
+var debugMode bool
 
 // In-memory per-session store: sessionID (= the file_id returned by extraction)
 // -> the extracted document text (JSON), held so /chat can answer questions about it.
@@ -38,6 +40,7 @@ var (
 
 func main() {
     anthropicKey = os.Getenv("ANTHROPIC_API_KEY")
+    debugMode = os.Getenv("DEBUG") == "1" || strings.EqualFold(os.Getenv("DEBUG"), "true")
     port := os.Getenv("PORT")
     if port == "" {
         port = "8082"
@@ -81,6 +84,9 @@ func main() {
     log.Printf("Document Extractor running on port %s", port)
     if anthropicKey == "" {
         log.Println("WARNING: ANTHROPIC_API_KEY not set — /api/extract and /chat will return a clear error until it is set")
+    }
+    if debugMode {
+        log.Println("DEBUG on — logging raw Anthropic HTTP responses")
     }
     log.Fatal(http.ListenAndServe(":"+port, mux))
 }
@@ -219,6 +225,17 @@ func handleExtract(w http.ResponseWriter, r *http.Request) {
         errorResponse(w, http.StatusServiceUnavailable, "ANTHROPIC_API_KEY is not set on the server. Set it and restart to enable extraction.")
         return
     }
+
+    // Size guard: reject documents too large to be an invoice before spending money
+    // on the extraction + transcription calls (also avoids the context-limit 400s).
+    if n, cerr := countDocTokens(storagePath, contentType); cerr != nil {
+        log.Printf("token pre-count failed for %s: %v — proceeding anyway", fileID, cerr)
+    } else if n > maxDocTokens {
+        errorResponse(w, http.StatusRequestEntityTooLarge,
+            fmt.Sprintf("Document is too large (%d tokens; limit %d). This tool is for invoices and short documents, not large files.", n, maxDocTokens))
+        return
+    }
+
     extractedData, err := extractWithClaude(storagePath, contentType)
     if err != nil {
         errorResponse(w, http.StatusBadGateway, "Extraction failed: "+err.Error())
@@ -287,7 +304,7 @@ func chatWithClaude(docText, question string) (string, error) {
     system := "You are a helpful assistant answering questions about a document the user uploaded. " +
         "Here is the full text of the document:\n\n" + docText + "\n\n" +
         "Answer the user's question using this document. If the answer is not in the document, say so plainly."
-    client := anthropic.NewClient(option.WithAPIKey(anthropicKey))
+    client := anthropicClient()
     msg, err := client.Messages.New(context.Background(), anthropic.MessageNewParams{
         Model:     "claude-opus-4-8",
         MaxTokens: 1024,
@@ -304,6 +321,69 @@ func chatWithClaude(docText, question string) (string, error) {
         sb.WriteString(block.Text)
     }
     return strings.TrimSpace(sb.String()), nil
+}
+
+// anthropicClient builds the API client. When DEBUG is set, it attaches a middleware
+// that logs the raw HTTP status and response body from Anthropic before the SDK parses
+// it; otherwise no logging middleware is attached.
+func anthropicClient() anthropic.Client {
+    opts := []option.RequestOption{option.WithAPIKey(anthropicKey)}
+    if debugMode {
+        opts = append(opts, option.WithMiddleware(logRawResponse))
+    }
+    return anthropic.NewClient(opts...)
+}
+
+// logRawResponse logs the raw HTTP status and response body from Anthropic before the
+// SDK parses it. Only the response is logged — the request (which carries the API key
+// header) is never logged.
+func logRawResponse(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+    resp, err := next(req)
+    if err != nil {
+        log.Printf("[anthropic] %s %s -> transport error: %v", req.Method, req.URL.Path, err)
+        return resp, err
+    }
+    body, rerr := io.ReadAll(resp.Body)
+    resp.Body.Close()
+    if rerr != nil {
+        log.Printf("[anthropic] %s %s -> status=%q (could not read body: %v)", req.Method, req.URL.Path, resp.Status, rerr)
+        resp.Body = io.NopCloser(bytes.NewReader(nil))
+        return resp, nil
+    }
+    log.Printf("[anthropic] %s %s -> status=%q\nraw body: %s", req.Method, req.URL.Path, resp.Status, string(body))
+    resp.Body = io.NopCloser(bytes.NewReader(body)) // restore so the SDK can parse it
+    return resp, nil
+}
+
+const maxDocTokens = 200000
+
+// countDocTokens returns how many input tokens the document would cost — a cheap,
+// generation-free pre-check used to reject oversized documents before the paid calls.
+func countDocTokens(filePath, contentType string) (int64, error) {
+    data, err := os.ReadFile(filePath)
+    if err != nil {
+        return 0, err
+    }
+    b64Data := base64.StdEncoding.EncodeToString(data)
+    mediaType := contentType
+    if mediaType == "" { mediaType = "application/octet-stream" }
+    var fileBlock anthropic.ContentBlockParamUnion
+    if mediaType == "application/pdf" {
+        fileBlock = anthropic.NewDocumentBlock(anthropic.Base64PDFSourceParam{Data: b64Data})
+    } else {
+        fileBlock = anthropic.NewImageBlockBase64(mediaType, b64Data)
+    }
+    client := anthropicClient()
+    ct, err := client.Messages.CountTokens(context.Background(), anthropic.MessageCountTokensParams{
+        Model: "claude-opus-4-8",
+        Messages: []anthropic.MessageParam{
+            anthropic.NewUserMessage(fileBlock, anthropic.NewTextBlock("Extract the fields from this document.")),
+        },
+    })
+    if err != nil {
+        return 0, err
+    }
+    return ct.InputTokens, nil
 }
 
 // transcribeWithClaude returns the full plain-text of the document, used as chat context.
@@ -324,7 +404,7 @@ func transcribeWithClaude(filePath, contentType string) (string, error) {
     }
     prompt := "Transcribe all of the text in this document exactly as it appears, preserving structure (headings, lists, tables) as best you can in plain text. Output only the transcription — no commentary or explanations."
 
-    client := anthropic.NewClient(option.WithAPIKey(anthropicKey))
+    client := anthropicClient()
     msg, err := client.Messages.New(context.Background(), anthropic.MessageNewParams{
         Model:     "claude-opus-4-8",
         MaxTokens: 4096,
@@ -334,6 +414,9 @@ func transcribeWithClaude(filePath, contentType string) (string, error) {
     })
     if err != nil {
         return "", err
+    }
+    if msg.StopReason == anthropic.StopReasonRefusal {
+        return "", fmt.Errorf("model refused to transcribe the document")
     }
     var sb strings.Builder
     for _, block := range msg.Content {
@@ -365,7 +448,7 @@ Fill in the values found in the document (date as YYYY-MM-DD, amount as a number
         fileBlock = anthropic.NewImageBlockBase64(mediaType, b64Data)
     }
 
-    client := anthropic.NewClient(option.WithAPIKey(anthropicKey))
+    client := anthropicClient()
     msg, err := client.Messages.New(context.Background(), anthropic.MessageNewParams{
         // Opus 4.8: adaptive thinking is off unless set, and sampling params
         // (temperature/top_p/top_k) are rejected — so we send neither.
@@ -377,6 +460,9 @@ Fill in the values found in the document (date as YYYY-MM-DD, amount as a number
     })
     if err != nil {
         return nil, err
+    }
+    if msg.StopReason == anthropic.StopReasonRefusal {
+        return nil, fmt.Errorf("model refused the extraction request")
     }
 
     var sb strings.Builder
