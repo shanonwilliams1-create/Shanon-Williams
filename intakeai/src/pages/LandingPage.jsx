@@ -248,6 +248,7 @@ export default function LandingPage() {
             <a href="/terms" className="hover:text-white transition-colors">Terms</a>
             <a href="/sms-consent" className="hover:text-white transition-colors">SMS Policy</a>
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
+            <a href="tel:+18445265845" className="hover:text-white transition-colors">(844) 526-5845</a>
             <a href="mailto:sales@myintakeai.com" className="hover:text-white transition-colors">sales@myintakeai.com</a>
           </div>
         </div>

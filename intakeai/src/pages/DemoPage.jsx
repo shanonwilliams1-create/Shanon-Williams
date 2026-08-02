@@ -93,6 +93,7 @@ export default function DemoPage() {
           <p className="text-xs text-gray-600">© {new Date().getFullYear()} IntakeAI. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white">(512) 676-8893</a>
+            <a href="tel:+18445265845" className="hover:text-white">(844) 526-5845</a>
             <a href="mailto:sales@myintakeai.com" className="hover:text-white">sales@myintakeai.com</a>
           </div>
         </div>
