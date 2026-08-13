@@ -3557,7 +3557,10 @@ async function processStreamIntake(session, speech, callSid) {
 function setupStreamWss(wss) {
   wss.on('connection', (ws, req) => {
     const url      = new URL(req.url, 'http://localhost');
-    const token    = url.searchParams.get('token')   || '';
+    // Query-string fallback only. The authoritative value arrives as a <Parameter>
+    // in the `start` event — see the resolve below. An empty token silently
+    // produces a firm-less call: no firm name, no attorneys, generic intake.
+    let   token    = url.searchParams.get('token')   || '';
     const langHint = url.searchParams.get('lang')    || 'en';
     const from     = url.searchParams.get('from')    || '';
     const tz       = url.searchParams.get('tz')      || 'America/Chicago';
@@ -3797,6 +3800,19 @@ function setupStreamWss(wss) {
           const callerPhone = paramFrom || from || callerRegistry.get(callSid)?.phone || '';
           log(`started from ${callerPhone || 'unknown'} [src=${paramFrom ? 'param' : from ? 'qs' : callerPhone ? 'registry' : 'none'}]${resume ? ` [resume=${resume}]` : ''}`);
 
+          // Same treatment for the client token, and for the same reason: the URL
+          // query string is not reliably handed to the socket. Without a token the
+          // call still connects, but the firm/attorney lookup below is skipped
+          // entirely — Rachel answers as "this law office" with nobody to transfer
+          // to, and nothing about the call sounds wrong. Log loudly instead.
+          const paramToken = msg.start?.customParameters?.token || '';
+          token = paramToken || token;
+          if (!token) {
+            log('WARNING: no client token (checked <Parameter> and query string) — ' +
+                'no firm name, no attorneys, no transfer target. Check the number\'s ' +
+                '"A call comes in" webhook includes ?token=<client_token>.');
+          }
+
           // Coming back from a transfer nobody answered. phoneSessions is keyed by
           // CallSid and survives the stream teardown, so the caller keeps their
           // name and their matter — they do NOT start over.
@@ -3819,7 +3835,7 @@ function setupStreamWss(wss) {
             phase: 'sms_consent', step: 0, phone: callerPhone, name: '', lastName: '',
             caseType: '', description: '', urgency: '', email: '',
             source: 'phone', lang: langHint === 'es' ? 'es' : 'en',
-            firmName: '', clientToken: token, attorneys: [],
+            firmName: '', clientToken: token, attorneys: [], callSid,
             firmTz: tz, firmOpen: openT, firmClose: closeT, hasSms: true,
             officeOpen: isBusinessHours(tz, openT, closeT),
           };
@@ -3830,7 +3846,11 @@ function setupStreamWss(wss) {
           // greeting the way it used to.
           if (token && dbPool) {
             try {
-              const callerEntry = callerRegistry.get(session.callSid || '');
+              // Keyed off the local callSid, not session.callSid — the session
+              // literal never carried the property, so this always looked up '',
+              // always missed, and the state-based ordering in the query below
+              // never activated. (session.callSid is now set too, for other readers.)
+              const callerEntry = callerRegistry.get(callSid);
               const callerStateCode = callerEntry?.callerState || '';
               const [{ rows: cr }, { rows: ar }] = await Promise.all([
                 dbPool.query(`SELECT firm_name FROM intakeai_clients WHERE client_token=$1`, [token]),
@@ -5953,14 +5973,24 @@ app.post('/api/phone/inbound', async (req, res) => {
     const wsBase = APP_URL.startsWith('https://') ? APP_URL.replace('https://', 'wss://') : APP_URL.replace('http://', 'ws://');
     const streamQs = new URLSearchParams({ token: clientToken, forward: forwardTo, tz, open, close, mode, lang, from }).toString();
     const streamUrl = `${wsBase}/api/phone/stream?${streamQs}`.replace(/&/g, '&amp;');
-    console.log(`Phone: media-streams for ${from || 'unknown'} [sid=...${callSid.slice(-6)}]`);
-    // Pass the caller ID as a <Parameter> as well as on the URL: Twilio always
-    // delivers <Parameter> values in the stream's `start` event, whereas the URL
-    // query string is not reliably handed to the socket — which left session.phone
-    // empty and made Rachel ask for the number blind. Belt and suspenders.
+    console.log(`Phone: media-streams for ${from || 'unknown'} [sid=...${callSid.slice(-6)}] token=${clientToken ? 'yes' : 'MISSING'}`);
+    if (!clientToken) {
+      // Not fatal — the stream still runs as generic intake — but every
+      // firm-specific behaviour downstream is silently off. This branch sits
+      // ABOVE the `if (!clientToken)` handling below, so a number whose webhook
+      // lost its ?token= reaches here and sounds completely normal.
+      console.warn(`Phone: no client token on inbound webhook for ${from || 'unknown'} — ` +
+        `call will have no firm name and no attorneys. Check the number's "A call comes in" URL.`);
+    }
+    // Pass the caller ID and client token as <Parameter>s as well as on the URL:
+    // Twilio always delivers <Parameter> values in the stream's `start` event,
+    // whereas the URL query string is not reliably handed to the socket — which
+    // left session.phone empty and made Rachel ask for the number blind, and left
+    // the token empty so the firm/attorney lookup was skipped. Belt and suspenders.
     return res.type('text/xml').send(twiml(
       `<Connect><Stream url="${streamUrl}">` +
       `<Parameter name="from" value="${escapeXmlAttr(from)}"/>` +
+      `<Parameter name="token" value="${escapeXmlAttr(clientToken)}"/>` +
       `</Stream></Connect>`
     ));
   }
