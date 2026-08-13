@@ -3014,20 +3014,39 @@ function saidNo(speech) {
   return /\b(no|nope|nah|wrong|incorrect|different|another|incorrecto|otro)\b/i.test(speech || '');
 }
 
+// The attorney a press-1 bypass would ring. Same selection rule as the
+// `attorney_now` phase: first active attorney with a number, already ordered by
+// caller-state then rotation by the query that fills session.attorneys.
+// Returns null when there is nobody to ring — in that case the bypass is never
+// OFFERED at all. Never announce a transfer we cannot place.
+function bypassAttorney(session) {
+  return (session?.attorneys || []).find(a => a.phone) || null;
+}
+
 // §1 + §2, spoken as one turn: firm, open/closed, who Rachel is, why they called.
 // The recording disclosure is ALWAYS spoken — it is not a firm setting.
+// The press-1 bypass sits second-to-last, ahead of the SMS consent question, so
+// consent stays the last thing asked and the caller isn't left holding two
+// questions at once.
 function shellGreeting(session) {
   const firm = session.firmName || 'this law office';
+  const bypass = bypassAttorney(session)
+    ? P(session,
+        `If you're an existing client or a family member, press one now and I'll connect you directly. `,
+        `Si usted es cliente actual o familiar, oprima el uno ahora y le conecto directamente. `)
+    : '';
   return P(session,
     `You've reached the office of ${firm}. `
       + `${session.officeOpen ? 'Our office is open.' : 'Our office is currently closed.'} `
       + `I'm Rachel, an AI intake assistant. `
       + `This call may be monitored or recorded for quality assurance purposes. `
+      + bypass
       + `Our intake system can also send you a text to confirm your details. Message and data rates may apply. Is that okay — yes or no?`,
     `Ha llamado a la oficina de ${firm}. `
       + `${session.officeOpen ? 'Nuestra oficina está abierta.' : 'Nuestra oficina está cerrada en este momento.'} `
       + `Soy Rachel, una asistente de admisión con inteligencia artificial. `
       + `Esta llamada puede ser monitoreada o grabada con fines de control de calidad. `
+      + bypass
       + `Nuestro sistema de admisión también puede enviarle un mensaje de texto para confirmar sus datos. Pueden aplicarse tarifas de mensajes y datos. ¿Está bien — sí o no?`
   );
 }
@@ -3850,6 +3869,47 @@ function setupStreamWss(wss) {
           }
         }
 
+        // Press-1 bypass — an existing client or family member skipping intake.
+        // Twilio only emits `dtmf` on bidirectional streams, which is what
+        // <Connect><Stream> opens. Shape per Twilio's WebSocket Messages docs:
+        //   { event:'dtmf', streamSid, sequenceNumber, dtmf:{ track:'inbound_track', digit:'1' } }
+        if (msg.event === 'dtmf') {
+          const digit = msg.dtmf?.digit || '';
+          log(`keypress: "${digit}"`);
+          if (digit !== '1' || !session || session.bypassPlaced) return;
+
+          const atty = bypassAttorney(session);
+          if (!atty) { log('keypress 1 ignored — no attorney phone on file'); return; }
+          session.bypassPlaced = true;
+          log(`keypress 1 → bypassing intake, transferring to ${atty.name} (${atty.phone})`);
+
+          // Cut the greeting off the way a barge-in would, then wait for the
+          // in-flight speak() to unwind before starting our own. speak() resets
+          // bargeRequested, so overlapping the two would let the first send loop
+          // resume and interleave its frames with the hold line.
+          if (speaking) {
+            bargeRequested = true;
+            try { ws.send(JSON.stringify({ event: 'clear', streamSid })); } catch {}
+            if (markResolver) { markResolver(); markResolver = null; }
+            for (let i = 0; i < 40 && speaking; i++) await new Promise(r => setTimeout(r, 25));
+          }
+
+          await speak(P(session,
+            `Of course — please hold while I connect you.`,
+            `Por supuesto — por favor espere mientras le conecto.`
+          ));
+          const placed = await dialAttorneyFromStream(callSid, atty, session);
+          if (!placed) {
+            // Couldn't even place it. Stay on the line and keep going — same
+            // recovery as the spoken transfer path.
+            session.bypassPlaced = false;
+            session.phase = 'appt_pref';
+            log('keypress 1 transfer could not be placed — continuing intake');
+            await speak(attorneyUnavailableLine(session));
+          }
+          return; // Twilio tears this stream down as the <Dial> takes over
+        }
+
         if (msg.event === 'mark' && markResolver) { markResolver(); markResolver = null; }
 
         if (msg.event === 'stop') { log('stopped'); cleanup(); }
@@ -3968,8 +4028,13 @@ function say(text, voice = VOICE_FEMALE) {
 // When ElevenLabs is active, <Play> must go BEFORE <Gather> — barge-in inside
 // <Gather> causes Twilio to cut off the audio on any background noise.
 // Polly <Say> can safely stay inside <Gather> (Twilio handles it natively).
-function _buildGather(audio, action, lang, speechTimeout = '5') {
-  const attrs = `input="speech" action="${action}" method="POST" ` +
+// allowDtmf is opt-in per prompt, NOT global. Only the opening greeting offers
+// the press-1 bypass; turning digits on everywhere would have the email-spelling
+// and callback-number prompts swallowing keypresses as menu choices.
+function _buildGather(audio, action, lang, speechTimeout = '5', allowDtmf = false) {
+  const attrs = `input="${allowDtmf ? 'speech dtmf' : 'speech'}" ` +
+    (allowDtmf ? `numDigits="1" ` : '') +
+    `action="${action}" method="POST" ` +
     `speechTimeout="${speechTimeout}" timeout="20" language="${lang}" ` +
     `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true"`;
   if (audio.startsWith('<Play>')) {
@@ -3987,11 +4052,11 @@ function longGather(action, text, voice = VOICE_FEMALE) {
 }
 
 // Language-aware gather — uses es-US STT and Lupe voice for Spanish sessions.
-function gatherF(session, action, text) {
+function gatherF(session, action, text, allowDtmf = false) {
   const es    = session?.lang === 'es';
   const voice = es ? VOICE_FEMALE_ES : (session?.voice || VOICE_FEMALE);
   const lang  = es ? 'es-US' : 'en-US';
-  return _buildGather(playOrSay(text, voice), action, lang);
+  return _buildGather(playOrSay(text, voice), action, lang, '5', allowDtmf);
 }
 
 function longGatherF(session, action, text) {
@@ -4116,15 +4181,27 @@ function getCurrentPhasePrompt(session) {
   }
 }
 
-const phoneGreeting = (firmName) =>
-  firmName
-    ? `Hello, thank you for calling ${firmName}. This call may be monitored or recorded for quality assurance purposes. I'm Rachel, your AI intake assistant. Briefly, what can I help you with today?`
-    : `Hello, thank you for calling. This call may be monitored or recorded for quality assurance purposes. I'm Rachel, your AI intake assistant. Briefly, what can I help you with today?`;
+// `bypass` adds the press-1 line — pass it only where an attorney with a number
+// is actually on file AND the gather accepts digits (allowDtmf). It sits ahead
+// of "what can I help you with", so the open question is still the last thing
+// asked. Re-prompts and post-transfer fallbacks leave it off: by then the
+// attorney has already been tried, and re-offering it would just confuse.
+const BYPASS_LINE_EN = `If you're an existing client or a family member, press one now and I'll connect you directly. `;
+const BYPASS_LINE_ES = `Si usted es cliente actual o familiar, oprima el uno ahora y le conecto directamente. `;
 
-const phoneGreetingEs = (firmName) =>
-  firmName
-    ? `Hola, gracias por llamar a ${firmName}. Esta llamada puede ser monitoreada o grabada con fines de control de calidad. Soy Rachel, su asistente virtual. En pocas palabras, ¿en qué le puedo ayudar hoy?`
-    : `Hola, gracias por llamar. Esta llamada puede ser monitoreada o grabada con fines de control de calidad. Soy Rachel, su asistente virtual. En pocas palabras, ¿en qué le puedo ayudar hoy?`;
+const phoneGreeting = (firmName, bypass = false) =>
+  `Hello, thank you for calling${firmName ? ` ${firmName}` : ''}. `
+  + `This call may be monitored or recorded for quality assurance purposes. `
+  + `I'm Rachel, your AI intake assistant. `
+  + (bypass ? BYPASS_LINE_EN : '')
+  + `Briefly, what can I help you with today?`;
+
+const phoneGreetingEs = (firmName, bypass = false) =>
+  `Hola, gracias por llamar${firmName ? ` a ${firmName}` : ''}. `
+  + `Esta llamada puede ser monitoreada o grabada con fines de control de calidad. `
+  + `Soy Rachel, su asistente virtual. `
+  + (bypass ? BYPASS_LINE_ES : '')
+  + `En pocas palabras, ¿en qué le puedo ayudar hoy?`;
 
 const phoneIntroPrompt = phoneGreeting;
 
@@ -6011,17 +6088,18 @@ app.post('/api/phone/inbound', async (req, res) => {
           ));
         }
 
-        const greeting = lang === 'es' ? phoneGreetingEs(firmName) : phoneGreeting(firmName);
+        const canBypass = (attorneys || []).some(a => a.phone);
+        const greeting = lang === 'es' ? phoneGreetingEs(firmName, canBypass) : phoneGreeting(firmName, canBypass);
         const gSid = `/api/phone/gather?sid=${encodeURIComponent(callSid)}`;
 
         if (duringHours && allUnavailable) {
           phoneSessions.set(callSid, { phase: 'intake', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, clientToken, firmName, attorneys, preferredAttyToken, planLimits, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice, duringHours, callerState });
-          return res.type('text/xml').send(twiml(gatherF({ lang, voice: firmVoice }, gSid, greeting)));
+          return res.type('text/xml').send(twiml(gatherF({ lang, voice: firmVoice }, gSid, greeting, canBypass)));
         }
 
         // After hours or always-on mode
         phoneSessions.set(callSid, { phase: 'intake', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, clientToken, firmName, attorneys, preferredAttyToken, planLimits, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice, duringHours, callerState });
-        return res.type('text/xml').send(twiml(gatherF({ lang, voice: firmVoice }, gSid, greeting)));
+        return res.type('text/xml').send(twiml(gatherF({ lang, voice: firmVoice }, gSid, greeting, canBypass)));
       }
     } catch (e) {
       console.error('Multi-attorney routing error:', e.message);
@@ -6630,9 +6708,10 @@ app.post('/api/phone/route', async (req, res) => {
             ));
           }
 
-          const greeting = lang === 'es' ? phoneGreetingEs(firmName) : phoneGreeting(firmName);
+          const canBypass = (attorneys || []).some(a => a.phone);
+          const greeting = lang === 'es' ? phoneGreetingEs(firmName, canBypass) : phoneGreeting(firmName, canBypass);
           phoneSessions.set(callSid, { phase: 'intake', step: 0, phone: from, name: '', description: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, clientToken, firmName, attorneys, preferredAttyToken, planLimits, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice, duringHours, officeId: effectiveOfficeId, callerState: routeCallerState });
-          return res.type('text/xml').send(twiml(gatherF({ lang, voice: firmVoice }, gSid, greeting)));
+          return res.type('text/xml').send(twiml(gatherF({ lang, voice: firmVoice }, gSid, greeting, canBypass)));
         }
       } catch (e) {
         console.error('Multi-attorney routing error:', e.message);
@@ -6664,6 +6743,7 @@ app.post('/api/phone/route', async (req, res) => {
 app.post('/api/phone/gather', async (req, res) => {
   const callSid  = req.query.sid;
   const speech   = (req.body?.SpeechResult || '').trim();
+  const digit    = (req.body?.Digits       || '').trim();
   const session  = phoneSessions.get(callSid);
   const gatherUrl = `/api/phone/gather?sid=${encodeURIComponent(callSid)}`;
 
@@ -6697,6 +6777,28 @@ app.post('/api/phone/gather', async (req, res) => {
   }
 
   const v = session.voice || VOICE_FEMALE; // firm's chosen voice
+
+  // ── Press-1 bypass — existing client / family, straight to the attorney ────
+  // Only the opening greeting's gather sends digits (allowDtmf), so this can't
+  // hijack a later prompt. <Dial action> is the same fallback the routed calls
+  // use: nobody answers → dial-fallback drops the caller back into intake.
+  if (digit) console.log(`Phone: keypress "${digit}" sid=...${String(callSid).slice(-6)} phase=${session.phase}`);
+  if (digit === '1') {
+    const atty = bypassAttorney(session);
+    if (atty) {
+      session.bypassPlaced = true;
+      session.attorneys = [atty]; // dial-fallback treats this as the only one tried
+      console.log(`Phone: keypress 1 → bypassing intake, transferring to ${atty.name} (${atty.phone})`);
+      return res.type('text/xml').send(twiml(
+        say(P(session, 'Of course — please hold while I connect you.', 'Por supuesto — por favor espere mientras le conecto.'),
+            session.lang === 'es' ? VOICE_FEMALE_ES : v) +
+        `<Dial timeout="24" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">${atty.phone}</Dial>`
+      ));
+    }
+    // Offered but unplaceable — should not happen, since the line is only spoken
+    // when an attorney has a number. Fall through to intake rather than dead-end.
+    console.warn(`Phone: keypress 1 but no attorney phone on file for "${session.firmName || '?'}"`);
+  }
 
   // Auto-detect Spanish from first caller utterance even if they skipped the language menu
   if (!session.lang && detectSpanishSpeech(speech)) session.lang = 'es';
