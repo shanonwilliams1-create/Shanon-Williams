@@ -33233,55 +33233,102 @@ app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 // Every few minutes, actively verify the three services the phone agent depends on:
 // Twilio (calls), Deepgram (speech-to-text), ElevenLabs (voice). Retries to ride out
 // blips, fails over to a verified-good backup API key when one is configured, and
-// only texts HEALTH_ALERT_PHONE when something is actually broken (throttled). Each
-// alert names the component and the likely cause and points to runbook.md.
-const HEALTH_ALERT_PHONE       = process.env.HEALTH_ALERT_PHONE || OWNER_PHONE;
-const HEALTH_INTERVAL_MS       = 3 * 60 * 1000;
-const HEALTH_ALERT_COOLDOWN_MS = 30 * 60 * 1000; // don't repeat the same alert more often than this
+// only texts HEALTH_ALERT_PHONE when something is actually broken. Each alert names
+// the component and the likely cause and points to runbook.md.
+//
+// Alerting rules:
+//   * One text per distinct failure. The same failure stays silent until that
+//     component's check passes again — no repeat-on-a-timer.
+//   * A different failure on the same component is distinct and alerts on its own.
+//   * Every cycle re-checks the live service; nothing is inferred from prior state.
+//   * At most 5 alerts in any rolling 24h. Recovery texts are exempt.
+const HEALTH_ALERT_PHONE   = process.env.HEALTH_ALERT_PHONE || OWNER_PHONE;
+const HEALTH_INTERVAL_MS   = 3 * 60 * 1000;
 const HEALTH_LABEL = { twilio: 'Twilio (calls)', deepgram: 'Deepgram (speech-to-text)', elevenlabs: 'ElevenLabs (voice)' };
-const healthState  = {
-  twilio:     { down: false, lastAlert: 0 },
-  deepgram:   { down: false, lastAlert: 0 },
-  elevenlabs: { down: false, lastAlert: 0 },
+
+// One alert per distinct failure. `alertedSignature` is `component:code` for the
+// failure we've already texted about; the same signature stays silent no matter how
+// long it lasts, and only clears when that component's check passes again. A
+// genuinely different failure on the same component (401 → outage) alerts on its own.
+const healthState = {
+  twilio:     { down: false, alertedSignature: null },
+  deepgram:   { down: false, alertedSignature: null },
+  elevenlabs: { down: false, alertedSignature: null },
 };
+
+// Hard ceiling on outbound alerts: no more than 5 in any rolling 24 hours. Failure
+// alerts and failover notices spend from this budget; "recovered" texts do not, so
+// a burst of failures can never leave you without the all-clear.
+const HEALTH_ALERT_CAP       = 5;
+const HEALTH_ALERT_WINDOW_MS = 24 * 60 * 60 * 1000;
+const alertsSent = []; // timestamps of capped alerts, oldest first
+
+// Sends an alert if the budget allows. Returns whether it actually went out, so the
+// caller only records a failure as reported when the text really left.
+function sendCappedAlert(body, context) {
+  const now = Date.now();
+  while (alertsSent.length && now - alertsSent[0] >= HEALTH_ALERT_WINDOW_MS) alertsSent.shift();
+
+  if (alertsSent.length >= HEALTH_ALERT_CAP) {
+    const freesAt = new Date(alertsSent[0] + HEALTH_ALERT_WINDOW_MS).toISOString();
+    console.warn(`[health] alert cap reached (${HEALTH_ALERT_CAP} per 24h) — SUPPRESSED: ${context}. Budget frees at ${freesAt}`);
+    return false;
+  }
+
+  alertsSent.push(now);
+  sendSMS(HEALTH_ALERT_PHONE, body)
+    .catch(e => console.error('[health] alert SMS failed:', e.message));
+  console.log(`[health] alert sent (${alertsSent.length}/${HEALTH_ALERT_CAP} in the last 24h): ${context}`);
+  return true;
+}
 
 const netErr = (e) => e?.name === 'TimeoutError' ? 'timeout' : (e?.message || 'network error');
 
 async function checkTwilioKey(sid, token) {
-  if (!sid || !token) return { ok: false, cause: 'Twilio credentials not set (TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN)' };
+  if (!sid || !token) return { ok: false, code: 'no_credentials', cause: 'Twilio credentials not set (TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN)' };
   try {
     const auth = Buffer.from(`${sid}:${token}`).toString('base64');
     const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}.json`, { headers: { Authorization: `Basic ${auth}` }, signal: AbortSignal.timeout(6000) });
-    if (r.status === 401) return { ok: false, cause: 'Twilio rejected the credentials (401) — the auth token is wrong or was rotated' };
-    if (!r.ok)            return { ok: false, cause: `Twilio API returned ${r.status} — likely a Twilio outage` };
+    if (r.status === 401) return { ok: false, code: 'unauthorized', cause: 'Twilio rejected the credentials (401) — the auth token is wrong or was rotated' };
+    if (!r.ok)            return { ok: false, code: `http_${r.status}`, cause: `Twilio API returned ${r.status} — likely a Twilio outage` };
     return { ok: true };
-  } catch (e) { return { ok: false, cause: `Can't reach Twilio (${netErr(e)}) — network problem or Twilio outage` }; }
+  } catch (e) { return { ok: false, code: 'unreachable', cause: `Can't reach Twilio (${netErr(e)}) — network problem or Twilio outage` }; }
 }
 
 async function checkDeepgramKey(key) {
-  if (!key) return { ok: false, cause: 'Deepgram key not set (DEEPGRAM_API_KEY)' };
+  if (!key) return { ok: false, code: 'no_key', cause: 'Deepgram key not set (DEEPGRAM_API_KEY)' };
   try {
     const r = await fetch('https://api.deepgram.com/v1/projects', { headers: { Authorization: `Token ${key}` }, signal: AbortSignal.timeout(6000) });
-    if (r.status === 401 || r.status === 403) return { ok: false, cause: 'Deepgram rejected the key (401/403) — the key is wrong, expired, or out of credit' };
-    if (!r.ok)                                return { ok: false, cause: `Deepgram API returned ${r.status} — likely a Deepgram outage` };
+    if (r.status === 401 || r.status === 403) return { ok: false, code: 'unauthorized', cause: 'Deepgram rejected the key (401/403) — the key is wrong, expired, or out of credit' };
+    if (!r.ok)                                return { ok: false, code: `http_${r.status}`, cause: `Deepgram API returned ${r.status} — likely a Deepgram outage` };
     return { ok: true };
-  } catch (e) { return { ok: false, cause: `Can't reach Deepgram (${netErr(e)}) — network problem or Deepgram outage` }; }
+  } catch (e) { return { ok: false, code: 'unreachable', cause: `Can't reach Deepgram (${netErr(e)}) — network problem or Deepgram outage` }; }
 }
 
 async function checkElevenLabsKey(key) {
-  if (!key) return { ok: false, cause: 'ElevenLabs key not set (ELEVENLABS_API_KEY)' };
+  if (!key) return { ok: false, code: 'no_key', cause: 'ElevenLabs key not set (ELEVENLABS_API_KEY)' };
   try {
     const r = await fetch('https://api.elevenlabs.io/v1/user/subscription', { headers: { 'xi-api-key': key }, signal: AbortSignal.timeout(6000) });
-    if (r.status === 401) return { ok: false, cause: 'ElevenLabs rejected the key (401) — the key is wrong or was rotated' };
-    if (!r.ok)            return { ok: false, cause: `ElevenLabs API returned ${r.status} — likely an ElevenLabs outage` };
+    if (r.status === 401) return { ok: false, code: 'unauthorized', cause: 'ElevenLabs rejected the key (401) — the key is wrong or was rotated' };
+    if (!r.ok)            return { ok: false, code: `http_${r.status}`, cause: `ElevenLabs API returned ${r.status} — likely an ElevenLabs outage` };
     const sub = await r.json().catch(() => ({}));
     const used = sub.character_count, limit = sub.character_limit;
     if (typeof used === 'number' && typeof limit === 'number' && limit > 0 && used >= limit) {
-      return { ok: false, cause: `ElevenLabs character quota is used up (${used}/${limit}) — voice fails until it resets or you upgrade the plan` };
+      // Note the code carries no numbers: used/limit tick every cycle, and a
+      // signature built from the message text would read as a new failure each time.
+      return { ok: false, code: 'quota_exhausted', cause: `ElevenLabs character quota is used up (${used}/${limit}) — voice fails until it resets or you upgrade the plan` };
     }
     return { ok: true, note: (typeof used === 'number' && typeof limit === 'number') ? `${used}/${limit} chars` : '' };
-  } catch (e) { return { ok: false, cause: `Can't reach ElevenLabs (${netErr(e)}) — network problem or ElevenLabs outage` }; }
+  } catch (e) { return { ok: false, code: 'unreachable', cause: `Can't reach ElevenLabs (${netErr(e)}) — network problem or ElevenLabs outage` }; }
 }
+
+// Every component's live check, by name. Used both by the scheduled cycle and by
+// the live-call hook, so an alert is never sent without touching the real service.
+const HEALTH_CHECKS = {
+  twilio:     () => checkTwilioKey(TWILIO_SID, TWILIO_TOKEN),
+  deepgram:   () => checkDeepgramKey(DEEPGRAM_API_KEY),
+  elevenlabs: () => checkElevenLabsKey(ELEVENLABS_API_KEY),
+};
 
 // Auto-recover step 1: retry a check a few times with backoff to ride out transient blips.
 async function checkWithRetry(fn, attempts = 3) {
@@ -33294,30 +33341,63 @@ async function checkWithRetry(fn, attempts = 3) {
   return last;
 }
 
-// Throttled SMS alert. Texts on a healthy→down transition (or after the cooldown while
-// still down) and once on recovery. Called by the scheduled monitor AND live call-error
-// hooks, so you're texted even between checks — but never spammed.
+// Texts once per distinct failure, then stays quiet about that same failure until the
+// component's check passes again. Recovery clears the signature, so if the identical
+// fault returns later it alerts afresh. Called by the scheduled monitor AND the live
+// call-error hook, so you hear about a break between checks — but only once.
 function alertHealth(component, result) {
   const st = healthState[component];
   if (!st) return;
-  const now = Date.now();
   const label = HEALTH_LABEL[component] || component;
+
   if (!result.ok) {
-    if (st.down && now - st.lastAlert < HEALTH_ALERT_COOLDOWN_MS) return;
-    st.down = true; st.lastAlert = now;
-    sendSMS(HEALTH_ALERT_PHONE, `⚠️ Rachel is broken: ${label} is DOWN.\nLikely cause: ${result.cause || 'unknown'}\nWhat to do: see runbook.md.`)
-      .catch(e => console.error('[health] alert SMS failed:', e.message));
+    const signature = `${component}:${result.code || 'unknown'}`;
+    st.down = true;
+
+    if (st.alertedSignature === signature) {
+      console.log(`[health] ${component} still down (${signature}) — already reported, staying quiet`);
+      return;
+    }
+
+    const sent = sendCappedAlert(
+      `⚠️ Rachel is broken: ${label} is DOWN.\nLikely cause: ${result.cause || 'unknown'}\nWhat to do: see runbook.md.`,
+      `${label} DOWN (${signature})`,
+    );
+    // Left null when the cap blocked it, so the failure is still unreported and can
+    // alert once budget frees rather than being silently swallowed forever.
+    if (sent) st.alertedSignature = signature;
     console.error(`[health] ALERT ${component}: ${result.cause}`);
+
   } else if (st.down) {
-    st.down = false; st.lastAlert = 0;
-    sendSMS(HEALTH_ALERT_PHONE, `✅ Rachel recovered: ${label} is back to normal.`).catch(() => {});
-    console.log(`[health] ${component} recovered`);
+    const wasReported = st.alertedSignature !== null;
+    st.down = false;
+    st.alertedSignature = null;
+    // Uncapped, but only if we actually told you it was down.
+    if (wasReported) {
+      sendSMS(HEALTH_ALERT_PHONE, `✅ Rachel recovered: ${label} is back to normal.`).catch(() => {});
+    }
+    console.log(`[health] ${component} recovered${wasReported ? '' : ' (was never reported — no text sent)'}`);
   }
 }
 
-// A live call hit a hard failure — surface it as a health signal (throttled) so you're
-// texted right away, not only at the next scheduled check.
-function reportCallError(component, cause) { alertHealth(component, { ok: false, cause }); }
+// A live call hit a hard failure. Confirm it against the real service before texting:
+// the call-path symptom alone can't tell a one-off glitch from a service that's
+// actually down, and alerting on the symptom cries wolf.
+async function reportCallError(component, cause) {
+  const check = HEALTH_CHECKS[component];
+  if (!check) return;
+  try {
+    const live = await checkWithRetry(check);
+    if (live.ok) {
+      console.warn(`[health] live-call error on ${component}, but the service checks out — not alerting. Symptom: ${cause}`);
+      alertHealth(component, live); // clears state / sends the all-clear if it was down
+      return;
+    }
+    alertHealth(component, { ...live, cause: `${live.cause} (surfaced by a live call: ${cause})` });
+  } catch (e) {
+    console.error(`[health] could not verify ${component} after a live-call error:`, e.message);
+  }
+}
 
 // Full check with retry + verified backup-key failover (auto-recover step 2).
 async function runRachelHealth() {
@@ -33343,8 +33423,8 @@ async function runRachelHealth() {
 async function rachelHealthCheck() {
   try {
     const h = await runRachelHealth();
-    if (h.deepgramFailover) sendSMS(HEALTH_ALERT_PHONE, `🔄 Rachel: Deepgram failed over to the BACKUP key. The primary key is bad or out of credit — fix it when you can. See runbook.md.`).catch(() => {});
-    if (h.elevenFailover)   sendSMS(HEALTH_ALERT_PHONE, `🔄 Rachel: ElevenLabs failed over to the BACKUP key. The primary key is bad or over quota — fix it when you can. See runbook.md.`).catch(() => {});
+    if (h.deepgramFailover) sendCappedAlert(`🔄 Rachel: Deepgram failed over to the BACKUP key. The primary key is bad or out of credit — fix it when you can. See runbook.md.`, 'Deepgram failover');
+    if (h.elevenFailover)   sendCappedAlert(`🔄 Rachel: ElevenLabs failed over to the BACKUP key. The primary key is bad or over quota — fix it when you can. See runbook.md.`, 'ElevenLabs failover');
     alertHealth('twilio', h.twilio);
     alertHealth('deepgram', h.deepgram);
     alertHealth('elevenlabs', h.elevenlabs);
@@ -33372,7 +33452,7 @@ app.get('/api/health/rachel', async (_req, res) => {
 // call path must be watched even when the database is down.
 setTimeout(() => { rachelHealthCheck(); }, 20_000);
 setInterval(() => { rachelHealthCheck(); }, HEALTH_INTERVAL_MS);
-console.log(`[health] Rachel call-path monitor on — every ${HEALTH_INTERVAL_MS / 60000} min, alerts → ...${HEALTH_ALERT_PHONE.slice(-4)}`);
+console.log(`[health] Rachel call-path monitor on — every ${HEALTH_INTERVAL_MS / 60000} min, alerts → ...${HEALTH_ALERT_PHONE.slice(-4)} (one per distinct failure, max ${HEALTH_ALERT_CAP} per rolling 24h)`);
 
 // ── Static frontend ───────────────────────────────────────────────────────────
 // MAX standalone app at /m/*
