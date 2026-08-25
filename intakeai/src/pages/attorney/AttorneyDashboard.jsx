@@ -1365,6 +1365,11 @@ export default function AttorneyDashboard() {
     setBriefingLoading(true);
     try {
       const res  = await fetch('/api/attorney/briefing', { credentials: 'include' });
+      // A 401 or 500 returns { error }, not a briefing. Storing that body left
+      // `briefing` truthy but shapeless, so the render threw on
+      // briefing.tasks_overdue.length and blanked the page. Still mark it
+      // fetched, or the tab effect refetches on every render.
+      if (!res.ok) { setBriefingFetched(true); return; }
       const data = await res.json();
       setBriefing(data);
       setBriefingFetched(true);
@@ -2082,6 +2087,7 @@ export default function AttorneyDashboard() {
       const qs = new URLSearchParams({ year });
       if (atty) qs.set('attorney_token', atty);
       const res  = await fetch(`/api/attorney/pro-bono/summary?${qs}`, { credentials: 'include' });
+      if (!res.ok) return; // an { error } body is not a summary
       const data = await res.json();
       setProBonoSummary(data);
     } catch { /* silent */ }
@@ -4124,6 +4130,7 @@ export default function AttorneyDashboard() {
     setScorecardDetail(null);
     try {
       const res  = await fetch(`/api/enterprise/scorecards/${token}?days=${scorecardsDays}`, { credentials: 'include' });
+      if (!res.ok) return; // an { error } body is not a scorecard
       const data = await res.json();
       setScorecardDetail(data);
     } catch { /* silent */ } finally { setScorecardDetailLoading(false); }
@@ -4587,6 +4594,7 @@ export default function AttorneyDashboard() {
     try {
       const qs = new URLSearchParams({ from, to, group_by: groupBy, ...(officeId ? { office_id: officeId } : {}) }).toString();
       const res = await fetch(`/api/enterprise/report?${qs}`, { credentials: 'include' });
+      if (!res.ok) return; // an { error } body is not a report
       const d = await res.json();
       setReportData(d);
     } catch { /* silent */ } finally { setReportLoading(false); }
@@ -8325,13 +8333,23 @@ export default function AttorneyDashboard() {
 
             {/* ── Morning Briefing (Feature 33) ── */}
             {(() => {
+              // Read every list through a defaulted local. The null check on
+              // `briefing` alone was not enough: a partial or error response is
+              // still truthy, and .length on a missing key threw mid-render,
+              // which unmounted the whole tree.
+              const arr = (v) => (Array.isArray(v) ? v : []);
+              const bOverdue     = arr(briefing?.tasks_overdue);
+              const bToday       = arr(briefing?.tasks_today);
+              const bSol         = arr(briefing?.sol_urgent);
+              const bHot         = arr(briefing?.hot_alerts);
+              const bUncontacted = arr(briefing?.uncontacted);
+
               const totalItems = briefing
-                ? briefing.tasks_overdue.length + briefing.tasks_today.length +
-                  briefing.sol_urgent.length + briefing.hot_alerts.length +
-                  briefing.uncontacted.length
+                ? bOverdue.length + bToday.length +
+                  bSol.length + bHot.length + bUncontacted.length
                 : 0;
               const hasUrgent = briefing &&
-                (briefing.tasks_overdue.length > 0 || briefing.sol_urgent.length > 0 || briefing.hot_alerts.length > 0);
+                (bOverdue.length > 0 || bSol.length > 0 || bHot.length > 0);
 
               return (
                 <div className={`rounded-2xl border shadow-sm p-4 ${
@@ -8379,13 +8397,13 @@ export default function AttorneyDashboard() {
                     <div className="space-y-3">
 
                       {/* Overdue tasks */}
-                      {briefing.tasks_overdue.length > 0 && (
+                      {bOverdue.length > 0 && (
                         <div>
                           <p className="text-[10px] font-bold text-red-500 uppercase tracking-wide mb-1.5">
-                            🔴 Overdue Tasks ({briefing.tasks_overdue.length})
+                            🔴 Overdue Tasks ({bOverdue.length})
                           </p>
                           <div className="space-y-1.5">
-                            {briefing.tasks_overdue.slice(0, 3).map(t => (
+                            {bOverdue.slice(0, 3).map(t => (
                               <div key={t.id} className="flex items-start gap-2 text-xs">
                                 <span className="flex-shrink-0 mt-0.5 text-red-500">⚠</span>
                                 <div className="flex-1 min-w-0">
@@ -8397,21 +8415,21 @@ export default function AttorneyDashboard() {
                                 </div>
                               </div>
                             ))}
-                            {briefing.tasks_overdue.length > 3 && (
-                              <p className="text-[10px] text-red-400 pl-4">+{briefing.tasks_overdue.length - 3} more overdue</p>
+                            {bOverdue.length > 3 && (
+                              <p className="text-[10px] text-red-400 pl-4">+{bOverdue.length - 3} more overdue</p>
                             )}
                           </div>
                         </div>
                       )}
 
                       {/* SOL deadlines */}
-                      {briefing.sol_urgent.length > 0 && (
+                      {bSol.length > 0 && (
                         <div>
                           <p className="text-[10px] font-bold text-red-500 uppercase tracking-wide mb-1.5">
-                            ⚖️ SOL Expiring Soon ({briefing.sol_urgent.length})
+                            ⚖️ SOL Expiring Soon ({bSol.length})
                           </p>
                           <div className="space-y-1.5">
-                            {briefing.sol_urgent.map(s => (
+                            {bSol.map(s => (
                               <div key={s.lead_token} className="flex items-start gap-2 text-xs">
                                 <span className={`flex-shrink-0 font-black text-[10px] px-1.5 py-0.5 rounded mt-0.5 ${
                                   s.days_remaining <= 3 ? 'bg-red-100 text-red-700' :
@@ -8429,13 +8447,13 @@ export default function AttorneyDashboard() {
                       )}
 
                       {/* Hot alerts */}
-                      {briefing.hot_alerts.length > 0 && (
+                      {bHot.length > 0 && (
                         <div>
                           <p className="text-[10px] font-bold text-orange-500 uppercase tracking-wide mb-1.5">
-                            🔥 Hot Alerts ({briefing.hot_alerts.length})
+                            🔥 Hot Alerts ({bHot.length})
                           </p>
                           <div className="space-y-1.5">
-                            {briefing.hot_alerts.slice(0, 3).map(a => (
+                            {bHot.slice(0, 3).map(a => (
                               <div key={a.id} className="flex items-start gap-2 text-xs">
                                 <span className="flex-shrink-0 mt-0.5">🔥</span>
                                 <span className="font-semibold text-gray-800">{a.caller_name || 'Lead'}</span>
@@ -8447,13 +8465,13 @@ export default function AttorneyDashboard() {
                       )}
 
                       {/* Uncontacted leads */}
-                      {briefing.uncontacted.length > 0 && (
+                      {bUncontacted.length > 0 && (
                         <div>
                           <p className="text-[10px] font-bold text-amber-600 uppercase tracking-wide mb-1.5">
-                            📞 Needs First Contact ({briefing.uncontacted.length})
+                            📞 Needs First Contact ({bUncontacted.length})
                           </p>
                           <div className="space-y-1.5">
-                            {briefing.uncontacted.map(l => (
+                            {bUncontacted.map(l => (
                               <div key={l.lead_token} className="flex items-start gap-2 text-xs">
                                 <span className="flex-shrink-0 mt-0.5 text-amber-500">○</span>
                                 <span className="font-semibold text-gray-800">{l.caller_name || 'Lead'}</span>
@@ -8466,13 +8484,13 @@ export default function AttorneyDashboard() {
                       )}
 
                       {/* Tasks due today */}
-                      {briefing.tasks_today.length > 0 && briefing.tasks_overdue.length === 0 && (
+                      {bToday.length > 0 && bOverdue.length === 0 && (
                         <div>
                           <p className="text-[10px] font-bold text-blue-500 uppercase tracking-wide mb-1.5">
-                            📋 Due Today ({briefing.tasks_today.length})
+                            📋 Due Today ({bToday.length})
                           </p>
                           <div className="space-y-1.5">
-                            {briefing.tasks_today.slice(0, 3).map(t => (
+                            {bToday.slice(0, 3).map(t => (
                               <div key={t.id} className="flex items-start gap-2 text-xs">
                                 <span className="flex-shrink-0 mt-0.5 text-blue-400">◇</span>
                                 <span className="font-semibold text-gray-800">{t.title}</span>
@@ -8485,25 +8503,25 @@ export default function AttorneyDashboard() {
 
                       {/* Quick links */}
                       <div className="pt-2 border-t border-black border-opacity-5 flex gap-2 flex-wrap">
-                        {briefing.tasks_overdue.length + briefing.tasks_today.length > 0 && (
+                        {bOverdue.length + bToday.length > 0 && (
                           <button onClick={() => { setTab('enterprise'); setEnterpriseView('tasks'); }}
                             className="text-[10px] px-2.5 py-1 bg-white border border-gray-200 text-gray-600 rounded-lg hover:border-violet-300 hover:text-violet-600 font-semibold transition">
                             View Tasks →
                           </button>
                         )}
-                        {briefing.sol_urgent.length > 0 && (
+                        {bSol.length > 0 && (
                           <button onClick={() => { setTab('enterprise'); setEnterpriseView('sol'); }}
                             className="text-[10px] px-2.5 py-1 bg-white border border-gray-200 text-gray-600 rounded-lg hover:border-violet-300 hover:text-violet-600 font-semibold transition">
                             SOL Tracker →
                           </button>
                         )}
-                        {briefing.hot_alerts.length > 0 && (
+                        {bHot.length > 0 && (
                           <button onClick={() => { setTab('enterprise'); setEnterpriseView('hotalerts'); }}
                             className="text-[10px] px-2.5 py-1 bg-white border border-gray-200 text-gray-600 rounded-lg hover:border-violet-300 hover:text-violet-600 font-semibold transition">
                             Hot Alerts →
                           </button>
                         )}
-                        {briefing.uncontacted.length > 0 && (
+                        {bUncontacted.length > 0 && (
                           <button onClick={() => setTab('mine')}
                             className="text-[10px] px-2.5 py-1 bg-white border border-gray-200 text-gray-600 rounded-lg hover:border-violet-300 hover:text-violet-600 font-semibold transition">
                             My Leads →
