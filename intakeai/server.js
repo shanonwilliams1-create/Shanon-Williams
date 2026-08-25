@@ -740,6 +740,23 @@ async function deepReasonLead(lead, clientToken) {
   return reasoning;
 }
 
+// The lead alert timestamp, rendered in the firm's local timezone rather than
+// whatever the server happens to be set to (UTC on Railway, which is what made
+// every alert read hours off). America/Chicago is the fallback, matching the
+// default the phone webhook already uses for `tz`. timeZoneName is included so
+// the reader can tell which zone they're looking at instead of assuming.
+function leadTimestamp(lead) {
+  const tz = lead.firmTz || lead.firm_tz || lead.tz || 'America/Chicago';
+  const when = new Date(lead.created_at || Date.now());
+  try {
+    return when.toLocaleString('en-US', { timeZone: tz, timeZoneName: 'short' });
+  } catch {
+    // Bad IANA name from the caller's data — fall back rather than throw inside
+    // the email template and lose the whole alert.
+    return when.toLocaleString('en-US', { timeZone: 'America/Chicago', timeZoneName: 'short' });
+  }
+}
+
 function buildLeadAlertEmail({ lead, attorney, APP }) {
   const claimUrl  = `${APP}/claim/${lead.lead_token}/${attorney.attorney_token}`;
   const callUrl   = `tel:${(lead.phone || '').replace(/\D/g, '').replace(/^(\d{10})$/, '+1$1')}`;
@@ -784,7 +801,7 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
   <div style="background:linear-gradient(135deg,#7c3aed,#6d28d9);padding:24px 32px">
     <div style="color:white;font-size:13px;font-weight:600;letter-spacing:.5px;opacity:.8">⚖️ INTAKEAI</div>
     <h1 style="color:white;margin:8px 0 4px;font-size:22px">New ${lead.source === 'phone' ? 'Phone' : lead.source === 'appointment' ? 'Appointment Request' : 'Lead'} — ${escapeHtml(lead.name || 'Unknown')}</h1>
-    <div style="color:rgba(255,255,255,.8);font-size:14px">${new Date(lead.created_at || Date.now()).toLocaleString()}</div>
+    <div style="color:rgba(255,255,255,.8);font-size:14px">${leadTimestamp(lead)}</div>
   </div>
   <div style="padding:32px">
     <div style="display:flex;align-items:center;gap:12px;margin-bottom:24px">
