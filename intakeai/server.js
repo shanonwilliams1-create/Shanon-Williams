@@ -420,7 +420,14 @@ function generateClientId(name = '') {
 
 // ── Email: Resend → SMTP → SendGrid ──────────────────────────────────────────
 async function sendViaResend(to, subject, html, text) {
-  const fromAddress = SMTP_USER ? `IntakeAI <${SMTP_USER}>` : `IntakeAI <hello@myintakeai.com>`;
+  // Resend requires the from-address to be on a domain verified for the account,
+  // and rejects anything else with a 403. SMTP_USER is the mailbox we authenticate
+  // to the SMTP relay with — unrelated to what Resend has verified — so using it
+  // here 403s whenever the two differ, and every send falls through to the slow
+  // SMTP leg. FROM_EMAIL is the address that gets verified with the provider, so
+  // use that; the SMTP leg below still uses SMTP_USER, which is correct because
+  // relays require the from to match the authenticated mailbox.
+  const fromAddress = `IntakeAI <${FROM_EMAIL}>`;
   const r = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${RESEND_KEY}`, 'Content-Type': 'application/json' },
