@@ -9420,13 +9420,34 @@ app.post('/api/attorney/dnd', requireAttorneyAuth, async (req, res) => {
   res.json({ ok: true, dnd: !!enabled, date: dndDate });
 });
 
+// Constant-time compare for the setup code. `===` short-circuits on the first
+// differing byte, which leaks the code's length and prefix to anyone timing the
+// responses. HMAC both sides with a per-process key first so the digests are
+// always the same length and timingSafeEqual can't throw on a length mismatch.
+const SETUP_CODE_HMAC_KEY = randomBytes(32);
+function codeMatches(given, expected) {
+  const a = createHmac('sha256', SETUP_CODE_HMAC_KEY).update(String(given)).digest();
+  const b = createHmac('sha256', SETUP_CODE_HMAC_KEY).update(String(expected)).digest();
+  return timingSafeEqual(a, b);
+}
+
 // GET /api/attorney/get-setup-link?email=EMAIL&code=CODE
-// Returns a setup token directly — no email needed. Code is SETUP_CODE env var (default: max2026)
+// Mints a password-setup token directly, no email needed. This hands whoever
+// calls it control of the named attorney's account, so it is gated on SETUP_CODE.
+//
+// It used to fall back to a hard-coded 'max2026' when SETUP_CODE was unset —
+// a shared default sitting in public source history, which meant anyone who
+// read it could take over any attorney account by email address. Now it fails
+// closed: no SETUP_CODE configured, no setup links.
 app.get('/api/attorney/get-setup-link', async (req, res) => {
-  const setupCode = process.env.SETUP_CODE || 'max2026';
+  const setupCode = (process.env.SETUP_CODE || '').trim();
   const email     = ((req.query.email) || '').trim().toLowerCase();
   const code      = (req.query.code || '').trim();
-  if (code !== setupCode) return res.status(403).json({ error: 'Invalid code' });
+  if (!setupCode) {
+    console.warn('[setup-link] blocked — SETUP_CODE is not set in the environment');
+    return res.status(503).json({ error: 'Setup links are disabled' });
+  }
+  if (!codeMatches(code, setupCode)) return res.status(403).json({ error: 'Invalid code' });
   if (!email) return res.status(400).json({ error: 'email required' });
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   try {
