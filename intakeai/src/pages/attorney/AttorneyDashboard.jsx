@@ -5042,6 +5042,19 @@ export default function AttorneyDashboard() {
   const displayLeads  = tab === 'new' ? leads : myLeads;
   const unheardCount  = voicemails.filter(v => !v.heard).length;
 
+  // Nothing below renders safely until fetchMe() lands — the stat tiles read
+  // attorney.firmName / attorney.role / attorney.plan straight off the object.
+  // Without this the first paint threw on null, React unmounted the tree, and
+  // the page went white before fetchMe's 401 handler could redirect to login.
+  // That is what made the dashboard link in the lead alert email look dead.
+  if (!attorney) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+        <div className="text-gray-500 text-sm">Loading your dashboard…</div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-gray-50">
       {/* Step-by-step onboarding wizard — starter tier, first login only */}

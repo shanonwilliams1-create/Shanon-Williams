@@ -1,5 +1,6 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import ErrorBoundary from './components/ErrorBoundary.jsx';
 import LandingPage from './pages/LandingPage.jsx';
 import PricingPage from './pages/PricingPage.jsx';
 import WhyWeWinPage from './pages/WhyWeWinPage.jsx';
@@ -25,8 +26,9 @@ import MaxPage from './pages/MaxPage.jsx';
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <Routes>
+    <ErrorBoundary>
+      <BrowserRouter>
+        <Routes>
         <Route path="/max"                        element={<MaxPage />} />
         <Route path="/stickers"                  element={<StickerStorePage />} />
         <Route path="/card/:attorney_token"      element={<BusinessCardPage />} />
@@ -49,7 +51,8 @@ export default function App() {
         <Route path="/quote"          element={<QuoteCalculator />} />
         <Route path="/get-widget"     element={<WidgetSignupPage />} />
         <Route path="*"               element={<LandingPage />} />
-      </Routes>
-    </BrowserRouter>
+        </Routes>
+      </BrowserRouter>
+    </ErrorBoundary>
   );
 }
