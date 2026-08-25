@@ -126,6 +126,12 @@ function getSmtpTransport() {
     port: SMTP_PORT,
     secure: SMTP_PORT === 465,
     auth: { user: SMTP_USER, pass: SMTP_PASS },
+    // SMTP is the middle of the Resend → SMTP → SendGrid chain, so a dead host
+    // here stalls the whole send. Without explicit timeouts nodemailer's defaults
+    // let that hang far too long; fail fast instead and let SendGrid take it.
+    connectionTimeout: 10000, // TCP connect
+    greetingTimeout:   10000, // waiting for the server banner
+    socketTimeout:     15000, // inactivity once connected
   });
   return _smtpTransport;
 }
@@ -6528,9 +6534,11 @@ app.post('/api/phone/status', async (req, res) => {
 
   phoneSessions.delete(callSid);
 
-  // Save whatever we have — a number without a name is still a lead
+  // Save whatever we have — a number without a name is still a lead.
+  // Fire-and-forget: this handler already replied 204, and awaiting the attorney
+  // email/SMS chain here only delays the follow-up SMS below.
   if (phone && !isRestrictedLine(phone)) {
-    await saveLead({
+    saveLead({
       client_token:  session.clientToken || null,
       name:          name || null,
       phone,
@@ -6542,7 +6550,7 @@ app.post('/api/phone/status', async (req, res) => {
       call_sid:      callSid || null,
       source:        'phone-partial',
       attorneys:     session.attorneys   || [],
-    });
+    }).catch(e => console.error('[phone-status] saveLead error:', e.message));
   }
 
   if (!phone || isRestrictedLine(phone)) {
@@ -7615,15 +7623,29 @@ app.post('/api/phone/gather', async (req, res) => {
         `Source:      ${session.source || 'phone'}\n` +
         `Time:        ${new Date().toLocaleString()}`;
       console.log('\n── PHONE LEAD ──────────────────\n' + summary + '\n────────────────────────────────');
-      await saveLead({
-        client_token: session.clientToken, name: fullName(session), phone: session.phone,
+      // Fire-and-forget. saveLead() sends an email and an SMS per attorney with no
+      // timeout of its own; awaiting it left the caller in silence until the whole
+      // chain finished — and when Resend 403s the send falls through to SMTP, which
+      // can stall for a long time. Rachel says her closing line first; the lead saves
+      // and the attorneys get alerted on their own time. Same pattern as
+      // streamCompleteShell(). The watchdog logs if it wedges; the caller never waits.
+      const leadName = fullName(session);
+      const slow = setTimeout(
+        () => console.error(`[phone] saveLead STILL PENDING after 30s for ${leadName || 'unknown'} — check Resend/SMTP/Twilio`),
+        30000
+      );
+      saveLead({
+        client_token: session.clientToken, name: leadName, phone: session.phone,
         email: session.email, case_type: session.caseType, description: session.description,
         urgency: session.urgency, score, source: session.source || 'phone',
         preferred_attorney: session.preferredAttorney || null, attorneys: session.attorneys || [],
         preferred_contact: session.preferredContact || null,
         caller_state: session.callerState || null, office_id: session.officeId || null,
         call_sid: callSid || null,
-      });
+      })
+        .then(() => console.log(`[phone] lead saved: ${leadName || 'unknown'} (${session.phone || 'no phone'})`))
+        .catch(e => console.error('[phone] saveLead error:', e.message))
+        .finally(() => clearTimeout(slow));
       phoneSessions.delete(callSid);
       sendPostCallSms(session.phone, session.name, session.email, session.firmName, session).catch(console.error);
       const holiday = getHolidayGreeting();
