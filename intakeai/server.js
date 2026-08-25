@@ -745,9 +745,13 @@ async function deepReasonLead(lead, clientToken) {
 // every alert read hours off). America/Chicago is the fallback, matching the
 // default the phone webhook already uses for `tz`. timeZoneName is included so
 // the reader can tell which zone they're looking at instead of assuming.
-function leadTimestamp(lead) {
+function inFirmTime(lead, value) {
+  // new Date(null) is epoch 0, not an invalid date — without this an empty slot
+  // would render as 12/31/1969 rather than nothing.
+  if (value === null || value === undefined || value === '') return '';
+  const when = new Date(value);
+  if (isNaN(when.getTime())) return '';
   const tz = lead.firmTz || lead.firm_tz || lead.tz || 'America/Chicago';
-  const when = new Date(lead.created_at || Date.now());
   try {
     return when.toLocaleString('en-US', { timeZone: tz, timeZoneName: 'short' });
   } catch {
@@ -756,6 +760,8 @@ function leadTimestamp(lead) {
     return when.toLocaleString('en-US', { timeZone: 'America/Chicago', timeZoneName: 'short' });
   }
 }
+
+const leadTimestamp = (lead) => inFirmTime(lead, lead.created_at || Date.now());
 
 function buildLeadAlertEmail({ lead, attorney, APP }) {
   const claimUrl  = `${APP}/claim/${lead.lead_token}/${attorney.attorney_token}`;
@@ -811,7 +817,7 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
     </div>
     <table style="width:100%;border-collapse:collapse;font-size:14px">
       ${lead.case_type ? `<tr><td style="padding:8px 0;color:#6b7280;width:120px">Case Type</td><td style="padding:8px 0;color:#111827;font-weight:500">${escapeHtml(lead.case_type)}</td></tr>` : ''}
-      ${lead.appt_slot ? `<tr><td style="padding:8px 0;color:#6b7280">📅 Booked Slot</td><td style="padding:8px 0;color:#7c3aed;font-weight:700">${lead.appt_day || new Date(lead.appt_slot).toLocaleString()}</td></tr>` : lead.appt_day ? `<tr><td style="padding:8px 0;color:#6b7280">Preferred Day</td><td style="padding:8px 0;color:#111827;font-weight:500">${lead.appt_day} ${lead.appt_time || ''}</td></tr>` : ''}
+      ${lead.appt_slot ? `<tr><td style="padding:8px 0;color:#6b7280">📅 Booked Slot</td><td style="padding:8px 0;color:#7c3aed;font-weight:700">${lead.appt_day || inFirmTime(lead, lead.appt_slot)}</td></tr>` : lead.appt_day ? `<tr><td style="padding:8px 0;color:#6b7280">Preferred Day</td><td style="padding:8px 0;color:#111827;font-weight:500">${lead.appt_day} ${lead.appt_time || ''}</td></tr>` : ''}
       ${lead.description ? `<tr><td style="padding:8px 0;color:#6b7280;vertical-align:top">Description</td><td style="padding:8px 0;color:#111827">${escapeHtml(lead.description)}</td></tr>` : ''}
       ${lead.urgency ? `<tr><td style="padding:8px 0;color:#6b7280;vertical-align:top">Urgency</td><td style="padding:8px 0;color:#111827">${lead.urgency}</td></tr>` : ''}
       ${lead.phone  ? `<tr><td style="padding:8px 0;color:#6b7280">Phone</td><td style="padding:8px 0;color:#111827;font-weight:500">${lead.phone}</td></tr>` : ''}
