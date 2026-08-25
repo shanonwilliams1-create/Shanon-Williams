@@ -1,4 +1,9 @@
-import { useState, useEffect, useCallback } from 'react';
+// React is imported by name, not just for JSX: this file calls React.useRef and
+// React.useState directly in several places. The automatic JSX runtime injects
+// jsx/jsxs from react/jsx-runtime and deliberately does NOT put `React` in
+// scope, so without this the bundle throws "React is not defined" at runtime —
+// which builds cleanly, because an undefined global is not a build error.
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Scale, LogOut, Phone, Mail, Globe, Clock, User,
