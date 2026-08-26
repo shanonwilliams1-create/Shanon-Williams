@@ -13562,13 +13562,11 @@ app.get('/api/enterprise/security-events', requireAttorneyAuth, async (req, res)
 // ── Honeypot: any request here is logged as a probe ──────────────────────────
 // Legitimate users never hit this path; scanners probing for vulnerabilities will
 app.all('/api/admin', (req, res) => {
-  logSecurityEvent({ type: 'honeypot_triggered', severity: 'high', ip: req.ip, userAgent: req.get('user-agent') || '', path: req.originalUrl, details: { method: req.method }, alerted: true });
-  sendSecurityAlert({ type: 'honeypot_triggered', severity: 'HIGH', ip: req.ip, path: req.originalUrl, details: { method: req.method } });
+  logSecurityEvent({ type: 'honeypot_triggered', severity: 'low', ip: req.ip, userAgent: req.get('user-agent') || '', path: req.originalUrl, details: { method: req.method }, alerted: false });
   res.status(404).json({ error: 'Not found' });
 });
 app.all('/api/config', (req, res) => {
-  logSecurityEvent({ type: 'honeypot_triggered', severity: 'high', ip: req.ip, userAgent: req.get('user-agent') || '', path: req.originalUrl, details: { method: req.method }, alerted: true });
-  sendSecurityAlert({ type: 'honeypot_triggered', severity: 'HIGH', ip: req.ip, path: req.originalUrl, details: { method: req.method } });
+  logSecurityEvent({ type: 'honeypot_triggered', severity: 'low', ip: req.ip, userAgent: req.get('user-agent') || '', path: req.originalUrl, details: { method: req.method }, alerted: false });
   res.status(404).json({ error: 'Not found' });
 });
 // Secret-file probes. /.env alone caught only the first path a scanner tries;
