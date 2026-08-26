@@ -410,7 +410,6 @@ export default function AttorneyDashboard() {
   const [billingStatus, setBillingStatus]     = useState(null);
   const [billingInvoices, setBillingInvoices] = useState([]);
   const [billingFetched, setBillingFetched]   = useState(false);
-  const [upgrading, setUpgrading]             = useState(null);
   const [cancelling, setCancelling]           = useState(false);
   const [cancelConfirm, setCancelConfirm]     = useState(false);
   const [plans, setPlans]                     = useState([]);
@@ -1510,23 +1509,6 @@ export default function AttorneyDashboard() {
       console.error('fetchBillingStatus:', e.message);
       setBillingFetched(true);
     }
-  };
-
-  const handleUpgrade = async (planKey) => {
-    if (upgrading) return;
-    setUpgrading(planKey);
-    try {
-      const res = await fetch('/api/billing/upgrade', {
-        method: 'POST', credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ plan: planKey }),
-      });
-      const d = await res.json();
-      if (d.url) { window.location.href = d.url; return; }
-      if (d.success) { await fetchBillingStatus(); await fetchMe(); }
-      else alert(d.error || 'Upgrade failed');
-    } catch { alert('Upgrade failed'); }
-    finally { setUpgrading(null); }
   };
 
   const handleCancel = async () => {
@@ -7373,10 +7355,9 @@ export default function AttorneyDashboard() {
                               <div className="text-xs font-semibold text-violet-600 py-1.5 text-center">Current plan</div>
                             ) : (
                               <button
-                                onClick={() => handleUpgrade(p.key)}
-                                disabled={!!upgrading}
-                                className="w-full py-1.5 text-xs font-semibold rounded-lg bg-violet-600 text-white hover:bg-violet-700 transition-colors disabled:opacity-50">
-                                {upgrading === p.key ? 'Switching…' : `Switch to ${p.name}`}
+                                onClick={() => window.open(`mailto:hello@myintakeai.com?subject=${encodeURIComponent(`Plan Inquiry — ${p.name}`)}`, '_blank')}
+                                className="w-full py-1.5 text-xs font-semibold rounded-lg bg-violet-600 text-white hover:bg-violet-700 transition-colors">
+                                Contact us
                               </button>
                             )}
                           </div>
