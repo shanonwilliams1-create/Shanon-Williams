@@ -43,10 +43,16 @@ export default function AttorneyLogin() {
       });
       const data = await res.json();
       if (!res.ok) { setError(data.error || 'Login failed'); return; }
-      if (data.skip2fa) {
-        nav('/attorney/dashboard');
-      } else {
+      // Only divert to the 2FA screen when the server actually issued a
+      // challenge. It currently never does — login sets the session cookie and
+      // returns { ok, attorney } — and branching on a `skip2fa` field the server
+      // has never sent meant every successful login landed on /attorney/verify
+      // waiting for a code that is never generated or emailed. tempToken is what
+      // that page consumes, so its presence is the real signal.
+      if (data.tempToken) {
         nav('/attorney/verify', { state: { tempToken: data.tempToken, via: data.via, phone: data.phone } });
+      } else {
+        nav('/attorney/dashboard');
       }
     } catch {
       setError('Network error — please try again.');
