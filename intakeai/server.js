@@ -13582,35 +13582,12 @@ const ENV_PROBE_PATHS = [
   '/.aws/credentials', '/.npmrc', '/.htpasswd',
 ];
 
-// A scanner sweeps every path above within seconds. sendSecurityAlert has no
-// throttle of its own — it emails on every call — so alert once per IP per hour
-// and let the security log carry the full detail. Without this, widening the
-// honeypot would turn a single sweep into twenty-odd emails.
-const ENV_PROBE_ALERT_COOLDOWN_MS = 60 * 60 * 1000;
-const envProbeAlerted = new Map(); // ip → last alert timestamp
-
+// Log only, no alert. Probing for secret files is constant background noise on
+// any public host, so it is recorded for later review rather than paged on.
+// Nothing here is reachable anyway: serve-static refuses dotfiles and .env sits
+// outside the static root. Review these in the security events table.
 app.all(ENV_PROBE_PATHS, (req, res) => {
-  const ip   = req.ip;
-  const now  = Date.now();
-  const last = envProbeAlerted.get(ip);
-  // `last === undefined` rather than `(last || 0)`: the first hit from an IP must
-  // always alert, not merely when the epoch happens to exceed the cooldown.
-  const alerting = last === undefined || now - last >= ENV_PROBE_ALERT_COOLDOWN_MS;
-
-  // Every hit is logged, always. Only the outbound alert is rate limited.
-  logSecurityEvent({ type: 'honeypot_triggered', severity: 'critical', ip, userAgent: req.get('user-agent') || '', path: req.originalUrl, details: { method: req.method }, alerted: alerting });
-
-  if (alerting) {
-    envProbeAlerted.set(ip, now);
-    sendSecurityAlert({ type: 'env_file_probe', severity: 'CRITICAL', ip, path: req.originalUrl, details: { method: req.method } });
-    // Bound the map so a distributed scan can't grow it without limit.
-    if (envProbeAlerted.size > 5000) {
-      for (const [k, t] of envProbeAlerted) {
-        if (now - t >= ENV_PROBE_ALERT_COOLDOWN_MS) envProbeAlerted.delete(k);
-      }
-    }
-  }
-
+  logSecurityEvent({ type: 'honeypot_triggered', severity: 'low', ip: req.ip, userAgent: req.get('user-agent') || '', path: req.originalUrl, details: { method: req.method }, alerted: false });
   res.status(404).send('');
 });
 app.all('/wp-login.php', (req, res) => {
