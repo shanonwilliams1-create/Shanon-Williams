@@ -13571,9 +13571,46 @@ app.all('/api/config', (req, res) => {
   sendSecurityAlert({ type: 'honeypot_triggered', severity: 'HIGH', ip: req.ip, path: req.originalUrl, details: { method: req.method } });
   res.status(404).json({ error: 'Not found' });
 });
-app.all('/.env', (req, res) => {
-  logSecurityEvent({ type: 'honeypot_triggered', severity: 'critical', ip: req.ip, userAgent: req.get('user-agent') || '', path: req.originalUrl, details: { method: req.method }, alerted: true });
-  sendSecurityAlert({ type: 'env_file_probe', severity: 'CRITICAL', ip: req.ip, path: req.originalUrl, details: { method: req.method } });
+// Secret-file probes. /.env alone caught only the first path a scanner tries;
+// these are the ones it tries next, and they previously fell through to the SPA
+// catch-all and answered 200 with index.html — no leak, but no signal either.
+const ENV_PROBE_PATHS = [
+  '/.env', '/.env.local', '/.env.production', '/.env.prod', '/.env.development',
+  '/.env.dev', '/.env.staging', '/.env.test', '/.env.backup', '/.env.bak',
+  '/.env.old', '/.env.save', '/.env.example', '/.env.dist', '/env', '/.environment',
+  '/.git/config', '/.git/HEAD', '/.git/*',
+  '/.aws/credentials', '/.npmrc', '/.htpasswd',
+];
+
+// A scanner sweeps every path above within seconds. sendSecurityAlert has no
+// throttle of its own — it emails on every call — so alert once per IP per hour
+// and let the security log carry the full detail. Without this, widening the
+// honeypot would turn a single sweep into twenty-odd emails.
+const ENV_PROBE_ALERT_COOLDOWN_MS = 60 * 60 * 1000;
+const envProbeAlerted = new Map(); // ip → last alert timestamp
+
+app.all(ENV_PROBE_PATHS, (req, res) => {
+  const ip   = req.ip;
+  const now  = Date.now();
+  const last = envProbeAlerted.get(ip);
+  // `last === undefined` rather than `(last || 0)`: the first hit from an IP must
+  // always alert, not merely when the epoch happens to exceed the cooldown.
+  const alerting = last === undefined || now - last >= ENV_PROBE_ALERT_COOLDOWN_MS;
+
+  // Every hit is logged, always. Only the outbound alert is rate limited.
+  logSecurityEvent({ type: 'honeypot_triggered', severity: 'critical', ip, userAgent: req.get('user-agent') || '', path: req.originalUrl, details: { method: req.method }, alerted: alerting });
+
+  if (alerting) {
+    envProbeAlerted.set(ip, now);
+    sendSecurityAlert({ type: 'env_file_probe', severity: 'CRITICAL', ip, path: req.originalUrl, details: { method: req.method } });
+    // Bound the map so a distributed scan can't grow it without limit.
+    if (envProbeAlerted.size > 5000) {
+      for (const [k, t] of envProbeAlerted) {
+        if (now - t >= ENV_PROBE_ALERT_COOLDOWN_MS) envProbeAlerted.delete(k);
+      }
+    }
+  }
+
   res.status(404).send('');
 });
 app.all('/wp-login.php', (req, res) => {
