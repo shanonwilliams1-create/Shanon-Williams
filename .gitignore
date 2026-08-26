@@ -14,6 +14,9 @@ node_modules/
 # Playwright browsers
 .browsers/
 
+# Crawler output — contains collected firm contact data, keep it out of git
+scraping/output/
+
 # IDE
 .vscode/
 .idea/

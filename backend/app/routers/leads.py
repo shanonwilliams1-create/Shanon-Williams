@@ -9,24 +9,9 @@ from app.database import get_db
 
 router = APIRouter(prefix="/leads", tags=["leads"])
 
-# In-memory stub for demonstration
-mock_leads = [
-    {"id": "lead-1", "title": "Kitchen Renovation", "source": "facebook", "contact_name": "John Smith",
-     "zip_code": "98101", "city": "Seattle", "state": "WA", "budget_max": 15000, "status": "new",
-     "trade_category": "general", "lead_score": 0.85},
-    {"id": "lead-2", "title": "Bathroom Remodel", "source": "craigslist", "contact_name": "Sarah Jones",
-     "zip_code": "98102", "city": "Seattle", "state": "WA", "budget_max": 8000, "status": "new",
-     "trade_category": "plumber", "lead_score": 0.72},
-    {"id": "lead-3", "title": "Deck Building", "source": "permit", "contact_name": "Mike Wilson",
-     "zip_code": "97201", "city": "Portland", "state": "OR", "budget_max": 12000, "status": "contacted",
-     "trade_category": "carpenter", "lead_score": 0.91},
-    {"id": "lead-4", "title": "Roof Repair", "source": "job_board", "contact_name": "Lisa Park",
-     "zip_code": "98103", "city": "Seattle", "state": "WA", "budget_max": 5000, "status": "new",
-     "trade_category": "roofer", "lead_score": 0.65},
-    {"id": "lead-5", "title": "Fence Installation", "source": "nextdoor", "contact_name": "Tom Brown",
-     "zip_code": "94102", "city": "San Francisco", "state": "CA", "budget_max": 3000, "status": "new",
-     "trade_category": "landscaper", "lead_score": 0.58},
-]
+# Leads created at runtime via POST /api/leads. Not persisted yet — the
+# `leads` table exists in the schema but these routes do not query it.
+_leads: List[Dict[str, Any]] = []
 
 
 async def check_trial_access(current_user: User, db: AsyncSession):
@@ -78,7 +63,7 @@ async def get_leads(
     # For the list view we don't consume the trial, only viewing details does
     await check_trial_access(current_user, db)
 
-    leads = mock_leads.copy()
+    leads = _leads.copy()
 
     # Filter by zip codes
     if zip_codes:
@@ -139,7 +124,7 @@ async def get_lead(
     # Check trial access
     await check_trial_access(current_user, db)
 
-    for l in mock_leads:
+    for l in _leads:
         if l["id"] == lead_id:
             # If user is on trial (starter tier), increment their trial counter
             if current_user.subscription_tier == "starter" and current_user.trial_leads_used < 1:
@@ -161,14 +146,14 @@ async def create_lead(lead_data: Dict[str, Any]):
     """Create a new lead."""
     import uuid
     new_lead = {"id": str(uuid.uuid4()), **lead_data, "lead_score": 0.5}
-    mock_leads.append(new_lead)
+    _leads.append(new_lead)
     return new_lead
 
 
 @router.patch("/{lead_id}")
 async def update_lead(lead_id: str, update_data: Dict[str, Any]):
     """Update a lead's status or other fields."""
-    for l in mock_leads:
+    for l in _leads:
         if l["id"] == lead_id:
             l.update(update_data)
             return l
