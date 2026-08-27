@@ -3732,14 +3732,16 @@ function setupStreamWss(wss) {
         model: 'nova-2', language: dgLang,
         // interim_results is ON for barge-in: we need the caller's first words
         // while Rachel is still talking, not only at the endpoint.
-        // endpointing is deliberately SHORT now. It controls how quickly a
-        // segment is finalised, not when the caller's turn ends — that decision
-        // moved to turnWaitMs() below, which varies by question type. Leaving it
-        // at 700 only delayed every turn by an extra 400ms.
+        // endpointing stays at 700. It no longer decides when a turn ENDS —
+        // turnWaitMs() below does that — but it must stay long enough that
+        // Rachel's echoed voice finalises as MULTI-WORD segments. Self-echo
+        // rejection below only discards a final when it is 2+ words, so at 300ms
+        // her echo arrived as one-word finals, passed the filter, and was taken
+        // as the caller's answer: she skipped steps and re-asked for the name.
         //
         // utterance_end_ms asks Deepgram to emit an UtteranceEnd event after a
         // full second of silence following the last word. 1000 is its floor.
-        smart_format: 'true', endpointing: '300', utterance_end_ms: '1000',
+        smart_format: 'true', endpointing: '700', utterance_end_ms: '1000',
         interim_results: 'true',
       });
       const dg = new WsClient(`wss://api.deepgram.com/v1/listen?${params}`, {
