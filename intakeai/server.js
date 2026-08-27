@@ -2919,6 +2919,41 @@ function toMulaw8k(raw, requestedFmt) {
   return int16ToMulaw8k(bufToInt16(payload), m ? parseInt(m[1], 10) : 16000);
 }
 
+// Ceiling on a single ElevenLabs synthesis call. ElevenLabs is per-utterance
+// HTTPS, not a socket, so there is nothing to reconnect — this timeout is what
+// bounds a hung voice service on a live call.
+const TTS_TIMEOUT_MS = 5000;
+
+// Returned by reference when synthesis fails outright, so a caller can tell
+// "ElevenLabs gave up" apart from "this clip is genuinely quiet". Never mutate:
+// every failed synthesis hands back this same instance.
+const TTS_SILENCE_1S = Buffer.alloc(8000, 0xFF); // 1s of MULAW silence (0xFF = quiet)
+
+// Replace a live call's TwiML via the Twilio REST API. This ends any media
+// stream attached to the call, which is the only way to reach <Say>, <Record>
+// or <Dial> once <Connect><Stream> has taken over the call.
+async function replaceCallTwiml(callSid, xml, what) {
+  if (!TWILIO_SID || !TWILIO_TOKEN || !callSid) return false;
+  try {
+    const auth = Buffer.from(`${TWILIO_SID}:${TWILIO_TOKEN}`).toString('base64');
+    const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Calls/${callSid}.json`, {
+      method:  'POST',
+      headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body:    new URLSearchParams({ Twiml: xml }).toString(),
+      signal:  AbortSignal.timeout(5000),
+    });
+    if (!r.ok) {
+      console.error(`[stream:${callSid}] ${what} failed ${r.status}: ${(await r.text().catch(() => '')).slice(0, 200)}`);
+      return false;
+    }
+    console.log(`[stream:${callSid}] ${what} ok`);
+    return true;
+  } catch (e) {
+    console.error(`[stream:${callSid}] ${what} error: ${e.message}`);
+    return false;
+  }
+}
+
 async function fetchUlawTts(text) {
   if (!ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) throw new Error('ElevenLabs not configured');
   // Use the /stream endpoint (same as fetchTtsEntry) — more reliable format handling
@@ -2929,9 +2964,13 @@ async function fetchUlawTts(text) {
   // output_format is a QUERY param on this endpoint — sent in the body it is
   // silently ignored and ElevenLabs falls back to its mp3_44100_128 default.
   const tryFetch = async (fmt) => {
+    // 5s ceiling. On a live call a slow TTS response is as bad as a failed one —
+    // the caller sits in silence — so give up quickly and let the caller fall
+    // back rather than waiting out ElevenLabs' default timeout.
     const r = await fetch(`${base}?output_format=${encodeURIComponent(fmt)}`, {
       method: 'POST', headers,
       body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings }),
+      signal: AbortSignal.timeout(TTS_TIMEOUT_MS),
     });
     if (!r.ok) { console.warn(`[ulaw-tts] ${fmt} HTTP ${r.status}`); return null; }
     const ct  = r.headers.get('content-type') || '';
@@ -2964,7 +3003,10 @@ async function fetchUlawTts(text) {
     console.error(`[ulaw-tts] all attempts failed — sending 1s silence for: ${text.slice(0, 60)}`);
     // A live call just lost Rachel's voice — surface it as a health signal (throttled).
     if (typeof reportCallError === 'function') reportCallError('elevenlabs', 'Voice generation failed on a live call — all TTS attempts failed. Check the ElevenLabs key, quota, and audio format.');
-    return Buffer.alloc(8000, 0xFF); // 1 second of MULAW silence (0xFF = quiet)
+    // The SAME buffer instance every time, so a caller can identify a failed
+    // synthesis by reference and fall back to Twilio's own voice instead of
+    // playing a second of nothing at the caller.
+    return TTS_SILENCE_1S;
   }
 
   const { raw, fmt } = result;
@@ -3614,7 +3656,25 @@ function setupStreamWss(wss) {
     let speakStartAt = 0;            // ms; a short guard so her own onset can't self-trigger
     let currentWords = new Set();    // words in Rachel's current line — to reject her own echo
 
-    const log = (msg) => console.log(`[stream:${(callSid || '??????').slice(-6)}] ${msg}`);
+    // Resilience bookkeeping. Each is deliberately once-only: a service that is
+    // properly down should end the call cleanly, not retry in a loop while the
+    // caller listens to nothing.
+    let callEnded = false;           // set once we hand the call off or hang up
+    let dgReconnects = 0;            // Deepgram socket reconnects used (max 1)
+    let silenceTimer = null;         // armed after Rachel speaks
+    let silenceStrikes = 0;          // consecutive 7s silences this turn
+
+    const log = (msg) => console.log(`[stream:${callSid || 'pending'}] ${msg}`);
+
+    // Every state change is logged with the full call SID so one call can be
+    // followed end to end in the Railway logs.
+    const setPhase = (next, why = '') => {
+      if (!session) return;
+      const prev = session.phase;
+      if (prev === next) return;
+      session.phase = next;
+      log(`phase ${prev} -> ${next}${why ? ` (${why})` : ''}`);
+    };
 
     const startDgKa = () => {
       clearInterval(dgKaTimer);
@@ -3687,6 +3747,11 @@ function setupStreamWss(wss) {
             if (t && msg.is_final) pendingTranscript += (pendingTranscript ? ' ' : '') + t;
           }
 
+          // Any speech at all means the caller is there — cancel the silence
+          // timer on the first partial, not on speech_final, or a slow speaker
+          // gets re-prompted over the top of their own sentence.
+          if (t) clearSilenceTimer();
+
           if (msg.speech_final && pendingTranscript.trim() && !processing) {
             const speech = pendingTranscript.trim();
             pendingTranscript = '';
@@ -3697,7 +3762,22 @@ function setupStreamWss(wss) {
         } catch (e) { log(`dg msg err: ${e.message}`); }
       });
       dg.on('error', (e) => log(`dg err: ${e.message}`));
-      dg.on('close', ()  => { log('dg closed'); dgReady = false; });
+      dg.on('close', () => {
+        dgReady = false;
+        // Reconnect once. Deepgram drops the socket on transient network blips,
+        // and without this the caller keeps talking to a transcriber that is no
+        // longer listening — the call looks alive but nothing is heard. A second
+        // drop means it is not a blip, so stop and let the silence timer take
+        // the call to voicemail rather than reconnecting forever.
+        if (callEnded || ws.readyState !== 1) { log('dg closed'); return; }
+        if (dgReconnects >= 1) {
+          log('dg closed again — not reconnecting, silence timer will close the call out');
+          return;
+        }
+        dgReconnects++;
+        log(`dg closed — reconnecting (${dgReconnects}/1)`);
+        try { dgWs = initDeepgram(); } catch (e) { log(`dg reconnect failed: ${e.message}`); }
+      });
       return dg;
     };
 
@@ -3756,6 +3836,19 @@ function setupStreamWss(wss) {
           return { audio: await fetchOnce(p), letter: p.length === 1 };
         }));
 
+        // ElevenLabs gave up on at least one fragment. Playing the silence would
+        // leave the caller listening to nothing, so hand the line to Twilio's own
+        // voice instead. Once per call: if the voice service is properly down,
+        // repeatedly bouncing the call would be worse than a single clean handoff.
+        if (resolved.some(r => r.audio === TTS_SILENCE_1S)) {
+          // Rachel has no voice for this line. Rather than play the caller a
+          // second of nothing and carry on asking questions they cannot hear,
+          // hand the call to Twilio to take a message and end it.
+          log('TTS failed — handing off to voicemail');
+          await takeMessageAndEnd('text-to-speech unavailable');
+          return;
+        }
+
         // ~80ms of μ-law silence (8 bytes/ms) padded onto each side of a spelled
         // letter. ElevenLabs renders a lone letter as a very short clip; without a
         // guard the first phoneme can clip the moment Twilio starts playing it, so
@@ -3791,14 +3884,90 @@ function setupStreamWss(wss) {
       } catch (e) { log(`speak err: ${e.message}`); }
       speaking = false;
       stopDgKa();
-      if (ws.readyState === 1) listening = true;
+      if (ws.readyState === 1) { listening = true; armSilenceTimer(); }
+    };
+
+    // ── Silence handling ──────────────────────────────────────────────────────
+    // Rachel finishes a line and hears nothing. Twilio will hold the call open
+    // indefinitely, so without this a caller whose mic is muted, who set the
+    // phone down, or whose transcription broke sits in dead air until they hang
+    // up. Re-prompt twice, then take a message rather than asking a third time.
+    const SILENCE_MS = 7000;
+    const MAX_SILENCE_STRIKES = 2;
+
+    const clearSilenceTimer = () => {
+      if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
+      silenceStrikes = 0;
+    };
+
+    const armSilenceTimer = () => {
+      if (silenceTimer) clearTimeout(silenceTimer);
+      if (callEnded || ws.readyState !== 1) return;
+      silenceTimer = setTimeout(onSilence, SILENCE_MS);
+    };
+
+    const onSilence = async () => {
+      silenceTimer = null;
+      if (callEnded || processing || speaking || ws.readyState !== 1) return;
+
+      silenceStrikes++;
+      log(`silence ${SILENCE_MS}ms after speaking (strike ${silenceStrikes}/${MAX_SILENCE_STRIKES})`);
+
+      if (silenceStrikes <= MAX_SILENCE_STRIKES) {
+        // speak() re-arms the timer when it finishes, so the second strike is
+        // measured from the end of the re-prompt, not from the first silence.
+        await speak(P(session,
+          `Sorry, I didn't catch that — could you repeat that?`,
+          `Disculpe, no le escuché — ¿puede repetirlo?`
+        ));
+        return;
+      }
+
+      log('silence limit reached — taking a message');
+      await takeMessageAndEnd('caller silent after two re-prompts');
+    };
+
+    // Hand the call to Twilio to record a message, then hang up. The stream
+    // cannot record, so this replaces the call's TwiML the same way the press-1
+    // transfer does. The existing /api/phone/recording-complete callback files
+    // the recording as a voicemail and alerts the attorneys.
+    const takeMessageAndEnd = async (reason) => {
+      if (callEnded) return;
+      callEnded = true;
+      clearSilenceTimer();
+      setPhase('voicemail', reason);
+
+      const line = P(session,
+        `I'm sorry, I'm having trouble hearing you. Please leave a short message after the tone and someone will call you back.`,
+        `Lo siento, no puedo escucharle bien. Por favor deje un mensaje después del tono y le devolveremos la llamada.`
+      );
+      const action = escapeXmlAttr(`${APP_URL}/api/phone/recording-complete`);
+      const xml =
+        `<Response>` +
+        say(line, session?.lang === 'es' ? VOICE_FEMALE_ES : VOICE_FEMALE) +
+        `<Record maxLength="120" timeout="5" playBeep="true" recordingStatusCallback="${action}" recordingStatusCallbackMethod="POST"/>` +
+        `<Hangup/>` +
+        `</Response>`;
+
+      const ok = await replaceCallTwiml(callSid, xml, 'voicemail handoff');
+      if (!ok) {
+        // Could not reach Twilio. Nothing useful left to do on this socket.
+        log('voicemail handoff failed — closing the stream');
+        try { ws.close(); } catch {}
+      }
     };
 
     const handleSpeech = async (speech) => {
       if (!session) return;
+      clearSilenceTimer();
       log(`heard: "${speech.slice(0, 80)}"`);
+      // The phase machine itself lives outside this closure, so record what the
+      // turn did to it here. Every transition is then visible against the call
+      // SID without touching the intake script.
+      const phaseBefore = session.phase;
       try {
         const result = await processStreamIntake(session, speech, callSid);
+        if (session.phase !== phaseBefore) log(`phase ${phaseBefore} -> ${session.phase}`);
         if (!result) return;
         await speak(result.text);
 
@@ -3806,7 +3975,7 @@ function setupStreamWss(wss) {
           const placed = await dialAttorneyFromStream(callSid, result.transfer, session);
           if (!placed) {
             // The transfer couldn't even be placed. Stay on the line and keep going.
-            session.phase = 'appt_pref';
+            setPhase('appt_pref', 'transfer could not be placed');
             await speak(attorneyUnavailableLine(session));
             return;
           }
@@ -3857,7 +4026,7 @@ function setupStreamWss(wss) {
             if (prior) {
               session = prior;
               if (!session.phone && callerPhone) session.phone = callerPhone;
-              session.phase = 'appt_pref';
+              setPhase('appt_pref', 'returned from unanswered transfer');
               dgWs = initDeepgram();
               await speak(attorneyUnavailableLine(session));
               if (!dgReady) await new Promise(r => setTimeout(r, 500));
@@ -3977,6 +4146,10 @@ function setupStreamWss(wss) {
 
     const cleanup = () => {
       stopDgKa();
+      // Stop the silence timer before the socket goes away, or it fires against a
+      // dead stream and tries to re-prompt a call that has already ended.
+      callEnded = true;
+      if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
       listening = false;
       if (dgWs) {
         try { if (dgWs.readyState === 1) dgWs.send(JSON.stringify({ type: 'CloseStream' })); dgWs.close(); } catch {}
