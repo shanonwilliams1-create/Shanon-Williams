@@ -3666,6 +3666,47 @@ function setupStreamWss(wss) {
 
     const log = (msg) => console.log(`[stream:${callSid || 'pending'}] ${msg}`);
 
+    // ── How long a pause means "I'm done talking" ─────────────────────────────
+    // Deepgram's endpointing tells us a SEGMENT ended; it cannot tell a
+    // mid-sentence think-pause from the end of an answer. Ending the turn on
+    // speech_final meant any 700ms gap cut the caller off mid-story.
+    //
+    // The window that matters depends on what was asked. "Is that correct?"
+    // wants a snappy turnaround; "tell me what happened" needs room to think.
+    // Digits are their own case: callers read a number in chunks — "five one
+    // two … five five five …" — so a phone number needs a LONGER window than a
+    // yes/no despite also being a short answer.
+    const TURN_WAIT_MS = { short: 600, medium: 1400, digits: 1800, long: 2500 };
+    const PHASE_TURN_CLASS = {
+      sms_consent: 'short', name_confirm: 'short', phone_confirm: 'short',
+      name_pick: 'short', attorney_now: 'short', emergency_check: 'short',
+      appt_pref: 'short', appt_type_select: 'short', appt_type_after_miss: 'short',
+      name: 'medium', email_respell: 'medium', appointment: 'medium',
+      phone_collect: 'digits',
+      reason: 'long', description: 'long', clarify: 'long',
+    };
+    // Unknown phases get 'medium' — the safe middle. Being slightly slow on an
+    // unclassified question is recoverable; cutting the caller off is not.
+    const turnClass = () => PHASE_TURN_CLASS[session?.phase] || 'medium';
+    const turnWaitMs = () => TURN_WAIT_MS[turnClass()];
+
+    let turnTimer = null;
+    const clearTurnTimer = () => { if (turnTimer) { clearTimeout(turnTimer); turnTimer = null; } };
+
+    // The one place a caller's turn is handed to the intake logic. Reached either
+    // by the per-phase window expiring or by Deepgram's UtteranceEnd on a short
+    // answer — whichever comes first.
+    const endTurnNow = async (why) => {
+      clearTurnTimer();
+      const speech = pendingTranscript.trim();
+      if (!speech || processing || callEnded) return;
+      pendingTranscript = '';
+      processing = true;
+      listening  = false;
+      log(`turn end (${why})`);
+      try { await handleSpeech(speech); } finally { processing = false; }
+    };
+
     // Every state change is logged with the full call SID so one call can be
     // followed end to end in the Railway logs.
     const setPhase = (next, why = '') => {
@@ -3691,7 +3732,15 @@ function setupStreamWss(wss) {
         model: 'nova-2', language: dgLang,
         // interim_results is ON for barge-in: we need the caller's first words
         // while Rachel is still talking, not only at the endpoint.
-        smart_format: 'true', endpointing: '700', interim_results: 'true',
+        // endpointing is deliberately SHORT now. It controls how quickly a
+        // segment is finalised, not when the caller's turn ends — that decision
+        // moved to turnWaitMs() below, which varies by question type. Leaving it
+        // at 700 only delayed every turn by an extra 400ms.
+        //
+        // utterance_end_ms asks Deepgram to emit an UtteranceEnd event after a
+        // full second of silence following the last word. 1000 is its floor.
+        smart_format: 'true', endpointing: '300', utterance_end_ms: '1000',
+        interim_results: 'true',
       });
       const dg = new WsClient(`wss://api.deepgram.com/v1/listen?${params}`, {
         headers: { Authorization: `Token ${DEEPGRAM_API_KEY}` },
@@ -3700,6 +3749,13 @@ function setupStreamWss(wss) {
       dg.on('message', async (data) => {
         try {
           const msg = JSON.parse(data.toString());
+          // Deepgram is confident the caller stopped talking. For a one-word
+          // answer that is enough on its own; for an open-ended one we still let
+          // the longer turn window run, because "…" mid-story is not the end.
+          if (msg.type === 'UtteranceEnd') {
+            if (pendingTranscript.trim() && turnClass() === 'short') endTurnNow('utterance end');
+            return;
+          }
           if (msg.type !== 'Results') return;
           const t = (msg.channel?.alternatives?.[0]?.transcript || '').trim();
           const words = t ? t.split(/\s+/).filter(Boolean) : [];
@@ -3750,14 +3806,17 @@ function setupStreamWss(wss) {
           // Any speech at all means the caller is there — cancel the silence
           // timer on the first partial, not on speech_final, or a slow speaker
           // gets re-prompted over the top of their own sentence.
-          if (t) clearSilenceTimer();
+          // Any speech means the caller is still there and still going: cancel
+          // both the no-answer timer and any pending end-of-turn.
+          if (t) { clearSilenceTimer(); clearTurnTimer(); }
 
-          if (msg.speech_final && pendingTranscript.trim() && !processing) {
-            const speech = pendingTranscript.trim();
-            pendingTranscript = '';
-            processing = true;
-            listening  = false;
-            try { await handleSpeech(speech); } finally { processing = false; }
+          // A finalised segment may or may not be the end of the answer. Wait out
+          // the window for this question type; if more words arrive the timer is
+          // cancelled above and restarted here, so a think-pause just extends the
+          // turn instead of ending it.
+          if (msg.is_final && pendingTranscript.trim() && !processing) {
+            const wait = turnWaitMs();
+            turnTimer = setTimeout(() => endTurnNow(`${turnClass()} window ${wait}ms`), wait);
           }
         } catch (e) { log(`dg msg err: ${e.message}`); }
       });
@@ -4150,6 +4209,7 @@ function setupStreamWss(wss) {
       // dead stream and tries to re-prompt a call that has already ended.
       callEnded = true;
       if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
+      if (turnTimer)    { clearTimeout(turnTimer);    turnTimer = null; }
       listening = false;
       if (dgWs) {
         try { if (dgWs.readyState === 1) dgWs.send(JSON.stringify({ type: 'CloseStream' })); dgWs.close(); } catch {}
