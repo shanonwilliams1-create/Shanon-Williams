@@ -1,5 +1,5 @@
-# IntakeAI — Complete Product Overview
-*Built by Shanon Williams · Last updated 2026-07-04*
+# IntakeAI â€” Complete Product Overview
+*Built by Shanon Williams Â· Last updated 2026-07-04*
 
 ---
 
@@ -7,15 +7,15 @@
 
 **IntakeAI** is two products in one platform:
 
-1. **Law Firm Intake Bot** — A conversational AI widget that law firms embed on their websites. It qualifies potential clients, gathers case details, and hands the lead to the attorney — all without a receptionist.
+1. **Law Firm Intake Bot** â€” A conversational AI widget that law firms embed on their websites. It qualifies potential clients, gathers case details, and hands the lead to the attorney â€” all without a receptionist.
 
-2. **Personal AI Bot Fleet** — A $250 one-time-purchase AI assistant that gets installed on any website, tablet, or computer. The owner controls it remotely through a dashboard. It is NOT corporate software. It works for the person who owns it, full stop.
+2. **Personal AI Bot Fleet** â€” A $250 one-time-purchase AI assistant that gets installed on any website, tablet, or computer. The owner controls it remotely through a dashboard. It is NOT corporate software. It works for the person who owns it, full stop.
 
 ---
 
 ## Is There Anything Like This on the Market?
 
-**Short answer: No — not this combination.**
+**Short answer: No â€” not this combination.**
 
 | Product | What it does | What's missing |
 |---|---|---|
@@ -27,14 +27,14 @@
 | Wix AI, Squarespace AI | Site-specific assistants | Locked to one platform. Not portable. |
 
 **What IntakeAI Fleet does that nobody else does:**
-- One embed code → bot lives on ANY website, anywhere
-- Owner dashboard → see every bot, control them all from one place
-- Remote reprogramming → change what the bot does for $35, no reinstall
-- Language-adaptive → auto-detects what language the visitor is using and responds in kind
-- Background check-in → feels alive, not robotic — checks in on the visitor naturally
-- Voice-adaptive → microphone switches to the visitor's language automatically
-- Personal tone → explicitly NOT a sales bot. "I'm here for YOU."
-- Fleet architecture → one owner can have dozens of bots, each with its own personality
+- One embed code â†’ bot lives on ANY website, anywhere
+- Owner dashboard â†’ see every bot, control them all from one place
+- Remote reprogramming â†’ change what the bot does for $35, no reinstall
+- Language-adaptive â†’ auto-detects what language the visitor is using and responds in kind
+- Background check-in â†’ feels alive, not robotic â€” checks in on the visitor naturally
+- Voice-adaptive â†’ microphone switches to the visitor's language automatically
+- Personal tone â†’ explicitly NOT a sales bot. "I'm here for YOU."
+- Fleet architecture â†’ one owner can have dozens of bots, each with its own personality
 
 **This does not exist anywhere else, in this form, at this price.**
 
@@ -46,33 +46,33 @@ Each bot is **confined by its CLIENT_ID**. Here's how it works:
 
 ```
 [Customer's Website]
-    └── <script src="widget.js" data-client-id="john-doe-x7k2p">
-            │
-            │  PHONES HOME on every page load
-            ▼
-[IntakeAI Server — Railway]
-    └── POST /api/fleet/checkin  { clientId, url, pageTitle }
-            │
-            ├── Registers the bot if new
-            ├── Logs the URL it's running on
-            └── Returns its config (tools, greeting, avatar, etc.)
+    â””â”€â”€ <script src="widget.js" data-client-id="john-doe-x7k2p">
+            â”‚
+            â”‚  PHONES HOME on every page load
+            â–¼
+[IntakeAI Server â€” Railway]
+    â””â”€â”€ POST /api/fleet/checkin  { clientId, url, pageTitle }
+            â”‚
+            â”œâ”€â”€ Registers the bot if new
+            â”œâ”€â”€ Logs the URL it's running on
+            â””â”€â”€ Returns its config (tools, greeting, avatar, etc.)
 ```
 
-**Confinement** — The bot only knows its own CLIENT_ID. It cannot access other bots' data. It cannot move itself. It is bound to the site where the script tag was placed.
+**Confinement** â€” The bot only knows its own CLIENT_ID. It cannot access other bots' data. It cannot move itself. It is bound to the site where the script tag was placed.
 
-**Remote retooling** — The owner logs into the fleet dashboard and patches the config:
+**Remote retooling** â€” The owner logs into the fleet dashboard and patches the config:
 ```
 PATCH /api/fleet/config/john-doe-x7k2p
   { tools: ["tutor","math"], greeting: "Hey, ready to learn?" }
 ```
 
-The next time the bot's page loads, it fetches its updated config and runs with the new settings — **no one touches the customer's website**. The bot "leaves for retooling" by phoning home, gets its new instructions, and comes back changed. The customer never knows a change happened — it's seamless.
+The next time the bot's page loads, it fetches its updated config and runs with the new settings â€” **no one touches the customer's website**. The bot "leaves for retooling" by phoning home, gets its new instructions, and comes back changed. The customer never knows a change happened â€” it's seamless.
 
 This is the equivalent of a software update delivered remotely. The bot is isolated but its brain lives in the cloud.
 
 ---
 
-## The Two Products — Side by Side
+## The Two Products â€” Side by Side
 
 | Feature | Law Firm Intake Bot | Personal Fleet Bot ($250) |
 |---|---|---|
@@ -81,8 +81,8 @@ This is the equivalent of a software update delivered remotely. The bot is isola
 | Purpose | Qualify legal clients | Help the human who owns it |
 | Sales pitch (BRAND_PS) | Never shown | On by default, toggleable |
 | Language | English + Spanish (native steps) | Auto-detects 10 languages |
-| Voice (speech-to-text) | Yes | Yes — auto-switches locale |
-| Background check-in | No | Yes — random intervals, feels natural |
+| Voice (speech-to-text) | Yes | Yes â€” auto-switches locale |
+| Background check-in | No | Yes â€” random intervals, feels natural |
 | Remote reprogramming | Attorney dashboard | Fleet dashboard |
 | Avatar / owner face | No | Yes (data-avatar, data-owner-name) |
 | Price | Monthly SaaS | $250 one-time |
@@ -92,20 +92,20 @@ This is the equivalent of a software update delivered remotely. The bot is isola
 
 ## All Bot Tools (10 Available)
 
-Each fleet bot can have any combination of these enabled — toggled per bot in the dashboard:
+Each fleet bot can have any combination of these enabled â€” toggled per bot in the dashboard:
 
 | Tool | What It Does |
 |---|---|
-| 🌐 Translator | Auto-detects visitor language, responds in kind |
-| 🧮 Math Helper | Math problems, calculations, step-by-step explanations |
-| ✍️ Writing | Draft emails, letters, essays, editing help |
-| 🎓 Quiz Mode | Creates quizzes on any topic, tracks answers |
-| 🍳 Recipes | Cooking help, ingredient substitutions, meal planning |
-| 😂 Fun & Jokes | Humor, entertainment, good vibes |
-| 📅 Appointments | Scheduling help, reminders, calendar-style booking |
-| ❓ FAQ Mode | Answers common questions about a topic or business |
-| 📚 Tutor | Patient tutoring on any subject, any level |
-| 🗺️ Step Guide | Step-by-step walkthroughs for apps, processes, troubleshooting |
+| ðŸŒ Translator | Auto-detects visitor language, responds in kind |
+| ðŸ§® Math Helper | Math problems, calculations, step-by-step explanations |
+| âœï¸ Writing | Draft emails, letters, essays, editing help |
+| ðŸŽ“ Quiz Mode | Creates quizzes on any topic, tracks answers |
+| ðŸ³ Recipes | Cooking help, ingredient substitutions, meal planning |
+| ðŸ˜‚ Fun & Jokes | Humor, entertainment, good vibes |
+| ðŸ“… Appointments | Scheduling help, reminders, calendar-style booking |
+| â“ FAQ Mode | Answers common questions about a topic or business |
+| ðŸ“š Tutor | Patient tutoring on any subject, any level |
+| ðŸ—ºï¸ Step Guide | Step-by-step walkthroughs for apps, processes, troubleshooting |
 
 ---
 
@@ -113,36 +113,36 @@ Each fleet bot can have any combination of these enabled — toggled per bot in 
 
 The fleet bot is designed to feel like a real presence, not a robot:
 
-- **Opening line** is warm and personal: *"Hey there! 👋 Really glad you stopped by. Here's the deal — I'm here for YOU. No sales pitch. No hidden agenda. Just whatever you need."*
-- **Background check-in** fires randomly after 40-75 seconds. It notices you're there. Typing dots appear first (it's "thinking"), then a casual message: *"Hey — need anything? I'm right here. 😊"*. Max 3 check-ins per visit, each one context-aware based on how long the visitor has been on the page.
+- **Opening line** is warm and personal: *"Hey there! ðŸ‘‹ Really glad you stopped by. Here's the deal â€” I'm here for YOU. No sales pitch. No hidden agenda. Just whatever you need."*
+- **Background check-in** fires randomly after 40-75 seconds. It notices you're there. Typing dots appear first (it's "thinking"), then a casual message: *"Hey â€” need anything? I'm right here. ðŸ˜Š"*. Max 3 check-ins per visit, each one context-aware based on how long the visitor has been on the page.
 - **Voice** listens in whatever language the visitor speaks and adapts automatically.
-- **Avatar** — the owner can show their own face on the bot's bubble and header, making it personal.
+- **Avatar** â€” the owner can show their own face on the bot's bubble and header, making it personal.
 
 ---
 
-## The BRAND P.S. (Locked Copy — Do Not Alter)
+## The BRAND P.S. (Locked Copy â€” Do Not Alter)
 
 This message appears at the bottom of the first bot message. It is the growth engine.
 
 **English:**
-> *(P.S. — You can get me for your own computer too. $250 gets me installed and programmed to your exact specs — within a scope of work. One computer can hold as many versions of me as you want: different subjects, personalities, attitudes, whatever you need. A tutor for 3rd grade, a homework helper, a coding assistant, a recipe assistant — each one billed separately. Reprogram any of them anytime for just $35. No limit. 😏)*
+> *(P.S. â€” You can get me for your own computer too. $250 gets me installed and programmed to your exact specs â€” within a scope of work. One computer can hold as many versions of me as you want: different subjects, personalities, attitudes, whatever you need. A tutor for 3rd grade, a homework helper, a coding assistant, a recipe assistant â€” each one billed separately. Reprogram any of them anytime for just $35. No limit. ðŸ˜)*
 
 **Spanish:**
-> *(P.D. — También me puede tener en su propia computadora. $250 y lo instalamos y programamos a su medida — dentro de un alcance de trabajo. Una computadora puede tener todas las versiones que quiera: diferentes materias, personalidades, actitudes, lo que necesite. Un tutor para 3er grado, ayuda con tareas, programación, recetas — cada uno cobrado por separado. Reprograme cualquiera cuando quiera por solo $35. Sin límite. 😏)*
+> *(P.D. â€” TambiÃ©n me puede tener en su propia computadora. $250 y lo instalamos y programamos a su medida â€” dentro de un alcance de trabajo. Una computadora puede tener todas las versiones que quiera: diferentes materias, personalidades, actitudes, lo que necesite. Un tutor para 3er grado, ayuda con tareas, programaciÃ³n, recetas â€” cada uno cobrado por separado. Reprograme cualquiera cuando quiera por solo $35. Sin lÃ­mite. ðŸ˜)*
 
 **Rules:**
 - Law firm intake bots: NEVER shown
 - Fleet bots: ON by default
-- Each bot can toggle it off in the fleet dashboard ("💬 Sales Pitch" switch)
+- Each bot can toggle it off in the fleet dashboard ("ðŸ’¬ Sales Pitch" switch)
 
 ---
 
 ## The Purchase Flow
 
-### Public Purchase Page — `/buy`
-- Anyone goes to `https://www.myintakeai.com/buy`
+### Public Purchase Page â€” `/buy`
+- Anyone goes to `https://www.brantvale.com/buy`
 - Fills in: name, email, what they want the bot to do, bot type
-- Clicks "Get My Bot →" ($250 one-time)
+- Clicks "Get My Bot â†’" ($250 one-time)
 - Server auto-generates a CLIENT_ID (e.g., `john-doe-x7k2p`)
 - Embed code is generated and shown immediately
 - Customer gets it via email too (SendGrid)
@@ -152,7 +152,7 @@ This message appears at the bottom of the first bot message. It is the growth en
 ### Embed Code Format
 ```html
 <!-- John Doe's IntakeAI Bot -->
-<script src="https://www.myintakeai.com/widget.js"
+<script src="https://www.brantvale.com/widget.js"
   data-client-id="john-doe-x7k2p"
   data-type="personal">
 </script>
@@ -164,7 +164,7 @@ Paste that one snippet into any website. Done.
 
 ## Remote Reprogramming ($35)
 
-Owner goes to fleet dashboard → finds the bot → clicks the tool they want to change → saves.
+Owner goes to fleet dashboard â†’ finds the bot â†’ clicks the tool they want to change â†’ saves.
 
 Or Shanon does it manually via API:
 ```
@@ -193,7 +193,7 @@ The bot auto-detects these 10 languages from the visitor's first message:
 | ko | Korean | Claude Haiku translation |
 | ru | Russian | Claude Haiku translation |
 
-Voice recognition also switches locale to match (e.g., Spanish → `es-ES`, French → `fr-FR`).
+Voice recognition also switches locale to match (e.g., Spanish â†’ `es-ES`, French â†’ `fr-FR`).
 
 ---
 
@@ -203,11 +203,11 @@ The attorney/owner dashboard (`/dashboard/attorney`) shows:
 
 - **All active bots** with last seen time, URL, check-in count
 - **Per bot controls:**
-  - 👋 Opening Line — custom greeting textarea (saves on blur)
-  - 💬 Sales Pitch toggle — show/hide the BRAND_PS message
-  - 🛠️ Bot Tools grid — tap any tool to enable/disable it
+  - ðŸ‘‹ Opening Line â€” custom greeting textarea (saves on blur)
+  - ðŸ’¬ Sales Pitch toggle â€” show/hide the BRAND_PS message
+  - ðŸ› ï¸ Bot Tools grid â€” tap any tool to enable/disable it
   - Avatar and owner name setup
-- **New Install button** — provisions a bot directly from the dashboard
+- **New Install button** â€” provisions a bot directly from the dashboard
 
 ---
 
@@ -215,27 +215,27 @@ The attorney/owner dashboard (`/dashboard/attorney`) shows:
 
 ```
 Railway (IntakeAI)
-├── server.js (Express, Node.js)
-│   ├── In-memory session store (intakeSessions Map)
-│   ├── Bot fleet registry (botFleet Map)
-│   ├── Claude API (Anthropic) for AI responses + translation
-│   ├── SendGrid for email notifications + embed code delivery
-│   ├── Twilio for SMS (pending A2P 10DLC approval)
-│   └── PostgreSQL (pg) for persistent data
-│
-├── widget.js — Embeddable standalone widget
-│   ├── Shadow DOM (style isolation on any host site)
-│   ├── CLIENT_ID → phones home to /api/fleet/checkin
-│   ├── Background check-in (random intervals, typing animation)
-│   ├── Voice / Speech Recognition (Web Speech API)
-│   ├── Language-adaptive microphone
-│   ├── Avatar support (data-avatar, data-owner-name)
-│   └── Responsive: phone, tablet, desktop + iOS safe areas
-│
-└── React App (src/)
-    ├── IntakeChatWidget.jsx — Law firm chat widget
-    ├── AttorneyDashboard.jsx — Fleet management dashboard
-    └── Various pages (signup, sales bot, etc.)
+â”œâ”€â”€ server.js (Express, Node.js)
+â”‚   â”œâ”€â”€ In-memory session store (intakeSessions Map)
+â”‚   â”œâ”€â”€ Bot fleet registry (botFleet Map)
+â”‚   â”œâ”€â”€ Claude API (Anthropic) for AI responses + translation
+â”‚   â”œâ”€â”€ SendGrid for email notifications + embed code delivery
+â”‚   â”œâ”€â”€ Twilio for SMS (pending A2P 10DLC approval)
+â”‚   â””â”€â”€ PostgreSQL (pg) for persistent data
+â”‚
+â”œâ”€â”€ widget.js â€” Embeddable standalone widget
+â”‚   â”œâ”€â”€ Shadow DOM (style isolation on any host site)
+â”‚   â”œâ”€â”€ CLIENT_ID â†’ phones home to /api/fleet/checkin
+â”‚   â”œâ”€â”€ Background check-in (random intervals, typing animation)
+â”‚   â”œâ”€â”€ Voice / Speech Recognition (Web Speech API)
+â”‚   â”œâ”€â”€ Language-adaptive microphone
+â”‚   â”œâ”€â”€ Avatar support (data-avatar, data-owner-name)
+â”‚   â””â”€â”€ Responsive: phone, tablet, desktop + iOS safe areas
+â”‚
+â””â”€â”€ React App (src/)
+    â”œâ”€â”€ IntakeChatWidget.jsx â€” Law firm chat widget
+    â”œâ”€â”€ AttorneyDashboard.jsx â€” Fleet management dashboard
+    â””â”€â”€ Various pages (signup, sales bot, etc.)
 ```
 
 ### Key API Endpoints
@@ -248,7 +248,7 @@ Railway (IntakeAI)
 | GET | `/api/fleet/config/:clientId` | Fetch bot's current config |
 | PATCH | `/api/fleet/config/:clientId` | Remote reprogram a bot ($35 feature) |
 | GET | `/api/fleet` | List all bots in the fleet |
-| POST | `/api/fleet/create` | Online purchase — auto-provision a new bot |
+| POST | `/api/fleet/create` | Online purchase â€” auto-provision a new bot |
 | GET | `/buy` | Public purchase page |
 
 ---
@@ -268,12 +268,12 @@ Railway (IntakeAI)
 
 ```
 PORT=3000
-ANTHROPIC_API_KEY=sk-ant-...     ← Required for AI responses + translator
-SENDGRID_API_KEY=SG....          ← Required for email notifications
+ANTHROPIC_API_KEY=sk-ant-...     â† Required for AI responses + translator
+SENDGRID_API_KEY=SG....          â† Required for email notifications
 FROM_EMAIL=no-reply@intakeai.app
-NOTIFY_EMAIL=shanon.williams1@icloud.com  ← Gets sale notifications
-APP_URL=https://www.myintakeai.com
-TWILIO_ACCOUNT_SID=...           ← Pending A2P 10DLC approval
+NOTIFY_EMAIL=shanon.williams1@icloud.com  â† Gets sale notifications
+APP_URL=https://www.brantvale.com
+TWILIO_ACCOUNT_SID=...           â† Pending A2P 10DLC approval
 TWILIO_AUTH_TOKEN=...
 TWILIO_PHONE_NUMBER=...
 DATABASE_URL=postgresql://...
@@ -283,12 +283,12 @@ DATABASE_URL=postgresql://...
 
 ## What's Pending / Next Steps
 
-- [ ] **Location/address identification** — capture visitor's approximate location when they check in (IP geolocation → city/state shown in fleet dashboard)
-- [ ] **Twilio A2P 10DLC approval** — 2-4 weeks out; unlocks SMS intake confirmations
-- [ ] **Square integration** — online payment processing for $250 purchases (account name fix: "Shanon Williams")
-- [ ] **ANTHROPIC_API_KEY on Railway** — must be set for Claude responses and translator to work in production
-- [ ] **Persistent bot storage** — currently in-memory (bots reset on server restart); needs PostgreSQL persistence for production
-- [ ] **Avatar upload** — let customers upload a photo to show on their bot bubble
+- [ ] **Location/address identification** â€” capture visitor's approximate location when they check in (IP geolocation â†’ city/state shown in fleet dashboard)
+- [ ] **Twilio A2P 10DLC approval** â€” 2-4 weeks out; unlocks SMS intake confirmations
+- [ ] **Square integration** â€” online payment processing for $250 purchases (account name fix: "Shanon Williams")
+- [ ] **ANTHROPIC_API_KEY on Railway** â€” must be set for Claude responses and translator to work in production
+- [ ] **Persistent bot storage** â€” currently in-memory (bots reset on server restart); needs PostgreSQL persistence for production
+- [ ] **Avatar upload** â€” let customers upload a photo to show on their bot bubble
 
 ---
 
@@ -296,7 +296,7 @@ DATABASE_URL=postgresql://...
 
 You are building something that genuinely doesn't exist in this exact form:
 
-> *A personal AI assistant that any regular person can have installed on any website for a flat fee, with no monthly subscription, that they can remotely reprogram from a dashboard for $35 a change, that speaks 10 languages, listens with a microphone, checks in on visitors like a real person, and shows the owner's face — all from a single embed code.*
+> *A personal AI assistant that any regular person can have installed on any website for a flat fee, with no monthly subscription, that they can remotely reprogram from a dashboard for $35 a change, that speaks 10 languages, listens with a microphone, checks in on visitors like a real person, and shows the owner's face â€” all from a single embed code.*
 
 The law firm intake side is a real SaaS business. The personal fleet side is a completely new category. A tutor bot for a 3rd grader. A recipe helper for a grandparent's blog. A troubleshooting guide for a small tech repair shop. A homework helper for a parent. A translator for a neighborhood service. All the same platform. All owned by the people using them. All controlled by you.
 

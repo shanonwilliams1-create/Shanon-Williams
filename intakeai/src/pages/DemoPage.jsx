@@ -30,9 +30,9 @@ export default function DemoPage() {
 
       <main className="flex-1 flex flex-col justify-center max-w-7xl mx-auto w-full px-5 py-8 md:py-10">
         <div className="text-center mb-8">
-          <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-3">Try it now — no signup</p>
-          <h1 className="text-3xl md:text-4xl font-black text-white mb-2">Meet Alex — Your Firm's Intake Assistant.</h1>
-          <p className="text-gray-400 text-sm">This is what your clients see. Alex collects their information — name, case type, urgency, contact. The attorney gets the rest.</p>
+          <p className="text-xs font-bold tracking-widest text-violet-400 uppercase mb-3">Try it now â€” no signup</p>
+          <h1 className="text-3xl md:text-4xl font-black text-white mb-2">Meet Alex â€” Your Firm's Intake Assistant.</h1>
+          <p className="text-gray-400 text-sm">This is what your clients see. Alex collects their information â€” name, case type, urgency, contact. The attorney gets the rest.</p>
         </div>
 
         <div className="flex flex-col lg:flex-row gap-8 items-start justify-center mb-8">
@@ -44,10 +44,10 @@ export default function DemoPage() {
           {/* What it does */}
           <div className="flex flex-col gap-4 max-w-sm mx-auto lg:mx-0 pt-1">
             {[
-              { icon: '⚡', title: 'Reasoning fires instantly',  body: 'Try "I got arrested last night" or "my spouse served me papers." Watch it reason — not just label.' },
-              { icon: '📲', title: 'Attorney alert fires',       body: 'In production, your attorney gets SMS + email with full reasoning in under 5 minutes.' },
-              { icon: '🌙', title: 'Works at 2am',              body: 'This bot answers calls and chats on nights, weekends, and holidays. No voicemail.' },
-              { icon: '🇪🇸', title: 'Fully bilingual',          body: 'English and Spanish. Same AI, same reasoning, same quality — no separate config.' },
+              { icon: 'âš¡', title: 'Reasoning fires instantly',  body: 'Try "I got arrested last night" or "my spouse served me papers." Watch it reason â€” not just label.' },
+              { icon: 'ðŸ“²', title: 'Attorney alert fires',       body: 'In production, your attorney gets SMS + email with full reasoning in under 5 minutes.' },
+              { icon: 'ðŸŒ™', title: 'Works at 2am',              body: 'This bot answers calls and chats on nights, weekends, and holidays. No voicemail.' },
+              { icon: 'ðŸ‡ªðŸ‡¸', title: 'Fully bilingual',          body: 'English and Spanish. Same AI, same reasoning, same quality â€” no separate config.' },
             ].map(({ icon, title, body }) => (
               <div key={title} className="flex gap-3 items-start">
                 <div className="text-xl flex-shrink-0 mt-0.5">{icon}</div>
@@ -90,11 +90,11 @@ export default function DemoPage() {
 
       <footer className="border-t border-white/5 py-4 mb-16 md:mb-0 flex-shrink-0">
         <div className="max-w-7xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <p className="text-xs text-gray-600">© {new Date().getFullYear()} IntakeAI. All rights reserved.</p>
+          <p className="text-xs text-gray-600">Â© {new Date().getFullYear()} IntakeAI. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white">(512) 676-8893</a>
             <a href="tel:+18445265845" className="hover:text-white">(844) 526-5845</a>
-            <a href="mailto:sales@myintakeai.com" className="hover:text-white">sales@myintakeai.com</a>
+            <a href="mailto:sales@brantvale.com" className="hover:text-white">sales@brantvale.com</a>
           </div>
         </div>
       </footer>

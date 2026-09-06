@@ -4,21 +4,21 @@ import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
 const COMPARISONS = [
   {
     option: 'Hire More Staff',
-    cost: '$35,000–$55,000/yr per person',
+    cost: '$35,000â€“$55,000/yr per person',
     problem: 'They call in sick. They quit. They make mistakes when they\'re busy. They don\'t work nights, weekends, or holidays. And when call volume spikes, you\'re scrambling.',
     badge: 'Expensive & Unpredictable',
     badgeColor: '#dc2626',
   },
   {
     option: 'Answer Services',
-    cost: '$300–$1,500+/mo',
+    cost: '$300â€“$1,500+/mo',
     problem: 'Generic agents who don\'t know your business. Per-call billing that spikes without warning. Scripts that don\'t match your process. No follow-up. No CRM integration.',
     badge: 'Generic & Costly',
     badgeColor: '#d97706',
   },
   {
     option: 'Cheap Chatbots',
-    cost: '$30–$99/mo',
+    cost: '$30â€“$99/mo',
     problem: 'They answer the same three FAQs. They can\'t book appointments. They can\'t follow up. They don\'t connect to anything. Customers get frustrated and leave.',
     badge: 'Too Basic to Matter',
     badgeColor: '#6b7280',
@@ -32,8 +32,8 @@ const COMPARISONS = [
   },
   {
     option: 'IntakeAI',
-    cost: 'Custom — scoped to your business',
-    problem: 'Built specifically for your workflows. Monitored and maintained by us. Connects to your existing tools. Works 24/7. Gets better over time. You get results — we do the work.',
+    cost: 'Custom â€” scoped to your business',
+    problem: 'Built specifically for your workflows. Monitored and maintained by us. Connects to your existing tools. Works 24/7. Gets better over time. You get results â€” we do the work.',
     badge: 'Built for Your Business',
     badgeColor: '#06b6d4',
     highlight: true,
@@ -41,12 +41,12 @@ const COMPARISONS = [
 ];
 
 const DIFFERENTIATORS = [
-  { icon: '🎯', title: 'Built for You, Not a Template', body: 'Every automation we build is designed around your specific business — your workflows, your tools, your customers. Nothing off-the-shelf.' },
-  { icon: '⚡', title: 'We Do It for You', body: 'You don\'t configure anything. You don\'t learn new software. We build it, connect it, test it, and launch it. You just watch it run.' },
-  { icon: '🔌', title: 'Works With What You Have', body: 'We integrate with the tools you already use. No switching, no new logins, no learning curve. Your existing stack, finally connected.' },
-  { icon: '🔄', title: 'We Maintain and Improve It', body: 'When something breaks, we fix it. When we see a way to make it better, we do. This isn\'t a one-time setup — it\'s an ongoing relationship.' },
-  { icon: '📞', title: '24/7 Coverage', body: 'Automations don\'t call in sick. They answer at 3am, on Christmas, during your busiest season. Every lead gets a response every time.' },
-  { icon: '📈', title: 'Real Results You Can Measure', body: 'More leads captured. Fewer missed calls. Less time on admin work. Less money spent on staff. You see the difference in your schedule and your bank account.' },
+  { icon: 'ðŸŽ¯', title: 'Built for You, Not a Template', body: 'Every automation we build is designed around your specific business â€” your workflows, your tools, your customers. Nothing off-the-shelf.' },
+  { icon: 'âš¡', title: 'We Do It for You', body: 'You don\'t configure anything. You don\'t learn new software. We build it, connect it, test it, and launch it. You just watch it run.' },
+  { icon: 'ðŸ”Œ', title: 'Works With What You Have', body: 'We integrate with the tools you already use. No switching, no new logins, no learning curve. Your existing stack, finally connected.' },
+  { icon: 'ðŸ”„', title: 'We Maintain and Improve It', body: 'When something breaks, we fix it. When we see a way to make it better, we do. This isn\'t a one-time setup â€” it\'s an ongoing relationship.' },
+  { icon: 'ðŸ“ž', title: '24/7 Coverage', body: 'Automations don\'t call in sick. They answer at 3am, on Christmas, during your busiest season. Every lead gets a response every time.' },
+  { icon: 'ðŸ“ˆ', title: 'Real Results You Can Measure', body: 'More leads captured. Fewer missed calls. Less time on admin work. Less money spent on staff. You see the difference in your schedule and your bank account.' },
 ];
 
 export default function WhyWeWinPage() {
@@ -65,7 +65,7 @@ export default function WhyWeWinPage() {
             <span className="text-cyan-400">Over Every Other Option</span>
           </h1>
           <p className="text-gray-400 text-lg leading-relaxed">
-            You have choices. Here's an honest look at why most of them leave money on the table — and why IntakeAI is different.
+            You have choices. Here's an honest look at why most of them leave money on the table â€” and why IntakeAI is different.
           </p>
         </div>
       </section>
@@ -124,7 +124,7 @@ export default function WhyWeWinPage() {
           <p className="text-gray-400 mb-8">Free consultation. We'll show you what we'd automate and what it would save you.</p>
           <a href="/pricing"
              className="inline-flex items-center gap-2 px-8 py-4 font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl transition-colors">
-            Book a Free Consultation →
+            Book a Free Consultation â†’
           </a>
         </div>
         <div className="max-w-6xl mx-auto px-5">
@@ -135,11 +135,11 @@ export default function WhyWeWinPage() {
       <footer className="border-t border-white/5 py-6">
         <div className="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
           <span className="font-bold text-white text-sm">IntakeAI</span>
-          <p className="text-xs text-gray-600">© {new Date().getFullYear()} IntakeAI. All rights reserved.</p>
+          <p className="text-xs text-gray-600">Â© {new Date().getFullYear()} IntakeAI. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
             <a href="tel:+18445265845" className="hover:text-white transition-colors">(844) 526-5845</a>
-            <a href="mailto:sales@myintakeai.com" className="hover:text-white transition-colors">sales@myintakeai.com</a>
+            <a href="mailto:sales@brantvale.com" className="hover:text-white transition-colors">sales@brantvale.com</a>
           </div>
         </div>
       </footer>

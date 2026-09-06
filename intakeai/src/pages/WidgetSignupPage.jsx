@@ -36,14 +36,14 @@ function CopyBox({ value, label }) {
           onClick={copy}
           style={{ padding: '0 18px', background: copied ? '#16a34a' : PRIMARY, color: '#fff', border: 'none', cursor: 'pointer', fontWeight: 700, fontSize: 13, flexShrink: 0, transition: 'background .2s' }}
         >
-          {copied ? '✓ Copied' : 'Copy'}
+          {copied ? 'âœ“ Copied' : 'Copy'}
         </button>
       </div>
     </div>
   );
 }
 
-// ── Success screen ─────────────────────────────────────────────────────────────
+// â”€â”€ Success screen â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 function SuccessScreen({ token, setupUrl: initialSetupUrl, activating, activateError }) {
   const APP = window.location.origin;
   const embedCode = `<iframe\n  src="${APP}/intake-form?token=${token}"\n  width="100%"\n  height="520"\n  frameborder="0"\n  style="border:0;border-radius:12px"\n></iframe>`;
@@ -58,7 +58,7 @@ function SuccessScreen({ token, setupUrl: initialSetupUrl, activating, activateE
           <div style={{ marginBottom: 20, padding: '12px 16px', background: '#f5f3ff', border: '1px solid #ddd6fe', borderRadius: 10, display: 'flex', alignItems: 'center', gap: 10 }}>
             <span style={{ display: 'inline-block', width: 14, height: 14, border: '2px solid #7c3aed', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
             <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
-            <span style={{ fontSize: '.83rem', color: '#5b21b6', fontWeight: 600 }}>Confirming your payment…</span>
+            <span style={{ fontSize: '.83rem', color: '#5b21b6', fontWeight: 600 }}>Confirming your paymentâ€¦</span>
           </div>
         )}
         {activateError && (
@@ -67,7 +67,7 @@ function SuccessScreen({ token, setupUrl: initialSetupUrl, activating, activateE
           </div>
         )}
         {/* Check */}
-        <div style={{ width: 64, height: 64, background: '#dcfce7', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 20px', fontSize: 28 }}>✓</div>
+        <div style={{ width: 64, height: 64, background: '#dcfce7', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 20px', fontSize: 28 }}>âœ“</div>
         <h1 style={{ textAlign: 'center', fontSize: '1.4rem', fontWeight: 800, color: '#111827', margin: '0 0 8px' }}>Your widget is ready!</h1>
         <p style={{ textAlign: 'center', color: '#6b7280', fontSize: '.9rem', margin: '0 0 32px' }}>
           Copy the code below and paste it anywhere on your website.
@@ -79,7 +79,7 @@ function SuccessScreen({ token, setupUrl: initialSetupUrl, activating, activateE
         {/* Preview link */}
         <div style={{ textAlign: 'center', marginTop: 12 }}>
           <a href={previewUrl} target="_blank" rel="noreferrer" style={{ color: PRIMARY, fontWeight: 600, fontSize: '.85rem' }}>
-            ↗ Preview your form
+            â†— Preview your form
           </a>
         </div>
 
@@ -104,20 +104,20 @@ function SuccessScreen({ token, setupUrl: initialSetupUrl, activating, activateE
             href={setupUrl}
             style={{ display: 'inline-block', background: PRIMARY, color: '#fff', padding: '10px 24px', borderRadius: 10, textDecoration: 'none', fontWeight: 700, fontSize: '.875rem' }}
           >
-            Create My Password →
+            Create My Password â†’
           </a>
         </div>
 
         <p style={{ textAlign: 'center', color: '#9ca3af', fontSize: '.75rem', marginTop: 20 }}>
-          Powered by <a href="https://www.myintakeai.com" style={{ color: PRIMARY, textDecoration: 'none', fontWeight: 600 }}>IntakeAI</a>
-          {' · '}$19.99/month after your first billing cycle
+          Powered by <a href="https://www.brantvale.com" style={{ color: PRIMARY, textDecoration: 'none', fontWeight: 600 }}>IntakeAI</a>
+          {' Â· '}$19.99/month after your first billing cycle
         </p>
       </div>
     </div>
   );
 }
 
-// ── Main signup form ───────────────────────────────────────────────────────────
+// â”€â”€ Main signup form â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export default function WidgetSignupPage() {
   const params = new URLSearchParams(window.location.search);
   const checkoutReturn = params.get('checkout') === 'success';
@@ -141,7 +141,7 @@ export default function WidgetSignupPage() {
         if (attempt < 5) {
           setTimeout(() => fireWidgetActivate(clientToken, attempt + 1), attempt * 2000);
         } else {
-          setActivateError('Payment verification is taking longer than expected. Your widget is ready — check your email shortly or contact sales@myintakeai.com.');
+          setActivateError('Payment verification is taking longer than expected. Your widget is ready â€” check your email shortly or contact sales@brantvale.com.');
           setActivating(false);
         }
       } else {
@@ -215,7 +215,7 @@ function SignupForm({ setSuccessToken, setSetupUrl }) {
         }));
         window.location.href = data.checkout_url;
       } else {
-        // Square not configured — show success directly
+        // Square not configured â€” show success directly
         setSetupUrl(data.setup_url || '');
         setSuccessToken(data.client_token);
       }
@@ -241,7 +241,7 @@ function SignupForm({ setSuccessToken, setSetupUrl }) {
         <div style={{ textAlign: 'center', marginBottom: 28 }}>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
             <div style={{ width: 38, height: 38, background: PRIMARY, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <span style={{ color: '#fff', fontSize: 18 }}>⚡</span>
+              <span style={{ color: '#fff', fontSize: 18 }}>âš¡</span>
             </div>
             <span style={{ fontWeight: 800, fontSize: '1.05rem', color: '#111827' }}>IntakeAI</span>
           </div>
@@ -249,16 +249,16 @@ function SignupForm({ setSuccessToken, setSetupUrl }) {
             Get your lead capture widget
           </h1>
           <p style={{ color: '#6b7280', fontSize: '.9rem', margin: 0 }}>
-            Fill out the form below — your widget is ready in minutes.
+            Fill out the form below â€” your widget is ready in minutes.
           </p>
         </div>
 
         {/* Pricing strip */}
         <div style={{ display: 'flex', justifyContent: 'center', gap: 24, marginBottom: 24 }}>
           {[
-            { icon: '⚡', text: '$99 one-time setup' },
-            { icon: '📅', text: '$19.99/month after' },
-            { icon: '✓', text: 'Cancel anytime' },
+            { icon: 'âš¡', text: '$99 one-time setup' },
+            { icon: 'ðŸ“…', text: '$19.99/month after' },
+            { icon: 'âœ“', text: 'Cancel anytime' },
           ].map(({ icon, text }) => (
             <div key={text} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '.78rem', color: '#6b7280', fontWeight: 600 }}>
               <span>{icon}</span><span>{text}</span>
@@ -270,7 +270,7 @@ function SignupForm({ setSuccessToken, setSetupUrl }) {
         <div style={{ background: '#fff', borderRadius: 20, boxShadow: '0 4px 24px rgba(0,0,0,.08)', padding: '32px 28px' }}>
           <form onSubmit={handleSubmit}>
 
-            {/* ── Section 1: Your Business ── */}
+            {/* â”€â”€ Section 1: Your Business â”€â”€ */}
             <p style={{ fontWeight: 800, fontSize: '.8rem', color: PRIMARY, textTransform: 'uppercase', letterSpacing: '.06em', margin: '0 0 4px' }}>Your Business</p>
 
             <div style={sectionStyle}>
@@ -296,7 +296,7 @@ function SignupForm({ setSuccessToken, setSetupUrl }) {
               <p style={{ fontSize: '.75rem', color: '#9ca3af', margin: '4px 0 0' }}>This appears as "Tell us about your ___"</p>
             </div>
 
-            {/* ── Section 2: Your Contact Info ── */}
+            {/* â”€â”€ Section 2: Your Contact Info â”€â”€ */}
             <div style={{ borderTop: '1px solid #f3f4f6', margin: '20px 0 4px' }}></div>
             <p style={{ fontWeight: 800, fontSize: '.8rem', color: PRIMARY, textTransform: 'uppercase', letterSpacing: '.06em', margin: '0 0 4px' }}>Your Contact Info</p>
             <p style={{ fontSize: '.78rem', color: '#9ca3af', margin: '0 0 2px' }}>Where we send lead alerts when someone fills out your form.</p>
@@ -316,7 +316,7 @@ function SignupForm({ setSuccessToken, setSetupUrl }) {
               <input style={inputStyle} type="tel" value={form.phone} onChange={e => set('phone', e.target.value)} placeholder="+1 (555) 000-0000" autocomplete="tel" />
             </div>
 
-            {/* ── Section 3: Widget Options ── */}
+            {/* â”€â”€ Section 3: Widget Options â”€â”€ */}
             <div style={{ borderTop: '1px solid #f3f4f6', margin: '20px 0 4px' }}></div>
             <p style={{ fontWeight: 800, fontSize: '.8rem', color: PRIMARY, textTransform: 'uppercase', letterSpacing: '.06em', margin: '0 0 12px' }}>Widget Options</p>
 
@@ -324,10 +324,10 @@ function SignupForm({ setSuccessToken, setSetupUrl }) {
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '12px 14px', border: '1.5px solid #e5e7eb', borderRadius: 10, cursor: 'pointer', marginBottom: 12 }}
               onClick={() => set('calendarEnabled', !form.calendarEnabled)}>
               <div style={{ width: 20, height: 20, borderRadius: 6, border: `2px solid ${form.calendarEnabled ? PRIMARY : '#d1d5db'}`, background: form.calendarEnabled ? PRIMARY : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginTop: 1, transition: 'all .15s' }}>
-                {form.calendarEnabled && <span style={{ color: '#fff', fontSize: 12, lineHeight: 1 }}>✓</span>}
+                {form.calendarEnabled && <span style={{ color: '#fff', fontSize: 12, lineHeight: 1 }}>âœ“</span>}
               </div>
               <div>
-                <p style={{ margin: '0 0 2px', fontWeight: 700, fontSize: '.875rem', color: '#111827' }}>📅 Include appointment scheduling</p>
+                <p style={{ margin: '0 0 2px', fontWeight: 700, fontSize: '.875rem', color: '#111827' }}>ðŸ“… Include appointment scheduling</p>
                 <p style={{ margin: 0, fontSize: '.78rem', color: '#6b7280' }}>Clients can book a consultation time directly from your form (optional for them).</p>
               </div>
             </div>
@@ -336,8 +336,8 @@ function SignupForm({ setSuccessToken, setSetupUrl }) {
             <button type="button"
               style={{ width: '100%', background: '#f9fafb', border: '1.5px solid #e5e7eb', borderRadius: 10, padding: '10px 14px', textAlign: 'left', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontFamily: 'inherit', fontSize: '.85rem', fontWeight: 600, color: '#374151' }}
               onClick={() => setShowHours(h => !h)}>
-              <span>⏰ Set business hours for scheduling</span>
-              <span style={{ fontSize: '.7rem', color: '#9ca3af', transform: showHours ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }}>▼</span>
+              <span>â° Set business hours for scheduling</span>
+              <span style={{ fontSize: '.7rem', color: '#9ca3af', transform: showHours ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }}>â–¼</span>
             </button>
 
             {showHours && (
@@ -370,17 +370,17 @@ function SignupForm({ setSuccessToken, setSetupUrl }) {
               disabled={loading}
               style={{ width: '100%', marginTop: 20, padding: '13px', background: loading ? '#a78bfa' : PRIMARY, color: '#fff', fontWeight: 800, fontSize: '.95rem', border: 'none', borderRadius: 12, cursor: loading ? 'not-allowed' : 'pointer', transition: 'opacity .15s', fontFamily: 'inherit' }}
             >
-              {loading ? 'Creating your widget…' : 'Create My Widget — $99 →'}
+              {loading ? 'Creating your widgetâ€¦' : 'Create My Widget â€” $99 â†’'}
             </button>
             <p style={{ textAlign: 'center', fontSize: '.75rem', color: '#9ca3af', margin: '8px 0 0' }}>
-              Secure checkout via Square · $19.99/month after · cancel anytime
+              Secure checkout via Square Â· $19.99/month after Â· cancel anytime
             </p>
           </form>
         </div>
 
         {/* Trust signals */}
         <div style={{ display: 'flex', justifyContent: 'center', gap: 20, marginTop: 20, flexWrap: 'wrap' }}>
-          {['🔒 Secure checkout', '📧 Instant lead alerts', '📋 Works on any site', '⚡ Live in minutes'].map(t => (
+          {['ðŸ”’ Secure checkout', 'ðŸ“§ Instant lead alerts', 'ðŸ“‹ Works on any site', 'âš¡ Live in minutes'].map(t => (
             <span key={t} style={{ fontSize: '.75rem', color: '#9ca3af' }}>{t}</span>
           ))}
         </div>

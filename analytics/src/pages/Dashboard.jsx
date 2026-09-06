@@ -14,7 +14,7 @@ const api = (path, opts = {}) =>
   fetch(path, { headers: { 'x-client-token': TOKEN, 'Content-Type': 'application/json' }, ...opts })
     .then(r => r.json());
 
-/* ── Tiny SVG bar chart ─────────────────────────────────────────────────────── */
+/* â”€â”€ Tiny SVG bar chart â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 function BarChart({ data, color = '#7c3aed' }) {
   if (!data?.length) return <p className="text-xs text-gray-400 text-center py-6">No data yet</p>;
   const max = Math.max(...data.map(d => parseInt(d.count || d.total_spend || 0))) || 1;
@@ -39,7 +39,7 @@ function BarChart({ data, color = '#7c3aed' }) {
   );
 }
 
-/* ── Source pill ────────────────────────────────────────────────────────────── */
+/* â”€â”€ Source pill â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 const SOURCE_COLORS = {
   phone:       ['#7c3aed', '#f5f3ff'],
   chat:        ['#0891b2', '#ecfeff'],
@@ -61,7 +61,7 @@ function sourcePill(source) {
   );
 }
 
-/* ── KPI card ────────────────────────────────────────────────────────────────── */
+/* â”€â”€ KPI card â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 function KPI({ label, value, sub, icon: Icon, accent = '#7c3aed', warn }) {
   return (
     <div className="bg-white rounded-2xl p-5 border border-gray-100 shadow-sm">
@@ -78,7 +78,7 @@ function KPI({ label, value, sub, icon: Icon, accent = '#7c3aed', warn }) {
   );
 }
 
-/* ── Funnel bar ──────────────────────────────────────────────────────────────── */
+/* â”€â”€ Funnel bar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 function FunnelBar({ label, count, total, color }) {
   const pct = total ? Math.round((count / total) * 100) : 0;
   return (
@@ -94,36 +94,36 @@ function FunnelBar({ label, count, total, color }) {
   );
 }
 
-/* ── Comprehensive spend categories ─────────────────────────────────────────── */
+/* â”€â”€ Comprehensive spend categories â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 const SPEND_CATEGORIES = [
   {
-    label: '🔍 Search Advertising',
+    label: 'ðŸ” Search Advertising',
     channels: [
-      { key: 'google_ads_search',       label: 'Google Ads — Search',            hint: 'Keywords like "personal injury attorney near me"' },
+      { key: 'google_ads_search',       label: 'Google Ads â€” Search',            hint: 'Keywords like "personal injury attorney near me"' },
       { key: 'google_ads_lsa',          label: 'Google Local Services Ads',       hint: 'Pay-per-lead ads that appear above search results' },
-      { key: 'google_ads_display',      label: 'Google Ads — Display',            hint: 'Banner ads on websites across the Google network' },
-      { key: 'google_ads_youtube',      label: 'Google Ads — YouTube',            hint: 'Video ads on YouTube' },
+      { key: 'google_ads_display',      label: 'Google Ads â€” Display',            hint: 'Banner ads on websites across the Google network' },
+      { key: 'google_ads_youtube',      label: 'Google Ads â€” YouTube',            hint: 'Video ads on YouTube' },
       { key: 'bing_ads',                label: 'Microsoft/Bing Ads',              hint: 'Search ads on Bing and Yahoo' },
       { key: 'google_business_profile', label: 'Google Business Profile',         hint: 'Paid features, photos, promoted listings' },
     ],
   },
   {
-    label: '📱 Social Media Advertising',
+    label: 'ðŸ“± Social Media Advertising',
     channels: [
       { key: 'facebook_ads',    label: 'Facebook Ads',       hint: 'Feed, Stories, and Messenger ads' },
       { key: 'instagram_ads',   label: 'Instagram Ads',      hint: 'Feed and Stories ads via Meta' },
-      { key: 'tiktok_ads',      label: 'TikTok Ads',         hint: 'Short video ads — growing fast for legal' },
+      { key: 'tiktok_ads',      label: 'TikTok Ads',         hint: 'Short video ads â€” growing fast for legal' },
       { key: 'linkedin_ads',    label: 'LinkedIn Ads',        hint: 'Good for business law and employment cases' },
-      { key: 'snapchat_ads',    label: 'Snapchat Ads',        hint: 'Reaches 18–34 demographic' },
+      { key: 'snapchat_ads',    label: 'Snapchat Ads',        hint: 'Reaches 18â€“34 demographic' },
       { key: 'twitter_x_ads',   label: 'Twitter / X Ads',    hint: 'Promoted tweets and trend ads' },
       { key: 'nextdoor_ads',    label: 'Nextdoor Ads',        hint: 'Hyper-local neighborhood advertising' },
       { key: 'reddit_ads',      label: 'Reddit Ads',          hint: 'Community-targeted ads' },
-      { key: 'pinterest_ads',   label: 'Pinterest Ads',       hint: 'Niche — good for estate planning, family law' },
+      { key: 'pinterest_ads',   label: 'Pinterest Ads',       hint: 'Niche â€” good for estate planning, family law' },
       { key: 'youtube_organic', label: 'YouTube Channel',     hint: 'Video production costs for organic YouTube' },
     ],
   },
   {
-    label: '⚖️ Legal Directories & Lead Gen',
+    label: 'âš–ï¸ Legal Directories & Lead Gen',
     channels: [
       { key: 'lawyers_com',     label: 'Lawyers.com',         hint: 'Martindale-Hubbell lead generation platform' },
       { key: 'martindale_nolo', label: 'Martindale-Nolo',     hint: 'Nolo.com and martindale.com combined network' },
@@ -142,13 +142,13 @@ const SPEND_CATEGORIES = [
     ],
   },
   {
-    label: '📺 Traditional Media',
+    label: 'ðŸ“º Traditional Media',
     channels: [
-      { key: 'tv_local',       label: 'TV — Local Broadcast',  hint: 'Local news and network TV spots' },
-      { key: 'tv_cable',       label: 'TV — Cable',             hint: 'Cable channel advertising' },
-      { key: 'tv_streaming',   label: 'TV — Streaming/OTT',    hint: 'Hulu, Peacock, Paramount+ ads' },
-      { key: 'radio_am_fm',    label: 'Radio — AM/FM',          hint: 'Broadcast radio spots' },
-      { key: 'radio_streaming', label: 'Radio — Streaming',    hint: 'Spotify, Pandora, iHeartRadio ads' },
+      { key: 'tv_local',       label: 'TV â€” Local Broadcast',  hint: 'Local news and network TV spots' },
+      { key: 'tv_cable',       label: 'TV â€” Cable',             hint: 'Cable channel advertising' },
+      { key: 'tv_streaming',   label: 'TV â€” Streaming/OTT',    hint: 'Hulu, Peacock, Paramount+ ads' },
+      { key: 'radio_am_fm',    label: 'Radio â€” AM/FM',          hint: 'Broadcast radio spots' },
+      { key: 'radio_streaming', label: 'Radio â€” Streaming',    hint: 'Spotify, Pandora, iHeartRadio ads' },
       { key: 'podcast_ads',    label: 'Podcast Advertising',    hint: 'Sponsorship or host-read ads on podcasts' },
       { key: 'billboard',      label: 'Billboard / Outdoor',    hint: 'Static or digital billboards' },
       { key: 'transit_ads',    label: 'Transit Ads',            hint: 'Bus, subway, airport advertising' },
@@ -158,7 +158,7 @@ const SPEND_CATEGORIES = [
     ],
   },
   {
-    label: '📬 Direct Mail & Print',
+    label: 'ðŸ“¬ Direct Mail & Print',
     channels: [
       { key: 'direct_mail',       label: 'Direct Mail Campaign',    hint: 'Postcards or letters mailed to prospects' },
       { key: 'postcard_mailer',   label: 'Postcard Mailers',        hint: 'Targeted postcard campaigns by zip code' },
@@ -170,7 +170,7 @@ const SPEND_CATEGORIES = [
     ],
   },
   {
-    label: '🌐 Website & SEO',
+    label: 'ðŸŒ Website & SEO',
     channels: [
       { key: 'seo_agency',        label: 'SEO Agency / Consultant', hint: 'Monthly retainer for search optimization' },
       { key: 'seo_tools',         label: 'SEO Tools',               hint: 'Ahrefs, SEMrush, Moz subscriptions' },
@@ -185,7 +185,7 @@ const SPEND_CATEGORIES = [
     ],
   },
   {
-    label: '📧 Email & SMS Marketing',
+    label: 'ðŸ“§ Email & SMS Marketing',
     channels: [
       { key: 'email_marketing',   label: 'Email Marketing Platform', hint: 'Mailchimp, Constant Contact, etc.' },
       { key: 'email_campaigns',   label: 'Email Campaign Costs',    hint: 'Design, copywriting for email blasts' },
@@ -194,7 +194,7 @@ const SPEND_CATEGORIES = [
     ],
   },
   {
-    label: '🤝 Referrals & Networking',
+    label: 'ðŸ¤ Referrals & Networking',
     channels: [
       { key: 'referral_fees',       label: 'Referral Fees Paid',       hint: 'Fees paid to referring attorneys or sources' },
       { key: 'bar_association',     label: 'Bar Association Membership', hint: 'State, local, or specialty bar dues' },
@@ -207,7 +207,7 @@ const SPEND_CATEGORIES = [
     ],
   },
   {
-    label: '🎤 Events & Sponsorships',
+    label: 'ðŸŽ¤ Events & Sponsorships',
     channels: [
       { key: 'event_sponsorship',   label: 'Event Sponsorship',         hint: 'Sponsoring local events, races, galas' },
       { key: 'sports_sponsorship',  label: 'Sports Team Sponsorship',   hint: 'Youth leagues, local sports teams' },
@@ -219,7 +219,7 @@ const SPEND_CATEGORIES = [
     ],
   },
   {
-    label: '📣 PR & Reputation',
+    label: 'ðŸ“£ PR & Reputation',
     channels: [
       { key: 'pr_agency',           label: 'PR Agency / Consultant',    hint: 'Monthly PR retainer' },
       { key: 'reputation_mgmt',     label: 'Reputation Management',     hint: 'Birdeye, Podium, ReviewTrackers' },
@@ -229,11 +229,11 @@ const SPEND_CATEGORIES = [
     ],
   },
   {
-    label: '🛠️ Marketing Tools & Software',
+    label: 'ðŸ› ï¸ Marketing Tools & Software',
     channels: [
       { key: 'crm_software',        label: 'CRM Software',              hint: 'Clio, Salesforce, HubSpot, etc.' },
       { key: 'marketing_automation',label: 'Marketing Automation',      hint: 'Automated email/text follow-up tools' },
-      { key: 'call_tracking',       label: 'Call Tracking Software',    hint: 'CallRail, WhatConverts — tracks phone leads' },
+      { key: 'call_tracking',       label: 'Call Tracking Software',    hint: 'CallRail, WhatConverts â€” tracks phone leads' },
       { key: 'chat_software',       label: 'Chat Software',             hint: 'Live chat tools (other than IntakeAI)' },
       { key: 'analytics_tools',     label: 'Analytics Tools',           hint: 'Analytics platforms beyond IntakeAI' },
       { key: 'design_tools',        label: 'Design Tools',              hint: 'Canva, Adobe, freelance graphic design' },
@@ -242,7 +242,7 @@ const SPEND_CATEGORIES = [
     ],
   },
   {
-    label: '👥 Staff & Agency',
+    label: 'ðŸ‘¥ Staff & Agency',
     channels: [
       { key: 'marketing_agency',    label: 'Marketing Agency Retainer', hint: 'Full-service agency monthly fee' },
       { key: 'in_house_marketing',  label: 'In-House Marketing Staff',  hint: 'Salary/wages for marketing employees' },
@@ -251,7 +251,7 @@ const SPEND_CATEGORIES = [
     ],
   },
   {
-    label: '📦 Other',
+    label: 'ðŸ“¦ Other',
     channels: [
       { key: 'community_involvement', label: 'Community Involvement',   hint: 'Donations, local outreach that builds brand' },
       { key: 'vehicle_wrap',          label: 'Vehicle Wrap',            hint: 'Firm-branded vehicle advertising' },
@@ -275,7 +275,7 @@ function AddSpendModal({ onClose, onSave }) {
   const [search,    setSearch]    = useState('');
 
   const filteredCats = search.trim()
-    ? [{ label: '🔎 Search results', channels: ALL_CHANNELS.filter(c =>
+    ? [{ label: 'ðŸ”Ž Search results', channels: ALL_CHANNELS.filter(c =>
         c.label.toLowerCase().includes(search.toLowerCase()) ||
         c.hint.toLowerCase().includes(search.toLowerCase())
       )}]
@@ -321,14 +321,14 @@ function AddSpendModal({ onClose, onSave }) {
 
         <div className="flex flex-col md:flex-row flex-1 overflow-hidden">
 
-          {/* Left — channel picker */}
+          {/* Left â€” channel picker */}
           <div className="md:w-1/2 flex flex-col border-b md:border-b-0 md:border-r border-gray-100 overflow-hidden">
             {/* Search */}
             <div className="px-4 pt-3 pb-2 flex-shrink-0">
               <div className="relative">
                 <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
                 <input value={search} onChange={e => { setSearch(e.target.value); setCategory(''); }}
-                       placeholder="Search channels…"
+                       placeholder="Search channelsâ€¦"
                        className="w-full pl-8 pr-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-xs text-gray-900 focus:outline-none focus:border-violet-400" />
               </div>
             </div>
@@ -352,7 +352,7 @@ function AddSpendModal({ onClose, onSave }) {
                   {!search && (
                     <button onClick={() => setCategory('')}
                             className="flex items-center gap-1.5 text-xs text-violet-600 font-semibold px-3 py-2 hover:underline">
-                      ← Back to categories
+                      â† Back to categories
                     </button>
                   )}
                   {filteredCats.map(cat => (
@@ -380,7 +380,7 @@ function AddSpendModal({ onClose, onSave }) {
             </div>
           </div>
 
-          {/* Right — amount form */}
+          {/* Right â€” amount form */}
           <div className="md:w-1/2 p-5 flex flex-col gap-4 overflow-y-auto">
             {channel ? (
               <>
@@ -393,7 +393,7 @@ function AddSpendModal({ onClose, onSave }) {
                   <div>
                     <label className="block text-xs font-semibold text-gray-600 mb-1.5">Channel name</label>
                     <input value={customKey} onChange={e => setCustomKey(e.target.value)}
-                           placeholder="e.g. Local TV spot, Church bulletin ad…"
+                           placeholder="e.g. Local TV spot, Church bulletin adâ€¦"
                            className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm text-gray-900 focus:outline-none focus:border-violet-400" />
                   </div>
                 )}
@@ -403,7 +403,7 @@ function AddSpendModal({ onClose, onSave }) {
                   <input type="number" value={amount} onChange={e => setAmount(e.target.value)}
                          placeholder="0.00" min="0" step="0.01"
                          className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm text-gray-900 focus:outline-none focus:border-violet-400" />
-                  <p className="text-xs text-gray-400 mt-1">Enter any amount — even $5 matters as data</p>
+                  <p className="text-xs text-gray-400 mt-1">Enter any amount â€” even $5 matters as data</p>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
@@ -422,7 +422,7 @@ function AddSpendModal({ onClose, onSave }) {
                 <div>
                   <label className="block text-xs font-semibold text-gray-600 mb-1.5">Notes <span className="font-normal text-gray-400">(optional)</span></label>
                   <textarea value={notes} onChange={e => setNotes(e.target.value)}
-                            placeholder="Campaign name, vendor, targeting details…"
+                            placeholder="Campaign name, vendor, targeting detailsâ€¦"
                             rows={2}
                             className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm text-gray-900 focus:outline-none focus:border-violet-400 resize-none" />
                 </div>
@@ -434,7 +434,7 @@ function AddSpendModal({ onClose, onSave }) {
                   </button>
                   <button onClick={save} disabled={saving || !amount}
                           className="flex-1 py-2.5 rounded-xl text-sm font-semibold text-white bg-violet-600 hover:bg-violet-700 disabled:opacity-50">
-                    {saving ? 'Saving…' : 'Save Spend'}
+                    {saving ? 'Savingâ€¦' : 'Save Spend'}
                   </button>
                 </div>
               </>
@@ -442,7 +442,7 @@ function AddSpendModal({ onClose, onSave }) {
               <div className="flex-1 flex flex-col items-center justify-center text-center py-8">
                 <DollarSign size={32} className="text-gray-200 mb-3" />
                 <p className="text-sm font-semibold text-gray-500">Select a channel</p>
-                <p className="text-xs text-gray-400 mt-1 max-w-xs">Choose from the left — every ad dollar, every sponsorship, every tool subscription</p>
+                <p className="text-xs text-gray-400 mt-1 max-w-xs">Choose from the left â€” every ad dollar, every sponsorship, every tool subscription</p>
               </div>
             )}
           </div>
@@ -452,7 +452,7 @@ function AddSpendModal({ onClose, onSave }) {
   );
 }
 
-/* ── Main dashboard ─────────────────────────────────────────────────────────── */
+/* â”€â”€ Main dashboard â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 export default function Dashboard() {
   const [overview,   setOverview]   = useState(null);
   const [trend,      setTrend]      = useState([]);
@@ -480,7 +480,7 @@ export default function Dashboard() {
 
   useEffect(() => { if (TOKEN) load(); else setLoading(false); }, [load]);
 
-  // ── No token screen ──
+  // â”€â”€ No token screen â”€â”€
   if (noToken || !TOKEN) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50 p-4">
@@ -493,7 +493,7 @@ export default function Dashboard() {
           <p className="text-sm text-gray-500 mb-6">
             Access this dashboard from your IntakeAI attorney portal, or paste your firm token below.
           </p>
-          <input type="text" placeholder="Paste your firm token…"
+          <input type="text" placeholder="Paste your firm tokenâ€¦"
                  className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm mb-3 focus:outline-none focus:border-violet-400"
                  onKeyDown={e => {
                    if (e.key === 'Enter' && e.target.value.trim()) {
@@ -561,7 +561,7 @@ export default function Dashboard() {
             <Clock size={20} className="text-amber-600 flex-shrink-0 mt-0.5" />
             <div className="flex-1">
               <p className="font-semibold text-amber-900 text-sm mb-1">
-                Collecting data — month {overview?.months_collecting || 0} of 4
+                Collecting data â€” month {overview?.months_collecting || 0} of 4
               </p>
               <p className="text-xs text-amber-700">
                 Your full ROI report unlocks after 4 months of data. Current metrics update daily.
@@ -594,10 +594,10 @@ export default function Dashboard() {
                sub={`${overview?.recent_leads || 0} in last ${days} days`}
                icon={Users} accent="#7c3aed" />
           <KPI label="Consultation Rate" value={`${overview?.consultation_rate || 0}%`}
-               sub="Leads → consultations booked"
+               sub="Leads â†’ consultations booked"
                icon={Target} accent="#0891b2" />
           <KPI label="Retention Rate"    value={`${overview?.retention_rate || 0}%`}
-               sub="Consultations → retained"
+               sub="Consultations â†’ retained"
                icon={CheckCircle} accent="#16a34a" />
           <KPI label="Est. Case Value"   value={`$${caseValue.toLocaleString()}`}
                sub={roi !== null ? `${roi >= 0 ? '+' : ''}${roi}% ROI on ad spend` : 'Log ad spend for ROI'}
@@ -613,7 +613,7 @@ export default function Dashboard() {
               <TrendingUp size={16} className="text-violet-500" />
             </div>
             {loading
-              ? <div className="h-28 flex items-center justify-center text-gray-300 text-sm">Loading…</div>
+              ? <div className="h-28 flex items-center justify-center text-gray-300 text-sm">Loadingâ€¦</div>
               : <BarChart data={trend} color="#7c3aed" />
             }
           </div>
@@ -621,7 +621,7 @@ export default function Dashboard() {
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
             <h3 className="font-bold text-gray-900 mb-5">Lead Sources</h3>
             {loading
-              ? <p className="text-sm text-gray-400">Loading…</p>
+              ? <p className="text-sm text-gray-400">Loadingâ€¦</p>
               : overview?.leads_by_source?.length
                 ? <div className="space-y-3">
                     {overview.leads_by_source.map(s => (
@@ -637,7 +637,7 @@ export default function Dashboard() {
                       </div>
                     ))}
                   </div>
-                : <p className="text-sm text-gray-400">No leads yet — data populates as IntakeAI captures inquiries.</p>
+                : <p className="text-sm text-gray-400">No leads yet â€” data populates as IntakeAI captures inquiries.</p>
             }
           </div>
         </div>
@@ -646,7 +646,7 @@ export default function Dashboard() {
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
           <h3 className="font-bold text-gray-900 mb-6">Conversion Funnel</h3>
           {loading
-            ? <p className="text-sm text-gray-400">Loading…</p>
+            ? <p className="text-sm text-gray-400">Loadingâ€¦</p>
             : <>
                 <FunnelBar label="Leads captured"      count={totalLeads}    total={totalLeads}    color="#7c3aed" />
                 <FunnelBar label="Consultations booked" count={consultations} total={totalLeads}    color="#0891b2" />
@@ -675,7 +675,7 @@ export default function Dashboard() {
           </div>
 
           {loading
-            ? <p className="text-sm text-gray-400">Loading…</p>
+            ? <p className="text-sm text-gray-400">Loadingâ€¦</p>
             : spend.length
               ? <div className="overflow-x-auto">
                   <table className="w-full text-sm">
@@ -698,7 +698,7 @@ export default function Dashboard() {
                               ? <span className={`font-bold ${s.cost_per_lead < 200 ? 'text-green-600' : 'text-amber-600'}`}>
                                   ${s.cost_per_lead}
                                 </span>
-                              : <span className="text-gray-400">—</span>}
+                              : <span className="text-gray-400">â€”</span>}
                           </td>
                         </tr>
                       ))}
@@ -731,8 +731,8 @@ export default function Dashboard() {
         {/* Footer */}
         <div className="text-center pb-8">
           <p className="text-xs text-gray-400">
-            IntakeAI Analytics · Updated daily ·{' '}
-            <a href="https://myintakeai.com" className="text-violet-500 hover:underline">myintakeai.com</a>
+            IntakeAI Analytics Â· Updated daily Â·{' '}
+            <a href="https://brantvale.com" className="text-violet-500 hover:underline">brantvale.com</a>
           </p>
         </div>
       </div>

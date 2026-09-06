@@ -18,8 +18,8 @@ export default function StatsPage() {
           {[
             { stat: '62%',    label: 'of callers hang up instead of leaving voicemail',           note: 'They call your competitor next'         },
             { stat: '27%',    label: 'of law firm calls go unanswered on any given day',           note: 'Clio Legal Trends Report'               },
-            { stat: '21×',    label: 'more likely to close when contacted within 5 min vs 30 min', note: 'Harvard Business Review'                },
-            { stat: '$150K+', label: 'estimated annual revenue lost per firm from missed calls',    note: 'Based on avg case value × missed volume'},
+            { stat: '21Ã—',    label: 'more likely to close when contacted within 5 min vs 30 min', note: 'Harvard Business Review'                },
+            { stat: '$150K+', label: 'estimated annual revenue lost per firm from missed calls',    note: 'Based on avg case value Ã— missed volume'},
           ].map(({ stat, label, note }) => (
             <div key={stat} className="bg-red-950/30 border border-red-900/30 rounded-2xl p-6 text-center">
               <p className="text-3xl font-black text-red-400 mb-2">{stat}</p>
@@ -34,11 +34,11 @@ export default function StatsPage() {
           <p className="text-xs font-bold text-gray-400 text-center mb-5 uppercase tracking-wide">What a caller does when nobody answers</p>
           <div className="hidden sm:flex flex-wrap justify-center gap-0">
             {[
-              { icon: '📱', step: 'Calls your firm',    sub: 'after your Google ad'  },
-              { icon: '🔇', step: 'Gets voicemail',     sub: 'or rings out'          },
-              { icon: '❌', step: 'Hangs up',           sub: '62% leave no message'  },
-              { icon: '🔍', step: 'Back to Google',     sub: 'calls next result'     },
-              { icon: '🤝', step: 'Hires someone else', sub: 'within 30 minutes'     },
+              { icon: 'ðŸ“±', step: 'Calls your firm',    sub: 'after your Google ad'  },
+              { icon: 'ðŸ”‡', step: 'Gets voicemail',     sub: 'or rings out'          },
+              { icon: 'âŒ', step: 'Hangs up',           sub: '62% leave no message'  },
+              { icon: 'ðŸ”', step: 'Back to Google',     sub: 'calls next result'     },
+              { icon: 'ðŸ¤', step: 'Hires someone else', sub: 'within 30 minutes'     },
             ].map(({ icon, step, sub }, i) => (
               <div key={step} className="flex items-center">
                 <div className="text-center px-4 py-2 w-28">
@@ -46,17 +46,17 @@ export default function StatsPage() {
                   <p className="text-xs font-bold text-white">{step}</p>
                   <p className="text-xs text-gray-500 mt-0.5">{sub}</p>
                 </div>
-                {i < 4 && <div className="text-gray-600 text-base flex-shrink-0 mb-5">→</div>}
+                {i < 4 && <div className="text-gray-600 text-base flex-shrink-0 mb-5">â†’</div>}
               </div>
             ))}
           </div>
           <div className="sm:hidden flex flex-wrap justify-center gap-4">
             {[
-              { icon: '📱', step: 'Calls your firm' },
-              { icon: '🔇', step: 'Gets voicemail' },
-              { icon: '❌', step: 'Hangs up' },
-              { icon: '🔍', step: 'Back to Google' },
-              { icon: '🤝', step: 'Hires someone else' },
+              { icon: 'ðŸ“±', step: 'Calls your firm' },
+              { icon: 'ðŸ”‡', step: 'Gets voicemail' },
+              { icon: 'âŒ', step: 'Hangs up' },
+              { icon: 'ðŸ”', step: 'Back to Google' },
+              { icon: 'ðŸ¤', step: 'Hires someone else' },
             ].map(({ icon, step }) => (
               <div key={step} className="text-center w-20">
                 <div className="text-xl mb-1">{icon}</div>
@@ -78,11 +78,11 @@ export default function StatsPage() {
 
       <footer className="border-t border-white/5 py-4 mb-16 md:mb-0 flex-shrink-0">
         <div className="max-w-7xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <p className="text-xs text-gray-600">© {new Date().getFullYear()} IntakeAI. All rights reserved.</p>
+          <p className="text-xs text-gray-600">Â© {new Date().getFullYear()} IntakeAI. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white">(512) 676-8893</a>
             <a href="tel:+18445265845" className="hover:text-white">(844) 526-5845</a>
-            <a href="mailto:sales@myintakeai.com" className="hover:text-white">sales@myintakeai.com</a>
+            <a href="mailto:sales@brantvale.com" className="hover:text-white">sales@brantvale.com</a>
           </div>
         </div>
       </footer>

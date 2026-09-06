@@ -63,7 +63,7 @@ export default function SchedulePage() {
         body: JSON.stringify({ ...form, slot: selectedSlot.key }),
       });
       const data = await r.json();
-      if (!r.ok) { setError(data.error || 'Booking failed — please try again.'); return; }
+      if (!r.ok) { setError(data.error || 'Booking failed â€” please try again.'); return; }
       setDone({ displayDate: data.displayDate, displayTime: data.displayTime });
     } catch {
       setError('Something went wrong. Please try again or call (512) 676-8893.');
@@ -87,14 +87,14 @@ export default function SchedulePage() {
             {done.displayDate} at {done.displayTime}
           </p>
           <p style={{ fontSize: 13, color: '#9ca3af', lineHeight: 1.6, marginBottom: 28 }}>
-            Check your email for a confirmation. We'll send a join link before your session. The setup takes about 30–45 minutes — just screen sharing, no IT required.
+            Check your email for a confirmation. We'll send a join link before your session. The setup takes about 30â€“45 minutes â€” just screen sharing, no IT required.
           </p>
           <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
             <a href="tel:+15126768893" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#7c3aed', textDecoration: 'none' }}>
               <Phone size={14} /> (512) 676-8893
             </a>
-            <a href="mailto:sales@myintakeai.com" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#7c3aed', textDecoration: 'none' }}>
-              <Mail size={14} /> sales@myintakeai.com
+            <a href="mailto:sales@brantvale.com" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#7c3aed', textDecoration: 'none' }}>
+              <Mail size={14} /> sales@brantvale.com
             </a>
           </div>
         </div>
@@ -120,7 +120,7 @@ export default function SchedulePage() {
             Schedule your remote installation
           </h1>
           <p style={{ fontSize: 15, color: '#6b5b9a', lineHeight: 1.6, maxWidth: 480, margin: '0 auto' }}>
-            Pick a time and we'll set up Max on your system remotely. Takes 30–45 minutes. No IT experience required.
+            Pick a time and we'll set up Max on your system remotely. Takes 30â€“45 minutes. No IT experience required.
           </p>
         </div>
 
@@ -186,7 +186,7 @@ export default function SchedulePage() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
                   <Clock size={14} color="#7c3aed" />
                   <span style={{ fontSize: 12, color: '#6b5b9a', fontWeight: 600, letterSpacing: 0.3 }}>
-                    {MONTHS[new Date(selectedDate + 'T12:00:00').getMonth()]} {new Date(selectedDate + 'T12:00:00').getDate()} — Select a time
+                    {MONTHS[new Date(selectedDate + 'T12:00:00').getMonth()]} {new Date(selectedDate + 'T12:00:00').getDate()} â€” Select a time
                   </span>
                   <span style={{ fontSize: 11, color: '#9ca3af', marginLeft: 'auto' }}>CST</span>
                 </div>
@@ -274,8 +274,8 @@ export default function SchedulePage() {
                   style={{ width: '100%', padding: '9px 12px', borderRadius: 7, border: '1.5px solid #ede9fe', fontSize: 14, color: form.plan ? '#1e1338' : '#9ca3af', outline: 'none', background: '#faf9ff', appearance: 'none' }}>
                   <option value="">Select a plan</option>
                   <option value="starter">Starter (Free)</option>
-                  <option value="pro">Pro — $199/mo</option>
-                  <option value="elite">Elite — $499/mo</option>
+                  <option value="pro">Pro â€” $199/mo</option>
+                  <option value="elite">Elite â€” $499/mo</option>
                   <option value="enterprise">Enterprise</option>
                   <option value="not_sure">Not sure yet</option>
                 </select>
@@ -286,7 +286,7 @@ export default function SchedulePage() {
                   Anything we should know?
                 </label>
                 <textarea value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))}
-                  placeholder="Number of attorneys, existing phone system, special requirements…"
+                  placeholder="Number of attorneys, existing phone system, special requirementsâ€¦"
                   rows={3}
                   style={{ width: '100%', padding: '9px 12px', borderRadius: 7, border: '1.5px solid #ede9fe', fontSize: 14, color: '#1e1338', outline: 'none', background: '#faf9ff', resize: 'vertical' }}
                   onFocus={e => e.target.style.borderColor = '#7c3aed'}
@@ -306,7 +306,7 @@ export default function SchedulePage() {
                   background: canSubmit ? '#7c3aed' : '#ede9fe', color: canSubmit ? '#fff' : '#a78bfa',
                   border: 'none', transition: 'all .15s', marginTop: 4,
                 }}>
-                {submitting ? 'Booking…' : !selectedSlot ? 'Select a time to continue' : 'Confirm Installation'}
+                {submitting ? 'Bookingâ€¦' : !selectedSlot ? 'Select a time to continue' : 'Confirm Installation'}
               </button>
 
               <p style={{ fontSize: 11, color: '#9ca3af', textAlign: 'center', margin: 0 }}>
@@ -324,8 +324,8 @@ export default function SchedulePage() {
           <a href="tel:+18445265845" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#7c3aed', textDecoration: 'none' }}>
             <Phone size={14} /> (844) 526-5845
           </a>
-          <a href="mailto:sales@myintakeai.com" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#7c3aed', textDecoration: 'none' }}>
-            <Mail size={14} /> sales@myintakeai.com
+          <a href="mailto:sales@brantvale.com" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#7c3aed', textDecoration: 'none' }}>
+            <Mail size={14} /> sales@brantvale.com
           </a>
         </div>
 

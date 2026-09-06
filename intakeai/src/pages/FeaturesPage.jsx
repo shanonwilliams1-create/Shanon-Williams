@@ -3,66 +3,66 @@ import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
 
 const FEATURES = [
   {
-    icon: '📞',
+    icon: 'ðŸ“ž',
     category: 'Never Miss a Call',
-    title: 'AI Phone Answering — 24/7',
-    desc: 'Your phone gets answered every time, day or night, weekends and holidays. The AI qualifies the caller, gathers information, books appointments, and alerts you instantly — all without you picking up.',
+    title: 'AI Phone Answering â€” 24/7',
+    desc: 'Your phone gets answered every time, day or night, weekends and holidays. The AI qualifies the caller, gathers information, books appointments, and alerts you instantly â€” all without you picking up.',
     accent: '#06b6d4',
   },
   {
-    icon: '🎯',
+    icon: 'ðŸŽ¯',
     category: 'Capture Every Lead',
     title: 'Instant Lead Capture and Follow-Up',
-    desc: 'When someone reaches out — by phone, web form, text, or social media — the AI responds immediately, captures their information, and starts a follow-up sequence. No leads slip through the cracks at 2am.',
+    desc: 'When someone reaches out â€” by phone, web form, text, or social media â€” the AI responds immediately, captures their information, and starts a follow-up sequence. No leads slip through the cracks at 2am.',
     accent: '#7c3aed',
   },
   {
-    icon: '📅',
+    icon: 'ðŸ“…',
     category: 'Fill Your Calendar',
     title: 'Automatic Appointment Scheduling',
     desc: 'Customers book directly into your calendar without back-and-forth. The AI checks availability, confirms appointments, sends reminders, and fills cancellations automatically.',
     accent: '#059669',
   },
   {
-    icon: '🔄',
+    icon: 'ðŸ”„',
     category: 'Stay Top of Mind',
     title: 'Automated Follow-Up Sequences',
     desc: "After every quote, appointment, or inquiry, the AI follows up at the right time with the right message. Customers who went quiet get re-engaged. Estimates that weren't accepted get a second chance.",
     accent: '#d97706',
   },
   {
-    icon: '📄',
+    icon: 'ðŸ“„',
     category: 'Kill the Paper Chase',
     title: 'Document Collection and Forms',
     desc: 'The AI requests the documents and information you need, chases down missing items, and confirms when everything is received. No more following up on paperwork by hand.',
     accent: '#06b6d4',
   },
   {
-    icon: '💳',
+    icon: 'ðŸ’³',
     category: 'Get Paid Faster',
     title: 'Invoice and Payment Reminders',
     desc: 'Invoices go out automatically. Reminders fire when payment is overdue. The AI handles the awkward follow-up so you don\'t have to. Integrates with QuickBooks, Square, Stripe, and more.',
     accent: '#10b981',
   },
   {
-    icon: '⭐',
+    icon: 'â­',
     category: 'Build Your Reputation',
     title: 'Automatic Review Requests',
-    desc: 'After every completed job or appointment, the AI reaches out and asks for a review — at the right moment, with the right message. More reviews, more trust, more business.',
+    desc: 'After every completed job or appointment, the AI reaches out and asks for a review â€” at the right moment, with the right message. More reviews, more trust, more business.',
     accent: '#f59e0b',
   },
   {
-    icon: '🔗',
+    icon: 'ðŸ”—',
     category: 'Connect Everything',
     title: 'CRM and Software Integration',
     desc: 'Every lead, booking, and interaction flows into your CRM automatically. No manual data entry. Works with Salesforce, HubSpot, GoHighLevel, and thousands of other tools through Zapier, Make, and direct API.',
     accent: '#7c3aed',
   },
   {
-    icon: '📱',
+    icon: 'ðŸ“±',
     category: 'Reach Customers Anywhere',
     title: 'SMS, Email, and Voice Campaigns',
-    desc: 'Send targeted messages to past customers, re-engage leads who went cold, announce promotions, and run seasonal campaigns — all automated, all personalized, none of it manual.',
+    desc: 'Send targeted messages to past customers, re-engage leads who went cold, announce promotions, and run seasonal campaigns â€” all automated, all personalized, none of it manual.',
     accent: '#06b6d4',
   },
 ];
@@ -83,7 +83,7 @@ export default function FeaturesPage() {
             <span className="text-cyan-400">Without You Doing It.</span>
           </h1>
           <p className="text-gray-400 text-lg leading-relaxed">
-            These are the automations we build for businesses across every industry. Mix and match what applies to you — we scope it together in your free consultation.
+            These are the automations we build for businesses across every industry. Mix and match what applies to you â€” we scope it together in your free consultation.
           </p>
         </div>
       </section>
@@ -126,7 +126,7 @@ export default function FeaturesPage() {
           <p className="text-gray-400 mb-8">Free consultation. We'll map out the highest-value automations for your specific situation.</p>
           <a href="/pricing"
              className="inline-flex items-center gap-2 px-8 py-4 font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl transition-colors">
-            Book a Free Consultation →
+            Book a Free Consultation â†’
           </a>
         </div>
         <div className="max-w-6xl mx-auto px-5">
@@ -137,11 +137,11 @@ export default function FeaturesPage() {
       <footer className="border-t border-white/5 py-6">
         <div className="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
           <span className="font-bold text-white text-sm">IntakeAI</span>
-          <p className="text-xs text-gray-600">© {new Date().getFullYear()} IntakeAI. All rights reserved.</p>
+          <p className="text-xs text-gray-600">Â© {new Date().getFullYear()} IntakeAI. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
             <a href="tel:+18445265845" className="hover:text-white transition-colors">(844) 526-5845</a>
-            <a href="mailto:sales@myintakeai.com" className="hover:text-white transition-colors">sales@myintakeai.com</a>
+            <a href="mailto:sales@brantvale.com" className="hover:text-white transition-colors">sales@brantvale.com</a>
           </div>
         </div>
       </footer>

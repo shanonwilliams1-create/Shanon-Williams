@@ -1,7 +1,7 @@
 // React is imported by name, not just for JSX: this file calls React.useRef and
 // React.useState directly in several places. The automatic JSX runtime injects
 // jsx/jsxs from react/jsx-runtime and deliberately does NOT put `React` in
-// scope, so without this the bundle throws "React is not defined" at runtime —
+// scope, so without this the bundle throws "React is not defined" at runtime â€”
 // which builds cleanly, because an undefined global is not a build error.
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -15,7 +15,7 @@ import {
   PhoneCall, Code, PartyPopper, ArrowRight
 } from 'lucide-react';
 
-// ── Deepgram real-time voice input ───────────────────────────────────────────
+// â”€â”€ Deepgram real-time voice input â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Returns a stop() function. Calls onTranscript(text) with each final result.
 async function startDeepgramVoice(onTranscript, onStateChange) {
   try {
@@ -55,7 +55,7 @@ async function startDeepgramVoice(onTranscript, onStateChange) {
   }
 }
 
-// ── Starter Onboarding Wizard ─────────────────────────────────────────────────
+// â”€â”€ Starter Onboarding Wizard â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 function StarterOnboarding({ attorney, onDone }) {
   const [step, setStep]             = useState(0);
   const [webhookUrl, setWebhookUrl] = useState('');
@@ -65,7 +65,7 @@ function StarterOnboarding({ attorney, onDone }) {
   const [copied, setCopied]         = useState('');
 
   const embedCode = attorney?.client_token
-    ? `<script src="https://www.myintakeai.com/widget.js" data-token="${attorney.client_token}"></script>`
+    ? `<script src="https://www.brantvale.com/widget.js" data-token="${attorney.client_token}"></script>`
     : '';
 
   useEffect(() => {
@@ -101,10 +101,10 @@ function StarterOnboarding({ attorney, onDone }) {
       subtitle: 'Rachel is your 24/7 AI intake specialist',
       body: (
         <div className="space-y-3 text-sm text-gray-600">
-          <p>She answers every call, qualifies leads, and sends you an instant email alert — so you never miss a potential client.</p>
+          <p>She answers every call, qualifies leads, and sends you an instant email alert â€” so you never miss a potential client.</p>
           <p>This takes about <strong>5 minutes</strong> to set up. Let's go through it step by step.</p>
           <div className="grid grid-cols-3 gap-2 mt-4">
-            {[['📞','Answers calls 24/7'],['⚡','Instant email alerts'],['📋','Captures full intake']].map(([e,l]) => (
+            {[['ðŸ“ž','Answers calls 24/7'],['âš¡','Instant email alerts'],['ðŸ“‹','Captures full intake']].map(([e,l]) => (
               <div key={l} className="bg-violet-50 rounded-xl p-3 text-center">
                 <div className="text-2xl mb-1">{e}</div>
                 <p className="text-xs text-violet-700 font-medium">{l}</p>
@@ -117,14 +117,14 @@ function StarterOnboarding({ attorney, onDone }) {
     {
       icon: <Phone size={36} className="text-violet-600" />,
       title: 'Connect your phone line',
-      subtitle: 'Step 1 of 4 — Point your number at Rachel',
+      subtitle: 'Step 1 of 4 â€” Point your number at Rachel',
       body: (
         <div className="space-y-4 text-sm text-gray-600">
           <p>Rachel answers calls through your Twilio phone number. Copy this webhook URL and paste it into your Twilio number's <strong>Voice Configuration</strong>.</p>
           <div className="bg-gray-50 border border-gray-200 rounded-xl p-3">
             <p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Your Rachel Webhook URL</p>
             <div className="flex items-start gap-2">
-              <code className="flex-1 text-xs text-violet-800 break-all leading-relaxed">{webhookUrl || 'Loading…'}</code>
+              <code className="flex-1 text-xs text-violet-800 break-all leading-relaxed">{webhookUrl || 'Loadingâ€¦'}</code>
               <button onClick={() => copy(webhookUrl, 'webhook')}
                 className="flex-shrink-0 flex items-center gap-1 text-xs px-2.5 py-1.5 bg-violet-600 text-white rounded-lg hover:bg-violet-700 transition-colors">
                 {copied === 'webhook' ? <><Check size={11}/>Copied!</> : <><Copy size={11}/>Copy</>}
@@ -133,7 +133,7 @@ function StarterOnboarding({ attorney, onDone }) {
           </div>
           <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 text-xs text-blue-800 space-y-1">
             <p className="font-bold">In Twilio:</p>
-            <p>1. Go to <strong>Phone Numbers → Active Numbers</strong> → click your number</p>
+            <p>1. Go to <strong>Phone Numbers â†’ Active Numbers</strong> â†’ click your number</p>
             <p>2. Under <strong>Voice Configuration</strong>, set Webhook to the URL above (POST)</p>
             <p>3. Don't have a Twilio number? Get one at <strong>twilio.com</strong> (~$1/month)</p>
           </div>
@@ -143,7 +143,7 @@ function StarterOnboarding({ attorney, onDone }) {
     {
       icon: <PhoneCall size={36} className="text-violet-600" />,
       title: 'Where should Rachel send callers?',
-      subtitle: 'Step 2 of 4 — Set your forwarding number',
+      subtitle: 'Step 2 of 4 â€” Set your forwarding number',
       body: (
         <div className="space-y-4 text-sm text-gray-600">
           <p>When Rachel qualifies a caller during business hours, she can transfer them directly to you. Enter your office or cell number below.</p>
@@ -163,14 +163,14 @@ function StarterOnboarding({ attorney, onDone }) {
               </button>
             </div>
           </div>
-          <p className="text-xs text-gray-400">You can skip this — Rachel will take a message and email you the full intake instead of transferring the call.</p>
+          <p className="text-xs text-gray-400">You can skip this â€” Rachel will take a message and email you the full intake instead of transferring the call.</p>
         </div>
       ),
     },
     {
       icon: <Globe size={36} className="text-violet-600" />,
       title: 'Add the intake form to your website',
-      subtitle: 'Step 3 of 4 — One line of code',
+      subtitle: 'Step 3 of 4 â€” One line of code',
       body: (
         <div className="space-y-4 text-sm text-gray-600">
           <p>Paste this snippet before the <code className="bg-gray-100 px-1 rounded text-xs">&lt;/body&gt;</code> tag on your website. It adds a <strong>"Get a Free Consultation"</strong> chat button that captures leads 24/7.</p>
@@ -181,14 +181,14 @@ function StarterOnboarding({ attorney, onDone }) {
             </button>
             <code className="text-xs text-green-400 break-all leading-relaxed pr-16">{embedCode}</code>
           </div>
-          <p className="text-xs text-gray-400">Using WordPress? Paste it in Appearance → Theme Editor → footer.php, or use the "Insert Headers and Footers" plugin.</p>
+          <p className="text-xs text-gray-400">Using WordPress? Paste it in Appearance â†’ Theme Editor â†’ footer.php, or use the "Insert Headers and Footers" plugin.</p>
         </div>
       ),
     },
     {
       icon: <PhoneCall size={36} className="text-green-600" />,
       title: 'Test Rachel right now',
-      subtitle: 'Step 4 of 4 — Make sure everything works',
+      subtitle: 'Step 4 of 4 â€” Make sure everything works',
       body: (
         <div className="space-y-4 text-sm text-gray-600">
           <p>Call your intake phone number as if you're a new client. Here's what should happen:</p>
@@ -212,7 +212,7 @@ function StarterOnboarding({ attorney, onDone }) {
       ),
     },
     {
-      icon: <span className="text-4xl">🎉</span>,
+      icon: <span className="text-4xl">ðŸŽ‰</span>,
       title: "You're live!",
       subtitle: 'Rachel is ready to answer calls',
       body: (
@@ -220,9 +220,9 @@ function StarterOnboarding({ attorney, onDone }) {
           <p>As calls come in, leads will appear in your dashboard and you'll get an email at <strong>{attorney?.email}</strong>.</p>
           <div className="space-y-2">
             {[
-              ['📵', 'In court or a meeting?', 'Hit the red DND button in the header — Rachel takes messages and auto-resets each morning.'],
-              ['📞', 'Change Rachel\'s voice or hours?', 'Go to the Rachel tab in your dashboard.'],
-              ['❓', 'Need help?', 'Email support@myintakeai.com anytime.'],
+              ['ðŸ“µ', 'In court or a meeting?', 'Hit the red DND button in the header â€” Rachel takes messages and auto-resets each morning.'],
+              ['ðŸ“ž', 'Change Rachel\'s voice or hours?', 'Go to the Rachel tab in your dashboard.'],
+              ['â“', 'Need help?', 'Email support@brantvale.com anytime.'],
             ].map(([icon, title, desc]) => (
               <div key={title} className="flex gap-3 bg-gray-50 rounded-xl px-4 py-3">
                 <span className="text-lg flex-shrink-0">{icon}</span>
@@ -305,7 +305,7 @@ const SOURCE_LABEL = {
 };
 
 function timeAgo(ts) {
-  if (!ts) return '—';
+  if (!ts) return 'â€”';
   const diff = Date.now() - new Date(ts).getTime();
   const m = Math.floor(diff / 60000);
   if (m < 1)  return 'just now';
@@ -421,13 +421,13 @@ export default function AttorneyDashboard() {
   const [fleetBots, setFleetBots]         = useState([]);
   const [fleetLoading, setFleetLoading]   = useState(false);
   const [fleetFetched, setFleetFetched]   = useState(false);
-  const [fleetPatch, setFleetPatch]       = useState({});  // clientId → config JSON string
+  const [fleetPatch, setFleetPatch]       = useState({});  // clientId â†’ config JSON string
   const [fleetAvatarPicker, setFleetAvatarPicker] = useState(null); // clientId with picker open
   const [fleetAvatarUrl, setFleetAvatarUrl]       = useState('');
   const [fleetOwnerName, setFleetOwnerName]       = useState('');
-  const [fleetVisits, setFleetVisits]             = useState({});  // clientId → recent checkins[]
+  const [fleetVisits, setFleetVisits]             = useState({});  // clientId â†’ recent checkins[]
   const [fleetVisitsOpen, setFleetVisitsOpen]     = useState(null); // clientId with panel open
-  const [fleetRoamQR, setFleetRoamQR]             = useState({});  // clientId → { roamUrl, qrUrl }
+  const [fleetRoamQR, setFleetRoamQR]             = useState({});  // clientId â†’ { roamUrl, qrUrl }
   const [fleetRoamOpen, setFleetRoamOpen]         = useState(null); // clientId with QR panel open
 
   // Prospect engine
@@ -445,15 +445,15 @@ export default function AttorneyDashboard() {
   const [crmFilter, setCrmFilter]                 = useState('all');
   const [prospectExpanded, setProspectExpanded]   = useState(null);
   const [composingFor, setComposingFor]           = useState(null); // prospect id
-  const [prospectDraft, setProspectDraft]         = useState({}); // pid → {subject, body_html}
+  const [prospectDraft, setProspectDraft]         = useState({}); // pid â†’ {subject, body_html}
   const [draftLoading, setDraftLoading]           = useState({});
   const [sendingTo, setSendingTo]                 = useState(new Set());
   const [bulkSelected, setBulkSelected]           = useState(new Set()); // crm prospect ids
   const [bulkSending, setBulkSending]             = useState(false);
   const [followups, setFollowups]                 = useState([]);
   const [followupFetched, setFollowupFetched]     = useState(false);
-  const [verifying, setVerifying]                 = useState({}); // email → bool
-  const [verifyResult, setVerifyResult]           = useState({}); // email → result
+  const [verifying, setVerifying]                 = useState({}); // email â†’ bool
+  const [verifyResult, setVerifyResult]           = useState({}); // email â†’ result
   const [bulkSubject, setBulkSubject]             = useState('');
   const [bulkBodyText, setBulkBodyText]           = useState('');
 
@@ -480,9 +480,9 @@ export default function AttorneyDashboard() {
   const [logFetched, setLogFetched]               = useState(false);
 
   // Evidence examination
-  const [evidenceItems, setEvidenceItems]         = useState({});     // leadId → []
-  const [evidenceUploading, setEvidenceUploading] = useState({});     // leadId → bool
-  const [evidenceDragging, setEvidenceDragging]   = useState({});     // leadId → bool
+  const [evidenceItems, setEvidenceItems]         = useState({});     // leadId â†’ []
+  const [evidenceUploading, setEvidenceUploading] = useState({});     // leadId â†’ bool
+  const [evidenceDragging, setEvidenceDragging]   = useState({});     // leadId â†’ bool
 
   // Widget settings
   const [widgetSettings, setWidgetSettings]       = useState(null);
@@ -494,16 +494,16 @@ export default function AttorneyDashboard() {
   const [stats, setStats]                         = useState(null);
   const [statsFetched, setStatsFetched]           = useState(false);
 
-  // ── Morning Briefing (Feature 33) ─────────────────────────────────────────
+  // â”€â”€ Morning Briefing (Feature 33) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [briefing, setBriefing]               = useState(null);
   const [briefingLoading, setBriefingLoading] = useState(false);
   const [briefingFetched, setBriefingFetched] = useState(false);
 
   // Lead status/notes inline editing
-  const [leadStatus, setLeadStatus]               = useState({}); // token → attorney_status
-  const [leadNotes, setLeadNotes]                 = useState({}); // token → notes text
-  const [leadNotesDirty, setLeadNotesDirty]       = useState({}); // token → bool
-  const [leadSaving, setLeadSaving]               = useState({}); // token → bool
+  const [leadStatus, setLeadStatus]               = useState({}); // token â†’ attorney_status
+  const [leadNotes, setLeadNotes]                 = useState({}); // token â†’ notes text
+  const [leadNotesDirty, setLeadNotesDirty]       = useState({}); // token â†’ bool
+  const [leadSaving, setLeadSaving]               = useState({}); // token â†’ bool
 
   // Custom implementation requests
   const [customRequests, setCustomRequests]       = useState([]);
@@ -525,8 +525,8 @@ export default function AttorneyDashboard() {
   const [officeEditId, setOfficeEditId]                   = useState(null);
   const [officeSaving, setOfficeSaving]                   = useState(false);
   const [officeDeleteConfirm, setOfficeDeleteConfirm]     = useState(null); // office id
-  const [assignAttorneyOffice, setAssignAttorneyOffice]   = useState({}); // token → officeId
-  const [assignSaving, setAssignSaving]                   = useState({}); // token → bool
+  const [assignAttorneyOffice, setAssignAttorneyOffice]   = useState({}); // token â†’ officeId
+  const [assignSaving, setAssignSaving]                   = useState({}); // token â†’ bool
   const [enterpriseView, setEnterpriseView]               = useState('offices'); // 'offices' | 'sla' | 'attorneys' | 'report'
   const [reportData, setReportData]                       = useState(null);
   const [reportLoading, setReportLoading]                 = useState(false);
@@ -545,8 +545,8 @@ export default function AttorneyDashboard() {
   const [slaBreachedOffice, setSlaBreachedOffice]         = useState(null); // office id being drilled into
   const [slaBreachedLoading, setSlaBreachedLoading]       = useState(false);
   const [capacityData, setCapacityData]                   = useState([]); // per-attorney load
-  const [capacitySaving, setCapacitySaving]               = useState({}); // token → bool
-  const [capacityEdits, setCapacityEdits]                 = useState({}); // token → string (draft value)
+  const [capacitySaving, setCapacitySaving]               = useState({}); // token â†’ bool
+  const [capacityEdits, setCapacityEdits]                 = useState({}); // token â†’ string (draft value)
   const [allLeads, setAllLeads]                           = useState([]);
   const [allLeadsTotal, setAllLeadsTotal]                 = useState(0);
   const [allLeadsLoading, setAllLeadsLoading]             = useState(false);
@@ -558,9 +558,9 @@ export default function AttorneyDashboard() {
   const [bulkAtty, setBulkAtty]                           = useState('');
   const [bulkRunning, setBulkRunning]                     = useState(false);
   const [bulkResult, setBulkResult]                       = useState(null);
-  const [reassigning, setReassigning]                     = useState({}); // lead_token → bool
-  const [reassignTarget, setReassignTarget]               = useState({}); // lead_token → attorney_token
-  const [adminSaving, setAdminSaving]                     = useState({}); // attorney_token → bool
+  const [reassigning, setReassigning]                     = useState({}); // lead_token â†’ bool
+  const [reassignTarget, setReassignTarget]               = useState({}); // lead_token â†’ attorney_token
+  const [adminSaving, setAdminSaving]                     = useState({}); // attorney_token â†’ bool
   const [secEvents, setSecEvents]                         = useState([]);
   const [secEventsTotal, setSecEventsTotal]               = useState(0);
   const [secEventsLoading, setSecEventsLoading]           = useState(false);
@@ -589,7 +589,7 @@ export default function AttorneyDashboard() {
   const [proBonoSummary, setProBonoSummary]               = useState({ years:[], by_type:[], by_attorney:[] });
   const [proBonoYear, setProBonoYear]                     = useState(new Date().getFullYear());
   const [proBonoAtty, setProBonoAtty]                     = useState('');
-  const [proBonoTimeEntries, setProBonoTimeEntries]       = useState({}); // lead_token → entries[]
+  const [proBonoTimeEntries, setProBonoTimeEntries]       = useState({}); // lead_token â†’ entries[]
   const [proBonoTimeLoading, setProBonoTimeLoading]       = useState({});
   const [proBonoHourlyRate, setProBonoHourlyRate]         = useState(250);
   const [proBonoTimeForm, setProBonoTimeForm]             = useState(null); // lead_token | null
@@ -625,11 +625,11 @@ export default function AttorneyDashboard() {
   const [distLoading, setDistLoading]           = useState(false);
   const [distSaving, setDistSaving]             = useState(false);
   const [distExpanded, setDistExpanded]         = useState(null); // rule id with open slot panel
-  const [distLoadStats, setDistLoadStats]       = useState({}); // rule_id → [{attorney_name, active_leads, max_capacity, ...}]
+  const [distLoadStats, setDistLoadStats]       = useState({}); // rule_id â†’ [{attorney_name, active_leads, max_capacity, ...}]
   const [distLoadFetching, setDistLoadFetching] = useState({});
   const [showDistForm, setShowDistForm]         = useState(false);
   const [distDraft, setDistDraft]               = useState({ rule_name:'', method:'round_robin', case_type_slug:'', office_id:'', priority:0 });
-  const [distSlotDraft, setDistSlotDraft]       = useState({}); // rule_id → { attorney_token, weight, max_capacity }
+  const [distSlotDraft, setDistSlotDraft]       = useState({}); // rule_id â†’ { attorney_token, weight, max_capacity }
 
   // Conflict of interest
   const [conflictParties, setConflictParties]       = useState([]);
@@ -651,7 +651,7 @@ export default function AttorneyDashboard() {
   const [conflictResolvingId, setConflictResolvingId] = useState(null);
   const [conflictResolution, setConflictResolution] = useState('');
 
-  // Availability & OOO — own attorney view
+  // Availability & OOO â€” own attorney view
   const [myAvailability, setMyAvailability]   = useState(null);
   const [myOOO, setMyOOO]                     = useState([]);
   const [availFetched, setAvailFetched]        = useState(false);
@@ -677,7 +677,7 @@ export default function AttorneyDashboard() {
   const [seqDraft, setSeqDraft]                   = useState({ name:'', description:'', trigger_status:'new', auto_enroll:false, case_type_slug:'', steps:[] });
   const [seqStepDraft, setSeqStepDraft]           = useState({ day_offset:'1', step_type:'task', title:'', body:'' });
   const [followupView, setFollowupView]           = useState('tasks'); // 'tasks' | 'sequences'
-  const [enrollTarget, setEnrollTarget]           = useState({}); // seqId → lead_token
+  const [enrollTarget, setEnrollTarget]           = useState({}); // seqId â†’ lead_token
   const [enrollSaving, setEnrollSaving]           = useState({});
 
   // AI Lead Scoring
@@ -735,10 +735,10 @@ export default function AttorneyDashboard() {
   const [docCopied, setDocCopied]                 = useState(false);
 
   // Lead activity timeline
-  const [leadTimeline, setLeadTimeline]             = useState({});  // token → events[]
-  const [timelineFetching, setTimelineFetching]     = useState({});  // token → bool
-  const [timelineNoteText, setTimelineNoteText]     = useState({});  // token → string
-  const [timelineNoteSaving, setTimelineNoteSaving] = useState({});  // token → bool
+  const [leadTimeline, setLeadTimeline]             = useState({});  // token â†’ events[]
+  const [timelineFetching, setTimelineFetching]     = useState({});  // token â†’ bool
+  const [timelineNoteText, setTimelineNoteText]     = useState({});  // token â†’ string
+  const [timelineNoteSaving, setTimelineNoteSaving] = useState({});  // token â†’ bool
   const [activityFeed, setActivityFeed]             = useState([]);
   const [activityFeedTotal, setActivityFeedTotal]   = useState(0);
   const [activityFeedFetched, setActivityFeedFetched] = useState(false);
@@ -775,12 +775,12 @@ export default function AttorneyDashboard() {
   const [tagStatsFetched, setTagStatsFetched] = useState(false);
   const [tagStatsLoading, setTagStatsLoading] = useState(false);
   const [tagStatsDays, setTagStatsDays]       = useState(90);
-  const [leadTags, setLeadTags]               = useState({});     // token → string[]
-  const [tagInputs, setTagInputs]             = useState({});     // token → current input string
-  const [tagSaving, setTagSaving]             = useState({});     // token → bool
+  const [leadTags, setLeadTags]               = useState({});     // token â†’ string[]
+  const [tagInputs, setTagInputs]             = useState({});     // token â†’ current input string
+  const [tagSaving, setTagSaving]             = useState({});     // token â†’ bool
   const [allLeadsTagFilter, setAllLeadsTagFilter] = useState('');
 
-  // ── Form Builder (Feature 15) ─────────────────────────────────────────────
+  // â”€â”€ Form Builder (Feature 15) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [forms, setForms]                         = useState([]);
   const [formsFetched, setFormsFetched]           = useState(false);
   const [formsLoading, setFormsLoading]           = useState(false);
@@ -791,15 +791,15 @@ export default function AttorneyDashboard() {
   const [formSubmissions, setFormSubmissions]     = useState([]);
   const [formAnalytics, setFormAnalytics]         = useState(null);
 
-  // ── Client Portal (Feature 16) ────────────────────────────────────────────
+  // â”€â”€ Client Portal (Feature 16) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [portalLinks, setPortalLinks]             = useState([]);
   const [portalLinksFetched, setPortalLinksFetched] = useState(false);
   const [portalLinksLoading, setPortalLinksLoading] = useState(false);
   const [portalLinksTotal, setPortalLinksTotal]   = useState(0);
-  const [leadPortalLinks, setLeadPortalLinks]     = useState({});   // leadToken → links[]
-  const [portalLinkCreating, setPortalLinkCreating] = useState({}); // leadToken → bool
+  const [leadPortalLinks, setLeadPortalLinks]     = useState({});   // leadToken â†’ links[]
+  const [portalLinkCreating, setPortalLinkCreating] = useState({}); // leadToken â†’ bool
 
-  // ── CSV Import (Feature 17) ───────────────────────────────────────────────
+  // â”€â”€ CSV Import (Feature 17) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [importJobs, setImportJobs]               = useState([]);
   const [importJobsFetched, setImportJobsFetched] = useState(false);
   const [importJobsLoading, setImportJobsLoading] = useState(false);
@@ -811,7 +811,7 @@ export default function AttorneyDashboard() {
   const [importResult, setImportResult]           = useState(null); // {job_id, total}
   const [importJobDetail, setImportJobDetail]     = useState(null);
 
-  // ── Reports (Feature 18) ──────────────────────────────────────────────────
+  // â”€â”€ Reports (Feature 18) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [reportsFetched, setReportsFetched]       = useState(false);
   const [reportsLoading, setReportsLoading]       = useState(false);
   const [reportsDays, setReportsDays]             = useState(30);
@@ -822,7 +822,7 @@ export default function AttorneyDashboard() {
   const [reportDim, setReportDim]                 = useState('source');
   const [reportExporting, setReportExporting]     = useState(false);
 
-  // ── Referral Tracking (Feature 24) ────────────────────────────────────────
+  // â”€â”€ Referral Tracking (Feature 24) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [referrals, setReferrals]               = useState([]);
   const [referralTotal, setReferralTotal]       = useState(0);
   const [referralFetched, setReferralFetched]   = useState(false);
@@ -835,7 +835,7 @@ export default function AttorneyDashboard() {
   const [referralSaving, setReferralSaving]     = useState(false);
   const [referralEditing, setReferralEditing]   = useState(null);
 
-  // ── Document Manager (Feature 25) ─────────────────────────────────────────
+  // â”€â”€ Document Manager (Feature 25) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [docs, setDocs]                         = useState([]);
   const [docsTotal, setDocsTotal]               = useState(0);
   const [docsFetched, setDocsFetched]           = useState(false);
@@ -843,7 +843,7 @@ export default function AttorneyDashboard() {
   const [docsLeadFilter, setDocsLeadFilter]     = useState('');
   const [docsUploading, setDocsUploading]       = useState({});
 
-  // ── Smart Task Manager (Feature 27) ──────────────────────────────────────
+  // â”€â”€ Smart Task Manager (Feature 27) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [tasks, setTasks]                       = useState([]);
   const [tasksTotal, setTasksTotal]             = useState(0);
   const [taskStats, setTaskStats]               = useState({});
@@ -857,18 +857,18 @@ export default function AttorneyDashboard() {
   const [taskSaving, setTaskSaving]             = useState(false);
   const [taskDraft, setTaskDraft]               = useState({});
 
-  // ── AI Case Brief (Feature 28) ────────────────────────────────────────────
-  const [leadBriefs, setLeadBriefs]             = useState({});      // token → brief obj
-  const [briefLoading, setBriefLoading]         = useState({});      // token → bool
-  const [briefGenerating, setBriefGenerating]   = useState({});      // token → bool
+  // â”€â”€ AI Case Brief (Feature 28) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  const [leadBriefs, setLeadBriefs]             = useState({});      // token â†’ brief obj
+  const [briefLoading, setBriefLoading]         = useState({});      // token â†’ bool
+  const [briefGenerating, setBriefGenerating]   = useState({});      // token â†’ bool
 
-  // ── Command Center (Feature 29) ───────────────────────────────────────────
+  // â”€â”€ Command Center (Feature 29) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [cmdData, setCmdData]                   = useState(null);
   const [cmdLoading, setCmdLoading]             = useState(false);
   const [cmdFetched, setCmdFetched]             = useState(false);
   const [cmdRefreshing, setCmdRefreshing]       = useState(false);
 
-  // ── Hot Lead Alerts (Feature 30) ──────────────────────────────────────────
+  // â”€â”€ Hot Lead Alerts (Feature 30) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [hotAlerts, setHotAlerts]               = useState([]);
   const [hotUnresolved, setHotUnresolved]       = useState(0);
   const [hotAlertsFetched, setHotAlertsFetched] = useState(false);
@@ -878,7 +878,7 @@ export default function AttorneyDashboard() {
   const [hotRunning, setHotRunning]             = useState(false);
   const [hotFilter, setHotFilter]               = useState('all'); // 'all'|'open'|'done'
 
-  // ── SOL Tracker (Feature 31) ──────────────────────────────────────────────
+  // â”€â”€ SOL Tracker (Feature 31) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [solItems, setSolItems]             = useState([]);
   const [solStats, setSolStats]             = useState({});
   const [solFetched, setSolFetched]         = useState(false);
@@ -888,19 +888,19 @@ export default function AttorneyDashboard() {
   const [solEditing, setSolEditing]         = useState({});
   const [solSaving, setSolSaving]           = useState({});
 
-  // ── Case Milestone Tracker (Feature 34) ──────────────────────────────────
-  const [leadMilestones, setLeadMilestones]         = useState({}); // token → milestone[]
+  // â”€â”€ Case Milestone Tracker (Feature 34) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  const [leadMilestones, setLeadMilestones]         = useState({}); // token â†’ milestone[]
   const [leadMsLoading, setLeadMsLoading]           = useState({});
   const [msFunnel, setMsFunnel]                     = useState([]);
   const [msRecent, setMsRecent]                     = useState([]);
   const [msFetched, setMsFetched]                   = useState(false);
   const [msLoading, setMsLoading]                   = useState(false);
-  const [msToggling, setMsToggling]                 = useState({}); // `${token}:${key}` → bool
+  const [msToggling, setMsToggling]                 = useState({}); // `${token}:${key}` â†’ bool
   const [msDefs, setMsDefs]                         = useState([]);
 
-  // ── Settlement & Revenue Tracker (Feature 35) ────────────────────────────
-  const [leadRevenue, setLeadRevenue]       = useState({});  // token → revenue row | null
-  const [revenueEditing, setRevenueEditing] = useState({});  // token → draft obj
+  // â”€â”€ Settlement & Revenue Tracker (Feature 35) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  const [leadRevenue, setLeadRevenue]       = useState({});  // token â†’ revenue row | null
+  const [revenueEditing, setRevenueEditing] = useState({});  // token â†’ draft obj
   const [revenueSaving, setRevenueSaving]   = useState({});
   const [revStats, setRevStats]             = useState({});
   const [revByType, setRevByType]           = useState([]);
@@ -909,7 +909,7 @@ export default function AttorneyDashboard() {
   const [revFetched, setRevFetched]         = useState(false);
   const [revLoading, setRevLoading]         = useState(false);
 
-  // ── Max Teacher — Screen Companion ───────────────────────────────────────
+  // â”€â”€ Max Teacher â€” Screen Companion â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [teacherTask, setTeacherTask]         = useState('');
   const [teacherSharing, setTeacherSharing]   = useState(false);
   const [teacherStream, setTeacherStream]     = useState(null);
@@ -1063,14 +1063,14 @@ export default function AttorneyDashboard() {
   const [formResult, setFormResult]       = useState(null);
   const formFileRef                       = React.useRef(null);
 
-  // ── Quick Outreach from Lead Card (Feature 32) ────────────────────────────
-  const [leadOutreach, setLeadOutreach]             = useState({}); // token → messages[]
+  // â”€â”€ Quick Outreach from Lead Card (Feature 32) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  const [leadOutreach, setLeadOutreach]             = useState({}); // token â†’ messages[]
   const [leadOutreachLoading, setLeadOutreachLoading] = useState({});
-  const [quickDraft, setQuickDraft]                 = useState({}); // token → {channel,body,subject}
+  const [quickDraft, setQuickDraft]                 = useState({}); // token â†’ {channel,body,subject}
   const [quickSending, setQuickSending]             = useState({});
   const [quickSent, setQuickSent]                   = useState({});
 
-  // ── Advanced Lead Search (Feature 26) ─────────────────────────────────────
+  // â”€â”€ Advanced Lead Search (Feature 26) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [srchQ, setSrchQ]                       = useState('');
   const [srchStatus, setSrchStatus]             = useState('all');
   const [srchCaseType, setSrchCaseType]         = useState('');
@@ -1090,14 +1090,14 @@ export default function AttorneyDashboard() {
   const [srchExporting, setSrchExporting]       = useState(false);
   const SRCH_LIMIT = 50;
 
-  // ── Notification Center (Feature 23) ──────────────────────────────────────
+  // â”€â”€ Notification Center (Feature 23) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [notifications, setNotifications]       = useState([]);
   const [notifUnread, setNotifUnread]           = useState(0);
   const [notifOpen, setNotifOpen]               = useState(false);
   const [notifLoading, setNotifLoading]         = useState(false);
   const [notifFetched, setNotifFetched]         = useState(false);
 
-  // ── Role & Permission Manager (Feature 22) ────────────────────────────────
+  // â”€â”€ Role & Permission Manager (Feature 22) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [roles, setRoles]                   = useState([]);
   const [rolesFetched, setRolesFetched]     = useState(false);
   const [rolesLoading, setRolesLoading]     = useState(false);
@@ -1108,7 +1108,7 @@ export default function AttorneyDashboard() {
   const [roleAttnysLoading, setRoleAttnysLoading] = useState(false);
   const [roleAssignOpen, setRoleAssignOpen] = useState(null);
 
-  // ── Appointment Scheduler (Feature 21) ────────────────────────────────────
+  // â”€â”€ Appointment Scheduler (Feature 21) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [appointments, setAppointments]           = useState([]);
   const [apptTotal, setApptTotal]                 = useState(0);
   const [apptFetched, setApptFetched]             = useState(false);
@@ -1118,7 +1118,7 @@ export default function AttorneyDashboard() {
   const [apptSaving, setApptSaving]               = useState(false);
   const [apptEditing, setApptEditing]             = useState(null);
 
-  // ── Outreach Hub (Feature 20) ─────────────────────────────────────────────
+  // â”€â”€ Outreach Hub (Feature 20) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [outreachMsgs, setOutreachMsgs]             = useState([]);
   const [outreachTotal, setOutreachTotal]           = useState(0);
   const [outreachFetched, setOutreachFetched]       = useState(false);
@@ -1131,13 +1131,13 @@ export default function AttorneyDashboard() {
   const [outreachSending, setOutreachSending]       = useState(false);
   const [outreachTplSaving, setOutreachTplSaving]   = useState(false);
 
-  // ── Webhooks (Feature 19) ─────────────────────────────────────────────────
+  // â”€â”€ Webhooks (Feature 19) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [webhooks, setWebhooks]                   = useState([]);
   const [webhooksFetched, setWebhooksFetched]     = useState(false);
   const [webhooksLoading, setWebhooksLoading]     = useState(false);
   const [webhookEditor, setWebhookEditor]         = useState(null); // null | 'new' | hook obj
   const [webhookSaving, setWebhookSaving]         = useState(false);
-  const [webhookDeliveries, setWebhookDeliveries] = useState({}); // id → deliveries[]
+  const [webhookDeliveries, setWebhookDeliveries] = useState({}); // id â†’ deliveries[]
   const [webhookDeliveryOpen, setWebhookDeliveryOpen] = useState(null); // webhook id
 
   // Email outreach
@@ -1158,32 +1158,32 @@ export default function AttorneyDashboard() {
   const [emailSentMsg, setEmailSentMsg]     = useState('');
   const [emailTab, setEmailTab]             = useState('compose'); // 'compose' | 'history'
 
-  // Case Audit — closed cases
+  // Case Audit â€” closed cases
   const [auditCases, setAuditCases]       = useState([]);
   const [auditCounts, setAuditCounts]     = useState({ high: 0, medium: 0, low: 0, unanalyzed: 0 });
   const [auditLoading, setAuditLoading]   = useState(false);
   const [auditFetched, setAuditFetched]   = useState(false);
   const [auditExpanded, setAuditExpanded] = useState(null);
   const [auditBatching, setAuditBatching] = useState(false);
-  // Case Audit — active / ongoing cases
+  // Case Audit â€” active / ongoing cases
   const [auditView, setAuditView]             = useState('active'); // 'active' | 'closed'
   const [activeCases, setActiveCases]         = useState([]);
   const [activeLoading, setActiveLoading]     = useState(false);
   const [activeFetched, setActiveFetched]     = useState(false);
   const [activeExpanded, setActiveExpanded]   = useState(null);
-  const [gatherItems, setGatherItems]         = useState({}); // caseId → items[]
-  const [gatherLoading, setGatherLoading]     = useState({}); // caseId → bool
-  const [predicting, setPredicting]           = useState({}); // caseId → bool
+  const [gatherItems, setGatherItems]         = useState({}); // caseId â†’ items[]
+  const [gatherLoading, setGatherLoading]     = useState({}); // caseId â†’ bool
+  const [predicting, setPredicting]           = useState({}); // caseId â†’ bool
   const [newCaseOpen, setNewCaseOpen]         = useState(false);
   const [newCaseForm, setNewCaseForm]         = useState({
     title:'', case_number:'', client_name:'', practice_area:'',
     court_name:'', opposing_counsel:'', filed_date:'', facts:'', summary:'',
   });
   const [newCaseSaving, setNewCaseSaving]     = useState(false);
-  const [addItemText, setAddItemText]         = useState({}); // caseId → text
-  const [addItemPri, setAddItemPri]           = useState({}); // caseId → priority
+  const [addItemText, setAddItemText]         = useState({}); // caseId â†’ text
+  const [addItemPri, setAddItemPri]           = useState({}); // caseId â†’ priority
 
-  // Pre-made professional avatars — $0.99 each
+  // Pre-made professional avatars â€” $0.99 each
   const AVATAR_STORE = [
     { id:'a1',  url:'https://i.pravatar.cc/150?img=1',  label:'Professional #1' },
     { id:'a2',  url:'https://i.pravatar.cc/150?img=3',  label:'Professional #2' },
@@ -1199,18 +1199,18 @@ export default function AttorneyDashboard() {
     { id:'a12', url:'https://i.pravatar.cc/150?img=35', label:'Professional #12' },
   ];
 
-  // Available bot tools — simple capabilities any bot can have
+  // Available bot tools â€” simple capabilities any bot can have
   const FLEET_TOOLS = [
-    { id: 'translator', emoji: '🌐', label: 'Translator' },
-    { id: 'math',       emoji: '🧮', label: 'Math Helper' },
-    { id: 'writing',    emoji: '✍️', label: 'Writing' },
-    { id: 'quiz',       emoji: '🎓', label: 'Quiz Mode' },
-    { id: 'recipes',    emoji: '🍳', label: 'Recipes' },
-    { id: 'jokes',      emoji: '😂', label: 'Fun & Jokes' },
-    { id: 'booking',    emoji: '📅', label: 'Appointments' },
-    { id: 'faq',        emoji: '❓', label: 'FAQ Mode' },
-    { id: 'tutor',      emoji: '📚', label: 'Tutor' },
-    { id: 'guide',      emoji: '🗺️', label: 'Step Guide' },
+    { id: 'translator', emoji: 'ðŸŒ', label: 'Translator' },
+    { id: 'math',       emoji: 'ðŸ§®', label: 'Math Helper' },
+    { id: 'writing',    emoji: 'âœï¸', label: 'Writing' },
+    { id: 'quiz',       emoji: 'ðŸŽ“', label: 'Quiz Mode' },
+    { id: 'recipes',    emoji: 'ðŸ³', label: 'Recipes' },
+    { id: 'jokes',      emoji: 'ðŸ˜‚', label: 'Fun & Jokes' },
+    { id: 'booking',    emoji: 'ðŸ“…', label: 'Appointments' },
+    { id: 'faq',        emoji: 'â“', label: 'FAQ Mode' },
+    { id: 'tutor',      emoji: 'ðŸ“š', label: 'Tutor' },
+    { id: 'guide',      emoji: 'ðŸ—ºï¸', label: 'Step Guide' },
   ];
 
   const [vips, setVips]                 = useState([]);
@@ -1219,7 +1219,7 @@ export default function AttorneyDashboard() {
   const [vipSaving, setVipSaving]       = useState(false);
   const [vipError, setVipError]         = useState('');
 
-  // Do Not Disturb — resets daily automatically
+  // Do Not Disturb â€” resets daily automatically
   const [dnd, setDnd]                   = useState(false);
   const [dndLoading, setDndLoading]     = useState(false);
   // Onboarding wizard (starter tier only, shown on first login)
@@ -1425,7 +1425,7 @@ export default function AttorneyDashboard() {
       setVipLabel('');
       setVipPhone('');
     } catch {
-      setVipError('Network error — please try again.');
+      setVipError('Network error â€” please try again.');
     } finally {
       setVipSaving(false);
     }
@@ -2407,7 +2407,7 @@ export default function AttorneyDashboard() {
     } catch { /* silent */ } finally { setDocGenerating(false); }
   };
 
-  // ── Lead activity timeline helpers ───────────────────────────────────────────
+  // â”€â”€ Lead activity timeline helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   const fetchLeadTimeline = async (token) => {
     if (!token || timelineFetching[token]) return;
@@ -2456,7 +2456,7 @@ export default function AttorneyDashboard() {
     } catch { /* silent */ } finally { setActivityFeedLoading(false); }
   };
 
-  // ── Workflow automation helpers ───────────────────────────────────────────────
+  // â”€â”€ Workflow automation helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   const fetchWorkflowRules = async () => {
     setWorkflowLoading(true);
@@ -2524,7 +2524,7 @@ export default function AttorneyDashboard() {
     } catch { /* silent */ } finally { setWorkflowToggles(p => ({ ...p, [id]: false })); }
   };
 
-  // ── Lead tag helpers ─────────────────────────────────────────────────────────
+  // â”€â”€ Lead tag helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   const fetchTagStats = async (days = tagStatsDays) => {
     setTagStatsLoading(true);
@@ -2564,7 +2564,7 @@ export default function AttorneyDashboard() {
     saveLeadTags(token, next);
   };
 
-  // ── Form Builder helpers (Feature 15) ────────────────────────────────────────
+  // â”€â”€ Form Builder helpers (Feature 15) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   const fetchForms = async () => {
     setFormsLoading(true);
@@ -2656,7 +2656,7 @@ export default function AttorneyDashboard() {
         fields: [
           { id: 'case_type', label: 'Case Type', type: 'select', required: true, maps_to: 'case_type', options: ['Personal Injury','Family Law','Criminal Defense','Immigration','Estate Planning','Other'] },
           { id: 'caller_state', label: 'State', type: 'select', required: false, maps_to: 'caller_state', options: ['AL','AK','AZ','AR','CA','CO','CT','DE','FL','GA','HI','ID','IL','IN','IA','KS','KY','LA','ME','MD','MA','MI','MN','MS','MO','MT','NE','NV','NH','NJ','NM','NY','NC','ND','OH','OK','OR','PA','RI','SC','SD','TN','TX','UT','VT','VA','WA','WV','WI','WY'] },
-          { id: 'notes', label: 'Brief Description', type: 'textarea', required: false, maps_to: 'notes', placeholder: 'Please describe your situation briefly…' },
+          { id: 'notes', label: 'Brief Description', type: 'textarea', required: false, maps_to: 'notes', placeholder: 'Please describe your situation brieflyâ€¦' },
         ],
       },
     ],
@@ -2666,7 +2666,7 @@ export default function AttorneyDashboard() {
     },
   });
 
-  // ── Client Portal helpers (Feature 16) ───────────────────────────────────────
+  // â”€â”€ Client Portal helpers (Feature 16) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   const fetchPortalLinks = async () => {
     setPortalLinksLoading(true);
@@ -2732,7 +2732,7 @@ export default function AttorneyDashboard() {
     } catch { /* silent */ }
   };
 
-  // ── CSV Import helpers (Feature 17) ──────────────────────────────────────────
+  // â”€â”€ CSV Import helpers (Feature 17) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   const fetchImportJobs = async () => {
     setImportJobsLoading(true);
@@ -2809,7 +2809,7 @@ export default function AttorneyDashboard() {
     setImportResult(null); setImportRunning(false);
   };
 
-  // ── Reports helpers (Feature 18) ─────────────────────────────────────────────
+  // â”€â”€ Reports helpers (Feature 18) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   const fetchReports = async (days = reportsDays, dim = reportDim) => {
     setReportsLoading(true);
@@ -2856,7 +2856,7 @@ export default function AttorneyDashboard() {
     } catch { /* silent */ } finally { setReportExporting(false); }
   };
 
-  // ── Referral helpers (Feature 24) ────────────────────────────────────────────
+  // â”€â”€ Referral helpers (Feature 24) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   const fetchReferrals = async (status, days) => {
     setReferralLoading(true);
@@ -2903,7 +2903,7 @@ export default function AttorneyDashboard() {
     } catch {}
   };
 
-  // ── Document Manager helpers (Feature 25) ──────────────────────────────────
+  // â”€â”€ Document Manager helpers (Feature 25) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const fetchDocs = async () => {
     setDocsLoading(true);
     try {
@@ -2943,7 +2943,7 @@ export default function AttorneyDashboard() {
     } catch (e) { alert(e.message); }
   };
 
-  // ── Hot Lead Alert helpers (Feature 30) ───────────────────────────────────
+  // â”€â”€ Hot Lead Alert helpers (Feature 30) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const fetchHotAlerts = async () => {
     setHotAlertsLoading(true);
     try {
@@ -2991,7 +2991,7 @@ export default function AttorneyDashboard() {
     } catch { /* silent */ } finally { setHotRunning(false); }
   };
 
-  // ── Case Milestone helpers (Feature 34) ──────────────────────────────────
+  // â”€â”€ Case Milestone helpers (Feature 34) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const fetchLeadMilestones = async (token) => {
     setLeadMsLoading(prev => ({ ...prev, [token]: true }));
     try {
@@ -3040,7 +3040,7 @@ export default function AttorneyDashboard() {
     }
   };
 
-  // ── Settlement & Revenue helpers (Feature 35) ────────────────────────────
+  // â”€â”€ Settlement & Revenue helpers (Feature 35) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const fetchLeadRevenue = async (token) => {
     if (leadRevenue[token] !== undefined) return;
     try {
@@ -3095,7 +3095,7 @@ export default function AttorneyDashboard() {
     finally { setRevLoading(false); }
   };
 
-  // ── Max Teacher helpers ───────────────────────────────────────────────────
+  // â”€â”€ Max Teacher helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const startScreenShare = async () => {
     try {
       setTeacherError('');
@@ -3172,7 +3172,7 @@ export default function AttorneyDashboard() {
       await navigator.mediaDevices.getUserMedia({ audio: true }).then(s => s.getTracks().forEach(t => t.stop())).catch(() => {});
       const devices = await navigator.mediaDevices.enumerateDevices();
       setMaxAudioDevices(devices.filter(d => d.kind === 'audiooutput'));
-    } catch { /* permission denied — list stays empty */ }
+    } catch { /* permission denied â€” list stays empty */ }
   };
 
   const speakInstruction = async (text, forceQuiet = false) => {
@@ -3181,7 +3181,7 @@ export default function AttorneyDashboard() {
     setTeacherFlash(true);
     setTimeout(() => setTeacherFlash(false), 600);
     if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
-    // Voice — skip if quiet mode
+    // Voice â€” skip if quiet mode
     if (forceQuiet || teacherQuietMode) return;
 
     // Preferred path: ElevenLabs TTS routed to selected speaker
@@ -3208,7 +3208,7 @@ export default function AttorneyDashboard() {
     window.speechSynthesis.speak(utt);
   };
 
-  // Max teaches from a mistake — call this anywhere an error occurs
+  // Max teaches from a mistake â€” call this anywhere an error occurs
   const teachMistake = async (error, context = '', whatUserDid = '') => {
     setMistakeLoading(true);
     setMistakeLesson(null);
@@ -3401,7 +3401,7 @@ export default function AttorneyDashboard() {
     finally { setMaxBriefingLoading(false); }
   };
 
-  // ── Ask Max Anything ─────────────────────────────────────────────────────
+  // â”€â”€ Ask Max Anything â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const askMax = async (q) => {
     const question = q || askQuestion;
     if (!question.trim()) return;
@@ -3425,7 +3425,7 @@ export default function AttorneyDashboard() {
     finally { setAskLoading(false); }
   };
 
-  // ── Voice Notes ───────────────────────────────────────────────────────────
+  // â”€â”€ Voice Notes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const fetchVoiceNotes = async () => {
     try {
       const r = await fetch('/api/teacher/notes', { credentials: 'include' });
@@ -3459,7 +3459,7 @@ export default function AttorneyDashboard() {
     } catch { /* silent */ }
   };
 
-  // ── Fee Calculator ────────────────────────────────────────────────────────
+  // â”€â”€ Fee Calculator â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const calcFee = () => {
     const settlement = parseFloat(feeSettlement.replace(/[$,]/g, '')) || 0;
     const pct        = parseFloat(feePct) || 33.33;
@@ -3470,7 +3470,7 @@ export default function AttorneyDashboard() {
     return { settlement, fee, expenses, clientGets, pct, fmt };
   };
 
-  // ── Call Script ───────────────────────────────────────────────────────────
+  // â”€â”€ Call Script â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const generateCallScript = async () => {
     setCallScriptLoading(true);
     setCallScriptResult(null);
@@ -3542,7 +3542,7 @@ export default function AttorneyDashboard() {
     }
   };
 
-  // ── SOL Tracker helpers (Feature 31) ─────────────────────────────────────
+  // â”€â”€ SOL Tracker helpers (Feature 31) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const fetchSolDeadlines = async () => {
     setSolLoading(true);
     try {
@@ -3602,7 +3602,7 @@ export default function AttorneyDashboard() {
     return d.toISOString().split('T')[0];
   };
 
-  // ── Quick Outreach helpers (Feature 32) ───────────────────────────────────
+  // â”€â”€ Quick Outreach helpers (Feature 32) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const fetchLeadOutreach = async (token) => {
     setLeadOutreachLoading(prev => ({ ...prev, [token]: true }));
     try {
@@ -3662,7 +3662,7 @@ export default function AttorneyDashboard() {
     }
   };
 
-  // ── Command Center helpers (Feature 29) ───────────────────────────────────
+  // â”€â”€ Command Center helpers (Feature 29) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const fetchCommandCenter = async (silent = false) => {
     if (!silent) setCmdLoading(true);
     else setCmdRefreshing(true);
@@ -3676,7 +3676,7 @@ export default function AttorneyDashboard() {
     }
   };
 
-  // ── AI Case Brief helpers (Feature 28) ────────────────────────────────────
+  // â”€â”€ AI Case Brief helpers (Feature 28) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const fetchBrief = async (token) => {
     if (briefLoading[token]) return;
     setBriefLoading(p => ({ ...p, [token]: true }));
@@ -3712,7 +3712,7 @@ export default function AttorneyDashboard() {
     } catch {}
   };
 
-  // ── Smart Task Manager helpers (Feature 27) ────────────────────────────────
+  // â”€â”€ Smart Task Manager helpers (Feature 27) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const fetchTasks = async (statusF, prioF, assignF) => {
     setTasksLoading(true);
     try {
@@ -3768,7 +3768,7 @@ export default function AttorneyDashboard() {
     } catch {}
   };
 
-  // ── Advanced Lead Search helpers (Feature 26) ─────────────────────────────
+  // â”€â”€ Advanced Lead Search helpers (Feature 26) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const runSearch = async (page = 0, overrides = {}) => {
     setSrchLoading(true);
     setSrchDirty(false);
@@ -3810,7 +3810,7 @@ export default function AttorneyDashboard() {
     } catch (e) { alert(e.message); } finally { setSrchExporting(false); }
   };
 
-  // ── Notification helpers (Feature 23) ────────────────────────────────────────
+  // â”€â”€ Notification helpers (Feature 23) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   const fetchNotifications = async () => {
     setNotifLoading(true);
@@ -3869,7 +3869,7 @@ export default function AttorneyDashboard() {
     return () => clearInterval(interval);
   }, [attorney]);
 
-  // ── Role & Permission helpers (Feature 22) ────────────────────────────────────
+  // â”€â”€ Role & Permission helpers (Feature 22) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   const fetchRoles = async () => {
     setRolesLoading(true);
@@ -3929,7 +3929,7 @@ export default function AttorneyDashboard() {
     } catch {}
   };
 
-  // ── Appointment Scheduler helpers (Feature 21) ────────────────────────────────
+  // â”€â”€ Appointment Scheduler helpers (Feature 21) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   const fetchAppointments = async (status) => {
     setApptLoading(true);
@@ -3970,7 +3970,7 @@ export default function AttorneyDashboard() {
     } catch {}
   };
 
-  // ── Outreach Hub helpers (Feature 20) ────────────────────────────────────────
+  // â”€â”€ Outreach Hub helpers (Feature 20) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   const fetchOutreachMsgs = async (channel) => {
     setOutreachLoading(true);
@@ -4033,7 +4033,7 @@ export default function AttorneyDashboard() {
     } catch {}
   };
 
-  // ── Webhook helpers (Feature 19) ─────────────────────────────────────────────
+  // â”€â”€ Webhook helpers (Feature 19) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   const fetchWebhooks = async () => {
     setWebhooksLoading(true);
@@ -4100,7 +4100,7 @@ export default function AttorneyDashboard() {
     } catch { /* silent */ }
   };
 
-  // ── Attorney scorecard helpers ────────────────────────────────────────────────
+  // â”€â”€ Attorney scorecard helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   const fetchScorecards = async (days = scorecardsDays) => {
     setScorecardsLoading(true);
@@ -4660,12 +4660,12 @@ export default function AttorneyDashboard() {
         setCustomRequests(prev => [d.request, ...prev]);
         setNewRequestText('');
         setNewRequestCategory('general');
-        setRequestSubmitMsg('Request submitted — our team will follow up today.');
+        setRequestSubmitMsg('Request submitted â€” our team will follow up today.');
         setTimeout(() => setRequestSubmitMsg(''), 6000);
       } else {
         setRequestSubmitMsg(d.error || 'Submission failed.');
       }
-    } catch { setRequestSubmitMsg('Network error — please try again.'); }
+    } catch { setRequestSubmitMsg('Network error â€” please try again.'); }
     finally { setRequestSubmitting(false); }
   };
 
@@ -4738,7 +4738,7 @@ export default function AttorneyDashboard() {
       } else {
         setEmailSentMsg(d.error || 'Send failed');
       }
-    } catch { setEmailSentMsg('Send failed — check your network.'); }
+    } catch { setEmailSentMsg('Send failed â€” check your network.'); }
     finally { setEmailSending(false); }
   };
 
@@ -4970,7 +4970,7 @@ export default function AttorneyDashboard() {
       setLawAngles(d.angles || []);
       setLawCases(d.cases || []);
       setLawHistory(prev => [{ question: lawQuestion, answer: d.answer, angles: d.angles || [], cases: d.cases || [], ts: Date.now() }, ...prev.slice(0, 19)]);
-    } catch { setLawAnswer('Research failed — check your connection and try again.'); }
+    } catch { setLawAnswer('Research failed â€” check your connection and try again.'); }
     finally { setLawLoading(false); }
   };
 
@@ -4992,7 +4992,7 @@ export default function AttorneyDashboard() {
       setLawAngles(d.angles || []);
       setLawCases(d.cases || []);
       setLawHistory(prev => [{ question: d.filename || file.name, answer: d.answer, angles: d.angles || [], cases: d.cases || [], ts: Date.now() }, ...prev.slice(0, 19)]);
-    } catch { setLawAnswer('Upload failed — check your connection and try again.'); }
+    } catch { setLawAnswer('Upload failed â€” check your connection and try again.'); }
     finally { setLawLoading(false); }
   };
 
@@ -5009,7 +5009,7 @@ export default function AttorneyDashboard() {
       setTab('mine');
       setExpanded(token);
     } catch {
-      setError('Network error — please try again.');
+      setError('Network error â€” please try again.');
     } finally {
       setClaiming(null);
     }
@@ -5037,7 +5037,7 @@ export default function AttorneyDashboard() {
   const displayLeads  = tab === 'new' ? leads : myLeads;
   const unheardCount  = voicemails.filter(v => !v.heard).length;
 
-  // Nothing below renders safely until fetchMe() lands — the stat tiles read
+  // Nothing below renders safely until fetchMe() lands â€” the stat tiles read
   // attorney.firmName / attorney.role / attorney.plan straight off the object.
   // Without this the first paint threw on null, React unmounted the tree, and
   // the page went white before fetchMe's 401 handler could redirect to login.
@@ -5045,14 +5045,14 @@ export default function AttorneyDashboard() {
   if (!attorney) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="text-gray-500 text-sm">Loading your dashboard…</div>
+        <div className="text-gray-500 text-sm">Loading your dashboardâ€¦</div>
       </div>
     );
   }
 
   return (
     <div className="min-h-screen bg-gray-50">
-      {/* Step-by-step onboarding wizard — starter tier, first login only */}
+      {/* Step-by-step onboarding wizard â€” starter tier, first login only */}
       {showWizard && attorney && (
         <StarterOnboarding attorney={attorney} onDone={dismissWizard} />
       )}
@@ -5074,11 +5074,11 @@ export default function AttorneyDashboard() {
                 {attorney.name}
               </span>
             )}
-            {/* DND Toggle — shown for all tiers, accessible on mobile */}
+            {/* DND Toggle â€” shown for all tiers, accessible on mobile */}
             <button
               onClick={toggleDnd}
               disabled={dndLoading}
-              title={dnd ? 'Do Not Disturb ON — tap to turn off' : 'Rachel is answering calls — tap to enable Do Not Disturb'}
+              title={dnd ? 'Do Not Disturb ON â€” tap to turn off' : 'Rachel is answering calls â€” tap to enable Do Not Disturb'}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all select-none ${
                 dnd
                   ? 'bg-red-500 text-white hover:bg-red-600'
@@ -5131,13 +5131,13 @@ export default function AttorneyDashboard() {
                       <div className="flex justify-center py-8"><div className="w-5 h-5 border-2 border-violet-600 border-t-transparent rounded-full animate-spin" /></div>
                     ) : notifications.length === 0 ? (
                       <div className="text-center py-10">
-                        <div className="text-3xl mb-2">🔔</div>
+                        <div className="text-3xl mb-2">ðŸ””</div>
                         <p className="text-sm text-gray-400">No notifications yet</p>
                       </div>
                     ) : (
                       <div className="divide-y divide-gray-50">
                         {notifications.map(n => {
-                          const ICONS = { new_lead: '🟢', score_ready: '🎯', appointment: '📅', sla_breach: '⚠️', workflow_fired: '⚡', outreach_sent: '📤', default: '🔔' };
+                          const ICONS = { new_lead: 'ðŸŸ¢', score_ready: 'ðŸŽ¯', appointment: 'ðŸ“…', sla_breach: 'âš ï¸', workflow_fired: 'âš¡', outreach_sent: 'ðŸ“¤', default: 'ðŸ””' };
                           const icon = ICONS[n.type] || ICONS.default;
                           return (
                             <div key={n.id} className={`flex items-start gap-3 px-4 py-3 hover:bg-gray-50 transition-colors ${n.is_read ? 'opacity-60' : ''}`}>
@@ -5148,7 +5148,7 @@ export default function AttorneyDashboard() {
                                 <p className="text-xs text-gray-400 mt-0.5">{new Date(n.created_at).toLocaleString()}</p>
                               </div>
                               {!n.is_read && <div className="w-2 h-2 bg-violet-500 rounded-full shrink-0 mt-1.5" />}
-                              <button onClick={() => deleteNotif(n.id)} className="shrink-0 text-gray-300 hover:text-red-400 text-xs mt-0.5">✕</button>
+                              <button onClick={() => deleteNotif(n.id)} className="shrink-0 text-gray-300 hover:text-red-400 text-xs mt-0.5">âœ•</button>
                             </div>
                           );
                         })}
@@ -5184,7 +5184,7 @@ export default function AttorneyDashboard() {
                 {devices.map(d => (
                   <div key={d.id} className="flex items-center gap-2 bg-white border border-violet-200 rounded-lg px-3 py-1.5 text-xs">
                     <span className="text-gray-700">{d.label || 'Browser'}</span>
-                    <span className="text-gray-400">· expires {new Date(d.expires_at).toLocaleDateString()}</span>
+                    <span className="text-gray-400">Â· expires {new Date(d.expires_at).toLocaleDateString()}</span>
                     <button onClick={() => revokeDevice(d.id)} className="text-red-400 hover:text-red-600 ml-1">
                       <Trash2 size={11} />
                     </button>
@@ -5227,26 +5227,26 @@ export default function AttorneyDashboard() {
           <div className="flex-1 overflow-x-auto">
             <div className="flex gap-1 bg-gray-100 p-1 rounded-xl w-max min-w-full">
               {[
-                { id: 'home',       label: '🏠 Home' },
+                { id: 'home',       label: 'ðŸ  Home' },
                 { id: 'new',        label: `New (${leads.length})` },
                 { id: 'mine',       label: `My Leads (${myLeads.length})` },
                 { id: 'voicemail',   label: 'Voicemail', badge: unheardCount },
-                { id: 'recordings',  label: '🎙️ Recordings' },
-                { id: 'phone',       label: '📞 Rachel' },
-                { id: 'widget',     label: '🟣 Widget' },
+                { id: 'recordings',  label: 'ðŸŽ™ï¸ Recordings' },
+                { id: 'phone',       label: 'ðŸ“ž Rachel' },
+                { id: 'widget',     label: 'ðŸŸ£ Widget' },
                 { id: 'vip',        label: 'VIP' },
                 { id: 'connectors', label: 'Connectors' },
-                { id: 'lawbot',     label: '⚖️ Law Research' },
-                { id: 'teacher',    label: '👨‍🏫 Max Teacher' },
-                { id: 'outreach',   label: '📧 Outreach' },
-                { id: 'audit',      label: '🔍 Case Audit', badge: auditCounts.high },
-                { id: 'prospect',     label: '🎯 Prospect' },
-                { id: 'intelligence', label: '⚡ Intelligence', badge: pendingCount },
-                { id: 'fleet',        label: '🤖 Bot Fleet' },
+                { id: 'lawbot',     label: 'âš–ï¸ Law Research' },
+                { id: 'teacher',    label: 'ðŸ‘¨â€ðŸ« Max Teacher' },
+                { id: 'outreach',   label: 'ðŸ“§ Outreach' },
+                { id: 'audit',      label: 'ðŸ” Case Audit', badge: auditCounts.high },
+                { id: 'prospect',     label: 'ðŸŽ¯ Prospect' },
+                { id: 'intelligence', label: 'âš¡ Intelligence', badge: pendingCount },
+                { id: 'fleet',        label: 'ðŸ¤– Bot Fleet' },
                 { id: 'billing',    label: 'Billing' },
-                { id: 'custom',     label: '💬 Custom' },
-                { id: 'probono',    label: '⚖️ Pro Bono' },
-                ...(attorney?.plan === 'enterprise' || attorney?.plan === 'custom' ? [{ id: 'enterprise', label: '🏢 Enterprise' }] : []),
+                { id: 'custom',     label: 'ðŸ’¬ Custom' },
+                { id: 'probono',    label: 'âš–ï¸ Pro Bono' },
+                ...(attorney?.plan === 'enterprise' || attorney?.plan === 'custom' ? [{ id: 'enterprise', label: 'ðŸ¢ Enterprise' }] : []),
               ].map(t => (
                 <button key={t.id} onClick={() => setTab(t.id)}
                   className={`relative flex-shrink-0 px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${
@@ -5357,12 +5357,12 @@ export default function AttorneyDashboard() {
               </button>
             </div>
             {recordingsLoading ? (
-              <div className="text-center py-16 text-gray-400 text-sm">Loading recordings…</div>
+              <div className="text-center py-16 text-gray-400 text-sm">Loading recordingsâ€¦</div>
             ) : recordings.length === 0 ? (
               <div className="text-center py-16">
                 <Phone size={32} className="mx-auto text-gray-300 mb-3" />
                 <p className="text-gray-500 text-sm font-medium">No recordings yet</p>
-                <p className="text-gray-400 text-xs mt-1">New recordings appear here after each call ends — usually within a minute.</p>
+                <p className="text-gray-400 text-xs mt-1">New recordings appear here after each call ends â€” usually within a minute.</p>
               </div>
             ) : (
               <div className="space-y-3">
@@ -5406,12 +5406,12 @@ export default function AttorneyDashboard() {
         {tab === 'phone' && (
           <div className="max-w-2xl space-y-6">
             <div>
-              <h2 className="text-lg font-bold text-gray-900">Rachel — Phone Intake</h2>
-              <p className="text-sm text-gray-500 mt-1">Rachel answers every call for your firm — 24/7, bilingual English and Spanish. Configure how she handles calls below.</p>
+              <h2 className="text-lg font-bold text-gray-900">Rachel â€” Phone Intake</h2>
+              <p className="text-sm text-gray-500 mt-1">Rachel answers every call for your firm â€” 24/7, bilingual English and Spanish. Configure how she handles calls below.</p>
             </div>
 
             {!phoneSettings ? (
-              <p className="text-sm text-gray-400">Loading…</p>
+              <p className="text-sm text-gray-400">Loadingâ€¦</p>
             ) : (
               <>
                 {/* Webhook URL */}
@@ -5424,8 +5424,8 @@ export default function AttorneyDashboard() {
                       className="flex-shrink-0 text-xs px-2.5 py-1 rounded bg-violet-600 text-white hover:bg-violet-700 transition-colors">Copy</button>
                   </div>
                   <div className="mt-4 space-y-1 text-xs text-violet-700">
-                    <p className="font-semibold">Twilio setup — 3 steps:</p>
-                    <p>1. Go to <strong>twilio.com</strong> → Phone Numbers → Active Numbers → click your number.</p>
+                    <p className="font-semibold">Twilio setup â€” 3 steps:</p>
+                    <p>1. Go to <strong>twilio.com</strong> â†’ Phone Numbers â†’ Active Numbers â†’ click your number.</p>
                     <p>2. Under <strong>Voice Configuration</strong>, set webhook to the URL above (POST method).</p>
                     <p>3. Set <strong>Call Status Changes</strong> to: <code className="bg-violet-100 px-1 rounded">{phoneSettings.status_url}</code></p>
                   </div>
@@ -5447,7 +5447,7 @@ export default function AttorneyDashboard() {
                     <div className="space-y-2">
                       {[
                         { value: 'afterhours', label: 'After hours only', desc: 'Rachel answers when your office is closed. Calls during hours ring your forwarding number.' },
-                        { value: 'always', label: 'Always on', desc: 'Rachel answers every call 24/7 — full AI receptionist.' },
+                        { value: 'always', label: 'Always on', desc: 'Rachel answers every call 24/7 â€” full AI receptionist.' },
                       ].map(opt => (
                         <label key={opt.value} className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${phoneSettings.call_mode === opt.value ? 'border-violet-400 bg-violet-50' : 'border-gray-200 hover:border-gray-300'}`}>
                           <input type="radio" name="call_mode" value={opt.value}
@@ -5503,9 +5503,9 @@ export default function AttorneyDashboard() {
                   <label className="block text-sm font-semibold text-gray-700 mb-3">Rachel's Voice</label>
                   <div className="grid grid-cols-2 gap-3">
                     {[
-                      { value: 'Polly.Joanna-Neural', label: 'Female (Neural)', desc: 'Joanna — natural American woman', icon: '👩' },
-                      { value: 'Polly.Matthew-Neural', label: 'Male (Neural)', desc: 'Matthew — natural American man', icon: '👨' },
-                      { value: 'Polly.Lupe-Neural', label: 'Female Spanish', desc: 'Lupe — for Spanish-first firms', icon: '🇪🇸' },
+                      { value: 'Polly.Joanna-Neural', label: 'Female (Neural)', desc: 'Joanna â€” natural American woman', icon: 'ðŸ‘©' },
+                      { value: 'Polly.Matthew-Neural', label: 'Male (Neural)', desc: 'Matthew â€” natural American man', icon: 'ðŸ‘¨' },
+                      { value: 'Polly.Lupe-Neural', label: 'Female Spanish', desc: 'Lupe â€” for Spanish-first firms', icon: 'ðŸ‡ªðŸ‡¸' },
                     ].map(opt => (
                       <label key={opt.value} className={`flex items-center gap-3 p-3 rounded-xl border-2 cursor-pointer transition-colors ${phoneSettings.voice === opt.value ? 'border-violet-500 bg-violet-50' : 'border-gray-200 hover:border-gray-300'}`}>
                         <input type="radio" name="voice" value={opt.value}
@@ -5535,9 +5535,9 @@ export default function AttorneyDashboard() {
                     })}
                     disabled={phoneSaving}
                     className="px-5 py-2.5 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-sm font-semibold rounded-xl transition-colors">
-                    {phoneSaving ? 'Saving…' : 'Save Changes'}
+                    {phoneSaving ? 'Savingâ€¦' : 'Save Changes'}
                   </button>
-                  {phoneSaved && <span className="text-sm text-green-600 font-medium">✓ Saved — your webhook URL has been updated</span>}
+                  {phoneSaved && <span className="text-sm text-green-600 font-medium">âœ“ Saved â€” your webhook URL has been updated</span>}
                 </div>
               </>
             )}
@@ -5554,7 +5554,7 @@ export default function AttorneyDashboard() {
                   <p className="text-sm font-semibold text-amber-800">Always-connect numbers</p>
                   <p className="text-sm text-amber-700 mt-0.5">
                     When someone on this list calls your IntakeAI number, the call rings through to you
-                    immediately — no AI intake, no status check. If you are marked as unavailable or in court,
+                    immediately â€” no AI intake, no status check. If you are marked as unavailable or in court,
                     the call still comes through.
                   </p>
                 </div>
@@ -5598,7 +5598,7 @@ export default function AttorneyDashboard() {
                 className="flex items-center gap-2 px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold rounded-lg transition-colors disabled:opacity-50"
               >
                 <Plus size={14} />
-                {vipSaving ? 'Saving…' : 'Add VIP number'}
+                {vipSaving ? 'Savingâ€¦' : 'Add VIP number'}
               </button>
             </form>
 
@@ -5639,7 +5639,7 @@ export default function AttorneyDashboard() {
           </div>
         )}
 
-        {/* ── Connectors tab ─────────────────────────────────────────── */}
+        {/* â”€â”€ Connectors tab â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
         {tab === 'connectors' && (
           <div className="space-y-6">
 
@@ -5666,12 +5666,12 @@ export default function AttorneyDashboard() {
                 </div>
                 <button onClick={openBillingPortal} disabled={billingLoading}
                   className="flex items-center gap-1.5 px-3 py-2 bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold rounded-xl transition-colors disabled:opacity-50">
-                  {billingLoading ? '…' : '💳 Manage Billing'}
+                  {billingLoading ? 'â€¦' : 'ðŸ’³ Manage Billing'}
                 </button>
               </div>
               {attorney?.subscriptionStatus === 'past_due' && (
                 <div className="mt-3 p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700">
-                  ⚠️ Your last payment failed. Update your payment method to keep your account active.
+                  âš ï¸ Your last payment failed. Update your payment method to keep your account active.
                 </div>
               )}
             </div>
@@ -5681,18 +5681,18 @@ export default function AttorneyDashboard() {
               <div className="flex items-start justify-between gap-4 flex-wrap">
                 <div className="flex-1">
                   <div className="flex items-center gap-2 mb-2">
-                    <span className="text-lg">📊</span>
+                    <span className="text-lg">ðŸ“Š</span>
                     <p className="font-bold text-white text-sm">Marketing Analytics</p>
                     <span className="text-xs px-2 py-0.5 rounded-full bg-yellow-400/10 border border-yellow-400/30 text-yellow-400 font-semibold">Add-on</span>
                   </div>
                   <p className="text-slate-300 text-xs mb-3 max-w-md">
-                    See exactly which ad channels are producing retained clients, your cost-per-lead by source, conversion funnel, and full ROI — 4 months of data required for the complete report.
+                    See exactly which ad channels are producing retained clients, your cost-per-lead by source, conversion funnel, and full ROI â€” 4 months of data required for the complete report.
                   </p>
                   <div className="flex flex-wrap gap-4 text-xs">
-                    <span className="text-slate-400">📍 Lead source attribution</span>
-                    <span className="text-slate-400">💰 Cost per lead / ROI</span>
-                    <span className="text-slate-400">📈 Conversion funnel</span>
-                    <span className="text-slate-400">📅 Monthly reports</span>
+                    <span className="text-slate-400">ðŸ“ Lead source attribution</span>
+                    <span className="text-slate-400">ðŸ’° Cost per lead / ROI</span>
+                    <span className="text-slate-400">ðŸ“ˆ Conversion funnel</span>
+                    <span className="text-slate-400">ðŸ“… Monthly reports</span>
                   </div>
                 </div>
                 <div className="text-right flex-shrink-0">
@@ -5701,23 +5701,23 @@ export default function AttorneyDashboard() {
                   <button
                     onClick={() => window.open(`${window.location.origin.replace('intakeai', 'analytics')}/dashboard?token=${attorney?.clientToken || ''}`, '_blank')}
                     className="px-4 py-2 bg-yellow-400 text-slate-900 rounded-xl text-xs font-bold hover:bg-yellow-300 transition-colors">
-                    Activate Analytics →
+                    Activate Analytics â†’
                   </button>
                 </div>
               </div>
             </div>
 
-            {/* Inbound URL — receive leads FROM Lawyers.com, Avvo, FindLaw, etc. */}
+            {/* Inbound URL â€” receive leads FROM Lawyers.com, Avvo, FindLaw, etc. */}
             <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
               <div className="flex items-center gap-2 mb-1">
                 <Zap size={16} className="text-violet-600" />
-                <p className="font-semibold text-gray-900 text-sm">Inbound — Receive leads from any platform</p>
+                <p className="font-semibold text-gray-900 text-sm">Inbound â€” Receive leads from any platform</p>
               </div>
               <p className="text-xs text-gray-500 mb-3">
                 Give this URL to Lawyers.com, Martindale-Nolo, Avvo, FindLaw, or any lead network. Every lead they send lands in your dashboard automatically.
               </p>
               <div className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5">
-                <code className="flex-1 text-xs text-violet-700 truncate">{inboundUrl || 'Loading…'}</code>
+                <code className="flex-1 text-xs text-violet-700 truncate">{inboundUrl || 'Loadingâ€¦'}</code>
                 <button onClick={copyInbound} className="flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg bg-violet-100 text-violet-700 hover:bg-violet-200 transition-colors flex-shrink-0">
                   {connCopied ? <><Check size={12} /> Copied</> : <><Copy size={12} /> Copy</>}
                 </button>
@@ -5729,11 +5729,11 @@ export default function AttorneyDashboard() {
               </div>
             </div>
 
-            {/* Outbound connectors — push leads TO other apps */}
+            {/* Outbound connectors â€” push leads TO other apps */}
             <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
               <div className="flex items-center gap-2 mb-1">
                 <Plug size={16} className="text-violet-600" />
-                <p className="font-semibold text-gray-900 text-sm">Outbound — Push leads to your CRM or any app</p>
+                <p className="font-semibold text-gray-900 text-sm">Outbound â€” Push leads to your CRM or any app</p>
               </div>
               <p className="text-xs text-gray-500 mb-4">
                 Every new lead fires a webhook with full lead data. Connect to Clio, MyCase, HubSpot, Salesforce, or paste a Zapier/Make webhook to reach 5,000+ apps.
@@ -5749,7 +5749,7 @@ export default function AttorneyDashboard() {
                         <p className="text-xs text-gray-400 truncate">{c.url}</p>
                         {c.last_fired_at && (
                           <p className="text-xs mt-0.5" style={{ color: c.last_status >= 200 && c.last_status < 300 ? '#16a34a' : '#dc2626' }}>
-                            Last: {c.last_status} · {timeAgo(c.last_fired_at)}
+                            Last: {c.last_status} Â· {timeAgo(c.last_fired_at)}
                           </p>
                         )}
                       </div>
@@ -5757,7 +5757,7 @@ export default function AttorneyDashboard() {
                         <button onClick={() => testConnector(c.id)}
                           className="flex items-center gap-1 text-xs px-2 py-1 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors">
                           <FlaskConical size={11} />
-                          {testResult[c.id] === 'testing' ? '…' : testResult[c.id] === 'ok' ? '✓' : testResult[c.id] ? '✗' : 'Test'}
+                          {testResult[c.id] === 'testing' ? 'â€¦' : testResult[c.id] === 'ok' ? 'âœ“' : testResult[c.id] ? 'âœ—' : 'Test'}
                         </button>
                         <button onClick={() => toggleConnector(c.id, c.enabled)}
                           className="text-gray-400 hover:text-violet-600 transition-colors">
@@ -5790,15 +5790,15 @@ export default function AttorneyDashboard() {
                     className="flex-1 text-sm border border-gray-200 rounded-xl px-3 py-2 bg-gray-50 focus:outline-none focus:border-violet-400" />
                 </div>
                 <input value={newConn.url} onChange={e => setNewConn(p => ({ ...p, url: e.target.value }))}
-                  placeholder="Webhook URL (https://…)"
+                  placeholder="Webhook URL (https://â€¦)"
                   className="w-full text-sm border border-gray-200 rounded-xl px-3 py-2 bg-gray-50 focus:outline-none focus:border-violet-400" />
                 <input value={newConn.secret} onChange={e => setNewConn(p => ({ ...p, secret: e.target.value }))}
-                  placeholder="Signing secret (optional — for HMAC verification)"
+                  placeholder="Signing secret (optional â€” for HMAC verification)"
                   className="w-full text-sm border border-gray-200 rounded-xl px-3 py-2 bg-gray-50 focus:outline-none focus:border-violet-400" />
                 <button onClick={addConnector} disabled={!newConn.url || connSaving}
                   className="flex items-center gap-2 px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold rounded-xl transition-colors disabled:opacity-40">
                   <Plus size={14} />
-                  {connSaving ? 'Saving…' : 'Add Connector'}
+                  {connSaving ? 'Savingâ€¦' : 'Add Connector'}
                 </button>
               </div>
 
@@ -5820,7 +5820,7 @@ export default function AttorneyDashboard() {
     "urgency": "high",
     "score": 85,
     "source": "phone",
-    "claim_url": "https://myintakeai.com/claim/abc123"
+    "claim_url": "https://brantvale.com/claim/abc123"
   }
 }`}</pre>
               </details>
@@ -5828,8 +5828,8 @@ export default function AttorneyDashboard() {
           </div>
         )}
 
-        {/* ── Billing tab ──────────────────────────────────────────── */}
-        {/* ── Law Research tab ─────────────────────────────────────── */}
+        {/* â”€â”€ Billing tab â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
+        {/* â”€â”€ Law Research tab â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
         {tab === 'lawbot' && (
           <div className="space-y-4">
             {/* Header */}
@@ -5839,14 +5839,14 @@ export default function AttorneyDashboard() {
                 <p className="font-bold text-white text-sm">Law Research</p>
                 <span className="text-xs px-2 py-0.5 rounded-full bg-violet-400/10 border border-violet-400/30 text-violet-300 font-medium">Private</span>
               </div>
-              <p className="text-slate-400 text-xs">Plaintiff · Defense · Common ground · Fresh perspectives · Texas statutes + CourtListener · Attorney eyes only</p>
+              <p className="text-slate-400 text-xs">Plaintiff Â· Defense Â· Common ground Â· Fresh perspectives Â· Texas statutes + CourtListener Â· Attorney eyes only</p>
             </div>
 
             {/* Computer cleanup prompt */}
             {showCleanup && (
               <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5">
                 <div className="flex items-start gap-3">
-                  <span className="text-2xl flex-shrink-0">💻</span>
+                  <span className="text-2xl flex-shrink-0">ðŸ’»</span>
                   <div className="flex-1">
                     <p className="font-bold text-amber-900 text-sm mb-1">Welcome! One quick offer before you dive in</p>
                     <p className="text-amber-800 text-xs mb-3 leading-relaxed">
@@ -5856,11 +5856,11 @@ export default function AttorneyDashboard() {
                       <div className="flex flex-wrap gap-2">
                         <button onClick={() => setCleanupExpanded(true)}
                           className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold rounded-lg transition-colors">
-                          ✓ Yes — show me the checklist
+                          âœ“ Yes â€” show me the checklist
                         </button>
-                        <button onClick={() => window.open('mailto:support@myintakeai.com?subject=Computer+Cleanup+Session+Request', '_blank')}
+                        <button onClick={() => window.open('mailto:support@brantvale.com?subject=Computer+Cleanup+Session+Request', '_blank')}
                           className="px-3 py-1.5 bg-white border border-amber-300 text-amber-700 text-xs font-semibold rounded-lg hover:bg-amber-50 transition-colors">
-                          📅 Schedule a session
+                          ðŸ“… Schedule a session
                         </button>
                         <button onClick={() => { setShowCleanup(false); localStorage.setItem('cleanup_dismissed', '1'); }}
                           className="px-3 py-1.5 text-amber-600 text-xs hover:text-amber-800 transition-colors">
@@ -5888,7 +5888,7 @@ export default function AttorneyDashboard() {
                         ))}
                         <button onClick={() => { setShowCleanup(false); localStorage.setItem('cleanup_dismissed', '1'); }}
                           className="text-xs text-amber-600 hover:text-amber-800 underline mt-1">
-                          Done — hide this
+                          Done â€” hide this
                         </button>
                       </div>
                     )}
@@ -5907,7 +5907,7 @@ export default function AttorneyDashboard() {
               <input id="law-file-input" type="file" accept=".pdf,.doc,.docx,.txt,image/*" style={{ display: 'none' }}
                 onChange={e => { const f = e.target.files?.[0]; if (f) handleFileUpload(f); e.target.value = ''; }} />
               <p style={{ fontSize: 13, color: '#6b7280', margin: 0 }}>
-                {lawLoading ? '⏳ Analyzing…' : '📎 Drop a file or click to upload — PDF, Word, image, or text'}
+                {lawLoading ? 'â³ Analyzingâ€¦' : 'ðŸ“Ž Drop a file or click to upload â€” PDF, Word, image, or text'}
               </p>
               <p style={{ fontSize: 11, color: '#9ca3af', margin: '4px 0 0' }}>Max reads it and runs the four-angle analysis automatically</p>
             </div>
@@ -5919,15 +5919,15 @@ export default function AttorneyDashboard() {
                 value={lawQuestion}
                 onChange={e => setLawQuestion(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) handleLawResearch(); }}
-                placeholder="Paste your case facts or ask a question — Max analyzes from all sides and surfaces angles you may not have considered yet."
+                placeholder="Paste your case facts or ask a question â€” Max analyzes from all sides and surfaces angles you may not have considered yet."
                 rows={3}
                 className="w-full text-sm border border-gray-200 rounded-xl px-3 py-2.5 resize-none focus:outline-none focus:ring-2 focus:ring-violet-400 text-gray-800 placeholder-gray-400 mb-3"
               />
               <div className="flex items-center justify-between">
-                <p className="text-xs text-gray-400">4 views: plaintiff · defense · common ground · fresh perspectives · Cmd+Enter</p>
+                <p className="text-xs text-gray-400">4 views: plaintiff Â· defense Â· common ground Â· fresh perspectives Â· Cmd+Enter</p>
                 <button type="submit" disabled={lawLoading || !lawQuestion.trim()}
                   className="flex items-center gap-2 px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold rounded-xl transition-colors disabled:opacity-50">
-                  {lawLoading ? <><Loader size={12} className="animate-spin" /> Researching…</> : <><Search size={12} /> Research</>}
+                  {lawLoading ? <><Loader size={12} className="animate-spin" /> Researchingâ€¦</> : <><Search size={12} /> Research</>}
                 </button>
               </div>
             </form>
@@ -5972,7 +5972,7 @@ export default function AttorneyDashboard() {
                   <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
                     Case Law Comparison
                   </p>
-                  <span className="text-xs text-gray-400">{lawCases.length} results · CourtListener</span>
+                  <span className="text-xs text-gray-400">{lawCases.length} results Â· CourtListener</span>
                 </div>
                 <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(270px, 1fr))' }}>
                   {lawCases.map((c, i) => (
@@ -6041,12 +6041,12 @@ export default function AttorneyDashboard() {
           </div>
         )}
 
-        {/* ── Outreach tab ── */}
+        {/* â”€â”€ Outreach tab â”€â”€ */}
         {tab === 'outreach' && (
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-lg font-bold text-gray-900">📧 Email Outreach</h2>
+                <h2 className="text-lg font-bold text-gray-900">ðŸ“§ Email Outreach</h2>
                 <p className="text-sm text-gray-500">Send to every email collected from phone intakes, web forms, and imported clients.</p>
               </div>
               <div className="flex bg-gray-100 p-0.5 rounded-lg">
@@ -6101,7 +6101,7 @@ export default function AttorneyDashboard() {
                     <button onClick={composeWithAI} disabled={emailComposing || !emailPurpose.trim()}
                       className="flex items-center gap-1.5 text-xs bg-violet-600 text-white px-3 py-2 rounded-lg font-semibold hover:bg-violet-700 disabled:opacity-60 transition-colors">
                       {emailComposing ? <Loader size={11} className="animate-spin" /> : <Sparkles size={11} />}
-                      {emailComposing ? 'Drafting…' : 'Draft'}
+                      {emailComposing ? 'Draftingâ€¦' : 'Draft'}
                     </button>
                   </div>
                 </div>
@@ -6131,10 +6131,10 @@ export default function AttorneyDashboard() {
                   </div>
                   <div>
                     <label className="text-xs text-gray-500 block mb-1">
-                      Body <span className="text-gray-400">(HTML or plain text — use {'{{name}}'} for personalization)</span>
+                      Body <span className="text-gray-400">(HTML or plain text â€” use {'{{name}}'} for personalization)</span>
                     </label>
                     <textarea value={emailBodyHtml} onChange={e => setEmailBodyHtml(e.target.value)}
-                      rows={8} placeholder="<p>Hi {{name}},</p><p>…</p>"
+                      rows={8} placeholder="<p>Hi {{name}},</p><p>â€¦</p>"
                       className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-violet-400 resize-none font-mono" />
                   </div>
 
@@ -6149,11 +6149,11 @@ export default function AttorneyDashboard() {
                           <p key={i} className="text-xs text-gray-500">
                             {c.name && <span className="font-medium text-gray-700">{c.name} </span>}
                             &lt;{c.email}&gt;
-                            <span className="text-gray-300 ml-1">· {c.source}</span>
+                            <span className="text-gray-300 ml-1">Â· {c.source}</span>
                           </p>
                         ))}
                         {emailContacts.length > 50 && (
-                          <p className="text-xs text-gray-400">…and {emailContacts.length - 50} more</p>
+                          <p className="text-xs text-gray-400">â€¦and {emailContacts.length - 50} more</p>
                         )}
                       </div>
                     </div>
@@ -6174,7 +6174,7 @@ export default function AttorneyDashboard() {
                       disabled={emailSending || !emailSubject || !emailBodyHtml}
                       className="flex items-center gap-2 px-5 py-2 bg-violet-600 text-white text-sm font-semibold rounded-xl hover:bg-violet-700 disabled:opacity-60 transition-colors">
                       {emailSending ? <Loader size={13} className="animate-spin" /> : null}
-                      {emailSending ? 'Sending…' : `Send to ${emailContactTotal || '?'} contacts`}
+                      {emailSending ? 'Sendingâ€¦' : `Send to ${emailContactTotal || '?'} contacts`}
                     </button>
                   </div>
                 </div>
@@ -6193,7 +6193,7 @@ export default function AttorneyDashboard() {
                         <p className="font-semibold text-gray-900 text-sm truncate">{c.subject}</p>
                         <p className="text-xs text-gray-400 mt-0.5">
                           {new Date(c.created_at).toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit' })}
-                          {' · '}audience: {c.audience}
+                          {' Â· '}audience: {c.audience}
                         </p>
                       </div>
                       <div className="flex-shrink-0 text-right">
@@ -6210,17 +6210,17 @@ export default function AttorneyDashboard() {
           </div>
         )}
 
-        {/* ── Case Audit tab ── */}
+        {/* â”€â”€ Case Audit tab â”€â”€ */}
         {tab === 'audit' && (
           <div className="space-y-4">
             {/* Header + sub-view toggle */}
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-lg font-bold text-gray-900">🔍 Case Audit</h2>
+                <h2 className="text-lg font-bold text-gray-900">ðŸ” Case Audit</h2>
                 <p className="text-sm text-gray-500">
                   {auditView === 'active'
-                    ? 'Track active investigations — AI predicts what to gather next.'
-                    : 'AI retrospective — every closed case dissected for what was missed.'}
+                    ? 'Track active investigations â€” AI predicts what to gather next.'
+                    : 'AI retrospective â€” every closed case dissected for what was missed.'}
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -6247,7 +6247,7 @@ export default function AttorneyDashboard() {
                   <button onClick={runBatchAnalysis} disabled={auditBatching}
                     className="flex items-center gap-1.5 text-xs bg-violet-600 text-white px-3 py-1.5 rounded-lg font-semibold hover:bg-violet-700 disabled:opacity-60 transition-colors">
                     {auditBatching ? <Loader size={11} className="animate-spin" /> : <Sparkles size={11} />}
-                    {auditBatching ? 'Analyzing…' : `Analyze ${auditCounts.unanalyzed} pending`}
+                    {auditBatching ? 'Analyzingâ€¦' : `Analyze ${auditCounts.unanalyzed} pending`}
                   </button>
                 )}
                 <button onClick={auditView === 'active' ? fetchActiveCases : fetchAudit}
@@ -6259,7 +6259,7 @@ export default function AttorneyDashboard() {
               </div>
             </div>
 
-            {/* ── New case form ── */}
+            {/* â”€â”€ New case form â”€â”€ */}
             {auditView === 'active' && newCaseOpen && (
               <form onSubmit={saveNewCase} className="bg-white rounded-2xl border border-violet-200 shadow-sm p-5 space-y-4">
                 <p className="text-sm font-bold text-gray-900">Add Active Case</p>
@@ -6316,7 +6316,7 @@ export default function AttorneyDashboard() {
                     Known facts &amp; case summary <span className="text-violet-500">(the more detail, the better AI predictions)</span>
                   </label>
                   <textarea value={newCaseForm.facts} onChange={e => setNewCaseForm(p => ({...p, facts: e.target.value}))}
-                    rows={4} placeholder="Describe what happened, what's been done so far, key witnesses, injuries, damages, timeline…"
+                    rows={4} placeholder="Describe what happened, what's been done so far, key witnesses, injuries, damages, timelineâ€¦"
                     className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-violet-400 resize-none" />
                 </div>
                 <div className="flex items-center gap-3 justify-end">
@@ -6325,17 +6325,17 @@ export default function AttorneyDashboard() {
                   <button type="submit" disabled={newCaseSaving || (!newCaseForm.title && !newCaseForm.case_number)}
                     className="flex items-center gap-2 px-4 py-2 bg-violet-600 text-white text-sm font-semibold rounded-lg hover:bg-violet-700 disabled:opacity-60 transition-colors">
                     {newCaseSaving ? <Loader size={13} className="animate-spin" /> : <Plus size={13} />}
-                    {newCaseSaving ? 'Saving…' : 'Add case'}
+                    {newCaseSaving ? 'Savingâ€¦' : 'Add case'}
                   </button>
                 </div>
               </form>
             )}
 
-            {/* ── Active cases view ── */}
+            {/* â”€â”€ Active cases view â”€â”€ */}
             {auditView === 'active' && (
               <>
                 {activeLoading && !activeCases.length ? (
-                  <div className="text-center py-16 text-gray-400 text-sm">Loading active cases…</div>
+                  <div className="text-center py-16 text-gray-400 text-sm">Loading active casesâ€¦</div>
                 ) : activeCases.length === 0 ? (
                   <div className="text-center py-16">
                     <p className="text-gray-400 text-sm">No active cases yet.</p>
@@ -6363,9 +6363,9 @@ export default function AttorneyDashboard() {
                               <div className="min-w-0">
                                 <p className="font-semibold text-gray-900 text-sm">{c.title || c.case_number || 'Untitled'}</p>
                                 <p className="text-xs text-gray-400 mt-0.5">
-                                  {c.attorney_name && <span>{c.attorney_name} · </span>}
-                                  {c.client_name && <span>{c.client_name} · </span>}
-                                  {c.practice_area && <span className="capitalize">{c.practice_area.replace(/_/g,' ')} · </span>}
+                                  {c.attorney_name && <span>{c.attorney_name} Â· </span>}
+                                  {c.client_name && <span>{c.client_name} Â· </span>}
+                                  {c.practice_area && <span className="capitalize">{c.practice_area.replace(/_/g,' ')} Â· </span>}
                                   {c.court_name && <span>{c.court_name}</span>}
                                 </p>
                                 {(c.gather_total > 0) && (
@@ -6397,7 +6397,7 @@ export default function AttorneyDashboard() {
                                 <button onClick={() => runPredictGather(c.id)} disabled={predicting[c.id]}
                                   className="flex items-center gap-1.5 text-xs bg-violet-600 text-white px-3 py-1.5 rounded-lg font-semibold hover:bg-violet-700 disabled:opacity-60 transition-colors">
                                   {predicting[c.id] ? <Loader size={11} className="animate-spin" /> : <Sparkles size={11} />}
-                                  {predicting[c.id] ? 'Predicting…' : 'AI: predict what to gather'}
+                                  {predicting[c.id] ? 'Predictingâ€¦' : 'AI: predict what to gather'}
                                 </button>
                                 <button onClick={() => fetchGatherItems(c.id)} disabled={gatherLoading[c.id]}
                                   className="flex items-center gap-1.5 text-xs text-gray-400 hover:text-gray-600">
@@ -6421,7 +6421,7 @@ export default function AttorneyDashboard() {
                                   value={addItemText[c.id] || ''}
                                   onChange={e => setAddItemText(p => ({...p, [c.id]: e.target.value}))}
                                   onKeyDown={e => e.key === 'Enter' && (e.preventDefault(), addGatherItem(c.id))}
-                                  placeholder="Add something to gather…"
+                                  placeholder="Add something to gatherâ€¦"
                                   className="flex-1 text-sm border border-gray-200 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-violet-400" />
                                 <button onClick={() => addGatherItem(c.id)}
                                   className="text-xs bg-gray-900 text-white px-3 py-1.5 rounded-lg font-semibold hover:bg-gray-700 transition-colors">
@@ -6431,10 +6431,10 @@ export default function AttorneyDashboard() {
 
                               {/* Gather list */}
                               {gatherLoading[c.id] && !items.length ? (
-                                <p className="text-xs text-gray-400 text-center py-4">Loading…</p>
+                                <p className="text-xs text-gray-400 text-center py-4">Loadingâ€¦</p>
                               ) : items.length === 0 ? (
                                 <p className="text-xs text-gray-400 text-center py-4">
-                                  No items yet — click "AI: predict what to gather" or add one manually.
+                                  No items yet â€” click "AI: predict what to gather" or add one manually.
                                 </p>
                               ) : (
                                 <div className="space-y-1">
@@ -6476,7 +6476,7 @@ export default function AttorneyDashboard() {
               </>
             )}
 
-            {/* ── Closed audit view ── */}
+            {/* â”€â”€ Closed audit view â”€â”€ */}
             {auditView === 'closed' && (
               <>
                 {/* Risk summary tiles */}
@@ -6497,13 +6497,13 @@ export default function AttorneyDashboard() {
 
             {/* Case list */}
             {auditLoading && !auditCases.length ? (
-              <div className="text-center py-16 text-gray-400 text-sm">Running audit…</div>
+              <div className="text-center py-16 text-gray-400 text-sm">Running auditâ€¦</div>
             ) : auditCases.length === 0 ? (
               <div className="text-center py-16">
                 <p className="text-gray-400 text-sm">No analyzed cases yet.</p>
                 {auditCounts.unanalyzed > 0 && (
                   <p className="text-xs text-gray-400 mt-1">
-                    {auditCounts.unanalyzed} case{auditCounts.unanalyzed !== 1 ? 's' : ''} imported — click "Analyze pending" above to start.
+                    {auditCounts.unanalyzed} case{auditCounts.unanalyzed !== 1 ? 's' : ''} imported â€” click "Analyze pending" above to start.
                   </p>
                 )}
               </div>
@@ -6534,9 +6534,9 @@ export default function AttorneyDashboard() {
                               {c.title || c.case_number || 'Untitled Case'}
                             </p>
                             <p className="text-xs text-gray-400 mt-0.5">
-                              {c.attorney_name && <span>{c.attorney_name} · </span>}
-                              {c.practice_area && <span className="capitalize">{c.practice_area.replace(/_/g,' ')} · </span>}
-                              {c.outcome && <span>{c.outcome} · </span>}
+                              {c.attorney_name && <span>{c.attorney_name} Â· </span>}
+                              {c.practice_area && <span className="capitalize">{c.practice_area.replace(/_/g,' ')} Â· </span>}
+                              {c.outcome && <span>{c.outcome} Â· </span>}
                               {c.closed_date && <span>{new Date(c.closed_date).toLocaleDateString('en-US', { month:'short', year:'numeric' })}</span>}
                             </p>
                             {analysis.risk_summary && (
@@ -6673,7 +6673,7 @@ export default function AttorneyDashboard() {
                               <ul className="space-y-1">
                                 {analysis.opposing_counsel_vulnerabilities.map((v, i) => (
                                   <li key={i} className="text-xs text-gray-600 flex gap-2">
-                                    <span className="text-gray-300 flex-shrink-0">—</span>{v}
+                                    <span className="text-gray-300 flex-shrink-0">â€”</span>{v}
                                   </li>
                                 ))}
                               </ul>
@@ -6687,7 +6687,7 @@ export default function AttorneyDashboard() {
                               <ul className="space-y-1">
                                 {analysis.watch_for_next_time.map((w, i) => (
                                   <li key={i} className="text-xs text-gray-600 flex gap-2">
-                                    <span className="text-violet-400 flex-shrink-0">›</span>{w}
+                                    <span className="text-violet-400 flex-shrink-0">â€º</span>{w}
                                   </li>
                                 ))}
                               </ul>
@@ -6709,14 +6709,14 @@ export default function AttorneyDashboard() {
           </div>
         )}
 
-        {/* ── Bot Fleet ── */}
+        {/* â”€â”€ Bot Fleet â”€â”€ */}
         {tab === 'fleet' && (
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-lg font-bold text-gray-900">🤖 Bot Fleet</h2>
+                <h2 className="text-lg font-bold text-gray-900">ðŸ¤– Bot Fleet</h2>
                 <p className="text-sm text-gray-500">Every $250 install phones home here. Click a bot to reprogram it remotely.</p>
-              <p className="text-xs text-amber-600 font-semibold mt-1">⚠️ Brand P.S. is hardcoded and protected — config changes cannot alter it.</p>
+              <p className="text-xs text-amber-600 font-semibold mt-1">âš ï¸ Brand P.S. is hardcoded and protected â€” config changes cannot alter it.</p>
               </div>
               <button onClick={fetchFleet}
                 className="flex items-center gap-1.5 text-xs text-gray-400 hover:text-gray-600 transition-colors">
@@ -6725,25 +6725,25 @@ export default function AttorneyDashboard() {
             </div>
 
             {fleetLoading && (
-              <div className="text-center py-12 text-gray-400 text-sm">Loading fleet…</div>
+              <div className="text-center py-12 text-gray-400 text-sm">Loading fleetâ€¦</div>
             )}
 
             {!fleetLoading && fleetBots.length === 0 && (
               <div className="text-center py-12">
-                <p className="text-4xl mb-3">🤖</p>
+                <p className="text-4xl mb-3">ðŸ¤–</p>
                 <p className="text-gray-500 text-sm font-medium">No bots in the fleet yet.</p>
                 <p className="text-gray-400 text-xs mt-1">Each $250 install shows up here automatically on first page load.</p>
                 <div className="mt-4 mx-auto max-w-lg bg-gray-50 rounded-xl p-4 text-left">
-                  <p className="text-xs font-semibold text-gray-600 mb-2">Each computer holds unlimited slots — each billed separately at $250 install / $35 reprogram:</p>
+                  <p className="text-xs font-semibold text-gray-600 mb-2">Each computer holds unlimited slots â€” each billed separately at $250 install / $35 reprogram:</p>
                   {[
                     { slot: 1, id: 'johnson-tutor-3rd',    type: 'tutor',   label: '3rd Grade Tutor' },
                     { slot: 2, id: 'johnson-homework-5th', type: 'tutor',   label: '5th Grade Homework' },
                     { slot: 3, id: 'johnson-coding-teen',  type: 'custom',  label: 'Teen Coding Coach' },
                   ].map(s => (
                     <div key={s.slot} className="mb-2">
-                      <span className="text-xs font-bold text-gray-500 mr-2">Slot {s.slot} — {s.label}</span>
+                      <span className="text-xs font-bold text-gray-500 mr-2">Slot {s.slot} â€” {s.label}</span>
                       <code className="text-xs text-violet-700 break-all block bg-white border border-gray-200 rounded px-2 py-1 mt-0.5">
-                        {`<script src="https://myintakeai.com/widget.js" data-client-id="${s.id}" data-type="${s.type}"></script>`}
+                        {`<script src="https://brantvale.com/widget.js" data-client-id="${s.id}" data-type="${s.type}"></script>`}
                       </code>
                     </div>
                   ))}
@@ -6791,7 +6791,7 @@ export default function AttorneyDashboard() {
                         <div className="relative flex-shrink-0">
                           {currentAvatar
                             ? <img src={currentAvatar} alt="" className="w-12 h-12 rounded-full object-cover border-2 border-violet-200" />
-                            : <div className="w-12 h-12 rounded-full bg-violet-100 flex items-center justify-center text-lg">🤖</div>
+                            : <div className="w-12 h-12 rounded-full bg-violet-100 flex items-center justify-center text-lg">ðŸ¤–</div>
                           }
                           <span className="absolute bottom-0 right-0 w-3 h-3 bg-green-400 rounded-full border-2 border-white" />
                         </div>
@@ -6895,7 +6895,7 @@ export default function AttorneyDashboard() {
                             }}
                             className="text-xs text-gray-400 hover:text-violet-600 flex items-center gap-1 transition-colors"
                           >
-                            <span>📡</span>
+                            <span>ðŸ“¡</span>
                             {fleetRoamOpen === bot.clientId ? 'Hide roam link' : 'Send Max roaming'}
                           </button>
 
@@ -6903,7 +6903,7 @@ export default function AttorneyDashboard() {
                             <div className="mt-2 rounded-lg border border-violet-100 bg-violet-50 p-3">
                               {fleetRoamQR[bot.clientId] ? (
                                 <>
-                                  <p className="text-xs font-semibold text-violet-700 mb-2">📡 Roaming link — Max visits any device</p>
+                                  <p className="text-xs font-semibold text-violet-700 mb-2">ðŸ“¡ Roaming link â€” Max visits any device</p>
                                   <p className="text-xs text-gray-500 mb-2">Anyone with this link gets a full Max interface. No install. No app. Max phones home to Railway for answers. Share it, print the QR, or send via text.</p>
                                   <div className="flex gap-3 items-start">
                                     <img src={fleetRoamQR[bot.clientId].qrUrl} alt="QR code" className="w-24 h-24 rounded-lg border border-violet-200" />
@@ -6914,13 +6914,13 @@ export default function AttorneyDashboard() {
                                         className="text-xs bg-violet-600 text-white rounded-lg px-3 py-1.5 font-semibold hover:bg-violet-700 transition-colors mr-2"
                                       >Copy Link</button>
                                       <a href={fleetRoamQR[bot.clientId].roamUrl} target="_blank" rel="noreferrer"
-                                        className="text-xs text-violet-600 hover:underline font-semibold">Open →</a>
+                                        className="text-xs text-violet-600 hover:underline font-semibold">Open â†’</a>
                                     </div>
                                   </div>
-                                  <p className="text-xs text-gray-400 mt-2">Works on phones, tablets, computers, smart TVs — any browser, anywhere.</p>
+                                  <p className="text-xs text-gray-400 mt-2">Works on phones, tablets, computers, smart TVs â€” any browser, anywhere.</p>
                                 </>
                               ) : (
-                                <p className="text-xs text-gray-400 italic">Loading roam link…</p>
+                                <p className="text-xs text-gray-400 italic">Loading roam linkâ€¦</p>
                               )}
                             </div>
                           )}
@@ -6930,8 +6930,8 @@ export default function AttorneyDashboard() {
                         {pickerOpen ? (
                           <div className="flex flex-col gap-3">
                             <div className="flex items-center justify-between">
-                              <p className="text-xs font-bold text-gray-700">🖼️ Choose an Avatar — $0.99</p>
-                              <button onClick={() => setFleetAvatarPicker(null)} className="text-xs text-gray-400 hover:text-gray-600">✕ Close</button>
+                              <p className="text-xs font-bold text-gray-700">ðŸ–¼ï¸ Choose an Avatar â€” $0.99</p>
+                              <button onClick={() => setFleetAvatarPicker(null)} className="text-xs text-gray-400 hover:text-gray-600">âœ• Close</button>
                             </div>
 
                             {/* Pre-made gallery */}
@@ -6943,18 +6943,18 @@ export default function AttorneyDashboard() {
                                   style={{ outline: fleetAvatarUrl === a.url ? '2px solid #7c3aed' : 'none', borderRadius: 8 }}>
                                   <img src={a.url} alt={a.label} className="w-full aspect-square rounded-lg object-cover" />
                                   {fleetAvatarUrl === a.url && (
-                                    <span className="absolute inset-0 rounded-lg bg-violet-600/20 flex items-center justify-center text-violet-700 font-bold text-lg">✓</span>
+                                    <span className="absolute inset-0 rounded-lg bg-violet-600/20 flex items-center justify-center text-violet-700 font-bold text-lg">âœ“</span>
                                   )}
                                 </button>
                               ))}
                             </div>
 
-                            <p className="text-xs text-gray-400 text-center">— or use your own photo —</p>
+                            <p className="text-xs text-gray-400 text-center">â€” or use your own photo â€”</p>
 
                             {/* Custom URL */}
                             <input
                               type="url"
-                              placeholder="Paste photo URL…"
+                              placeholder="Paste photo URLâ€¦"
                               value={fleetAvatarUrl.startsWith('https://i.pravatar') ? '' : fleetAvatarUrl}
                               onChange={e => setFleetAvatarUrl(e.target.value)}
                               className="text-xs border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:border-violet-400"
@@ -6963,7 +6963,7 @@ export default function AttorneyDashboard() {
                             {/* Owner name */}
                             <input
                               type="text"
-                              placeholder="Owner name (shown in header)…"
+                              placeholder="Owner name (shown in header)â€¦"
                               value={fleetOwnerName}
                               onChange={e => setFleetOwnerName(e.target.value)}
                               className="text-xs border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:border-violet-400"
@@ -6981,24 +6981,24 @@ export default function AttorneyDashboard() {
                               onClick={() => saveAvatar(fleetAvatarUrl, fleetOwnerName || currentName)}
                               disabled={!fleetAvatarUrl}
                               className="text-xs font-bold bg-violet-600 text-white rounded-lg py-2 hover:bg-violet-700 transition-colors disabled:opacity-30">
-                              ✅ Set Avatar & Push to Bot
+                              âœ… Set Avatar & Push to Bot
                             </button>
                           </div>
                         ) : (
                           <button
                             onClick={() => { setFleetAvatarPicker(bot.clientId); setFleetAvatarUrl(currentAvatar); setFleetOwnerName(currentName); }}
                             className="text-xs font-semibold text-violet-600 hover:text-violet-800 text-left transition-colors">
-                            {currentAvatar ? '🖼️ Change avatar →' : '🖼️ Add owner face — $0.99 →'}
+                            {currentAvatar ? 'ðŸ–¼ï¸ Change avatar â†’' : 'ðŸ–¼ï¸ Add owner face â€” $0.99 â†’'}
                           </button>
                         )}
 
                         {/* Custom greeting */}
                         {!pickerOpen && (
                           <div className="border-t border-gray-100 pt-3">
-                            <p className="text-xs font-bold text-gray-500 mb-2">👋 Opening Line</p>
+                            <p className="text-xs font-bold text-gray-500 mb-2">ðŸ‘‹ Opening Line</p>
                             <textarea
                               rows={2}
-                              placeholder={`Hey! 👋 I'm here to help — whatever you need.\n\n(Leave blank to use the default)`}
+                              placeholder={`Hey! ðŸ‘‹ I'm here to help â€” whatever you need.\n\n(Leave blank to use the default)`}
                               defaultValue={bot.config?.greeting || ''}
                               className="w-full text-xs border border-gray-200 rounded-lg p-2 resize-none focus:outline-none focus:border-violet-400 text-gray-700 placeholder:text-gray-300"
                               onBlur={e => {
@@ -7013,14 +7013,14 @@ export default function AttorneyDashboard() {
                         {/* Brand P.S. toggle */}
                         {!pickerOpen && (
                           <div className="border-t border-gray-100 pt-3">
-                            <p className="text-xs font-bold text-gray-500 mb-2">💬 Sales Pitch</p>
+                            <p className="text-xs font-bold text-gray-500 mb-2">ðŸ’¬ Sales Pitch</p>
                             <button
                               onClick={() => saveBotSetting('showBrandPs', !showPs)}
                               className={`flex items-center gap-2 text-xs font-semibold px-3 py-1.5 rounded-full border transition-colors ${showPs ? 'bg-violet-50 border-violet-300 text-violet-700' : 'bg-gray-50 border-gray-200 text-gray-400'}`}>
                               <span className={`w-7 h-4 rounded-full flex items-center transition-colors ${showPs ? 'bg-violet-500' : 'bg-gray-300'}`}>
                                 <span className={`w-3 h-3 rounded-full bg-white shadow ml-0.5 transition-transform ${showPs ? 'translate-x-3' : ''}`} style={{display:'block',transition:'transform .15s'}}/>
                               </span>
-                              {showPs ? 'On — $250 pitch shown' : 'Off — hidden on this bot'}
+                              {showPs ? 'On â€” $250 pitch shown' : 'Off â€” hidden on this bot'}
                             </button>
                             <p className="text-[10px] text-gray-400 mt-1">
                               {showPs ? 'Great for personal computers' : 'Good for law firms & pro sites'}
@@ -7031,7 +7031,7 @@ export default function AttorneyDashboard() {
                         {/* Tools grid */}
                         {!pickerOpen && (
                           <div className="border-t border-gray-100 pt-3">
-                            <p className="text-xs font-bold text-gray-500 mb-2">🛠️ Bot Tools</p>
+                            <p className="text-xs font-bold text-gray-500 mb-2">ðŸ› ï¸ Bot Tools</p>
                             <div className="grid grid-cols-5 gap-1.5">
                               {FLEET_TOOLS.map(tool => {
                                 const on = enabledTools.includes(tool.id);
@@ -7061,7 +7061,7 @@ export default function AttorneyDashboard() {
                             <button
                               onClick={() => setFleetPatch(p => ({ ...p, [bot.clientId]: JSON.stringify(bot.config, null, 2) }))}
                               className="text-xs font-semibold text-gray-400 hover:text-violet-700 text-left transition-colors">
-                              ✏️ Reprogram config ($35) →
+                              âœï¸ Reprogram config ($35) â†’
                             </button>
                           ) : (
                             <div className="flex flex-col gap-2">
@@ -7107,33 +7107,33 @@ export default function AttorneyDashboard() {
           </div>
         )}
 
-        {/* ── Widget settings tab ── */}
+        {/* â”€â”€ Widget settings tab â”€â”€ */}
         {tab === 'widget' && (
           <div className="max-w-2xl space-y-6">
             <div>
               <h2 className="text-lg font-bold text-gray-900">Lead Capture Widget</h2>
-              <p className="text-sm text-gray-500 mt-1">Your embeddable intake form — paste the code on any website to start collecting leads.</p>
+              <p className="text-sm text-gray-500 mt-1">Your embeddable intake form â€” paste the code on any website to start collecting leads.</p>
             </div>
 
             {!widgetSettings ? (
-              <p className="text-sm text-gray-400">Loading…</p>
+              <p className="text-sm text-gray-400">Loadingâ€¦</p>
             ) : (
               <>
                 {/* Embed code */}
                 <div className="bg-gray-900 rounded-xl p-4 relative">
                   <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-3">Your Embed Code</p>
                   <button
-                    onClick={() => { navigator.clipboard.writeText(`<iframe src="https://www.myintakeai.com/intake-form?token=${attorney?.client_token}" width="100%" height="600" frameborder="0" style="border:0;border-radius:12px"></iframe>`); }}
+                    onClick={() => { navigator.clipboard.writeText(`<iframe src="https://www.brantvale.com/intake-form?token=${attorney?.client_token}" width="100%" height="600" frameborder="0" style="border:0;border-radius:12px"></iframe>`); }}
                     className="absolute top-3 right-3 flex items-center gap-1 text-xs px-2.5 py-1.5 bg-violet-600 text-white rounded-lg hover:bg-violet-700 transition-colors">
                     Copy
                   </button>
                   <code className="text-xs text-green-400 break-all leading-relaxed pr-20">
-                    {`<iframe src="https://www.myintakeai.com/intake-form?token=${attorney?.client_token}" width="100%" height="600" frameborder="0" style="border:0;border-radius:12px"></iframe>`}
+                    {`<iframe src="https://www.brantvale.com/intake-form?token=${attorney?.client_token}" width="100%" height="600" frameborder="0" style="border:0;border-radius:12px"></iframe>`}
                   </code>
                   <div className="mt-4 pt-3 border-t border-gray-700 flex items-center gap-3">
                     <a href={`/intake-form?token=${attorney?.client_token}`} target="_blank" rel="noopener noreferrer"
                        className="text-xs text-violet-400 hover:text-violet-300 underline transition-colors">
-                      Preview your form →
+                      Preview your form â†’
                     </a>
                   </div>
                 </div>
@@ -7193,13 +7193,13 @@ export default function AttorneyDashboard() {
                     <p className="text-xs text-gray-500 mb-3">Controls the qualifying questions visitors are asked.</p>
                     <div className="grid grid-cols-2 gap-2">
                       {[
-                        { value: 'legal matter',     label: '⚖️ Legal Matter' },
-                        { value: 'project request',  label: '🔨 Project / Contracting' },
-                        { value: 'appointment request', label: '🏥 Medical / Dental' },
-                        { value: 'property inquiry', label: '🏠 Real Estate' },
-                        { value: 'insurance inquiry', label: '🛡 Insurance' },
-                        { value: 'financial inquiry', label: '💰 Financial Services' },
-                        { value: 'inquiry',           label: '💬 General Inquiry' },
+                        { value: 'legal matter',     label: 'âš–ï¸ Legal Matter' },
+                        { value: 'project request',  label: 'ðŸ”¨ Project / Contracting' },
+                        { value: 'appointment request', label: 'ðŸ¥ Medical / Dental' },
+                        { value: 'property inquiry', label: 'ðŸ  Real Estate' },
+                        { value: 'insurance inquiry', label: 'ðŸ›¡ Insurance' },
+                        { value: 'financial inquiry', label: 'ðŸ’° Financial Services' },
+                        { value: 'inquiry',           label: 'ðŸ’¬ General Inquiry' },
                       ].map(opt => (
                         <button key={opt.value}
                           onClick={() => setWidgetSettings(p => ({ ...p, form_subject: opt.value }))}
@@ -7216,7 +7216,7 @@ export default function AttorneyDashboard() {
                   onClick={() => saveWidgetSettings({ calendar_enabled: widgetSettings.calendar_enabled, form_subject: widgetSettings.form_subject, business_open: widgetSettings.business_open, business_close: widgetSettings.business_close, timezone: widgetSettings.timezone })}
                   disabled={widgetSaving}
                   className="px-6 py-2.5 bg-violet-600 text-white text-sm font-semibold rounded-xl hover:bg-violet-700 disabled:opacity-50 transition-colors flex items-center gap-2">
-                  {widgetSaving ? 'Saving…' : widgetSaved ? '✓ Saved' : 'Save Settings'}
+                  {widgetSaving ? 'Savingâ€¦' : widgetSaved ? 'âœ“ Saved' : 'Save Settings'}
                 </button>
               </>
             )}
@@ -7231,7 +7231,7 @@ export default function AttorneyDashboard() {
                   <Check size={16} className="text-green-600" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="font-semibold text-green-800 text-sm">Payment confirmed — welcome to IntakeAI {billingSaved.charAt(0).toUpperCase() + billingSaved.slice(1)}!</p>
+                  <p className="font-semibold text-green-800 text-sm">Payment confirmed â€” welcome to IntakeAI {billingSaved.charAt(0).toUpperCase() + billingSaved.slice(1)}!</p>
                   <p className="text-xs text-green-600">Your account is now active. Rachel is live and your dashboard is fully unlocked.</p>
                 </div>
                 <button onClick={() => setBillingSaved(null)} className="text-green-400 hover:text-green-600 flex-shrink-0">
@@ -7240,7 +7240,7 @@ export default function AttorneyDashboard() {
               </div>
             )}
             {!billingFetched ? (
-              <div className="text-center py-16 text-gray-400 text-sm">Loading billing info…</div>
+              <div className="text-center py-16 text-gray-400 text-sm">Loading billing infoâ€¦</div>
             ) : (
               <>
                 {/* Current plan + payment method */}
@@ -7284,11 +7284,11 @@ export default function AttorneyDashboard() {
                         <div>
                           <p className="text-xs text-gray-500 mb-0.5">Payment method</p>
                           <p className="text-sm font-semibold text-gray-800 capitalize">
-                            {billingStatus.paymentBrand} ···· {billingStatus.paymentLast4}
+                            {billingStatus.paymentBrand} Â·Â·Â·Â· {billingStatus.paymentLast4}
                           </p>
                           <button onClick={handleUpdatePayment} disabled={billingLoading}
                             className="mt-1 text-xs text-violet-600 hover:text-violet-800 underline disabled:opacity-50">
-                            {billingLoading ? '…' : 'Update card'}
+                            {billingLoading ? 'â€¦' : 'Update card'}
                           </button>
                         </div>
                       ) : (
@@ -7319,13 +7319,13 @@ export default function AttorneyDashboard() {
                         </span>
                       </div>
                       <p className="text-slate-300 text-xs mb-3 leading-relaxed">
-                        Every firm using IntakeAI trains our AI on what actually converts — not just leads, but retained clients. As our model learns your firm's patterns against thousands of others, we identify where your marketing spend is working and where it's not. Firms that commit to our Analytics add-on for 4+ months unlock a Performance Pricing Review — our AI shows you exactly what it saved you, and we match that in subscription credits.
+                        Every firm using IntakeAI trains our AI on what actually converts â€” not just leads, but retained clients. As our model learns your firm's patterns against thousands of others, we identify where your marketing spend is working and where it's not. Firms that commit to our Analytics add-on for 4+ months unlock a Performance Pricing Review â€” our AI shows you exactly what it saved you, and we match that in subscription credits.
                       </p>
                       <div className="flex flex-wrap gap-3 text-xs text-slate-400">
-                        <span>📊 Pattern recognition across all IntakeAI firms</span>
-                        <span>💡 Spend waste alerts per channel</span>
-                        <span>💰 Savings → subscription credits</span>
-                        <span>🔒 4-month data commitment to unlock</span>
+                        <span>ðŸ“Š Pattern recognition across all IntakeAI firms</span>
+                        <span>ðŸ’¡ Spend waste alerts per channel</span>
+                        <span>ðŸ’° Savings â†’ subscription credits</span>
+                        <span>ðŸ”’ 4-month data commitment to unlock</span>
                       </div>
                     </div>
                   </div>
@@ -7355,7 +7355,7 @@ export default function AttorneyDashboard() {
                               <div className="text-xs font-semibold text-violet-600 py-1.5 text-center">Current plan</div>
                             ) : (
                               <button
-                                onClick={() => window.open(`mailto:hello@myintakeai.com?subject=${encodeURIComponent(`Plan Inquiry — ${p.name}`)}`, '_blank')}
+                                onClick={() => window.open(`mailto:hello@brantvale.com?subject=${encodeURIComponent(`Plan Inquiry â€” ${p.name}`)}`, '_blank')}
                                 className="w-full py-1.5 text-xs font-semibold rounded-lg bg-violet-600 text-white hover:bg-violet-700 transition-colors">
                                 Contact us
                               </button>
@@ -7367,11 +7367,11 @@ export default function AttorneyDashboard() {
                       {plans.filter(p => p.key === 'enterprise').map(p => (
                         <div key={p.key} className="col-span-full rounded-xl border border-gray-200 p-4 flex items-center justify-between gap-4 flex-wrap">
                           <div>
-                            <p className="font-bold text-gray-900 text-sm">{p.name} — Custom</p>
+                            <p className="font-bold text-gray-900 text-sm">{p.name} â€” Custom</p>
                             <p className="text-xs text-gray-400">{p.tagline}</p>
                           </div>
                           <button
-                            onClick={() => window.open('mailto:sales@myintakeai.com?subject=Enterprise%20Inquiry', '_blank')}
+                            onClick={() => window.open('mailto:sales@brantvale.com?subject=Enterprise%20Inquiry', '_blank')}
                             className="px-4 py-2 text-xs font-semibold rounded-lg bg-gray-900 text-white hover:bg-gray-700 transition-colors">
                             Contact Sales
                           </button>
@@ -7388,7 +7388,7 @@ export default function AttorneyDashboard() {
                     <p className="font-semibold text-gray-900 text-sm">Invoice History</p>
                   </div>
                   {billingInvoices.length === 0 ? (
-                    <p className="text-xs text-gray-400 py-4 text-center">No invoices yet — they appear here after your first payment.</p>
+                    <p className="text-xs text-gray-400 py-4 text-center">No invoices yet â€” they appear here after your first payment.</p>
                   ) : (
                     <div className="divide-y divide-gray-100">
                       {billingInvoices.map(inv => (
@@ -7428,7 +7428,7 @@ export default function AttorneyDashboard() {
                         <p className="text-xs text-red-600 font-medium">Are you sure? This cannot be undone.</p>
                         <button onClick={handleCancel} disabled={cancelling}
                           className="px-4 py-2 text-xs font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700 disabled:opacity-50">
-                          {cancelling ? 'Cancelling…' : 'Yes, cancel'}
+                          {cancelling ? 'Cancellingâ€¦' : 'Yes, cancel'}
                         </button>
                         <button onClick={() => setCancelConfirm(false)} className="text-xs text-gray-400 hover:text-gray-600">
                           Never mind
@@ -7447,7 +7447,7 @@ export default function AttorneyDashboard() {
           </div>
         )}
 
-        {/* ── Intelligence Engine tab ── */}
+        {/* â”€â”€ Intelligence Engine tab â”€â”€ */}
         {tab === 'intelligence' && (() => {
           const RULE_CATEGORIES = [
             { value: 'routing_rule',        label: 'Routing Rules',        color: 'bg-violet-50 text-violet-700 border-violet-200' },
@@ -7479,7 +7479,7 @@ export default function AttorneyDashboard() {
                   <div>
                     <p className="font-bold text-lg">Firm Intelligence Engine</p>
                     <p className="text-violet-200 text-sm mt-1">
-                      Teach IntakeAI how your firm thinks — every intake decision is scored, logged, and reviewed.
+                      Teach IntakeAI how your firm thinks â€” every intake decision is scored, logged, and reviewed.
                     </p>
                   </div>
                   <div className="flex items-center gap-3">
@@ -7498,9 +7498,9 @@ export default function AttorneyDashboard() {
               {/* Sub-nav */}
               <div className="flex gap-1 bg-gray-100 p-1 rounded-xl w-fit">
                 {[
-                  { id:'rules', label:'📋 Firm Rules' },
-                  { id:'queue', label:`🔔 Review Queue${pendingCount ? ` (${pendingCount})` : ''}` },
-                  { id:'log',   label:'📊 Decision Log' },
+                  { id:'rules', label:'ðŸ“‹ Firm Rules' },
+                  { id:'queue', label:`ðŸ”” Review Queue${pendingCount ? ` (${pendingCount})` : ''}` },
+                  { id:'log',   label:'ðŸ“Š Decision Log' },
                 ].map(v => (
                   <button key={v.id} onClick={() => {
                     setIntelligenceView(v.id);
@@ -7515,7 +7515,7 @@ export default function AttorneyDashboard() {
                 ))}
               </div>
 
-              {/* ── RULES VIEW ── */}
+              {/* â”€â”€ RULES VIEW â”€â”€ */}
               {intelligenceView === 'rules' && (
                 <div className="space-y-4">
                   {/* Add rule button */}
@@ -7550,20 +7550,20 @@ export default function AttorneyDashboard() {
                         </div>
                       </div>
                       <div>
-                        <label className="block text-xs font-medium text-gray-600 mb-1">Rule (plain English — the AI reads this exactly)</label>
+                        <label className="block text-xs font-medium text-gray-600 mb-1">Rule (plain English â€” the AI reads this exactly)</label>
                         <textarea required rows={3} placeholder="e.g. We do not accept DUI or traffic cases. Politely decline and suggest the caller try a criminal defense specialist."
                           value={newRuleForm.rule_text} onChange={e => setNewRuleForm(p => ({ ...p, rule_text: e.target.value }))}
                           className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:border-violet-400 resize-none" />
                       </div>
                       <div className="grid sm:grid-cols-2 gap-3">
                         <div>
-                          <label className="block text-xs font-medium text-gray-600 mb-1">Applies to (attorney name or practice area — optional)</label>
+                          <label className="block text-xs font-medium text-gray-600 mb-1">Applies to (attorney name or practice area â€” optional)</label>
                           <input type="text" placeholder="e.g. Sarah Chen, or family law"
                             value={newRuleForm.applies_to} onChange={e => setNewRuleForm(p => ({ ...p, applies_to: e.target.value }))}
                             className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:border-violet-400" />
                         </div>
                         <div>
-                          <label className="block text-xs font-medium text-gray-600 mb-1">Priority (1–10, higher = applied first)</label>
+                          <label className="block text-xs font-medium text-gray-600 mb-1">Priority (1â€“10, higher = applied first)</label>
                           <input type="number" min={1} max={10} value={newRuleForm.priority}
                             onChange={e => setNewRuleForm(p => ({ ...p, priority: parseInt(e.target.value) || 5 }))}
                             className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:border-violet-400" />
@@ -7572,7 +7572,7 @@ export default function AttorneyDashboard() {
                       <div className="flex items-center gap-3">
                         <button type="submit" disabled={ruleSaving}
                           className="px-5 py-2 bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold rounded-lg disabled:opacity-50">
-                          {ruleSaving ? 'Saving…' : 'Save Rule'}
+                          {ruleSaving ? 'Savingâ€¦' : 'Save Rule'}
                         </button>
                         <button type="button" onClick={() => setRuleFormOpen(false)} className="text-sm text-gray-400 hover:text-gray-600">Cancel</button>
                       </div>
@@ -7581,7 +7581,7 @@ export default function AttorneyDashboard() {
 
                   {/* Rules grouped by category */}
                   {rulesLoading ? (
-                    <div className="text-center py-12 text-gray-400 text-sm">Loading rules…</div>
+                    <div className="text-center py-12 text-gray-400 text-sm">Loading rulesâ€¦</div>
                   ) : firmRules.length === 0 ? (
                     <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-8 text-center">
                       <Shield size={32} className="mx-auto text-gray-200 mb-3" />
@@ -7593,7 +7593,7 @@ export default function AttorneyDashboard() {
                       <div className="mt-4 grid sm:grid-cols-2 gap-2 text-left max-w-lg mx-auto">
                         {[
                           'We only take cases in Travis County and surrounding areas.',
-                          'John Smith does not take cases on Fridays — he is in court.',
+                          'John Smith does not take cases on Fridays â€” he is in court.',
                           'Personal injury cases under $25,000 in estimated damages are not worth our time.',
                           'If a caller mentions "already hired a lawyer", politely end the intake.',
                         ].map(ex => (
@@ -7665,7 +7665,7 @@ export default function AttorneyDashboard() {
                 </div>
               )}
 
-              {/* ── REVIEW QUEUE VIEW ── */}
+              {/* â”€â”€ REVIEW QUEUE VIEW â”€â”€ */}
               {intelligenceView === 'queue' && (
                 <div className="space-y-4">
                   {/* Filter bar */}
@@ -7685,7 +7685,7 @@ export default function AttorneyDashboard() {
                   </div>
 
                   {queueLoading ? (
-                    <div className="text-center py-12 text-gray-400 text-sm">Loading…</div>
+                    <div className="text-center py-12 text-gray-400 text-sm">Loadingâ€¦</div>
                   ) : reviewQueue.length === 0 ? (
                     <div className="text-center py-12">
                       <Check size={32} className="mx-auto text-green-300 mb-3" />
@@ -7789,7 +7789,7 @@ export default function AttorneyDashboard() {
                                     <AlertCircle size={11} /> Review this decision
                                   </button>
                                   {item.override_notes && (
-                                    <span className="text-xs text-gray-400">By {item.reviewed_by} · {timeAgo(item.reviewed_at)}</span>
+                                    <span className="text-xs text-gray-400">By {item.reviewed_by} Â· {timeAgo(item.reviewed_at)}</span>
                                   )}
                                 </div>
                               )
@@ -7808,11 +7808,11 @@ export default function AttorneyDashboard() {
                 </div>
               )}
 
-              {/* ── DECISION LOG VIEW ── */}
+              {/* â”€â”€ DECISION LOG VIEW â”€â”€ */}
               {intelligenceView === 'log' && (
                 <div className="space-y-3">
                   {logLoading ? (
-                    <div className="text-center py-12 text-gray-400 text-sm">Loading log…</div>
+                    <div className="text-center py-12 text-gray-400 text-sm">Loading logâ€¦</div>
                   ) : decisionLog.length === 0 ? (
                     <div className="text-center py-12">
                       <BookOpen size={32} className="mx-auto text-gray-200 mb-3" />
@@ -7827,7 +7827,7 @@ export default function AttorneyDashboard() {
                         <p className="text-sm text-gray-500">{decisionLog.length} decisions logged</p>
                         <div className="flex items-center gap-3 text-xs text-gray-400">
                           <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-green-400 inline-block" />90+ confident</span>
-                          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-400 inline-block" />70–89 ok</span>
+                          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-400 inline-block" />70â€“89 ok</span>
                           <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-red-400 inline-block" />&lt;70 review</span>
                         </div>
                       </div>
@@ -7852,7 +7852,7 @@ export default function AttorneyDashboard() {
                               </div>
                               <div className="text-right flex-shrink-0">
                                 <p className={`text-sm font-bold ${scoreColor(d.confidence_score||0)}`}>
-                                  {d.confidence_score != null ? `${d.confidence_score}%` : '—'}
+                                  {d.confidence_score != null ? `${d.confidence_score}%` : 'â€”'}
                                 </p>
                                 <p className="text-[10px] text-gray-300">{timeAgo(d.created_at)}</p>
                               </div>
@@ -7868,7 +7868,7 @@ export default function AttorneyDashboard() {
           );
         })()}
 
-        {/* ── Prospect Engine tab ── */}
+        {/* â”€â”€ Prospect Engine tab â”€â”€ */}
         {tab === 'prospect' && (() => {
           const PRACTICE_AREAS = [
             { value:'general',          label:'General Practice' },
@@ -7900,9 +7900,9 @@ export default function AttorneyDashboard() {
               {/* Sub-nav */}
               <div className="flex gap-1 bg-gray-100 p-1 rounded-xl w-fit">
                 {[
-                  { id:'search',    label:'🔍 Search Firms' },
-                  { id:'crm',       label:`📋 CRM (${crmProspects.length})` },
-                  { id:'followups', label:`⏰ Follow-ups${followups.length ? ` (${followups.length})` : ''}` },
+                  { id:'search',    label:'ðŸ” Search Firms' },
+                  { id:'crm',       label:`ðŸ“‹ CRM (${crmProspects.length})` },
+                  { id:'followups', label:`â° Follow-ups${followups.length ? ` (${followups.length})` : ''}` },
                 ].map(v => (
                   <button key={v.id} onClick={() => { setProspectView(v.id); if (v.id === 'crm' && !crmFetched) fetchCrm(); if (v.id === 'followups' && !followupFetched) fetchFollowups(); }}
                     className={`px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${
@@ -7913,7 +7913,7 @@ export default function AttorneyDashboard() {
                 ))}
               </div>
 
-              {/* ── SEARCH VIEW ── */}
+              {/* â”€â”€ SEARCH VIEW â”€â”€ */}
               {prospectView === 'search' && (
                 <div className="space-y-4">
                   {/* Search controls */}
@@ -7950,7 +7950,7 @@ export default function AttorneyDashboard() {
                     <button onClick={() => runProspectSearch({ page: 1 })} disabled={searchLoading}
                       className="flex items-center gap-2 px-5 py-2 bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold rounded-lg transition-colors disabled:opacity-50">
                       {searchLoading ? <Loader size={14} className="animate-spin" /> : <Search size={14} />}
-                      {searchLoading ? 'Searching…' : 'Search'}
+                      {searchLoading ? 'Searchingâ€¦' : 'Search'}
                     </button>
                     {searchError && (
                       <div className="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800 whitespace-pre-wrap">{searchError}</div>
@@ -8018,7 +8018,7 @@ export default function AttorneyDashboard() {
                                     </p>
                                   )}
                                   {r.contact_name && (
-                                    <p className="text-xs text-gray-500 mt-0.5">{r.contact_name}{r.contact_title ? ` · ${r.contact_title}` : ''}</p>
+                                    <p className="text-xs text-gray-500 mt-0.5">{r.contact_name}{r.contact_title ? ` Â· ${r.contact_title}` : ''}</p>
                                   )}
                                   {r.website && (
                                     <a href={r.website} target="_blank" rel="noreferrer"
@@ -8036,11 +8036,11 @@ export default function AttorneyDashboard() {
                       <div className="px-5 py-3 border-t border-gray-100 flex items-center gap-3">
                         <button onClick={() => runProspectSearch({ page: Math.max(1, prospectSearch.page - 1) })}
                           disabled={prospectSearch.page <= 1 || searchLoading}
-                          className="text-xs text-gray-500 hover:text-gray-800 disabled:opacity-30">← Prev</button>
+                          className="text-xs text-gray-500 hover:text-gray-800 disabled:opacity-30">â† Prev</button>
                         <span className="text-xs text-gray-400">Page {prospectSearch.page}</span>
                         <button onClick={() => { setProspectSearch(p => ({ ...p, page: p.page + 1 })); runProspectSearch({ page: prospectSearch.page + 1 }); }}
                           disabled={searchResults.length < 25 || searchLoading}
-                          className="text-xs text-gray-500 hover:text-gray-800 disabled:opacity-30">Next →</button>
+                          className="text-xs text-gray-500 hover:text-gray-800 disabled:opacity-30">Next â†’</button>
                       </div>
                     </div>
                   )}
@@ -8049,13 +8049,13 @@ export default function AttorneyDashboard() {
                     <div className="text-center py-12">
                       <Building2 size={32} className="mx-auto text-gray-200 mb-3" />
                       <p className="text-sm text-gray-400">Search for law firms above to find referral partners.</p>
-                      <p className="text-xs text-gray-300 mt-1">Powered by Apollo.io — requires APOLLO_API_KEY in Railway settings.</p>
+                      <p className="text-xs text-gray-300 mt-1">Powered by Apollo.io â€” requires APOLLO_API_KEY in Railway settings.</p>
                     </div>
                   )}
                 </div>
               )}
 
-              {/* ── CRM VIEW ── */}
+              {/* â”€â”€ CRM VIEW â”€â”€ */}
               {prospectView === 'crm' && (
                 <div className="space-y-4">
                   {/* Toolbar */}
@@ -8105,7 +8105,7 @@ export default function AttorneyDashboard() {
 
                   {/* Prospect list */}
                   {crmLoading ? (
-                    <div className="text-center py-12 text-gray-400 text-sm">Loading CRM…</div>
+                    <div className="text-center py-12 text-gray-400 text-sm">Loading CRMâ€¦</div>
                   ) : filteredCrm.length === 0 ? (
                     <div className="text-center py-12">
                       <UserCheck size={32} className="mx-auto text-gray-200 mb-3" />
@@ -8144,7 +8144,7 @@ export default function AttorneyDashboard() {
                                             <span className={`ml-1 text-[10px] px-1.5 py-0.5 rounded font-medium ${
                                               vr.deliverable ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-600'
                                             }`}>
-                                              {vr.deliverable ? '✓ deliverable' : '✗ undeliverable'}
+                                              {vr.deliverable ? 'âœ“ deliverable' : 'âœ— undeliverable'}
                                             </span>
                                           )}
                                         </span>
@@ -8172,7 +8172,7 @@ export default function AttorneyDashboard() {
                               <div className="border-t border-gray-100 px-4 py-4 space-y-3">
                                 {/* Info row */}
                                 <div className="grid sm:grid-cols-3 gap-3 text-xs text-gray-500">
-                                  {prospect.contact_name && <span><span className="font-medium text-gray-700">{prospect.contact_name}</span>{prospect.contact_title ? ` · ${prospect.contact_title}` : ''}</span>}
+                                  {prospect.contact_name && <span><span className="font-medium text-gray-700">{prospect.contact_name}</span>{prospect.contact_title ? ` Â· ${prospect.contact_title}` : ''}</span>}
                                   {prospect.phone && <span className="flex items-center gap-1"><Phone size={10} />{prospect.phone}</span>}
                                   {prospect.website && <a href={prospect.website} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-violet-600 hover:text-violet-800"><Globe size={10} />website</a>}
                                 </div>
@@ -8183,11 +8183,11 @@ export default function AttorneyDashboard() {
                                     <button onClick={() => verifyEmail(prospect.email)} disabled={vg}
                                       className="flex items-center gap-1.5 text-xs px-3 py-1.5 border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50">
                                       {vg ? <Loader size={11} className="animate-spin" /> : <UserCheck size={11} />}
-                                      {vg ? 'Verifying…' : 'Verify email'}
+                                      {vg ? 'Verifyingâ€¦' : 'Verify email'}
                                     </button>
                                     {vr && !vg && (
                                       <span className={`text-xs font-medium ${vr.deliverable ? 'text-green-600' : 'text-red-500'}`}>
-                                        {vr.deliverable ? `Deliverable · ${vr.score || ''}% score` : `Undeliverable · ${vr.reason || ''}`}
+                                        {vr.deliverable ? `Deliverable Â· ${vr.score || ''}% score` : `Undeliverable Â· ${vr.reason || ''}`}
                                       </span>
                                     )}
                                   </div>
@@ -8214,12 +8214,12 @@ export default function AttorneyDashboard() {
                                       <button onClick={() => composeDraft(prospect)} disabled={composing}
                                         className="flex items-center gap-1.5 text-xs px-3 py-1.5 border border-violet-200 bg-violet-50 text-violet-700 rounded-lg hover:bg-violet-100 disabled:opacity-50">
                                         {composing ? <Loader size={11} className="animate-spin" /> : <Sparkles size={11} />}
-                                        {composing ? 'Generating…' : 'Re-generate with AI'}
+                                        {composing ? 'Generatingâ€¦' : 'Re-generate with AI'}
                                       </button>
                                       <button onClick={() => sendToProspect(prospect)} disabled={sending || !draft?.subject || !draft?.body_html}
                                         className="flex items-center gap-1.5 text-xs px-4 py-1.5 bg-violet-600 hover:bg-violet-700 text-white font-semibold rounded-lg disabled:opacity-50">
                                         {sending ? <Loader size={11} className="animate-spin" /> : <Send size={11} />}
-                                        {sending ? 'Sending…' : 'Send email'}
+                                        {sending ? 'Sendingâ€¦' : 'Send email'}
                                       </button>
                                       <button onClick={() => setComposingFor(null)} className="text-xs text-gray-400 hover:text-gray-600">Cancel</button>
                                     </div>
@@ -8251,11 +8251,11 @@ export default function AttorneyDashboard() {
                 </div>
               )}
 
-              {/* ── FOLLOW-UPS VIEW ── */}
+              {/* â”€â”€ FOLLOW-UPS VIEW â”€â”€ */}
               {prospectView === 'followups' && (
                 <div className="space-y-3">
                   {!followupFetched ? (
-                    <div className="text-center py-12 text-gray-400 text-sm">Loading follow-ups…</div>
+                    <div className="text-center py-12 text-gray-400 text-sm">Loading follow-upsâ€¦</div>
                   ) : followups.length === 0 ? (
                     <div className="text-center py-12">
                       <Calendar size={32} className="mx-auto text-gray-200 mb-3" />
@@ -8268,7 +8268,7 @@ export default function AttorneyDashboard() {
                         <div className="flex items-start justify-between gap-3">
                           <div>
                             <p className="text-sm font-semibold text-gray-900">{f.firm_name}</p>
-                            <p className="text-xs text-gray-500 mt-0.5">{f.email || 'No email'}{f.city ? ` · ${f.city}` : ''}{f.state ? `, ${f.state}` : ''}</p>
+                            <p className="text-xs text-gray-500 mt-0.5">{f.email || 'No email'}{f.city ? ` Â· ${f.city}` : ''}{f.state ? `, ${f.state}` : ''}</p>
                             <p className="text-xs text-orange-600 font-medium mt-1 flex items-center gap-1">
                               <Calendar size={10} />
                               Follow-up was due {timeAgo(f.follow_up_at)}
@@ -8294,16 +8294,16 @@ export default function AttorneyDashboard() {
           );
         })()}
 
-        {/* ── Home Overview Tab ── */}
+        {/* â”€â”€ Home Overview Tab â”€â”€ */}
         {tab === 'home' && (
           <div className="space-y-4">
             {/* Stat cards */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {[
-                { label: 'New leads', value: stats?.new_count ?? '—', sub: 'unclaimed', color: 'violet' },
-                { label: 'My leads', value: stats?.my_claimed ?? '—', sub: 'claimed by me', color: 'blue' },
-                { label: 'This week', value: stats?.this_week ?? '—', sub: 'all new leads', color: 'green' },
-                { label: 'My week', value: stats?.my_week ?? '—', sub: 'I claimed', color: 'orange' },
+                { label: 'New leads', value: stats?.new_count ?? 'â€”', sub: 'unclaimed', color: 'violet' },
+                { label: 'My leads', value: stats?.my_claimed ?? 'â€”', sub: 'claimed by me', color: 'blue' },
+                { label: 'This week', value: stats?.this_week ?? 'â€”', sub: 'all new leads', color: 'green' },
+                { label: 'My week', value: stats?.my_week ?? 'â€”', sub: 'I claimed', color: 'orange' },
               ].map(card => (
                 <div key={card.label} className={`bg-white rounded-2xl border border-gray-200 shadow-sm p-4 flex flex-col gap-1`}>
                   <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">{card.label}</p>
@@ -8317,7 +8317,7 @@ export default function AttorneyDashboard() {
               ))}
             </div>
 
-            {/* ── Morning Briefing (Feature 33) ── */}
+            {/* â”€â”€ Morning Briefing (Feature 33) â”€â”€ */}
             {(() => {
               // Read every list through a defaulted local. The null check on
               // `briefing` alone was not enough: a partial or error response is
@@ -8345,7 +8345,7 @@ export default function AttorneyDashboard() {
                 }`}>
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-2">
-                      <span className="text-base">🌅</span>
+                      <span className="text-base">ðŸŒ…</span>
                       <p className="text-sm font-bold text-gray-900">Morning Briefing</p>
                       {briefing && totalItems > 0 && (
                         <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
@@ -8362,20 +8362,20 @@ export default function AttorneyDashboard() {
                       onClick={() => { setBriefingFetched(false); fetchBriefing(); }}
                       disabled={briefingLoading}
                       className="text-[10px] text-gray-400 hover:text-gray-600 disabled:opacity-40 transition">
-                      {briefingLoading ? '…' : '↻ Refresh'}
+                      {briefingLoading ? 'â€¦' : 'â†» Refresh'}
                     </button>
                   </div>
 
                   {briefingLoading && !briefing && (
                     <div className="flex items-center gap-2 py-3">
                       <div className="w-4 h-4 border-2 border-violet-400 border-t-transparent rounded-full animate-spin flex-shrink-0" />
-                      <p className="text-xs text-gray-400">Loading your briefing…</p>
+                      <p className="text-xs text-gray-400">Loading your briefingâ€¦</p>
                     </div>
                   )}
 
                   {briefing && totalItems === 0 && (
                     <p className="text-sm text-gray-500">
-                      You're all caught up — no overdue tasks, no urgent SOL deadlines, and no uncontacted leads. Keep it up! ✅
+                      You're all caught up â€” no overdue tasks, no urgent SOL deadlines, and no uncontacted leads. Keep it up! âœ…
                     </p>
                   )}
 
@@ -8386,17 +8386,17 @@ export default function AttorneyDashboard() {
                       {bOverdue.length > 0 && (
                         <div>
                           <p className="text-[10px] font-bold text-red-500 uppercase tracking-wide mb-1.5">
-                            🔴 Overdue Tasks ({bOverdue.length})
+                            ðŸ”´ Overdue Tasks ({bOverdue.length})
                           </p>
                           <div className="space-y-1.5">
                             {bOverdue.slice(0, 3).map(t => (
                               <div key={t.id} className="flex items-start gap-2 text-xs">
-                                <span className="flex-shrink-0 mt-0.5 text-red-500">⚠</span>
+                                <span className="flex-shrink-0 mt-0.5 text-red-500">âš </span>
                                 <div className="flex-1 min-w-0">
                                   <span className="font-semibold text-gray-800">{t.title}</span>
-                                  {t.caller_name && <span className="text-gray-400"> — {t.caller_name}</span>}
+                                  {t.caller_name && <span className="text-gray-400"> â€” {t.caller_name}</span>}
                                   <span className="text-red-400 ml-1">
-                                    · was due {new Date(t.due_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                                    Â· was due {new Date(t.due_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
                                   </span>
                                 </div>
                               </div>
@@ -8412,7 +8412,7 @@ export default function AttorneyDashboard() {
                       {bSol.length > 0 && (
                         <div>
                           <p className="text-[10px] font-bold text-red-500 uppercase tracking-wide mb-1.5">
-                            ⚖️ SOL Expiring Soon ({bSol.length})
+                            âš–ï¸ SOL Expiring Soon ({bSol.length})
                           </p>
                           <div className="space-y-1.5">
                             {bSol.map(s => (
@@ -8436,14 +8436,14 @@ export default function AttorneyDashboard() {
                       {bHot.length > 0 && (
                         <div>
                           <p className="text-[10px] font-bold text-orange-500 uppercase tracking-wide mb-1.5">
-                            🔥 Hot Alerts ({bHot.length})
+                            ðŸ”¥ Hot Alerts ({bHot.length})
                           </p>
                           <div className="space-y-1.5">
                             {bHot.slice(0, 3).map(a => (
                               <div key={a.id} className="flex items-start gap-2 text-xs">
-                                <span className="flex-shrink-0 mt-0.5">🔥</span>
+                                <span className="flex-shrink-0 mt-0.5">ðŸ”¥</span>
                                 <span className="font-semibold text-gray-800">{a.caller_name || 'Lead'}</span>
-                                <span className="text-gray-400">score {a.score} · {Math.round(a.age_hours)}h without contact</span>
+                                <span className="text-gray-400">score {a.score} Â· {Math.round(a.age_hours)}h without contact</span>
                               </div>
                             ))}
                           </div>
@@ -8454,12 +8454,12 @@ export default function AttorneyDashboard() {
                       {bUncontacted.length > 0 && (
                         <div>
                           <p className="text-[10px] font-bold text-amber-600 uppercase tracking-wide mb-1.5">
-                            📞 Needs First Contact ({bUncontacted.length})
+                            ðŸ“ž Needs First Contact ({bUncontacted.length})
                           </p>
                           <div className="space-y-1.5">
                             {bUncontacted.map(l => (
                               <div key={l.lead_token} className="flex items-start gap-2 text-xs">
-                                <span className="flex-shrink-0 mt-0.5 text-amber-500">○</span>
+                                <span className="flex-shrink-0 mt-0.5 text-amber-500">â—‹</span>
                                 <span className="font-semibold text-gray-800">{l.caller_name || 'Lead'}</span>
                                 {l.case_type && <span className="text-gray-400">{l.case_type}</span>}
                                 <span className="text-gray-300 ml-auto flex-shrink-0">{Math.round(l.age_hours)}h ago</span>
@@ -8473,14 +8473,14 @@ export default function AttorneyDashboard() {
                       {bToday.length > 0 && bOverdue.length === 0 && (
                         <div>
                           <p className="text-[10px] font-bold text-blue-500 uppercase tracking-wide mb-1.5">
-                            📋 Due Today ({bToday.length})
+                            ðŸ“‹ Due Today ({bToday.length})
                           </p>
                           <div className="space-y-1.5">
                             {bToday.slice(0, 3).map(t => (
                               <div key={t.id} className="flex items-start gap-2 text-xs">
-                                <span className="flex-shrink-0 mt-0.5 text-blue-400">◇</span>
+                                <span className="flex-shrink-0 mt-0.5 text-blue-400">â—‡</span>
                                 <span className="font-semibold text-gray-800">{t.title}</span>
-                                {t.caller_name && <span className="text-gray-400"> — {t.caller_name}</span>}
+                                {t.caller_name && <span className="text-gray-400"> â€” {t.caller_name}</span>}
                               </div>
                             ))}
                           </div>
@@ -8492,25 +8492,25 @@ export default function AttorneyDashboard() {
                         {bOverdue.length + bToday.length > 0 && (
                           <button onClick={() => { setTab('enterprise'); setEnterpriseView('tasks'); }}
                             className="text-[10px] px-2.5 py-1 bg-white border border-gray-200 text-gray-600 rounded-lg hover:border-violet-300 hover:text-violet-600 font-semibold transition">
-                            View Tasks →
+                            View Tasks â†’
                           </button>
                         )}
                         {bSol.length > 0 && (
                           <button onClick={() => { setTab('enterprise'); setEnterpriseView('sol'); }}
                             className="text-[10px] px-2.5 py-1 bg-white border border-gray-200 text-gray-600 rounded-lg hover:border-violet-300 hover:text-violet-600 font-semibold transition">
-                            SOL Tracker →
+                            SOL Tracker â†’
                           </button>
                         )}
                         {bHot.length > 0 && (
                           <button onClick={() => { setTab('enterprise'); setEnterpriseView('hotalerts'); }}
                             className="text-[10px] px-2.5 py-1 bg-white border border-gray-200 text-gray-600 rounded-lg hover:border-violet-300 hover:text-violet-600 font-semibold transition">
-                            Hot Alerts →
+                            Hot Alerts â†’
                           </button>
                         )}
                         {bUncontacted.length > 0 && (
                           <button onClick={() => setTab('mine')}
                             className="text-[10px] px-2.5 py-1 bg-white border border-gray-200 text-gray-600 rounded-lg hover:border-violet-300 hover:text-violet-600 font-semibold transition">
-                            My Leads →
+                            My Leads â†’
                           </button>
                         )}
                       </div>
@@ -8581,7 +8581,7 @@ export default function AttorneyDashboard() {
                         </div>
                         <div className="min-w-0">
                           <p className="text-sm font-medium text-gray-800 truncate">{appt.name || 'Client'}</p>
-                          <p className="text-xs text-violet-600">{appt.appt_day}{appt.appt_time ? ` · ${appt.appt_time}` : ''}</p>
+                          <p className="text-xs text-violet-600">{appt.appt_day}{appt.appt_time ? ` Â· ${appt.appt_time}` : ''}</p>
                         </div>
                       </div>
                     ))}
@@ -8614,7 +8614,7 @@ export default function AttorneyDashboard() {
 
         {/* Lead list */}
         {tab !== 'home' && tab !== 'voicemail' && tab !== 'phone' && tab !== 'vip' && tab !== 'connectors' && tab !== 'lawbot' && tab !== 'billing' && tab !== 'audit' && tab !== 'fleet' && tab !== 'outreach' && tab !== 'prospect' && tab !== 'intelligence' && tab !== 'custom' && tab !== 'widget' && (loading ? (
-          <div className="text-center py-16 text-gray-400 text-sm">Loading leads…</div>
+          <div className="text-center py-16 text-gray-400 text-sm">Loading leadsâ€¦</div>
         ) : displayLeads.length === 0 ? (
           <div className="text-center py-16">
             <p className="text-gray-400 text-sm">
@@ -8657,7 +8657,7 @@ export default function AttorneyDashboard() {
                           <Clock size={11} />
                           {timeAgo(lead.created_at || Date.now())}
                           {isMine && lead.claimed_at && (
-                            <span className="ml-2 text-violet-500 font-medium">· Claimed by you</span>
+                            <span className="ml-2 text-violet-500 font-medium">Â· Claimed by you</span>
                           )}
                         </div>
                       </div>
@@ -8669,7 +8669,7 @@ export default function AttorneyDashboard() {
                           onClick={() => claim(lead.lead_token)}
                           disabled={claiming === lead.lead_token}
                           className="px-4 py-1.5 bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold rounded-lg transition-colors disabled:opacity-50">
-                          {claiming === lead.lead_token ? 'Claiming…' : 'Claim'}
+                          {claiming === lead.lead_token ? 'Claimingâ€¦' : 'Claim'}
                         </button>
                       )}
                       <button
@@ -8728,13 +8728,13 @@ export default function AttorneyDashboard() {
                                 weekday: 'long', month: 'long', day: 'numeric',
                                 hour: 'numeric', minute: '2-digit', hour12: true,
                               })}
-                              <span className="ml-2 text-xs font-normal text-violet-500">· Calendar invite sent</span>
+                              <span className="ml-2 text-xs font-normal text-violet-500">Â· Calendar invite sent</span>
                             </p>
                           </div>
                         ) : lead.appt_day ? (
                           <div>
                             <p className="text-xs font-semibold text-gray-500 mb-1">Preferred appointment</p>
-                            <p className="text-sm text-gray-700">{lead.appt_day}{lead.appt_time ? ` · ${lead.appt_time}` : ''}</p>
+                            <p className="text-sm text-gray-700">{lead.appt_day}{lead.appt_time ? ` Â· ${lead.appt_time}` : ''}</p>
                           </div>
                         ) : null}
                         {lead.appt_matter && (
@@ -8762,7 +8762,7 @@ export default function AttorneyDashboard() {
                         )}
                       </div>
 
-                      {/* ⚡ Reasoning Engine block */}
+                      {/* âš¡ Reasoning Engine block */}
                       {(() => {
                         let r = null;
                         try { if (lead.reasoning_json) r = JSON.parse(lead.reasoning_json); } catch { /* ignore */ }
@@ -8855,7 +8855,7 @@ export default function AttorneyDashboard() {
                         );
                       })()}
 
-                      {/* ── Evidence Examination Panel ── */}
+                      {/* â”€â”€ Evidence Examination Panel â”€â”€ */}
                       {(() => {
                         const lid = lead.id;
                         const items = evidenceItems[lid] || [];
@@ -8881,7 +8881,7 @@ export default function AttorneyDashboard() {
                         return (
                           <div className="space-y-2">
                             <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide flex items-center gap-1.5">
-                              📸 Evidence Analysis
+                              ðŸ“¸ Evidence Analysis
                             </p>
                             {/* Drop zone */}
                             <div
@@ -8890,7 +8890,7 @@ export default function AttorneyDashboard() {
                               onDrop={handleDrop}
                               className={`relative flex flex-col items-center justify-center gap-1.5 border-2 border-dashed rounded-xl py-4 px-3 transition-colors text-center ${dragging ? 'border-violet-400 bg-violet-50' : 'border-gray-200 hover:border-violet-300 hover:bg-violet-50/50'}`}>
                               {uploading ? (
-                                <p className="text-xs text-violet-600 font-medium animate-pulse">Examining evidence…</p>
+                                <p className="text-xs text-violet-600 font-medium animate-pulse">Examining evidenceâ€¦</p>
                               ) : (
                                 <>
                                   <p className="text-xs font-medium text-gray-500">Drop a photo or video frame here</p>
@@ -8898,7 +8898,7 @@ export default function AttorneyDashboard() {
                                     or click to upload
                                     <input type="file" accept="image/*,video/*" className="hidden" onChange={handleFile} />
                                   </label>
-                                  <p className="text-[10px] text-gray-400">JPEG, PNG, WEBP · MP4, MOV, AVI · up to 50 MB</p>
+                                  <p className="text-[10px] text-gray-400">JPEG, PNG, WEBP Â· MP4, MOV, AVI Â· up to 50 MB</p>
                                 </>
                               )}
                             </div>
@@ -8942,7 +8942,7 @@ export default function AttorneyDashboard() {
                                       <div>
                                         <p className="text-[10px] font-bold text-green-700 uppercase tracking-wide mb-1">Found</p>
                                         <ul className="space-y-0.5">
-                                          {found.map((f, fi) => <li key={fi} className="text-[11px] text-gray-700 flex gap-1"><span className="text-green-500 flex-shrink-0">✓</span>{f}</li>)}
+                                          {found.map((f, fi) => <li key={fi} className="text-[11px] text-gray-700 flex gap-1"><span className="text-green-500 flex-shrink-0">âœ“</span>{f}</li>)}
                                         </ul>
                                       </div>
                                     )}
@@ -8950,7 +8950,7 @@ export default function AttorneyDashboard() {
                                       <div>
                                         <p className="text-[10px] font-bold text-amber-700 uppercase tracking-wide mb-1">Missing / Not Visible</p>
                                         <ul className="space-y-0.5">
-                                          {missing.map((m, mi) => <li key={mi} className="text-[11px] text-amber-800 flex gap-1"><span className="flex-shrink-0">⚠</span>{m}</li>)}
+                                          {missing.map((m, mi) => <li key={mi} className="text-[11px] text-amber-800 flex gap-1"><span className="flex-shrink-0">âš </span>{m}</li>)}
                                         </ul>
                                       </div>
                                     )}
@@ -8958,7 +8958,7 @@ export default function AttorneyDashboard() {
                                       <div>
                                         <p className="text-[10px] font-bold text-red-600 uppercase tracking-wide mb-1">Flagged for Attorney Review</p>
                                         <ul className="space-y-0.5">
-                                          {flagged.map((f, fi) => <li key={fi} className="text-[11px] text-red-700 flex gap-1"><span className="flex-shrink-0">🚩</span>{f}</li>)}
+                                          {flagged.map((f, fi) => <li key={fi} className="text-[11px] text-red-700 flex gap-1"><span className="flex-shrink-0">ðŸš©</span>{f}</li>)}
                                         </ul>
                                       </div>
                                     )}
@@ -8966,7 +8966,7 @@ export default function AttorneyDashboard() {
                                       <div>
                                         <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wide mb-1">Quality Issues</p>
                                         <ul className="space-y-0.5">
-                                          {quality.map((q, qi) => <li key={qi} className="text-[11px] text-gray-500 flex gap-1"><span className="flex-shrink-0">·</span>{q}</li>)}
+                                          {quality.map((q, qi) => <li key={qi} className="text-[11px] text-gray-500 flex gap-1"><span className="flex-shrink-0">Â·</span>{q}</li>)}
                                         </ul>
                                       </div>
                                     )}
@@ -9002,7 +9002,7 @@ export default function AttorneyDashboard() {
                         </div>
                       )}
 
-                      {/* ── Mine-tab: Status + Notes ── */}
+                      {/* â”€â”€ Mine-tab: Status + Notes â”€â”€ */}
                       {isMine && (
                         <div className="border-t border-gray-100 pt-3 space-y-3">
                           {/* Status chips */}
@@ -9041,7 +9041,7 @@ export default function AttorneyDashboard() {
                                 setLeadNotes(p => ({ ...p, [lead.lead_token]: e.target.value }));
                                 setLeadNotesDirty(p => ({ ...p, [lead.lead_token]: true }));
                               }}
-                              placeholder="Add private notes about this lead…"
+                              placeholder="Add private notes about this leadâ€¦"
                               className="w-full text-sm border border-gray-200 rounded-xl px-3 py-2 resize-none focus:outline-none focus:ring-2 focus:ring-violet-300 bg-gray-50 placeholder-gray-300"
                             />
                             {leadNotesDirty[lead.lead_token] && (
@@ -9057,7 +9057,7 @@ export default function AttorneyDashboard() {
                         </div>
                       )}
 
-                      {/* ── Tags ── */}
+                      {/* â”€â”€ Tags â”€â”€ */}
                       {(() => {
                         const token   = lead.lead_token;
                         const current = leadTags[token] ?? (lead.tags || []);
@@ -9070,7 +9070,7 @@ export default function AttorneyDashboard() {
                                 <span key={t} className="inline-flex items-center gap-1 text-xs px-2 py-0.5 bg-violet-50 text-violet-700 border border-violet-200 rounded-full">
                                   {t}
                                   <button onClick={() => removeTag(token, current, t)}
-                                    className="text-violet-400 hover:text-violet-700 leading-none ml-0.5">×</button>
+                                    className="text-violet-400 hover:text-violet-700 leading-none ml-0.5">Ã—</button>
                                 </span>
                               ))}
                               <input
@@ -9080,26 +9080,26 @@ export default function AttorneyDashboard() {
                                 onKeyDown={e => {
                                   if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag(token, current, input); }
                                 }}
-                                placeholder={current.length ? '+ tag' : 'Add tag…'}
+                                placeholder={current.length ? '+ tag' : 'Add tagâ€¦'}
                                 className="text-xs border-none outline-none bg-transparent placeholder-gray-300 w-20 min-w-0"
                               />
-                              {tagSaving[token] && <span className="text-xs text-gray-300">saving…</span>}
+                              {tagSaving[token] && <span className="text-xs text-gray-300">savingâ€¦</span>}
                             </div>
                           </div>
                         );
                       })()}
 
-                      {/* ── Activity Timeline (always visible when expanded) ── */}
+                      {/* â”€â”€ Activity Timeline (always visible when expanded) â”€â”€ */}
                       {(() => {
                         const TOKEN_META = {
-                          created:       { icon: '🟢', label: 'Received',   color: 'text-green-600' },
-                          status_change: { icon: '🔄', label: 'Status',     color: 'text-blue-600'  },
-                          assignment:    { icon: '👤', label: 'Assigned',   color: 'text-violet-600'},
-                          score:         { icon: '🎯', label: 'Scored',     color: 'text-amber-600' },
-                          note:          { icon: '📝', label: 'Note',       color: 'text-gray-600'  },
-                          outreach:      { icon: '📤', label: 'Outreach',   color: 'text-indigo-600'},
-                          followup:      { icon: '🔔', label: 'Follow-up',  color: 'text-orange-600'},
-                          conflict:      { icon: '⚠️', label: 'Conflict',   color: 'text-red-600'   },
+                          created:       { icon: 'ðŸŸ¢', label: 'Received',   color: 'text-green-600' },
+                          status_change: { icon: 'ðŸ”„', label: 'Status',     color: 'text-blue-600'  },
+                          assignment:    { icon: 'ðŸ‘¤', label: 'Assigned',   color: 'text-violet-600'},
+                          score:         { icon: 'ðŸŽ¯', label: 'Scored',     color: 'text-amber-600' },
+                          note:          { icon: 'ðŸ“', label: 'Note',       color: 'text-gray-600'  },
+                          outreach:      { icon: 'ðŸ“¤', label: 'Outreach',   color: 'text-indigo-600'},
+                          followup:      { icon: 'ðŸ””', label: 'Follow-up',  color: 'text-orange-600'},
+                          conflict:      { icon: 'âš ï¸', label: 'Conflict',   color: 'text-red-600'   },
                         };
                         const events = leadTimeline[lead.lead_token] || [];
                         const loading = timelineFetching[lead.lead_token];
@@ -9108,7 +9108,7 @@ export default function AttorneyDashboard() {
                             <p className="text-xs font-semibold text-gray-500 mb-2">Activity Timeline</p>
                             {loading && !events.length ? (
                               <div className="flex items-center gap-2 text-xs text-gray-400 py-2">
-                                <Loader size={11} className="animate-spin" /> Loading…
+                                <Loader size={11} className="animate-spin" /> Loadingâ€¦
                               </div>
                             ) : (
                               <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
@@ -9116,17 +9116,17 @@ export default function AttorneyDashboard() {
                                   <p className="text-xs text-gray-400 italic">No activity yet.</p>
                                 )}
                                 {events.map(ev => {
-                                  const meta = TOKEN_META[ev.note_type] || { icon: '•', label: ev.note_type, color: 'text-gray-500' };
+                                  const meta = TOKEN_META[ev.note_type] || { icon: 'â€¢', label: ev.note_type, color: 'text-gray-500' };
                                   const evDate = new Date(ev.created_at);
                                   return (
                                     <div key={ev.id} className="flex items-start gap-2 text-xs">
                                       <span className="flex-shrink-0 w-5 text-center mt-0.5">{meta.icon}</span>
                                       <div className="min-w-0 flex-1">
                                         <span className={`font-medium ${meta.color}`}>{meta.label}</span>
-                                        {' · '}
+                                        {' Â· '}
                                         <span className="text-gray-700">{ev.body}</span>
                                         {ev.attorney_name && (
-                                          <span className="text-gray-400"> — {ev.attorney_name}</span>
+                                          <span className="text-gray-400"> â€” {ev.attorney_name}</span>
                                         )}
                                       </div>
                                       <span className="flex-shrink-0 text-gray-300 whitespace-nowrap">
@@ -9149,8 +9149,8 @@ export default function AttorneyDashboard() {
                                         ? 'bg-green-50 text-green-700 border-green-200'
                                         : 'bg-gray-50 text-gray-400 border-gray-200 hover:border-violet-200 hover:text-violet-600'
                                     }`}
-                                    title={ev.client_visible ? 'Visible to client — click to hide' : 'Click to show to client'}>
-                                    {ev.client_visible ? '👁 Client can see' : '🙈 Hidden from client'}
+                                    title={ev.client_visible ? 'Visible to client â€” click to hide' : 'Click to show to client'}>
+                                    {ev.client_visible ? 'ðŸ‘ Client can see' : 'ðŸ™ˆ Hidden from client'}
                                   </button>
                                   <span className="text-xs text-gray-400 truncate flex-1">{ev.body?.slice(0, 40)}</span>
                                 </div>
@@ -9163,21 +9163,21 @@ export default function AttorneyDashboard() {
                                 value={timelineNoteText[lead.lead_token] || ''}
                                 onChange={e => setTimelineNoteText(p => ({ ...p, [lead.lead_token]: e.target.value }))}
                                 onKeyDown={e => { if (e.key === 'Enter') postLeadNote(lead.lead_token); }}
-                                placeholder="Add a note…"
+                                placeholder="Add a noteâ€¦"
                                 className="flex-1 text-xs border border-gray-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-300 bg-gray-50 placeholder-gray-300"
                               />
                               <button
                                 onClick={() => postLeadNote(lead.lead_token)}
                                 disabled={!timelineNoteText[lead.lead_token]?.trim() || timelineNoteSaving[lead.lead_token]}
                                 className="px-3 py-1.5 text-xs bg-violet-600 text-white font-semibold rounded-lg hover:bg-violet-700 disabled:opacity-40 transition-colors">
-                                {timelineNoteSaving[lead.lead_token] ? '…' : 'Add'}
+                                {timelineNoteSaving[lead.lead_token] ? 'â€¦' : 'Add'}
                               </button>
                             </div>
                           </div>
                         );
                       })()}
 
-                      {/* ── Portal Link (Feature 16) ── */}
+                      {/* â”€â”€ Portal Link (Feature 16) â”€â”€ */}
                       {(() => {
                         const links = leadPortalLinks[lead.lead_token];
                         const creating = portalLinkCreating[lead.lead_token];
@@ -9192,7 +9192,7 @@ export default function AttorneyDashboard() {
                                 }}
                                 disabled={creating}
                                 className="text-xs px-2.5 py-1 bg-violet-100 text-violet-700 font-semibold rounded-lg hover:bg-violet-200 disabled:opacity-40 transition">
-                                {creating ? 'Creating…' : '🔗 Create & Copy Link'}
+                                {creating ? 'Creatingâ€¦' : 'ðŸ”— Create & Copy Link'}
                               </button>
                             </div>
                             {links && links.length > 0 && (
@@ -9200,7 +9200,7 @@ export default function AttorneyDashboard() {
                                 {links.slice(0, 3).map(l => (
                                   <div key={l.id} className={`flex items-center gap-2 text-xs ${l.revoked ? 'opacity-40' : ''}`}>
                                     <span className="flex-1 font-mono text-gray-500 truncate">
-                                      /portal/{l.access_token?.slice(0, 12)}…
+                                      /portal/{l.access_token?.slice(0, 12)}â€¦
                                     </span>
                                     <span className="text-gray-400">{l.access_count || 0} views</span>
                                     {!l.revoked && (
@@ -9222,7 +9222,7 @@ export default function AttorneyDashboard() {
                         );
                       })()}
 
-                      {/* ── AI Case Brief (Feature 28) ── */}
+                      {/* â”€â”€ AI Case Brief (Feature 28) â”€â”€ */}
                       {(() => {
                         const token    = lead.lead_token;
                         const brief    = leadBriefs[token];
@@ -9239,10 +9239,10 @@ export default function AttorneyDashboard() {
                           <div className="border-t border-gray-100 pt-3">
                             <div className="flex items-center justify-between mb-2">
                               <p className="text-xs font-semibold text-gray-500 flex items-center gap-1.5">
-                                🧠 AI Case Brief
+                                ðŸ§  AI Case Brief
                                 {hasBrief && brief.created_at && (
                                   <span className="text-gray-300 font-normal">
-                                    · {new Date(brief.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                                    Â· {new Date(brief.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
                                   </span>
                                 )}
                               </p>
@@ -9259,8 +9259,8 @@ export default function AttorneyDashboard() {
                                   disabled={genning}
                                   className="text-xs px-2.5 py-1 bg-violet-600 text-white font-semibold rounded-lg hover:bg-violet-700 disabled:opacity-50 transition flex items-center gap-1">
                                   {genning ? (
-                                    <><div className="w-3 h-3 border border-white border-t-transparent rounded-full animate-spin" /> Generating…</>
-                                  ) : hasBrief ? '↺ Regenerate' : '✦ Generate Brief'}
+                                    <><div className="w-3 h-3 border border-white border-t-transparent rounded-full animate-spin" /> Generatingâ€¦</>
+                                  ) : hasBrief ? 'â†º Regenerate' : 'âœ¦ Generate Brief'}
                                 </button>
                               </div>
                             </div>
@@ -9268,14 +9268,14 @@ export default function AttorneyDashboard() {
                             {loading && !hasBrief && (
                               <div className="flex items-center gap-2 text-xs text-gray-400 py-2">
                                 <div className="w-3 h-3 border border-gray-300 border-t-violet-500 rounded-full animate-spin" />
-                                Loading brief…
+                                Loading briefâ€¦
                               </div>
                             )}
 
                             {genning && !hasBrief && (
                               <div className="bg-violet-50 border border-violet-100 rounded-xl p-4 text-center">
                                 <div className="w-5 h-5 border-2 border-violet-300 border-t-violet-600 rounded-full animate-spin mx-auto mb-2" />
-                                <p className="text-xs text-violet-700 font-medium">Analyzing intake + conversation history…</p>
+                                <p className="text-xs text-violet-700 font-medium">Analyzing intake + conversation historyâ€¦</p>
                               </div>
                             )}
 
@@ -9297,7 +9297,7 @@ export default function AttorneyDashboard() {
                                   )}
                                   {brief.estimated_value && (
                                     <span className="text-xs px-2.5 py-1 rounded-full font-semibold bg-green-50 text-green-700 border border-green-200">
-                                      💰 {brief.estimated_value}
+                                      ðŸ’° {brief.estimated_value}
                                     </span>
                                   )}
                                 </div>
@@ -9317,7 +9317,7 @@ export default function AttorneyDashboard() {
                                     <ul className="space-y-1">
                                       {brief.key_facts.map((f, i) => (
                                         <li key={i} className="flex items-start gap-1.5 text-xs text-gray-700">
-                                          <span className="text-violet-400 flex-shrink-0 mt-0.5">•</span>
+                                          <span className="text-violet-400 flex-shrink-0 mt-0.5">â€¢</span>
                                           {f}
                                         </li>
                                       ))}
@@ -9332,7 +9332,7 @@ export default function AttorneyDashboard() {
                                     <ul className="space-y-1">
                                       {brief.red_flags.map((f, i) => (
                                         <li key={i} className="flex items-start gap-1.5 text-xs text-red-700">
-                                          <span className="flex-shrink-0 mt-0.5">⚠</span>
+                                          <span className="flex-shrink-0 mt-0.5">âš </span>
                                           {f}
                                         </li>
                                       ))}
@@ -9381,7 +9381,7 @@ export default function AttorneyDashboard() {
                         );
                       })()}
 
-                      {/* ── SOL Tracker (Feature 31) ── */}
+                      {/* â”€â”€ SOL Tracker (Feature 31) â”€â”€ */}
                       {(() => {
                         const token   = lead.lead_token;
                         const sol     = leadSols[token];
@@ -9415,7 +9415,7 @@ export default function AttorneyDashboard() {
                           <div className={`mt-3 border rounded-xl p-4 ${urgency ? urgencyStyle[urgency] : 'border-gray-100 bg-gray-50'}`}>
                             <div className="flex items-center justify-between mb-3">
                               <div className="flex items-center gap-2">
-                                <span className="text-sm font-bold text-gray-800">⚖️ SOL Tracker</span>
+                                <span className="text-sm font-bold text-gray-800">âš–ï¸ SOL Tracker</span>
                                 {sol?.sol_deadline && urgency && (
                                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${badgeStyle[urgency]}`}>
                                     {urgency === 'expired' ? 'EXPIRED'
@@ -9542,7 +9542,7 @@ export default function AttorneyDashboard() {
                                   onClick={() => saveLeadSol(token)}
                                   disabled={saving || (!editing.sol_deadline && !editing.incident_date)}
                                   className="w-full py-2 bg-violet-600 text-white text-xs font-bold rounded-lg hover:bg-violet-700 disabled:opacity-50 transition">
-                                  {saving ? 'Saving…' : 'Save SOL Deadline'}
+                                  {saving ? 'Savingâ€¦' : 'Save SOL Deadline'}
                                 </button>
                               </div>
                             )}
@@ -9550,19 +9550,19 @@ export default function AttorneyDashboard() {
                         );
                       })()}
 
-                      {/* ── Quick Outreach (Feature 32) ── */}
+                      {/* â”€â”€ Quick Outreach (Feature 32) â”€â”€ */}
                       {(() => {
                         const token    = lead.lead_token;
                         const history  = leadOutreach[token];
                         const draft    = quickDraft[token] || { channel: 'sms', body: '', subject: '' };
                         const sending  = quickSending[token];
                         const sentMsg  = quickSent[token];
-                        const chanLabels = { sms: '📱 SMS', email: '📧 Email', note: '📝 Note' };
+                        const chanLabels = { sms: 'ðŸ“± SMS', email: 'ðŸ“§ Email', note: 'ðŸ“ Note' };
 
                         return (
                           <div className="mt-3 bg-white rounded-xl border border-gray-100 p-4">
                             <div className="flex items-center justify-between mb-3">
-                              <span className="text-sm font-bold text-gray-800">📤 Quick Outreach</span>
+                              <span className="text-sm font-bold text-gray-800">ðŸ“¤ Quick Outreach</span>
                               {!history && (
                                 <button
                                   onClick={() => fetchLeadOutreach(token)}
@@ -9626,7 +9626,7 @@ export default function AttorneyDashboard() {
                               rows={3}
                               value={draft.body}
                               onChange={e => setQuickDraft(prev => ({ ...prev, [token]: { ...draft, body: e.target.value } }))}
-                              placeholder={draft.channel === 'note' ? 'Add an internal note…' : `Type your ${draft.channel === 'email' ? 'email' : 'SMS'} message… use {name}, {caseType}`}
+                              placeholder={draft.channel === 'note' ? 'Add an internal noteâ€¦' : `Type your ${draft.channel === 'email' ? 'email' : 'SMS'} messageâ€¦ use {name}, {caseType}`}
                               className="w-full border border-gray-200 rounded-lg px-3 py-2 text-xs resize-none focus:outline-none focus:ring-2 focus:ring-violet-400 mb-2" />
 
                             {/* Send row */}
@@ -9635,9 +9635,9 @@ export default function AttorneyDashboard() {
                                 onClick={() => sendQuickOutreach(token, lead)}
                                 disabled={sending || !draft.body?.trim()}
                                 className="flex-1 py-2 bg-violet-600 text-white text-xs font-bold rounded-lg hover:bg-violet-700 disabled:opacity-50 transition">
-                                {sending ? 'Sending…' : `Send ${chanLabels[draft.channel]}`}
+                                {sending ? 'Sendingâ€¦' : `Send ${chanLabels[draft.channel]}`}
                               </button>
-                              {sentMsg === true && <span className="text-xs text-green-600 font-semibold">✓ Sent</span>}
+                              {sentMsg === true && <span className="text-xs text-green-600 font-semibold">âœ“ Sent</span>}
                               {sentMsg && sentMsg !== true && <span className="text-xs text-red-500">{sentMsg}</span>}
                             </div>
 
@@ -9657,13 +9657,13 @@ export default function AttorneyDashboard() {
                                 {history.slice(0, 5).map(msg => (
                                   <div key={msg.id} className="flex items-start gap-2 text-xs">
                                     <span className="flex-shrink-0 text-base leading-none mt-0.5">
-                                      {msg.channel === 'email' ? '📧' : msg.channel === 'sms' ? '📱' : '📝'}
+                                      {msg.channel === 'email' ? 'ðŸ“§' : msg.channel === 'sms' ? 'ðŸ“±' : 'ðŸ“'}
                                     </span>
                                     <div className="flex-1 min-w-0">
                                       {msg.subject && <p className="font-semibold text-gray-700 truncate">{msg.subject}</p>}
                                       <p className="text-gray-600 line-clamp-2">{msg.body}</p>
                                       <p className="text-[10px] text-gray-300 mt-0.5">
-                                        {msg.attorney_name || 'System'} · {new Date(msg.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                                        {msg.attorney_name || 'System'} Â· {new Date(msg.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
                                       </p>
                                     </div>
                                   </div>
@@ -9680,19 +9680,19 @@ export default function AttorneyDashboard() {
                         );
                       })()}
 
-                      {/* ── Case Milestone Tracker (Feature 34) ── */}
+                      {/* â”€â”€ Case Milestone Tracker (Feature 34) â”€â”€ */}
                       {(() => {
                         const token    = lead.lead_token;
                         const defs     = msDefs.length ? msDefs : [
-                          { key: 'initial_contact',    label: 'Initial Contact',        icon: '📞' },
-                          { key: 'consultation_sched', label: 'Consultation Scheduled', icon: '📅' },
-                          { key: 'consultation_done',  label: 'Consultation Completed', icon: '✅' },
-                          { key: 'retainer_signed',    label: 'Retainer Signed',        icon: '✍️' },
-                          { key: 'records_requested',  label: 'Records Requested',      icon: '📋' },
-                          { key: 'records_received',   label: 'Records Received',       icon: '📦' },
-                          { key: 'demand_sent',        label: 'Demand Letter Sent',     icon: '📨' },
-                          { key: 'negotiations',       label: 'In Negotiations',        icon: '🤝' },
-                          { key: 'resolved',           label: 'Case Resolved',          icon: '🏆' },
+                          { key: 'initial_contact',    label: 'Initial Contact',        icon: 'ðŸ“ž' },
+                          { key: 'consultation_sched', label: 'Consultation Scheduled', icon: 'ðŸ“…' },
+                          { key: 'consultation_done',  label: 'Consultation Completed', icon: 'âœ…' },
+                          { key: 'retainer_signed',    label: 'Retainer Signed',        icon: 'âœï¸' },
+                          { key: 'records_requested',  label: 'Records Requested',      icon: 'ðŸ“‹' },
+                          { key: 'records_received',   label: 'Records Received',       icon: 'ðŸ“¦' },
+                          { key: 'demand_sent',        label: 'Demand Letter Sent',     icon: 'ðŸ“¨' },
+                          { key: 'negotiations',       label: 'In Negotiations',        icon: 'ðŸ¤' },
+                          { key: 'resolved',           label: 'Case Resolved',          icon: 'ðŸ†' },
                         ];
                         const achieved = new Set((leadMilestones[token] || []).map(m => m.milestone_key));
                         const msMap    = {};
@@ -9705,10 +9705,10 @@ export default function AttorneyDashboard() {
                           <div className="mt-3 bg-white rounded-xl border border-gray-100 p-4">
                             <div className="flex items-center justify-between mb-3">
                               <div className="flex items-center gap-2">
-                                <span className="text-sm font-bold text-gray-800">🏁 Case Milestones</span>
+                                <span className="text-sm font-bold text-gray-800">ðŸ Case Milestones</span>
                                 {loaded && (
                                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-50 text-violet-600">
-                                    {achieved.size}/{defs.length} · {pct}%
+                                    {achieved.size}/{defs.length} Â· {pct}%
                                   </span>
                                 )}
                               </div>
@@ -9718,7 +9718,7 @@ export default function AttorneyDashboard() {
                                   Load Milestones
                                 </button>
                               )}
-                              {loading && <span className="text-xs text-gray-400">Loading…</span>}
+                              {loading && <span className="text-xs text-gray-400">Loadingâ€¦</span>}
                             </div>
 
                             {/* Progress bar */}
@@ -9769,13 +9769,13 @@ export default function AttorneyDashboard() {
                               </div>
                             )}
                             {loaded && achieved.size === defs.length && (
-                              <p className="text-center text-xs text-violet-600 font-semibold mt-2">🏆 All milestones complete!</p>
+                              <p className="text-center text-xs text-violet-600 font-semibold mt-2">ðŸ† All milestones complete!</p>
                             )}
                           </div>
                         );
                       })()}
 
-                      {/* ── Settlement & Revenue Tracker (Feature 35) ── */}
+                      {/* â”€â”€ Settlement & Revenue Tracker (Feature 35) â”€â”€ */}
                       {(() => {
                         const token   = lead.lead_token;
                         const row     = leadRevenue[token];
@@ -9786,17 +9786,17 @@ export default function AttorneyDashboard() {
                         const netLive = computeNetRevenue(draft);
 
                         const RESOLUTION_TYPES = [
-                          { v: 'pending',    l: '⏳ Pending' },
-                          { v: 'settlement', l: '🤝 Settlement' },
-                          { v: 'verdict',    l: '⚖️ Verdict' },
-                          { v: 'dismissed',  l: '❌ Dismissed' },
+                          { v: 'pending',    l: 'â³ Pending' },
+                          { v: 'settlement', l: 'ðŸ¤ Settlement' },
+                          { v: 'verdict',    l: 'âš–ï¸ Verdict' },
+                          { v: 'dismissed',  l: 'âŒ Dismissed' },
                         ];
                         const fmt = (n) => `$${parseFloat(n||0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
 
                         return (
                           <div className="mt-3 bg-white rounded-xl border border-gray-100 p-4">
                             <div className="flex items-center justify-between mb-3">
-                              <span className="text-sm font-bold text-gray-800">💰 Settlement & Revenue</span>
+                              <span className="text-sm font-bold text-gray-800">ðŸ’° Settlement & Revenue</span>
                               {!loaded && (
                                 <button onClick={() => fetchLeadRevenue(token)}
                                   className="text-xs text-violet-600 hover:text-violet-800 font-semibold underline">
@@ -9906,13 +9906,13 @@ export default function AttorneyDashboard() {
                                   <label className="text-[10px] text-gray-500 font-medium block mb-0.5">Notes</label>
                                   <textarea rows={2} value={draft.notes || ''}
                                     onChange={e => setRevenueEditing(prev => ({ ...prev, [token]: { ...draft, notes: e.target.value } }))}
-                                    placeholder="Settlement details, carrier, policy limits…"
+                                    placeholder="Settlement details, carrier, policy limitsâ€¦"
                                     className="w-full text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white resize-none" />
                                 </div>
 
                                 <button onClick={() => saveLeadRevenue(token)} disabled={saving}
                                   className="w-full py-1.5 bg-violet-600 text-white text-xs font-bold rounded-lg hover:bg-violet-700 disabled:opacity-50 transition">
-                                  {saving ? 'Saving…' : 'Save Revenue Record'}
+                                  {saving ? 'Savingâ€¦' : 'Save Revenue Record'}
                                 </button>
                               </div>
                             )}
@@ -9926,7 +9926,7 @@ export default function AttorneyDashboard() {
             })}
           </div>
         ))}
-        {/* ── Custom Implementation Requests ── */}
+        {/* â”€â”€ Custom Implementation Requests â”€â”€ */}
         {tab === 'custom' && (() => {
           const CATEGORIES = [
             { value: 'general',     label: 'General' },
@@ -9951,7 +9951,7 @@ export default function AttorneyDashboard() {
                   <div>
                     <h2 className="text-xl font-bold mb-1">Custom Implementation Requests</h2>
                     <p className="text-violet-200 text-sm leading-relaxed max-w-xl">
-                      Every IntakeAI model is custom-built for your firm. Tell us what you want added, changed, or automated — we build to spec within the same business day.
+                      Every IntakeAI model is custom-built for your firm. Tell us what you want added, changed, or automated â€” we build to spec within the same business day.
                     </p>
                   </div>
                   <div className="flex-shrink-0 bg-white/15 rounded-xl px-4 py-3 text-center">
@@ -9980,7 +9980,7 @@ export default function AttorneyDashboard() {
                       rows={5}
                       value={newRequestText}
                       onChange={e => setNewRequestText(e.target.value)}
-                      placeholder="Describe what you'd like implemented. Be as specific as possible — the more detail you give us, the faster we can build it accurately."
+                      placeholder="Describe what you'd like implemented. Be as specific as possible â€” the more detail you give us, the faster we can build it accurately."
                       className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-violet-400 leading-relaxed"
                     />
                   </div>
@@ -9994,7 +9994,7 @@ export default function AttorneyDashboard() {
                       onClick={submitCustomRequest}
                       disabled={!newRequestText.trim() || requestSubmitting}
                       className="flex items-center gap-2 bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-white text-sm font-semibold px-5 py-2 rounded-lg transition-colors">
-                      {requestSubmitting ? 'Submitting…' : 'Submit Request'}
+                      {requestSubmitting ? 'Submittingâ€¦' : 'Submit Request'}
                     </button>
                   </div>
                 </div>
@@ -10007,10 +10007,10 @@ export default function AttorneyDashboard() {
                   <span className="ml-2 text-xs font-normal text-gray-400">{customRequests.length} total</span>
                 </p>
                 {!requestsFetched ? (
-                  <p className="text-sm text-gray-400 text-center py-8">Loading…</p>
+                  <p className="text-sm text-gray-400 text-center py-8">Loadingâ€¦</p>
                 ) : customRequests.length === 0 ? (
                   <div className="text-center py-12 text-gray-400">
-                    <p className="text-4xl mb-3">💬</p>
+                    <p className="text-4xl mb-3">ðŸ’¬</p>
                     <p className="text-sm font-medium">No requests yet</p>
                     <p className="text-xs mt-1">Use the form above to tell us what to build for your firm.</p>
                   </div>
@@ -10057,7 +10057,7 @@ export default function AttorneyDashboard() {
           );
         })()}
 
-        {/* ── Pro Bono Tracking ── */}
+        {/* â”€â”€ Pro Bono Tracking â”€â”€ */}
         {tab === 'probono' && (() => {
           const isAdmin = attorney?.is_firm_admin;
           const currentYearData = proBonoSummary.years?.find(y => y.tax_year === proBonoYear) || {};
@@ -10080,7 +10080,7 @@ export default function AttorneyDashboard() {
                   <button
                     onClick={() => window.open(`/api/attorney/pro-bono/export?year=${proBonoYear}${proBonoAtty ? `&attorney_token=${proBonoAtty}` : ''}`, '_blank')}
                     className="flex-shrink-0 flex items-center gap-2 bg-white text-emerald-700 font-bold text-sm px-4 py-2 rounded-xl hover:bg-emerald-50 transition-colors">
-                    ⬇ Export CSV
+                    â¬‡ Export CSV
                   </button>
                 </div>
               </div>
@@ -10117,7 +10117,7 @@ export default function AttorneyDashboard() {
                   </div>
                 )}
                 <div className="text-xs text-gray-400 self-end pb-2 ml-auto">
-                  IRS Publication 561 · ABA Model Rule 6.1
+                  IRS Publication 561 Â· ABA Model Rule 6.1
                 </div>
               </div>
 
@@ -10174,7 +10174,7 @@ export default function AttorneyDashboard() {
                 {proBonoSummary.by_type?.length > 0 && (
                   <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
                     <div className="px-5 py-3.5 border-b border-gray-100">
-                      <p className="text-sm font-bold text-gray-900">By Practice Area — {proBonoYear}</p>
+                      <p className="text-sm font-bold text-gray-900">By Practice Area â€” {proBonoYear}</p>
                     </div>
                     <div className="divide-y divide-gray-50">
                       {proBonoSummary.by_type.map(t => (
@@ -10197,7 +10197,7 @@ export default function AttorneyDashboard() {
                 {isAdmin && proBonoSummary.by_attorney?.length > 0 && (
                   <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
                     <div className="px-5 py-3.5 border-b border-gray-100">
-                      <p className="text-sm font-bold text-gray-900">By Attorney — {proBonoYear}</p>
+                      <p className="text-sm font-bold text-gray-900">By Attorney â€” {proBonoYear}</p>
                     </div>
                     <div className="divide-y divide-gray-50">
                       {proBonoSummary.by_attorney.map(a => (
@@ -10205,7 +10205,7 @@ export default function AttorneyDashboard() {
                           <p className="text-sm font-semibold text-gray-900">{a.attorney_name}</p>
                           <div className="text-right">
                             <p className="text-sm font-bold text-emerald-700">${parseFloat(a.total_value||0).toLocaleString('en-US',{minimumFractionDigits:0})}</p>
-                            <p className="text-xs text-gray-400">{a.case_count} cases · {parseFloat(a.total_hours||0).toFixed(1)}h</p>
+                            <p className="text-xs text-gray-400">{a.case_count} cases Â· {parseFloat(a.total_hours||0).toFixed(1)}h</p>
                           </div>
                         </div>
                       ))}
@@ -10218,7 +10218,7 @@ export default function AttorneyDashboard() {
               <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
                 <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-100">
                   <div>
-                    <p className="text-sm font-bold text-gray-900">Pro Bono Cases — {proBonoYear}</p>
+                    <p className="text-sm font-bold text-gray-900">Pro Bono Cases â€” {proBonoYear}</p>
                     <p className="text-xs text-gray-400 mt-0.5">Default hourly rate for time entries: ${proBonoHourlyRate}/hr</p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -10238,7 +10238,7 @@ export default function AttorneyDashboard() {
                   <div className="flex justify-center py-12"><Loader size={20} className="animate-spin text-emerald-400" /></div>
                 ) : proBonoLeads.length === 0 ? (
                   <div className="flex flex-col items-center py-12 gap-2">
-                    <span className="text-4xl">⚖️</span>
+                    <span className="text-4xl">âš–ï¸</span>
                     <p className="text-sm text-gray-600 font-semibold">No pro bono cases in {proBonoYear}</p>
                     <p className="text-xs text-gray-400 text-center max-w-xs">
                       Mark a case as pro bono from the lead detail view. It will appear here for hour tracking and tax reporting.
@@ -10258,7 +10258,7 @@ export default function AttorneyDashboard() {
                                 <p className="text-sm font-bold text-gray-900">{lead.name || 'Unknown client'}</p>
                                 <span className="text-[11px] text-gray-400">{lead.case_type || 'Unknown type'}</span>
                               </div>
-                              <p className="text-xs text-gray-400">{lead.office_name || ''}{lead.attorney_name ? ` · ${lead.attorney_name}` : ''} · {lead.created_at ? new Date(lead.created_at).toLocaleDateString() : ''}</p>
+                              <p className="text-xs text-gray-400">{lead.office_name || ''}{lead.attorney_name ? ` Â· ${lead.attorney_name}` : ''} Â· {lead.created_at ? new Date(lead.created_at).toLocaleDateString() : ''}</p>
                               {lead.pro_bono_notes && <p className="text-xs text-gray-500 italic mt-1">{lead.pro_bono_notes}</p>}
                             </div>
                             <div className="text-right flex-shrink-0">
@@ -10277,7 +10277,7 @@ export default function AttorneyDashboard() {
                                 loadProBonoTimeEntries(lead.lead_token);
                               }}
                               className="text-xs font-semibold text-emerald-600 hover:text-emerald-800 border border-emerald-200 hover:border-emerald-400 px-3 py-1.5 rounded-lg transition-colors">
-                              {isLoggingTime ? '✕ Cancel' : '+ Log Hours'}
+                              {isLoggingTime ? 'âœ• Cancel' : '+ Log Hours'}
                             </button>
                             {!entries && (
                               <button onClick={() => loadProBonoTimeEntries(lead.lead_token)}
@@ -10327,7 +10327,7 @@ export default function AttorneyDashboard() {
                                 )}
                                 <button onClick={logProBonoTime} disabled={proBonoTimeSaving || !proBonoTimeDraft.hours}
                                   className="ml-auto bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-bold px-4 py-2 rounded-lg transition-colors">
-                                  {proBonoTimeSaving ? 'Saving…' : 'Save Entry'}
+                                  {proBonoTimeSaving ? 'Savingâ€¦' : 'Save Entry'}
                                 </button>
                               </div>
                             </div>
@@ -10347,15 +10347,15 @@ export default function AttorneyDashboard() {
                                 <tbody className="divide-y divide-gray-50">
                                   {entries.map(e => (
                                     <tr key={e.id} className="hover:bg-gray-50">
-                                      <td className="px-3 py-2 text-gray-500">{e.work_date ? new Date(e.work_date).toLocaleDateString() : '—'}</td>
-                                      <td className="px-3 py-2 text-gray-700 font-semibold">{e.attorney_name || '—'}</td>
+                                      <td className="px-3 py-2 text-gray-500">{e.work_date ? new Date(e.work_date).toLocaleDateString() : 'â€”'}</td>
+                                      <td className="px-3 py-2 text-gray-700 font-semibold">{e.attorney_name || 'â€”'}</td>
                                       <td className="px-3 py-2 font-bold text-gray-900">{e.hours}h</td>
                                       <td className="px-3 py-2 text-gray-400">${e.hourly_rate}/hr</td>
                                       <td className="px-3 py-2 font-semibold text-emerald-700">${parseFloat(e.computed_value||0).toFixed(2)}</td>
-                                      <td className="px-3 py-2 text-gray-400 max-w-[160px] truncate">{e.description||'—'}</td>
+                                      <td className="px-3 py-2 text-gray-400 max-w-[160px] truncate">{e.description||'â€”'}</td>
                                       <td className="px-3 py-2">
                                         <button onClick={() => { if (window.confirm('Delete this time entry?')) deleteProBonoTimeEntry(e.id, lead.lead_token); }}
-                                          className="text-red-400 hover:text-red-600 text-[11px] font-semibold">×</button>
+                                          className="text-red-400 hover:text-red-600 text-[11px] font-semibold">Ã—</button>
                                       </td>
                                     </tr>
                                   ))}
@@ -10377,22 +10377,22 @@ export default function AttorneyDashboard() {
               <div className="bg-amber-50 border border-amber-100 rounded-2xl p-4">
                 <p className="text-xs font-bold text-amber-800 mb-1">Tax Guidance Reminder</p>
                 <p className="text-xs text-amber-600 leading-relaxed">
-                  Law firms generally cannot deduct the dollar value of pro bono legal services on federal income taxes (IRC § 162). However, <strong>out-of-pocket expenses</strong> incurred on behalf of pro bono clients (filing fees, travel, postage) may be deductible. State bars may also have separate reporting requirements for pro bono hours. Consult your tax advisor for guidance specific to your firm structure.
+                  Law firms generally cannot deduct the dollar value of pro bono legal services on federal income taxes (IRC Â§ 162). However, <strong>out-of-pocket expenses</strong> incurred on behalf of pro bono clients (filing fees, travel, postage) may be deductible. State bars may also have separate reporting requirements for pro bono hours. Consult your tax advisor for guidance specific to your firm structure.
                 </p>
               </div>
             </div>
           );
         })()}
 
-        {/* ── Max Teacher — Screen Companion ── */}
+        {/* â”€â”€ Max Teacher â€” Screen Companion â”€â”€ */}
         {tab === 'teacher' && (() => {
           const QUICK_TASKS = [
-            { label: '📧 Sign up for a website', v: 'Help me sign up and create an account on this website' },
-            { label: '🔑 Log in', v: 'Help me log in to this website' },
-            { label: '📝 Fill out a form', v: 'Help me fill out this form correctly' },
-            { label: '🛒 Buy something online', v: 'Help me buy something on this page' },
-            { label: '📱 Use an app', v: 'Help me learn how to use this app or program' },
-            { label: '📤 Send an email', v: 'Help me write and send an email' },
+            { label: 'ðŸ“§ Sign up for a website', v: 'Help me sign up and create an account on this website' },
+            { label: 'ðŸ”‘ Log in', v: 'Help me log in to this website' },
+            { label: 'ðŸ“ Fill out a form', v: 'Help me fill out this form correctly' },
+            { label: 'ðŸ›’ Buy something online', v: 'Help me buy something on this page' },
+            { label: 'ðŸ“± Use an app', v: 'Help me learn how to use this app or program' },
+            { label: 'ðŸ“¤ Send an email', v: 'Help me write and send an email' },
           ];
 
           return (
@@ -10404,12 +10404,12 @@ export default function AttorneyDashboard() {
               <div className="bg-gradient-to-br from-violet-600 to-violet-800 rounded-2xl p-6 text-white shadow-lg">
                 <div className="flex items-center gap-4">
                   <div className="w-16 h-16 rounded-2xl bg-white/20 flex items-center justify-center text-4xl shadow-inner flex-shrink-0">
-                    👨‍🏫
+                    ðŸ‘¨â€ðŸ«
                   </div>
                   <div className="flex-1 min-w-0">
                     <h2 className="text-xl font-extrabold tracking-tight">Max Teacher</h2>
                     <p className="text-violet-200 text-sm mt-0.5 leading-snug">
-                      {isMobile ? 'Take a photo of your screen — Max will tell you exactly what to tap.' : 'Share your screen and Max will watch what you\'re doing — step by step.'}
+                      {isMobile ? 'Take a photo of your screen â€” Max will tell you exactly what to tap.' : 'Share your screen and Max will watch what you\'re doing â€” step by step.'}
                     </p>
                   </div>
                   {/* Quiet mode toggle */}
@@ -10419,27 +10419,27 @@ export default function AttorneyDashboard() {
                       setTeacherQuietMode(next);
                       if (!next && window.speechSynthesis) window.speechSynthesis.cancel();
                     }}
-                    title={teacherQuietMode ? 'Quiet mode ON — tap to turn voice back on' : 'Voice ON — tap for quiet mode'}
+                    title={teacherQuietMode ? 'Quiet mode ON â€” tap to turn voice back on' : 'Voice ON â€” tap for quiet mode'}
                     className={`flex-shrink-0 flex flex-col items-center gap-1 px-3 py-2 rounded-xl border transition-all ${
                       teacherQuietMode
                         ? 'bg-gray-800/60 border-gray-600 text-gray-300'
                         : 'bg-white/20 border-white/30 text-white hover:bg-white/30'
                     }`}>
-                    <span className="text-xl">{teacherQuietMode ? '🔇' : '🔊'}</span>
+                    <span className="text-xl">{teacherQuietMode ? 'ðŸ”‡' : 'ðŸ”Š'}</span>
                     <span className="text-[10px] font-bold uppercase tracking-wider">{teacherQuietMode ? 'Quiet' : 'Voice'}</span>
                   </button>
                 </div>
                 {teacherQuietMode && (
                   <div className="mt-3 flex items-center gap-2 bg-gray-800/50 rounded-xl px-3 py-2 text-sm text-gray-300">
-                    <span>🔇</span>
-                    <span>Quiet mode is on — Max will <strong className="text-white">flash the screen</strong> and <strong className="text-white">vibrate your phone</strong> when he has something to say. Check the instruction card.</span>
+                    <span>ðŸ”‡</span>
+                    <span>Quiet mode is on â€” Max will <strong className="text-white">flash the screen</strong> and <strong className="text-white">vibrate your phone</strong> when he has something to say. Check the instruction card.</span>
                   </div>
                 )}
 
                 {/* Bluetooth / speaker selector */}
                 {!teacherQuietMode && (
                   <div className="mt-3 flex items-center gap-3 bg-white/10 rounded-xl px-3 py-2.5">
-                    <span className="text-lg flex-shrink-0">🔊</span>
+                    <span className="text-lg flex-shrink-0">ðŸ”Š</span>
                     <div className="flex-1 min-w-0">
                       {maxAudioDevices.length === 0 ? (
                         <button
@@ -10472,13 +10472,13 @@ export default function AttorneyDashboard() {
                 )}
               </div>
 
-              {/* ── Smart Router — "Just tell Max what you need" ── */}
+              {/* â”€â”€ Smart Router â€” "Just tell Max what you need" â”€â”€ */}
               <div className="bg-white rounded-2xl border-2 border-violet-200 shadow-md p-5 space-y-3">
                 <div className="flex items-center gap-3">
-                  <span className="text-3xl">🤖</span>
+                  <span className="text-3xl">ðŸ¤–</span>
                   <div>
                     <p className="text-sm font-extrabold text-gray-900">Just tell Max what you need</p>
-                    <p className="text-xs text-gray-400 mt-0.5">Type or speak anything — Max picks the right tool and gets you started</p>
+                    <p className="text-xs text-gray-400 mt-0.5">Type or speak anything â€” Max picks the right tool and gets you started</p>
                   </div>
                 </div>
 
@@ -10502,7 +10502,7 @@ export default function AttorneyDashboard() {
                       );
                     }}
                     className="flex-shrink-0 w-10 h-10 rounded-xl bg-violet-100 hover:bg-violet-200 text-violet-700 flex items-center justify-center transition-all text-lg">
-                    🎤
+                    ðŸŽ¤
                   </button>
                 </div>
 
@@ -10621,13 +10621,13 @@ export default function AttorneyDashboard() {
                   }}
                   className="w-full py-3 bg-violet-600 hover:bg-violet-700 text-white font-extrabold text-sm rounded-xl disabled:opacity-40 transition-all shadow-sm">
                   {routerLoading
-                    ? <span className="flex items-center justify-center gap-2"><span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin inline-block" /> Max is thinking…</span>
-                    : '🤖 Ask Max — He\'ll Take It From Here'}
+                    ? <span className="flex items-center justify-center gap-2"><span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin inline-block" /> Max is thinkingâ€¦</span>
+                    : 'ðŸ¤– Ask Max â€” He\'ll Take It From Here'}
                 </button>
 
                 {routerResult && !routerResult.error && (
                   <div className="flex items-start gap-3 bg-violet-50 border border-violet-200 rounded-xl p-3">
-                    <span className="text-xl flex-shrink-0">👨‍🏫</span>
+                    <span className="text-xl flex-shrink-0">ðŸ‘¨â€ðŸ«</span>
                     <p className="text-sm text-violet-800 font-medium">{routerResult.spoken}</p>
                   </div>
                 )}
@@ -10636,25 +10636,25 @@ export default function AttorneyDashboard() {
                 )}
               </div>
 
-              {/* ── Max's Teaching Moment (appears when any mistake happens) ── */}
+              {/* â”€â”€ Max's Teaching Moment (appears when any mistake happens) â”€â”€ */}
               {(mistakeLesson || mistakeLoading) && (
                 <div className={`rounded-2xl border-2 p-5 space-y-3 transition-all ${
                   teacherFlash ? 'border-yellow-400 bg-yellow-50' : 'border-amber-300 bg-amber-50'
                 }`}>
                   <div className="flex items-center gap-3">
-                    <span className="text-3xl flex-shrink-0">🎓</span>
+                    <span className="text-3xl flex-shrink-0">ðŸŽ“</span>
                     <div>
                       <p className="text-sm font-extrabold text-amber-900">Max's Teaching Moment</p>
-                      <p className="text-xs text-amber-700">Every mistake is a lesson — Max explains what happened and why</p>
+                      <p className="text-xs text-amber-700">Every mistake is a lesson â€” Max explains what happened and why</p>
                     </div>
                     <button onClick={() => setMistakeLesson(null)}
-                      className="ml-auto text-amber-400 hover:text-amber-600 text-lg flex-shrink-0">✕</button>
+                      className="ml-auto text-amber-400 hover:text-amber-600 text-lg flex-shrink-0">âœ•</button>
                   </div>
 
                   {mistakeLoading && (
                     <div className="flex items-center gap-2 text-sm text-amber-700">
                       <div className="w-4 h-4 border-2 border-amber-500 border-t-transparent rounded-full animate-spin flex-shrink-0" />
-                      Max is working out what happened…
+                      Max is working out what happenedâ€¦
                     </div>
                   )}
 
@@ -10662,28 +10662,28 @@ export default function AttorneyDashboard() {
                     <div className="space-y-3">
                       {/* What happened */}
                       <div className="bg-white rounded-xl border border-amber-200 p-3">
-                        <p className="text-xs font-bold text-red-600 mb-1">❌ What went wrong</p>
+                        <p className="text-xs font-bold text-red-600 mb-1">âŒ What went wrong</p>
                         <p className="text-sm text-gray-800 leading-relaxed">{mistakeLesson.what_happened}</p>
                       </div>
 
-                      {/* Reasoning — why it happened */}
+                      {/* Reasoning â€” why it happened */}
                       {mistakeLesson.reasoning && (
                         <div className="bg-white rounded-xl border border-amber-200 p-3">
-                          <p className="text-xs font-bold text-amber-700 mb-1">🧠 Why it happened</p>
+                          <p className="text-xs font-bold text-amber-700 mb-1">ðŸ§  Why it happened</p>
                           <p className="text-sm text-gray-700 leading-relaxed">{mistakeLesson.reasoning}</p>
                         </div>
                       )}
 
                       {/* How to fix */}
                       <div className="bg-white rounded-xl border border-amber-200 p-3">
-                        <p className="text-xs font-bold text-green-700 mb-1">✅ How to fix it</p>
+                        <p className="text-xs font-bold text-green-700 mb-1">âœ… How to fix it</p>
                         <p className="text-sm text-gray-800 leading-relaxed whitespace-pre-line">{mistakeLesson.how_to_fix}</p>
                       </div>
 
                       {/* The lesson */}
                       {mistakeLesson.lesson && (
                         <div className="flex items-start gap-3 bg-violet-50 border border-violet-200 rounded-xl p-3">
-                          <span className="text-xl flex-shrink-0">📌</span>
+                          <span className="text-xl flex-shrink-0">ðŸ“Œ</span>
                           <div>
                             <p className="text-xs font-bold text-violet-700 mb-0.5">Remember this for next time:</p>
                             <p className="text-sm font-semibold text-violet-900">{mistakeLesson.lesson}</p>
@@ -10699,7 +10699,7 @@ export default function AttorneyDashboard() {
                       <div className="flex gap-2">
                         <button onClick={() => mistakeLesson.spoken && speakInstruction(mistakeLesson.spoken)}
                           className="flex-1 py-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-xl transition-all">
-                          🔊 Hear Max Explain
+                          ðŸ”Š Hear Max Explain
                         </button>
                         <button onClick={() => setMistakeLesson(null)}
                           className="py-2 px-4 bg-white border border-amber-300 text-amber-700 text-xs font-bold rounded-xl hover:bg-amber-50 transition-all">
@@ -10714,7 +10714,7 @@ export default function AttorneyDashboard() {
               {/* PWA install prompt */}
               {pwaPrompt && (
                 <div className="bg-gradient-to-r from-violet-50 to-indigo-50 border border-violet-200 rounded-2xl p-4 flex items-center gap-4">
-                  <div className="text-3xl flex-shrink-0">📱</div>
+                  <div className="text-3xl flex-shrink-0">ðŸ“±</div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-bold text-violet-800">Add to your home screen</p>
                     <p className="text-xs text-violet-600 mt-0.5">Install IntakeAI like an app for quick one-tap access</p>
@@ -10729,10 +10729,10 @@ export default function AttorneyDashboard() {
               {/* Morning Briefing */}
               <div className={`rounded-2xl p-5 space-y-3 transition-all ${maxBriefingResult ? 'bg-amber-50 border border-amber-200' : 'bg-white border border-gray-100 shadow-sm'}`}>
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center text-xl flex-shrink-0">🌅</div>
+                  <div className="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center text-xl flex-shrink-0">ðŸŒ…</div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-bold text-gray-800">Good Morning Briefing</p>
-                    <p className="text-xs text-gray-400">Max speaks your whole day — new leads, urgent deadlines, what needs attention</p>
+                    <p className="text-xs text-gray-400">Max speaks your whole day â€” new leads, urgent deadlines, what needs attention</p>
                   </div>
                   <button
                     onClick={runMorningBriefing}
@@ -10740,7 +10740,7 @@ export default function AttorneyDashboard() {
                     className="flex-shrink-0 flex items-center gap-2 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white font-bold px-4 py-2 rounded-xl text-sm transition-all">
                     {maxBriefingLoading
                       ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                      : '▶️'}
+                      : 'â–¶ï¸'}
                     {maxBriefingLoading ? '' : 'Play'}
                   </button>
                 </div>
@@ -10755,16 +10755,16 @@ export default function AttorneyDashboard() {
                         <span className="text-xs bg-violet-100 text-violet-700 font-bold px-3 py-1.5 rounded-full">{maxBriefingResult.new_leads} new lead{maxBriefingResult.new_leads !== 1 ? 's' : ''}</span>
                       )}
                       {maxBriefingResult.sol_urgent > 0 && (
-                        <span className="text-xs bg-red-100 text-red-700 font-bold px-3 py-1.5 rounded-full">⚠️ {maxBriefingResult.sol_urgent} urgent SOL</span>
+                        <span className="text-xs bg-red-100 text-red-700 font-bold px-3 py-1.5 rounded-full">âš ï¸ {maxBriefingResult.sol_urgent} urgent SOL</span>
                       )}
                       {maxBriefingResult.milestones_due > 0 && (
-                        <span className="text-xs bg-orange-100 text-orange-700 font-bold px-3 py-1.5 rounded-full">📅 {maxBriefingResult.milestones_due} deadline{maxBriefingResult.milestones_due !== 1 ? 's' : ''}</span>
+                        <span className="text-xs bg-orange-100 text-orange-700 font-bold px-3 py-1.5 rounded-full">ðŸ“… {maxBriefingResult.milestones_due} deadline{maxBriefingResult.milestones_due !== 1 ? 's' : ''}</span>
                       )}
                     </div>
                     <button
                       onClick={() => maxBriefingResult?.spoken && speakInstruction(maxBriefingResult.spoken, false)}
                       className="flex items-center gap-2 text-amber-700 text-xs font-bold bg-amber-100 hover:bg-amber-200 px-4 py-2 rounded-xl w-full justify-center transition-all">
-                      🔊 Play Again
+                      ðŸ”Š Play Again
                     </button>
                   </div>
                 )}
@@ -10773,10 +10773,10 @@ export default function AttorneyDashboard() {
               {/* Document Reader */}
               <div className={`rounded-2xl p-5 space-y-4 transition-all ${docOpen ? 'bg-blue-50 border border-blue-200' : 'bg-white border border-gray-100 shadow-sm'}`}>
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-blue-100 flex items-center justify-center text-xl flex-shrink-0">📄</div>
+                  <div className="w-10 h-10 rounded-xl bg-blue-100 flex items-center justify-center text-xl flex-shrink-0">ðŸ“„</div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-bold text-gray-800">Read Any Document to Me</p>
-                    <p className="text-xs text-gray-400">Point your camera at any paper — letter, court notice, contract — Max reads it out loud</p>
+                    <p className="text-xs text-gray-400">Point your camera at any paper â€” letter, court notice, contract â€” Max reads it out loud</p>
                   </div>
                   {docResult && (
                     <button onClick={() => { setDocResult(null); setDocOpen(false); setDocError(''); }}
@@ -10789,13 +10789,13 @@ export default function AttorneyDashboard() {
                     <label className="flex flex-col items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 rounded-2xl cursor-pointer transition-all text-center">
                       {docReading
                         ? <div className="w-6 h-6 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                        : <><span className="text-2xl">📷</span><span className="text-sm">Photograph It</span></>
+                        : <><span className="text-2xl">ðŸ“·</span><span className="text-sm">Photograph It</span></>
                       }
                       <input type="file" accept="image/*" capture="environment" className="hidden"
                         onChange={e => readDocument(e.target.files?.[0])} disabled={docReading} />
                     </label>
                     <label className="flex flex-col items-center justify-center gap-2 bg-white border-2 border-blue-200 text-blue-700 font-bold py-4 rounded-2xl cursor-pointer hover:bg-blue-50 transition-all text-center">
-                      <span className="text-2xl">📤</span>
+                      <span className="text-2xl">ðŸ“¤</span>
                       <span className="text-sm">Upload Image</span>
                       <input type="file" accept="image/*" className="hidden"
                         onChange={e => readDocument(e.target.files?.[0])} disabled={docReading} />
@@ -10809,7 +10809,7 @@ export default function AttorneyDashboard() {
 
                 {docResult && (
                   <div className="space-y-3">
-                    {/* Summary — big and clear */}
+                    {/* Summary â€” big and clear */}
                     <div className="bg-white rounded-xl border border-blue-200 p-4 space-y-2">
                       <p className="text-xs font-bold text-blue-500 uppercase tracking-wider">{docResult.doc_type || 'Document'}</p>
                       <p className="text-base font-semibold text-gray-900 leading-relaxed">{docResult.summary}</p>
@@ -10829,19 +10829,19 @@ export default function AttorneyDashboard() {
                           speakInstruction(spoken, false);
                         }}
                         className="flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-2xl text-sm transition-all">
-                        🔊 Read Summary
+                        ðŸ”Š Read Summary
                       </button>
                       <button
                         onClick={() => docResult.full_text && speakInstruction(docResult.full_text, false)}
                         className="flex items-center justify-center gap-2 bg-white border-2 border-blue-200 text-blue-700 font-bold py-3 rounded-2xl text-sm hover:bg-blue-50 transition-all">
-                        📖 Read All
+                        ðŸ“– Read All
                       </button>
                     </div>
 
                     {/* Full text expandable */}
                     {docResult.full_text && (
                       <details className="group">
-                        <summary className="text-xs text-blue-600 font-semibold cursor-pointer select-none py-1">Show full document text ▾</summary>
+                        <summary className="text-xs text-blue-600 font-semibold cursor-pointer select-none py-1">Show full document text â–¾</summary>
                         <div className="mt-2 bg-gray-50 rounded-xl p-3 text-xs text-gray-700 leading-relaxed whitespace-pre-wrap max-h-48 overflow-y-auto">
                           {docResult.full_text}
                         </div>
@@ -10850,7 +10850,7 @@ export default function AttorneyDashboard() {
 
                     {/* Photograph again */}
                     <label className="flex items-center justify-center gap-2 text-xs text-blue-600 font-semibold cursor-pointer hover:text-blue-800 py-1">
-                      📷 Read a different document
+                      ðŸ“· Read a different document
                       <input type="file" accept="image/*" capture="environment" className="hidden"
                         onChange={e => readDocument(e.target.files?.[0])} />
                     </label>
@@ -10866,7 +10866,7 @@ export default function AttorneyDashboard() {
                     rows={2}
                     value={teacherTask}
                     onChange={e => setTeacherTask(e.target.value)}
-                    placeholder={isMobile ? "Tap the mic 🎤 or type what you need…" : "Type what you're trying to do… or pick one below"}
+                    placeholder={isMobile ? "Tap the mic ðŸŽ¤ or type what you needâ€¦" : "Type what you're trying to doâ€¦ or pick one below"}
                     className="w-full border border-gray-200 rounded-xl px-4 py-3 pr-14 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400 resize-none bg-gray-50"
                   />
                   <button
@@ -10877,11 +10877,11 @@ export default function AttorneyDashboard() {
                         ? 'bg-red-100 text-red-600 animate-pulse'
                         : 'bg-gray-100 text-gray-500 hover:bg-violet-100 hover:text-violet-700'
                     }`}>
-                    🎤
+                    ðŸŽ¤
                   </button>
                 </div>
                 {teacherListening && (
-                  <p className="text-xs text-center text-violet-600 font-semibold animate-pulse">🎤 Listening… speak now</p>
+                  <p className="text-xs text-center text-violet-600 font-semibold animate-pulse">ðŸŽ¤ Listeningâ€¦ speak now</p>
                 )}
                 <div className="flex flex-wrap gap-2">
                   {QUICK_TASKS.map(q => (
@@ -10900,12 +10900,12 @@ export default function AttorneyDashboard() {
               {/* Screen Share / Camera */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
                 <div className="flex items-center justify-between">
-                  <p className="text-sm font-bold text-gray-800">{isMobile ? '📸 Show Max Your Screen' : '📺 Your Screen'}</p>
+                  <p className="text-sm font-bold text-gray-800">{isMobile ? 'ðŸ“¸ Show Max Your Screen' : 'ðŸ“º Your Screen'}</p>
                   {!isMobile && (
                     !teacherSharing ? (
                       <button onClick={startScreenShare}
                         className="flex items-center gap-2 bg-violet-600 hover:bg-violet-700 text-white text-sm font-bold px-4 py-2 rounded-xl transition-all shadow-sm">
-                        <span>📡</span> Share My Screen
+                        <span>ðŸ“¡</span> Share My Screen
                       </button>
                     ) : (
                       <div className="flex items-center gap-2">
@@ -10926,12 +10926,12 @@ export default function AttorneyDashboard() {
                 {isMobile && (
                   <div className="grid grid-cols-2 gap-3">
                     <label className="flex flex-col items-center justify-center gap-2 bg-violet-600 hover:bg-violet-700 text-white font-bold py-4 rounded-2xl cursor-pointer transition-all text-center">
-                      <span className="text-2xl">📷</span>
+                      <span className="text-2xl">ðŸ“·</span>
                       <span className="text-sm">Take a Photo</span>
                       <input type="file" accept="image/*" capture="environment" className="hidden" onChange={handlePhotoCapture} />
                     </label>
                     <label className="flex flex-col items-center justify-center gap-2 bg-white border-2 border-violet-200 text-violet-700 font-bold py-4 rounded-2xl cursor-pointer hover:bg-violet-50 transition-all text-center">
-                      <span className="text-2xl">📤</span>
+                      <span className="text-2xl">ðŸ“¤</span>
                       <span className="text-sm">Upload Screenshot</span>
                       <input type="file" accept="image/*" className="hidden" onChange={handlePhotoCapture} />
                     </label>
@@ -10947,7 +10947,7 @@ export default function AttorneyDashboard() {
                 <div className="relative bg-gray-900 rounded-xl overflow-hidden" style={{ aspectRatio: '16/9', maxHeight: 280 }}>
                   {!teacherSharing && !teacherPhotoB64 && (
                     <div className="absolute inset-0 flex flex-col items-center justify-center text-gray-500 gap-3">
-                      <div className="text-5xl opacity-30">{isMobile ? '📸' : '🖥️'}</div>
+                      <div className="text-5xl opacity-30">{isMobile ? 'ðŸ“¸' : 'ðŸ–¥ï¸'}</div>
                       <p className="text-sm font-medium opacity-60">{isMobile ? 'Photo will appear here' : 'Screen preview will appear here'}</p>
                       <p className="text-xs opacity-40 text-center max-w-xs">
                         {isMobile
@@ -10968,7 +10968,7 @@ export default function AttorneyDashboard() {
                   <button
                     onClick={() => { setTeacherPhotoB64(null); const c = teacherCanvasRef.current; if (c) { c.getContext('2d').clearRect(0,0,c.width,c.height); } }}
                     className="w-full text-xs text-red-500 hover:text-red-700 font-semibold py-2 bg-red-50 rounded-xl border border-red-200 transition-all">
-                    🗑️ Clear Photo — Take a New One
+                    ðŸ—‘ï¸ Clear Photo â€” Take a New One
                   </button>
                 )}
 
@@ -10987,19 +10987,19 @@ export default function AttorneyDashboard() {
                     : 'bg-white border-violet-200'
                 }`}>
                   <div className="flex items-center gap-2 mb-1">
-                    <span className="text-2xl">👨‍🏫</span>
+                    <span className="text-2xl">ðŸ‘¨â€ðŸ«</span>
                     <span className={`text-sm font-bold uppercase tracking-wide ${teacherFlash ? 'text-white' : 'text-violet-700'}`}>Max Says</span>
                     {teacherStep.done && (
-                      <span className="ml-auto text-xs font-bold bg-green-100 text-green-700 px-3 py-1 rounded-full">✅ Done!</span>
+                      <span className="ml-auto text-xs font-bold bg-green-100 text-green-700 px-3 py-1 rounded-full">âœ… Done!</span>
                     )}
                     {teacherQuietMode && (
                       <span className="ml-auto text-xs font-bold bg-gray-100 text-gray-600 px-3 py-1 rounded-full flex items-center gap-1">
-                        🔇 Quiet
+                        ðŸ”‡ Quiet
                       </span>
                     )}
                   </div>
 
-                  {/* Main instruction — BIG text for easy reading */}
+                  {/* Main instruction â€” BIG text for easy reading */}
                   <p className={`text-xl font-bold leading-snug ${teacherFlash ? 'text-white' : 'text-gray-900'}`}>
                     {teacherStep.instruction}
                   </p>
@@ -11007,7 +11007,7 @@ export default function AttorneyDashboard() {
                   {teacherStep.click_desc && (
                     <div className={`rounded-xl px-4 py-3 ${teacherFlash ? 'bg-white/20' : 'bg-amber-50 border border-amber-200'}`}>
                       <p className={`text-sm font-medium ${teacherFlash ? 'text-white' : 'text-amber-800'}`}>
-                        👆 <strong>Look for:</strong> {teacherStep.click_desc}
+                        ðŸ‘† <strong>Look for:</strong> {teacherStep.click_desc}
                       </p>
                     </div>
                   )}
@@ -11016,7 +11016,7 @@ export default function AttorneyDashboard() {
                   <button
                     onClick={() => speakInstruction(teacherStep.spoken || teacherStep.instruction, false)}
                     className="flex items-center gap-2 bg-violet-50 hover:bg-violet-100 text-violet-700 text-sm font-bold px-4 py-2.5 rounded-xl border border-violet-200 transition-all w-full justify-center">
-                    🔊 Read It Out Loud
+                    ðŸ”Š Read It Out Loud
                   </button>
                 </div>
               )}
@@ -11028,8 +11028,8 @@ export default function AttorneyDashboard() {
                   disabled={teacherAnalyzing || (!teacherSharing && !teacherPhotoB64 && !teacherTask)}
                   className="flex items-center justify-center gap-2 bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-white font-bold py-4 rounded-2xl text-sm transition-all shadow-sm">
                   {teacherAnalyzing
-                    ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> Thinking…</>
-                    : <><span className="text-lg">🧠</span> Ask Max</>
+                    ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> Thinkingâ€¦</>
+                    : <><span className="text-lg">ðŸ§ </span> Ask Max</>
                   }
                 </button>
 
@@ -11041,14 +11041,14 @@ export default function AttorneyDashboard() {
                       ? 'bg-orange-500 hover:bg-orange-600 text-white border-orange-500'
                       : 'bg-white hover:bg-gray-50 text-gray-700 border-gray-200 disabled:opacity-40'
                   }`}>
-                  <span className="text-lg">{teacherAutoMode ? '⏹️' : '▶️'}</span>
+                  <span className="text-lg">{teacherAutoMode ? 'â¹ï¸' : 'â–¶ï¸'}</span>
                   {teacherAutoMode ? 'Stop Auto Guide' : 'Auto Guide Me'}
                 </button>
               </div>
 
               <p className="text-center text-xs text-gray-400 leading-relaxed">
                 {isMobile
-                  ? 'Take a photo of your screen and tap Ask Max — he\'ll tell you exactly what to tap next.'
+                  ? 'Take a photo of your screen and tap Ask Max â€” he\'ll tell you exactly what to tap next.'
                   : 'Max watches your screen every few seconds in Auto Guide mode. He\'ll tell you what to do next and read it out loud.'}
               </p>
 
@@ -11076,7 +11076,7 @@ export default function AttorneyDashboard() {
               {/* Email / Text Composer */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
                 <div className="flex items-center justify-between">
-                  <p className="text-sm font-bold text-gray-800">✉️ Max Writes Your Message</p>
+                  <p className="text-sm font-bold text-gray-800">âœ‰ï¸ Max Writes Your Message</p>
                   <button
                     onClick={() => setTeacherCompose(prev => ({ ...prev, open: !prev.open, result: null, error: '' }))}
                     className={`text-xs font-bold px-3 py-1.5 rounded-xl transition-all border ${
@@ -11092,7 +11092,7 @@ export default function AttorneyDashboard() {
                   <div className="space-y-4">
                     {/* Email vs Text toggle */}
                     <div className="grid grid-cols-2 gap-2">
-                      {[['email','📧 Email'],['sms','💬 Text Message']].map(([t, label]) => (
+                      {[['email','ðŸ“§ Email'],['sms','ðŸ’¬ Text Message']].map(([t, label]) => (
                         <button key={t}
                           onClick={() => setTeacherCompose(prev => ({ ...prev, type: t, result: null }))}
                           className={`py-3 rounded-xl text-sm font-bold transition-all border-2 ${
@@ -11140,7 +11140,7 @@ export default function AttorneyDashboard() {
                             );
                           }}
                           className="absolute right-3 top-2.5 p-2.5 rounded-xl bg-gray-100 text-gray-500 hover:bg-violet-100 hover:text-violet-700 transition-all">
-                          🎤
+                          ðŸŽ¤
                         </button>
                       </div>
                     </div>
@@ -11151,8 +11151,8 @@ export default function AttorneyDashboard() {
                       disabled={teacherCompose.loading || !teacherCompose.topic.trim()}
                       className="w-full flex items-center justify-center gap-2 bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-white font-bold py-3.5 rounded-2xl text-sm transition-all">
                       {teacherCompose.loading
-                        ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> Writing…</>
-                        : <><span className="text-lg">✍️</span> Max, Write It For Me</>
+                        ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> Writingâ€¦</>
+                        : <><span className="text-lg">âœï¸</span> Max, Write It For Me</>
                       }
                     </button>
 
@@ -11164,7 +11164,7 @@ export default function AttorneyDashboard() {
                     {teacherCompose.result && (
                       <div className="bg-violet-50 border border-violet-200 rounded-2xl p-4 space-y-3">
                         <div className="flex items-center gap-2 mb-1">
-                          <span className="text-lg">👨‍🏫</span>
+                          <span className="text-lg">ðŸ‘¨â€ðŸ«</span>
                           <span className="text-sm font-bold text-violet-700">Max wrote this for you:</span>
                         </div>
                         {teacherCompose.result.subject && (
@@ -11189,13 +11189,13 @@ export default function AttorneyDashboard() {
                           <a
                             href={`mailto:${encodeURIComponent(teacherCompose.result.to || teacherCompose.to)}?subject=${encodeURIComponent(teacherCompose.result.subject || 'Message')}&body=${encodeURIComponent(teacherCompose.result.body || '')}`}
                             className="flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 rounded-2xl text-sm transition-all w-full">
-                            <span className="text-lg">📧</span> Open in Email App — Tap Send
+                            <span className="text-lg">ðŸ“§</span> Open in Email App â€” Tap Send
                           </a>
                         ) : (
                           <a
                             href={`sms:${encodeURIComponent(teacherCompose.result.to || teacherCompose.to)}?body=${encodeURIComponent(teacherCompose.result.body || '')}`}
                             className="flex items-center justify-center gap-2 bg-green-600 hover:bg-green-700 text-white font-bold py-3.5 rounded-2xl text-sm transition-all w-full">
-                            <span className="text-lg">💬</span> Open in Messages — Tap Send
+                            <span className="text-lg">ðŸ’¬</span> Open in Messages â€” Tap Send
                           </a>
                         )}
                       </div>
@@ -11204,13 +11204,13 @@ export default function AttorneyDashboard() {
                 )}
               </div>
 
-              {/* ── Ask Max Anything ── */}
+              {/* â”€â”€ Ask Max Anything â”€â”€ */}
               <div className={`rounded-2xl border shadow-sm p-5 space-y-4 transition-all ${askOpen && askResult ? 'bg-violet-50 border-violet-200' : 'bg-white border-gray-100'}`}>
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-violet-100 flex items-center justify-center text-xl flex-shrink-0">🎙️</div>
+                  <div className="w-10 h-10 rounded-xl bg-violet-100 flex items-center justify-center text-xl flex-shrink-0">ðŸŽ™ï¸</div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-bold text-gray-800">Ask Max Anything</p>
-                    <p className="text-xs text-gray-400">Any question — your cases, legal terms, math, advice — Max knows your data</p>
+                    <p className="text-xs text-gray-400">Any question â€” your cases, legal terms, math, advice â€” Max knows your data</p>
                   </div>
                 </div>
                 <div className="relative">
@@ -11231,7 +11231,7 @@ export default function AttorneyDashboard() {
                       );
                     }}
                     className="absolute right-3 top-2.5 p-2.5 rounded-xl bg-gray-100 text-gray-500 hover:bg-violet-100 hover:text-violet-700 transition-all">
-                    🎤
+                    ðŸŽ¤
                   </button>
                 </div>
                 {/* Suggested questions */}
@@ -11255,34 +11255,34 @@ export default function AttorneyDashboard() {
                   disabled={askLoading || !askQuestion.trim()}
                   className="w-full flex items-center justify-center gap-2 bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-white font-bold py-3.5 rounded-2xl text-sm transition-all">
                   {askLoading
-                    ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> Thinking…</>
-                    : <><span>🧠</span> Ask Max</>
+                    ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> Thinkingâ€¦</>
+                    : <><span>ðŸ§ </span> Ask Max</>
                   }
                 </button>
                 {askResult && (
                   <div className="bg-white rounded-xl border border-violet-200 p-4 space-y-3">
                     <div className="flex items-center gap-2">
-                      <span className="text-lg">👨‍🏫</span>
+                      <span className="text-lg">ðŸ‘¨â€ðŸ«</span>
                       <span className="text-xs font-bold text-violet-700 uppercase tracking-wide">Max's Answer</span>
                     </div>
                     <p className="text-base font-semibold text-gray-900 leading-relaxed">{askResult.display || askResult.spoken}</p>
                     <button
                       onClick={() => speakInstruction(askResult.spoken, false)}
                       className="flex items-center gap-2 bg-violet-50 hover:bg-violet-100 text-violet-700 text-xs font-bold px-4 py-2 rounded-xl border border-violet-200 w-full justify-center transition-all">
-                      🔊 Read It Out Loud
+                      ðŸ”Š Read It Out Loud
                     </button>
                   </div>
                 )}
               </div>
 
-              {/* ── Voice Notes ── */}
+              {/* â”€â”€ Voice Notes â”€â”€ */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-green-100 flex items-center justify-center text-xl flex-shrink-0">📝</div>
+                    <div className="w-10 h-10 rounded-xl bg-green-100 flex items-center justify-center text-xl flex-shrink-0">ðŸ“</div>
                     <div>
                       <p className="text-sm font-bold text-gray-800">Voice Notes</p>
-                      <p className="text-xs text-gray-400">Speak a note — saved forever, play back anytime</p>
+                      <p className="text-xs text-gray-400">Speak a note â€” saved forever, play back anytime</p>
                     </div>
                   </div>
                   <button
@@ -11298,7 +11298,7 @@ export default function AttorneyDashboard() {
                         rows={2}
                         value={voiceNoteInput}
                         onChange={e => setVoiceNoteInput(e.target.value)}
-                        placeholder="Speak or type a quick note…"
+                        placeholder="Speak or type a quick noteâ€¦"
                         className="w-full border border-gray-200 rounded-xl px-4 py-3 pr-14 text-sm focus:outline-none focus:ring-2 focus:ring-green-400 resize-none bg-gray-50"
                       />
                       <button
@@ -11310,14 +11310,14 @@ export default function AttorneyDashboard() {
                           );
                         }}
                         className="absolute right-3 top-2.5 p-2.5 rounded-xl bg-gray-100 text-gray-500 hover:bg-green-100 hover:text-green-700 transition-all">
-                        🎤
+                        ðŸŽ¤
                       </button>
                     </div>
                     <button
                       onClick={saveVoiceNote}
                       disabled={voiceNoteSaving || !voiceNoteInput.trim()}
                       className="w-full flex items-center justify-center gap-2 bg-green-600 hover:bg-green-700 disabled:opacity-40 text-white font-bold py-3 rounded-2xl text-sm transition-all">
-                      {voiceNoteSaving ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <><span>💾</span> Save Note</>}
+                      {voiceNoteSaving ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <><span>ðŸ’¾</span> Save Note</>}
                     </button>
                     {voiceNotes.length === 0 ? (
                       <p className="text-xs text-center text-gray-400 py-2">No notes yet.</p>
@@ -11328,13 +11328,13 @@ export default function AttorneyDashboard() {
                             <button
                               onClick={() => speakInstruction(n.note_text, false)}
                               className="text-green-600 text-lg flex-shrink-0 hover:text-green-800 transition-colors leading-none mt-0.5">
-                              🔊
+                              ðŸ”Š
                             </button>
                             <div className="flex-1 min-w-0">
                               <p className="text-sm text-gray-800 leading-snug">{n.note_text}</p>
                               <p className="text-xs text-gray-400 mt-0.5">{new Date(n.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</p>
                             </div>
-                            <button onClick={() => deleteVoiceNote(n.id)} className="text-gray-300 hover:text-red-500 text-base flex-shrink-0 transition-colors">✕</button>
+                            <button onClick={() => deleteVoiceNote(n.id)} className="text-gray-300 hover:text-red-500 text-base flex-shrink-0 transition-colors">âœ•</button>
                           </div>
                         ))}
                       </div>
@@ -11343,14 +11343,14 @@ export default function AttorneyDashboard() {
                 )}
               </div>
 
-              {/* ── Fee Calculator ── */}
+              {/* â”€â”€ Fee Calculator â”€â”€ */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-emerald-100 flex items-center justify-center text-xl flex-shrink-0">🧮</div>
+                    <div className="w-10 h-10 rounded-xl bg-emerald-100 flex items-center justify-center text-xl flex-shrink-0">ðŸ§®</div>
                     <div>
                       <p className="text-sm font-bold text-gray-800">Fee Calculator</p>
-                      <p className="text-xs text-gray-400">Settlement amount → attorney fee, client gets, net</p>
+                      <p className="text-xs text-gray-400">Settlement amount â†’ attorney fee, client gets, net</p>
                     </div>
                   </div>
                   <button
@@ -11403,7 +11403,7 @@ export default function AttorneyDashboard() {
                             false
                           )}
                           className="w-full flex items-center justify-center gap-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-sm font-bold py-2.5 rounded-xl border border-emerald-200 transition-all">
-                          🔊 Read the Numbers Out Loud
+                          ðŸ”Š Read the Numbers Out Loud
                         </button>
                       )}
                     </div>
@@ -11411,11 +11411,11 @@ export default function AttorneyDashboard() {
                 })()}
               </div>
 
-              {/* ── Call Script Generator ── */}
+              {/* â”€â”€ Call Script Generator â”€â”€ */}
               <div className={`rounded-2xl border shadow-sm p-5 space-y-4 transition-all ${callScriptResult ? 'bg-orange-50 border-orange-200' : 'bg-white border-gray-100'}`}>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-orange-100 flex items-center justify-center text-xl flex-shrink-0">📞</div>
+                    <div className="w-10 h-10 rounded-xl bg-orange-100 flex items-center justify-center text-xl flex-shrink-0">ðŸ“ž</div>
                     <div>
                       <p className="text-sm font-bold text-gray-800">Call Script</p>
                       <p className="text-xs text-gray-400">Max writes exactly what to say before a client call</p>
@@ -11451,8 +11451,8 @@ export default function AttorneyDashboard() {
                       disabled={callScriptLoading}
                       className="w-full flex items-center justify-center gap-2 bg-orange-500 hover:bg-orange-600 disabled:opacity-40 text-white font-bold py-3 rounded-2xl text-sm transition-all">
                       {callScriptLoading
-                        ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> Writing script…</>
-                        : <><span>✍️</span> Max, Write My Script</>
+                        ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> Writing scriptâ€¦</>
+                        : <><span>âœï¸</span> Max, Write My Script</>
                       }
                     </button>
                     {callScriptResult && (
@@ -11462,12 +11462,12 @@ export default function AttorneyDashboard() {
                           <button
                             onClick={() => speakInstruction(callScriptResult.full_script, false)}
                             className="flex items-center justify-center gap-1.5 bg-orange-50 hover:bg-orange-100 text-orange-700 text-xs font-bold py-2.5 rounded-xl border border-orange-200 transition-all">
-                            🔊 Read Out Loud
+                            ðŸ”Š Read Out Loud
                           </button>
                           {callScriptName && (
                             <a href={`tel:`}
                               className="flex items-center justify-center gap-1.5 bg-green-600 hover:bg-green-700 text-white text-xs font-bold py-2.5 rounded-xl transition-all">
-                              📞 Make the Call
+                              ðŸ“ž Make the Call
                             </a>
                           )}
                         </div>
@@ -11477,23 +11477,23 @@ export default function AttorneyDashboard() {
                 )}
               </div>
 
-              {/* ── Quick Actions ── */}
+              {/* â”€â”€ Quick Actions â”€â”€ */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-3">
-                <p className="text-sm font-bold text-gray-800">⚡ Quick Actions</p>
+                <p className="text-sm font-bold text-gray-800">âš¡ Quick Actions</p>
                 <div className="grid grid-cols-3 gap-2">
                   {[
-                    { icon: '🗺️', label: 'Directions', action: () => window.open('https://maps.google.com', '_blank') },
-                    { icon: '📅', label: 'Calendar', action: () => window.open('https://calendar.google.com', '_blank') },
-                    { icon: '📧', label: 'Email', action: () => window.location.href = 'mailto:' },
-                    { icon: '💬', label: 'Messages', action: () => window.location.href = 'sms:' },
-                    { icon: '🌐', label: 'Translate', action: () => window.open('https://translate.google.com', '_blank') },
-                    { icon: '🔍', label: 'Search', action: () => window.open('https://www.google.com', '_blank') },
-                    { icon: '⏰', label: 'Clock', action: () => window.open('https://www.timeanddate.com/timer/', '_blank') },
-                    { icon: '🌤️', label: 'Weather', action: () => window.open('https://weather.com', '_blank') },
-                    { icon: '🏛️', label: 'Court Lookup', action: () => window.open('https://www.courtlistener.com', '_blank') },
-                    { icon: '🎙️', label: 'Live Translate', action: () => window.open('https://translate.google.com/?op=translate', '_blank') },
-                    { icon: '📷', label: 'Camera', action: () => { const i = document.createElement('input'); i.type='file'; i.accept='image/*'; i.capture='environment'; i.click(); } },
-                    { icon: '📖', label: 'Dictionary', action: () => window.open('https://www.merriam-webster.com', '_blank') },
+                    { icon: 'ðŸ—ºï¸', label: 'Directions', action: () => window.open('https://maps.google.com', '_blank') },
+                    { icon: 'ðŸ“…', label: 'Calendar', action: () => window.open('https://calendar.google.com', '_blank') },
+                    { icon: 'ðŸ“§', label: 'Email', action: () => window.location.href = 'mailto:' },
+                    { icon: 'ðŸ’¬', label: 'Messages', action: () => window.location.href = 'sms:' },
+                    { icon: 'ðŸŒ', label: 'Translate', action: () => window.open('https://translate.google.com', '_blank') },
+                    { icon: 'ðŸ”', label: 'Search', action: () => window.open('https://www.google.com', '_blank') },
+                    { icon: 'â°', label: 'Clock', action: () => window.open('https://www.timeanddate.com/timer/', '_blank') },
+                    { icon: 'ðŸŒ¤ï¸', label: 'Weather', action: () => window.open('https://weather.com', '_blank') },
+                    { icon: 'ðŸ›ï¸', label: 'Court Lookup', action: () => window.open('https://www.courtlistener.com', '_blank') },
+                    { icon: 'ðŸŽ™ï¸', label: 'Live Translate', action: () => window.open('https://translate.google.com/?op=translate', '_blank') },
+                    { icon: 'ðŸ“·', label: 'Camera', action: () => { const i = document.createElement('input'); i.type='file'; i.accept='image/*'; i.capture='environment'; i.click(); } },
+                    { icon: 'ðŸ“–', label: 'Dictionary', action: () => window.open('https://www.merriam-webster.com', '_blank') },
                   ].map(({ icon, label, action }) => (
                     <button key={label} onClick={action}
                       className="flex flex-col items-center justify-center gap-1.5 bg-gray-50 hover:bg-violet-50 hover:border-violet-200 border border-gray-200 rounded-2xl py-4 transition-all">
@@ -11508,7 +11508,7 @@ export default function AttorneyDashboard() {
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm font-bold text-gray-800">🧠 Max's Memory</p>
+                    <p className="text-sm font-bold text-gray-800">ðŸ§  Max's Memory</p>
                     <p className="text-xs text-gray-400 mt-0.5">Tell Max things he should always remember</p>
                   </div>
                   <button
@@ -11542,14 +11542,14 @@ export default function AttorneyDashboard() {
                             );
                           }}
                           className="absolute right-3 top-2.5 p-2.5 rounded-xl bg-gray-100 text-gray-500 hover:bg-violet-100 hover:text-violet-700 transition-all">
-                          🎤
+                          ðŸŽ¤
                         </button>
                       </div>
                       <button
                         onClick={saveMaxMemory}
                         disabled={maxMemSaving || !maxMemInput.trim()}
                         className="w-full flex items-center justify-center gap-2 bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-white font-bold py-3 rounded-2xl text-sm transition-all">
-                        {maxMemSaving ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> Saving…</> : <><span>💾</span> Max, Remember This</>}
+                        {maxMemSaving ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> Savingâ€¦</> : <><span>ðŸ’¾</span> Max, Remember This</>}
                       </button>
                     </div>
 
@@ -11561,12 +11561,12 @@ export default function AttorneyDashboard() {
                         <p className="text-xs font-bold text-gray-500">Things Max knows about you ({maxMemories.length}):</p>
                         {maxMemories.map(m => (
                           <div key={m.id} className="flex items-start gap-3 bg-violet-50 rounded-xl px-3 py-3">
-                            <span className="text-base flex-shrink-0 mt-0.5">🧠</span>
+                            <span className="text-base flex-shrink-0 mt-0.5">ðŸ§ </span>
                             <p className="text-sm text-gray-800 flex-1 leading-snug">{m.memory}</p>
                             <button
                               onClick={() => deleteMaxMemory(m.id)}
                               className="text-gray-300 hover:text-red-500 text-base flex-shrink-0 transition-colors leading-none">
-                              ✕
+                              âœ•
                             </button>
                           </div>
                         ))}
@@ -11576,12 +11576,12 @@ export default function AttorneyDashboard() {
                 )}
               </div>
 
-              {/* ── Write & Proofread ── */}
+              {/* â”€â”€ Write & Proofread â”€â”€ */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm font-bold text-gray-800">✍️ Write & Proofread</p>
-                    <p className="text-xs text-gray-400 mt-0.5">Max writes emails, letters, and notes — or fixes your writing</p>
+                    <p className="text-sm font-bold text-gray-800">âœï¸ Write & Proofread</p>
+                    <p className="text-xs text-gray-400 mt-0.5">Max writes emails, letters, and notes â€” or fixes your writing</p>
                   </div>
                   <button onClick={() => { setWriteOpen(p => !p); setWriteResult(null); }}
                     className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all ${writeOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-teal-500 text-white border-teal-500 hover:bg-teal-600'}`}>
@@ -11592,7 +11592,7 @@ export default function AttorneyDashboard() {
                   <div className="space-y-3">
                     {/* Mode toggle */}
                     <div className="flex rounded-xl overflow-hidden border border-gray-200">
-                      {[['write','✍️ Write For Me'],['proofread','🔍 Fix My Writing']].map(([m,label]) => (
+                      {[['write','âœï¸ Write For Me'],['proofread','ðŸ” Fix My Writing']].map(([m,label]) => (
                         <button key={m} onClick={() => { setWriteMode(m); setWriteResult(null); }}
                           className={`flex-1 py-2 text-xs font-bold transition-all ${writeMode === m ? 'bg-violet-600 text-white' : 'bg-white text-gray-500 hover:bg-gray-50'}`}>
                           {label}
@@ -11634,7 +11634,7 @@ export default function AttorneyDashboard() {
                         finally { setWriteLoading(false); }
                       }}
                       className="w-full py-2.5 bg-teal-500 hover:bg-teal-600 text-white text-sm font-bold rounded-xl disabled:opacity-40 transition-all">
-                      {writeLoading ? 'Working…' : writeMode==='proofread' ? 'Fix My Writing' : `Write the ${writeType}`}
+                      {writeLoading ? 'Workingâ€¦' : writeMode==='proofread' ? 'Fix My Writing' : `Write the ${writeType}`}
                     </button>
                     {writeResult?.error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">{writeResult.error}</p>}
                     {writeResult && !writeResult.error && (
@@ -11644,13 +11644,13 @@ export default function AttorneyDashboard() {
                         {writeResult.changes?.length > 0 && (
                           <div className="space-y-1">
                             <p className="text-xs font-bold text-gray-500">Changes made:</p>
-                            {writeResult.changes.map((c,i) => <p key={i} className="text-xs text-gray-600">• {c}</p>)}
+                            {writeResult.changes.map((c,i) => <p key={i} className="text-xs text-gray-600">â€¢ {c}</p>)}
                           </div>
                         )}
                         {writeResult.tip && <p className="text-xs text-violet-600 italic">{writeResult.tip}</p>}
                         <button onClick={() => navigator.clipboard?.writeText(writeResult.body || writeResult.corrected || '')}
                           className="w-full py-2 bg-white border border-gray-300 text-gray-700 text-xs font-semibold rounded-lg hover:bg-gray-50 transition-all">
-                          📋 Copy to Clipboard
+                          ðŸ“‹ Copy to Clipboard
                         </button>
                       </div>
                     )}
@@ -11658,12 +11658,12 @@ export default function AttorneyDashboard() {
                 )}
               </div>
 
-              {/* ── School Tutor ── */}
+              {/* â”€â”€ School Tutor â”€â”€ */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm font-bold text-gray-800">📚 School Tutor</p>
-                    <p className="text-xs text-gray-400 mt-0.5">Ask questions OR let Max quiz you — every subject covered</p>
+                    <p className="text-sm font-bold text-gray-800">ðŸ“š School Tutor</p>
+                    <p className="text-xs text-gray-400 mt-0.5">Ask questions OR let Max quiz you â€” every subject covered</p>
                   </div>
                   <button onClick={() => { setTutorOpen(p => !p); setTutorResult(null); setStudyQ(null); setStudyFeedback(null); }}
                     className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all ${tutorOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-indigo-500 text-white border-indigo-500 hover:bg-indigo-600'}`}>
@@ -11676,20 +11676,20 @@ export default function AttorneyDashboard() {
                     <div className="flex rounded-xl overflow-hidden border border-gray-200">
                       <button onClick={() => { setStudyMode(false); setStudyQ(null); setStudyFeedback(null); }}
                         className={`flex-1 py-2 text-xs font-bold transition-all ${!studyMode ? 'bg-indigo-600 text-white' : 'bg-white text-gray-500 hover:bg-gray-50'}`}>
-                        ❓ Ask Max a Question
+                        â“ Ask Max a Question
                       </button>
                       <button onClick={() => { setStudyMode(true); setTutorResult(null); setStudyQ(null); setStudyFeedback(null); setStudyScore({correct:0,total:0}); }}
                         className={`flex-1 py-2 text-xs font-bold transition-all ${studyMode ? 'bg-indigo-600 text-white' : 'bg-white text-gray-500 hover:bg-gray-50'}`}>
-                        🎓 Study Mode (Quiz Me!)
+                        ðŸŽ“ Study Mode (Quiz Me!)
                       </button>
                     </div>
 
                     {/* Subject selector */}
                     <div className="grid grid-cols-3 gap-1.5">
                       {[
-                        ['math','🔢 Math'],['reading','📖 Reading'],['writing_school','✏️ Writing'],
-                        ['science','🔬 Science'],['history','🏛️ History'],['spelling','🔤 Spelling'],
-                        ['geography','🌍 Geography'],['english','📝 English'],['other','💡 Other'],
+                        ['math','ðŸ”¢ Math'],['reading','ðŸ“– Reading'],['writing_school','âœï¸ Writing'],
+                        ['science','ðŸ”¬ Science'],['history','ðŸ›ï¸ History'],['spelling','ðŸ”¤ Spelling'],
+                        ['geography','ðŸŒ Geography'],['english','ðŸ“ English'],['other','ðŸ’¡ Other'],
                       ].map(([v,l]) => (
                         <button key={v} onClick={() => { setTutorSubject(v); setStudyQ(null); setStudyFeedback(null); setTutorResult(null); }}
                           className={`py-1.5 text-xs font-semibold rounded-lg border transition-all ${tutorSubject===v ? 'bg-indigo-100 border-indigo-400 text-indigo-700' : 'bg-gray-50 border-gray-200 text-gray-600 hover:border-gray-300'}`}>
@@ -11698,11 +11698,11 @@ export default function AttorneyDashboard() {
                       ))}
                     </div>
 
-                    {/* ── Ask mode ── */}
+                    {/* â”€â”€ Ask mode â”€â”€ */}
                     {!studyMode && (
                       <>
                         <textarea rows={2} value={tutorQuestion} onChange={e => setTutorQuestion(e.target.value)}
-                          placeholder={tutorSubject === 'math' ? 'e.g. "What is 33% of $450,000?"' : tutorSubject === 'spelling' ? 'e.g. "How do you spell necessary?"' : `Ask your ${tutorSubject.replace('_',' ')} question here…`}
+                          placeholder={tutorSubject === 'math' ? 'e.g. "What is 33% of $450,000?"' : tutorSubject === 'spelling' ? 'e.g. "How do you spell necessary?"' : `Ask your ${tutorSubject.replace('_',' ')} question hereâ€¦`}
                           className="w-full text-sm border border-gray-200 rounded-xl p-3 resize-none focus:outline-none focus:ring-2 focus:ring-indigo-300" />
                         <button disabled={tutorLoading || !tutorQuestion.trim()}
                           onClick={async () => {
@@ -11720,7 +11720,7 @@ export default function AttorneyDashboard() {
                             finally { setTutorLoading(false); }
                           }}
                           className="w-full py-2.5 bg-indigo-500 hover:bg-indigo-600 text-white text-sm font-bold rounded-xl disabled:opacity-40 transition-all">
-                          {tutorLoading ? 'Thinking…' : 'Ask Max'}
+                          {tutorLoading ? 'Thinkingâ€¦' : 'Ask Max'}
                         </button>
                         {tutorResult?.error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">{tutorResult.error}</p>}
                         {tutorResult && !tutorResult.error && (
@@ -11737,7 +11737,7 @@ export default function AttorneyDashboard() {
                             {tutorResult.spoken && (
                               <button onClick={() => speakInstruction(tutorResult.spoken)}
                                 className="w-full py-2 bg-indigo-600 text-white text-xs font-bold rounded-lg hover:bg-indigo-700 transition-all mt-1">
-                                🔊 Hear the Answer
+                                ðŸ”Š Hear the Answer
                               </button>
                             )}
                           </div>
@@ -11745,7 +11745,7 @@ export default function AttorneyDashboard() {
                       </>
                     )}
 
-                    {/* ── Study Mode (quiz) ── */}
+                    {/* â”€â”€ Study Mode (quiz) â”€â”€ */}
                     {studyMode && (
                       <div className="space-y-3">
                         {/* Grade picker */}
@@ -11764,10 +11764,10 @@ export default function AttorneyDashboard() {
                         {/* Score tracker */}
                         {studyScore.total > 0 && (
                           <div className="flex items-center gap-3 bg-indigo-50 rounded-xl px-4 py-2">
-                            <span className="text-2xl">{studyScore.correct === studyScore.total ? '🌟' : studyScore.correct / studyScore.total >= 0.7 ? '⭐' : '💪'}</span>
+                            <span className="text-2xl">{studyScore.correct === studyScore.total ? 'ðŸŒŸ' : studyScore.correct / studyScore.total >= 0.7 ? 'â­' : 'ðŸ’ª'}</span>
                             <div>
                               <p className="text-xs font-bold text-indigo-800">{studyScore.correct} out of {studyScore.total} correct</p>
-                              <p className="text-xs text-indigo-600">{Math.round((studyScore.correct/studyScore.total)*100)}% — {studyScore.correct/studyScore.total >= 0.8 ? 'Great job!' : studyScore.correct/studyScore.total >= 0.5 ? 'Keep going!' : 'Practice makes perfect!'}</p>
+                              <p className="text-xs text-indigo-600">{Math.round((studyScore.correct/studyScore.total)*100)}% â€” {studyScore.correct/studyScore.total >= 0.8 ? 'Great job!' : studyScore.correct/studyScore.total >= 0.5 ? 'Keep going!' : 'Practice makes perfect!'}</p>
                             </div>
                           </div>
                         )}
@@ -11786,7 +11786,7 @@ export default function AttorneyDashboard() {
                               finally { setStudyLoading(false); }
                             }}
                             className="w-full py-3 bg-indigo-500 hover:bg-indigo-600 text-white text-sm font-bold rounded-xl disabled:opacity-40 transition-all">
-                            {studyLoading ? 'Getting question…' : studyScore.total === 0 ? '🎓 Start Quiz' : '➡️ Next Question'}
+                            {studyLoading ? 'Getting questionâ€¦' : studyScore.total === 0 ? 'ðŸŽ“ Start Quiz' : 'âž¡ï¸ Next Question'}
                           </button>
                         )}
 
@@ -11795,20 +11795,20 @@ export default function AttorneyDashboard() {
                             <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-4">
                               <p className="text-xs font-bold text-indigo-600 mb-1">QUESTION {studyScore.total + 1}</p>
                               <p className="text-sm font-semibold text-gray-800">{studyQ.question}</p>
-                              {studyQ.hint && <p className="text-xs text-indigo-400 mt-2">💡 Hint available if you need it</p>}
+                              {studyQ.hint && <p className="text-xs text-indigo-400 mt-2">ðŸ’¡ Hint available if you need it</p>}
                             </div>
                             <textarea rows={2} value={studyAnswer} onChange={e => setStudyAnswer(e.target.value)}
-                              placeholder="Type your answer here…"
+                              placeholder="Type your answer hereâ€¦"
                               className="w-full text-sm border border-gray-200 rounded-xl p-3 resize-none focus:outline-none focus:ring-2 focus:ring-indigo-300" />
                             <div className="flex gap-2">
                               <button onClick={() => speakInstruction(studyQ.question)}
                                 className="flex-shrink-0 py-2 px-3 bg-gray-100 text-gray-600 text-xs font-bold rounded-xl hover:bg-gray-200 transition-all">
-                                🔊 Repeat
+                                ðŸ”Š Repeat
                               </button>
                               {studyQ.hint && (
                                 <button onClick={() => speakInstruction(studyQ.hint)}
                                   className="flex-shrink-0 py-2 px-3 bg-amber-50 border border-amber-200 text-amber-700 text-xs font-bold rounded-xl hover:bg-amber-100 transition-all">
-                                  💡 Hint
+                                  ðŸ’¡ Hint
                                 </button>
                               )}
                               <button disabled={studyLoading || !studyAnswer.trim()}
@@ -11824,7 +11824,7 @@ export default function AttorneyDashboard() {
                                   finally { setStudyLoading(false); }
                                 }}
                                 className="flex-1 py-2 bg-indigo-600 text-white text-xs font-bold rounded-xl disabled:opacity-40 transition-all">
-                                {studyLoading ? 'Checking…' : 'Submit Answer'}
+                                {studyLoading ? 'Checkingâ€¦' : 'Submit Answer'}
                               </button>
                             </div>
                           </div>
@@ -11833,7 +11833,7 @@ export default function AttorneyDashboard() {
                         {studyFeedback && (
                           <div className={`rounded-xl p-4 space-y-2 border ${studyFeedback.correct ? 'bg-green-50 border-green-200' : 'bg-amber-50 border-amber-200'}`}>
                             <div className="flex items-center gap-2">
-                              <span className="text-2xl">{studyFeedback.correct ? '✅' : '❌'}</span>
+                              <span className="text-2xl">{studyFeedback.correct ? 'âœ…' : 'âŒ'}</span>
                               <p className={`text-sm font-bold ${studyFeedback.correct ? 'text-green-800' : 'text-amber-800'}`}>{studyFeedback.feedback}</p>
                             </div>
                             {studyFeedback.explanation && <p className="text-xs text-gray-700 border-t border-amber-100 pt-2">{studyFeedback.explanation}</p>}
@@ -11849,7 +11849,7 @@ export default function AttorneyDashboard() {
                                 finally { setStudyLoading(false); }
                               }}
                               className={`w-full py-2 text-white text-xs font-bold rounded-lg transition-all ${studyFeedback.correct ? 'bg-green-600 hover:bg-green-700' : 'bg-amber-600 hover:bg-amber-700'}`}>
-                              {studyLoading ? 'Loading…' : '➡️ Next Question'}
+                              {studyLoading ? 'Loadingâ€¦' : 'âž¡ï¸ Next Question'}
                             </button>
                           </div>
                         )}
@@ -11859,11 +11859,11 @@ export default function AttorneyDashboard() {
                 )}
               </div>
 
-              {/* ── Business Builder ── */}
+              {/* â”€â”€ Business Builder â”€â”€ */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm font-bold text-gray-800">🏗️ Business Builder</p>
+                    <p className="text-sm font-bold text-gray-800">ðŸ—ï¸ Business Builder</p>
                     <p className="text-xs text-gray-400 mt-0.5">Max helps you start, grow, and manage your business online</p>
                   </div>
                   <button onClick={() => { setBizOpen(p => !p); setBizResult(null); }}
@@ -11875,12 +11875,12 @@ export default function AttorneyDashboard() {
                   <div className="space-y-3">
                     <div className="grid grid-cols-2 gap-2">
                       {[
-                        '🌐 How do I get a website?',
-                        '📲 How do I get on Google Maps?',
-                        '⭐ How do I get more reviews?',
-                        '📣 How do I advertise online?',
-                        '📧 How do I build an email list?',
-                        '📊 How do I track my leads?',
+                        'ðŸŒ How do I get a website?',
+                        'ðŸ“² How do I get on Google Maps?',
+                        'â­ How do I get more reviews?',
+                        'ðŸ“£ How do I advertise online?',
+                        'ðŸ“§ How do I build an email list?',
+                        'ðŸ“Š How do I track my leads?',
                       ].map(q => (
                         <button key={q} onClick={() => setBizQuestion(q.replace(/^[^\s]+\s/,''))}
                           className="text-left text-xs bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl px-3 py-2 hover:bg-emerald-100 transition-all font-medium">
@@ -11889,7 +11889,7 @@ export default function AttorneyDashboard() {
                       ))}
                     </div>
                     <textarea rows={2} value={bizQuestion} onChange={e => setBizQuestion(e.target.value)}
-                      placeholder="Ask Max anything about growing your business online…"
+                      placeholder="Ask Max anything about growing your business onlineâ€¦"
                       className="w-full text-sm border border-gray-200 rounded-xl p-3 resize-none focus:outline-none focus:ring-2 focus:ring-emerald-300" />
                     <button disabled={bizLoading || !bizQuestion.trim()}
                       onClick={async () => {
@@ -11903,7 +11903,7 @@ export default function AttorneyDashboard() {
                         finally { setBizLoading(false); }
                       }}
                       className="w-full py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-bold rounded-xl disabled:opacity-40 transition-all">
-                      {bizLoading ? 'Max is thinking…' : 'Get Max\'s Advice'}
+                      {bizLoading ? 'Max is thinkingâ€¦' : 'Get Max\'s Advice'}
                     </button>
                     {bizResult?.error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">{bizResult.error}</p>}
                     {bizResult && !bizResult.error && (
@@ -11913,7 +11913,7 @@ export default function AttorneyDashboard() {
                         {/* Best Buy recommendation */}
                         {bizResult.best_buy && (
                           <div className="flex items-center gap-3 bg-white border border-emerald-300 rounded-xl px-3 py-2.5">
-                            <span className="text-xl flex-shrink-0">🏷️</span>
+                            <span className="text-xl flex-shrink-0">ðŸ·ï¸</span>
                             <div>
                               <p className="text-xs font-bold text-emerald-700">Best option to get:</p>
                               <p className="text-xs text-gray-800">{bizResult.best_buy}</p>
@@ -11924,7 +11924,7 @@ export default function AttorneyDashboard() {
                         {/* Step-by-step walkthrough */}
                         {bizResult.walkthrough?.length > 0 && (
                           <div className="space-y-2 border-t border-emerald-100 pt-3">
-                            <p className="text-xs font-bold text-emerald-700">Step-by-step — Max walks you through it:</p>
+                            <p className="text-xs font-bold text-emerald-700">Step-by-step â€” Max walks you through it:</p>
                             {bizResult.walkthrough.map((step, i) => (
                               <div key={i} className="bg-white rounded-xl border border-emerald-200 p-3">
                                 <div className="flex items-center gap-2 mb-1">
@@ -11932,10 +11932,10 @@ export default function AttorneyDashboard() {
                                   <p className="text-xs font-bold text-gray-800">{step.title}</p>
                                 </div>
                                 <p className="text-xs text-gray-700 leading-relaxed ml-7">{step.instruction}</p>
-                                {step.tip && <p className="text-xs text-emerald-600 italic ml-7 mt-1">💡 {step.tip}</p>}
+                                {step.tip && <p className="text-xs text-emerald-600 italic ml-7 mt-1">ðŸ’¡ {step.tip}</p>}
                                 <button onClick={() => speakInstruction(`Step ${step.step || i+1}: ${step.instruction}`)}
                                   className="ml-7 mt-1.5 text-[10px] text-emerald-600 font-bold hover:underline">
-                                  🔊 Hear this step
+                                  ðŸ”Š Hear this step
                                 </button>
                               </div>
                             ))}
@@ -11955,7 +11955,7 @@ export default function AttorneyDashboard() {
                         {bizResult.spoken && (
                           <button onClick={() => speakInstruction(bizResult.spoken)}
                             className="w-full py-2 bg-emerald-600 text-white text-xs font-bold rounded-lg hover:bg-emerald-700 transition-all">
-                            🔊 Hear Max's Summary
+                            ðŸ”Š Hear Max's Summary
                           </button>
                         )}
                       </div>
@@ -11964,10 +11964,10 @@ export default function AttorneyDashboard() {
                 )}
               </div>
 
-              {/* ── Marketing Advisor ── */}
+              {/* â”€â”€ Marketing Advisor â”€â”€ */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
                 <div className="flex items-center justify-between mb-3">
-                  <p className="text-sm font-bold text-gray-800">🎯 Marketing Advisor</p>
+                  <p className="text-sm font-bold text-gray-800">ðŸŽ¯ Marketing Advisor</p>
                   <button onClick={() => { setMktOpen(o => !o); setMktResult(null); }}
                     className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all ${mktOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-pink-500 text-white border-pink-500 hover:bg-pink-600'}`}>
                     {mktOpen ? 'Close' : 'Open'}
@@ -11975,7 +11975,7 @@ export default function AttorneyDashboard() {
                 </div>
                 {mktOpen && (
                   <div className="space-y-3">
-                    <p className="text-xs text-gray-500">Ask Max anything about growing your business through marketing — social media, ads, SEO, email, branding, and more.</p>
+                    <p className="text-xs text-gray-500">Ask Max anything about growing your business through marketing â€” social media, ads, SEO, email, branding, and more.</p>
                     <textarea rows={2} value={mktQuestion} onChange={e => setMktQuestion(e.target.value)}
                       placeholder="e.g. How do I get more clients for my law firm? What ads should I run?"
                       className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm resize-none focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-100" />
@@ -11992,13 +11992,13 @@ export default function AttorneyDashboard() {
                         finally { setMktLoading(false); }
                       }}
                       className="w-full py-2.5 bg-pink-500 hover:bg-pink-600 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all">
-                      {mktLoading ? 'Max is building your strategy…' : '🎯 Get Marketing Strategy'}
+                      {mktLoading ? 'Max is building your strategyâ€¦' : 'ðŸŽ¯ Get Marketing Strategy'}
                     </button>
                     {mktResult?.error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">{mktResult.error}</p>}
                     {mktResult && !mktResult.error && (
                       <div className="space-y-3 bg-pink-50 border border-pink-100 rounded-xl p-4">
                         {mktResult.detected_language && mktResult.detected_language !== 'English' && (
-                          <span className="inline-flex items-center gap-1 text-[10px] bg-pink-100 text-pink-700 px-2 py-0.5 rounded-full font-bold">🌐 {mktResult.detected_language}</span>
+                          <span className="inline-flex items-center gap-1 text-[10px] bg-pink-100 text-pink-700 px-2 py-0.5 rounded-full font-bold">ðŸŒ {mktResult.detected_language}</span>
                         )}
                         <p className="text-sm text-gray-800 leading-relaxed font-medium">{mktResult.answer}</p>
                         {mktResult.strategy?.length > 0 && (
@@ -12014,32 +12014,32 @@ export default function AttorneyDashboard() {
                                   </div>
                                 </div>
                                 <p className="text-xs text-gray-700 leading-relaxed">{s.action}</p>
-                                {s.tip && <p className="text-xs text-pink-600 italic mt-1">💡 {s.tip}</p>}
-                                <button onClick={() => speakInstruction(s.action)} className="mt-1 text-[10px] text-pink-600 font-bold hover:underline">🔊 Hear this</button>
+                                {s.tip && <p className="text-xs text-pink-600 italic mt-1">ðŸ’¡ {s.tip}</p>}
+                                <button onClick={() => speakInstruction(s.action)} className="mt-1 text-[10px] text-pink-600 font-bold hover:underline">ðŸ”Š Hear this</button>
                               </div>
                             ))}
                           </div>
                         )}
                         {mktResult.quick_wins?.length > 0 && (
                           <div className="border-t border-pink-100 pt-3">
-                            <p className="text-xs font-bold text-pink-700 mb-1">⚡ Do these today:</p>
-                            {mktResult.quick_wins.map((w,i) => <p key={i} className="text-xs text-gray-700 flex items-start gap-1.5"><span className="text-pink-500 font-bold flex-shrink-0">→</span>{w}</p>)}
+                            <p className="text-xs font-bold text-pink-700 mb-1">âš¡ Do these today:</p>
+                            {mktResult.quick_wins.map((w,i) => <p key={i} className="text-xs text-gray-700 flex items-start gap-1.5"><span className="text-pink-500 font-bold flex-shrink-0">â†’</span>{w}</p>)}
                           </div>
                         )}
                         {mktResult.best_buy && (
                           <div className="bg-white border border-pink-200 rounded-xl p-3 border-t border-pink-100">
-                            <p className="text-xs font-bold text-pink-700">💰 Best marketing investment:</p>
+                            <p className="text-xs font-bold text-pink-700">ðŸ’° Best marketing investment:</p>
                             <p className="text-xs text-gray-800 mt-0.5">{mktResult.best_buy}</p>
                           </div>
                         )}
                         {mktResult.avoid && (
                           <div className="bg-red-50 border border-red-100 rounded-xl p-3">
-                            <p className="text-xs font-bold text-red-600">⚠️ Avoid this mistake:</p>
+                            <p className="text-xs font-bold text-red-600">âš ï¸ Avoid this mistake:</p>
                             <p className="text-xs text-red-800 mt-0.5">{mktResult.avoid}</p>
                           </div>
                         )}
                         {mktResult.spoken && (
-                          <button onClick={() => speakInstruction(mktResult.spoken)} className="w-full py-2 bg-pink-500 text-white text-xs font-bold rounded-lg hover:bg-pink-600 transition-all">🔊 Hear Max's Summary</button>
+                          <button onClick={() => speakInstruction(mktResult.spoken)} className="w-full py-2 bg-pink-500 text-white text-xs font-bold rounded-lg hover:bg-pink-600 transition-all">ðŸ”Š Hear Max's Summary</button>
                         )}
                       </div>
                     )}
@@ -12047,10 +12047,10 @@ export default function AttorneyDashboard() {
                 )}
               </div>
 
-              {/* ── Trading Advisor ── */}
+              {/* â”€â”€ Trading Advisor â”€â”€ */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
                 <div className="flex items-center justify-between mb-3">
-                  <p className="text-sm font-bold text-gray-800">📈 Trading & Investing</p>
+                  <p className="text-sm font-bold text-gray-800">ðŸ“ˆ Trading & Investing</p>
                   <button onClick={() => { setTradeOpen(o => !o); setTradeResult(null); }}
                     className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all ${tradeOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-amber-500 text-white border-amber-500 hover:bg-amber-600'}`}>
                     {tradeOpen ? 'Close' : 'Open'}
@@ -12058,7 +12058,7 @@ export default function AttorneyDashboard() {
                 </div>
                 {tradeOpen && (
                   <div className="space-y-3">
-                    <p className="text-xs text-gray-500">Max explains stocks, crypto, ETFs, forex, and investing in plain simple words. For education only — not financial advice.</p>
+                    <p className="text-xs text-gray-500">Max explains stocks, crypto, ETFs, forex, and investing in plain simple words. For education only â€” not financial advice.</p>
                     <textarea rows={2} value={tradeQuestion} onChange={e => setTradeQuestion(e.target.value)}
                       placeholder="e.g. What is a stock? How do I start investing? What is crypto?"
                       className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm resize-none focus:outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-100" />
@@ -12075,13 +12075,13 @@ export default function AttorneyDashboard() {
                         finally { setTradeLoading(false); }
                       }}
                       className="w-full py-2.5 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all">
-                      {tradeLoading ? 'Max is researching…' : '📈 Get Explanation'}
+                      {tradeLoading ? 'Max is researchingâ€¦' : 'ðŸ“ˆ Get Explanation'}
                     </button>
                     {tradeResult?.error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">{tradeResult.error}</p>}
                     {tradeResult && !tradeResult.error && (
                       <div className="space-y-3 bg-amber-50 border border-amber-100 rounded-xl p-4">
                         {tradeResult.detected_language && tradeResult.detected_language !== 'English' && (
-                          <span className="inline-flex items-center gap-1 text-[10px] bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full font-bold">🌐 {tradeResult.detected_language}</span>
+                          <span className="inline-flex items-center gap-1 text-[10px] bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full font-bold">ðŸŒ {tradeResult.detected_language}</span>
                         )}
                         <p className="text-sm text-gray-800 leading-relaxed font-medium">{tradeResult.answer}</p>
                         {tradeResult.explanation && <p className="text-xs text-gray-700 leading-relaxed border-t border-amber-100 pt-3">{tradeResult.explanation}</p>}
@@ -12104,13 +12104,13 @@ export default function AttorneyDashboard() {
                         )}
                         {tradeResult.risks && (
                           <div className="bg-red-50 border border-red-100 rounded-xl p-3 border-t border-amber-100 mt-1">
-                            <p className="text-xs font-bold text-red-600">⚠️ Risk to know:</p>
+                            <p className="text-xs font-bold text-red-600">âš ï¸ Risk to know:</p>
                             <p className="text-xs text-red-800 mt-0.5">{tradeResult.risks}</p>
                           </div>
                         )}
                         {tradeResult.beginner_tip && (
                           <div className="bg-green-50 border border-green-100 rounded-xl p-3">
-                            <p className="text-xs font-bold text-green-700">💡 Beginner tip:</p>
+                            <p className="text-xs font-bold text-green-700">ðŸ’¡ Beginner tip:</p>
                             <p className="text-xs text-green-800 mt-0.5">{tradeResult.beginner_tip}</p>
                           </div>
                         )}
@@ -12118,7 +12118,7 @@ export default function AttorneyDashboard() {
                           <p className="text-[10px] text-gray-400 italic border-t border-amber-100 pt-2">{tradeResult.disclaimer}</p>
                         )}
                         {tradeResult.spoken && (
-                          <button onClick={() => speakInstruction(tradeResult.spoken)} className="w-full py-2 bg-amber-500 text-white text-xs font-bold rounded-lg hover:bg-amber-600 transition-all">🔊 Hear Max's Explanation</button>
+                          <button onClick={() => speakInstruction(tradeResult.spoken)} className="w-full py-2 bg-amber-500 text-white text-xs font-bold rounded-lg hover:bg-amber-600 transition-all">ðŸ”Š Hear Max's Explanation</button>
                         )}
                       </div>
                     )}
@@ -12126,10 +12126,10 @@ export default function AttorneyDashboard() {
                 )}
               </div>
 
-              {/* ── Social Media Growth ── */}
+              {/* â”€â”€ Social Media Growth â”€â”€ */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
                 <div className="flex items-center justify-between mb-3">
-                  <p className="text-sm font-bold text-gray-800">📱 Get More Views & Followers</p>
+                  <p className="text-sm font-bold text-gray-800">ðŸ“± Get More Views & Followers</p>
                   <button onClick={() => { setSocialOpen(o => !o); setSocialResult(null); }}
                     className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all ${socialOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-sky-500 text-white border-sky-500 hover:bg-sky-600'}`}>
                     {socialOpen ? 'Close' : 'Open'}
@@ -12142,7 +12142,7 @@ export default function AttorneyDashboard() {
                       {['all','tiktok','instagram','facebook','youtube','linkedin'].map(p => (
                         <button key={p} onClick={() => setSocialPlatform(p)}
                           className={`py-1.5 text-[11px] font-bold rounded-lg border capitalize transition-all ${socialPlatform === p ? 'bg-sky-500 text-white border-sky-500' : 'bg-white text-gray-500 border-gray-200 hover:border-sky-300'}`}>
-                          {p === 'all' ? '🌐 All' : p === 'tiktok' ? '🎵 TikTok' : p === 'instagram' ? '📸 IG' : p === 'facebook' ? '👥 FB' : p === 'youtube' ? '▶️ YT' : '💼 LinkedIn'}
+                          {p === 'all' ? 'ðŸŒ All' : p === 'tiktok' ? 'ðŸŽµ TikTok' : p === 'instagram' ? 'ðŸ“¸ IG' : p === 'facebook' ? 'ðŸ‘¥ FB' : p === 'youtube' ? 'â–¶ï¸ YT' : 'ðŸ’¼ LinkedIn'}
                         </button>
                       ))}
                     </div>
@@ -12162,18 +12162,18 @@ export default function AttorneyDashboard() {
                         finally { setSocialLoading(false); }
                       }}
                       className="w-full py-2.5 bg-sky-500 hover:bg-sky-600 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all">
-                      {socialLoading ? 'Max is strategizing…' : '📱 Get Growth Strategy'}
+                      {socialLoading ? 'Max is strategizingâ€¦' : 'ðŸ“± Get Growth Strategy'}
                     </button>
                     {socialResult?.error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">{socialResult.error}</p>}
                     {socialResult && !socialResult.error && (
                       <div className="space-y-3 bg-sky-50 border border-sky-100 rounded-xl p-4">
                         {socialResult.detected_language && socialResult.detected_language !== 'English' && (
-                          <span className="inline-flex items-center gap-1 text-[10px] bg-sky-100 text-sky-700 px-2 py-0.5 rounded-full font-bold">🌐 {socialResult.detected_language}</span>
+                          <span className="inline-flex items-center gap-1 text-[10px] bg-sky-100 text-sky-700 px-2 py-0.5 rounded-full font-bold">ðŸŒ {socialResult.detected_language}</span>
                         )}
                         <p className="text-sm text-gray-800 leading-relaxed font-medium">{socialResult.answer}</p>
                         {socialResult.hook_formula && (
                           <div className="bg-white rounded-xl border border-sky-200 p-3">
-                            <p className="text-xs font-bold text-sky-700">🎣 Hook formula (first 3 seconds):</p>
+                            <p className="text-xs font-bold text-sky-700">ðŸŽ£ Hook formula (first 3 seconds):</p>
                             <p className="text-xs text-gray-700 mt-1">{socialResult.hook_formula}</p>
                           </div>
                         )}
@@ -12184,25 +12184,25 @@ export default function AttorneyDashboard() {
                               <div key={i} className="bg-white rounded-xl border border-sky-200 p-3 space-y-1">
                                 <p className="text-xs font-bold text-gray-800">{pl.name}</p>
                                 <p className="text-xs text-gray-700">{pl.strategy}</p>
-                                {pl.post_frequency && <p className="text-[10px] text-sky-600">📅 {pl.post_frequency} · Best time: {pl.best_times}</p>}
+                                {pl.post_frequency && <p className="text-[10px] text-sky-600">ðŸ“… {pl.post_frequency} Â· Best time: {pl.best_times}</p>}
                                 {pl.content_ideas?.length > 0 && (
                                   <div className="mt-1">
-                                    {pl.content_ideas.map((ci,j) => <p key={j} className="text-[10px] text-gray-600 flex items-start gap-1"><span className="text-sky-400">•</span>{ci}</p>)}
+                                    {pl.content_ideas.map((ci,j) => <p key={j} className="text-[10px] text-gray-600 flex items-start gap-1"><span className="text-sky-400">â€¢</span>{ci}</p>)}
                                   </div>
                                 )}
-                                {pl.growth_hack && <p className="text-[10px] text-sky-600 italic mt-1">⚡ {pl.growth_hack}</p>}
+                                {pl.growth_hack && <p className="text-[10px] text-sky-600 italic mt-1">âš¡ {pl.growth_hack}</p>}
                               </div>
                             ))}
                           </div>
                         )}
                         {socialResult.quick_wins?.length > 0 && (
                           <div className="border-t border-sky-100 pt-3">
-                            <p className="text-xs font-bold text-sky-700 mb-1">⚡ Do today:</p>
-                            {socialResult.quick_wins.map((w,i) => <p key={i} className="text-xs text-gray-700 flex items-start gap-1.5"><span className="text-sky-500 font-bold flex-shrink-0">→</span>{w}</p>)}
+                            <p className="text-xs font-bold text-sky-700 mb-1">âš¡ Do today:</p>
+                            {socialResult.quick_wins.map((w,i) => <p key={i} className="text-xs text-gray-700 flex items-start gap-1.5"><span className="text-sky-500 font-bold flex-shrink-0">â†’</span>{w}</p>)}
                           </div>
                         )}
                         {socialResult.spoken && (
-                          <button onClick={() => speakInstruction(socialResult.spoken)} className="w-full py-2 bg-sky-500 text-white text-xs font-bold rounded-lg hover:bg-sky-600 transition-all">🔊 Hear Max's Summary</button>
+                          <button onClick={() => speakInstruction(socialResult.spoken)} className="w-full py-2 bg-sky-500 text-white text-xs font-bold rounded-lg hover:bg-sky-600 transition-all">ðŸ”Š Hear Max's Summary</button>
                         )}
                       </div>
                     )}
@@ -12210,10 +12210,10 @@ export default function AttorneyDashboard() {
                 )}
               </div>
 
-              {/* ── Video Creator ── */}
+              {/* â”€â”€ Video Creator â”€â”€ */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
                 <div className="flex items-center justify-between mb-3">
-                  <p className="text-sm font-bold text-gray-800">🎬 Video Creator</p>
+                  <p className="text-sm font-bold text-gray-800">ðŸŽ¬ Video Creator</p>
                   <button onClick={() => { setVideoOpen(o => !o); setVideoResult(null); }}
                     className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all ${videoOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-red-500 text-white border-red-500 hover:bg-red-600'}`}>
                     {videoOpen ? 'Close' : 'Open'}
@@ -12223,10 +12223,10 @@ export default function AttorneyDashboard() {
                   <div className="space-y-3">
                     <p className="text-xs text-gray-500">Max writes your video script, walks you through filming, and tells you the best free editing apps to use.</p>
                     <input value={videoIdea} onChange={e => setVideoIdea(e.target.value)}
-                      placeholder="Describe your video idea — e.g. 'Tips for hiring a good lawyer'"
+                      placeholder="Describe your video idea â€” e.g. 'Tips for hiring a good lawyer'"
                       className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-red-400 focus:ring-2 focus:ring-red-100" />
                     <div className="grid grid-cols-2 gap-1.5">
-                      {[['social media','📱 Social Media'],['youtube','▶️ YouTube'],['client education','🎓 Education'],['ad','📣 Ad/Promo']].map(([v,l]) => (
+                      {[['social media','ðŸ“± Social Media'],['youtube','â–¶ï¸ YouTube'],['client education','ðŸŽ“ Education'],['ad','ðŸ“£ Ad/Promo']].map(([v,l]) => (
                         <button key={v} onClick={() => setVideoGoal(v)}
                           className={`py-1.5 text-[11px] font-bold rounded-lg border transition-all ${videoGoal===v ? 'bg-red-500 text-white border-red-500' : 'bg-white text-gray-500 border-gray-200 hover:border-red-300'}`}>{l}</button>
                       ))}
@@ -12244,24 +12244,24 @@ export default function AttorneyDashboard() {
                         finally { setVideoLoading(false); }
                       }}
                       className="w-full py-2.5 bg-red-500 hover:bg-red-600 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all">
-                      {videoLoading ? 'Max is writing your script…' : '🎬 Create Video Plan'}
+                      {videoLoading ? 'Max is writing your scriptâ€¦' : 'ðŸŽ¬ Create Video Plan'}
                     </button>
                     {videoResult?.error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">{videoResult.error}</p>}
                     {videoResult && !videoResult.error && (
                       <div className="space-y-3 bg-red-50 border border-red-100 rounded-xl p-4">
                         {videoResult.detected_language && videoResult.detected_language !== 'English' && (
-                          <span className="inline-flex items-center gap-1 text-[10px] bg-red-100 text-red-700 px-2 py-0.5 rounded-full font-bold">🌐 {videoResult.detected_language}</span>
+                          <span className="inline-flex items-center gap-1 text-[10px] bg-red-100 text-red-700 px-2 py-0.5 rounded-full font-bold">ðŸŒ {videoResult.detected_language}</span>
                         )}
                         {videoResult.hook && (
                           <div className="bg-white rounded-xl border border-red-200 p-3">
-                            <p className="text-xs font-bold text-red-700">🎣 Your opening hook (say this first!):</p>
+                            <p className="text-xs font-bold text-red-700">ðŸŽ£ Your opening hook (say this first!):</p>
                             <p className="text-xs text-gray-800 mt-1 italic">"{videoResult.hook}"</p>
-                            <button onClick={() => speakInstruction(videoResult.hook)} className="mt-1 text-[10px] text-red-600 font-bold hover:underline">🔊 Hear it</button>
+                            <button onClick={() => speakInstruction(videoResult.hook)} className="mt-1 text-[10px] text-red-600 font-bold hover:underline">ðŸ”Š Hear it</button>
                           </div>
                         )}
                         {videoResult.script?.length > 0 && (
                           <div className="space-y-2 border-t border-red-100 pt-3">
-                            <p className="text-xs font-bold text-red-700">Your script — section by section:</p>
+                            <p className="text-xs font-bold text-red-700">Your script â€” section by section:</p>
                             {videoResult.script.map((sec,i) => (
                               <div key={i} className="bg-white rounded-xl border border-red-200 p-3">
                                 <div className="flex items-center justify-between mb-1">
@@ -12269,25 +12269,25 @@ export default function AttorneyDashboard() {
                                   {sec.duration && <span className="text-[10px] bg-red-100 text-red-600 px-2 py-0.5 rounded-full">{sec.duration}</span>}
                                 </div>
                                 <p className="text-xs text-gray-700 leading-relaxed">{sec.what_to_say}</p>
-                                {sec.visual && <p className="text-[10px] text-gray-400 mt-1">📷 {sec.visual}</p>}
-                                <button onClick={() => speakInstruction(sec.what_to_say)} className="mt-1 text-[10px] text-red-600 font-bold hover:underline">🔊 Hear this part</button>
+                                {sec.visual && <p className="text-[10px] text-gray-400 mt-1">ðŸ“· {sec.visual}</p>}
+                                <button onClick={() => speakInstruction(sec.what_to_say)} className="mt-1 text-[10px] text-red-600 font-bold hover:underline">ðŸ”Š Hear this part</button>
                               </div>
                             ))}
                           </div>
                         )}
                         {videoResult.filming_tips?.length > 0 && (
                           <div className="border-t border-red-100 pt-3">
-                            <p className="text-xs font-bold text-red-700 mb-1">📽️ Filming tips:</p>
-                            {videoResult.filming_tips.map((t,i) => <p key={i} className="text-xs text-gray-700 flex items-start gap-1.5"><span className="text-red-400">•</span>{t}</p>)}
+                            <p className="text-xs font-bold text-red-700 mb-1">ðŸ“½ï¸ Filming tips:</p>
+                            {videoResult.filming_tips.map((t,i) => <p key={i} className="text-xs text-gray-700 flex items-start gap-1.5"><span className="text-red-400">â€¢</span>{t}</p>)}
                           </div>
                         )}
                         {videoResult.free_editing_apps?.length > 0 && (
                           <div className="border-t border-red-100 pt-3">
-                            <p className="text-xs font-bold text-red-700 mb-1">✂️ Free editing apps:</p>
+                            <p className="text-xs font-bold text-red-700 mb-1">âœ‚ï¸ Free editing apps:</p>
                             {videoResult.free_editing_apps.map((a,i) => (
                               <div key={i} className="flex items-start gap-2">
                                 <span className="text-xs font-bold text-gray-800 min-w-20">{a.app}</span>
-                                <p className="text-xs text-gray-600">{a.best_for} — {a.how_to_use}</p>
+                                <p className="text-xs text-gray-600">{a.best_for} â€” {a.how_to_use}</p>
                               </div>
                             ))}
                           </div>
@@ -12300,7 +12300,7 @@ export default function AttorneyDashboard() {
                           </div>
                         )}
                         {videoResult.spoken && (
-                          <button onClick={() => speakInstruction(videoResult.spoken)} className="w-full py-2 bg-red-500 text-white text-xs font-bold rounded-lg hover:bg-red-600 transition-all">🔊 Hear Max's Summary</button>
+                          <button onClick={() => speakInstruction(videoResult.spoken)} className="w-full py-2 bg-red-500 text-white text-xs font-bold rounded-lg hover:bg-red-600 transition-all">ðŸ”Š Hear Max's Summary</button>
                         )}
                       </div>
                     )}
@@ -12308,10 +12308,10 @@ export default function AttorneyDashboard() {
                 )}
               </div>
 
-              {/* ── Artwork Creator ── */}
+              {/* â”€â”€ Artwork Creator â”€â”€ */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
                 <div className="flex items-center justify-between mb-3">
-                  <p className="text-sm font-bold text-gray-800">🎨 AI Artwork Creator</p>
+                  <p className="text-sm font-bold text-gray-800">ðŸŽ¨ AI Artwork Creator</p>
                   <button onClick={() => { setArtOpen(o => !o); setArtResult(null); }}
                     className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all ${artOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-purple-500 text-white border-purple-500 hover:bg-purple-600'}`}>
                     {artOpen ? 'Close' : 'Open'}
@@ -12319,12 +12319,12 @@ export default function AttorneyDashboard() {
                 </div>
                 {artOpen && (
                   <div className="space-y-3">
-                    <p className="text-xs text-gray-500">Describe any image and Max will create it for you — logos, illustrations, photos, artwork, in any language.</p>
+                    <p className="text-xs text-gray-500">Describe any image and Max will create it for you â€” logos, illustrations, photos, artwork, in any language.</p>
                     <textarea rows={2} value={artDesc} onChange={e => setArtDesc(e.target.value)}
-                      placeholder="Describe what you want — e.g. 'Professional law office with books and sunlight'"
+                      placeholder="Describe what you want â€” e.g. 'Professional law office with books and sunlight'"
                       className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm resize-none focus:outline-none focus:border-purple-400 focus:ring-2 focus:ring-purple-100" />
                     <div className="grid grid-cols-3 gap-1.5">
-                      {[['realistic','📷 Photo'],['cartoon','🎠 Cartoon'],['watercolor','🎨 Watercolor'],['sketch','✏️ Sketch'],['oil','🖼️ Oil Paint'],['logo','⬛ Logo']].map(([v,l]) => (
+                      {[['realistic','ðŸ“· Photo'],['cartoon','ðŸŽ  Cartoon'],['watercolor','ðŸŽ¨ Watercolor'],['sketch','âœï¸ Sketch'],['oil','ðŸ–¼ï¸ Oil Paint'],['logo','â¬› Logo']].map(([v,l]) => (
                         <button key={v} onClick={() => setArtStyle(v)}
                           className={`py-1.5 text-[11px] font-bold rounded-lg border transition-all ${artStyle===v ? 'bg-purple-500 text-white border-purple-500' : 'bg-white text-gray-500 border-gray-200 hover:border-purple-300'}`}>{l}</button>
                       ))}
@@ -12342,13 +12342,13 @@ export default function AttorneyDashboard() {
                         finally { setArtLoading(false); }
                       }}
                       className="w-full py-2.5 bg-purple-500 hover:bg-purple-600 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all">
-                      {artLoading ? 'Max is creating your artwork…' : '🎨 Create Artwork'}
+                      {artLoading ? 'Max is creating your artworkâ€¦' : 'ðŸŽ¨ Create Artwork'}
                     </button>
                     {artResult?.error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">{artResult.error}</p>}
                     {artResult && !artResult.error && (
                       <div className="space-y-3 bg-purple-50 border border-purple-100 rounded-xl p-4">
                         {artResult.detected_language && artResult.detected_language !== 'English' && (
-                          <span className="inline-flex items-center gap-1 text-[10px] bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full font-bold">🌐 {artResult.detected_language}</span>
+                          <span className="inline-flex items-center gap-1 text-[10px] bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full font-bold">ðŸŒ {artResult.detected_language}</span>
                         )}
                         {artResult.title && <p className="text-xs font-bold text-purple-800">{artResult.title}</p>}
                         {artResult.image_url && (
@@ -12357,22 +12357,22 @@ export default function AttorneyDashboard() {
                               className="w-full object-cover"
                               onError={e => { e.target.style.display='none'; e.target.nextSibling.style.display='block'; }} />
                             <div style={{display:'none'}} className="p-4 text-center">
-                              <p className="text-xs text-gray-500 mb-2">Image is loading — tap below to open it</p>
+                              <p className="text-xs text-gray-500 mb-2">Image is loading â€” tap below to open it</p>
                               <a href={artResult.image_url} target="_blank" rel="noreferrer"
-                                className="text-xs text-purple-600 font-bold underline">Open image in browser →</a>
+                                className="text-xs text-purple-600 font-bold underline">Open image in browser â†’</a>
                             </div>
                           </div>
                         )}
                         {artResult.image_url && (
                           <div className="flex gap-2">
                             <a href={artResult.image_url} target="_blank" rel="noreferrer" download
-                              className="flex-1 py-2 bg-purple-500 text-white text-xs font-bold rounded-lg text-center hover:bg-purple-600 transition-all">⬇️ Download</a>
+                              className="flex-1 py-2 bg-purple-500 text-white text-xs font-bold rounded-lg text-center hover:bg-purple-600 transition-all">â¬‡ï¸ Download</a>
                             <a href={artResult.image_url} target="_blank" rel="noreferrer"
-                              className="flex-1 py-2 bg-white border border-purple-300 text-purple-600 text-xs font-bold rounded-lg text-center hover:bg-purple-50 transition-all">🔗 Open Full Size</a>
+                              className="flex-1 py-2 bg-white border border-purple-300 text-purple-600 text-xs font-bold rounded-lg text-center hover:bg-purple-50 transition-all">ðŸ”— Open Full Size</a>
                           </div>
                         )}
                         {artResult.spoken && (
-                          <button onClick={() => speakInstruction(artResult.spoken)} className="w-full py-2 bg-purple-500 text-white text-xs font-bold rounded-lg hover:bg-purple-600 transition-all">🔊 Hear Max</button>
+                          <button onClick={() => speakInstruction(artResult.spoken)} className="w-full py-2 bg-purple-500 text-white text-xs font-bold rounded-lg hover:bg-purple-600 transition-all">ðŸ”Š Hear Max</button>
                         )}
                       </div>
                     )}
@@ -12380,7 +12380,7 @@ export default function AttorneyDashboard() {
                 )}
               </div>
 
-              {/* ── My Digital Business Card ── */}
+              {/* â”€â”€ My Digital Business Card â”€â”€ */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
                 {/* Preview banner */}
                 <div className="h-10 w-full" style={{ background: `linear-gradient(135deg, ${myCard.accent_color || '#7c3aed'} 0%, ${myCard.accent_color || '#7c3aed'}aa 100%)` }} />
@@ -12410,20 +12410,20 @@ export default function AttorneyDashboard() {
                           navigator.clipboard?.writeText(`${window.location.origin}/card/${myCard._attorney_token || ''}`);
                         }}
                           className="flex-1 py-2 bg-violet-50 border border-violet-200 text-violet-700 text-xs font-bold rounded-xl hover:bg-violet-100 transition-all">
-                          🔗 Copy Card Link
+                          ðŸ”— Copy Card Link
                         </button>
                         <button onClick={() => {
                           if (navigator.share) {
-                            navigator.share({ title: myCard.name, text: `${myCard.name} — ${myCard.firm || ''}`, url: `${window.location.origin}/card/${myCard._attorney_token || ''}` });
+                            navigator.share({ title: myCard.name, text: `${myCard.name} â€” ${myCard.firm || ''}`, url: `${window.location.origin}/card/${myCard._attorney_token || ''}` });
                           }
                         }}
                           className="flex-1 py-2 bg-violet-600 text-white text-xs font-bold rounded-xl hover:bg-violet-700 transition-all">
-                          📤 Share Card
+                          ðŸ“¤ Share Card
                         </button>
                       </div>
                     </div>
                   ) : (
-                    <p className="text-xs text-gray-400 mt-2">Create your card and share it with one tap — anyone who gets the link can save you as a contact.</p>
+                    <p className="text-xs text-gray-400 mt-2">Create your card and share it with one tap â€” anyone who gets the link can save you as a contact.</p>
                   )}
                 </div>
 
@@ -12480,17 +12480,17 @@ export default function AttorneyDashboard() {
                         finally { setCardSaving(false); }
                       }}
                       className="w-full py-2.5 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all">
-                      {cardSaving ? 'Saving…' : cardSaved ? '✅ Card Saved!' : '💾 Save My Card'}
+                      {cardSaving ? 'Savingâ€¦' : cardSaved ? 'âœ… Card Saved!' : 'ðŸ’¾ Save My Card'}
                     </button>
                   </div>
                 )}
               </div>
 
-              {/* ── Who Has My Card (Send Tracker) ── */}
+              {/* â”€â”€ Who Has My Card (Send Tracker) â”€â”€ */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
                 <div className="flex items-center justify-between mb-3">
                   <div>
-                    <p className="text-sm font-bold text-gray-800">👥 Who Has My Card</p>
+                    <p className="text-sm font-bold text-gray-800">ðŸ‘¥ Who Has My Card</p>
                     <p className="text-xs text-gray-400">Max tracks every send so you never double up</p>
                   </div>
                   <button onClick={() => { setCardSendsOpen(o => !o); if (!cardSendsOpen) loadCardSends(); }}
@@ -12517,16 +12517,16 @@ export default function AttorneyDashboard() {
                             if (d.sent) setSendCheck(d.last_send);
                           }
                         }}
-                        placeholder="Phone number (optional — for duplicate check)"
+                        placeholder="Phone number (optional â€” for duplicate check)"
                         className="w-full px-3 py-2 border border-indigo-200 rounded-xl text-sm focus:outline-none focus:border-indigo-400 bg-white" />
                       {sendCheck && (
                         <div className="bg-amber-50 border border-amber-300 rounded-xl px-3 py-2">
-                          <p className="text-xs font-bold text-amber-700">⚠️ Already sent!</p>
+                          <p className="text-xs font-bold text-amber-700">âš ï¸ Already sent!</p>
                           <p className="text-xs text-amber-700">You sent your card to <strong>{sendCheck.recipient_name || 'this number'}</strong> on {new Date(sendCheck.sent_at).toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric' })} via {sendCheck.how}.</p>
                         </div>
                       )}
                       <div className="grid grid-cols-3 gap-1.5">
-                        {[['text','💬 Text'],['call','📞 Call'],['email','✉️ Email'],['in-person','🤝 In Person'],['qr','📷 QR'],['other','⚡ Other']].map(([v,l]) => (
+                        {[['text','ðŸ’¬ Text'],['call','ðŸ“ž Call'],['email','âœ‰ï¸ Email'],['in-person','ðŸ¤ In Person'],['qr','ðŸ“· QR'],['other','âš¡ Other']].map(([v,l]) => (
                           <button key={v} onClick={() => setNewSend(s => ({...s, how: v}))}
                             className={`py-1.5 text-[11px] font-bold rounded-lg border transition-all ${newSend.how===v ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-gray-500 border-gray-200 hover:border-indigo-300'}`}>{l}</button>
                         ))}
@@ -12543,13 +12543,13 @@ export default function AttorneyDashboard() {
                           finally { setSendLoading(false); }
                         }}
                         className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all">
-                        {sendLoading ? 'Logging…' : sendCheck ? '⚠️ Send Again Anyway' : '✅ Log This Send'}
+                        {sendLoading ? 'Loggingâ€¦' : sendCheck ? 'âš ï¸ Send Again Anyway' : 'âœ… Log This Send'}
                       </button>
                     </div>
 
                     {/* Send history */}
                     {cardSendsLoading ? (
-                      <p className="text-xs text-gray-400 text-center py-3">Loading…</p>
+                      <p className="text-xs text-gray-400 text-center py-3">Loadingâ€¦</p>
                     ) : cardSends.length === 0 ? (
                       <p className="text-xs text-gray-400 text-center py-3">No sends logged yet. Start sharing your card!</p>
                     ) : (
@@ -12564,15 +12564,15 @@ export default function AttorneyDashboard() {
                               <div>
                                 <p className="text-xs font-bold text-gray-800">{s.recipient_name || 'Unknown'}</p>
                                 <p className="text-[10px] text-gray-400">
-                                  {s.recipient_phone && `${s.recipient_phone} · `}
-                                  {s.how} · {new Date(s.sent_at).toLocaleDateString('en-US', { month:'short', day:'numeric' })}
+                                  {s.recipient_phone && `${s.recipient_phone} Â· `}
+                                  {s.how} Â· {new Date(s.sent_at).toLocaleDateString('en-US', { month:'short', day:'numeric' })}
                                 </p>
                               </div>
                             </div>
                             <button onClick={async () => {
                               await fetch(`/api/teacher/card-send/${s.id}`, { method:'DELETE', credentials:'include' });
                               setCardSends(prev => prev.filter(x => x.id !== s.id));
-                            }} className="text-[10px] text-red-400 hover:text-red-600 font-bold ml-2">✕</button>
+                            }} className="text-[10px] text-red-400 hover:text-red-600 font-bold ml-2">âœ•</button>
                           </div>
                         ))}
                       </div>
@@ -12581,12 +12581,12 @@ export default function AttorneyDashboard() {
                 )}
               </div>
 
-              {/* ── Scan a Business Card ── */}
+              {/* â”€â”€ Scan a Business Card â”€â”€ */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
                 <div className="flex items-center justify-between mb-3">
                   <div>
-                    <p className="text-sm font-bold text-gray-800">📸 Scan a Business Card</p>
-                    <p className="text-xs text-gray-400">Photo someone's card — Max reads it instantly</p>
+                    <p className="text-sm font-bold text-gray-800">ðŸ“¸ Scan a Business Card</p>
+                    <p className="text-xs text-gray-400">Photo someone's card â€” Max reads it instantly</p>
                   </div>
                   <button onClick={() => { setScanCardOpen(o => !o); setScanCardResult(null); setScanCardImage(null); }}
                     className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all ${scanCardOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-teal-600 text-white border-teal-600 hover:bg-teal-700'}`}>
@@ -12609,12 +12609,12 @@ export default function AttorneyDashboard() {
                         }} />
                       {scanCardImage ? (
                         <div className="space-y-1">
-                          <p className="text-xs font-bold text-teal-700">📷 Card photo ready</p>
+                          <p className="text-xs font-bold text-teal-700">ðŸ“· Card photo ready</p>
                           <button type="button" onClick={e => { e.stopPropagation(); setScanCardImage(null); setScanCardResult(null); }} className="text-[10px] text-red-500 hover:underline">Remove</button>
                         </div>
                       ) : (
                         <>
-                          <p className="text-3xl mb-1">📷</p>
+                          <p className="text-3xl mb-1">ðŸ“·</p>
                           <p className="text-xs font-bold text-gray-700">Tap to take a photo of their card</p>
                           <p className="text-xs text-gray-400 mt-0.5">Max will read all the info off it</p>
                         </>
@@ -12632,24 +12632,24 @@ export default function AttorneyDashboard() {
                         finally { setScanCardLoading(false); }
                       }}
                       className="w-full py-2.5 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all">
-                      {scanCardLoading ? 'Max is reading the card…' : '📸 Read This Card'}
+                      {scanCardLoading ? 'Max is reading the cardâ€¦' : 'ðŸ“¸ Read This Card'}
                     </button>
                     {scanCardResult?.error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">{scanCardResult.error}</p>}
                     {scanCardResult && !scanCardResult.error && (
                       <div className="space-y-2 bg-teal-50 border border-teal-100 rounded-xl p-4">
                         {scanCardResult.confidence === 'low' && (
-                          <p className="text-[10px] text-amber-600 font-bold">⚠️ Card was hard to read clearly — double-check the details.</p>
+                          <p className="text-[10px] text-amber-600 font-bold">âš ï¸ Card was hard to read clearly â€” double-check the details.</p>
                         )}
                         {[
-                          ['name','Name','👤'],
-                          ['title','Title','💼'],
-                          ['firm','Company','🏢'],
-                          ['phone','Phone','📞'],
-                          ['email','Email','✉️'],
-                          ['website','Website','🌐'],
-                          ['address','Address','📍'],
-                          ['linkedin','LinkedIn','💼'],
-                          ['notes','Notes','📝'],
+                          ['name','Name','ðŸ‘¤'],
+                          ['title','Title','ðŸ’¼'],
+                          ['firm','Company','ðŸ¢'],
+                          ['phone','Phone','ðŸ“ž'],
+                          ['email','Email','âœ‰ï¸'],
+                          ['website','Website','ðŸŒ'],
+                          ['address','Address','ðŸ“'],
+                          ['linkedin','LinkedIn','ðŸ’¼'],
+                          ['notes','Notes','ðŸ“'],
                         ].filter(([k]) => scanCardResult[k]).map(([k,l,ic]) => (
                           <div key={k} className="flex items-start gap-2 bg-white rounded-lg px-3 py-2 border border-teal-100">
                             <span className="text-sm flex-shrink-0">{ic}</span>
@@ -12669,7 +12669,7 @@ export default function AttorneyDashboard() {
                             if (cardSendsOpen) loadCardSends();
                           }}
                             className={`w-full py-2 text-xs font-bold rounded-xl transition-all ${scanCardResult._logged ? 'bg-green-100 text-green-700 border border-green-300' : 'bg-indigo-600 text-white hover:bg-indigo-700'}`}>
-                            {scanCardResult._logged ? '✅ Logged — they have your card' : `📋 Log That ${scanCardResult.name} Has My Card`}
+                            {scanCardResult._logged ? 'âœ… Logged â€” they have your card' : `ðŸ“‹ Log That ${scanCardResult.name} Has My Card`}
                           </button>
                         )}
                       </div>
@@ -12678,11 +12678,11 @@ export default function AttorneyDashboard() {
                 )}
               </div>
 
-              {/* ── Profile Vault ── */}
+              {/* â”€â”€ Profile Vault â”€â”€ */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
                 <div className="flex items-center justify-between mb-3">
                   <div>
-                    <p className="text-sm font-bold text-gray-800">🗂️ My Info Vault</p>
+                    <p className="text-sm font-bold text-gray-800">ðŸ—‚ï¸ My Info Vault</p>
                     <p className="text-xs text-gray-400">Saved info Max uses to fill out forms</p>
                   </div>
                   <button onClick={() => setVaultOpen(o => !o)}
@@ -12693,14 +12693,14 @@ export default function AttorneyDashboard() {
                 {!vaultOpen && Object.keys(vaultProfile).filter(k => vaultProfile[k]).length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
                     {[['full_name','Name'],['date_of_birth','DOB'],['phone','Phone'],['email','Email'],['address_line1','Address'],['city','City'],['state','State'],['zip','ZIP']].map(([k,l]) =>
-                      vaultProfile[k] ? <span key={k} className="text-[10px] bg-violet-50 text-violet-700 border border-violet-200 px-2 py-0.5 rounded-full font-medium">✓ {l}</span> : null
+                      vaultProfile[k] ? <span key={k} className="text-[10px] bg-violet-50 text-violet-700 border border-violet-200 px-2 py-0.5 rounded-full font-medium">âœ“ {l}</span> : null
                     )}
                   </div>
                 )}
                 {vaultOpen && (
                   <div className="space-y-3">
                     <div className="bg-blue-50 border border-blue-200 rounded-xl p-3">
-                      <p className="text-xs text-blue-700 font-semibold">🔒 This info is stored securely and only used to fill forms for you.</p>
+                      <p className="text-xs text-blue-700 font-semibold">ðŸ”’ This info is stored securely and only used to fill forms for you.</p>
                     </div>
                     <p className="text-xs font-bold text-gray-600 mt-1">Personal</p>
                     <div className="grid grid-cols-2 gap-2">
@@ -12775,18 +12775,18 @@ export default function AttorneyDashboard() {
                         finally { setVaultSaving(false); }
                       }}
                       className="w-full py-2.5 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all">
-                      {vaultSaving ? 'Saving…' : vaultSaved ? '✅ Saved!' : '💾 Save My Info'}
+                      {vaultSaving ? 'Savingâ€¦' : vaultSaved ? 'âœ… Saved!' : 'ðŸ’¾ Save My Info'}
                     </button>
                   </div>
                 )}
               </div>
 
-              {/* ── Form Filler ── */}
+              {/* â”€â”€ Form Filler â”€â”€ */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
                 <div className="flex items-center justify-between mb-3">
                   <div>
-                    <p className="text-sm font-bold text-gray-800">📋 Fill Out a Form</p>
-                    <p className="text-xs text-gray-400">Take a photo or describe any form — Max fills it</p>
+                    <p className="text-sm font-bold text-gray-800">ðŸ“‹ Fill Out a Form</p>
+                    <p className="text-xs text-gray-400">Take a photo or describe any form â€” Max fills it</p>
                   </div>
                   <button onClick={() => { setFormFillOpen(o => !o); setFormResult(null); setFormImage(null); }}
                     className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all ${formFillOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-teal-500 text-white border-teal-500 hover:bg-teal-600'}`}>
@@ -12797,7 +12797,7 @@ export default function AttorneyDashboard() {
                   <div className="space-y-3">
                     {Object.keys(vaultProfile).filter(k => vaultProfile[k]).length < 3 && (
                       <div className="bg-amber-50 border border-amber-200 rounded-xl p-3">
-                        <p className="text-xs text-amber-700 font-semibold">⚠️ Your Info Vault is mostly empty — fill it in above so Max can auto-complete more fields.</p>
+                        <p className="text-xs text-amber-700 font-semibold">âš ï¸ Your Info Vault is mostly empty â€” fill it in above so Max can auto-complete more fields.</p>
                       </div>
                     )}
                     {/* Camera / file upload */}
@@ -12819,13 +12819,13 @@ export default function AttorneyDashboard() {
                         }} />
                       {formImage ? (
                         <div className="space-y-1">
-                          <p className="text-xs font-bold text-teal-700">📷 {formImage.name}</p>
-                          <p className="text-xs text-teal-600">Form photo loaded — Max will read every field</p>
+                          <p className="text-xs font-bold text-teal-700">ðŸ“· {formImage.name}</p>
+                          <p className="text-xs text-teal-600">Form photo loaded â€” Max will read every field</p>
                           <button type="button" onClick={e => { e.stopPropagation(); setFormImage(null); }} className="text-[10px] text-red-500 hover:underline">Remove</button>
                         </div>
                       ) : (
                         <>
-                          <p className="text-2xl mb-1">📷</p>
+                          <p className="text-2xl mb-1">ðŸ“·</p>
                           <p className="text-xs font-bold text-gray-700">Tap to take a photo of the form</p>
                           <p className="text-xs text-gray-400 mt-0.5">Or type a description below instead</p>
                         </>
@@ -12833,7 +12833,7 @@ export default function AttorneyDashboard() {
                     </div>
                     {!formImage && (
                       <textarea rows={2} value={formDesc} onChange={e => setFormDesc(e.target.value)}
-                        placeholder="Or describe the form — e.g. 'Medical intake form asking for name, DOB, insurance, and emergency contact'"
+                        placeholder="Or describe the form â€” e.g. 'Medical intake form asking for name, DOB, insurance, and emergency contact'"
                         className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm resize-none focus:outline-none focus:border-teal-400 focus:ring-2 focus:ring-teal-100" />
                     )}
                     <button disabled={formLoading || (!formImage && !formDesc.trim())}
@@ -12852,13 +12852,13 @@ export default function AttorneyDashboard() {
                         finally { setFormLoading(false); }
                       }}
                       className="w-full py-2.5 bg-teal-500 hover:bg-teal-600 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all">
-                      {formLoading ? 'Max is reading the form…' : '📋 Fill This Form'}
+                      {formLoading ? 'Max is reading the formâ€¦' : 'ðŸ“‹ Fill This Form'}
                     </button>
                     {formResult?.error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">{formResult.error}</p>}
                     {formResult && !formResult.error && (
                       <div className="space-y-3 bg-teal-50 border border-teal-100 rounded-xl p-4">
                         {formResult.detected_language && formResult.detected_language !== 'English' && (
-                          <span className="inline-flex items-center gap-1 text-[10px] bg-teal-100 text-teal-700 px-2 py-0.5 rounded-full font-bold">🌐 {formResult.detected_language}</span>
+                          <span className="inline-flex items-center gap-1 text-[10px] bg-teal-100 text-teal-700 px-2 py-0.5 rounded-full font-bold">ðŸŒ {formResult.detected_language}</span>
                         )}
                         <div className="flex items-center justify-between">
                           <p className="text-xs font-bold text-teal-800">{formResult.form_title || 'Form Fields'}</p>
@@ -12877,7 +12877,7 @@ export default function AttorneyDashboard() {
                         {/* Fields with values */}
                         {formResult.fields?.filter(f => f.value).length > 0 && (
                           <div className="space-y-1.5 border-t border-teal-100 pt-3">
-                            <p className="text-xs font-bold text-teal-700">✅ Fields Max can fill for you:</p>
+                            <p className="text-xs font-bold text-teal-700">âœ… Fields Max can fill for you:</p>
                             {formResult.fields.filter(f => f.value).map((f, i) => (
                               <div key={i} className="bg-white rounded-lg border border-teal-200 px-3 py-2">
                                 <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wide">{f.field_name}</p>
@@ -12886,7 +12886,7 @@ export default function AttorneyDashboard() {
                                 <button onClick={() => {
                                   navigator.clipboard?.writeText(f.value).catch(() => {});
                                   speakInstruction(`${f.field_name}: ${f.value}`);
-                                }} className="mt-1 text-[10px] text-teal-600 font-bold hover:underline">📋 Copy & Hear</button>
+                                }} className="mt-1 text-[10px] text-teal-600 font-bold hover:underline">ðŸ“‹ Copy & Hear</button>
                               </div>
                             ))}
                           </div>
@@ -12894,18 +12894,18 @@ export default function AttorneyDashboard() {
                         {/* Missing fields */}
                         {formResult.missing?.length > 0 && (
                           <div className="border-t border-teal-100 pt-3 space-y-1.5">
-                            <p className="text-xs font-bold text-amber-700">⚠️ Still need this info — add it to your vault above:</p>
+                            <p className="text-xs font-bold text-amber-700">âš ï¸ Still need this info â€” add it to your vault above:</p>
                             {formResult.missing.map((m, i) => (
                               <div key={i} className="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
                                 <p className="text-xs font-bold text-amber-800">{m.field_name}</p>
                                 <p className="text-xs text-amber-700 mt-0.5">{m.ask}</p>
-                                <button onClick={() => { setVaultOpen(true); }} className="mt-1 text-[10px] text-violet-600 font-bold hover:underline">→ Add to My Info</button>
+                                <button onClick={() => { setVaultOpen(true); }} className="mt-1 text-[10px] text-violet-600 font-bold hover:underline">â†’ Add to My Info</button>
                               </div>
                             ))}
                           </div>
                         )}
                         {formResult.spoken && (
-                          <button onClick={() => speakInstruction(formResult.spoken)} className="w-full py-2 bg-teal-500 text-white text-xs font-bold rounded-lg hover:bg-teal-600 transition-all">🔊 Hear Max's Summary</button>
+                          <button onClick={() => speakInstruction(formResult.spoken)} className="w-full py-2 bg-teal-500 text-white text-xs font-bold rounded-lg hover:bg-teal-600 transition-all">ðŸ”Š Hear Max's Summary</button>
                         )}
                       </div>
                     )}
@@ -12913,10 +12913,10 @@ export default function AttorneyDashboard() {
                 )}
               </div>
 
-              {/* ── Fax Sender ── */}
+              {/* â”€â”€ Fax Sender â”€â”€ */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
                 <div className="flex items-center justify-between mb-3">
-                  <p className="text-sm font-bold text-gray-800">📠 Send a Fax</p>
+                  <p className="text-sm font-bold text-gray-800">ðŸ“  Send a Fax</p>
                   <button onClick={() => { setFaxOpen(o => !o); setFaxResult(null); }}
                     className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all ${faxOpen ? 'bg-gray-100 text-gray-600 border-gray-200' : 'bg-slate-500 text-white border-slate-500 hover:bg-slate-600'}`}>
                     {faxOpen ? 'Close' : 'Open'}
@@ -12944,24 +12944,24 @@ export default function AttorneyDashboard() {
                         finally { setFaxLoading(false); }
                       }}
                       className="w-full py-2.5 bg-slate-500 hover:bg-slate-600 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all">
-                      {faxLoading ? 'Max is preparing your fax guide…' : '📠 How to Send This Fax'}
+                      {faxLoading ? 'Max is preparing your fax guideâ€¦' : 'ðŸ“  How to Send This Fax'}
                     </button>
                     {faxResult?.error && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl p-3">{faxResult.error}</p>}
                     {faxResult && !faxResult.error && (
                       <div className="space-y-3 bg-slate-50 border border-slate-200 rounded-xl p-4">
                         {faxResult.detected_language && faxResult.detected_language !== 'English' && (
-                          <span className="inline-flex items-center gap-1 text-[10px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full font-bold">🌐 {faxResult.detected_language}</span>
+                          <span className="inline-flex items-center gap-1 text-[10px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full font-bold">ðŸŒ {faxResult.detected_language}</span>
                         )}
                         {faxResult.intro && <p className="text-sm text-gray-800 leading-relaxed">{faxResult.intro}</p>}
                         {faxResult.scan_tip && (
                           <div className="bg-blue-50 border border-blue-100 rounded-xl p-3">
-                            <p className="text-xs font-bold text-blue-700">📷 Turn paper into a digital file:</p>
+                            <p className="text-xs font-bold text-blue-700">ðŸ“· Turn paper into a digital file:</p>
                             <p className="text-xs text-blue-800 mt-1">{faxResult.scan_tip}</p>
                           </div>
                         )}
                         {faxResult.fax_number_format && (
                           <div className="bg-yellow-50 border border-yellow-100 rounded-xl p-3">
-                            <p className="text-xs font-bold text-yellow-700">📞 Fax number format:</p>
+                            <p className="text-xs font-bold text-yellow-700">ðŸ“ž Fax number format:</p>
                             <p className="text-xs text-yellow-800 mt-1">{faxResult.fax_number_format}</p>
                           </div>
                         )}
@@ -12974,24 +12974,24 @@ export default function AttorneyDashboard() {
                                   <p className="text-xs font-bold text-gray-800">{svc.name}</p>
                                   <span className="text-[10px] bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-bold">{svc.free_limit}</span>
                                 </div>
-                                {svc.website && <a href={svc.website} target="_blank" rel="noreferrer" className="text-[10px] text-violet-600 font-bold underline block mb-2">{svc.website} →</a>}
+                                {svc.website && <a href={svc.website} target="_blank" rel="noreferrer" className="text-[10px] text-violet-600 font-bold underline block mb-2">{svc.website} â†’</a>}
                                 {svc.steps?.length > 0 && svc.steps.map((step,j) => (
                                   <p key={j} className="text-xs text-gray-700 flex items-start gap-1.5 mt-1"><span className="text-slate-500 font-bold flex-shrink-0">{j+1}.</span>{step}</p>
                                 ))}
                                 {svc.best_for && <p className="text-[10px] text-slate-500 italic mt-1.5">Best for: {svc.best_for}</p>}
-                                <button onClick={() => speakInstruction(`${svc.name}: ${svc.steps?.join('. ')}`)} className="mt-1 text-[10px] text-slate-600 font-bold hover:underline">🔊 Hear steps</button>
+                                <button onClick={() => speakInstruction(`${svc.name}: ${svc.steps?.join('. ')}`)} className="mt-1 text-[10px] text-slate-600 font-bold hover:underline">ðŸ”Š Hear steps</button>
                               </div>
                             ))}
                           </div>
                         )}
                         {faxResult.confirm_tip && (
                           <div className="bg-green-50 border border-green-100 rounded-xl p-3">
-                            <p className="text-xs font-bold text-green-700">✅ How to confirm it was sent:</p>
+                            <p className="text-xs font-bold text-green-700">âœ… How to confirm it was sent:</p>
                             <p className="text-xs text-green-800 mt-1">{faxResult.confirm_tip}</p>
                           </div>
                         )}
                         {faxResult.spoken && (
-                          <button onClick={() => speakInstruction(faxResult.spoken)} className="w-full py-2 bg-slate-500 text-white text-xs font-bold rounded-lg hover:bg-slate-600 transition-all">🔊 Hear Max's Summary</button>
+                          <button onClick={() => speakInstruction(faxResult.spoken)} className="w-full py-2 bg-slate-500 text-white text-xs font-bold rounded-lg hover:bg-slate-600 transition-all">ðŸ”Š Hear Max's Summary</button>
                         )}
                       </div>
                     )}
@@ -13003,22 +13003,22 @@ export default function AttorneyDashboard() {
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
                 <div className="flex items-center justify-between mb-3">
                   <div>
-                    <p className="text-sm font-bold text-gray-800">🎨 AI Sticker Store</p>
+                    <p className="text-sm font-bold text-gray-800">ðŸŽ¨ AI Sticker Store</p>
                     <p className="text-xs text-gray-400 mt-0.5">Digital stickers for texts, emails & your business card</p>
                   </div>
                   <a href="/stickers" target="_blank" rel="noreferrer"
                     className="text-xs font-bold px-3 py-1.5 rounded-xl bg-gradient-to-r from-violet-500 to-pink-500 text-white hover:opacity-90 transition-all">
-                    Open Store ↗
+                    Open Store â†—
                   </a>
                 </div>
                 <div className="grid grid-cols-3 gap-2 mb-3">
                   {[
-                    { label: 'Boss Moves', emoji: '💼', color: '#7c3aed' },
-                    { label: 'Teen Fire', emoji: '⚡', color: '#dc2626' },
-                    { label: 'Celebrations', emoji: '🎉', color: '#d97706' },
-                    { label: 'Love & Vibes', emoji: '💕', color: '#db2777' },
-                    { label: 'Legal Eagles', emoji: '⚖️', color: '#1d4ed8' },
-                    { label: 'Hustle', emoji: '🏀', color: '#059669' },
+                    { label: 'Boss Moves', emoji: 'ðŸ’¼', color: '#7c3aed' },
+                    { label: 'Teen Fire', emoji: 'âš¡', color: '#dc2626' },
+                    { label: 'Celebrations', emoji: 'ðŸŽ‰', color: '#d97706' },
+                    { label: 'Love & Vibes', emoji: 'ðŸ’•', color: '#db2777' },
+                    { label: 'Legal Eagles', emoji: 'âš–ï¸', color: '#1d4ed8' },
+                    { label: 'Hustle', emoji: 'ðŸ€', color: '#059669' },
                   ].map(p => (
                     <a key={p.label} href="/stickers" target="_blank" rel="noreferrer"
                       className="flex flex-col items-center gap-1 bg-gray-50 rounded-xl py-2.5 hover:bg-gray-100 transition-all text-center no-underline">
@@ -13029,11 +13029,11 @@ export default function AttorneyDashboard() {
                 </div>
                 <div className="flex gap-2">
                   <div className="flex-1 bg-violet-50 rounded-xl p-3 text-center">
-                    <p className="text-xs font-bold text-violet-700">✨ AI Custom</p>
-                    <p className="text-[10px] text-violet-500 mt-0.5">Describe any sticker — AI creates it</p>
+                    <p className="text-xs font-bold text-violet-700">âœ¨ AI Custom</p>
+                    <p className="text-[10px] text-violet-500 mt-0.5">Describe any sticker â€” AI creates it</p>
                   </div>
                   <div className="flex-1 bg-pink-50 rounded-xl p-3 text-center">
-                    <p className="text-xs font-bold text-pink-700">💰 From $0.99/mo</p>
+                    <p className="text-xs font-bold text-pink-700">ðŸ’° From $0.99/mo</p>
                     <p className="text-[10px] text-pink-500 mt-0.5">All packs, unlimited downloads</p>
                   </div>
                 </div>
@@ -13041,32 +13041,32 @@ export default function AttorneyDashboard() {
 
               {/* Max's Toolbox */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-                <p className="text-sm font-bold text-gray-800 mb-3">🧰 Max's Toolbox — What He Can Help With</p>
+                <p className="text-sm font-bold text-gray-800 mb-3">ðŸ§° Max's Toolbox â€” What He Can Help With</p>
                 <div className="grid grid-cols-2 gap-2">
                   {[
-                    ['📧','Sign up for websites'],
-                    ['🔑','Log in to any account'],
-                    ['📝','Fill out forms & apps'],
-                    ['🛒','Buy things online'],
-                    ['📤','Write emails & messages'],
-                    ['🔍','Proofread your writing'],
-                    ['🔢','Solve math problems'],
-                    ['📚','Tutor any school subject'],
-                    ['🎓','Quiz / Study Mode'],
-                    ['🏗️','Build a business online'],
-                    ['🎯','Marketing strategy'],
-                    ['📈','Trading & investing'],
-                    ['📱','Get social media views'],
-                    ['🎬','Make & edit videos'],
-                    ['🎨','AI artwork creator'],
-                    ['🎭','AI sticker store'],
-                    ['📠','Send a fax'],
-                    ['🌐','Auto language detection'],
-                    ['🌐','Translate any language'],
-                    ['🎙️','Live speech translation'],
-                    ['🎓','Teach from mistakes'],
-                    ['📱','Learn new software'],
-                    ['🖨️','Print & save documents'],
+                    ['ðŸ“§','Sign up for websites'],
+                    ['ðŸ”‘','Log in to any account'],
+                    ['ðŸ“','Fill out forms & apps'],
+                    ['ðŸ›’','Buy things online'],
+                    ['ðŸ“¤','Write emails & messages'],
+                    ['ðŸ”','Proofread your writing'],
+                    ['ðŸ”¢','Solve math problems'],
+                    ['ðŸ“š','Tutor any school subject'],
+                    ['ðŸŽ“','Quiz / Study Mode'],
+                    ['ðŸ—ï¸','Build a business online'],
+                    ['ðŸŽ¯','Marketing strategy'],
+                    ['ðŸ“ˆ','Trading & investing'],
+                    ['ðŸ“±','Get social media views'],
+                    ['ðŸŽ¬','Make & edit videos'],
+                    ['ðŸŽ¨','AI artwork creator'],
+                    ['ðŸŽ­','AI sticker store'],
+                    ['ðŸ“ ','Send a fax'],
+                    ['ðŸŒ','Auto language detection'],
+                    ['ðŸŒ','Translate any language'],
+                    ['ðŸŽ™ï¸','Live speech translation'],
+                    ['ðŸŽ“','Teach from mistakes'],
+                    ['ðŸ“±','Learn new software'],
+                    ['ðŸ–¨ï¸','Print & save documents'],
                   ].map(([icon, label]) => (
                     <div key={label} className="flex items-center gap-2 bg-gray-50 rounded-xl px-3 py-2.5">
                       <span className="text-base flex-shrink-0">{icon}</span>
@@ -13078,26 +13078,26 @@ export default function AttorneyDashboard() {
 
               {/* Remote computer access tip */}
               <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5">
-                <p className="text-sm font-bold text-amber-800 mb-2">🖥️ Access Your Office Computer From Anywhere</p>
+                <p className="text-sm font-bold text-amber-800 mb-2">ðŸ–¥ï¸ Access Your Office Computer From Anywhere</p>
                 <p className="text-xs text-amber-700 leading-relaxed mb-3">
                   If you're in court and forgot something on your office computer, here's how Max can help you get it:
                 </p>
                 <div className="space-y-2 text-xs text-amber-800">
-                  <div className="flex items-start gap-2"><span className="font-bold flex-shrink-0">1.</span><span>Install <strong>Chrome Remote Desktop</strong> on your office computer (free from Google — search "Chrome Remote Desktop").</span></div>
+                  <div className="flex items-start gap-2"><span className="font-bold flex-shrink-0">1.</span><span>Install <strong>Chrome Remote Desktop</strong> on your office computer (free from Google â€” search "Chrome Remote Desktop").</span></div>
                   <div className="flex items-start gap-2"><span className="font-bold flex-shrink-0">2.</span><span>Leave it running on your computer when you leave.</span></div>
                   <div className="flex items-start gap-2"><span className="font-bold flex-shrink-0">3.</span><span>From your phone at court, open Chrome Remote Desktop and connect to your office computer.</span></div>
                   <div className="flex items-start gap-2"><span className="font-bold flex-shrink-0">4.</span><span>Take a photo of what's on your phone screen and send it to Max. He'll tell you exactly what to tap to find or open what you need.</span></div>
                 </div>
-                <p className="text-xs text-amber-600 mt-3 font-medium">Your computer does need to be on (not sleeping) for remote access to work. Set Power Settings → "Never sleep" if you leave it for court.</p>
+                <p className="text-xs text-amber-600 mt-3 font-medium">Your computer does need to be on (not sleeping) for remote access to work. Set Power Settings â†’ "Never sleep" if you leave it for court.</p>
               </div>
 
               {/* How to use from phone */}
               <div className="bg-blue-50 border border-blue-200 rounded-2xl p-5">
-                <p className="text-sm font-bold text-blue-800 mb-3">📱 Use Max From Your Phone — Any Time, Anywhere</p>
+                <p className="text-sm font-bold text-blue-800 mb-3">ðŸ“± Use Max From Your Phone â€” Any Time, Anywhere</p>
                 <div className="space-y-2.5 text-sm text-blue-700">
                   <div className="flex items-start gap-2.5">
                     <span className="w-5 h-5 rounded-full bg-blue-200 text-blue-800 text-[10px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">1</span>
-                    <p>IntakeAI runs in the cloud 24/7 — <strong>even when your computer is off or sleeping</strong>, the app is always available.</p>
+                    <p>IntakeAI runs in the cloud 24/7 â€” <strong>even when your computer is off or sleeping</strong>, the app is always available.</p>
                   </div>
                   <div className="flex items-start gap-2.5">
                     <span className="w-5 h-5 rounded-full bg-blue-200 text-blue-800 text-[10px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">2</span>
@@ -13105,15 +13105,15 @@ export default function AttorneyDashboard() {
                   </div>
                   <div className="flex items-start gap-2.5">
                     <span className="w-5 h-5 rounded-full bg-blue-200 text-blue-800 text-[10px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">3</span>
-                    <p>Log in with your email and password, then tap the <strong>👨‍🏫 Max Teacher</strong> tab.</p>
+                    <p>Log in with your email and password, then tap the <strong>ðŸ‘¨â€ðŸ« Max Teacher</strong> tab.</p>
                   </div>
                   <div className="flex items-start gap-2.5">
                     <span className="w-5 h-5 rounded-full bg-blue-200 text-blue-800 text-[10px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">4</span>
-                    <p>Tap <strong>📷 Take a Photo</strong> and point your phone at whatever screen you need help with. Max will look at it and tell you what to tap.</p>
+                    <p>Tap <strong>ðŸ“· Take a Photo</strong> and point your phone at whatever screen you need help with. Max will look at it and tell you what to tap.</p>
                   </div>
                   <div className="flex items-start gap-2.5">
                     <span className="w-5 h-5 rounded-full bg-blue-200 text-blue-800 text-[10px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">5</span>
-                    <p>Tap the <strong>🎤 mic button</strong> to speak what you need help with instead of typing.</p>
+                    <p>Tap the <strong>ðŸŽ¤ mic button</strong> to speak what you need help with instead of typing.</p>
                   </div>
                 </div>
               </div>
@@ -13125,7 +13125,7 @@ export default function AttorneyDashboard() {
           );
         })()}
 
-        {/* ── Enterprise Multi-Office ── */}
+        {/* â”€â”€ Enterprise Multi-Office â”€â”€ */}
         {tab === 'enterprise' && (() => {
           const US_STATES = [
             ['AL','Alabama'],['AK','Alaska'],['AZ','Arizona'],['AR','Arkansas'],['CA','California'],
@@ -13180,47 +13180,47 @@ export default function AttorneyDashboard() {
               {/* Sub-navigation */}
               <div className="flex gap-1 bg-gray-100 p-1 rounded-xl w-max">
                 {[
-                  { id: 'command',   label: `🎯 Command Center${cmdData?.unclaimed > 0 ? ` 🔴${cmdData.unclaimed}` : ''}` },
-                  { id: 'offices',   label: '🏢 Offices' },
-                  { id: 'sla',       label: `⏱ SLA${totalBreached > 0 ? ` (${totalBreached})` : ''}` },
-                  { id: 'attorneys', label: '👥 Attorneys' },
-                  { id: 'leads',     label: `📋 Lead Board${allLeadsTotal > 0 && enterpriseView === 'leads' ? ` (${allLeadsTotal})` : ''}` },
-                  { id: 'search',    label: `🔍 Search${srchTotal > 0 && enterpriseView === 'search' ? ` (${srchTotal})` : ''}` },
-                  { id: 'tasks',     label: `✅ Tasks${taskStats.overdue_count > 0 ? ` 🔴${taskStats.overdue_count}` : tasksTotal > 0 && enterpriseView === 'tasks' ? ` (${tasksTotal})` : ''}` },
-                  { id: 'hotalerts', label: `🔥 Hot Alerts${hotUnresolved > 0 ? ` 🔴${hotUnresolved}` : ''}` },
-                  { id: 'sol',       label: `⚖️ SOL Tracker${((solStats.critical||0)+(solStats.expired||0)) > 0 ? ` 🔴${(solStats.critical||0)+(solStats.expired||0)}` : solStats.total > 0 ? ` (${solStats.total})` : ''}` },
-                  { id: 'milestones',label: `🏁 Milestones${msFunnel.length > 0 ? ` (${msFunnel.reduce((s,m)=>s+m.count,0)})` : ''}` },
-                  { id: 'revenue',   label: `💰 Revenue${parseFloat(revStats.total_net_revenue||0) > 0 ? ` ($${(parseFloat(revStats.total_net_revenue)/1000).toFixed(0)}K)` : revStats.total_records > 0 ? ` (${revStats.total_records})` : ''}` },
-                  { id: 'report',      label: '📊 Report' },
-                  { id: 'performance', label: '🏆 Performance' },
-                  { id: 'escalation', label: `⚡ Escalation${escalationStale.length > 0 ? ` (${escalationStale.length})` : ''}` },
-                  { id: 'scripts',       label: '📝 Intake Scripts' },
-                  { id: 'distribution',  label: `🔄 Distribution${distRules.filter(r=>r.active).length > 0 ? ` (${distRules.filter(r=>r.active).length})` : ''}` },
-                  { id: 'conflicts',     label: `⚖️ Conflicts${conflictHits.length > 0 ? ` (${conflictHits.length})` : ''}` },
-                  { id: 'availability', label: '🗓 Availability' },
-                  { id: 'followups',   label: `📬 Follow-ups${myFollowupTasks.length > 0 ? ` (${myFollowupTasks.length})` : ''}` },
-                  { id: 'scoring',     label: `🎯 AI Scoring${scoreDistrib ? ` (${scoreDistrib.total})` : ''}` },
-                  { id: 'duplicates',  label: `🔁 Duplicates${dupeStats?.pending > 0 ? ` (${dupeStats.pending})` : ''}` },
-                  { id: 'broadcasts',  label: `📢 Broadcasts${broadcastUnread > 0 ? ` (${broadcastUnread})` : ''}` },
-                  { id: 'analytics',     label: '📊 Source ROI' },
-                  { id: 'doctemplates',  label: '📄 Doc Templates' },
-                  { id: 'activityfeed',  label: `🕐 Activity Feed${activityFeedTotal > 0 ? ` (${activityFeedTotal})` : ''}` },
-                  { id: 'workflows',     label: `⚡ Workflows${workflowRules.length > 0 ? ` (${workflowRules.length})` : ''}` },
-                  { id: 'scorecards',    label: '📋 Scorecards' },
-                  { id: 'tags',          label: `🏷️ Tags${tagStats.length > 0 ? ` (${tagStats.length})` : ''}` },
-                  { id: 'formbuilder',   label: `📝 Intake Forms${forms.length > 0 ? ` (${forms.length})` : ''}` },
-                  { id: 'portal',        label: `🔗 Client Portal${portalLinksTotal > 0 ? ` (${portalLinksTotal})` : ''}` },
-                  { id: 'import',        label: `📥 Import${importJobs.filter(j=>j.status==='running').length > 0 ? ' ⏳' : ''}` },
-                  { id: 'reports',       label: '📊 Reports' },
-                  { id: 'outreach',      label: `📨 Outreach${outreachTotal > 0 ? ` (${outreachTotal})` : ''}` },
-                  { id: 'scheduler',     label: `📅 Appointments${apptTotal > 0 ? ` (${apptTotal})` : ''}` },
-                  ...(attorney?.is_firm_admin ? [{ id: 'roles', label: `🔑 Roles${roles.length > 0 ? ` (${roles.length})` : ''}` }] : []),
-                  { id: 'referrals',     label: `🤝 Referrals${referralTotal > 0 ? ` (${referralTotal})` : ''}` },
-                  { id: 'documents',     label: `📎 Documents${docsTotal > 0 ? ` (${docsTotal})` : ''}` },
-                  { id: 'webhooks',      label: `🔌 Webhooks${webhooks.filter(w=>w.active).length > 0 ? ` (${webhooks.filter(w=>w.active).length})` : ''}` },
+                  { id: 'command',   label: `ðŸŽ¯ Command Center${cmdData?.unclaimed > 0 ? ` ðŸ”´${cmdData.unclaimed}` : ''}` },
+                  { id: 'offices',   label: 'ðŸ¢ Offices' },
+                  { id: 'sla',       label: `â± SLA${totalBreached > 0 ? ` (${totalBreached})` : ''}` },
+                  { id: 'attorneys', label: 'ðŸ‘¥ Attorneys' },
+                  { id: 'leads',     label: `ðŸ“‹ Lead Board${allLeadsTotal > 0 && enterpriseView === 'leads' ? ` (${allLeadsTotal})` : ''}` },
+                  { id: 'search',    label: `ðŸ” Search${srchTotal > 0 && enterpriseView === 'search' ? ` (${srchTotal})` : ''}` },
+                  { id: 'tasks',     label: `âœ… Tasks${taskStats.overdue_count > 0 ? ` ðŸ”´${taskStats.overdue_count}` : tasksTotal > 0 && enterpriseView === 'tasks' ? ` (${tasksTotal})` : ''}` },
+                  { id: 'hotalerts', label: `ðŸ”¥ Hot Alerts${hotUnresolved > 0 ? ` ðŸ”´${hotUnresolved}` : ''}` },
+                  { id: 'sol',       label: `âš–ï¸ SOL Tracker${((solStats.critical||0)+(solStats.expired||0)) > 0 ? ` ðŸ”´${(solStats.critical||0)+(solStats.expired||0)}` : solStats.total > 0 ? ` (${solStats.total})` : ''}` },
+                  { id: 'milestones',label: `ðŸ Milestones${msFunnel.length > 0 ? ` (${msFunnel.reduce((s,m)=>s+m.count,0)})` : ''}` },
+                  { id: 'revenue',   label: `ðŸ’° Revenue${parseFloat(revStats.total_net_revenue||0) > 0 ? ` ($${(parseFloat(revStats.total_net_revenue)/1000).toFixed(0)}K)` : revStats.total_records > 0 ? ` (${revStats.total_records})` : ''}` },
+                  { id: 'report',      label: 'ðŸ“Š Report' },
+                  { id: 'performance', label: 'ðŸ† Performance' },
+                  { id: 'escalation', label: `âš¡ Escalation${escalationStale.length > 0 ? ` (${escalationStale.length})` : ''}` },
+                  { id: 'scripts',       label: 'ðŸ“ Intake Scripts' },
+                  { id: 'distribution',  label: `ðŸ”„ Distribution${distRules.filter(r=>r.active).length > 0 ? ` (${distRules.filter(r=>r.active).length})` : ''}` },
+                  { id: 'conflicts',     label: `âš–ï¸ Conflicts${conflictHits.length > 0 ? ` (${conflictHits.length})` : ''}` },
+                  { id: 'availability', label: 'ðŸ—“ Availability' },
+                  { id: 'followups',   label: `ðŸ“¬ Follow-ups${myFollowupTasks.length > 0 ? ` (${myFollowupTasks.length})` : ''}` },
+                  { id: 'scoring',     label: `ðŸŽ¯ AI Scoring${scoreDistrib ? ` (${scoreDistrib.total})` : ''}` },
+                  { id: 'duplicates',  label: `ðŸ” Duplicates${dupeStats?.pending > 0 ? ` (${dupeStats.pending})` : ''}` },
+                  { id: 'broadcasts',  label: `ðŸ“¢ Broadcasts${broadcastUnread > 0 ? ` (${broadcastUnread})` : ''}` },
+                  { id: 'analytics',     label: 'ðŸ“Š Source ROI' },
+                  { id: 'doctemplates',  label: 'ðŸ“„ Doc Templates' },
+                  { id: 'activityfeed',  label: `ðŸ• Activity Feed${activityFeedTotal > 0 ? ` (${activityFeedTotal})` : ''}` },
+                  { id: 'workflows',     label: `âš¡ Workflows${workflowRules.length > 0 ? ` (${workflowRules.length})` : ''}` },
+                  { id: 'scorecards',    label: 'ðŸ“‹ Scorecards' },
+                  { id: 'tags',          label: `ðŸ·ï¸ Tags${tagStats.length > 0 ? ` (${tagStats.length})` : ''}` },
+                  { id: 'formbuilder',   label: `ðŸ“ Intake Forms${forms.length > 0 ? ` (${forms.length})` : ''}` },
+                  { id: 'portal',        label: `ðŸ”— Client Portal${portalLinksTotal > 0 ? ` (${portalLinksTotal})` : ''}` },
+                  { id: 'import',        label: `ðŸ“¥ Import${importJobs.filter(j=>j.status==='running').length > 0 ? ' â³' : ''}` },
+                  { id: 'reports',       label: 'ðŸ“Š Reports' },
+                  { id: 'outreach',      label: `ðŸ“¨ Outreach${outreachTotal > 0 ? ` (${outreachTotal})` : ''}` },
+                  { id: 'scheduler',     label: `ðŸ“… Appointments${apptTotal > 0 ? ` (${apptTotal})` : ''}` },
+                  ...(attorney?.is_firm_admin ? [{ id: 'roles', label: `ðŸ”‘ Roles${roles.length > 0 ? ` (${roles.length})` : ''}` }] : []),
+                  { id: 'referrals',     label: `ðŸ¤ Referrals${referralTotal > 0 ? ` (${referralTotal})` : ''}` },
+                  { id: 'documents',     label: `ðŸ“Ž Documents${docsTotal > 0 ? ` (${docsTotal})` : ''}` },
+                  { id: 'webhooks',      label: `ðŸ”Œ Webhooks${webhooks.filter(w=>w.active).length > 0 ? ` (${webhooks.filter(w=>w.active).length})` : ''}` },
                   ...(attorney?.is_firm_admin ? [
-                    { id: 'audit',    label: `📋 Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
-                    { id: 'security', label: `🛡 Security${secEventsTotal > 0 && enterpriseView === 'security' ? ` (${secEventsTotal})` : ''}` },
+                    { id: 'audit',    label: `ðŸ“‹ Audit Log${auditLogTotal > 0 && enterpriseView === 'audit' ? ` (${auditLogTotal})` : ''}` },
+                    { id: 'security', label: `ðŸ›¡ Security${secEventsTotal > 0 && enterpriseView === 'security' ? ` (${secEventsTotal})` : ''}` },
                   ] : []),
                 ].map(v => (
                   <button key={v.id} onClick={() => {
@@ -13284,9 +13284,9 @@ export default function AttorneyDashboard() {
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {[
                     { label: 'Offices', value: ov.offices ?? enterpriseOffices.length },
-                    { label: 'Attorneys', value: ov.attorneys ?? '—' },
-                    { label: 'Leads (30d)', value: ov.leads_30d ?? '—' },
-                    { label: 'States', value: statesArr.length || '—' },
+                    { label: 'Attorneys', value: ov.attorneys ?? 'â€”' },
+                    { label: 'Leads (30d)', value: ov.leads_30d ?? 'â€”' },
+                    { label: 'States', value: statesArr.length || 'â€”' },
                   ].map(({ label, value }) => (
                     <div key={label} className="bg-white/15 rounded-xl p-3 text-center">
                       <p className="text-2xl font-extrabold">{value}</p>
@@ -13303,20 +13303,20 @@ export default function AttorneyDashboard() {
                 )}
               </div>
 
-              {/* ── Command Center (Feature 29) ── */}
+              {/* â”€â”€ Command Center (Feature 29) â”€â”€ */}
               {enterpriseView === 'command' && (() => {
                 if (cmdLoading && !cmdData) {
                   return (
                     <div className="flex items-center justify-center py-20 text-gray-400">
                       <Loader size={28} className="animate-spin mr-3" />
-                      <span className="text-sm">Loading command center…</span>
+                      <span className="text-sm">Loading command centerâ€¦</span>
                     </div>
                   );
                 }
                 if (!cmdData) {
                   return (
                     <div className="text-center py-16 bg-white rounded-2xl border border-gray-200">
-                      <p className="text-4xl mb-3">🎯</p>
+                      <p className="text-4xl mb-3">ðŸŽ¯</p>
                       <p className="text-gray-500 font-semibold mb-1">Command Center</p>
                       <p className="text-gray-400 text-sm mb-5">Real-time operational snapshot for your firm.</p>
                       <button onClick={() => fetchCommandCenter()}
@@ -13329,7 +13329,7 @@ export default function AttorneyDashboard() {
 
                 const { totals, velocity, funnel, unclaimed, overdue_tasks, case_types, top_states, leaderboard, avg_score, avg_ttc_hours, generated_at } = cmdData;
 
-                // Δ helpers
+                // Î” helpers
                 const delta = (now, prev) => {
                   if (!prev) return null;
                   const d = now - prev;
@@ -13360,11 +13360,11 @@ export default function AttorneyDashboard() {
                     {/* Header row */}
                     <div className="flex items-center justify-between">
                       <div>
-                        <h2 className="text-lg font-bold text-gray-900">🎯 Command Center</h2>
+                        <h2 className="text-lg font-bold text-gray-900">ðŸŽ¯ Command Center</h2>
                         {generated_at && (
                           <p className="text-xs text-gray-400 mt-0.5">
                             Last updated {new Date(generated_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
-                            {cmdRefreshing && <span className="ml-2 text-violet-500 animate-pulse">Refreshing…</span>}
+                            {cmdRefreshing && <span className="ml-2 text-violet-500 animate-pulse">Refreshingâ€¦</span>}
                           </p>
                         )}
                       </div>
@@ -13382,11 +13382,11 @@ export default function AttorneyDashboard() {
                       <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 flex items-center gap-3">
                         <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse flex-shrink-0" />
                         <p className="text-sm font-semibold text-red-700">
-                          {unclaimed} unclaimed lead{unclaimed !== 1 ? 's' : ''} — no attorney assigned
+                          {unclaimed} unclaimed lead{unclaimed !== 1 ? 's' : ''} â€” no attorney assigned
                         </p>
                         <button onClick={() => setEnterpriseView('leads')}
                           className="ml-auto text-xs px-3 py-1 bg-red-100 text-red-700 font-semibold rounded-lg hover:bg-red-200 transition flex-shrink-0">
-                          View Leads →
+                          View Leads â†’
                         </button>
                       </div>
                     )}
@@ -13398,7 +13398,7 @@ export default function AttorneyDashboard() {
                         </p>
                         <button onClick={() => setEnterpriseView('tasks')}
                           className="ml-auto text-xs px-3 py-1 bg-amber-100 text-amber-700 font-semibold rounded-lg hover:bg-amber-200 transition flex-shrink-0">
-                          View Tasks →
+                          View Tasks â†’
                         </button>
                       </div>
                     )}
@@ -13417,7 +13417,7 @@ export default function AttorneyDashboard() {
                           <div className="flex items-center gap-1.5 mt-1">
                             {kpi.delta && (
                               <span className={`text-xs font-bold ${kpi.delta.up ? 'text-green-600' : 'text-red-500'}`}>
-                                {kpi.delta.up ? '↑' : '↓'}{Math.abs(kpi.delta.pct)}%
+                                {kpi.delta.up ? 'â†‘' : 'â†“'}{Math.abs(kpi.delta.pct)}%
                               </span>
                             )}
                             <span className="text-xs text-gray-400">{kpi.sub}</span>
@@ -13431,7 +13431,7 @@ export default function AttorneyDashboard() {
                       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm px-5 py-4">
                         <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">Avg AI Score (this month)</p>
                         <div className="flex items-end gap-3">
-                          <p className="text-3xl font-extrabold text-violet-600 tabular-nums">{avg_score || '—'}</p>
+                          <p className="text-3xl font-extrabold text-violet-600 tabular-nums">{avg_score || 'â€”'}</p>
                           <div className="flex-1 mb-1">
                             <div className="w-full bg-gray-100 rounded-full h-2">
                               <div className="h-2 rounded-full bg-violet-500 transition-all"
@@ -13444,13 +13444,13 @@ export default function AttorneyDashboard() {
                       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm px-5 py-4">
                         <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">Avg Time-to-Contact (this month)</p>
                         <p className="text-3xl font-extrabold text-gray-900 tabular-nums">
-                          {avg_ttc_hours > 0 ? `${avg_ttc_hours.toFixed(1)}h` : '—'}
+                          {avg_ttc_hours > 0 ? `${avg_ttc_hours.toFixed(1)}h` : 'â€”'}
                         </p>
                         <p className="text-xs text-gray-400 mt-0.5">
                           {avg_ttc_hours > 0
-                            ? avg_ttc_hours <= 1 ? '🟢 Excellent response time'
-                              : avg_ttc_hours <= 4 ? '🟡 Within SLA'
-                              : '🔴 Above SLA target'
+                            ? avg_ttc_hours <= 1 ? 'ðŸŸ¢ Excellent response time'
+                              : avg_ttc_hours <= 4 ? 'ðŸŸ¡ Within SLA'
+                              : 'ðŸ”´ Above SLA target'
                             : 'No contact data yet'}
                         </p>
                       </div>
@@ -13574,7 +13574,7 @@ export default function AttorneyDashboard() {
                                 }`}>{i + 1}</div>
                                 <div className="flex-1 min-w-0">
                                   <p className="text-xs font-semibold text-gray-800 truncate">{a.attorney_name}</p>
-                                  <p className="text-[10px] text-gray-400">{a.claimed} claimed · {a.converted} converted</p>
+                                  <p className="text-[10px] text-gray-400">{a.claimed} claimed Â· {a.converted} converted</p>
                                 </div>
                                 <span className={`text-xs font-bold flex-shrink-0 px-2 py-0.5 rounded-full ${
                                   a.conversion_pct >= 50 ? 'bg-green-100 text-green-700' :
@@ -13589,7 +13589,7 @@ export default function AttorneyDashboard() {
 
                     {leaderboard.length === 0 && funnel.length === 0 && (
                       <div className="text-center py-8 text-gray-400">
-                        <p className="text-3xl mb-2">📊</p>
+                        <p className="text-3xl mb-2">ðŸ“Š</p>
                         <p className="text-sm font-medium">No data yet</p>
                         <p className="text-xs mt-1">Data will appear as your team works leads.</p>
                       </div>
@@ -13598,7 +13598,7 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Hot Lead Alerts (Feature 30) ── */}
+              {/* â”€â”€ Hot Lead Alerts (Feature 30) â”€â”€ */}
               {enterpriseView === 'hotalerts' && (() => {
                 const isAdmin = attorney?.is_firm_admin;
                 const cfg = hotConfig || {};
@@ -13613,9 +13613,9 @@ export default function AttorneyDashboard() {
                     {/* Header */}
                     <div className="flex items-center justify-between">
                       <div>
-                        <h2 className="text-lg font-bold text-gray-900">🔥 Hot Lead Alert Engine</h2>
+                        <h2 className="text-lg font-bold text-gray-900">ðŸ”¥ Hot Lead Alert Engine</h2>
                         <p className="text-xs text-gray-400 mt-0.5">
-                          Automatically flags high-score leads going cold — runs every 15 minutes
+                          Automatically flags high-score leads going cold â€” runs every 15 minutes
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
@@ -13624,14 +13624,14 @@ export default function AttorneyDashboard() {
                             onClick={runHotAlertsNow}
                             disabled={hotRunning}
                             className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-violet-600 text-white font-semibold rounded-lg hover:bg-violet-700 disabled:opacity-50 transition">
-                            {hotRunning ? <><div className="w-3 h-3 border border-white border-t-transparent rounded-full animate-spin" /> Running…</> : '▶ Run Now'}
+                            {hotRunning ? <><div className="w-3 h-3 border border-white border-t-transparent rounded-full animate-spin" /> Runningâ€¦</> : 'â–¶ Run Now'}
                           </button>
                         )}
                         <button
                           onClick={fetchHotAlerts}
                           disabled={hotAlertsLoading}
                           className="text-xs px-3 py-1.5 bg-gray-100 text-gray-600 font-semibold rounded-lg hover:bg-gray-200 disabled:opacity-40 transition">
-                          {hotAlertsLoading ? '…' : '↺ Refresh'}
+                          {hotAlertsLoading ? 'â€¦' : 'â†º Refresh'}
                         </button>
                       </div>
                     </div>
@@ -13639,7 +13639,7 @@ export default function AttorneyDashboard() {
                     {/* Config panel (admin only) */}
                     {isAdmin && hotConfig && (
                       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-                        <p className="text-sm font-bold text-gray-700 mb-4">⚙️ Alert Settings</p>
+                        <p className="text-sm font-bold text-gray-700 mb-4">âš™ï¸ Alert Settings</p>
                         <div className="grid sm:grid-cols-2 gap-x-8 gap-y-4">
                           {/* Master toggle */}
                           <div className="sm:col-span-2 flex items-center justify-between p-3 bg-gray-50 rounded-xl">
@@ -13669,7 +13669,7 @@ export default function AttorneyDashboard() {
                                 {cfg.score_threshold || 70}
                               </span>
                             </div>
-                            <p className="text-xs text-gray-400 mt-1">Only alert on leads with AI score ≥ this</p>
+                            <p className="text-xs text-gray-400 mt-1">Only alert on leads with AI score â‰¥ this</p>
                           </div>
 
                           {/* Uncontacted hours */}
@@ -13722,7 +13722,7 @@ export default function AttorneyDashboard() {
                             </div>
                           ))}
                         </div>
-                        {hotConfigSaving && <p className="text-xs text-violet-500 mt-3">Saving…</p>}
+                        {hotConfigSaving && <p className="text-xs text-violet-500 mt-3">Savingâ€¦</p>}
                       </div>
                     )}
 
@@ -13731,7 +13731,7 @@ export default function AttorneyDashboard() {
                       <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 flex items-center gap-3">
                         <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse flex-shrink-0" />
                         <p className="text-sm font-semibold text-red-700">
-                          {hotUnresolved} unresolved alert{hotUnresolved !== 1 ? 's' : ''} — leads may be going cold
+                          {hotUnresolved} unresolved alert{hotUnresolved !== 1 ? 's' : ''} â€” leads may be going cold
                         </p>
                       </div>
                     )}
@@ -13753,11 +13753,11 @@ export default function AttorneyDashboard() {
                     {/* Alert list */}
                     {hotAlertsLoading && !hotAlerts.length ? (
                       <div className="flex items-center justify-center py-16 text-gray-400">
-                        <Loader size={24} className="animate-spin mr-2" /> Loading alerts…
+                        <Loader size={24} className="animate-spin mr-2" /> Loading alertsâ€¦
                       </div>
                     ) : filtered.length === 0 ? (
                       <div className="text-center py-16 bg-white rounded-2xl border border-gray-100">
-                        <p className="text-4xl mb-3">✅</p>
+                        <p className="text-4xl mb-3">âœ…</p>
                         <p className="text-gray-500 font-semibold">
                           {hotAlerts.length === 0 ? 'No alerts yet' : 'No alerts in this view'}
                         </p>
@@ -13780,7 +13780,7 @@ export default function AttorneyDashboard() {
                                   alert.acted_on ? 'bg-gray-100 text-gray-400' :
                                   isUnclaimed ? 'bg-orange-100 text-orange-600' : 'bg-red-100 text-red-600'
                                 }`}>
-                                  {alert.acted_on ? '✓' : isUnclaimed ? '⚠' : '🔥'}
+                                  {alert.acted_on ? 'âœ“' : isUnclaimed ? 'âš ' : 'ðŸ”¥'}
                                 </div>
                                 <div className="flex-1 min-w-0">
                                   <div className="flex items-center gap-2 flex-wrap mb-0.5">
@@ -13796,18 +13796,18 @@ export default function AttorneyDashboard() {
                                     <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
                                       (alert.score || 0) >= 80 ? 'bg-green-100 text-green-700' :
                                       (alert.score || 0) >= 60 ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-500'
-                                    }`}>Score {alert.score || '—'}</span>
+                                    }`}>Score {alert.score || 'â€”'}</span>
                                   </div>
                                   <p className="text-xs text-gray-500">
                                     {isUnclaimed
-                                      ? `Unclaimed for ${ageLabel} — no attorney assigned`
-                                      : `${alert.attorney_name ? `Assigned to ${alert.attorney_name}` : 'Assigned'} · uncontacted for ${ageLabel}`}
+                                      ? `Unclaimed for ${ageLabel} â€” no attorney assigned`
+                                      : `${alert.attorney_name ? `Assigned to ${alert.attorney_name}` : 'Assigned'} Â· uncontacted for ${ageLabel}`}
                                   </p>
                                   <p className="text-[10px] text-gray-300 mt-0.5">
                                     Alerted {new Date(alert.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
-                                    {alert.task_id && <span className="ml-2 text-violet-400">· Task #{alert.task_id} created</span>}
+                                    {alert.task_id && <span className="ml-2 text-violet-400">Â· Task #{alert.task_id} created</span>}
                                     {alert.acted_on && alert.acted_on_at && (
-                                      <span className="ml-2 text-green-500">· Resolved {new Date(alert.acted_on_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
+                                      <span className="ml-2 text-green-500">Â· Resolved {new Date(alert.acted_on_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
                                     )}
                                   </p>
                                 </div>
@@ -13828,7 +13828,7 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── SOL Tracker (Feature 31) ── */}
+              {/* â”€â”€ SOL Tracker (Feature 31) â”€â”€ */}
               {enterpriseView === 'sol' && (() => {
                 const URGENCY_META = {
                   expired:  { label: 'Expired',    bg: 'bg-gray-100',   text: 'text-gray-500',  badge: 'bg-gray-200 text-gray-600'    },
@@ -13851,16 +13851,16 @@ export default function AttorneyDashboard() {
                     {/* Header */}
                     <div className="flex items-center justify-between">
                       <div>
-                        <h2 className="text-lg font-bold text-gray-900">⚖️ Statute of Limitations Tracker</h2>
+                        <h2 className="text-lg font-bold text-gray-900">âš–ï¸ Statute of Limitations Tracker</h2>
                         <p className="text-xs text-gray-400 mt-0.5">
-                          Track SOL deadlines firm-wide — alerts fire at 30d, 7d, and 1d before expiry
+                          Track SOL deadlines firm-wide â€” alerts fire at 30d, 7d, and 1d before expiry
                         </p>
                       </div>
                       <button
                         onClick={() => { setSolFetched(false); fetchSolDeadlines(); }}
                         disabled={solLoading}
                         className="text-xs px-3 py-1.5 bg-gray-100 text-gray-600 font-semibold rounded-lg hover:bg-gray-200 disabled:opacity-50 transition">
-                        {solLoading ? 'Refreshing…' : '↻ Refresh'}
+                        {solLoading ? 'Refreshingâ€¦' : 'â†» Refresh'}
                       </button>
                     </div>
 
@@ -13868,11 +13868,11 @@ export default function AttorneyDashboard() {
                     {solStats.total > 0 && (
                       <div className="grid grid-cols-5 gap-3">
                         {[
-                          { key: 'expired',  label: 'Expired',  icon: '💀' },
-                          { key: 'critical', label: 'Critical',  icon: '🚨' },
-                          { key: 'warning',  label: '< 30 days', icon: '⚠️' },
-                          { key: 'watch',    label: '< 90 days', icon: '👁' },
-                          { key: 'clear',    label: 'Clear',     icon: '✅' },
+                          { key: 'expired',  label: 'Expired',  icon: 'ðŸ’€' },
+                          { key: 'critical', label: 'Critical',  icon: 'ðŸš¨' },
+                          { key: 'warning',  label: '< 30 days', icon: 'âš ï¸' },
+                          { key: 'watch',    label: '< 90 days', icon: 'ðŸ‘' },
+                          { key: 'clear',    label: 'Clear',     icon: 'âœ…' },
                         ].map(s => (
                           <button
                             key={s.key}
@@ -13915,14 +13915,14 @@ export default function AttorneyDashboard() {
                     {solLoading && !solItems.length && (
                       <div className="text-center py-16 text-gray-400">
                         <div className="w-7 h-7 border-2 border-violet-500 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-                        <p className="text-sm">Loading SOL data…</p>
+                        <p className="text-sm">Loading SOL dataâ€¦</p>
                       </div>
                     )}
 
                     {/* Empty state */}
                     {!solLoading && solItems.length === 0 && (
                       <div className="text-center py-16 bg-white rounded-2xl border border-gray-100">
-                        <p className="text-4xl mb-3">⚖️</p>
+                        <p className="text-4xl mb-3">âš–ï¸</p>
                         <p className="text-gray-500 font-semibold mb-1">No SOL deadlines tracked yet</p>
                         <p className="text-xs text-gray-400">Open any lead card and click "Set Deadline" in the SOL Tracker section</p>
                       </div>
@@ -13941,7 +13941,7 @@ export default function AttorneyDashboard() {
                           const meta = URGENCY_META[urg];
                           const deadline = item.sol_deadline
                             ? new Date(item.sol_deadline).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-                            : '—';
+                            : 'â€”';
                           const incident = item.incident_date
                             ? new Date(item.incident_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
                             : null;
@@ -13977,8 +13977,8 @@ export default function AttorneyDashboard() {
                                 </div>
                                 <p className="text-xs text-gray-600">
                                   SOL: <strong>{deadline}</strong>
-                                  {incident ? ` · Incident: ${incident}` : ''}
-                                  {item.sol_years ? ` · ${item.sol_years}yr statute` : ''}
+                                  {incident ? ` Â· Incident: ${incident}` : ''}
+                                  {item.sol_years ? ` Â· ${item.sol_years}yr statute` : ''}
                                 </p>
                                 {item.attorney_name && (
                                   <p className="text-[10px] text-gray-400 mt-0.5">Assigned: {item.attorney_name}</p>
@@ -14002,7 +14002,7 @@ export default function AttorneyDashboard() {
 
                     {/* SOL reference guide */}
                     <div className="bg-gray-50 rounded-xl border border-gray-100 p-4">
-                      <p className="text-xs font-bold text-gray-600 mb-3">📚 Common SOL Periods (US averages — always verify by state)</p>
+                      <p className="text-xs font-bold text-gray-600 mb-3">ðŸ“š Common SOL Periods (US averages â€” always verify by state)</p>
                       <div className="grid grid-cols-2 gap-x-8 gap-y-1.5 text-xs">
                         {[
                           ['Auto Accident',       '2 yrs (most states)'],
@@ -14014,7 +14014,7 @@ export default function AttorneyDashboard() {
                           ['Dog Bite',            '2 yrs (most states)'],
                           ['Nursing Home Abuse',  '2 yrs (most states)'],
                           ['Defective Drug',      '3 yrs (many states)'],
-                          ['Employment (EEOC)',   '180–300 days'],
+                          ['Employment (EEOC)',   '180â€“300 days'],
                         ].map(([type, period]) => (
                           <div key={type} className="flex justify-between gap-2">
                             <span className="text-gray-500">{type}</span>
@@ -14023,14 +14023,14 @@ export default function AttorneyDashboard() {
                         ))}
                       </div>
                       <p className="text-[10px] text-gray-400 mt-3">
-                        ⚠️ These are general guidelines only. SOL periods vary by state, discovery rule, tolling agreements, and case facts. Always verify with a licensed attorney in the relevant jurisdiction.
+                        âš ï¸ These are general guidelines only. SOL periods vary by state, discovery rule, tolling agreements, and case facts. Always verify with a licensed attorney in the relevant jurisdiction.
                       </p>
                     </div>
                   </div>
                 );
               })()}
 
-              {/* ── Case Milestones (Feature 34) ── */}
+              {/* â”€â”€ Case Milestones (Feature 34) â”€â”€ */}
               {enterpriseView === 'milestones' && (() => {
                 const defs = msFunnel.length ? msFunnel : [];
                 const maxCount = defs.reduce((m, d) => Math.max(m, d.count), 1);
@@ -14040,7 +14040,7 @@ export default function AttorneyDashboard() {
                     {/* Header */}
                     <div className="flex items-center justify-between">
                       <div>
-                        <h2 className="text-lg font-bold text-gray-900">🏁 Case Milestone Funnel</h2>
+                        <h2 className="text-lg font-bold text-gray-900">ðŸ Case Milestone Funnel</h2>
                         <p className="text-xs text-gray-400 mt-0.5">
                           Track how many cases have reached each stage of the PI workflow
                         </p>
@@ -14048,20 +14048,20 @@ export default function AttorneyDashboard() {
                       <button onClick={() => { setMsFetched(false); fetchMilestoneFunnel(); }}
                         disabled={msLoading}
                         className="text-xs px-3 py-1.5 bg-gray-100 text-gray-600 font-semibold rounded-lg hover:bg-gray-200 disabled:opacity-50 transition">
-                        {msLoading ? 'Refreshing…' : '↻ Refresh'}
+                        {msLoading ? 'Refreshingâ€¦' : 'â†» Refresh'}
                       </button>
                     </div>
 
                     {msLoading && !msFunnel.length && (
                       <div className="text-center py-16 text-gray-400">
                         <div className="w-7 h-7 border-2 border-violet-500 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-                        <p className="text-sm">Loading milestone data…</p>
+                        <p className="text-sm">Loading milestone dataâ€¦</p>
                       </div>
                     )}
 
                     {!msLoading && !msFunnel.length && (
                       <div className="text-center py-16 bg-white rounded-2xl border border-gray-100">
-                        <p className="text-4xl mb-3">🏁</p>
+                        <p className="text-4xl mb-3">ðŸ</p>
                         <p className="text-gray-500 font-semibold mb-1">No milestones tracked yet</p>
                         <p className="text-xs text-gray-400">Open any lead card and click "Load Milestones" to start tracking</p>
                       </div>
@@ -14101,7 +14101,7 @@ export default function AttorneyDashboard() {
                           {msRecent.slice(0, 20).map(m => (
                             <div key={m.id} className="flex items-start gap-3">
                               <div className="w-7 h-7 rounded-full bg-violet-50 flex items-center justify-center flex-shrink-0 text-sm">
-                                {(msDefs.find(d => d.key === m.milestone_key) || msFunnel.find(d => d.key === m.milestone_key))?.icon || '🏁'}
+                                {(msDefs.find(d => d.key === m.milestone_key) || msFunnel.find(d => d.key === m.milestone_key))?.icon || 'ðŸ'}
                               </div>
                               <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-2 flex-wrap">
@@ -14111,7 +14111,7 @@ export default function AttorneyDashboard() {
                                 </div>
                                 <p className="text-xs text-gray-600">
                                   Reached <strong>{m.milestone_label}</strong>
-                                  {m.attorney_name && <span className="text-gray-400"> · {m.attorney_name}</span>}
+                                  {m.attorney_name && <span className="text-gray-400"> Â· {m.attorney_name}</span>}
                                 </p>
                                 {m.notes && <p className="text-[10px] text-gray-400 italic mt-0.5">{m.notes}</p>}
                                 <p className="text-[10px] text-gray-300 mt-0.5">
@@ -14126,18 +14126,18 @@ export default function AttorneyDashboard() {
 
                     {/* Stage guide */}
                     <div className="bg-gray-50 rounded-xl border border-gray-100 p-4">
-                      <p className="text-xs font-bold text-gray-600 mb-3">📖 Standard PI Case Stages</p>
+                      <p className="text-xs font-bold text-gray-600 mb-3">ðŸ“– Standard PI Case Stages</p>
                       <div className="grid grid-cols-3 gap-2">
                         {[
-                          { key: 'initial_contact',    icon: '📞', label: 'Initial Contact',        note: 'First attorney/staff contact with prospective client' },
-                          { key: 'consultation_sched', icon: '📅', label: 'Consultation Scheduled', note: 'Free consultation appointment booked' },
-                          { key: 'consultation_done',  icon: '✅', label: 'Consultation Done',       note: 'Consultation completed; case evaluated' },
-                          { key: 'retainer_signed',    icon: '✍️', label: 'Retainer Signed',         note: 'Client retained; engagement letter executed' },
-                          { key: 'records_requested',  icon: '📋', label: 'Records Requested',       note: 'Medical/police records requested from providers' },
-                          { key: 'records_received',   icon: '📦', label: 'Records Received',        note: 'All records in hand; review underway' },
-                          { key: 'demand_sent',        icon: '📨', label: 'Demand Letter Sent',      note: 'Formal demand sent to insurance carrier' },
-                          { key: 'negotiations',       icon: '🤝', label: 'In Negotiations',         note: 'Active settlement discussions with carrier' },
-                          { key: 'resolved',           icon: '🏆', label: 'Case Resolved',           note: 'Settlement reached or verdict rendered' },
+                          { key: 'initial_contact',    icon: 'ðŸ“ž', label: 'Initial Contact',        note: 'First attorney/staff contact with prospective client' },
+                          { key: 'consultation_sched', icon: 'ðŸ“…', label: 'Consultation Scheduled', note: 'Free consultation appointment booked' },
+                          { key: 'consultation_done',  icon: 'âœ…', label: 'Consultation Done',       note: 'Consultation completed; case evaluated' },
+                          { key: 'retainer_signed',    icon: 'âœï¸', label: 'Retainer Signed',         note: 'Client retained; engagement letter executed' },
+                          { key: 'records_requested',  icon: 'ðŸ“‹', label: 'Records Requested',       note: 'Medical/police records requested from providers' },
+                          { key: 'records_received',   icon: 'ðŸ“¦', label: 'Records Received',        note: 'All records in hand; review underway' },
+                          { key: 'demand_sent',        icon: 'ðŸ“¨', label: 'Demand Letter Sent',      note: 'Formal demand sent to insurance carrier' },
+                          { key: 'negotiations',       icon: 'ðŸ¤', label: 'In Negotiations',         note: 'Active settlement discussions with carrier' },
+                          { key: 'resolved',           icon: 'ðŸ†', label: 'Case Resolved',           note: 'Settlement reached or verdict rendered' },
                         ].map(s => (
                           <div key={s.key} className="flex items-start gap-2 p-2.5 bg-white rounded-xl border border-gray-100">
                             <span className="text-lg flex-shrink-0">{s.icon}</span>
@@ -14153,7 +14153,7 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Settlement & Revenue Tracker (Feature 35) ── */}
+              {/* â”€â”€ Settlement & Revenue Tracker (Feature 35) â”€â”€ */}
               {enterpriseView === 'revenue' && (() => {
                 const fmtK = (n) => {
                   const v = parseFloat(n || 0);
@@ -14170,20 +14170,20 @@ export default function AttorneyDashboard() {
                     {/* Header */}
                     <div className="flex items-center justify-between">
                       <div>
-                        <h2 className="text-lg font-bold text-gray-900">💰 Settlement & Revenue Tracker</h2>
+                        <h2 className="text-lg font-bold text-gray-900">ðŸ’° Settlement & Revenue Tracker</h2>
                         <p className="text-xs text-gray-400 mt-0.5">Firm-wide settlement outcomes, fee revenue, and attorney performance</p>
                       </div>
                       <button onClick={() => { setRevFetched(false); fetchRevenueDashboard(); }}
                         disabled={revLoading}
                         className="text-xs px-3 py-1.5 bg-gray-100 text-gray-600 font-semibold rounded-lg hover:bg-gray-200 disabled:opacity-50 transition">
-                        {revLoading ? 'Refreshing…' : '↻ Refresh'}
+                        {revLoading ? 'Refreshingâ€¦' : 'â†» Refresh'}
                       </button>
                     </div>
 
                     {revLoading && !revFetched ? (
                       <div className="text-center py-16 text-gray-400">
                         <div className="w-7 h-7 border-2 border-violet-400 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-                        <p className="text-sm">Loading revenue data…</p>
+                        <p className="text-sm">Loading revenue dataâ€¦</p>
                       </div>
                     ) : (
                       <>
@@ -14277,7 +14277,7 @@ export default function AttorneyDashboard() {
                                             {(row.attorney_name || '?').charAt(0).toUpperCase()}
                                           </div>
                                           <span className="font-semibold text-gray-800">{row.attorney_name}</span>
-                                          {i === 0 && <span className="text-yellow-500 text-xs">🏆</span>}
+                                          {i === 0 && <span className="text-yellow-500 text-xs">ðŸ†</span>}
                                         </div>
                                       </td>
                                       <td className="py-2 pr-3 text-right text-gray-600 font-medium tabular-nums">{row.cases_closed}</td>
@@ -14294,7 +14294,7 @@ export default function AttorneyDashboard() {
                         {/* Pending cases reminder */}
                         {parseInt(revStats.total_pending || 0) > 0 && (
                           <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
-                            <span className="text-xl">⏳</span>
+                            <span className="text-xl">â³</span>
                             <div>
                               <p className="text-sm font-bold text-amber-800">{revStats.total_pending} Pending Cases</p>
                               <p className="text-xs text-amber-600 mt-0.5">These cases have revenue records but no resolution yet. Update them from the lead card as cases settle.</p>
@@ -14307,11 +14307,11 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Offices view ── */}
+              {/* â”€â”€ Offices view â”€â”€ */}
               {enterpriseView === 'offices' && enterpriseLoading && !enterpriseFetched ? (
                 <div className="text-center py-16 text-gray-400">
                   <Loader size={28} className="mx-auto animate-spin mb-3" />
-                  <p className="text-sm">Loading offices…</p>
+                  <p className="text-sm">Loading officesâ€¦</p>
                 </div>
               ) : enterpriseOffices.length === 0 ? (
                 <div className="text-center py-16 bg-white rounded-2xl border border-gray-200">
@@ -14366,7 +14366,7 @@ export default function AttorneyDashboard() {
                           <p className="text-xs text-gray-400">Attorneys</p>
                         </div>
                         <div className="bg-gray-50 rounded-xl py-2">
-                          <p className="text-lg font-bold text-gray-900">{office.leads_30d ?? '—'}</p>
+                          <p className="text-lg font-bold text-gray-900">{office.leads_30d ?? 'â€”'}</p>
                           <p className="text-xs text-gray-400">Leads 30d</p>
                         </div>
                         <div className="bg-gray-50 rounded-xl py-2">
@@ -14389,12 +14389,12 @@ export default function AttorneyDashboard() {
                       )}
                       {/* Office-specific Twilio webhook URL */}
                       {(() => {
-                        const officeWebhook = `https://www.myintakeai.com/api/phone/inbound?token=${attorney?.client_token || ''}&office=${office.id}`;
+                        const officeWebhook = `https://www.brantvale.com/api/phone/inbound?token=${attorney?.client_token || ''}&office=${office.id}`;
                         const copyKey = `webhook-${office.id}`;
                         return (
                           <div className="mt-2 bg-violet-50 border border-violet-100 rounded-xl p-3">
                             <p className="text-xs font-semibold text-violet-700 mb-1.5">Office Webhook URL</p>
-                            <p className="text-xs text-gray-400 mb-2 leading-relaxed">Paste into this office's Twilio number Voice webhook — calls will route only to this office's attorneys.</p>
+                            <p className="text-xs text-gray-400 mb-2 leading-relaxed">Paste into this office's Twilio number Voice webhook â€” calls will route only to this office's attorneys.</p>
                             <div className="flex items-center gap-2">
                               <code className="flex-1 text-[10px] text-violet-800 break-all leading-relaxed bg-white border border-violet-100 rounded-lg px-2 py-1.5">{officeWebhook}</code>
                               <button
@@ -14421,10 +14421,10 @@ export default function AttorneyDashboard() {
                 </div>
               )}
 
-              {/* ── Quick attorney count hint in offices view ── */}
+              {/* â”€â”€ Quick attorney count hint in offices view â”€â”€ */}
               {enterpriseView === 'offices' && enterpriseFetched && enterpriseAttorneys.length > 0 && (
                 <div className="flex items-center justify-between px-1">
-                  <p className="text-xs text-gray-400">{enterpriseAttorneys.length} attorney{enterpriseAttorneys.length !== 1 ? 's' : ''} — assign them to offices in the Attorneys tab</p>
+                  <p className="text-xs text-gray-400">{enterpriseAttorneys.length} attorney{enterpriseAttorneys.length !== 1 ? 's' : ''} â€” assign them to offices in the Attorneys tab</p>
                   <button onClick={() => setEnterpriseView('attorneys')}
                     className="text-xs text-violet-600 hover:text-violet-800 font-semibold flex items-center gap-1 transition-colors">
                     Manage assignments <ChevronRight size={11} />
@@ -14460,15 +14460,15 @@ export default function AttorneyDashboard() {
                 </div>
               )}
 
-              {/* ── SLA view ── */}
+              {/* â”€â”€ SLA view â”€â”€ */}
               {enterpriseView === 'sla' && (
                 <div className="space-y-4">
                   {/* At-risk alert banner */}
                   {slaAtRisk.length > 0 && (
                     <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4">
                       <div className="flex items-center gap-2 mb-3">
-                        <span className="text-amber-600 font-bold text-sm">⚠ {slaAtRisk.length} lead{slaAtRisk.length > 1 ? 's' : ''} approaching SLA breach</span>
-                        <span className="text-xs text-amber-500">— contact now to avoid escalation</span>
+                        <span className="text-amber-600 font-bold text-sm">âš  {slaAtRisk.length} lead{slaAtRisk.length > 1 ? 's' : ''} approaching SLA breach</span>
+                        <span className="text-xs text-amber-500">â€” contact now to avoid escalation</span>
                       </div>
                       <div className="space-y-1.5">
                         {slaAtRisk.map((lead, i) => {
@@ -14483,7 +14483,7 @@ export default function AttorneyDashboard() {
                                 <span className="text-xs text-gray-700 truncate">{lead.caller_name || 'Unknown'}</span>
                                 {lead.case_type && <span className="text-[10px] bg-white/70 text-gray-500 px-1.5 py-0.5 rounded-full capitalize hidden sm:inline">{lead.case_type}</span>}
                               </div>
-                              <span className="text-[10px] text-gray-500 flex-shrink-0">{lead.office_name || 'No office'} · {lead.sla_hours}h SLA</span>
+                              <span className="text-[10px] text-gray-500 flex-shrink-0">{lead.office_name || 'No office'} Â· {lead.sla_hours}h SLA</span>
                             </div>
                           );
                         })}
@@ -14508,10 +14508,10 @@ export default function AttorneyDashboard() {
 
                   {/* Per-office SLA cards */}
                   {!slaFetched ? (
-                    <div className="text-center py-12 text-gray-400"><Loader size={24} className="animate-spin mx-auto mb-2" /><p className="text-sm">Loading SLA data…</p></div>
+                    <div className="text-center py-12 text-gray-400"><Loader size={24} className="animate-spin mx-auto mb-2" /><p className="text-sm">Loading SLA dataâ€¦</p></div>
                   ) : slaStats.length === 0 ? (
                     <div className="text-center py-12 bg-white rounded-2xl border border-gray-200 text-gray-400">
-                      <p className="text-4xl mb-3">⏱</p>
+                      <p className="text-4xl mb-3">â±</p>
                       <p className="text-sm font-medium">No offices with SLA tracking yet.</p>
                       <p className="text-xs mt-1">Add offices first, then configure SLA windows here.</p>
                     </div>
@@ -14536,7 +14536,7 @@ export default function AttorneyDashboard() {
                                   {escalated > 0 && (
                                     <button onClick={() => fetchSlaBreached(office.id)}
                                       className="text-xs bg-red-100 text-red-600 px-2 py-0.5 rounded-full font-semibold hover:bg-red-200 transition-colors">
-                                      {escalated} escalated {showBreached ? '▲' : '▼'}
+                                      {escalated} escalated {showBreached ? 'â–²' : 'â–¼'}
                                     </button>
                                   )}
                                   {pending > 0 && escalated === 0 && <span className="text-xs bg-orange-100 text-orange-600 px-2 py-0.5 rounded-full font-semibold">{pending} pending</span>}
@@ -14559,7 +14559,7 @@ export default function AttorneyDashboard() {
                                 { label: 'Within SLA',   value: withinSla,  good: true },
                                 { label: 'Escalated',    value: escalated,  bad: escalated > 0 },
                                 { label: 'Pending',      value: pending,    warn: pending > 0 },
-                                { label: 'Avg response', value: avgHrs != null ? `${avgHrs}h` : '—', neutral: true },
+                                { label: 'Avg response', value: avgHrs != null ? `${avgHrs}h` : 'â€”', neutral: true },
                               ].map(({ label, value, good, bad, warn, neutral }) => (
                                 <div key={label} className={`rounded-xl p-2.5 text-center ${bad ? 'bg-red-50' : warn ? 'bg-orange-50' : good ? 'bg-green-50' : 'bg-gray-50'}`}>
                                   <p className={`text-lg font-bold ${bad ? 'text-red-600' : warn ? 'text-orange-500' : good ? 'text-green-600' : 'text-gray-900'}`}>{value}</p>
@@ -14586,7 +14586,7 @@ export default function AttorneyDashboard() {
                             {showBreached && (
                               <div className="border-t border-red-100 pt-3 mt-1">
                                 {slaBreachedLoading ? (
-                                  <div className="flex items-center gap-2 py-2 text-gray-400 text-xs"><Loader size={12} className="animate-spin" /> Loading breached leads…</div>
+                                  <div className="flex items-center gap-2 py-2 text-gray-400 text-xs"><Loader size={12} className="animate-spin" /> Loading breached leadsâ€¦</div>
                                 ) : slaBreached.length === 0 ? (
                                   <p className="text-xs text-gray-400 py-2">No breached leads found.</p>
                                 ) : (
@@ -14597,7 +14597,7 @@ export default function AttorneyDashboard() {
                                         <div className="min-w-0">
                                           <span className="text-xs font-semibold text-gray-800">{bl.caller_name || 'Unknown'}</span>
                                           {bl.case_type && <span className="text-[10px] text-gray-500 ml-1.5 capitalize">{bl.case_type}</span>}
-                                          {bl.attorney_name && <span className="text-[10px] text-violet-600 ml-1.5">→ {bl.attorney_name}</span>}
+                                          {bl.attorney_name && <span className="text-[10px] text-violet-600 ml-1.5">â†’ {bl.attorney_name}</span>}
                                         </div>
                                         <div className="text-right flex-shrink-0">
                                           <p className="text-xs text-red-600 font-bold">{parseFloat(bl.age_hours || 0).toFixed(1)}h old</p>
@@ -14633,7 +14633,7 @@ export default function AttorneyDashboard() {
                                 <p className="text-xs text-gray-400">When a lead goes this many hours without contact, an escalation email is sent automatically.</p>
                                 <button onClick={() => saveSlaSettings(office.id)} disabled={slaSaving}
                                   className="flex items-center gap-1.5 bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-white text-sm font-bold px-4 py-2 rounded-lg transition-colors">
-                                  {slaSaving ? <><Loader size={12} className="animate-spin" /> Saving…</> : <><Check size={12} /> Save SLA Settings</>}
+                                  {slaSaving ? <><Loader size={12} className="animate-spin" /> Savingâ€¦</> : <><Check size={12} /> Save SLA Settings</>}
                                 </button>
                               </div>
                             )}
@@ -14674,7 +14674,7 @@ export default function AttorneyDashboard() {
                 </div>
               )}
 
-              {/* ── Attorneys view ── */}
+              {/* â”€â”€ Attorneys view â”€â”€ */}
               {enterpriseView === 'attorneys' && enterpriseFetched && (
                 <div className="space-y-4">
                   {/* Capacity summary bar */}
@@ -14703,7 +14703,7 @@ export default function AttorneyDashboard() {
                     <div className="flex items-center justify-between mb-4">
                       <div>
                         <p className="text-sm font-bold text-gray-900">All Attorneys</p>
-                        <p className="text-xs text-gray-400">{enterpriseAttorneys.length} total · assign offices and set capacity limits</p>
+                        <p className="text-xs text-gray-400">{enterpriseAttorneys.length} total Â· assign offices and set capacity limits</p>
                       </div>
                     </div>
                     {enterpriseAttorneys.length === 0 ? (
@@ -14795,12 +14795,12 @@ export default function AttorneyDashboard() {
                                       <button
                                         onClick={() => setCapacityEdits(p => { const n = { ...p }; delete n[atty.attorney_token]; return n; })}
                                         className="text-[11px] text-gray-400 hover:text-gray-600 px-1 py-1">
-                                        ✕
+                                        âœ•
                                       </button>
                                     )}
                                   </div>
                                 </div>
-                                {/* Admin toggle — only firm admins can promote/demote */}
+                                {/* Admin toggle â€” only firm admins can promote/demote */}
                                 {attorney?.is_firm_admin && atty.attorney_token !== attorney?.attorney_token && (
                                   <div className="mt-1.5 flex items-center justify-between">
                                     <span className="text-[11px] text-gray-400">Firm admin access</span>
@@ -14826,7 +14826,7 @@ export default function AttorneyDashboard() {
                 </div>
               )}
 
-              {/* ── Lead Board view ── */}
+              {/* â”€â”€ Lead Board view â”€â”€ */}
               {enterpriseView === 'leads' && (() => {
                 const LEAD_STATUSES = ['new','contacted','qualified','booked','closed','not_interested','lost'];
                 const pageSize = 50;
@@ -14880,7 +14880,7 @@ export default function AttorneyDashboard() {
                           <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Tag</label>
                           <input type="text" value={allLeadsTagFilter}
                             onChange={e => setAllLeadsTagFilter(e.target.value.toLowerCase())}
-                            placeholder="Filter by tag…"
+                            placeholder="Filter by tagâ€¦"
                             className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300 w-32" />
                         </div>
                         <button onClick={() => fetchAllLeads({ ...allLeadsFilters, tag: allLeadsTagFilter }, 0)}
@@ -14902,7 +14902,7 @@ export default function AttorneyDashboard() {
                         <div className="flex-1 flex flex-wrap items-center gap-2">
                           <select value={bulkAction} onChange={e => { setBulkAction(e.target.value); setBulkStatus(''); setBulkAtty(''); }}
                             className="text-sm border-0 rounded-lg px-3 py-1.5 bg-violet-600 text-white focus:outline-none focus:ring-2 focus:ring-white/40">
-                            <option value="">Choose action…</option>
+                            <option value="">Choose actionâ€¦</option>
                             <option value="reassign">Reassign to Attorney</option>
                             <option value="status">Change Status</option>
                             <option value="pro_bono">Mark Pro Bono</option>
@@ -14912,14 +14912,14 @@ export default function AttorneyDashboard() {
                           {bulkAction === 'reassign' && (
                             <select value={bulkAtty} onChange={e => setBulkAtty(e.target.value)}
                               className="text-sm border-0 rounded-lg px-3 py-1.5 bg-violet-600 text-white focus:outline-none focus:ring-2 focus:ring-white/40">
-                              <option value="">Select attorney…</option>
+                              <option value="">Select attorneyâ€¦</option>
                               {enterpriseAttorneys.map(a => <option key={a.attorney_token} value={a.attorney_token}>{a.name}</option>)}
                             </select>
                           )}
                           {bulkAction === 'status' && (
                             <select value={bulkStatus} onChange={e => setBulkStatus(e.target.value)}
                               className="text-sm border-0 rounded-lg px-3 py-1.5 bg-violet-600 text-white focus:outline-none focus:ring-2 focus:ring-white/40">
-                              <option value="">Select status…</option>
+                              <option value="">Select statusâ€¦</option>
                               {['new','contacted','qualified','booked','closed','not_interested','lost'].map(s => (
                                 <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1).replace('_',' ')}</option>
                               ))}
@@ -14935,7 +14935,7 @@ export default function AttorneyDashboard() {
                         </div>
                         {bulkResult && (
                           <span className={`text-xs font-semibold px-3 py-1 rounded-full ${bulkResult.success ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-600'}`}>
-                            {bulkResult.success ? `✓ ${bulkResult.affected} lead${bulkResult.affected !== 1 ? 's' : ''} updated` : `Error: ${bulkResult.error}`}
+                            {bulkResult.success ? `âœ“ ${bulkResult.affected} lead${bulkResult.affected !== 1 ? 's' : ''} updated` : `Error: ${bulkResult.error}`}
                           </span>
                         )}
                         <button onClick={() => { setSelectedLeads(new Set()); setBulkAction(''); setBulkResult(null); }}
@@ -14954,13 +14954,13 @@ export default function AttorneyDashboard() {
                             <button onClick={() => fetchAllLeads(allLeadsFilters, allLeadsOffset - pageSize)}
                               disabled={allLeadsOffset === 0 || allLeadsLoading}
                               className="px-2.5 py-1.5 border border-gray-200 rounded-lg hover:border-violet-300 disabled:opacity-40 transition-colors">
-                              ← Prev
+                              â† Prev
                             </button>
                             <span>Page {currentPage} of {totalPages}</span>
                             <button onClick={() => fetchAllLeads(allLeadsFilters, allLeadsOffset + pageSize)}
                               disabled={allLeadsOffset + pageSize >= allLeadsTotal || allLeadsLoading}
                               className="px-2.5 py-1.5 border border-gray-200 rounded-lg hover:border-violet-300 disabled:opacity-40 transition-colors">
-                              Next →
+                              Next â†’
                             </button>
                           </div>
                         )}
@@ -15011,19 +15011,19 @@ export default function AttorneyDashboard() {
                                         className="h-4 w-4 rounded border-gray-300 text-violet-600 focus:ring-violet-400 cursor-pointer" />
                                     </td>
                                     <td className="px-4 py-3">
-                                      <p className="font-semibold text-gray-800">{lead.name || '—'}</p>
+                                      <p className="font-semibold text-gray-800">{lead.name || 'â€”'}</p>
                                       <p className="text-xs text-gray-400">{lead.phone || ''}</p>
                                     </td>
-                                    <td className="px-4 py-3 text-gray-600 text-xs">{lead.case_type || '—'}</td>
+                                    <td className="px-4 py-3 text-gray-600 text-xs">{lead.case_type || 'â€”'}</td>
                                     <td className="px-4 py-3">
                                       {lead.attorney_status
                                         ? <span className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${sc}`}>{lead.attorney_status.replace('_',' ')}</span>
                                         : <span className="text-xs text-gray-300">Unclaimed</span>}
                                     </td>
-                                    <td className="px-4 py-3 font-variant-numeric text-gray-700">{lead.score ?? '—'}</td>
-                                    <td className="px-4 py-3 text-xs text-gray-500">{lead.office_name || '—'}</td>
+                                    <td className="px-4 py-3 font-variant-numeric text-gray-700">{lead.score ?? 'â€”'}</td>
+                                    <td className="px-4 py-3 text-xs text-gray-500">{lead.office_name || 'â€”'}</td>
                                     <td className="px-4 py-3 text-xs text-gray-600">{lead.attorney_name || <span className="text-gray-300">Unassigned</span>}</td>
-                                    <td className="px-4 py-3 text-xs text-gray-400">{lead.created_at ? new Date(lead.created_at).toLocaleDateString() : '—'}</td>
+                                    <td className="px-4 py-3 text-xs text-gray-400">{lead.created_at ? new Date(lead.created_at).toLocaleDateString() : 'â€”'}</td>
                                     <td className="px-4 py-3">
                                       <div className="flex flex-wrap gap-1">
                                         {(lead.tags || []).map(t => (
@@ -15065,7 +15065,7 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Performance view ── */}
+              {/* â”€â”€ Performance view â”€â”€ */}
               {enterpriseView === 'performance' && (() => {
                 const SORT_OPTS = [
                   { value: 'leads_total',      label: 'Most Leads' },
@@ -15079,23 +15079,23 @@ export default function AttorneyDashboard() {
                   ? Math.round(100 * parseInt(perfFirm.total_converted || 0, 10) / firmTotal)
                   : 0;
 
-                // ── Consent gate ──
+                // â”€â”€ Consent gate â”€â”€
                 if (analyticsEnabled === false || (perfFetched && !analyticsEnabled)) {
                   return (
                     <div className="bg-white rounded-2xl border border-gray-200 p-8 max-w-2xl mx-auto">
                       <div className="text-center mb-6">
-                        <p className="text-4xl mb-3">🔒</p>
-                        <p className="text-lg font-bold text-gray-900">Performance Analytics — Firm Consent Required</p>
+                        <p className="text-4xl mb-3">ðŸ”’</p>
+                        <p className="text-lg font-bold text-gray-900">Performance Analytics â€” Firm Consent Required</p>
                         <p className="text-sm text-gray-500 mt-1">This feature is not active for your firm.</p>
                       </div>
                       <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-6 space-y-2">
                         <p className="text-sm font-bold text-amber-800">What this feature collects:</p>
                         <ul className="text-xs text-amber-700 space-y-1 list-none">
-                          <li>• Leads handled per attorney within this system</li>
-                          <li>• Response times from lead creation to first contact</li>
-                          <li>• Conversion rates (leads moved to booked or closed status)</li>
-                          <li>• SLA compliance rates per attorney</li>
-                          <li>• Current active lead workload</li>
+                          <li>â€¢ Leads handled per attorney within this system</li>
+                          <li>â€¢ Response times from lead creation to first contact</li>
+                          <li>â€¢ Conversion rates (leads moved to booked or closed status)</li>
+                          <li>â€¢ SLA compliance rates per attorney</li>
+                          <li>â€¢ Current active lead workload</li>
                         </ul>
                         <p className="text-xs text-amber-700 mt-2 pt-2 border-t border-amber-200">
                           <strong>Important:</strong> All data is limited to activity within IntakeAI. No external systems, communications, or client-privileged content are accessed. Attorneys should be informed this tracking is active.
@@ -15115,7 +15115,7 @@ export default function AttorneyDashboard() {
                             onClick={() => analyticsAcknowledged && toggleAnalytics(true)}
                             disabled={!analyticsAcknowledged || analyticsToggling}
                             className="w-full bg-violet-600 hover:bg-violet-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-bold px-4 py-3 rounded-xl transition-colors">
-                            {analyticsToggling ? 'Enabling…' : 'Enable Performance Analytics for This Firm'}
+                            {analyticsToggling ? 'Enablingâ€¦' : 'Enable Performance Analytics for This Firm'}
                           </button>
                         </div>
                       ) : (
@@ -15132,12 +15132,12 @@ export default function AttorneyDashboard() {
                       <div className="flex items-center gap-2">
                         <span className="w-2 h-2 rounded-full bg-violet-500 inline-block"></span>
                         <span className="text-xs font-semibold text-violet-700">Performance Analytics active</span>
-                        {analyticsEnabledAt && <span className="text-xs text-violet-400">· enabled {new Date(analyticsEnabledAt).toLocaleDateString()}</span>}
+                        {analyticsEnabledAt && <span className="text-xs text-violet-400">Â· enabled {new Date(analyticsEnabledAt).toLocaleDateString()}</span>}
                       </div>
                       {attorney?.is_firm_admin && (
                         <button onClick={() => toggleAnalytics(false)} disabled={analyticsToggling}
                           className="text-xs text-gray-400 hover:text-red-500 transition-colors disabled:opacity-40">
-                          {analyticsToggling ? 'Disabling…' : 'Disable'}
+                          {analyticsToggling ? 'Disablingâ€¦' : 'Disable'}
                         </button>
                       )}
                     </div>
@@ -15185,7 +15185,7 @@ export default function AttorneyDashboard() {
                         {[
                           { label: 'Firm leads (period)',   value: firmTotal,                                    color: 'text-gray-900' },
                           { label: 'Firm conversion rate',  value: `${firmConv}%`,                               color: firmConv >= 20 ? 'text-green-600' : 'text-orange-500' },
-                          { label: 'Avg response (firm)',   value: perfFirm.avg_response_hrs != null ? `${perfFirm.avg_response_hrs}h` : '—', color: 'text-gray-900' },
+                          { label: 'Avg response (firm)',   value: perfFirm.avg_response_hrs != null ? `${perfFirm.avg_response_hrs}h` : 'â€”', color: 'text-gray-900' },
                           { label: 'Active attorneys',      value: perfData.filter(a => parseInt(a.leads_total || 0) > 0).length, color: 'text-gray-900' },
                         ].map(s => (
                           <div key={s.label} className="bg-white rounded-2xl border border-gray-200 p-4 text-center">
@@ -15198,10 +15198,10 @@ export default function AttorneyDashboard() {
 
                     {/* Leaderboard */}
                     {perfLoading && !perfFetched ? (
-                      <div className="text-center py-12 text-gray-400"><Loader size={24} className="animate-spin mx-auto mb-2" /><p className="text-sm">Calculating performance…</p></div>
+                      <div className="text-center py-12 text-gray-400"><Loader size={24} className="animate-spin mx-auto mb-2" /><p className="text-sm">Calculating performanceâ€¦</p></div>
                     ) : !perfFetched ? (
                       <div className="text-center py-12 bg-white rounded-2xl border border-gray-200 text-gray-400">
-                        <p className="text-4xl mb-3">🏆</p>
+                        <p className="text-4xl mb-3">ðŸ†</p>
                         <p className="text-sm font-medium">Set your date range and click Run.</p>
                         <p className="text-xs mt-1">Defaults to the last 30 days.</p>
                       </div>
@@ -15234,20 +15234,20 @@ export default function AttorneyDashboard() {
                                 const converted  = parseInt(a.leads_converted || 0, 10);
                                 const convRate   = parseFloat(a.conversion_rate || 0);
                                 const sla        = parseFloat(a.sla_pct || 0);
-                                const response   = a.avg_response_hrs != null ? `${parseFloat(a.avg_response_hrs).toFixed(1)}h` : '—';
+                                const response   = a.avg_response_hrs != null ? `${parseFloat(a.avg_response_hrs).toFixed(1)}h` : 'â€”';
                                 const active     = parseInt(a.active_leads || 0, 10);
                                 const isTop      = idx === 0 && total > 0;
                                 const isLow      = idx === perfData.length - 1 && total > 0 && perfData.length > 3;
                                 return (
                                   <tr key={a.attorney_token} className={`hover:bg-gray-50 transition-colors ${isTop ? 'bg-violet-50/40' : ''}`}>
                                     <td className="px-4 py-3 text-xs text-gray-400 font-bold">
-                                      {isTop ? '🥇' : isLow ? '⚠' : idx + 1}
+                                      {isTop ? 'ðŸ¥‡' : isLow ? 'âš ' : idx + 1}
                                     </td>
                                     <td className="px-4 py-3">
-                                      <p className="font-semibold text-gray-900 text-sm">{a.name || '—'}</p>
+                                      <p className="font-semibold text-gray-900 text-sm">{a.name || 'â€”'}</p>
                                       <p className="text-[10px] text-gray-400">{a.email || ''}</p>
                                     </td>
-                                    <td className="px-4 py-3 text-xs text-gray-500">{a.office_name || '—'}</td>
+                                    <td className="px-4 py-3 text-xs text-gray-500">{a.office_name || 'â€”'}</td>
                                     <td className="px-4 py-3 text-right">
                                       <span className="text-sm font-bold text-gray-900 tabular-nums">{total}</span>
                                     </td>
@@ -15260,7 +15260,7 @@ export default function AttorneyDashboard() {
                                     </td>
                                     <td className="px-4 py-3 text-right">
                                       <span className={`text-sm font-bold tabular-nums ${convRate >= 30 ? 'text-green-600' : convRate >= 15 ? 'text-orange-500' : 'text-red-500'}`}>
-                                        {convRate > 0 ? `${convRate}%` : '—'}
+                                        {convRate > 0 ? `${convRate}%` : 'â€”'}
                                       </span>
                                     </td>
                                     <td className="px-4 py-3 text-right">
@@ -15270,7 +15270,7 @@ export default function AttorneyDashboard() {
                                     </td>
                                     <td className="px-4 py-3 text-right">
                                       <span className={`text-sm tabular-nums ${sla >= 90 ? 'text-green-600 font-bold' : sla >= 70 ? 'text-orange-500' : sla > 0 ? 'text-red-500' : 'text-gray-400'}`}>
-                                        {sla > 0 ? `${sla}%` : '—'}
+                                        {sla > 0 ? `${sla}%` : 'â€”'}
                                       </span>
                                     </td>
                                     <td className="px-4 py-3 text-right">
@@ -15285,7 +15285,7 @@ export default function AttorneyDashboard() {
                           </table>
                         </div>
                         <div className="px-4 py-3 bg-gray-50 border-t border-gray-100 flex items-center justify-between">
-                          <p className="text-xs text-gray-400">{perfData.length} attorneys · 30-day window by default</p>
+                          <p className="text-xs text-gray-400">{perfData.length} attorneys Â· 30-day window by default</p>
                           <div className="flex items-center gap-3 text-[10px] text-gray-400">
                             <span className="flex items-center gap-1"><span className="text-green-600 font-bold">Green</span> = above target</span>
                             <span className="flex items-center gap-1"><span className="text-red-500 font-bold">Red</span> = needs attention</span>
@@ -15297,7 +15297,7 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Intake Scripts view ── */}
+              {/* â”€â”€ Intake Scripts view â”€â”€ */}
               {enterpriseView === 'scripts' && (() => {
                 const isAdmin = attorney?.is_firm_admin;
                 const PRESET_CASE_TYPES = [
@@ -15329,9 +15329,9 @@ export default function AttorneyDashboard() {
                   <div className="space-y-5">
                     {/* Info banner */}
                     <div className="bg-violet-50 border border-violet-100 rounded-2xl p-4 flex gap-3">
-                      <span className="text-2xl flex-shrink-0">📝</span>
+                      <span className="text-2xl flex-shrink-0">ðŸ“</span>
                       <div>
-                        <p className="text-sm font-bold text-violet-900">Custom Intake Scripts — per Practice Area</p>
+                        <p className="text-sm font-bold text-violet-900">Custom Intake Scripts â€” per Practice Area</p>
                         <p className="text-xs text-violet-600 mt-0.5 leading-relaxed">
                           Customize what Alex says when a caller describes a specific type of case.
                           Set a personalized empathy line, a tailored description prompt, and optional
@@ -15356,7 +15356,7 @@ export default function AttorneyDashboard() {
                                 value={PRESET_CASE_TYPES.find(p => p.slug === scriptDraft.case_type_slug) ? scriptDraft.case_type_slug : '_custom'}
                                 onChange={e => { if (e.target.value !== '_custom') setScriptDraft(p => ({ ...p, case_type_slug: e.target.value })); }}
                                 className="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300">
-                                <option value="_custom">Custom…</option>
+                                <option value="_custom">Customâ€¦</option>
                                 {PRESET_CASE_TYPES.map(pt => <option key={pt.slug} value={pt.slug}>{pt.label}</option>)}
                               </select>
                               <input type="text" value={scriptDraft.case_type_slug}
@@ -15377,17 +15377,17 @@ export default function AttorneyDashboard() {
 
                         <div>
                           <label className="text-xs font-semibold text-gray-600 block mb-1">
-                            Empathy Line <span className="font-normal text-gray-400">— shown after caller describes their case type. Use {'{name}'} for caller's first name.</span>
+                            Empathy Line <span className="font-normal text-gray-400">â€” shown after caller describes their case type. Use {'{name}'} for caller's first name.</span>
                           </label>
                           <textarea rows={2} value={scriptDraft.empathy_line}
                             onChange={e => setScriptDraft(p => ({ ...p, empathy_line: e.target.value }))}
-                            placeholder="e.g. {name}, I'm so sorry — car accidents turn lives upside down in an instant. Our injury attorneys fight to make it right."
+                            placeholder="e.g. {name}, I'm so sorry â€” car accidents turn lives upside down in an instant. Our injury attorneys fight to make it right."
                             className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300 resize-none" />
                         </div>
 
                         <div>
                           <label className="text-xs font-semibold text-gray-600 block mb-1">
-                            Description Prompt <span className="font-normal text-gray-400">— what Alex asks to gather case details</span>
+                            Description Prompt <span className="font-normal text-gray-400">â€” what Alex asks to gather case details</span>
                           </label>
                           <textarea rows={2} value={scriptDraft.description_prompt}
                             onChange={e => setScriptDraft(p => ({ ...p, description_prompt: e.target.value }))}
@@ -15397,14 +15397,14 @@ export default function AttorneyDashboard() {
 
                         <div>
                           <label className="text-xs font-semibold text-gray-600 block mb-1">
-                            Additional Questions <span className="font-normal text-gray-400">— asked one at a time after the description</span>
+                            Additional Questions <span className="font-normal text-gray-400">â€” asked one at a time after the description</span>
                           </label>
                           {(scriptDraft.extra_questions || []).map((q, i) => (
                             <div key={i} className="flex items-start gap-2 mb-2">
                               <span className="text-xs text-gray-400 font-mono mt-2.5 w-5 flex-shrink-0">{i+1}.</span>
                               <p className="flex-1 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-700">{q}</p>
                               <button onClick={() => setScriptDraft(p => ({ ...p, extra_questions: p.extra_questions.filter((_,j)=>j!==i) }))}
-                                className="text-red-400 hover:text-red-600 text-xs mt-2.5 font-semibold flex-shrink-0">×</button>
+                                className="text-red-400 hover:text-red-600 text-xs mt-2.5 font-semibold flex-shrink-0">Ã—</button>
                             </div>
                           ))}
                           <div className="flex gap-2 mt-1">
@@ -15422,7 +15422,7 @@ export default function AttorneyDashboard() {
 
                         <div>
                           <label className="text-xs font-semibold text-gray-600 block mb-1">
-                            Urgency Keywords <span className="font-normal text-gray-400">— comma-separated words that flag this case as urgent</span>
+                            Urgency Keywords <span className="font-normal text-gray-400">â€” comma-separated words that flag this case as urgent</span>
                           </label>
                           <input type="text" value={scriptDraft.urgency_keywords}
                             onChange={e => setScriptDraft(p => ({ ...p, urgency_keywords: e.target.value }))}
@@ -15444,7 +15444,7 @@ export default function AttorneyDashboard() {
                             <button onClick={saveIntakeScript}
                               disabled={scriptSaving || !scriptDraft.case_type_slug.trim() || !scriptDraft.script_name.trim()}
                               className="bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-white text-sm font-bold px-5 py-2 rounded-xl transition-colors">
-                              {scriptSaving ? 'Saving…' : 'Save Script'}
+                              {scriptSaving ? 'Savingâ€¦' : 'Save Script'}
                             </button>
                           </div>
                         </div>
@@ -15476,10 +15476,10 @@ export default function AttorneyDashboard() {
                         <div className="flex justify-center py-12"><Loader size={20} className="animate-spin text-violet-400" /></div>
                       ) : intakeScripts.length === 0 ? (
                         <div className="flex flex-col items-center py-12 gap-2">
-                          <span className="text-4xl">📝</span>
+                          <span className="text-4xl">ðŸ“</span>
                           <p className="text-sm text-gray-600 font-semibold">No intake scripts yet</p>
                           <p className="text-xs text-gray-400 text-center max-w-xs">
-                            Create scripts to customize how Alex handles each practice area — personalized empathy lines, targeted questions, and urgency detection.
+                            Create scripts to customize how Alex handles each practice area â€” personalized empathy lines, targeted questions, and urgency detection.
                           </p>
                           {isAdmin && (
                             <button onClick={() => openScriptEditor('new')}
@@ -15506,10 +15506,10 @@ export default function AttorneyDashboard() {
                                       )}
                                     </div>
                                     {script.empathy_line && (
-                                      <p className="text-xs text-gray-500 italic mb-1 truncate">"{script.empathy_line.slice(0, 100)}{script.empathy_line.length > 100 ? '…' : ''}"</p>
+                                      <p className="text-xs text-gray-500 italic mb-1 truncate">"{script.empathy_line.slice(0, 100)}{script.empathy_line.length > 100 ? 'â€¦' : ''}"</p>
                                     )}
                                     {script.description_prompt && (
-                                      <p className="text-xs text-gray-400 mb-1 truncate">Prompt: {script.description_prompt.slice(0, 80)}{script.description_prompt.length > 80 ? '…' : ''}</p>
+                                      <p className="text-xs text-gray-400 mb-1 truncate">Prompt: {script.description_prompt.slice(0, 80)}{script.description_prompt.length > 80 ? 'â€¦' : ''}</p>
                                     )}
                                     <div className="flex items-center gap-3 mt-1">
                                       {eq.length > 0 && <span className="text-[11px] text-blue-500 font-semibold">{eq.length} extra question{eq.length !== 1 ? 's' : ''}</span>}
@@ -15541,7 +15541,7 @@ export default function AttorneyDashboard() {
                       <p className="text-xs font-bold text-gray-700 mb-2">How intake scripts work</p>
                       <div className="grid sm:grid-cols-3 gap-3">
                         {[
-                          ['1. Caller describes their issue', 'Alex asks "what\'s going on?" — the caller\'s answer is matched against your script slugs.'],
+                          ['1. Caller describes their issue', 'Alex asks "what\'s going on?" â€” the caller\'s answer is matched against your script slugs.'],
                           ['2. Script activates', 'If their message contains a matching keyword, your custom empathy line and description prompt replace the defaults.'],
                           ['3. Extra questions run', 'Any additional questions you define are asked one at a time after the description, before urgency and contact info.'],
                         ].map(([title, desc]) => (
@@ -15556,13 +15556,13 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Smart Lead Distribution view ── */}
+              {/* â”€â”€ Smart Lead Distribution view â”€â”€ */}
               {enterpriseView === 'distribution' && (() => {
                 const METHOD_META = {
-                  round_robin:     { label: 'Round Robin',     icon: '🔄', desc: 'Cycles through attorneys in order of least-recently assigned.' },
-                  weighted:        { label: 'Weighted',        icon: '⚖️',  desc: 'Randomly assigns leads proportional to each attorney\'s weight.' },
-                  capacity_based:  { label: 'Capacity Based',  icon: '📊', desc: 'Routes to the attorney with the most remaining capacity.' },
-                  random:          { label: 'Random',          icon: '🎲', desc: 'Distributes uniformly at random among eligible attorneys.' },
+                  round_robin:     { label: 'Round Robin',     icon: 'ðŸ”„', desc: 'Cycles through attorneys in order of least-recently assigned.' },
+                  weighted:        { label: 'Weighted',        icon: 'âš–ï¸',  desc: 'Randomly assigns leads proportional to each attorney\'s weight.' },
+                  capacity_based:  { label: 'Capacity Based',  icon: 'ðŸ“Š', desc: 'Routes to the attorney with the most remaining capacity.' },
+                  random:          { label: 'Random',          icon: 'ðŸŽ²', desc: 'Distributes uniformly at random among eligible attorneys.' },
                 };
                 return (
                   <div className="space-y-5">
@@ -15650,7 +15650,7 @@ export default function AttorneyDashboard() {
                       <div className="flex justify-center py-12"><Loader size={20} className="animate-spin text-indigo-400" /></div>
                     ) : distRules.length === 0 ? (
                       <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center">
-                        <p className="text-3xl mb-2">🔄</p>
+                        <p className="text-3xl mb-2">ðŸ”„</p>
                         <p className="text-sm font-semibold text-gray-700">No distribution rules yet</p>
                         <p className="text-xs text-gray-400 mt-1">Create a rule to start auto-assigning leads to attorneys as they arrive.</p>
                       </div>
@@ -15674,9 +15674,9 @@ export default function AttorneyDashboard() {
                                     </span>
                                     <span className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 font-semibold">{meta.label}</span>
                                     {rule.case_type_slug && <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-mono">{rule.case_type_slug}</span>}
-                                    {rule.office_id && <span className="text-[11px] text-gray-400">📍 {enterpriseOffices.find(o => o.id == rule.office_id)?.name || `Office ${rule.office_id}`}</span>}
+                                    {rule.office_id && <span className="text-[11px] text-gray-400">ðŸ“ {enterpriseOffices.find(o => o.id == rule.office_id)?.name || `Office ${rule.office_id}`}</span>}
                                   </div>
-                                  <p className="text-xs text-gray-400 mt-0.5">{(rule.slots || []).length} attorney{(rule.slots||[]).length !== 1 ? 's' : ''} in pool · Priority {rule.priority}</p>
+                                  <p className="text-xs text-gray-400 mt-0.5">{(rule.slots || []).length} attorney{(rule.slots||[]).length !== 1 ? 's' : ''} in pool Â· Priority {rule.priority}</p>
                                 </div>
                                 <div className="flex items-center gap-2 shrink-0">
                                   <button onClick={() => patchDistRule(rule.id, { active: !rule.active })}
@@ -15699,7 +15699,7 @@ export default function AttorneyDashboard() {
                                 <div className="border-t border-gray-100 px-5 py-4 space-y-4">
                                   {/* Load stats */}
                                   {distLoadFetching[rule.id] ? (
-                                    <div className="flex items-center gap-2 text-xs text-gray-400"><Loader size={12} className="animate-spin" /> Loading workload…</div>
+                                    <div className="flex items-center gap-2 text-xs text-gray-400"><Loader size={12} className="animate-spin" /> Loading workloadâ€¦</div>
                                   ) : load && load.length > 0 ? (
                                     <div>
                                       <p className="text-xs font-bold text-gray-700 mb-2">Current Workload</p>
@@ -15735,7 +15735,7 @@ export default function AttorneyDashboard() {
                                                 </div>
                                               )}
                                               <button onClick={() => removeDistSlot(rule.id, s.id)}
-                                                className="text-red-300 hover:text-red-500 text-lg leading-none transition-colors">×</button>
+                                                className="text-red-300 hover:text-red-500 text-lg leading-none transition-colors">Ã—</button>
                                             </div>
                                           );
                                         })}
@@ -15755,7 +15755,7 @@ export default function AttorneyDashboard() {
                                               {s.max_capacity && <span>max {s.max_capacity}</span>}
                                               {rule.method === 'weighted' && <span>weight {s.weight}</span>}
                                               <button onClick={() => removeDistSlot(rule.id, s.id)}
-                                                className="text-red-300 hover:text-red-500 text-base leading-none">×</button>
+                                                className="text-red-300 hover:text-red-500 text-base leading-none">Ã—</button>
                                             </div>
                                           </div>
                                         ))}
@@ -15771,7 +15771,7 @@ export default function AttorneyDashboard() {
                                         <select value={slotDraft.attorney_token || ''}
                                           onChange={e => setDistSlotDraft(p => ({ ...p, [rule.id]: { ...(p[rule.id]||{}), attorney_token: e.target.value } }))}
                                           className="text-sm border border-gray-200 rounded-xl px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-300">
-                                          <option value="">Select attorney…</option>
+                                          <option value="">Select attorneyâ€¦</option>
                                           {enterpriseAttorneys.filter(a => !(rule.slots||[]).find(s => s.attorney_token === a.attorney_token)).map(a => (
                                             <option key={a.attorney_token} value={a.attorney_token}>{a.name}</option>
                                           ))}
@@ -15805,23 +15805,23 @@ export default function AttorneyDashboard() {
                     <div className="bg-indigo-50 border border-indigo-100 rounded-2xl p-5">
                       <p className="text-sm font-bold text-indigo-900 mb-2">How Rule Matching Works</p>
                       <div className="space-y-1.5 text-xs text-indigo-700">
-                        <p>• When a lead arrives, the engine finds the highest-priority active rule whose <strong>case type</strong> and <strong>office</strong> filters match the lead.</p>
-                        <p>• It then picks the next attorney from the rule's pool using the configured method, skipping anyone at max capacity.</p>
-                        <p>• If no rule matches, or the pool is fully at capacity, the lead is left unassigned and escalation rules may notify an admin.</p>
-                        <p>• Rules with <strong>blank</strong> case type / office filters act as catch-alls and match every lead (lower priority prevents them from blocking specific rules).</p>
+                        <p>â€¢ When a lead arrives, the engine finds the highest-priority active rule whose <strong>case type</strong> and <strong>office</strong> filters match the lead.</p>
+                        <p>â€¢ It then picks the next attorney from the rule's pool using the configured method, skipping anyone at max capacity.</p>
+                        <p>â€¢ If no rule matches, or the pool is fully at capacity, the lead is left unassigned and escalation rules may notify an admin.</p>
+                        <p>â€¢ Rules with <strong>blank</strong> case type / office filters act as catch-alls and match every lead (lower priority prevents them from blocking specific rules).</p>
                       </div>
                     </div>
                   </div>
                 );
               })()}
 
-              {/* ── Follow-up Sequences view ── */}
+              {/* â”€â”€ Follow-up Sequences view â”€â”€ */}
               {enterpriseView === 'followups' && (() => {
                 const STEP_TYPE_META = {
-                  task:           { label: 'Task',           icon: '✅' },
-                  email_reminder: { label: 'Email Reminder', icon: '📧' },
-                  sms_reminder:   { label: 'SMS Reminder',   icon: '💬' },
-                  note:           { label: 'Note',           icon: '📝' },
+                  task:           { label: 'Task',           icon: 'âœ…' },
+                  email_reminder: { label: 'Email Reminder', icon: 'ðŸ“§' },
+                  sms_reminder:   { label: 'SMS Reminder',   icon: 'ðŸ’¬' },
+                  note:           { label: 'Note',           icon: 'ðŸ“' },
                 };
                 const TRIGGER_STATUSES = ['new','contacted','qualified','booked'];
                 return (
@@ -15831,7 +15831,7 @@ export default function AttorneyDashboard() {
                       <div className="flex items-center justify-between">
                         <div>
                           <p className="text-lg font-bold">Automated Follow-up Sequences</p>
-                          <p className="text-orange-100 text-sm mt-0.5">Drip tasks fire automatically at configured intervals — day 1 call, day 3 email, day 7 final check-in</p>
+                          <p className="text-orange-100 text-sm mt-0.5">Drip tasks fire automatically at configured intervals â€” day 1 call, day 3 email, day 7 final check-in</p>
                         </div>
                         <div className="text-right">
                           <p className="text-3xl font-black">{myFollowupTasks.length}</p>
@@ -15842,7 +15842,7 @@ export default function AttorneyDashboard() {
 
                     {/* View toggle */}
                     <div className="flex gap-1 bg-gray-100 rounded-xl p-1 w-fit">
-                      {[['tasks', `✅ My Tasks${myFollowupTasks.length > 0 ? ` (${myFollowupTasks.length})` : ''}`], ['sequences','⚙️ Sequences']].map(([id, label]) => (
+                      {[['tasks', `âœ… My Tasks${myFollowupTasks.length > 0 ? ` (${myFollowupTasks.length})` : ''}`], ['sequences','âš™ï¸ Sequences']].map(([id, label]) => (
                         <button key={id} onClick={() => setFollowupView(id)}
                           className={`text-xs font-semibold px-4 py-2 rounded-lg transition-colors ${followupView === id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>
                           {label}
@@ -15850,14 +15850,14 @@ export default function AttorneyDashboard() {
                       ))}
                     </div>
 
-                    {/* ── My Tasks ── */}
+                    {/* â”€â”€ My Tasks â”€â”€ */}
                     {followupView === 'tasks' && (
                       <div className="space-y-3">
                         {!followupTasksFetched ? (
                           <div className="flex justify-center py-12"><Loader size={18} className="animate-spin text-orange-400" /></div>
                         ) : myFollowupTasks.length === 0 ? (
                           <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center">
-                            <p className="text-3xl mb-2">📭</p>
+                            <p className="text-3xl mb-2">ðŸ“­</p>
                             <p className="text-sm font-semibold text-gray-700">No follow-up tasks due</p>
                             <p className="text-xs text-gray-400 mt-1">Tasks appear here when a sequence step fires for one of your leads.</p>
                           </div>
@@ -15875,18 +15875,18 @@ export default function AttorneyDashboard() {
                                     {overdue && <span className="text-[11px] px-2 py-0.5 rounded-full bg-red-100 text-red-600 font-semibold">Overdue</span>}
                                   </div>
                                   <p className="text-xs text-gray-500 mt-1">
-                                    Lead: <strong className="text-gray-800">{task.lead_name || '—'}</strong>
-                                    {task.lead_phone && ` · ${task.lead_phone}`}
-                                    {task.case_type && ` · ${task.case_type}`}
+                                    Lead: <strong className="text-gray-800">{task.lead_name || 'â€”'}</strong>
+                                    {task.lead_phone && ` Â· ${task.lead_phone}`}
+                                    {task.case_type && ` Â· ${task.case_type}`}
                                   </p>
                                   {task.body && <p className="text-xs text-gray-400 mt-1">{task.body}</p>}
                                   <p className="text-xs text-gray-300 mt-1">
-                                    Due {new Date(task.due_at).toLocaleDateString()} · Sequence: {task.sequence_name}
+                                    Due {new Date(task.due_at).toLocaleDateString()} Â· Sequence: {task.sequence_name}
                                   </p>
                                   <div className="flex gap-2 mt-3">
                                     <button onClick={() => completeFollowupTask(task.id, 'done')}
                                       className="text-xs bg-green-600 hover:bg-green-700 text-white font-semibold px-3 py-1.5 rounded-lg transition-colors">
-                                      ✓ Done
+                                      âœ“ Done
                                     </button>
                                     <button onClick={() => completeFollowupTask(task.id, 'skipped')}
                                       className="text-xs border border-gray-200 text-gray-400 hover:text-gray-600 px-3 py-1.5 rounded-lg transition-colors">
@@ -15901,7 +15901,7 @@ export default function AttorneyDashboard() {
                       </div>
                     )}
 
-                    {/* ── Sequences (admin) ── */}
+                    {/* â”€â”€ Sequences (admin) â”€â”€ */}
                     {followupView === 'sequences' && (
                       <div className="space-y-4">
                         {attorney?.is_firm_admin && (
@@ -15949,14 +15949,14 @@ export default function AttorneyDashboard() {
                             {/* Steps builder */}
                             <div>
                               <p className="text-xs font-bold text-gray-700 mb-2">Steps</p>
-                              {seqDraft.steps.length === 0 && <p className="text-xs text-gray-400 mb-2">No steps yet — add at least one below.</p>}
+                              {seqDraft.steps.length === 0 && <p className="text-xs text-gray-400 mb-2">No steps yet â€” add at least one below.</p>}
                               <div className="space-y-1.5 mb-3">
                                 {seqDraft.steps.map((step, i) => (
                                   <div key={i} className="flex items-center gap-2 bg-orange-50 rounded-xl px-3 py-2">
                                     <span className="text-base">{STEP_TYPE_META[step.step_type]?.icon}</span>
                                     <span className="text-xs font-semibold text-gray-700 w-14 shrink-0">Day {step.day_offset}</span>
                                     <span className="text-xs text-gray-600 flex-1 truncate">{step.title}</span>
-                                    <button onClick={() => removeSeqStep(i)} className="text-red-300 hover:text-red-500 text-lg leading-none">×</button>
+                                    <button onClick={() => removeSeqStep(i)} className="text-red-300 hover:text-red-500 text-lg leading-none">Ã—</button>
                                   </div>
                                 ))}
                               </div>
@@ -16003,7 +16003,7 @@ export default function AttorneyDashboard() {
                           <div className="flex justify-center py-12"><Loader size={18} className="animate-spin text-orange-400" /></div>
                         ) : followupSeqs.length === 0 ? (
                           <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center">
-                            <p className="text-3xl mb-2">📬</p>
+                            <p className="text-3xl mb-2">ðŸ“¬</p>
                             <p className="text-sm font-semibold text-gray-700">No follow-up sequences yet</p>
                             <p className="text-xs text-gray-400 mt-1">Create a sequence to automate your attorney follow-up pipeline.</p>
                           </div>
@@ -16020,8 +16020,8 @@ export default function AttorneyDashboard() {
                                   {seq.case_type_slug && <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-mono">{seq.case_type_slug}</span>}
                                 </div>
                                 <p className="text-xs text-gray-400 mt-0.5">
-                                  {(seq.steps||[]).length} step{(seq.steps||[]).length !== 1?'s':''} ·
-                                  Trigger: {seq.trigger_status} ·
+                                  {(seq.steps||[]).length} step{(seq.steps||[]).length !== 1?'s':''} Â·
+                                  Trigger: {seq.trigger_status} Â·
                                   {parseInt(seq.active_enrollments||0)} active enrollment{parseInt(seq.active_enrollments||0)!==1?'s':''}
                                 </p>
                                 {/* Step timeline */}
@@ -16032,7 +16032,7 @@ export default function AttorneyDashboard() {
                                         <span className="text-[11px] bg-orange-50 border border-orange-100 text-orange-700 px-2 py-0.5 rounded-full font-semibold">
                                           {STEP_TYPE_META[step.step_type]?.icon} Day {step.day_offset}
                                         </span>
-                                        {i < (seq.steps||[]).length-1 && <span className="text-gray-200 text-xs">→</span>}
+                                        {i < (seq.steps||[]).length-1 && <span className="text-gray-200 text-xs">â†’</span>}
                                       </div>
                                     ))}
                                   </div>
@@ -16053,7 +16053,7 @@ export default function AttorneyDashboard() {
                             <div className="border-t border-gray-50 px-5 py-3 flex items-center gap-2">
                               <span className="text-xs text-gray-400 font-semibold">Enroll lead:</span>
                               <input value={enrollTarget[seq.id]||''} onChange={e => setEnrollTarget(p => ({ ...p, [seq.id]: e.target.value }))}
-                                placeholder="Lead token…"
+                                placeholder="Lead tokenâ€¦"
                                 className="flex-1 text-xs border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-orange-300 font-mono" />
                               <button onClick={() => enrollLead(seq.id)} disabled={!enrollTarget[seq.id] || enrollSaving[seq.id]}
                                 className="text-xs bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white font-semibold px-3 py-1.5 rounded-lg transition-colors">
@@ -16068,7 +16068,7 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Availability & OOO view ── */}
+              {/* â”€â”€ Availability & OOO view â”€â”€ */}
               {enterpriseView === 'availability' && (() => {
                 const TZ_OPTIONS = [
                   'America/New_York','America/Chicago','America/Denver',
@@ -16085,7 +16085,7 @@ export default function AttorneyDashboard() {
                     {/* View toggle (admin) */}
                     {attorney?.is_firm_admin && (
                       <div className="flex gap-1 bg-gray-100 rounded-xl p-1 w-fit">
-                        {[['fleet','👥 Firm Overview'],['mine','🙋 My Settings']].map(([id, label]) => (
+                        {[['fleet','ðŸ‘¥ Firm Overview'],['mine','ðŸ™‹ My Settings']].map(([id, label]) => (
                           <button key={id} onClick={() => setAvailView(id)}
                             className={`text-xs font-semibold px-4 py-2 rounded-lg transition-colors ${availView === id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>
                             {label}
@@ -16094,11 +16094,11 @@ export default function AttorneyDashboard() {
                       </div>
                     )}
 
-                    {/* ── Fleet overview (admin) ── */}
+                    {/* â”€â”€ Fleet overview (admin) â”€â”€ */}
                     {(availView === 'fleet' && attorney?.is_firm_admin) && (
                       <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
                         <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-100">
-                          <p className="text-sm font-bold text-gray-900">Firm Availability — {new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})}</p>
+                          <p className="text-sm font-bold text-gray-900">Firm Availability â€” {new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})}</p>
                           <button onClick={fetchAvailFleet} disabled={availFleetLoading}
                             className="flex items-center gap-1.5 text-xs text-teal-600 hover:text-teal-700 font-semibold">
                             {availFleetLoading ? <Loader size={11} className="animate-spin" /> : <RefreshCw size={11} />} Refresh
@@ -16139,10 +16139,10 @@ export default function AttorneyDashboard() {
                                         const today = new Date().toISOString().slice(0,10);
                                         return o.start_date <= today && o.end_date >= today;
                                       }).map(o => (
-                                        <span key={o.id}>OOO until {new Date(o.end_date).toLocaleDateString()}{o.reason ? ` — ${o.reason}` : ''}</span>
+                                        <span key={o.id}>OOO until {new Date(o.end_date).toLocaleDateString()}{o.reason ? ` â€” ${o.reason}` : ''}</span>
                                       ))}
                                       {a.working_hours?.length > 0 && (
-                                        <span>{a.working_hours.map(h => WEEKDAYS[h.day]).join('/')} {a.working_hours[0]?.start}–{a.working_hours[0]?.end}</span>
+                                        <span>{a.working_hours.map(h => WEEKDAYS[h.day]).join('/')} {a.working_hours[0]?.start}â€“{a.working_hours[0]?.end}</span>
                                       )}
                                     </div>
                                   </div>
@@ -16152,7 +16152,7 @@ export default function AttorneyDashboard() {
                                   }).map(o => {
                                     const backup = availFleet.find(x => x.attorney_token === o.backup_attorney);
                                     return backup ? (
-                                      <span key={o.id} className="text-[11px] text-teal-600 bg-teal-50 px-2 py-0.5 rounded-full">→ {backup.name}</span>
+                                      <span key={o.id} className="text-[11px] text-teal-600 bg-teal-50 px-2 py-0.5 rounded-full">â†’ {backup.name}</span>
                                     ) : null;
                                   })}
                                 </div>
@@ -16163,7 +16163,7 @@ export default function AttorneyDashboard() {
                       </div>
                     )}
 
-                    {/* ── My settings ── */}
+                    {/* â”€â”€ My settings â”€â”€ */}
                     {(availView === 'mine' || !attorney?.is_firm_admin) && (
                       <div className="space-y-4">
                         {/* Accepting leads toggle + daily cap */}
@@ -16248,7 +16248,7 @@ export default function AttorneyDashboard() {
                             <div>
                               <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Reason (optional)</label>
                               <input value={oooDraft.reason} onChange={e => setOooDraft(p => ({ ...p, reason: e.target.value }))}
-                                placeholder="Vacation, trial, conference…"
+                                placeholder="Vacation, trial, conferenceâ€¦"
                                 className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-300" />
                             </div>
                             <div>
@@ -16276,15 +16276,15 @@ export default function AttorneyDashboard() {
                                 <div key={o.id} className="flex items-center justify-between bg-amber-50 border border-amber-100 rounded-xl px-4 py-2.5">
                                   <div>
                                     <p className="text-sm font-semibold text-amber-900">
-                                      {new Date(o.start_date + 'T12:00:00').toLocaleDateString()} – {new Date(o.end_date + 'T12:00:00').toLocaleDateString()}
+                                      {new Date(o.start_date + 'T12:00:00').toLocaleDateString()} â€“ {new Date(o.end_date + 'T12:00:00').toLocaleDateString()}
                                     </p>
                                     <p className="text-xs text-amber-600 mt-0.5">
                                       {o.reason || 'No reason given'}
-                                      {o.backup_attorney && ` · Backup: ${enterpriseAttorneys.find(a => a.attorney_token===o.backup_attorney)?.name || o.backup_attorney}`}
+                                      {o.backup_attorney && ` Â· Backup: ${enterpriseAttorneys.find(a => a.attorney_token===o.backup_attorney)?.name || o.backup_attorney}`}
                                     </p>
                                   </div>
                                   <button onClick={() => deleteOOO(o.id)}
-                                    className="text-amber-300 hover:text-red-400 text-lg leading-none transition-colors">×</button>
+                                    className="text-amber-300 hover:text-red-400 text-lg leading-none transition-colors">Ã—</button>
                                 </div>
                               ))}
                             </div>
@@ -16296,7 +16296,7 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Conflict of Interest view ── */}
+              {/* â”€â”€ Conflict of Interest view â”€â”€ */}
               {enterpriseView === 'conflicts' && (() => {
                 const PARTY_TYPE_META = {
                   client:   { label: 'Client',   color: 'bg-blue-100 text-blue-700' },
@@ -16322,7 +16322,7 @@ export default function AttorneyDashboard() {
 
                     {/* Sub-tabs */}
                     <div className="flex gap-1 bg-gray-100 rounded-xl p-1 w-fit">
-                      {[['hits','🚨 Hits'],['parties','📋 Parties'],['search','🔍 Search']].map(([id, label]) => (
+                      {[['hits','ðŸš¨ Hits'],['parties','ðŸ“‹ Parties'],['search','ðŸ” Search']].map(([id, label]) => (
                         <button key={id} onClick={() => setConflictTab(id)}
                           className={`text-xs font-semibold px-4 py-2 rounded-lg transition-colors ${conflictTab === id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>
                           {label}{id === 'hits' && conflictHits.length > 0 ? ` (${conflictHits.length})` : ''}{id === 'parties' ? ` (${conflictPartyTotal})` : ''}
@@ -16330,14 +16330,14 @@ export default function AttorneyDashboard() {
                       ))}
                     </div>
 
-                    {/* ── Hits tab ── */}
+                    {/* â”€â”€ Hits tab â”€â”€ */}
                     {conflictTab === 'hits' && (
                       <div className="space-y-3">
                         {conflictHitsLoading && !conflictHitsFetched ? (
                           <div className="flex justify-center py-12"><Loader size={20} className="animate-spin text-red-400" /></div>
                         ) : conflictHits.length === 0 ? (
                           <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center">
-                            <p className="text-3xl mb-2">✅</p>
+                            <p className="text-3xl mb-2">âœ…</p>
                             <p className="text-sm font-semibold text-gray-700">No unresolved conflict hits</p>
                             <p className="text-xs text-gray-400 mt-1">New hits appear here automatically when an incoming lead matches a party in your database.</p>
                           </div>
@@ -16347,24 +16347,24 @@ export default function AttorneyDashboard() {
                           return (
                             <div key={hit.id} className="bg-white rounded-2xl border border-red-200 shadow-sm p-5">
                               <div className="flex items-start gap-3">
-                                <div className="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center text-red-600 text-lg shrink-0">⚠️</div>
+                                <div className="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center text-red-600 text-lg shrink-0">âš ï¸</div>
                                 <div className="flex-1 min-w-0">
                                   <div className="flex items-center gap-2 flex-wrap">
-                                    <p className="text-sm font-bold text-gray-900">Conflict: <span className="text-red-700">{hit.lead_name || '—'}</span> matches <span className="text-red-700">{hit.party_full_name}</span></p>
+                                    <p className="text-sm font-bold text-gray-900">Conflict: <span className="text-red-700">{hit.lead_name || 'â€”'}</span> matches <span className="text-red-700">{hit.party_full_name}</span></p>
                                     <span className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${ptMeta.color}`}>{ptMeta.label}</span>
                                   </div>
                                   <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500">
                                     <span>Match on <strong>{hit.match_field}</strong>: {hit.match_value}</span>
                                     {hit.case_ref && <span>Case ref: {hit.case_ref}</span>}
                                     {hit.party_case_type && <span>Case type: {hit.party_case_type}</span>}
-                                    <span>Lead phone: {hit.lead_phone || '—'}</span>
+                                    <span>Lead phone: {hit.lead_phone || 'â€”'}</span>
                                     <span>Detected: {new Date(hit.created_at).toLocaleDateString()}</span>
                                   </div>
                                   {isResolving ? (
                                     <div className="mt-3 space-y-2">
                                       <textarea value={conflictResolution}
                                         onChange={e => setConflictResolution(e.target.value)}
-                                        placeholder="Resolution notes (e.g. 'Different person — same name confirmed by DOB', 'Conflict confirmed — lead declined')"
+                                        placeholder="Resolution notes (e.g. 'Different person â€” same name confirmed by DOB', 'Conflict confirmed â€” lead declined')"
                                         rows={2}
                                         className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-300 resize-none" />
                                       <div className="flex gap-2">
@@ -16381,7 +16381,7 @@ export default function AttorneyDashboard() {
                                   ) : (
                                     <button onClick={() => { setConflictResolvingId(hit.id); setConflictResolution(''); }}
                                       className="mt-2 text-xs text-green-600 hover:text-green-700 font-semibold underline">
-                                      Resolve →
+                                      Resolve â†’
                                     </button>
                                   )}
                                 </div>
@@ -16392,7 +16392,7 @@ export default function AttorneyDashboard() {
                       </div>
                     )}
 
-                    {/* ── Parties tab ── */}
+                    {/* â”€â”€ Parties tab â”€â”€ */}
                     {conflictTab === 'parties' && (
                       <div className="space-y-4">
                         {/* Filter + add bar */}
@@ -16403,7 +16403,7 @@ export default function AttorneyDashboard() {
                               <input value={conflictPartyFilter.q}
                                 onChange={e => setConflictPartyFilter(p => ({ ...p, q: e.target.value }))}
                                 onKeyDown={e => e.key === 'Enter' && fetchConflictParties()}
-                                placeholder="Name, phone, or email…"
+                                placeholder="Name, phone, or emailâ€¦"
                                 className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-300" />
                             </div>
                             <div>
@@ -16468,7 +16468,7 @@ export default function AttorneyDashboard() {
                                 <div className="col-span-2">
                                   <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Notes</label>
                                   <textarea value={conflictPartyDraft.notes} onChange={e => setConflictPartyDraft(p => ({ ...p, notes: e.target.value }))}
-                                    rows={2} placeholder="Internal notes about this party…"
+                                    rows={2} placeholder="Internal notes about this partyâ€¦"
                                     className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-300 resize-none" />
                                 </div>
                               </div>
@@ -16515,7 +16515,7 @@ export default function AttorneyDashboard() {
                                       </div>
                                     </div>
                                     <button onClick={() => deleteConflictParty(p.id)}
-                                      className="text-red-300 hover:text-red-500 text-lg leading-none transition-colors shrink-0">×</button>
+                                      className="text-red-300 hover:text-red-500 text-lg leading-none transition-colors shrink-0">Ã—</button>
                                   </div>
                                 );
                               })}
@@ -16525,23 +16525,23 @@ export default function AttorneyDashboard() {
                             <div className="flex items-center justify-center gap-3 px-5 py-3 border-t border-gray-100">
                               <button onClick={() => { const p = Math.max(0, conflictPartyPage-1); setConflictPartyPage(p); fetchConflictParties(conflictPartyFilter, p); }}
                                 disabled={conflictPartyPage === 0}
-                                className="text-xs px-3 py-1.5 border border-gray-200 rounded-lg hover:border-red-300 disabled:opacity-40">← Prev</button>
+                                className="text-xs px-3 py-1.5 border border-gray-200 rounded-lg hover:border-red-300 disabled:opacity-40">â† Prev</button>
                               <span className="text-xs text-gray-400">Page {conflictPartyPage+1}</span>
                               <button onClick={() => { const p = conflictPartyPage+1; setConflictPartyPage(p); fetchConflictParties(conflictPartyFilter, p); }}
                                 disabled={(conflictPartyPage+1)*50 >= conflictPartyTotal}
-                                className="text-xs px-3 py-1.5 border border-gray-200 rounded-lg hover:border-red-300 disabled:opacity-40">Next →</button>
+                                className="text-xs px-3 py-1.5 border border-gray-200 rounded-lg hover:border-red-300 disabled:opacity-40">Next â†’</button>
                             </div>
                           )}
                         </div>
                       </div>
                     )}
 
-                    {/* ── Manual search tab ── */}
+                    {/* â”€â”€ Manual search tab â”€â”€ */}
                     {conflictTab === 'search' && (
                       <div className="space-y-4">
                         <div className="bg-white rounded-2xl border border-gray-200 p-5">
                           <p className="text-sm font-bold text-gray-900 mb-4">Manual Conflict Search</p>
-                          <p className="text-xs text-gray-500 mb-4">Check a potential client before engagement — enter any combination of name, phone, or email.</p>
+                          <p className="text-xs text-gray-500 mb-4">Check a potential client before engagement â€” enter any combination of name, phone, or email.</p>
                           <div className="grid grid-cols-3 gap-3">
                             <div>
                               <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Full Name</label>
@@ -16564,31 +16564,31 @@ export default function AttorneyDashboard() {
                           </div>
                           <button onClick={runConflictSearch} disabled={(!conflictSearch.name && !conflictSearch.phone && !conflictSearch.email) || conflictSearching}
                             className="mt-4 flex items-center gap-1.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-sm font-bold px-5 py-2 rounded-xl transition-colors">
-                            {conflictSearching ? <Loader size={12} className="animate-spin" /> : '🔍'} Run Conflict Check
+                            {conflictSearching ? <Loader size={12} className="animate-spin" /> : 'ðŸ”'} Run Conflict Check
                           </button>
 
                           {conflictSearchResult && (
                             <div className={`mt-4 rounded-xl p-4 ${conflictSearchResult.clear ? 'bg-green-50 border border-green-200' : 'bg-red-50 border border-red-200'}`}>
                               {conflictSearchResult.clear ? (
                                 <div className="flex items-center gap-2 text-green-700">
-                                  <span className="text-lg">✅</span>
-                                  <p className="text-sm font-bold">Clear — no conflicts found</p>
+                                  <span className="text-lg">âœ…</span>
+                                  <p className="text-sm font-bold">Clear â€” no conflicts found</p>
                                 </div>
                               ) : (
                                 <div>
                                   <div className="flex items-center gap-2 text-red-700 mb-3">
-                                    <span className="text-lg">⚠️</span>
+                                    <span className="text-lg">âš ï¸</span>
                                     <p className="text-sm font-bold">{conflictSearchResult.hits.length} potential conflict{conflictSearchResult.hits.length !== 1 ? 's' : ''} found</p>
                                   </div>
                                   <div className="space-y-2">
                                     {conflictSearchResult.hits.map((h, i) => (
                                       <div key={i} className="bg-white rounded-lg px-3 py-2 border border-red-100">
                                         <p className="text-xs font-semibold text-red-800">Match on {h.match_field}: <span className="font-mono">{h.match_value}</span></p>
-                                        <p className="text-xs text-gray-500 mt-0.5">Party: <strong>{h.party?.full_name}</strong> · Type: {h.match_type}{h.party?.case_ref ? ` · Case: ${h.party.case_ref}` : ''}</p>
+                                        <p className="text-xs text-gray-500 mt-0.5">Party: <strong>{h.party?.full_name}</strong> Â· Type: {h.match_type}{h.party?.case_ref ? ` Â· Case: ${h.party.case_ref}` : ''}</p>
                                       </div>
                                     ))}
                                   </div>
-                                  <p className="text-xs text-red-600 mt-3 font-semibold">⚠ Review with supervising attorney before engagement per Model Rules 1.7–1.9.</p>
+                                  <p className="text-xs text-red-600 mt-3 font-semibold">âš  Review with supervising attorney before engagement per Model Rules 1.7â€“1.9.</p>
                                 </div>
                               )}
                             </div>
@@ -16599,9 +16599,9 @@ export default function AttorneyDashboard() {
                         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5">
                           <p className="text-sm font-bold text-amber-900 mb-2">Ethical Obligations Reference</p>
                           <div className="space-y-1.5 text-xs text-amber-800">
-                            <p><strong>ABA Model Rule 1.7</strong> — Current clients: a lawyer shall not represent a client if the representation creates a concurrent conflict.</p>
-                            <p><strong>ABA Model Rule 1.9</strong> — Former clients: a lawyer who has formerly represented a client shall not represent another adverse party in a substantially related matter.</p>
-                            <p><strong>ABA Model Rule 1.10</strong> — Imputed conflicts: conflict of one lawyer in a firm is generally imputed to all other lawyers in the firm.</p>
+                            <p><strong>ABA Model Rule 1.7</strong> â€” Current clients: a lawyer shall not represent a client if the representation creates a concurrent conflict.</p>
+                            <p><strong>ABA Model Rule 1.9</strong> â€” Former clients: a lawyer who has formerly represented a client shall not represent another adverse party in a substantially related matter.</p>
+                            <p><strong>ABA Model Rule 1.10</strong> â€” Imputed conflicts: conflict of one lawyer in a firm is generally imputed to all other lawyers in the firm.</p>
                             <p className="pt-1 border-t border-amber-200 mt-1">This tool screens for potential conflicts only. A qualified attorney must review all flagged results. This does not constitute legal ethics advice.</p>
                           </div>
                         </div>
@@ -16611,7 +16611,7 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Escalation Workflows view ── */}
+              {/* â”€â”€ Escalation Workflows view â”€â”€ */}
               {enterpriseView === 'escalation' && (() => {
                 const TRIGGER_LABELS = {
                   unclaimed:              'Lead Unclaimed',
@@ -16642,15 +16642,15 @@ export default function AttorneyDashboard() {
                           {escalationStale.slice(0, 8).map(l => (
                             <div key={l.lead_token} className="flex items-center justify-between bg-white rounded-xl border border-red-100 px-4 py-2.5">
                               <div className="flex items-center gap-3">
-                                <span className="text-red-500 text-lg">⚡</span>
+                                <span className="text-red-500 text-lg">âš¡</span>
                                 <div>
                                   <p className="text-sm font-semibold text-gray-900">{l.name || 'Unknown caller'}</p>
-                                  <p className="text-xs text-gray-400">{l.case_type || 'Unknown type'} · {l.office_name || 'Unassigned office'}</p>
+                                  <p className="text-xs text-gray-400">{l.case_type || 'Unknown type'} Â· {l.office_name || 'Unassigned office'}</p>
                                 </div>
                               </div>
                               <div className="text-right">
                                 <p className="text-xs font-bold text-red-600">{l.hours_elapsed}h elapsed</p>
-                                <p className="text-[11px] text-gray-400">{TRIGGER_LABELS[l.trigger_type] || l.trigger_type} · rule: {l.rule_name}</p>
+                                <p className="text-[11px] text-gray-400">{TRIGGER_LABELS[l.trigger_type] || l.trigger_type} Â· rule: {l.rule_name}</p>
                                 {l.attorney_name && <p className="text-[11px] text-gray-400">Assigned: {l.attorney_name}</p>}
                               </div>
                             </div>
@@ -16667,7 +16667,7 @@ export default function AttorneyDashboard() {
                       <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-100">
                         <div>
                           <p className="text-sm font-bold text-gray-900">Escalation Rules</p>
-                          <p className="text-xs text-gray-400 mt-0.5">Auto-alert when leads stall — runs every 30 minutes</p>
+                          <p className="text-xs text-gray-400 mt-0.5">Auto-alert when leads stall â€” runs every 30 minutes</p>
                         </div>
                         <div className="flex items-center gap-2">
                           <button onClick={fetchEscalation} disabled={escalationLoading}
@@ -16744,7 +16744,7 @@ export default function AttorneyDashboard() {
                             </button>
                             <button onClick={createEscalationRule} disabled={escalationSaving || !newRule.rule_name.trim()}
                               className="bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-white text-sm font-bold px-5 py-2 rounded-xl transition-colors">
-                              {escalationSaving ? 'Saving…' : 'Create Rule'}
+                              {escalationSaving ? 'Savingâ€¦' : 'Create Rule'}
                             </button>
                           </div>
                         </div>
@@ -16754,9 +16754,9 @@ export default function AttorneyDashboard() {
                         <div className="flex justify-center py-12"><Loader size={20} className="animate-spin text-violet-400" /></div>
                       ) : escalationRules.length === 0 ? (
                         <div className="flex flex-col items-center py-12 gap-2">
-                          <span className="text-4xl">⚡</span>
+                          <span className="text-4xl">âš¡</span>
                           <p className="text-sm text-gray-600 font-semibold">No escalation rules yet</p>
-                          <p className="text-xs text-gray-400">Rules alert you when leads go stale — unclaimed, uncontacted, or inactive.</p>
+                          <p className="text-xs text-gray-400">Rules alert you when leads go stale â€” unclaimed, uncontacted, or inactive.</p>
                           {isAdmin && (
                             <button onClick={() => setShowNewRuleForm(true)}
                               className="mt-2 text-xs font-semibold text-violet-600 hover:text-violet-800">
@@ -16784,10 +16784,10 @@ export default function AttorneyDashboard() {
                                   </div>
                                   <p className="text-xs text-gray-500">
                                     <span className="font-semibold text-gray-700">{TRIGGER_LABELS[rule.trigger_type] || rule.trigger_type}</span>
-                                    {' · '}{rule.threshold_hours}h threshold
-                                    {' · '}Notify: {NOTIFY_LABELS[rule.notify_target] || rule.notify_target}
+                                    {' Â· '}{rule.threshold_hours}h threshold
+                                    {' Â· '}Notify: {NOTIFY_LABELS[rule.notify_target] || rule.notify_target}
                                     {rule.notify_target === 'custom_email' && rule.notify_email ? ` (${rule.notify_email})` : ''}
-                                    {rule.office_name ? ` · ${rule.office_name}` : ' · All offices'}
+                                    {rule.office_name ? ` Â· ${rule.office_name}` : ' Â· All offices'}
                                   </p>
                                   {parseInt(rule.events_24h) > 0 && (
                                     <p className="text-[11px] text-orange-500 mt-0.5">{rule.events_24h} escalation{rule.events_24h !== 1 ? 's' : ''} in last 24h</p>
@@ -16847,16 +16847,16 @@ export default function AttorneyDashboard() {
                             <tbody className="divide-y divide-gray-50">
                               {escalationEvents.slice(0, 50).map(ev => (
                                 <tr key={ev.id} className="hover:bg-gray-50 transition-colors">
-                                  <td className="px-4 py-3 text-xs font-semibold text-gray-700 truncate max-w-[120px]">{ev.rule_name || '—'}</td>
+                                  <td className="px-4 py-3 text-xs font-semibold text-gray-700 truncate max-w-[120px]">{ev.rule_name || 'â€”'}</td>
                                   <td className="px-4 py-3">
                                     <span className="text-[11px] bg-orange-100 text-orange-700 font-semibold px-2 py-0.5 rounded-full">
-                                      {TRIGGER_LABELS[ev.trigger_type] || ev.trigger_type || '—'}
+                                      {TRIGGER_LABELS[ev.trigger_type] || ev.trigger_type || 'â€”'}
                                     </span>
                                   </td>
-                                  <td className="px-4 py-3 text-xs font-mono text-gray-400">{ev.lead_token?.slice(-8) || '—'}</td>
-                                  <td className="px-4 py-3 text-xs font-bold text-red-500">{ev.hours_elapsed != null ? `${ev.hours_elapsed}h` : '—'}</td>
-                                  <td className="px-4 py-3 text-xs text-gray-400 truncate max-w-[140px]">{ev.notified_email || '—'}</td>
-                                  <td className="px-4 py-3 text-xs text-gray-400">{ev.created_at ? new Date(ev.created_at).toLocaleString() : '—'}</td>
+                                  <td className="px-4 py-3 text-xs font-mono text-gray-400">{ev.lead_token?.slice(-8) || 'â€”'}</td>
+                                  <td className="px-4 py-3 text-xs font-bold text-red-500">{ev.hours_elapsed != null ? `${ev.hours_elapsed}h` : 'â€”'}</td>
+                                  <td className="px-4 py-3 text-xs text-gray-400 truncate max-w-[140px]">{ev.notified_email || 'â€”'}</td>
+                                  <td className="px-4 py-3 text-xs text-gray-400">{ev.created_at ? new Date(ev.created_at).toLocaleString() : 'â€”'}</td>
                                 </tr>
                               ))}
                             </tbody>
@@ -16868,13 +16868,13 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── AI Scoring view ── */}
+              {/* â”€â”€ AI Scoring view â”€â”€ */}
               {enterpriseView === 'scoring' && (() => {
                 const TIER_META = {
-                  hot:          { label: '🔥 Hot',          bg: 'bg-red-100',    text: 'text-red-700',    bar: 'bg-red-500'    },
-                  warm:         { label: '🌡️ Warm',         bg: 'bg-orange-100', text: 'text-orange-700', bar: 'bg-orange-400' },
-                  cold:         { label: '❄️ Cold',          bg: 'bg-blue-100',   text: 'text-blue-700',   bar: 'bg-blue-400'   },
-                  disqualified: { label: '✗ Disqualified',  bg: 'bg-gray-100',   text: 'text-gray-500',   bar: 'bg-gray-300'   },
+                  hot:          { label: 'ðŸ”¥ Hot',          bg: 'bg-red-100',    text: 'text-red-700',    bar: 'bg-red-500'    },
+                  warm:         { label: 'ðŸŒ¡ï¸ Warm',         bg: 'bg-orange-100', text: 'text-orange-700', bar: 'bg-orange-400' },
+                  cold:         { label: 'â„ï¸ Cold',          bg: 'bg-blue-100',   text: 'text-blue-700',   bar: 'bg-blue-400'   },
+                  disqualified: { label: 'âœ— Disqualified',  bg: 'bg-gray-100',   text: 'text-gray-500',   bar: 'bg-gray-300'   },
                 };
                 const URGENCY_META = {
                   immediate: { label: 'Immediate', color: 'text-red-600 font-bold' },
@@ -16890,7 +16890,7 @@ export default function AttorneyDashboard() {
                     <div className="flex items-center justify-between">
                       <div>
                         <h3 className="text-lg font-bold text-gray-900">AI Lead Scoring</h3>
-                        <p className="text-sm text-gray-500 mt-0.5">Every new lead is automatically evaluated by Claude and ranked 0–100</p>
+                        <p className="text-sm text-gray-500 mt-0.5">Every new lead is automatically evaluated by Claude and ranked 0â€“100</p>
                       </div>
                       {attorney?.is_firm_admin && (
                         <button
@@ -16903,7 +16903,7 @@ export default function AttorneyDashboard() {
                           }}
                           disabled={bulkRescoring}
                           className="flex items-center gap-2 px-4 py-2 bg-violet-600 text-white text-sm font-semibold rounded-xl hover:bg-violet-700 disabled:opacity-50">
-                          {bulkRescoring ? <><Loader size={14} className="animate-spin" /> Scoring…</> : '⚡ Score Unscored Leads'}
+                          {bulkRescoring ? <><Loader size={14} className="animate-spin" /> Scoringâ€¦</> : 'âš¡ Score Unscored Leads'}
                         </button>
                       )}
                     </div>
@@ -16954,7 +16954,7 @@ export default function AttorneyDashboard() {
                         {/* Lead table */}
                         {leadScores.length === 0 ? (
                           <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center">
-                            <p className="text-3xl mb-2">🎯</p>
+                            <p className="text-3xl mb-2">ðŸŽ¯</p>
                             <p className="text-gray-500 text-sm">No scored leads yet. New leads are scored automatically within seconds of intake.</p>
                             {attorney?.is_firm_admin && (
                               <p className="text-xs text-gray-400 mt-2">Use "Score Unscored Leads" to backfill existing leads.</p>
@@ -16991,7 +16991,7 @@ export default function AttorneyDashboard() {
                                     return (
                                       <tr key={s.lead_token} className="hover:bg-gray-50/50 transition-colors">
                                         <td className="px-4 py-3">
-                                          <span className={`text-xl font-black tabular-nums ${scoreColor}`}>{s.score ?? '—'}</span>
+                                          <span className={`text-xl font-black tabular-nums ${scoreColor}`}>{s.score ?? 'â€”'}</span>
                                           <div className="mt-1 h-1 w-10 rounded bg-gray-100">
                                             <div className={`h-1 rounded ${tm.bar || 'bg-gray-300'}`} style={{ width: `${s.score ?? 0}%` }} />
                                           </div>
@@ -17000,32 +17000,32 @@ export default function AttorneyDashboard() {
                                           <p className="font-semibold text-gray-900 text-xs">{s.lead_name || s.lead_token?.slice(-8)}</p>
                                           <p className="text-[10px] text-gray-400 font-mono mt-0.5">{s.lead_token?.slice(-8)}</p>
                                         </td>
-                                        <td className="px-4 py-3 text-xs text-gray-600">{s.case_type || '—'}</td>
+                                        <td className="px-4 py-3 text-xs text-gray-600">{s.case_type || 'â€”'}</td>
                                         <td className="px-4 py-3">
                                           {s.tier ? (
                                             <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${tm.bg} ${tm.text}`}>{tm.label}</span>
-                                          ) : <span className="text-gray-300">—</span>}
+                                          ) : <span className="text-gray-300">â€”</span>}
                                         </td>
-                                        <td className={`px-4 py-3 text-xs ${um.color || 'text-gray-400'}`}>{um.label || s.urgency || '—'}</td>
-                                        <td className="px-4 py-3 text-xs text-gray-600">{s.estimated_value || '—'}</td>
+                                        <td className={`px-4 py-3 text-xs ${um.color || 'text-gray-400'}`}>{um.label || s.urgency || 'â€”'}</td>
+                                        <td className="px-4 py-3 text-xs text-gray-600">{s.estimated_value || 'â€”'}</td>
                                         <td className="px-4 py-3 max-w-[200px]">
                                           {s.key_factors?.length > 0 ? (
                                             <ul className="space-y-0.5">
                                               {s.key_factors.slice(0, 2).map((f, i) => (
-                                                <li key={i} className="text-[11px] text-gray-600 truncate">• {f}</li>
+                                                <li key={i} className="text-[11px] text-gray-600 truncate">â€¢ {f}</li>
                                               ))}
                                               {s.key_factors.length > 2 && <li className="text-[10px] text-gray-400">+{s.key_factors.length - 2} more</li>}
                                             </ul>
-                                          ) : <span className="text-gray-300 text-xs">—</span>}
+                                          ) : <span className="text-gray-300 text-xs">â€”</span>}
                                         </td>
-                                        <td className="px-4 py-3 text-[10px] text-gray-400">{s.scored_at ? new Date(s.scored_at).toLocaleDateString() : '—'}</td>
+                                        <td className="px-4 py-3 text-[10px] text-gray-400">{s.scored_at ? new Date(s.scored_at).toLocaleDateString() : 'â€”'}</td>
                                         {attorney?.is_firm_admin && (
                                           <td className="px-4 py-3">
                                             <button
                                               onClick={() => rescoreLead(s.lead_token)}
                                               disabled={rescoring[s.lead_token]}
                                               className="text-[11px] text-violet-600 hover:underline disabled:opacity-40">
-                                              {rescoring[s.lead_token] ? 'Scoring…' : 'Rescore'}
+                                              {rescoring[s.lead_token] ? 'Scoringâ€¦' : 'Rescore'}
                                             </button>
                                           </td>
                                         )}
@@ -17043,7 +17043,7 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Doc Templates view ── */}
+              {/* â”€â”€ Doc Templates view â”€â”€ */}
               {enterpriseView === 'doctemplates' && (() => {
                 const CAT_META = {
                   general:    { label: 'General',          color: 'bg-gray-100 text-gray-600' },
@@ -17064,7 +17064,7 @@ export default function AttorneyDashboard() {
                     <div className="flex items-center justify-between">
                       <div>
                         <h3 className="text-lg font-bold text-gray-900">Document Templates</h3>
-                        <p className="text-sm text-gray-500 mt-0.5">Retainer agreements, intake packets, and engagement letters — filled from lead data with AI</p>
+                        <p className="text-sm text-gray-500 mt-0.5">Retainer agreements, intake packets, and engagement letters â€” filled from lead data with AI</p>
                       </div>
                       {attorney?.is_firm_admin && (
                         <button onClick={() => { setDocEditId(null); setDocDraft({ name: '', category: 'general', description: '', template_body: '' }); setShowDocForm(true); }}
@@ -17079,7 +17079,7 @@ export default function AttorneyDashboard() {
                       <div className="bg-white rounded-2xl border border-violet-200 p-6 space-y-4">
                         <div className="flex items-center justify-between">
                           <p className="font-semibold text-gray-900">{docEditId ? 'Edit Template' : 'New Template'}</p>
-                          <button onClick={() => { setShowDocForm(false); setDocEditId(null); }} className="text-gray-400 hover:text-gray-600 text-xl">×</button>
+                          <button onClick={() => { setShowDocForm(false); setDocEditId(null); }} className="text-gray-400 hover:text-gray-600 text-xl">Ã—</button>
                         </div>
 
                         <div className="grid grid-cols-2 gap-3">
@@ -17101,7 +17101,7 @@ export default function AttorneyDashboard() {
                         <div>
                           <label className="text-xs font-medium text-gray-500 block mb-1">Description (optional)</label>
                           <input value={docDraft.description} onChange={e => setDocDraft(d => ({ ...d, description: e.target.value }))}
-                            placeholder="When to use this template…"
+                            placeholder="When to use this templateâ€¦"
                             className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
                         </div>
 
@@ -17131,7 +17131,7 @@ export default function AttorneyDashboard() {
                         <div className="flex gap-3">
                           <button onClick={saveDocTemplate} disabled={docSaving || !docDraft.name.trim() || !docDraft.template_body.trim()}
                             className="px-5 py-2.5 bg-violet-600 text-white text-sm font-semibold rounded-xl hover:bg-violet-700 disabled:opacity-50">
-                            {docSaving ? 'Saving…' : docEditId ? 'Save Changes' : 'Create Template'}
+                            {docSaving ? 'Savingâ€¦' : docEditId ? 'Save Changes' : 'Create Template'}
                           </button>
                           <button onClick={() => { setShowDocForm(false); setDocEditId(null); }}
                             className="px-4 py-2.5 bg-gray-100 text-gray-600 text-sm rounded-xl hover:bg-gray-200">
@@ -17146,7 +17146,7 @@ export default function AttorneyDashboard() {
                       <div className="flex justify-center py-12"><Loader size={18} className="animate-spin text-violet-500" /></div>
                     ) : docTemplates.length === 0 ? (
                       <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center">
-                        <p className="text-3xl mb-2">📄</p>
+                        <p className="text-3xl mb-2">ðŸ“„</p>
                         <p className="text-gray-500 text-sm">No templates yet.</p>
                         {attorney?.is_firm_admin && <p className="text-xs text-gray-400 mt-1">Create your first template to start generating documents from lead data.</p>}
                       </div>
@@ -17163,10 +17163,10 @@ export default function AttorneyDashboard() {
                                     <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${cm.color}`}>{cm.label}</span>
                                     <p className="font-semibold text-gray-900">{tmpl.name}</p>
                                     {!tmpl.active && <span className="text-[11px] bg-red-100 text-red-600 px-2 py-0.5 rounded-full">Inactive</span>}
-                                    {aiCount > 0 && <span className="text-[11px] bg-amber-50 text-amber-600 px-2 py-0.5 rounded-full">✨ {aiCount} AI section{aiCount > 1 ? 's' : ''}</span>}
+                                    {aiCount > 0 && <span className="text-[11px] bg-amber-50 text-amber-600 px-2 py-0.5 rounded-full">âœ¨ {aiCount} AI section{aiCount > 1 ? 's' : ''}</span>}
                                   </div>
                                   {tmpl.description && <p className="text-xs text-gray-500 mt-1">{tmpl.description}</p>}
-                                  <p className="text-[10px] text-gray-300 mt-1.5 font-mono">{tmpl.template_body.slice(0, 80).replace(/\n/g, ' ')}…</p>
+                                  <p className="text-[10px] text-gray-300 mt-1.5 font-mono">{tmpl.template_body.slice(0, 80).replace(/\n/g, ' ')}â€¦</p>
                                 </div>
                                 <div className="flex items-center gap-2 shrink-0">
                                   <button
@@ -17201,26 +17201,26 @@ export default function AttorneyDashboard() {
                         <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col">
                           <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
                             <p className="font-semibold text-gray-900">Generate: {docGenModal.name}</p>
-                            <button onClick={() => { setDocGenModal(null); setDocGenResult(null); }} className="text-gray-400 hover:text-gray-600 text-xl">×</button>
+                            <button onClick={() => { setDocGenModal(null); setDocGenResult(null); }} className="text-gray-400 hover:text-gray-600 text-xl">Ã—</button>
                           </div>
                           <div className="p-6 space-y-4 overflow-y-auto flex-1">
                             {!docGenResult ? (
                               <>
                                 <div>
-                                  <label className="text-xs font-medium text-gray-500 block mb-1.5">Lead token (optional — paste lead ID to fill lead data)</label>
+                                  <label className="text-xs font-medium text-gray-500 block mb-1.5">Lead token (optional â€” paste lead ID to fill lead data)</label>
                                   <input value={docGenLeadToken}
                                     onChange={e => setDocGenLeadToken(e.target.value.trim())}
-                                    placeholder="e.g. ld_abc123… or leave blank for a template preview"
+                                    placeholder="e.g. ld_abc123â€¦ or leave blank for a template preview"
                                     className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
                                 </div>
                                 <p className="text-xs text-gray-400">
                                   {(docGenModal.template_body.match(/\{\{ai:/gi) || []).length > 0
                                     ? `This template has ${(docGenModal.template_body.match(/\{\{ai:/gi) || []).length} AI-generated section(s). Claude will fill them from the lead context.`
-                                    : 'Simple merge template — no AI generation needed.'}
+                                    : 'Simple merge template â€” no AI generation needed.'}
                                 </p>
                                 <button onClick={generateDocument} disabled={docGenerating}
                                   className="w-full py-3 bg-violet-600 text-white font-semibold rounded-xl hover:bg-violet-700 disabled:opacity-50">
-                                  {docGenerating ? 'Generating with AI…' : '✨ Generate Document'}
+                                  {docGenerating ? 'Generating with AIâ€¦' : 'âœ¨ Generate Document'}
                                 </button>
                               </>
                             ) : (
@@ -17236,7 +17236,7 @@ export default function AttorneyDashboard() {
                                       setTimeout(() => setDocCopied(false), 2000);
                                     }}
                                     className="flex-1 py-2.5 bg-violet-600 text-white text-sm font-semibold rounded-xl hover:bg-violet-700">
-                                    {docCopied ? '✓ Copied!' : 'Copy to Clipboard'}
+                                    {docCopied ? 'âœ“ Copied!' : 'Copy to Clipboard'}
                                   </button>
                                   <button
                                     onClick={() => {
@@ -17262,7 +17262,7 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Tag Analytics view ── */}
+              {/* â”€â”€ Tag Analytics view â”€â”€ */}
               {enterpriseView === 'tags' && (() => {
                 const DAYS_OPTS = [30, 60, 90, 180, 365];
                 const maxTotal  = Math.max(...tagStats.map(t => parseInt(t.total) || 0), 1);
@@ -17282,18 +17282,18 @@ export default function AttorneyDashboard() {
                         </select>
                         <button onClick={() => fetchTagStats(tagStatsDays)} disabled={tagStatsLoading}
                           className="px-3 py-1.5 text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded-lg disabled:opacity-50">
-                          {tagStatsLoading ? <Loader size={14} className="animate-spin" /> : '↻'}
+                          {tagStatsLoading ? <Loader size={14} className="animate-spin" /> : 'â†»'}
                         </button>
                       </div>
                     </div>
 
                     {tagStatsLoading && !tagStatsFetched ? (
                       <div className="flex items-center gap-2 py-10 justify-center text-gray-400">
-                        <Loader size={18} className="animate-spin" /> Loading tag data…
+                        <Loader size={18} className="animate-spin" /> Loading tag dataâ€¦
                       </div>
                     ) : tagStats.length === 0 ? (
                       <div className="text-center py-12 text-gray-400">
-                        <p className="text-4xl mb-2">🏷️</p>
+                        <p className="text-4xl mb-2">ðŸ·ï¸</p>
                         <p className="font-medium">No tags yet</p>
                         <p className="text-sm mt-1">Add tags to leads by expanding a lead card in the Leads view</p>
                       </div>
@@ -17358,8 +17358,8 @@ export default function AttorneyDashboard() {
                                           {convPct}%
                                         </span>
                                       </td>
-                                      <td className="px-4 py-3 text-right tabular-nums text-gray-600">{t.avg_score ?? '—'}</td>
-                                      <td className="px-4 py-3 text-xs text-gray-500">{t.top_case_type || '—'}</td>
+                                      <td className="px-4 py-3 text-right tabular-nums text-gray-600">{t.avg_score ?? 'â€”'}</td>
+                                      <td className="px-4 py-3 text-xs text-gray-500">{t.top_case_type || 'â€”'}</td>
                                       <td className="px-4 py-3 w-24">
                                         <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
                                           <div className="h-full bg-violet-500 rounded-full" style={{ width: `${barW}%` }} />
@@ -17378,7 +17378,7 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Attorney Scorecards view ── */}
+              {/* â”€â”€ Attorney Scorecards view â”€â”€ */}
               {enterpriseView === 'scorecards' && (() => {
                 const DAYS_OPTS = [7, 14, 30, 60, 90];
                 const tierColor = score =>
@@ -17392,7 +17392,7 @@ export default function AttorneyDashboard() {
                 const tierLabel = score =>
                   score >= 80 ? 'Excellent' : score >= 60 ? 'Good' : score >= 40 ? 'Fair' : 'Needs Focus';
                 const Sparkline = ({ data, height = 28 }) => {
-                  if (!data?.length) return <span className="text-xs text-gray-300">—</span>;
+                  if (!data?.length) return <span className="text-xs text-gray-300">â€”</span>;
                   const max = Math.max(...data.map(d => d.leads), 1);
                   const w = 80, h = height;
                   const pts = data.map((d, i) => {
@@ -17428,7 +17428,7 @@ export default function AttorneyDashboard() {
                         </select>
                         <button onClick={() => fetchScorecards(scorecardsDays)} disabled={scorecardsLoading}
                           className="px-3 py-1.5 text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded-lg transition-colors disabled:opacity-50">
-                          {scorecardsLoading ? <Loader size={14} className="animate-spin" /> : '↻'}
+                          {scorecardsLoading ? <Loader size={14} className="animate-spin" /> : 'â†»'}
                         </button>
                       </div>
                     </div>
@@ -17456,7 +17456,7 @@ export default function AttorneyDashboard() {
                               </span>
                             </div>
                             <button onClick={() => { setSelectedScorecard(null); setScorecardDetail(null); }}
-                              className="text-gray-400 hover:text-gray-600 text-xl leading-none">×</button>
+                              className="text-gray-400 hover:text-gray-600 text-xl leading-none">Ã—</button>
                           </div>
 
                           {/* Core metrics */}
@@ -17466,8 +17466,8 @@ export default function AttorneyDashboard() {
                               { label: 'Contact Rate', val: `${sc.contact_rate || 0}%`,  unit: '' },
                               { label: 'Conversion',  val: `${sc.conversion_rate || 0}%`, unit: '' },
                               { label: 'SLA',         val: `${sc.sla_pct || 0}%`,        unit: '' },
-                              { label: 'Avg Response',val: sc.avg_response_hrs != null ? `${sc.avg_response_hrs}h` : '—', unit: '' },
-                              { label: 'Avg Lead Score', val: sc.avg_lead_score || '—',  unit: '' },
+                              { label: 'Avg Response',val: sc.avg_response_hrs != null ? `${sc.avg_response_hrs}h` : 'â€”', unit: '' },
+                              { label: 'Avg Lead Score', val: sc.avg_lead_score || 'â€”',  unit: '' },
                               { label: 'Hot Leads',   val: sc.hot_leads_handled || 0,    unit: '' },
                               { label: 'Notes Added', val: sc.notes_added || 0,          unit: '' },
                             ].map(m => (
@@ -17482,12 +17482,12 @@ export default function AttorneyDashboard() {
                           {!scorecardDetail && !scorecardDetailLoading && (
                             <button onClick={() => fetchScorecardDetail(sc.attorney_token)}
                               className="text-sm text-violet-600 hover:text-violet-800 font-semibold">
-                              Load detailed breakdown →
+                              Load detailed breakdown â†’
                             </button>
                           )}
                           {scorecardDetailLoading && (
                             <div className="flex items-center gap-2 text-sm text-gray-400">
-                              <Loader size={14} className="animate-spin" /> Loading detail…
+                              <Loader size={14} className="animate-spin" /> Loading detailâ€¦
                             </div>
                           )}
 
@@ -17525,7 +17525,7 @@ export default function AttorneyDashboard() {
                                     return (
                                       <div key={r.case_type} className="flex items-center justify-between text-xs gap-2">
                                         <span className="text-gray-700 truncate">{r.case_type}</span>
-                                        <span className="flex-shrink-0 text-gray-400 tabular-nums">{r.total} leads · {convPct}% conv</span>
+                                        <span className="flex-shrink-0 text-gray-400 tabular-nums">{r.total} leads Â· {convPct}% conv</span>
                                       </div>
                                     );
                                   })}
@@ -17541,11 +17541,11 @@ export default function AttorneyDashboard() {
                     {/* Leaderboard */}
                     {scorecardsLoading && !scorecardsFetched ? (
                       <div className="flex items-center gap-2 py-10 justify-center text-gray-400">
-                        <Loader size={18} className="animate-spin" /> Building scorecards…
+                        <Loader size={18} className="animate-spin" /> Building scorecardsâ€¦
                       </div>
                     ) : scorecards.length === 0 ? (
                       <div className="text-center py-12 text-gray-400">
-                        <p className="text-3xl mb-2">📋</p>
+                        <p className="text-3xl mb-2">ðŸ“‹</p>
                         <p className="font-medium">No attorney data yet</p>
                         <p className="text-sm mt-1">Scorecards populate as attorneys claim and work leads</p>
                       </div>
@@ -17608,18 +17608,18 @@ export default function AttorneyDashboard() {
                     {/* Score methodology note */}
                     <div className="bg-gray-50 rounded-xl border border-gray-200 p-4">
                       <p className="text-xs font-semibold text-gray-600 mb-1">Score Methodology</p>
-                      <p className="text-xs text-gray-500">Composite score (0–100): Contact Rate 30% + SLA Compliance 25% + Conversion Rate 25% + Response Speed 20%. Higher score = better performance. Requires leads to be claimed by the attorney.</p>
+                      <p className="text-xs text-gray-500">Composite score (0â€“100): Contact Rate 30% + SLA Compliance 25% + Conversion Rate 25% + Response Speed 20%. Higher score = better performance. Requires leads to be claimed by the attorney.</p>
                     </div>
                   </div>
                 );
               })()}
 
-              {/* ── Workflow Automation view ── */}
+              {/* â”€â”€ Workflow Automation view â”€â”€ */}
               {enterpriseView === 'workflows' && (() => {
                 const TRIGGER_OPTS = [
-                  { value: 'lead_created',    label: '📥 Lead received' },
-                  { value: 'score_set',       label: '🎯 AI score assigned' },
-                  { value: 'status_changed',  label: '🔄 Status changed' },
+                  { value: 'lead_created',    label: 'ðŸ“¥ Lead received' },
+                  { value: 'score_set',       label: 'ðŸŽ¯ AI score assigned' },
+                  { value: 'status_changed',  label: 'ðŸ”„ Status changed' },
                 ];
                 const FIELD_OPTS = [
                   { value: 'case_type', label: 'Case type' },
@@ -17631,23 +17631,23 @@ export default function AttorneyDashboard() {
                   { value: 'status',    label: 'Status' },
                 ];
                 const OP_OPTS_TEXT = [
-                  { value: 'equals', label: '=' }, { value: 'not_equals', label: '≠' },
+                  { value: 'equals', label: '=' }, { value: 'not_equals', label: 'â‰ ' },
                   { value: 'contains', label: 'contains' },
                   { value: 'is_set', label: 'is set' }, { value: 'is_empty', label: 'is empty' },
                 ];
                 const OP_OPTS_NUM = [
-                  { value: 'equals', label: '=' }, { value: 'not_equals', label: '≠' },
-                  { value: 'gte', label: '≥' }, { value: 'lte', label: '≤' },
+                  { value: 'equals', label: '=' }, { value: 'not_equals', label: 'â‰ ' },
+                  { value: 'gte', label: 'â‰¥' }, { value: 'lte', label: 'â‰¤' },
                   { value: 'gt', label: '>' }, { value: 'lt', label: '<' },
                 ];
                 const numericFields = new Set(['score']);
                 const ACTION_OPTS = [
-                  { value: 'assign_attorney', label: '👤 Assign attorney', placeholder: 'attorney token' },
-                  { value: 'assign_office',   label: '🏢 Assign office',   placeholder: 'office ID'       },
-                  { value: 'set_priority',    label: '🔥 Set urgency',     placeholder: 'immediate / high / medium / low' },
-                  { value: 'escalate',        label: '⚠️ Escalate',        placeholder: ''                },
-                  { value: 'tag',             label: '🏷️ Add tag',          placeholder: 'tag name'        },
-                  { value: 'log_note',        label: '📝 Log note',        placeholder: 'note text'       },
+                  { value: 'assign_attorney', label: 'ðŸ‘¤ Assign attorney', placeholder: 'attorney token' },
+                  { value: 'assign_office',   label: 'ðŸ¢ Assign office',   placeholder: 'office ID'       },
+                  { value: 'set_priority',    label: 'ðŸ”¥ Set urgency',     placeholder: 'immediate / high / medium / low' },
+                  { value: 'escalate',        label: 'âš ï¸ Escalate',        placeholder: ''                },
+                  { value: 'tag',             label: 'ðŸ·ï¸ Add tag',          placeholder: 'tag name'        },
+                  { value: 'log_note',        label: 'ðŸ“ Log note',        placeholder: 'note text'       },
                 ];
                 const trigLabel = v => TRIGGER_OPTS.find(t => t.value === v)?.label || v;
                 const fieldLabel = v => FIELD_OPTS.find(f => f.value === v)?.label || v;
@@ -17673,10 +17673,10 @@ export default function AttorneyDashboard() {
                     {/* Stats row */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                       {[
-                        { label: 'Total Rules',  val: workflowRules.length,                            icon: '⚡' },
-                        { label: 'Active',       val: workflowRules.filter(r => r.active).length,      icon: '✅' },
-                        { label: 'Times Fired',  val: workflowRules.reduce((s,r) => s + (r.fired_count||0), 0), icon: '🔁' },
-                        { label: 'Triggers',     val: [...new Set(workflowRules.map(r => r.trigger_on))].length, icon: '📡' },
+                        { label: 'Total Rules',  val: workflowRules.length,                            icon: 'âš¡' },
+                        { label: 'Active',       val: workflowRules.filter(r => r.active).length,      icon: 'âœ…' },
+                        { label: 'Times Fired',  val: workflowRules.reduce((s,r) => s + (r.fired_count||0), 0), icon: 'ðŸ”' },
+                        { label: 'Triggers',     val: [...new Set(workflowRules.map(r => r.trigger_on))].length, icon: 'ðŸ“¡' },
                       ].map(s => (
                         <div key={s.label} className="bg-white rounded-xl border border-gray-200 p-3 text-center">
                           <p className="text-xl">{s.icon}</p>
@@ -17691,7 +17691,7 @@ export default function AttorneyDashboard() {
                       <div className="bg-white rounded-2xl border border-violet-200 shadow-sm p-5 space-y-4">
                         <div className="flex items-center justify-between">
                           <p className="text-sm font-bold text-gray-900">{workflowEditId ? 'Edit Rule' : 'New Workflow Rule'}</p>
-                          <button onClick={() => setShowWorkflowForm(false)} className="text-gray-400 hover:text-gray-600 text-xl leading-none">×</button>
+                          <button onClick={() => setShowWorkflowForm(false)} className="text-gray-400 hover:text-gray-600 text-xl leading-none">Ã—</button>
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -17727,7 +17727,7 @@ export default function AttorneyDashboard() {
                             <button onClick={addCondition} className="text-xs text-violet-600 hover:text-violet-800 font-semibold">+ Add condition</button>
                           </div>
                           {workflowDraft.conditions.length === 0 && (
-                            <p className="text-xs text-gray-400 italic">No conditions — rule fires on every matching trigger</p>
+                            <p className="text-xs text-gray-400 italic">No conditions â€” rule fires on every matching trigger</p>
                           )}
                           <div className="space-y-2">
                             {workflowDraft.conditions.map((cond, i) => (
@@ -17751,7 +17751,7 @@ export default function AttorneyDashboard() {
                                     placeholder="value"
                                     className="flex-1 min-w-24 text-sm border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-300" />
                                 )}
-                                <button onClick={() => removeCondition(i)} className="text-red-400 hover:text-red-600 text-lg leading-none">×</button>
+                                <button onClick={() => removeCondition(i)} className="text-red-400 hover:text-red-600 text-lg leading-none">Ã—</button>
                               </div>
                             ))}
                           </div>
@@ -17764,7 +17764,7 @@ export default function AttorneyDashboard() {
                             <button onClick={addAction} className="text-xs text-violet-600 hover:text-violet-800 font-semibold">+ Add action</button>
                           </div>
                           {workflowDraft.actions.length === 0 && (
-                            <p className="text-xs text-gray-400 italic">No actions — rule will fire but do nothing</p>
+                            <p className="text-xs text-gray-400 italic">No actions â€” rule will fire but do nothing</p>
                           )}
                           <div className="space-y-2">
                             {workflowDraft.actions.map((action, i) => {
@@ -17783,7 +17783,7 @@ export default function AttorneyDashboard() {
                                       placeholder={meta?.placeholder || 'value'}
                                       className="flex-1 min-w-32 text-sm border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-300" />
                                   )}
-                                  <button onClick={() => removeAction(i)} className="text-red-400 hover:text-red-600 text-lg leading-none">×</button>
+                                  <button onClick={() => removeAction(i)} className="text-red-400 hover:text-red-600 text-lg leading-none">Ã—</button>
                                 </div>
                               );
                             })}
@@ -17802,7 +17802,7 @@ export default function AttorneyDashboard() {
                         <div className="flex gap-2 pt-1">
                           <button onClick={saveWorkflowRule} disabled={workflowSaving || !workflowDraft.name.trim()}
                             className="px-5 py-2 bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold rounded-xl disabled:opacity-50 transition-colors">
-                            {workflowSaving ? 'Saving…' : (workflowEditId ? 'Save Changes' : 'Create Rule')}
+                            {workflowSaving ? 'Savingâ€¦' : (workflowEditId ? 'Save Changes' : 'Create Rule')}
                           </button>
                           <button onClick={() => setShowWorkflowForm(false)}
                             className="px-4 py-2 text-sm text-gray-500 hover:text-gray-700 rounded-xl border border-gray-200 transition-colors">
@@ -17815,11 +17815,11 @@ export default function AttorneyDashboard() {
                     {/* Rules list */}
                     {workflowLoading && !workflowFetched ? (
                       <div className="flex items-center gap-2 py-8 text-gray-400 text-sm justify-center">
-                        <Loader size={16} className="animate-spin" /> Loading rules…
+                        <Loader size={16} className="animate-spin" /> Loading rulesâ€¦
                       </div>
                     ) : workflowRules.length === 0 ? (
                       <div className="text-center py-12 text-gray-400">
-                        <p className="text-4xl mb-2">⚡</p>
+                        <p className="text-4xl mb-2">âš¡</p>
                         <p className="font-medium">No workflow rules yet</p>
                         <p className="text-sm mt-1">Create your first rule to automate lead routing, escalation, and tagging</p>
                       </div>
@@ -17907,13 +17907,13 @@ export default function AttorneyDashboard() {
                           onClick={fetchWorkflowExecs}
                           disabled={workflowExecsLoading}
                           className="text-xs text-violet-600 hover:text-violet-800 font-semibold disabled:opacity-50">
-                          {workflowExecsLoading ? 'Loading…' : 'Load'}
+                          {workflowExecsLoading ? 'Loadingâ€¦' : 'Load'}
                         </button>
                       </div>
                       {!workflowExecsFetched ? (
                         <p className="text-xs text-gray-400 italic">Click Load to see recent executions</p>
                       ) : workflowExecs.length === 0 ? (
-                        <p className="text-xs text-gray-400 italic">No executions yet — rules fire as leads arrive</p>
+                        <p className="text-xs text-gray-400 italic">No executions yet â€” rules fire as leads arrive</p>
                       ) : (
                         <div className="overflow-x-auto">
                           <table className="w-full text-xs">
@@ -17935,7 +17935,7 @@ export default function AttorneyDashboard() {
                                   <td className="py-2 pr-3 text-gray-500">
                                     {(ex.actions_taken || []).map((a, i) => (
                                       <span key={i} className={`mr-1 ${a.ok ? 'text-green-600' : 'text-red-500'}`}>
-                                        {actionLabel(a.type)}{a.ok ? ' ✓' : ' ✗'}
+                                        {actionLabel(a.type)}{a.ok ? ' âœ“' : ' âœ—'}
                                       </span>
                                     ))}
                                   </td>
@@ -17951,28 +17951,28 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Activity Feed view ── */}
+              {/* â”€â”€ Activity Feed view â”€â”€ */}
               {enterpriseView === 'activityfeed' && (() => {
                 const TYPE_OPTS = [
                   { value: '',              label: 'All activity' },
-                  { value: 'created',       label: '🟢 Received' },
-                  { value: 'status_change', label: '🔄 Status changes' },
-                  { value: 'assignment',    label: '👤 Assignments' },
-                  { value: 'score',         label: '🎯 AI Scores' },
-                  { value: 'note',          label: '📝 Notes' },
-                  { value: 'outreach',      label: '📤 Outreach' },
-                  { value: 'followup',      label: '🔔 Follow-ups' },
-                  { value: 'conflict',      label: '⚠️ Conflicts' },
+                  { value: 'created',       label: 'ðŸŸ¢ Received' },
+                  { value: 'status_change', label: 'ðŸ”„ Status changes' },
+                  { value: 'assignment',    label: 'ðŸ‘¤ Assignments' },
+                  { value: 'score',         label: 'ðŸŽ¯ AI Scores' },
+                  { value: 'note',          label: 'ðŸ“ Notes' },
+                  { value: 'outreach',      label: 'ðŸ“¤ Outreach' },
+                  { value: 'followup',      label: 'ðŸ”” Follow-ups' },
+                  { value: 'conflict',      label: 'âš ï¸ Conflicts' },
                 ];
                 const TYPE_META = {
-                  created:       { icon: '🟢', color: 'bg-green-50 border-green-200'   },
-                  status_change: { icon: '🔄', color: 'bg-blue-50 border-blue-200'     },
-                  assignment:    { icon: '👤', color: 'bg-violet-50 border-violet-200' },
-                  score:         { icon: '🎯', color: 'bg-amber-50 border-amber-200'   },
-                  note:          { icon: '📝', color: 'bg-gray-50 border-gray-200'     },
-                  outreach:      { icon: '📤', color: 'bg-indigo-50 border-indigo-200' },
-                  followup:      { icon: '🔔', color: 'bg-orange-50 border-orange-200' },
-                  conflict:      { icon: '⚠️', color: 'bg-red-50 border-red-200'       },
+                  created:       { icon: 'ðŸŸ¢', color: 'bg-green-50 border-green-200'   },
+                  status_change: { icon: 'ðŸ”„', color: 'bg-blue-50 border-blue-200'     },
+                  assignment:    { icon: 'ðŸ‘¤', color: 'bg-violet-50 border-violet-200' },
+                  score:         { icon: 'ðŸŽ¯', color: 'bg-amber-50 border-amber-200'   },
+                  note:          { icon: 'ðŸ“', color: 'bg-gray-50 border-gray-200'     },
+                  outreach:      { icon: 'ðŸ“¤', color: 'bg-indigo-50 border-indigo-200' },
+                  followup:      { icon: 'ðŸ””', color: 'bg-orange-50 border-orange-200' },
+                  conflict:      { icon: 'âš ï¸', color: 'bg-red-50 border-red-200'       },
                 };
                 const fmtTime = ts => {
                   const d = new Date(ts);
@@ -17985,7 +17985,7 @@ export default function AttorneyDashboard() {
                     <div className="flex items-center justify-between flex-wrap gap-3">
                       <div>
                         <h3 className="text-lg font-bold text-gray-900">Activity Feed</h3>
-                        <p className="text-sm text-gray-500 mt-0.5">Every event across all firm leads — status changes, notes, assignments, AI scores</p>
+                        <p className="text-sm text-gray-500 mt-0.5">Every event across all firm leads â€” status changes, notes, assignments, AI scores</p>
                       </div>
                       <div className="flex items-center gap-2">
                         <select
@@ -17998,7 +17998,7 @@ export default function AttorneyDashboard() {
                           onClick={() => { setActivityFeedFetched(false); setActivityFeedOffset(0); fetchActivityFeed(true); }}
                           disabled={activityFeedLoading}
                           className="px-3 py-1.5 text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded-lg transition-colors disabled:opacity-50">
-                          {activityFeedLoading ? <Loader size={14} className="animate-spin" /> : '↻ Refresh'}
+                          {activityFeedLoading ? <Loader size={14} className="animate-spin" /> : 'â†» Refresh'}
                         </button>
                       </div>
                     </div>
@@ -18006,10 +18006,10 @@ export default function AttorneyDashboard() {
                     {/* Stats row */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                       {[
-                        { label: 'Total Events', val: activityFeedTotal, icon: '📊' },
-                        { label: 'Showing',      val: activityFeed.length, icon: '📋' },
-                        { label: 'Status Changes', val: activityFeed.filter(e => e.note_type === 'status_change').length, icon: '🔄' },
-                        { label: 'Notes Added',  val: activityFeed.filter(e => e.note_type === 'note').length, icon: '📝' },
+                        { label: 'Total Events', val: activityFeedTotal, icon: 'ðŸ“Š' },
+                        { label: 'Showing',      val: activityFeed.length, icon: 'ðŸ“‹' },
+                        { label: 'Status Changes', val: activityFeed.filter(e => e.note_type === 'status_change').length, icon: 'ðŸ”„' },
+                        { label: 'Notes Added',  val: activityFeed.filter(e => e.note_type === 'note').length, icon: 'ðŸ“' },
                       ].map(s => (
                         <div key={s.label} className="bg-white rounded-xl border border-gray-200 p-3 text-center">
                           <p className="text-xl">{s.icon}</p>
@@ -18022,19 +18022,19 @@ export default function AttorneyDashboard() {
                     {/* Event list */}
                     {activityFeedLoading && !activityFeedFetched ? (
                       <div className="flex items-center justify-center gap-2 py-12 text-gray-400">
-                        <Loader size={18} className="animate-spin" /> Loading activity…
+                        <Loader size={18} className="animate-spin" /> Loading activityâ€¦
                       </div>
                     ) : (
                       <div className="space-y-2">
                         {activityFeed.length === 0 && (
                           <div className="text-center py-12 text-gray-400">
-                            <p className="text-3xl mb-2">🕐</p>
+                            <p className="text-3xl mb-2">ðŸ•</p>
                             <p className="font-medium">No activity recorded yet</p>
                             <p className="text-sm mt-1">Events appear here as leads are received, scored, and worked</p>
                           </div>
                         )}
                         {activityFeed.map(ev => {
-                          const meta = TYPE_META[ev.note_type] || { icon: '•', color: 'bg-gray-50 border-gray-200' };
+                          const meta = TYPE_META[ev.note_type] || { icon: 'â€¢', color: 'bg-gray-50 border-gray-200' };
                           return (
                             <div key={ev.id} className={`flex items-start gap-3 p-3 rounded-xl border ${meta.color} transition-all`}>
                               <span className="text-lg leading-none mt-0.5 flex-shrink-0">{meta.icon}</span>
@@ -18068,7 +18068,7 @@ export default function AttorneyDashboard() {
                               onClick={() => fetchActivityFeed(false)}
                               disabled={activityFeedLoading}
                               className="px-5 py-2 text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded-xl transition-colors disabled:opacity-50">
-                              {activityFeedLoading ? 'Loading…' : `Load more (${activityFeedTotal - activityFeed.length} remaining)`}
+                              {activityFeedLoading ? 'Loadingâ€¦' : `Load more (${activityFeedTotal - activityFeed.length} remaining)`}
                             </button>
                           </div>
                         )}
@@ -18078,7 +18078,7 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Source Analytics view ── */}
+              {/* â”€â”€ Source Analytics view â”€â”€ */}
               {enterpriseView === 'analytics' && (() => {
                 const data = analyticsData;
                 const DAYS_OPTS = [7, 14, 30, 60, 90];
@@ -18094,8 +18094,8 @@ export default function AttorneyDashboard() {
                   lost:           { label: 'Lost',            color: 'bg-red-300' },
                 };
                 const SOURCE_ICONS = {
-                  phone: '📞', web: '🌐', facebook: '📘', instagram: '📸', referral: '🤝',
-                  chat: '💬', email: '✉️', intake: '📋', manual: '✏️', unknown: '❓',
+                  phone: 'ðŸ“ž', web: 'ðŸŒ', facebook: 'ðŸ“˜', instagram: 'ðŸ“¸', referral: 'ðŸ¤',
+                  chat: 'ðŸ’¬', email: 'âœ‰ï¸', intake: 'ðŸ“‹', manual: 'âœï¸', unknown: 'â“',
                 };
                 const trendsMax = data ? Math.max(...data.trends.map(t => Number(t.total)), 1) : 1;
 
@@ -18105,7 +18105,7 @@ export default function AttorneyDashboard() {
                     <div className="flex items-center justify-between gap-3 flex-wrap">
                       <div>
                         <h3 className="text-lg font-bold text-gray-900">Lead Source Analytics</h3>
-                        <p className="text-sm text-gray-500 mt-0.5">Quality and conversion by channel — where your best leads come from</p>
+                        <p className="text-sm text-gray-500 mt-0.5">Quality and conversion by channel â€” where your best leads come from</p>
                       </div>
                       <div className="flex items-center gap-2">
                         {DAYS_OPTS.map(d => (
@@ -18121,10 +18121,10 @@ export default function AttorneyDashboard() {
                     {/* Sub-nav */}
                     <div className="flex gap-1 bg-gray-100 rounded-xl p-1 w-fit">
                       {[
-                        { id: 'sources',   label: '🔗 By Source' },
-                        { id: 'funnel',    label: '🎯 Funnel' },
-                        { id: 'trends',    label: '📈 Trends' },
-                        { id: 'breakdown', label: '🗂 Breakdown' },
+                        { id: 'sources',   label: 'ðŸ”— By Source' },
+                        { id: 'funnel',    label: 'ðŸŽ¯ Funnel' },
+                        { id: 'trends',    label: 'ðŸ“ˆ Trends' },
+                        { id: 'breakdown', label: 'ðŸ—‚ Breakdown' },
                       ].map(v => (
                         <button key={v.id}
                           onClick={() => setAnalyticsView(v.id)}
@@ -18138,11 +18138,11 @@ export default function AttorneyDashboard() {
                       <div className="flex justify-center py-12"><Loader size={18} className="animate-spin text-violet-500" /></div>
                     ) : !data ? null : (
                       <>
-                        {/* ── By Source ── */}
+                        {/* â”€â”€ By Source â”€â”€ */}
                         {analyticsView === 'sources' && (
                           data.sources.length === 0 ? (
                             <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center">
-                              <p className="text-3xl mb-2">📊</p>
+                              <p className="text-3xl mb-2">ðŸ“Š</p>
                               <p className="text-gray-500 text-sm">No leads in the last {analyticsDays} days.</p>
                             </div>
                           ) : (
@@ -18154,9 +18154,9 @@ export default function AttorneyDashboard() {
                                       <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500">Source</th>
                                       <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500">Total</th>
                                       <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500">Avg Score</th>
-                                      <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 text-red-500">🔥 Hot</th>
-                                      <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 text-orange-500">🌡️ Warm</th>
-                                      <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 text-blue-500">❄️ Cold</th>
+                                      <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 text-red-500">ðŸ”¥ Hot</th>
+                                      <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 text-orange-500">ðŸŒ¡ï¸ Warm</th>
+                                      <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 text-blue-500">â„ï¸ Cold</th>
                                       <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500">Converted</th>
                                       <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500">Avg Response</th>
                                     </tr>
@@ -18175,11 +18175,11 @@ export default function AttorneyDashboard() {
                                       return (
                                         <tr key={src.source} className="hover:bg-gray-50/50">
                                           <td className="px-4 py-3 font-semibold text-gray-900">
-                                            <span className="mr-2">{SOURCE_ICONS[src.source] || '📌'}</span>
+                                            <span className="mr-2">{SOURCE_ICONS[src.source] || 'ðŸ“Œ'}</span>
                                             {src.source}
                                           </td>
                                           <td className="px-4 py-3 text-right tabular-nums font-bold text-gray-800">{total}</td>
-                                          <td className={`px-4 py-3 text-right tabular-nums ${scoreColor}`}>{score ?? '—'}</td>
+                                          <td className={`px-4 py-3 text-right tabular-nums ${scoreColor}`}>{score ?? 'â€”'}</td>
                                           <td className="px-4 py-3 text-right tabular-nums text-red-600">{src.hot || 0}</td>
                                           <td className="px-4 py-3 text-right tabular-nums text-orange-500">{src.warm || 0}</td>
                                           <td className="px-4 py-3 text-right tabular-nums text-blue-500">{src.cold || 0}</td>
@@ -18189,7 +18189,7 @@ export default function AttorneyDashboard() {
                                             </span>
                                           </td>
                                           <td className="px-4 py-3 text-right text-xs text-gray-500">
-                                            {src.avg_response_hours != null ? `${src.avg_response_hours}h` : '—'}
+                                            {src.avg_response_hours != null ? `${src.avg_response_hours}h` : 'â€”'}
                                           </td>
                                         </tr>
                                       );
@@ -18201,10 +18201,10 @@ export default function AttorneyDashboard() {
                           )
                         )}
 
-                        {/* ── Funnel ── */}
+                        {/* â”€â”€ Funnel â”€â”€ */}
                         {analyticsView === 'funnel' && (
                           <div className="bg-white rounded-2xl border border-gray-200 p-6 space-y-3">
-                            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-4">Lead status funnel — last {analyticsDays} days · {data.funnelTotal} total</p>
+                            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-4">Lead status funnel â€” last {analyticsDays} days Â· {data.funnelTotal} total</p>
                             {STATUS_ORDER.map(status => {
                               const row = data.funnel.find(r => r.status === status);
                               const count = row ? Number(row.count) : 0;
@@ -18226,10 +18226,10 @@ export default function AttorneyDashboard() {
                           </div>
                         )}
 
-                        {/* ── Trends ── */}
+                        {/* â”€â”€ Trends â”€â”€ */}
                         {analyticsView === 'trends' && (
                           <div className="bg-white rounded-2xl border border-gray-200 p-6">
-                            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-5">Daily lead volume — last {analyticsDays} days</p>
+                            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-5">Daily lead volume â€” last {analyticsDays} days</p>
                             {data.trends.length === 0 ? (
                               <p className="text-gray-400 text-sm text-center py-8">No data</p>
                             ) : (
@@ -18260,7 +18260,7 @@ export default function AttorneyDashboard() {
                           </div>
                         )}
 
-                        {/* ── Breakdown ── */}
+                        {/* â”€â”€ Breakdown â”€â”€ */}
                         {analyticsView === 'breakdown' && (
                           <div className="space-y-3">
                             <div className="flex gap-2">
@@ -18280,7 +18280,7 @@ export default function AttorneyDashboard() {
                                       <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500">{analyticsBreakBy === 'office' ? 'Office' : 'Case Type'}</th>
                                       <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500">Total</th>
                                       <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500">Avg Score</th>
-                                      <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500">🔥 Hot</th>
+                                      <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500">ðŸ”¥ Hot</th>
                                       <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500">Converted</th>
                                     </tr>
                                   </thead>
@@ -18295,7 +18295,7 @@ export default function AttorneyDashboard() {
                                         <tr key={row.label} className="hover:bg-gray-50/50">
                                           <td className="px-4 py-3 font-semibold text-gray-900">{row.label}</td>
                                           <td className="px-4 py-3 text-right tabular-nums font-bold text-gray-800">{total}</td>
-                                          <td className={`px-4 py-3 text-right tabular-nums ${scoreColor}`}>{score ?? '—'}</td>
+                                          <td className={`px-4 py-3 text-right tabular-nums ${scoreColor}`}>{score ?? 'â€”'}</td>
                                           <td className="px-4 py-3 text-right tabular-nums text-red-500">{row.hot || 0}</td>
                                           <td className="px-4 py-3 text-right">
                                             <span className={`tabular-nums font-semibold ${convPct >= 20 ? 'text-green-600' : convPct >= 10 ? 'text-amber-600' : 'text-gray-400'}`}>
@@ -18320,11 +18320,11 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Broadcasts view ── */}
+              {/* â”€â”€ Broadcasts view â”€â”€ */}
               {enterpriseView === 'broadcasts' && (() => {
                 const TYPE_META = {
                   info:     { label: 'Announcement', bg: 'bg-blue-100',   text: 'text-blue-700',   border: 'border-blue-200',   accent: 'bg-blue-600'   },
-                  urgent:   { label: '⚠️ Urgent',    bg: 'bg-red-100',    text: 'text-red-700',    border: 'border-red-300',    accent: 'bg-red-600'    },
+                  urgent:   { label: 'âš ï¸ Urgent',    bg: 'bg-red-100',    text: 'text-red-700',    border: 'border-red-300',    accent: 'bg-red-600'    },
                   policy:   { label: 'Policy Update', bg: 'bg-violet-100', text: 'text-violet-700', border: 'border-violet-200', accent: 'bg-violet-600' },
                   training: { label: 'Training',      bg: 'bg-green-100',  text: 'text-green-700',  border: 'border-green-200',  accent: 'bg-green-600'  },
                 };
@@ -18355,7 +18355,7 @@ export default function AttorneyDashboard() {
                       <div className="bg-white rounded-2xl border border-violet-200 p-6 space-y-4">
                         <div className="flex items-center justify-between mb-1">
                           <p className="font-semibold text-gray-900">New Broadcast</p>
-                          <button onClick={() => setShowBroadcastForm(false)} className="text-gray-400 hover:text-gray-600 text-xl leading-none">×</button>
+                          <button onClick={() => setShowBroadcastForm(false)} className="text-gray-400 hover:text-gray-600 text-xl leading-none">Ã—</button>
                         </div>
 
                         {/* Type */}
@@ -18372,14 +18372,14 @@ export default function AttorneyDashboard() {
                         <input
                           value={broadcastDraft.title}
                           onChange={e => setBroadcastDraft(d => ({ ...d, title: e.target.value }))}
-                          placeholder="Broadcast title…"
+                          placeholder="Broadcast titleâ€¦"
                           className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
 
                         {/* Body */}
                         <textarea
                           value={broadcastDraft.body}
                           onChange={e => setBroadcastDraft(d => ({ ...d, body: e.target.value }))}
-                          placeholder="Write your message…"
+                          placeholder="Write your messageâ€¦"
                           rows={5}
                           className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300 resize-none" />
 
@@ -18416,7 +18416,7 @@ export default function AttorneyDashboard() {
                             onClick={sendBroadcast}
                             disabled={broadcastSaving || !broadcastDraft.title.trim() || !broadcastDraft.body.trim()}
                             className="px-5 py-2.5 bg-violet-600 text-white text-sm font-semibold rounded-xl hover:bg-violet-700 disabled:opacity-50">
-                            {broadcastSaving ? 'Sending…' : '📢 Send Broadcast'}
+                            {broadcastSaving ? 'Sendingâ€¦' : 'ðŸ“¢ Send Broadcast'}
                           </button>
                           <button onClick={() => setShowBroadcastForm(false)}
                             className="px-4 py-2.5 bg-gray-100 text-gray-600 text-sm rounded-xl hover:bg-gray-200">
@@ -18431,7 +18431,7 @@ export default function AttorneyDashboard() {
                       <div className="flex justify-center py-12"><Loader size={18} className="animate-spin text-violet-500" /></div>
                     ) : broadcasts.length === 0 ? (
                       <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center">
-                        <p className="text-3xl mb-2">📢</p>
+                        <p className="text-3xl mb-2">ðŸ“¢</p>
                         <p className="text-gray-500 text-sm">No broadcasts yet.</p>
                         {attorney?.is_firm_admin && <p className="text-xs text-gray-400 mt-1">Use "New Broadcast" to send a firm-wide announcement.</p>}
                       </div>
@@ -18458,14 +18458,14 @@ export default function AttorneyDashboard() {
                                       <p className={`font-semibold text-sm ${!bc.is_read ? 'text-gray-900' : 'text-gray-700'}`}>{bc.title}</p>
                                     </div>
                                     <div className="flex items-center gap-3 mt-1">
-                                      <p className="text-xs text-gray-400">{bc.sender_name || 'Firm Admin'} · {new Date(bc.created_at).toLocaleDateString()}</p>
+                                      <p className="text-xs text-gray-400">{bc.sender_name || 'Firm Admin'} Â· {new Date(bc.created_at).toLocaleDateString()}</p>
                                       {attorney?.is_firm_admin && (
-                                        <p className="text-xs text-gray-400">{bc.read_count || 0} read · {bc.recipient_count > 0 ? `${bc.recipient_count} sent` : 'in-app only'}</p>
+                                        <p className="text-xs text-gray-400">{bc.read_count || 0} read Â· {bc.recipient_count > 0 ? `${bc.recipient_count} sent` : 'in-app only'}</p>
                                       )}
                                       {!bc.is_read && <span className="text-[10px] font-bold text-violet-600 bg-violet-50 px-2 py-0.5 rounded-full">NEW</span>}
                                     </div>
                                   </div>
-                                  <span className="text-gray-300 text-sm">{isExpanded ? '▲' : '▼'}</span>
+                                  <span className="text-gray-300 text-sm">{isExpanded ? 'â–²' : 'â–¼'}</span>
                                 </div>
                               </div>
                               {isExpanded && (
@@ -18474,9 +18474,9 @@ export default function AttorneyDashboard() {
                                   {/* Read receipts (admin only) */}
                                   {attorney?.is_firm_admin && (
                                     <div className="mt-4 pt-3 border-t border-gray-100">
-                                      <p className="text-xs font-semibold text-gray-500 mb-2">Read receipts ({broadcastReads[bc.id]?.length ?? '…'})</p>
+                                      <p className="text-xs font-semibold text-gray-500 mb-2">Read receipts ({broadcastReads[bc.id]?.length ?? 'â€¦'})</p>
                                       {broadcastReadsLoading[bc.id] ? (
-                                        <p className="text-xs text-gray-400">Loading…</p>
+                                        <p className="text-xs text-gray-400">Loadingâ€¦</p>
                                       ) : broadcastReads[bc.id]?.length > 0 ? (
                                         <div className="flex flex-wrap gap-1.5">
                                           {broadcastReads[bc.id].map(r => (
@@ -18501,7 +18501,7 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Duplicates view ── */}
+              {/* â”€â”€ Duplicates view â”€â”€ */}
               {enterpriseView === 'duplicates' && (() => {
                 const STATUS_TABS = [
                   { id: 'pending',   label: 'Pending',    count: dupeStats?.pending   },
@@ -18509,10 +18509,10 @@ export default function AttorneyDashboard() {
                   { id: 'dismissed', label: 'Dismissed',  count: dupeStats?.dismissed },
                 ];
                 const MATCH_META = {
-                  phone: { label: '📞 Phone',  bg: 'bg-blue-100',   text: 'text-blue-700'   },
-                  email: { label: '✉️ Email',   bg: 'bg-purple-100', text: 'text-purple-700' },
+                  phone: { label: 'ðŸ“ž Phone',  bg: 'bg-blue-100',   text: 'text-blue-700'   },
+                  email: { label: 'âœ‰ï¸ Email',   bg: 'bg-purple-100', text: 'text-purple-700' },
                 };
-                const fmt = (d) => d ? new Date(d).toLocaleDateString() : '—';
+                const fmt = (d) => d ? new Date(d).toLocaleDateString() : 'â€”';
                 return (
                   <div className="space-y-5">
                     {/* Header */}
@@ -18532,7 +18532,7 @@ export default function AttorneyDashboard() {
                           }}
                           disabled={dupeScanning}
                           className="flex items-center gap-2 px-4 py-2 bg-violet-600 text-white text-sm font-semibold rounded-xl hover:bg-violet-700 disabled:opacity-50">
-                          {dupeScanning ? <><Loader size={14} className="animate-spin" /> Scanning…</> : '🔍 Scan Existing Leads'}
+                          {dupeScanning ? <><Loader size={14} className="animate-spin" /> Scanningâ€¦</> : 'ðŸ” Scan Existing Leads'}
                         </button>
                       )}
                     </div>
@@ -18552,9 +18552,9 @@ export default function AttorneyDashboard() {
                       <div className="flex justify-center py-12"><Loader size={18} className="animate-spin text-violet-500" /></div>
                     ) : dupePairs.length === 0 ? (
                       <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center">
-                        <p className="text-3xl mb-2">🔁</p>
+                        <p className="text-3xl mb-2">ðŸ”</p>
                         <p className="text-gray-500 text-sm">
-                          {dupeStatus === 'pending' ? 'No pending duplicates — new leads are checked automatically on intake.' : `No ${dupeStatus} duplicates.`}
+                          {dupeStatus === 'pending' ? 'No pending duplicates â€” new leads are checked automatically on intake.' : `No ${dupeStatus} duplicates.`}
                         </p>
                       </div>
                     ) : (
@@ -18580,29 +18580,29 @@ export default function AttorneyDashboard() {
                                 <div key={side.label} className={`rounded-xl border p-4 ${side.accent}`}>
                                   <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-2">{side.label}</p>
                                   <p className="font-semibold text-gray-900 text-sm">{side.name || 'Unknown'}</p>
-                                  <p className="text-xs text-gray-500 mt-0.5">{side.phone || '—'}</p>
-                                  <p className="text-xs text-gray-500">{side.email || '—'}</p>
-                                  <p className="text-xs text-gray-400 mt-1">{side.caseType || '—'}{side.state ? ` · ${side.state}` : ''}</p>
+                                  <p className="text-xs text-gray-500 mt-0.5">{side.phone || 'â€”'}</p>
+                                  <p className="text-xs text-gray-500">{side.email || 'â€”'}</p>
+                                  <p className="text-xs text-gray-400 mt-1">{side.caseType || 'â€”'}{side.state ? ` Â· ${side.state}` : ''}</p>
                                   <p className="text-[10px] text-gray-300 mt-1 font-mono">{side.token?.slice(-10)}</p>
                                   <p className="text-[10px] text-gray-300">{fmt(side.created)}</p>
                                 </div>
                               ))}
                             </div>
 
-                            {/* Actions — admin only for pending */}
+                            {/* Actions â€” admin only for pending */}
                             {dupeStatus === 'pending' && attorney?.is_firm_admin && (
                               <div className="flex items-center gap-3 pt-3 border-t border-gray-100">
                                 <button
                                   onClick={() => mergePair(pair.id)}
                                   disabled={mergingId === pair.id || dismissingId === pair.id}
                                   className="px-4 py-2 bg-green-600 text-white text-xs font-bold rounded-lg hover:bg-green-700 disabled:opacity-50">
-                                  {mergingId === pair.id ? 'Merging…' : '✓ Merge into Primary'}
+                                  {mergingId === pair.id ? 'Mergingâ€¦' : 'âœ“ Merge into Primary'}
                                 </button>
                                 <button
                                   onClick={() => dismissPair(pair.id)}
                                   disabled={mergingId === pair.id || dismissingId === pair.id}
                                   className="px-4 py-2 bg-gray-100 text-gray-600 text-xs font-semibold rounded-lg hover:bg-gray-200 disabled:opacity-50">
-                                  {dismissingId === pair.id ? 'Dismissing…' : '✕ Not a Duplicate'}
+                                  {dismissingId === pair.id ? 'Dismissingâ€¦' : 'âœ• Not a Duplicate'}
                                 </button>
                                 <p className="text-[11px] text-gray-400 ml-auto">Merging archives the duplicate and copies its data to the primary lead</p>
                               </div>
@@ -18620,11 +18620,11 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Intake Form Builder (Feature 15) ── */}
+              {/* â”€â”€ Intake Form Builder (Feature 15) â”€â”€ */}
               {enterpriseView === 'formbuilder' && (() => {
                 const FIELD_TYPES = ['text','tel','email','textarea','select','checkbox','date','number'];
 
-                // ── Form editor modal ──────────────────────────────────────────
+                // â”€â”€ Form editor modal â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
                 const FormEditorModal = () => {
                   if (!formEditor) return null;
                   const isNew = !formEditor.id;
@@ -18690,7 +18690,7 @@ export default function AttorneyDashboard() {
                         {/* Header */}
                         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
                           <h2 className="text-lg font-bold text-gray-900">{isNew ? 'New Intake Form' : `Edit: ${draft.name}`}</h2>
-                          <button onClick={() => setFormEditor(null)} className="text-gray-400 hover:text-gray-700 text-xl leading-none">×</button>
+                          <button onClick={() => setFormEditor(null)} className="text-gray-400 hover:text-gray-700 text-xl leading-none">Ã—</button>
                         </div>
 
                         <div className="p-6 space-y-6 max-h-[70vh] overflow-y-auto">
@@ -18765,9 +18765,9 @@ export default function AttorneyDashboard() {
                                             <input type="checkbox" checked={field.required} onChange={e => updateField(section.id, field.id, 'required', e.target.checked)} className="accent-violet-600" />
                                             Req'd
                                           </label>
-                                          <button onClick={() => moveField(section.id, field.id, -1)} disabled={fi === 0} className="text-gray-300 hover:text-gray-600 disabled:opacity-30 text-xs leading-none">▲</button>
-                                          <button onClick={() => moveField(section.id, field.id, 1)} disabled={fi === section.fields.length - 1} className="text-gray-300 hover:text-gray-600 disabled:opacity-30 text-xs leading-none">▼</button>
-                                          <button onClick={() => removeField(section.id, field.id)} className="text-red-300 hover:text-red-500 text-xs leading-none ml-1">×</button>
+                                          <button onClick={() => moveField(section.id, field.id, -1)} disabled={fi === 0} className="text-gray-300 hover:text-gray-600 disabled:opacity-30 text-xs leading-none">â–²</button>
+                                          <button onClick={() => moveField(section.id, field.id, 1)} disabled={fi === section.fields.length - 1} className="text-gray-300 hover:text-gray-600 disabled:opacity-30 text-xs leading-none">â–¼</button>
+                                          <button onClick={() => removeField(section.id, field.id)} className="text-red-300 hover:text-red-500 text-xs leading-none ml-1">Ã—</button>
                                         </div>
                                       </div>
                                       {field.type === 'select' && (
@@ -18830,13 +18830,13 @@ export default function AttorneyDashboard() {
                               onClick={() => saveForm({ ...draft, status: 'draft' })}
                               disabled={!draft.name || formEditorSaving}
                               className="px-4 py-2 text-sm font-semibold border border-gray-200 rounded-lg text-gray-700 hover:bg-gray-50 disabled:opacity-40 transition">
-                              {formEditorSaving ? 'Saving…' : 'Save Draft'}
+                              {formEditorSaving ? 'Savingâ€¦' : 'Save Draft'}
                             </button>
                             <button
                               onClick={() => saveForm({ ...draft, status: 'published' })}
                               disabled={!draft.name || formEditorSaving}
                               className="px-4 py-2 text-sm font-semibold bg-violet-600 text-white rounded-lg hover:bg-violet-700 disabled:opacity-40 transition">
-                              {formEditorSaving ? 'Publishing…' : 'Publish'}
+                              {formEditorSaving ? 'Publishingâ€¦' : 'Publish'}
                             </button>
                           </div>
                         </div>
@@ -18845,7 +18845,7 @@ export default function AttorneyDashboard() {
                   );
                 };
 
-                // ── Detail panel ───────────────────────────────────────────────
+                // â”€â”€ Detail panel â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
                 if (formDetail) {
                   const sparkMax = Math.max(...(formAnalytics?.daily || []).map(d => parseInt(d.count) || 0), 1);
                   return (
@@ -18853,7 +18853,7 @@ export default function AttorneyDashboard() {
                       <div className="flex items-center gap-3 mb-5">
                         <button onClick={() => { setFormDetail(null); setFormSubmissions([]); setFormAnalytics(null); }}
                           className="text-sm text-violet-600 hover:text-violet-800 flex items-center gap-1">
-                          ← Back to Forms
+                          â† Back to Forms
                         </button>
                         <span className="text-gray-300">|</span>
                         <h3 className="text-lg font-bold text-gray-900">{formDetail.name}</h3>
@@ -18867,7 +18867,7 @@ export default function AttorneyDashboard() {
                       <div className="grid grid-cols-4 gap-4 mb-6">
                         {[
                           { label: 'Total Submissions', val: formAnalytics?.total || formDetail.submissions || 0 },
-                          { label: 'Leads Created', val: formAnalytics?.with_lead || '—' },
+                          { label: 'Leads Created', val: formAnalytics?.with_lead || 'â€”' },
                           { label: 'Sections', val: formDetail.section_count || 0 },
                           { label: 'Fields', val: formDetail.field_count || 0 },
                         ].map(({ label, val }) => (
@@ -18881,7 +18881,7 @@ export default function AttorneyDashboard() {
                       {/* Sparkline */}
                       {formAnalytics?.daily?.length > 0 && (
                         <div className="bg-white border border-gray-100 rounded-xl p-4 mb-5">
-                          <p className="text-xs font-semibold text-gray-500 mb-3">Submissions — last 30 days</p>
+                          <p className="text-xs font-semibold text-gray-500 mb-3">Submissions â€” last 30 days</p>
                           <div className="flex items-end gap-0.5 h-16">
                             {formAnalytics.daily.map(d => (
                               <div key={d.day} title={`${d.day}: ${d.count}`}
@@ -18906,7 +18906,7 @@ export default function AttorneyDashboard() {
 
                       {/* Submissions table */}
                       {formDetailLoading ? (
-                        <div className="text-center py-10 text-gray-400 text-sm">Loading submissions…</div>
+                        <div className="text-center py-10 text-gray-400 text-sm">Loading submissionsâ€¦</div>
                       ) : formSubmissions.length === 0 ? (
                         <div className="text-center py-10 text-gray-400 text-sm">No submissions yet.</div>
                       ) : (
@@ -18925,13 +18925,13 @@ export default function AttorneyDashboard() {
                               {formSubmissions.map(sub => (
                                 <tr key={sub.id} className="border-b border-gray-50 hover:bg-gray-50">
                                   <td className="px-4 py-3 text-xs text-gray-500">{new Date(sub.submitted_at).toLocaleString()}</td>
-                                  <td className="px-4 py-3 font-medium text-gray-800">{sub.caller_name || sub.answers?.caller_name || '—'}</td>
-                                  <td className="px-4 py-3 text-gray-600">{sub.caller_phone || sub.answers?.caller_phone || '—'}</td>
-                                  <td className="px-4 py-3 text-gray-600">{sub.case_type || sub.answers?.case_type || '—'}</td>
+                                  <td className="px-4 py-3 font-medium text-gray-800">{sub.caller_name || sub.answers?.caller_name || 'â€”'}</td>
+                                  <td className="px-4 py-3 text-gray-600">{sub.caller_phone || sub.answers?.caller_phone || 'â€”'}</td>
+                                  <td className="px-4 py-3 text-gray-600">{sub.case_type || sub.answers?.case_type || 'â€”'}</td>
                                   <td className="px-4 py-3">
                                     {sub.lead_token
-                                      ? <span className="text-xs text-violet-600 font-mono">{sub.lead_token.slice(0, 8)}…</span>
-                                      : <span className="text-xs text-gray-300">—</span>}
+                                      ? <span className="text-xs text-violet-600 font-mono">{sub.lead_token.slice(0, 8)}â€¦</span>
+                                      : <span className="text-xs text-gray-300">â€”</span>}
                                   </td>
                                 </tr>
                               ))}
@@ -18943,7 +18943,7 @@ export default function AttorneyDashboard() {
                   );
                 }
 
-                // ── Forms list ─────────────────────────────────────────────────
+                // â”€â”€ Forms list â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
                 return (
                   <div>
                     <FormEditorModal />
@@ -18961,10 +18961,10 @@ export default function AttorneyDashboard() {
                     </div>
 
                     {formsLoading ? (
-                      <div className="text-center py-16 text-gray-400 text-sm">Loading forms…</div>
+                      <div className="text-center py-16 text-gray-400 text-sm">Loading formsâ€¦</div>
                     ) : forms.length === 0 ? (
                       <div className="text-center py-16">
-                        <div className="text-5xl mb-4">📝</div>
+                        <div className="text-5xl mb-4">ðŸ“</div>
                         <p className="text-gray-600 font-medium mb-2">No intake forms yet</p>
                         <p className="text-gray-400 text-sm mb-6">Create your first form to start capturing leads from your website.</p>
                         <button onClick={() => setFormEditor('new')}
@@ -19034,7 +19034,7 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Client Portal (Feature 16) ── */}
+              {/* â”€â”€ Client Portal (Feature 16) â”€â”€ */}
               {enterpriseView === 'portal' && (() => {
                 const STATUS_STEPS = ['new','read','contacted','qualified','booked'];
                 const STATUS_LABELS = {
@@ -19056,19 +19056,19 @@ export default function AttorneyDashboard() {
                         </p>
                       </div>
                       <div className="text-sm text-gray-500">
-                        <span className="font-semibold text-gray-900">{active.length}</span> active &nbsp;·&nbsp;
+                        <span className="font-semibold text-gray-900">{active.length}</span> active &nbsp;Â·&nbsp;
                         <span className="font-semibold text-gray-900">{revoked.length}</span> revoked
                       </div>
                     </div>
 
                     {/* How it works */}
                     <div className="bg-violet-50 border border-violet-100 rounded-xl p-4 mb-6 flex gap-4 items-start">
-                      <div className="text-2xl">🔗</div>
+                      <div className="text-2xl">ðŸ”—</div>
                       <div>
                         <p className="text-sm font-semibold text-violet-800 mb-1">How it works</p>
                         <p className="text-sm text-violet-700">
                           Open any lead in the leads view and click <strong>Create Portal Link</strong>. The unique link is automatically copied to your clipboard.
-                          Text or email it to the client — they can open it anytime to see their case status, attorney name, and any updates you've marked as visible to them.
+                          Text or email it to the client â€” they can open it anytime to see their case status, attorney name, and any updates you've marked as visible to them.
                           Links expire after 90 days and can be revoked at any time.
                         </p>
                       </div>
@@ -19076,10 +19076,10 @@ export default function AttorneyDashboard() {
 
                     {/* Links table */}
                     {portalLinksLoading ? (
-                      <div className="text-center py-12 text-gray-400 text-sm">Loading portal links…</div>
+                      <div className="text-center py-12 text-gray-400 text-sm">Loading portal linksâ€¦</div>
                     ) : portalLinks.length === 0 ? (
                       <div className="text-center py-12">
-                        <div className="text-4xl mb-3">🔗</div>
+                        <div className="text-4xl mb-3">ðŸ”—</div>
                         <p className="text-gray-500 text-sm">No portal links created yet. Open a lead and create one.</p>
                       </div>
                     ) : (
@@ -19100,16 +19100,16 @@ export default function AttorneyDashboard() {
                             {portalLinks.map(link => (
                               <tr key={link.id} className={`border-b border-gray-50 ${link.revoked ? 'opacity-50' : 'hover:bg-gray-50'}`}>
                                 <td className="px-4 py-3 font-medium text-gray-900">
-                                  {link.caller_name || '—'}
+                                  {link.caller_name || 'â€”'}
                                   {link.label && <span className="block text-xs text-gray-400">{link.label}</span>}
                                 </td>
-                                <td className="px-4 py-3 text-gray-600">{link.case_type || '—'}</td>
+                                <td className="px-4 py-3 text-gray-600">{link.case_type || 'â€”'}</td>
                                 <td className="px-4 py-3">
                                   <span className="text-xs px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 font-medium">
-                                    {STATUS_LABELS[link.attorney_status] || link.attorney_status || '—'}
+                                    {STATUS_LABELS[link.attorney_status] || link.attorney_status || 'â€”'}
                                   </span>
                                 </td>
-                                <td className="px-4 py-3 text-gray-600 text-xs">{link.attorney_name || '—'}</td>
+                                <td className="px-4 py-3 text-gray-600 text-xs">{link.attorney_name || 'â€”'}</td>
                                 <td className="px-4 py-3 text-center">
                                   <span className="font-semibold text-gray-900">{link.access_count || 0}</span>
                                   {link.last_accessed_at && (
@@ -19149,7 +19149,7 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── CSV Lead Import (Feature 17) ── */}
+              {/* â”€â”€ CSV Lead Import (Feature 17) â”€â”€ */}
               {enterpriseView === 'import' && (() => {
                 const LEAD_FIELDS = {
                   caller_name:  'Full Name',
@@ -19162,7 +19162,7 @@ export default function AttorneyDashboard() {
                   tags:         'Tags (comma-separated)',
                 };
 
-                // ── Step 4: Done ──────────────────────────────────────────────
+                // â”€â”€ Step 4: Done â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
                 if (importStep === 4) {
                   const job = importResult;
                   const running = job?.status === 'running' || (!job?.status && importRunning);
@@ -19173,7 +19173,7 @@ export default function AttorneyDashboard() {
                           <div className="w-16 h-16 border-4 border-violet-200 border-t-violet-600 rounded-full animate-spin mx-auto mb-5" />
                           <h3 className="text-lg font-bold text-gray-900 mb-2">Import in Progress</h3>
                           <p className="text-gray-500 text-sm mb-1">{job?.total || importResult?.total || 0} rows queued</p>
-                          {job?.imported > 0 && <p className="text-violet-600 font-medium text-sm">{job.imported} imported so far…</p>}
+                          {job?.imported > 0 && <p className="text-violet-600 font-medium text-sm">{job.imported} imported so farâ€¦</p>}
                         </>
                       ) : (
                         <>
@@ -19185,15 +19185,15 @@ export default function AttorneyDashboard() {
                           <h3 className="text-lg font-bold text-gray-900 mb-2">Import Complete</h3>
                           <div className="grid grid-cols-3 gap-4 my-5">
                             <div className="bg-green-50 rounded-xl p-4">
-                              <p className="text-2xl font-bold text-green-700">{job?.imported ?? '—'}</p>
+                              <p className="text-2xl font-bold text-green-700">{job?.imported ?? 'â€”'}</p>
                               <p className="text-xs text-green-600 mt-1">Imported</p>
                             </div>
                             <div className="bg-amber-50 rounded-xl p-4">
-                              <p className="text-2xl font-bold text-amber-700">{job?.skipped ?? '—'}</p>
+                              <p className="text-2xl font-bold text-amber-700">{job?.skipped ?? 'â€”'}</p>
                               <p className="text-xs text-amber-600 mt-1">Skipped</p>
                             </div>
                             <div className="bg-red-50 rounded-xl p-4">
-                              <p className="text-2xl font-bold text-red-700">{job?.errors ?? '—'}</p>
+                              <p className="text-2xl font-bold text-red-700">{job?.errors ?? 'â€”'}</p>
                               <p className="text-xs text-red-600 mt-1">Errors</p>
                             </div>
                           </div>
@@ -19215,7 +19215,7 @@ export default function AttorneyDashboard() {
                   );
                 }
 
-                // ── Step 3: Confirm ───────────────────────────────────────────
+                // â”€â”€ Step 3: Confirm â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
                 if (importStep === 3) {
                   const mappedCount = Object.values(importFieldMap).filter(Boolean).length;
                   const hasName = Object.values(importFieldMap).includes('caller_name');
@@ -19223,20 +19223,20 @@ export default function AttorneyDashboard() {
                   return (
                     <div className="max-w-2xl mx-auto">
                       <div className="flex items-center gap-3 mb-5">
-                        <button onClick={() => setImportStep(2)} className="text-sm text-violet-600 hover:text-violet-800">← Back</button>
+                        <button onClick={() => setImportStep(2)} className="text-sm text-violet-600 hover:text-violet-800">â† Back</button>
                         <h3 className="text-lg font-bold text-gray-900">Confirm Import</h3>
                       </div>
                       <div className="bg-white border border-gray-100 rounded-xl p-5 mb-5">
                         <p className="text-sm text-gray-600 mb-4">
                           <strong>{importPreview?.total || 0}</strong> rows in <strong>{importFile?.name}</strong> will be imported.
                           <br />{mappedCount} fields mapped.
-                          {(!hasName && !hasPhone) && <span className="text-red-500 block mt-1">Warning: No Name or Phone column mapped — rows without either will be skipped.</span>}
+                          {(!hasName && !hasPhone) && <span className="text-red-500 block mt-1">Warning: No Name or Phone column mapped â€” rows without either will be skipped.</span>}
                         </p>
                         <div className="space-y-1.5">
                           {Object.entries(importFieldMap).filter(([,v]) => v).map(([col, field]) => (
                             <div key={col} className="flex items-center gap-2 text-sm">
                               <span className="font-mono bg-gray-100 text-gray-600 px-2 py-0.5 rounded text-xs">{col}</span>
-                              <span className="text-gray-400">→</span>
+                              <span className="text-gray-400">â†’</span>
                               <span className="text-violet-700 font-medium">{LEAD_FIELDS[field] || field}</span>
                             </div>
                           ))}
@@ -19252,7 +19252,7 @@ export default function AttorneyDashboard() {
                                   {importPreview.headers.map(h => (
                                     <th key={h} className="text-left px-3 py-2 text-gray-500 font-semibold whitespace-nowrap">
                                       {h}
-                                      {importFieldMap[h] && <span className="block text-violet-500 font-normal">→ {LEAD_FIELDS[importFieldMap[h]] || importFieldMap[h]}</span>}
+                                      {importFieldMap[h] && <span className="block text-violet-500 font-normal">â†’ {LEAD_FIELDS[importFieldMap[h]] || importFieldMap[h]}</span>}
                                     </th>
                                   ))}
                                 </tr>
@@ -19261,7 +19261,7 @@ export default function AttorneyDashboard() {
                                 {importPreview.sample.slice(0, 5).map((row, i) => (
                                   <tr key={i} className="border-t border-gray-50">
                                     {importPreview.headers.map(h => (
-                                      <td key={h} className="px-3 py-2 text-gray-700 max-w-32 truncate">{row[h] || '—'}</td>
+                                      <td key={h} className="px-3 py-2 text-gray-700 max-w-32 truncate">{row[h] || 'â€”'}</td>
                                     ))}
                                   </tr>
                                 ))}
@@ -19276,21 +19276,21 @@ export default function AttorneyDashboard() {
                           onClick={runImport}
                           disabled={importRunning}
                           className="px-5 py-2 bg-violet-600 text-white font-semibold text-sm rounded-lg hover:bg-violet-700 disabled:opacity-50 transition">
-                          {importRunning ? 'Starting…' : `Import ${importPreview?.total || ''} Leads`}
+                          {importRunning ? 'Startingâ€¦' : `Import ${importPreview?.total || ''} Leads`}
                         </button>
                       </div>
                     </div>
                   );
                 }
 
-                // ── Step 2: Map fields ────────────────────────────────────────
+                // â”€â”€ Step 2: Map fields â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
                 if (importStep === 2 && importPreview) {
                   return (
                     <div className="max-w-2xl mx-auto">
                       <div className="flex items-center gap-3 mb-5">
-                        <button onClick={() => setImportStep(1)} className="text-sm text-violet-600 hover:text-violet-800">← Back</button>
+                        <button onClick={() => setImportStep(1)} className="text-sm text-violet-600 hover:text-violet-800">â† Back</button>
                         <h3 className="text-lg font-bold text-gray-900">Map Columns</h3>
-                        <span className="text-sm text-gray-400">{importPreview.total} rows · {importPreview.headers.length} columns</span>
+                        <span className="text-sm text-gray-400">{importPreview.total} rows Â· {importPreview.headers.length} columns</span>
                       </div>
 
                       <div className="bg-white border border-gray-100 rounded-xl overflow-hidden mb-5">
@@ -19306,18 +19306,18 @@ export default function AttorneyDashboard() {
                                   <span className="block text-xs text-gray-400 truncate">{importPreview.sample[0][header]}</span>
                                 )}
                               </div>
-                              <span className="text-gray-300 shrink-0">→</span>
+                              <span className="text-gray-300 shrink-0">â†’</span>
                               <select
                                 value={importFieldMap[header] || ''}
                                 onChange={e => setImportFieldMap(prev => ({ ...prev, [header]: e.target.value || null }))}
                                 className="flex-1 border border-gray-200 rounded-lg px-3 py-1.5 text-sm bg-white focus:outline-none focus:ring-1 focus:ring-violet-300">
-                                <option value="">— Skip this column —</option>
+                                <option value="">â€” Skip this column â€”</option>
                                 {Object.entries(LEAD_FIELDS).map(([val, label]) => (
                                   <option key={val} value={val}>{label}</option>
                                 ))}
                               </select>
                               {importFieldMap[header] && (
-                                <span className="text-xs text-green-600 shrink-0">✓</span>
+                                <span className="text-xs text-green-600 shrink-0">âœ“</span>
                               )}
                             </div>
                           ))}
@@ -19327,25 +19327,25 @@ export default function AttorneyDashboard() {
                       <div className="flex justify-end">
                         <button onClick={() => setImportStep(3)}
                           className="px-5 py-2 bg-violet-600 text-white font-semibold text-sm rounded-lg hover:bg-violet-700 transition">
-                          Review & Import →
+                          Review & Import â†’
                         </button>
                       </div>
                     </div>
                   );
                 }
 
-                // ── Step 1: Upload ────────────────────────────────────────────
+                // â”€â”€ Step 1: Upload â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
                 if (importStep === 1) {
                   return (
                     <div className="max-w-xl mx-auto">
                       <div className="flex items-center gap-3 mb-5">
-                        <button onClick={resetImport} className="text-sm text-violet-600 hover:text-violet-800">← Back</button>
+                        <button onClick={resetImport} className="text-sm text-violet-600 hover:text-violet-800">â† Back</button>
                         <h3 className="text-lg font-bold text-gray-900">Upload CSV</h3>
                       </div>
                       <label className="block w-full border-2 border-dashed border-violet-200 rounded-2xl p-12 text-center cursor-pointer hover:border-violet-400 hover:bg-violet-50/30 transition group">
                         <input type="file" accept=".csv,text/csv" className="hidden"
                           onChange={e => { const f = e.target.files?.[0]; if (f) previewImport(f); }} />
-                        <div className="text-5xl mb-4">📄</div>
+                        <div className="text-5xl mb-4">ðŸ“„</div>
                         <p className="text-base font-semibold text-gray-700 mb-1 group-hover:text-violet-700">Drop a CSV file here or click to browse</p>
                         <p className="text-sm text-gray-400">Column headers in row 1. UTF-8 encoding. Up to 5,000 rows.</p>
                       </label>
@@ -19355,14 +19355,14 @@ export default function AttorneyDashboard() {
                           <li>Include a header row with column names (Name, Phone, Email, etc.)</li>
                           <li>IntakeAI auto-detects common column names and pre-fills the mapping</li>
                           <li>Rows with no name and no phone will be skipped</li>
-                          <li>Duplicate leads are not filtered — run the dedup tool after importing if needed</li>
+                          <li>Duplicate leads are not filtered â€” run the dedup tool after importing if needed</li>
                         </ul>
                       </div>
                     </div>
                   );
                 }
 
-                // ── Step 0: List / landing ────────────────────────────────────
+                // â”€â”€ Step 0: List / landing â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
                 return (
                   <div>
                     <div className="flex items-center justify-between mb-5">
@@ -19377,10 +19377,10 @@ export default function AttorneyDashboard() {
                     </div>
 
                     {importJobsLoading ? (
-                      <div className="text-center py-12 text-gray-400 text-sm">Loading import history…</div>
+                      <div className="text-center py-12 text-gray-400 text-sm">Loading import historyâ€¦</div>
                     ) : importJobs.length === 0 ? (
                       <div className="text-center py-16">
-                        <div className="text-5xl mb-4">📥</div>
+                        <div className="text-5xl mb-4">ðŸ“¥</div>
                         <p className="text-gray-600 font-medium mb-2">No imports yet</p>
                         <p className="text-gray-400 text-sm mb-6">Upload a CSV to bulk-import leads from any source.</p>
                         <button onClick={() => setImportStep(1)}
@@ -19420,7 +19420,7 @@ export default function AttorneyDashboard() {
                                 <td className="px-4 py-3 text-right text-green-600 font-mono font-semibold">{job.imported}</td>
                                 <td className="px-4 py-3 text-right text-amber-600 font-mono">{job.skipped}</td>
                                 <td className="px-4 py-3 text-right text-red-500 font-mono">{job.errors}</td>
-                                <td className="px-4 py-3 text-gray-500 text-xs">{job.created_by_name || '—'}</td>
+                                <td className="px-4 py-3 text-gray-500 text-xs">{job.created_by_name || 'â€”'}</td>
                                 <td className="px-4 py-3 text-gray-400 text-xs whitespace-nowrap">{new Date(job.created_at).toLocaleDateString()}</td>
                                 <td className="px-4 py-3">
                                   {job.status === 'running' && (
@@ -19442,8 +19442,8 @@ export default function AttorneyDashboard() {
                       <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-6">
                         <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg">
                           <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-                            <h2 className="font-bold text-gray-900">Import Errors — {importJobDetail.filename}</h2>
-                            <button onClick={() => setImportJobDetail(null)} className="text-gray-400 hover:text-gray-700 text-xl">×</button>
+                            <h2 className="font-bold text-gray-900">Import Errors â€” {importJobDetail.filename}</h2>
+                            <button onClick={() => setImportJobDetail(null)} className="text-gray-400 hover:text-gray-700 text-xl">Ã—</button>
                           </div>
                           <div className="p-6 max-h-80 overflow-y-auto space-y-1">
                             {importJobDetail.error_log.map((e, i) => (
@@ -19457,7 +19457,7 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Reports & Export (Feature 18) ── */}
+              {/* â”€â”€ Reports & Export (Feature 18) â”€â”€ */}
               {enterpriseView === 'reports' && (() => {
                 const DAYS_OPTS = [7, 30, 60, 90, 180, 365];
                 const DIM_OPTS  = [
@@ -19509,17 +19509,17 @@ export default function AttorneyDashboard() {
                       <div className="flex items-center gap-2">
                         <button onClick={() => exportReport('leads')} disabled={reportExporting}
                           className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-gray-200 rounded-lg text-gray-700 hover:bg-gray-50 disabled:opacity-50 transition">
-                          ⬇ Export Leads CSV
+                          â¬‡ Export Leads CSV
                         </button>
                         <button onClick={() => exportReport('attorneys')} disabled={reportExporting}
                           className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-gray-200 rounded-lg text-gray-700 hover:bg-gray-50 disabled:opacity-50 transition">
-                          ⬇ Attorney Performance CSV
+                          â¬‡ Attorney Performance CSV
                         </button>
                       </div>
                     </div>
 
                     {reportsLoading && !reportSummary ? (
-                      <div className="text-center py-16 text-gray-400 text-sm">Loading reports…</div>
+                      <div className="text-center py-16 text-gray-400 text-sm">Loading reportsâ€¦</div>
                     ) : (
                       <>
                         {/* KPI cards */}
@@ -19527,8 +19527,8 @@ export default function AttorneyDashboard() {
                           {[
                             { label: 'Total Leads', val: totalLeads, prev: reportSummary ? delta(totalLeads, parseInt(reportSummary?.total_leads || 0)) : null, format: v => v },
                             { label: 'Conversion Rate', val: `${reportSummary?.conversion_rate || 0}%`, sub: `${reportSummary?.conversions || 0} converted` },
-                            { label: 'Avg AI Score', val: reportSummary?.avg_score ? `${reportSummary.avg_score}/100` : '—', sub: 'across scored leads' },
-                            { label: 'Avg Response Time', val: reportSummary?.avg_response_min ? `${Math.round(reportSummary.avg_response_min / 60)}h ${reportSummary.avg_response_min % 60}m` : '—', sub: 'to first contact' },
+                            { label: 'Avg AI Score', val: reportSummary?.avg_score ? `${reportSummary.avg_score}/100` : 'â€”', sub: 'across scored leads' },
+                            { label: 'Avg Response Time', val: reportSummary?.avg_response_min ? `${Math.round(reportSummary.avg_response_min / 60)}h ${reportSummary.avg_response_min % 60}m` : 'â€”', sub: 'to first contact' },
                           ].map(({ label, val, sub }) => (
                             <div key={label} className="bg-white border border-gray-100 rounded-xl p-4">
                               <p className="text-xs text-gray-400 mb-1">{label}</p>
@@ -19541,7 +19541,7 @@ export default function AttorneyDashboard() {
                         {/* Volume chart */}
                         {reportDaily.length > 0 && (
                           <div className="bg-white border border-gray-100 rounded-xl p-5">
-                            <p className="text-sm font-bold text-gray-700 mb-4">Lead Volume — last {reportsDays} days</p>
+                            <p className="text-sm font-bold text-gray-700 mb-4">Lead Volume â€” last {reportsDays} days</p>
                             <div className="flex items-end gap-0.5 h-28">
                               {reportDaily.map(d => (
                                 <div key={d.day} className="flex-1 flex flex-col items-center justify-end gap-0.5" title={`${d.day}: ${d.leads} leads, ${d.conversions} converted`}>
@@ -19618,10 +19618,10 @@ export default function AttorneyDashboard() {
                                   </div>
                                   <span className="text-xs text-gray-600 font-mono w-10 text-right shrink-0">{row.total}</span>
                                   <span className="text-xs text-green-600 w-14 text-right shrink-0">
-                                    {row.conv_rate ? `${row.conv_rate}%` : '—'}
+                                    {row.conv_rate ? `${row.conv_rate}%` : 'â€”'}
                                   </span>
                                   <span className="text-xs text-gray-400 w-12 text-right shrink-0">
-                                    {row.avg_score ? `⭐${row.avg_score}` : ''}
+                                    {row.avg_score ? `â­${row.avg_score}` : ''}
                                   </span>
                                 </div>
                               ))}
@@ -19641,12 +19641,12 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Smart Task Manager (Feature 27) ── */}
+              {/* â”€â”€ Smart Task Manager (Feature 27) â”€â”€ */}
               {enterpriseView === 'tasks' && (() => {
                 const PRIO_COLORS = { urgent: 'bg-red-100 text-red-700 border-red-200', high: 'bg-orange-100 text-orange-700 border-orange-200', medium: 'bg-yellow-100 text-yellow-700 border-yellow-200', low: 'bg-gray-100 text-gray-500 border-gray-200' };
                 const PRIO_DOTS   = { urgent: 'bg-red-500', high: 'bg-orange-400', medium: 'bg-yellow-400', low: 'bg-gray-300' };
-                const TYPE_ICONS  = { call: '📞', follow_up: '🔔', review_docs: '📄', send_outreach: '📨', schedule_appt: '📅', custom: '✅' };
-                const TYPE_OPTS   = [['call','📞 Call'], ['follow_up','🔔 Follow-up'], ['review_docs','📄 Review Docs'], ['send_outreach','📨 Send Outreach'], ['schedule_appt','📅 Schedule Appt'], ['custom','✅ Custom']];
+                const TYPE_ICONS  = { call: 'ðŸ“ž', follow_up: 'ðŸ””', review_docs: 'ðŸ“„', send_outreach: 'ðŸ“¨', schedule_appt: 'ðŸ“…', custom: 'âœ…' };
+                const TYPE_OPTS   = [['call','ðŸ“ž Call'], ['follow_up','ðŸ”” Follow-up'], ['review_docs','ðŸ“„ Review Docs'], ['send_outreach','ðŸ“¨ Send Outreach'], ['schedule_appt','ðŸ“… Schedule Appt'], ['custom','âœ… Custom']];
                 const PRIO_OPTS   = [['low','Low'], ['medium','Medium'], ['high','High'], ['urgent','Urgent']];
                 const STATUS_TABS = [['open,in_progress','Active'], ['open','Open'], ['in_progress','In Progress'], ['done','Completed'], ['cancelled','Cancelled'], ['all','All']];
 
@@ -19674,7 +19674,7 @@ export default function AttorneyDashboard() {
                         <div>
                           <label className="text-xs font-semibold text-gray-600 block mb-1">Title <span className="text-red-500">*</span></label>
                           <input value={d.title || ''} onChange={e => setD(p => ({ ...p, title: e.target.value }))}
-                            placeholder="e.g. Call back — left voicemail"
+                            placeholder="e.g. Call back â€” left voicemail"
                             className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
                         </div>
 
@@ -19732,7 +19732,7 @@ export default function AttorneyDashboard() {
                         <div className="flex gap-2 pt-1">
                           <button onClick={() => saveTask({ ...d, id: editing?.id })} disabled={!d.title?.trim() || taskSaving}
                             className="flex-1 py-2.5 bg-violet-600 text-white font-bold text-sm rounded-xl hover:bg-violet-700 disabled:opacity-50 transition-all">
-                            {taskSaving ? 'Saving…' : isEdit ? 'Save Changes' : 'Create Task'}
+                            {taskSaving ? 'Savingâ€¦' : isEdit ? 'Save Changes' : 'Create Task'}
                           </button>
                           <button onClick={() => { setTaskCompose(false); setTaskEditing(null); }}
                             className="px-4 py-2.5 border border-gray-200 text-gray-600 text-sm font-semibold rounded-xl hover:bg-gray-50 transition-all">
@@ -19798,7 +19798,7 @@ export default function AttorneyDashboard() {
                         {(enterpriseAttorneys || []).map(a => <option key={a.attorney_token} value={a.attorney_token}>{a.name}</option>)}
                       </select>
                       <button onClick={() => fetchTasks()} className="text-xs px-2.5 py-1.5 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all">
-                        {tasksLoading ? '…' : '↻'}
+                        {tasksLoading ? 'â€¦' : 'â†»'}
                       </button>
                     </div>
 
@@ -19806,11 +19806,11 @@ export default function AttorneyDashboard() {
                     {tasksLoading ? (
                       <div className="text-center py-12 text-gray-400">
                         <div className="w-5 h-5 border-2 border-violet-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-                        Loading tasks…
+                        Loading tasksâ€¦
                       </div>
                     ) : tasks.length === 0 ? (
                       <div className="text-center py-16 bg-white rounded-2xl border border-gray-100">
-                        <div className="text-5xl mb-3">✅</div>
+                        <div className="text-5xl mb-3">âœ…</div>
                         <p className="text-gray-500 font-medium">No tasks here</p>
                         <p className="text-sm text-gray-400 mt-1">Tasks auto-create on lead assignment, or add them manually.</p>
                       </div>
@@ -19829,16 +19829,16 @@ export default function AttorneyDashboard() {
                               {/* Content */}
                               <div className="flex-1 min-w-0">
                                 <div className="flex items-start gap-2 flex-wrap">
-                                  <span className="text-base">{TYPE_ICONS[task.task_type] || '✅'}</span>
+                                  <span className="text-base">{TYPE_ICONS[task.task_type] || 'âœ…'}</span>
                                   <p className={`text-sm font-semibold text-gray-900 ${task.status === 'done' ? 'line-through text-gray-400' : ''}`}>{task.title}</p>
                                   <span className={`text-[10px] px-1.5 py-0.5 rounded-full border font-semibold capitalize ${PRIO_COLORS[task.priority] || ''}`}>{task.priority}</span>
                                   {task.auto_created && <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-600 font-semibold">auto</span>}
                                 </div>
                                 <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1.5 text-xs text-gray-400">
-                                  {task.assigned_to_name && <span>👤 {task.assigned_to_name}</span>}
-                                  {task.caller_name && <span>· 📋 {task.caller_name}{task.case_type ? ` — ${task.case_type}` : ''}</span>}
-                                  {due && <span className={due.cls}>· {due.label}</span>}
-                                  {task.description && <span className="text-gray-400 truncate max-w-xs">· {task.description}</span>}
+                                  {task.assigned_to_name && <span>ðŸ‘¤ {task.assigned_to_name}</span>}
+                                  {task.caller_name && <span>Â· ðŸ“‹ {task.caller_name}{task.case_type ? ` â€” ${task.case_type}` : ''}</span>}
+                                  {due && <span className={due.cls}>Â· {due.label}</span>}
+                                  {task.description && <span className="text-gray-400 truncate max-w-xs">Â· {task.description}</span>}
                                 </div>
                               </div>
 
@@ -19847,13 +19847,13 @@ export default function AttorneyDashboard() {
                                 {task.status !== 'done' && task.status !== 'cancelled' && (
                                   <button onClick={() => completeTask(task.id)}
                                     className="text-xs px-2.5 py-1 bg-green-50 text-green-700 font-semibold rounded-lg hover:bg-green-100 transition-all whitespace-nowrap">
-                                    ✓ Done
+                                    âœ“ Done
                                   </button>
                                 )}
                                 {task.caller_name && (
                                   <button onClick={() => { setSelectedLead(task.lead_token); setView('lead'); }}
                                     className="text-xs px-2.5 py-1 bg-violet-50 text-violet-700 font-semibold rounded-lg hover:bg-violet-100 transition-all">
-                                    Lead →
+                                    Lead â†’
                                   </button>
                                 )}
                                 <button onClick={() => setTaskEditing(task)}
@@ -19862,7 +19862,7 @@ export default function AttorneyDashboard() {
                                 </button>
                                 <button onClick={() => deleteTask(task.id)}
                                   className="text-xs px-2.5 py-1 bg-red-50 text-red-500 font-semibold rounded-lg hover:bg-red-100 transition-all">
-                                  ✕
+                                  âœ•
                                 </button>
                               </div>
                             </div>
@@ -19876,7 +19876,7 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Advanced Lead Search (Feature 26) ── */}
+              {/* â”€â”€ Advanced Lead Search (Feature 26) â”€â”€ */}
               {enterpriseView === 'search' && (() => {
                 const STATUS_OPTS = ['all','new','read','contacted','qualified','booked','not_interested','lost','closed'];
                 const SORT_OPTS = [
@@ -19884,7 +19884,7 @@ export default function AttorneyDashboard() {
                   { v: 'oldest',     l: 'Oldest First' },
                   { v: 'score_desc', l: 'Highest Score' },
                   { v: 'score_asc',  l: 'Lowest Score' },
-                  { v: 'name_asc',   l: 'Name A–Z' },
+                  { v: 'name_asc',   l: 'Name Aâ€“Z' },
                 ];
                 const totalPages = Math.ceil(srchTotal / SRCH_LIMIT);
                 const scoreColor = s => s >= 80 ? 'text-green-700 bg-green-50' : s >= 50 ? 'text-yellow-700 bg-yellow-50' : 'text-red-700 bg-red-50';
@@ -19898,7 +19898,7 @@ export default function AttorneyDashboard() {
                       {attorney?.is_firm_admin && srchResults.length > 0 && (
                         <button onClick={exportSearch} disabled={srchExporting}
                           className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-violet-600 text-white font-semibold rounded-lg hover:bg-violet-700 disabled:opacity-50 transition-all">
-                          {srchExporting ? 'Exporting…' : '⬇ Export CSV'}
+                          {srchExporting ? 'Exportingâ€¦' : 'â¬‡ Export CSV'}
                         </button>
                       )}
                     </div>
@@ -19911,12 +19911,12 @@ export default function AttorneyDashboard() {
                           value={srchQ}
                           onChange={e => { setSrchQ(e.target.value); setSrchDirty(true); }}
                           onKeyDown={e => e.key === 'Enter' && runSearch(0)}
-                          placeholder="Search by name, phone, email, case type, or description…"
+                          placeholder="Search by name, phone, email, case type, or descriptionâ€¦"
                           className="flex-1 border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400"
                         />
                         <button onClick={() => runSearch(0)} disabled={srchLoading}
                           className="px-5 py-2.5 bg-violet-600 text-white font-bold text-sm rounded-xl hover:bg-violet-700 disabled:opacity-50 transition-all">
-                          {srchLoading ? '…' : 'Search'}
+                          {srchLoading ? 'â€¦' : 'Search'}
                         </button>
                       </div>
 
@@ -19999,18 +19999,18 @@ export default function AttorneyDashboard() {
                     {srchLoading ? (
                       <div className="text-center py-16 text-gray-400">
                         <div className="w-6 h-6 border-2 border-violet-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-                        Searching…
+                        Searchingâ€¦
                       </div>
                     ) : srchResults.length === 0 && !srchDirty ? (
                       srchTotal === 0 && !srchLoading && (srchQ || srchStatus !== 'all' || srchCaseType) ? (
                         <div className="text-center py-16 bg-white rounded-2xl border border-gray-100">
-                          <div className="text-4xl mb-3">🔍</div>
+                          <div className="text-4xl mb-3">ðŸ”</div>
                           <p className="text-gray-500 font-medium">No leads match your criteria</p>
                           <p className="text-sm text-gray-400 mt-1">Try broadening your filters.</p>
                         </div>
                       ) : (
                         <div className="text-center py-16 bg-white rounded-2xl border border-gray-100">
-                          <div className="text-4xl mb-3">🔍</div>
+                          <div className="text-4xl mb-3">ðŸ”</div>
                           <p className="text-gray-500 font-medium">Enter search terms above</p>
                           <p className="text-sm text-gray-400 mt-1">Search across all leads firm-wide by name, phone, email, case type, tags, score, and more.</p>
                         </div>
@@ -20035,28 +20035,28 @@ export default function AttorneyDashboard() {
                               <tbody className="divide-y divide-gray-50">
                                 {srchResults.map(lead => (
                                   <tr key={lead.lead_token} className="hover:bg-violet-50/30 transition-all">
-                                    <td className="px-4 py-3 font-semibold text-gray-900 whitespace-nowrap max-w-[160px] truncate">{lead.caller_name || '—'}</td>
+                                    <td className="px-4 py-3 font-semibold text-gray-900 whitespace-nowrap max-w-[160px] truncate">{lead.caller_name || 'â€”'}</td>
                                     <td className="px-4 py-3 text-gray-500 text-xs">
-                                      <div>{lead.caller_phone || '—'}</div>
+                                      <div>{lead.caller_phone || 'â€”'}</div>
                                       {lead.caller_email && <div className="text-gray-400 truncate max-w-[140px]">{lead.caller_email}</div>}
                                     </td>
-                                    <td className="px-4 py-3 text-gray-600 whitespace-nowrap max-w-[120px] truncate">{lead.case_type || '—'}</td>
-                                    <td className="px-4 py-3 text-gray-500">{lead.caller_state || '—'}</td>
+                                    <td className="px-4 py-3 text-gray-600 whitespace-nowrap max-w-[120px] truncate">{lead.case_type || 'â€”'}</td>
+                                    <td className="px-4 py-3 text-gray-500">{lead.caller_state || 'â€”'}</td>
                                     <td className="px-4 py-3">
                                       <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 capitalize">{lead.status}</span>
                                     </td>
                                     <td className="px-4 py-3">
                                       {lead.score > 0 ? (
                                         <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${scoreColor(lead.score)}`}>{lead.score}</span>
-                                      ) : <span className="text-gray-300 text-xs">—</span>}
+                                      ) : <span className="text-gray-300 text-xs">â€”</span>}
                                     </td>
                                     <td className="px-4 py-3 text-gray-500 whitespace-nowrap max-w-[120px] truncate">{lead.assigned_attorney_name || <span className="text-gray-300">Unassigned</span>}</td>
                                     <td className="px-4 py-3 text-gray-400 text-xs whitespace-nowrap">{new Date(lead.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit' })}</td>
-                                    <td className="px-4 py-3 text-gray-400 text-xs">{parseInt(lead.doc_count) > 0 ? `📎 ${lead.doc_count}` : '—'}</td>
+                                    <td className="px-4 py-3 text-gray-400 text-xs">{parseInt(lead.doc_count) > 0 ? `ðŸ“Ž ${lead.doc_count}` : 'â€”'}</td>
                                     <td className="px-4 py-3">
                                       <button onClick={() => { setSelectedLead(lead.lead_token); setView('lead'); }}
                                         className="text-xs px-2.5 py-1 bg-violet-50 text-violet-700 font-semibold rounded-lg hover:bg-violet-100 transition-all whitespace-nowrap">
-                                        View →
+                                        View â†’
                                       </button>
                                     </td>
                                   </tr>
@@ -20070,10 +20070,10 @@ export default function AttorneyDashboard() {
                         {totalPages > 1 && (
                           <div className="flex items-center justify-center gap-2 pt-2">
                             <button onClick={() => runSearch(srchPage - 1)} disabled={srchPage === 0 || srchLoading}
-                              className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-40 transition-all">← Prev</button>
+                              className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-40 transition-all">â† Prev</button>
                             <span className="text-sm text-gray-500">{srchPage + 1} / {totalPages}</span>
                             <button onClick={() => runSearch(srchPage + 1)} disabled={srchPage >= totalPages - 1 || srchLoading}
-                              className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-40 transition-all">Next →</button>
+                              className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-40 transition-all">Next â†’</button>
                           </div>
                         )}
                       </>
@@ -20082,10 +20082,10 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Referral Tracking (Feature 24) ── */}
+              {/* â”€â”€ Referral Tracking (Feature 24) â”€â”€ */}
               {enterpriseView === 'referrals' && (() => {
                 const STATUS_OPTS = ['all','pending','qualified','converted','lost'];
-                const RTYPE_ICONS = { client: '👤', attorney: '⚖️', source: '📡', partner: '🤝' };
+                const RTYPE_ICONS = { client: 'ðŸ‘¤', attorney: 'âš–ï¸', source: 'ðŸ“¡', partner: 'ðŸ¤' };
                 const STATUS_COLORS = {
                   pending:   'bg-yellow-100 text-yellow-700',
                   qualified: 'bg-blue-100 text-blue-700',
@@ -20154,7 +20154,7 @@ export default function AttorneyDashboard() {
                           )}
                           <div>
                             <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Linked Lead Token</label>
-                            <input value={leadTok} onChange={e => setLeadTok(e.target.value)} placeholder="lead_tok_… (optional)"
+                            <input value={leadTok} onChange={e => setLeadTok(e.target.value)} placeholder="lead_tok_â€¦ (optional)"
                               className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-violet-400" />
                           </div>
                           {!isNew && (
@@ -20181,7 +20181,7 @@ export default function AttorneyDashboard() {
                           </div>
                           <div>
                             <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Notes</label>
-                            <textarea rows={3} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Internal notes…"
+                            <textarea rows={3} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Internal notesâ€¦"
                               className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-violet-400" />
                           </div>
                         </div>
@@ -20193,7 +20193,7 @@ export default function AttorneyDashboard() {
                               : { id: editing.id, referrer_name: rname, referrer_type: rtype, referrer_phone: rphone||undefined, referrer_email: remail||undefined, source_label: src||undefined, notes: notes||undefined, reward_amount: reward||undefined, lead_token: leadTok||undefined, status, reward_paid: paid }
                             )}
                             className="px-5 py-2 bg-violet-600 text-white text-sm font-bold rounded-xl hover:bg-violet-700 disabled:opacity-40 transition-all">
-                            {referralSaving ? 'Saving…' : isNew ? 'Record Referral' : 'Save Changes'}
+                            {referralSaving ? 'Savingâ€¦' : isNew ? 'Record Referral' : 'Save Changes'}
                           </button>
                         </div>
                       </div>
@@ -20201,7 +20201,7 @@ export default function AttorneyDashboard() {
                   );
                 };
 
-                const fmt$ = (v) => v != null ? `$${parseFloat(v).toFixed(2)}` : '—';
+                const fmt$ = (v) => v != null ? `$${parseFloat(v).toFixed(2)}` : 'â€”';
 
                 return (
                   <div className="space-y-6">
@@ -20211,7 +20211,7 @@ export default function AttorneyDashboard() {
                     <div className="flex items-center justify-between">
                       <div>
                         <h2 className="text-xl font-bold text-gray-900">Referral Tracking</h2>
-                        <p className="text-sm text-gray-500 mt-0.5">Track every client, attorney, and source referral — and the rewards you owe.</p>
+                        <p className="text-sm text-gray-500 mt-0.5">Track every client, attorney, and source referral â€” and the rewards you owe.</p>
                       </div>
                       <div className="flex items-center gap-3">
                         <select value={referralDays} onChange={e => { setReferralDays(+e.target.value); fetchReferrals(undefined, +e.target.value); }}
@@ -20229,10 +20229,10 @@ export default function AttorneyDashboard() {
                     {referralStats && (
                       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                         {[
-                          { label: 'Total Referrals',     val: referralStats.total || 0,           icon: '🤝', sub: null },
-                          { label: 'Converted',           val: referralStats.converted || 0,        icon: '✅', sub: `${referralStats.conversion_rate || 0}% rate` },
-                          { label: 'Rewards Paid',        val: fmt$(referralStats.rewards_paid_amt),icon: '💸', sub: `${referralStats.rewards_paid_count || 0} payments` },
-                          { label: 'Rewards Owed',        val: fmt$(referralStats.rewards_owed_amt),icon: '⏳', sub: 'unpaid' },
+                          { label: 'Total Referrals',     val: referralStats.total || 0,           icon: 'ðŸ¤', sub: null },
+                          { label: 'Converted',           val: referralStats.converted || 0,        icon: 'âœ…', sub: `${referralStats.conversion_rate || 0}% rate` },
+                          { label: 'Rewards Paid',        val: fmt$(referralStats.rewards_paid_amt),icon: 'ðŸ’¸', sub: `${referralStats.rewards_paid_count || 0} payments` },
+                          { label: 'Rewards Owed',        val: fmt$(referralStats.rewards_owed_amt),icon: 'â³', sub: 'unpaid' },
                         ].map(s => (
                           <div key={s.label} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 text-center">
                             <div className="text-2xl mb-1">{s.icon}</div>
@@ -20254,7 +20254,7 @@ export default function AttorneyDashboard() {
                           {referralLeader.slice(0, 10).map((r, i) => (
                             <div key={i} className="flex items-center gap-4 px-5 py-3">
                               <span className="text-lg font-bold text-gray-400 w-6 text-center shrink-0">{i + 1}</span>
-                              <span className="text-xl shrink-0">{RTYPE_ICONS[r.referrer_type] || '👤'}</span>
+                              <span className="text-xl shrink-0">{RTYPE_ICONS[r.referrer_type] || 'ðŸ‘¤'}</span>
                               <div className="flex-1 min-w-0">
                                 <p className="text-sm font-semibold text-gray-900">{r.referrer_name}</p>
                                 {r.referrer_email && <p className="text-xs text-gray-400">{r.referrer_email}</p>}
@@ -20300,7 +20300,7 @@ export default function AttorneyDashboard() {
                         <div className="flex justify-center py-12"><div className="w-6 h-6 border-2 border-violet-600 border-t-transparent rounded-full animate-spin" /></div>
                       ) : referrals.length === 0 ? (
                         <div className="text-center py-12">
-                          <div className="text-4xl mb-3">🤝</div>
+                          <div className="text-4xl mb-3">ðŸ¤</div>
                           <p className="text-sm text-gray-500">No referrals recorded yet.</p>
                           <button onClick={() => setReferralCompose(true)} className="mt-3 text-sm text-violet-600 font-semibold hover:underline">Record your first referral</button>
                         </div>
@@ -20308,7 +20308,7 @@ export default function AttorneyDashboard() {
                         <div className="divide-y divide-gray-50">
                           {referrals.map(r => (
                             <div key={r.id} className="flex items-start gap-4 px-5 py-4 hover:bg-gray-50">
-                              <span className="text-xl shrink-0 mt-0.5">{RTYPE_ICONS[r.referrer_type] || '👤'}</span>
+                              <span className="text-xl shrink-0 mt-0.5">{RTYPE_ICONS[r.referrer_type] || 'ðŸ‘¤'}</span>
                               <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-2 flex-wrap mb-0.5">
                                   <p className="text-sm font-bold text-gray-900">{r.referrer_name}</p>
@@ -20316,9 +20316,9 @@ export default function AttorneyDashboard() {
                                   {r.reward_paid && <span className="text-xs px-2 py-0.5 rounded-full bg-green-100 text-green-700 font-semibold">Reward Paid</span>}
                                 </div>
                                 <p className="text-xs text-gray-500">
-                                  {[r.referrer_phone, r.referrer_email, r.source_label].filter(Boolean).join(' · ')}
+                                  {[r.referrer_phone, r.referrer_email, r.source_label].filter(Boolean).join(' Â· ')}
                                 </p>
-                                {r.caller_name && <p className="text-xs text-gray-400 mt-0.5">Lead: {r.caller_name}{r.case_type ? ` · ${r.case_type}` : ''}</p>}
+                                {r.caller_name && <p className="text-xs text-gray-400 mt-0.5">Lead: {r.caller_name}{r.case_type ? ` Â· ${r.case_type}` : ''}</p>}
                                 {r.notes && <p className="text-xs text-gray-400 mt-0.5 line-clamp-1">{r.notes}</p>}
                                 <p className="text-xs text-gray-400 mt-0.5">{new Date(r.created_at).toLocaleDateString()}</p>
                               </div>
@@ -20346,7 +20346,7 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Role & Permission Manager (Feature 22) ── */}
+              {/* â”€â”€ Role & Permission Manager (Feature 22) â”€â”€ */}
               {enterpriseView === 'roles' && attorney?.is_firm_admin && (() => {
                 const SCOPE_GROUPS = {
                   'Leads':        ['leads.view','leads.claim','leads.edit','leads.delete'],
@@ -20442,7 +20442,7 @@ export default function AttorneyDashboard() {
                               : { id: roleEditor.id, name, description: desc, permissions: [...perms] }
                             )}
                             className="px-5 py-2 bg-violet-600 text-white text-sm font-bold rounded-xl hover:bg-violet-700 disabled:opacity-40 transition-all">
-                            {roleSaving ? 'Saving…' : isNew ? 'Create Role' : 'Save Changes'}
+                            {roleSaving ? 'Savingâ€¦' : isNew ? 'Create Role' : 'Save Changes'}
                           </button>
                         </div>
                       </div>
@@ -20476,7 +20476,7 @@ export default function AttorneyDashboard() {
                                   <input type="checkbox" checked={selected.has(a.attorney_token)} onChange={() => toggle(a.attorney_token)} className="accent-violet-600" />
                                   <div className="flex-1 min-w-0">
                                     <p className="text-sm font-semibold text-gray-900">{a.name}</p>
-                                    <p className="text-xs text-gray-400">{a.email}{a.role_name ? ` · currently: ${a.role_name}` : ''}</p>
+                                    <p className="text-xs text-gray-400">{a.email}{a.role_name ? ` Â· currently: ${a.role_name}` : ''}</p>
                                   </div>
                                 </label>
                               ))}
@@ -20517,7 +20517,7 @@ export default function AttorneyDashboard() {
 
                     {!rolesLoading && roles.length === 0 && (
                       <div className="bg-white rounded-2xl border border-gray-100 p-12 text-center">
-                        <div className="text-5xl mb-4">🔑</div>
+                        <div className="text-5xl mb-4">ðŸ”‘</div>
                         <p className="text-gray-700 font-semibold mb-1">No roles defined yet</p>
                         <p className="text-sm text-gray-400 mb-5">Create roles like "Intake Specialist" or "Senior Attorney" with specific permissions.</p>
                         <button onClick={() => setRoleEditor('new')} className="px-5 py-2.5 bg-violet-600 text-white text-sm font-bold rounded-xl hover:bg-violet-700">
@@ -20598,14 +20598,14 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Appointment Scheduler (Feature 21) ── */}
+              {/* â”€â”€ Appointment Scheduler (Feature 21) â”€â”€ */}
               {enterpriseView === 'scheduler' && (() => {
                 const STATUS_OPTS = [
                   { val: 'all',       label: 'All' },
-                  { val: 'scheduled', label: '📅 Scheduled' },
-                  { val: 'completed', label: '✅ Completed' },
-                  { val: 'cancelled', label: '❌ Cancelled' },
-                  { val: 'no_show',   label: '👻 No Show' },
+                  { val: 'scheduled', label: 'ðŸ“… Scheduled' },
+                  { val: 'completed', label: 'âœ… Completed' },
+                  { val: 'cancelled', label: 'âŒ Cancelled' },
+                  { val: 'no_show',   label: 'ðŸ‘» No Show' },
                 ];
 
                 const STATUS_COLORS = {
@@ -20693,7 +20693,7 @@ export default function AttorneyDashboard() {
                           </div>
                           <div>
                             <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Notes</label>
-                            <textarea rows={3} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Internal notes…"
+                            <textarea rows={3} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Internal notesâ€¦"
                               className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-violet-400" />
                           </div>
                         </div>
@@ -20708,7 +20708,7 @@ export default function AttorneyDashboard() {
                               caller_email: cEmail || undefined, lead_token: leadTok || undefined,
                             })}
                             className="px-5 py-2 bg-violet-600 text-white text-sm font-bold rounded-xl hover:bg-violet-700 disabled:opacity-40 transition-all">
-                            {apptSaving ? 'Saving…' : editing ? 'Save Changes' : 'Book Appointment'}
+                            {apptSaving ? 'Savingâ€¦' : editing ? 'Save Changes' : 'Book Appointment'}
                           </button>
                         </div>
                       </div>
@@ -20754,9 +20754,9 @@ export default function AttorneyDashboard() {
                     {/* Stats */}
                     <div className="grid grid-cols-3 gap-4">
                       {[
-                        { label: "Today's Appointments", val: todayAppts.length, icon: '☀️' },
-                        { label: 'Upcoming',             val: scheduledCount,    icon: '📅' },
-                        { label: 'Completed',            val: completedCount,    icon: '✅' },
+                        { label: "Today's Appointments", val: todayAppts.length, icon: 'â˜€ï¸' },
+                        { label: 'Upcoming',             val: scheduledCount,    icon: 'ðŸ“…' },
+                        { label: 'Completed',            val: completedCount,    icon: 'âœ…' },
                       ].map(s => (
                         <div key={s.label} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 text-center">
                           <div className="text-2xl mb-1">{s.icon}</div>
@@ -20787,7 +20787,7 @@ export default function AttorneyDashboard() {
                         </div>
                       ) : appointments.length === 0 ? (
                         <div className="text-center py-12">
-                          <div className="text-4xl mb-3">📆</div>
+                          <div className="text-4xl mb-3">ðŸ“†</div>
                           <p className="text-sm text-gray-500">No appointments found.</p>
                           <button onClick={() => setApptCompose(true)} className="mt-3 text-sm text-violet-600 font-semibold hover:underline">Book the first one</button>
                         </div>
@@ -20813,10 +20813,10 @@ export default function AttorneyDashboard() {
                                         <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${STATUS_COLORS[a.status] || 'bg-gray-100 text-gray-500'}`}>{a.status}</span>
                                       </div>
                                       {(a.caller_name || a.caller_phone) && (
-                                        <p className="text-xs text-gray-600">{[a.caller_name, a.caller_phone].filter(Boolean).join(' · ')}</p>
+                                        <p className="text-xs text-gray-600">{[a.caller_name, a.caller_phone].filter(Boolean).join(' Â· ')}</p>
                                       )}
                                       {a.attorney_name && <p className="text-xs text-gray-400">with {a.attorney_name}</p>}
-                                      {a.location && <p className="text-xs text-violet-600 mt-0.5">📍 {a.location}</p>}
+                                      {a.location && <p className="text-xs text-violet-600 mt-0.5">ðŸ“ {a.location}</p>}
                                       {a.notes && <p className="text-xs text-gray-400 mt-0.5 line-clamp-1">{a.notes}</p>}
                                     </div>
                                     <div className="flex gap-2 shrink-0">
@@ -20845,12 +20845,12 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── SMS/Email Outreach Hub (Feature 20) ── */}
+              {/* â”€â”€ SMS/Email Outreach Hub (Feature 20) â”€â”€ */}
               {enterpriseView === 'outreach' && (() => {
                 const CHANNELS = [
                   { val: 'all',   label: 'All' },
-                  { val: 'sms',   label: '📱 SMS' },
-                  { val: 'email', label: '📧 Email' },
+                  { val: 'sms',   label: 'ðŸ“± SMS' },
+                  { val: 'email', label: 'ðŸ“§ Email' },
                 ];
 
                 const STATUS_COLORS = {
@@ -20890,7 +20890,7 @@ export default function AttorneyDashboard() {
                         <div className="p-6 space-y-4">
                           {/* Channel toggle */}
                           <div className="flex gap-2">
-                            {[['sms','📱 SMS'],['email','📧 Email']].map(([v,l]) => (
+                            {[['sms','ðŸ“± SMS'],['email','ðŸ“§ Email']].map(([v,l]) => (
                               <button key={v} onClick={() => setCh(v)}
                                 className={`flex-1 py-2 text-sm font-semibold rounded-xl border transition-all ${ch === v ? 'bg-violet-600 text-white border-violet-600' : 'text-gray-600 border-gray-200 hover:border-violet-400'}`}>
                                 {l}
@@ -20904,7 +20904,7 @@ export default function AttorneyDashboard() {
                               <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Use Template</label>
                               <select value={tplId} onChange={e => applyTemplate(e.target.value)}
                                 className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400">
-                                <option value="">— select a template —</option>
+                                <option value="">â€” select a template â€”</option>
                                 {outreachTemplates.filter(t => t.channel === ch).map(t => (
                                   <option key={t.id} value={t.id}>{t.name}</option>
                                 ))}
@@ -20936,7 +20936,7 @@ export default function AttorneyDashboard() {
                           <div>
                             <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Lead Token <span className="text-gray-400 font-normal">(optional, links to lead activity)</span></label>
                             <input type="text" value={leadTok} onChange={e => setLeadTok(e.target.value)}
-                              placeholder="lead_tok_…"
+                              placeholder="lead_tok_â€¦"
                               className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-violet-400" />
                           </div>
 
@@ -20944,10 +20944,10 @@ export default function AttorneyDashboard() {
                           <div>
                             <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Message <span className="text-red-500">*</span></label>
                             <textarea rows={5} value={body} onChange={e => setBody(e.target.value)}
-                              placeholder={ch === 'sms' ? 'Hi, this is [Firm Name]…' : 'Dear [Name],\n\nThank you for reaching out…'}
+                              placeholder={ch === 'sms' ? 'Hi, this is [Firm Name]â€¦' : 'Dear [Name],\n\nThank you for reaching outâ€¦'}
                               className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-violet-400" />
                             {ch === 'sms' && body.length > 0 && (
-                              <p className="text-xs text-gray-400 mt-1">{body.length} chars · ~{Math.ceil(body.length / 160)} segment{Math.ceil(body.length / 160) !== 1 ? 's' : ''}</p>
+                              <p className="text-xs text-gray-400 mt-1">{body.length} chars Â· ~{Math.ceil(body.length / 160)} segment{Math.ceil(body.length / 160) !== 1 ? 's' : ''}</p>
                             )}
                           </div>
                         </div>
@@ -20956,7 +20956,7 @@ export default function AttorneyDashboard() {
                           <button disabled={!canSend || outreachSending}
                             onClick={() => sendOutreach({ channel: ch, to_address: to, subject: subj || undefined, body, lead_token: leadTok || undefined })}
                             className="px-5 py-2 bg-violet-600 text-white text-sm font-bold rounded-xl hover:bg-violet-700 disabled:opacity-40 transition-all">
-                            {outreachSending ? 'Sending…' : `Send ${ch === 'sms' ? 'SMS' : 'Email'}`}
+                            {outreachSending ? 'Sendingâ€¦' : `Send ${ch === 'sms' ? 'SMS' : 'Email'}`}
                           </button>
                         </div>
                       </div>
@@ -20984,7 +20984,7 @@ export default function AttorneyDashboard() {
                         </div>
                         <div className="p-5 space-y-3">
                           <div className="flex gap-2">
-                            {[['sms','📱 SMS'],['email','📧 Email']].map(([v,l]) => (
+                            {[['sms','ðŸ“± SMS'],['email','ðŸ“§ Email']].map(([v,l]) => (
                               <button key={v} onClick={() => setCh(v)}
                                 className={`flex-1 py-1.5 text-sm font-semibold rounded-lg border transition-all ${ch === v ? 'bg-violet-600 text-white border-violet-600' : 'text-gray-600 border-gray-200'}`}>
                                 {l}
@@ -21007,7 +21007,7 @@ export default function AttorneyDashboard() {
                           <button disabled={!valid || outreachTplSaving}
                             onClick={() => saveOutreachTemplate(isNew ? { name, channel: ch, subject: subj || undefined, body, category: cat || undefined } : { id: outreachTplEditor.id, name, channel: ch, subject: subj || undefined, body, category: cat || undefined })}
                             className="px-4 py-2 bg-violet-600 text-white text-sm font-bold rounded-xl hover:bg-violet-700 disabled:opacity-40 transition-all">
-                            {outreachTplSaving ? 'Saving…' : 'Save'}
+                            {outreachTplSaving ? 'Savingâ€¦' : 'Save'}
                           </button>
                         </div>
                       </div>
@@ -21039,9 +21039,9 @@ export default function AttorneyDashboard() {
                     {/* Stats row */}
                     <div className="grid grid-cols-3 gap-4">
                       {[
-                        { label: 'Total Sent',    val: sentCount,   icon: '📤' },
-                        { label: 'SMS Messages',  val: smsCount,    icon: '📱' },
-                        { label: 'Emails Sent',   val: emailCount,  icon: '📧' },
+                        { label: 'Total Sent',    val: sentCount,   icon: 'ðŸ“¤' },
+                        { label: 'SMS Messages',  val: smsCount,    icon: 'ðŸ“±' },
+                        { label: 'Emails Sent',   val: emailCount,  icon: 'ðŸ“§' },
                       ].map(s => (
                         <div key={s.label} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 text-center">
                           <div className="text-2xl mb-1">{s.icon}</div>
@@ -21066,7 +21066,7 @@ export default function AttorneyDashboard() {
                         <div className="divide-y divide-gray-50">
                           {outreachTemplates.map(t => (
                             <div key={t.id} className="flex items-center gap-4 px-5 py-3 hover:bg-gray-50">
-                              <span className="text-lg">{t.channel === 'sms' ? '📱' : '📧'}</span>
+                              <span className="text-lg">{t.channel === 'sms' ? 'ðŸ“±' : 'ðŸ“§'}</span>
                               <div className="flex-1 min-w-0">
                                 <p className="text-sm font-semibold text-gray-900">{t.name}</p>
                                 {t.subject && <p className="text-xs text-gray-500 truncate">{t.subject}</p>}
@@ -21104,7 +21104,7 @@ export default function AttorneyDashboard() {
                         </div>
                       ) : outreachMsgs.length === 0 ? (
                         <div className="text-center py-12">
-                          <div className="text-4xl mb-3">📭</div>
+                          <div className="text-4xl mb-3">ðŸ“­</div>
                           <p className="text-sm text-gray-500">No messages sent yet.</p>
                           <button onClick={() => setOutreachCompose(true)} className="mt-3 text-sm text-violet-600 font-semibold hover:underline">Compose your first message</button>
                         </div>
@@ -21114,16 +21114,16 @@ export default function AttorneyDashboard() {
                             <div key={m.id} className="px-5 py-4 hover:bg-gray-50">
                               <div className="flex items-start justify-between gap-3">
                                 <div className="flex items-start gap-3 flex-1 min-w-0">
-                                  <span className="text-xl shrink-0 mt-0.5">{m.channel === 'sms' ? '📱' : '📧'}</span>
+                                  <span className="text-xl shrink-0 mt-0.5">{m.channel === 'sms' ? 'ðŸ“±' : 'ðŸ“§'}</span>
                                   <div className="flex-1 min-w-0">
                                     <div className="flex items-center gap-2 mb-0.5 flex-wrap">
                                       <span className="text-sm font-semibold text-gray-900 truncate">{m.to_address}</span>
                                       {m.caller_name && <span className="text-xs text-gray-400">({m.caller_name})</span>}
-                                      {m.subject && <span className="text-xs text-gray-500 truncate">· {m.subject}</span>}
+                                      {m.subject && <span className="text-xs text-gray-500 truncate">Â· {m.subject}</span>}
                                     </div>
                                     <p className="text-sm text-gray-600 line-clamp-2">{m.body}</p>
                                     <p className="text-xs text-gray-400 mt-1">
-                                      {m.attorney_name ? `${m.attorney_name} · ` : ''}
+                                      {m.attorney_name ? `${m.attorney_name} Â· ` : ''}
                                       {new Date(m.created_at).toLocaleString()}
                                     </p>
                                   </div>
@@ -21141,12 +21141,12 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Document Manager (Feature 25) ── */}
+              {/* â”€â”€ Document Manager (Feature 25) â”€â”€ */}
               {enterpriseView === 'documents' && (() => {
                 const FILE_ICONS = {
-                  'application/pdf': '📄',
-                  'image/jpeg': '🖼️', 'image/png': '🖼️', 'image/webp': '🖼️', 'image/heic': '🖼️',
-                  'application/msword': '📝', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '📝',
+                  'application/pdf': 'ðŸ“„',
+                  'image/jpeg': 'ðŸ–¼ï¸', 'image/png': 'ðŸ–¼ï¸', 'image/webp': 'ðŸ–¼ï¸', 'image/heic': 'ðŸ–¼ï¸',
+                  'application/msword': 'ðŸ“', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'ðŸ“',
                 };
                 const fmtSize = b => b < 1024 * 1024 ? `${(b/1024).toFixed(1)} KB` : `${(b/1024/1024).toFixed(1)} MB`;
                 const filtered = docsLeadFilter
@@ -21169,7 +21169,7 @@ export default function AttorneyDashboard() {
                         <p className="text-sm text-gray-500 mt-0.5">{docsTotal} file{docsTotal !== 1 ? 's' : ''} across all leads</p>
                       </div>
                       <button onClick={fetchDocs} className="text-xs px-3 py-1.5 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all">
-                        {docsLoading ? 'Refreshing…' : '↻ Refresh'}
+                        {docsLoading ? 'Refreshingâ€¦' : 'â†» Refresh'}
                       </button>
                     </div>
 
@@ -21177,18 +21177,18 @@ export default function AttorneyDashboard() {
                     <input
                       value={docsLeadFilter}
                       onChange={e => setDocsLeadFilter(e.target.value)}
-                      placeholder="Filter by client name or lead token…"
+                      placeholder="Filter by client name or lead tokenâ€¦"
                       className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400 bg-white"
                     />
 
                     {docsLoading ? (
                       <div className="text-center py-16 text-gray-400">
                         <div className="w-6 h-6 border-2 border-violet-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-                        Loading documents…
+                        Loading documentsâ€¦
                       </div>
                     ) : Object.keys(byLead).length === 0 ? (
                       <div className="text-center py-16 bg-white rounded-2xl border border-gray-100">
-                        <div className="text-5xl mb-3">📎</div>
+                        <div className="text-5xl mb-3">ðŸ“Ž</div>
                         <p className="text-gray-500 font-medium">No documents yet</p>
                         <p className="text-sm text-gray-400 mt-1">Documents uploaded by attorneys or clients appear here.</p>
                       </div>
@@ -21204,8 +21204,8 @@ export default function AttorneyDashboard() {
                               </div>
                               <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-violet-700 hover:text-violet-900 transition-all">
                                 {docsUploading[lead.lead_token]
-                                  ? <span className="flex items-center gap-1"><div className="w-3 h-3 border border-violet-600 border-t-transparent rounded-full animate-spin" /> Uploading…</span>
-                                  : <>⬆️ Upload</>}
+                                  ? <span className="flex items-center gap-1"><div className="w-3 h-3 border border-violet-600 border-t-transparent rounded-full animate-spin" /> Uploadingâ€¦</span>
+                                  : <>â¬†ï¸ Upload</>}
                                 <input type="file" className="hidden"
                                   accept=".pdf,.doc,.docx,.txt,.jpg,.jpeg,.png,.webp,.heic"
                                   disabled={!!docsUploading[lead.lead_token]}
@@ -21216,23 +21216,23 @@ export default function AttorneyDashboard() {
                             <div className="divide-y divide-gray-50">
                               {lead.items.map(doc => (
                                 <div key={doc.id} className="flex items-center gap-3 px-5 py-3 hover:bg-gray-50 transition-all">
-                                  <span className="text-xl shrink-0">{FILE_ICONS[doc.mime_type] || '📎'}</span>
+                                  <span className="text-xl shrink-0">{FILE_ICONS[doc.mime_type] || 'ðŸ“Ž'}</span>
                                   <div className="flex-1 min-w-0">
                                     <p className="text-sm font-medium text-gray-800 truncate">{doc.original_name}</p>
                                     <p className="text-xs text-gray-400">
-                                      {fmtSize(doc.size_bytes)} · {doc.uploaded_by === 'client' ? '👤 Client' : '⚖️ ' + (doc.attorney_name || 'Attorney')} · {new Date(doc.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                                      {doc.download_count > 0 && ` · ${doc.download_count} download${doc.download_count !== 1 ? 's' : ''}`}
+                                      {fmtSize(doc.size_bytes)} Â· {doc.uploaded_by === 'client' ? 'ðŸ‘¤ Client' : 'âš–ï¸ ' + (doc.attorney_name || 'Attorney')} Â· {new Date(doc.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                                      {doc.download_count > 0 && ` Â· ${doc.download_count} download${doc.download_count !== 1 ? 's' : ''}`}
                                     </p>
                                   </div>
                                   <div className="flex items-center gap-2 shrink-0">
                                     <button
                                       onClick={() => downloadDoc(doc.id, doc.original_name)}
                                       className="text-xs px-2.5 py-1 bg-violet-50 text-violet-700 font-medium rounded-lg hover:bg-violet-100 transition-all"
-                                    >⬇ Download</button>
+                                    >â¬‡ Download</button>
                                     <button
                                       onClick={() => deleteDoc(doc.id)}
                                       className="text-xs px-2.5 py-1 bg-red-50 text-red-600 font-medium rounded-lg hover:bg-red-100 transition-all"
-                                    >✕</button>
+                                    >âœ•</button>
                                   </div>
                                 </div>
                               ))}
@@ -21245,13 +21245,13 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Outbound Webhooks (Feature 19) ── */}
+              {/* â”€â”€ Outbound Webhooks (Feature 19) â”€â”€ */}
               {enterpriseView === 'webhooks' && (() => {
                 const EVENTS = [
                   { val: 'lead.created',        label: 'Lead Created',        desc: 'Fires when a new lead arrives via intake form, widget, or import.' },
                   { val: 'lead.scored',         label: 'Lead Scored',         desc: 'Fires when AI scoring completes.' },
                   { val: 'lead.assigned',       label: 'Lead Assigned',       desc: 'Fires when a lead is assigned to an attorney.' },
-                  { val: 'lead.status_changed', label: 'Status Changed',      desc: 'Fires on any status transition (new → contacted, etc.).' },
+                  { val: 'lead.status_changed', label: 'Status Changed',      desc: 'Fires on any status transition (new â†’ contacted, etc.).' },
                   { val: 'lead.tagged',         label: 'Lead Tagged',         desc: 'Fires when a tag is added or removed.' },
                   { val: 'workflow.fired',      label: 'Workflow Fired',      desc: 'Fires when an automation rule triggers.' },
                 ];
@@ -21318,7 +21318,7 @@ export default function AttorneyDashboard() {
                             onClick={() => saveWebhook(isNew ? { url, events: evts } : { id: webhookEditor.id, url, events: evts })}
                             className="px-5 py-2 bg-violet-600 text-white text-sm font-bold rounded-xl hover:bg-violet-700 disabled:opacity-40 transition-all"
                           >
-                            {webhookSaving ? 'Saving…' : isNew ? 'Create Webhook' : 'Save Changes'}
+                            {webhookSaving ? 'Savingâ€¦' : isNew ? 'Create Webhook' : 'Save Changes'}
                           </button>
                         </div>
                       </div>
@@ -21347,9 +21347,9 @@ export default function AttorneyDashboard() {
                                   <div key={d.id} className={`rounded-xl border p-4 ${d.status === 'success' ? 'border-green-200 bg-green-50' : 'border-red-200 bg-red-50'}`}>
                                     <div className="flex items-center justify-between gap-2 mb-1">
                                       <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${d.status === 'success' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
-                                        {d.status === 'success' ? '✓ Success' : '✗ Failed'} {d.response ? `HTTP ${d.response}` : ''}
+                                        {d.status === 'success' ? 'âœ“ Success' : 'âœ— Failed'} {d.response ? `HTTP ${d.response}` : ''}
                                       </span>
-                                      <span className="text-xs text-gray-400">{d.duration_ms != null ? `${d.duration_ms}ms` : ''} · {new Date(d.delivered_at).toLocaleString()}</span>
+                                      <span className="text-xs text-gray-400">{d.duration_ms != null ? `${d.duration_ms}ms` : ''} Â· {new Date(d.delivered_at).toLocaleString()}</span>
                                     </div>
                                     <p className="text-xs font-mono text-gray-600 truncate">{d.event}</p>
                                     {d.error && <p className="text-xs text-red-600 mt-1">{d.error}</p>}
@@ -21375,10 +21375,10 @@ export default function AttorneyDashboard() {
                     {/* Info card */}
                     <div className="bg-violet-50 border border-violet-200 rounded-2xl p-5">
                       <div className="flex gap-3">
-                        <div className="text-2xl">🔐</div>
+                        <div className="text-2xl">ðŸ”</div>
                         <div>
                           <p className="text-sm font-semibold text-violet-900 mb-1">HMAC-SHA256 Verified</p>
-                          <p className="text-sm text-violet-700">Every request includes an <code className="bg-violet-100 px-1 rounded text-xs">X-IntakeAI-Signature: sha256=…</code> header. Verify it against your signing secret to confirm authenticity. Failed deliveries are retried once automatically.</p>
+                          <p className="text-sm text-violet-700">Every request includes an <code className="bg-violet-100 px-1 rounded text-xs">X-IntakeAI-Signature: sha256=â€¦</code> header. Verify it against your signing secret to confirm authenticity. Failed deliveries are retried once automatically.</p>
                         </div>
                       </div>
                     </div>
@@ -21391,7 +21391,7 @@ export default function AttorneyDashboard() {
 
                     {!webhooksLoading && webhooks.length === 0 && (
                       <div className="bg-white rounded-2xl border border-gray-100 p-12 text-center">
-                        <div className="text-5xl mb-4">🔌</div>
+                        <div className="text-5xl mb-4">ðŸ”Œ</div>
                         <p className="text-gray-700 font-semibold mb-1">No webhooks yet</p>
                         <p className="text-sm text-gray-400 mb-5">Connect your CRM, Slack, Zapier, or any custom system.</p>
                         <button onClick={() => setWebhookEditor('new')} className="px-5 py-2.5 bg-violet-600 text-white text-sm font-bold rounded-xl hover:bg-violet-700 transition-all">
@@ -21417,8 +21417,8 @@ export default function AttorneyDashboard() {
                                 </div>
                                 <p className="text-xs text-gray-400">
                                   {wh.fired_count || 0} deliveries
-                                  {wh.last_fired_at ? ` · Last: ${new Date(wh.last_fired_at).toLocaleString()}` : ''}
-                                  {wh.last_status ? ` · HTTP ${wh.last_status}` : ''}
+                                  {wh.last_fired_at ? ` Â· Last: ${new Date(wh.last_fired_at).toLocaleString()}` : ''}
+                                  {wh.last_status ? ` Â· HTTP ${wh.last_status}` : ''}
                                 </p>
                               </div>
                               <div className="flex items-center gap-2 shrink-0">
@@ -21463,7 +21463,7 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Audit Log view (admin only) ── */}
+              {/* â”€â”€ Audit Log view (admin only) â”€â”€ */}
               {enterpriseView === 'audit' && attorney?.is_firm_admin && (() => {
                 const ACTION_LABELS = {
                   access: 'Page Access', login_success: 'Login', login_failed: 'Failed Login',
@@ -21524,7 +21524,7 @@ export default function AttorneyDashboard() {
                       </button>
                       <button onClick={exportAuditCsv}
                         className="flex items-center gap-1.5 border border-gray-200 hover:border-violet-300 text-gray-600 hover:text-violet-600 text-sm font-semibold px-4 py-2 rounded-lg transition-colors">
-                        ↓ Export CSV
+                        â†“ Export CSV
                       </button>
                     </div>
 
@@ -21545,10 +21545,10 @@ export default function AttorneyDashboard() {
                     {/* Log table */}
                     <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
                       {auditLogLoading && auditLogEntries.length === 0 ? (
-                        <div className="text-center py-12 text-gray-400"><Loader size={24} className="animate-spin mx-auto mb-2" /><p className="text-sm">Loading audit log…</p></div>
+                        <div className="text-center py-12 text-gray-400"><Loader size={24} className="animate-spin mx-auto mb-2" /><p className="text-sm">Loading audit logâ€¦</p></div>
                       ) : auditLogEntries.length === 0 ? (
                         <div className="text-center py-12 text-gray-400">
-                          <p className="text-4xl mb-3">📋</p>
+                          <p className="text-4xl mb-3">ðŸ“‹</p>
                           <p className="text-sm font-medium">No audit events found.</p>
                           <p className="text-xs mt-1">Events are recorded as attorneys take actions in the system.</p>
                         </div>
@@ -21570,19 +21570,19 @@ export default function AttorneyDashboard() {
                                 {auditLogEntries.map((e, i) => (
                                   <tr key={i} className="hover:bg-gray-50 transition-colors">
                                     <td className="px-4 py-2.5 text-xs text-gray-500 whitespace-nowrap font-variant-numeric tabular-nums">
-                                      {e.created_at ? new Date(e.created_at).toLocaleString() : '—'}
+                                      {e.created_at ? new Date(e.created_at).toLocaleString() : 'â€”'}
                                     </td>
                                     <td className="px-4 py-2.5">
-                                      <span className="text-xs font-semibold text-gray-800">{e.attorney_name || '—'}</span>
+                                      <span className="text-xs font-semibold text-gray-800">{e.attorney_name || 'â€”'}</span>
                                     </td>
                                     <td className="px-4 py-2.5">
                                       <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${badge(e.action)}`}>
                                         {ACTION_LABELS[e.action] || e.action}
                                       </span>
                                     </td>
-                                    <td className="px-4 py-2.5 text-xs text-gray-500 font-mono max-w-[160px] truncate">{e.resource || '—'}</td>
-                                    <td className="px-4 py-2.5 text-xs text-gray-400 font-mono whitespace-nowrap">{e.ip_address || '—'}</td>
-                                    <td className="px-4 py-2.5 text-xs text-gray-500 max-w-[200px] truncate" title={e.detail || ''}>{e.detail || '—'}</td>
+                                    <td className="px-4 py-2.5 text-xs text-gray-500 font-mono max-w-[160px] truncate">{e.resource || 'â€”'}</td>
+                                    <td className="px-4 py-2.5 text-xs text-gray-400 font-mono whitespace-nowrap">{e.ip_address || 'â€”'}</td>
+                                    <td className="px-4 py-2.5 text-xs text-gray-500 max-w-[200px] truncate" title={e.detail || ''}>{e.detail || 'â€”'}</td>
                                   </tr>
                                 ))}
                               </tbody>
@@ -21593,7 +21593,7 @@ export default function AttorneyDashboard() {
                               <button onClick={() => { setAuditLogOffset(auditLogEntries.length); fetchAuditLog(false); }}
                                 disabled={auditLogLoading}
                                 className="text-sm font-semibold text-violet-600 hover:text-violet-700 disabled:opacity-40">
-                                {auditLogLoading ? 'Loading…' : `Load more (${auditLogTotal - auditLogEntries.length} remaining)`}
+                                {auditLogLoading ? 'Loadingâ€¦' : `Load more (${auditLogTotal - auditLogEntries.length} remaining)`}
                               </button>
                             </div>
                           )}
@@ -21604,7 +21604,7 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Security view (admin only) ── */}
+              {/* â”€â”€ Security view (admin only) â”€â”€ */}
               {enterpriseView === 'security' && attorney?.is_firm_admin && (() => {
                 const SEV_COLOR = { critical: 'bg-red-100 text-red-700', high: 'bg-orange-100 text-orange-700', medium: 'bg-yellow-100 text-yellow-700', low: 'bg-gray-100 text-gray-500' };
                 const TYPE_LABEL = { failed_login:'Failed Login', bad_token:'Bad Token', api_probe:'API Probe', account_enum:'Account Enum', password_reset_abuse:'Reset Abuse', honeypot_triggered:'Honeypot Hit', env_file_probe:'Env File Probe', brute_force_login:'Brute Force', session_hijack_attempt:'Session Hijack', api_vulnerability_scan:'Vuln Scan' };
@@ -21662,15 +21662,15 @@ export default function AttorneyDashboard() {
                                     </span>
                                   </td>
                                   <td className="px-4 py-3 text-xs font-semibold text-gray-700">{TYPE_LABEL[ev.event_type] || ev.event_type}</td>
-                                  <td className="px-4 py-3 text-xs font-mono text-gray-600">{ev.ip || '—'}</td>
-                                  <td className="px-4 py-3 text-xs text-gray-500">{ev.email || ev.path || '—'}</td>
-                                  <td className="px-4 py-3 text-xs text-gray-400 max-w-xs truncate">{ev.details ? JSON.stringify(ev.details) : '—'}</td>
+                                  <td className="px-4 py-3 text-xs font-mono text-gray-600">{ev.ip || 'â€”'}</td>
+                                  <td className="px-4 py-3 text-xs text-gray-500">{ev.email || ev.path || 'â€”'}</td>
+                                  <td className="px-4 py-3 text-xs text-gray-400 max-w-xs truncate">{ev.details ? JSON.stringify(ev.details) : 'â€”'}</td>
                                   <td className="px-4 py-3 text-center">
                                     {ev.alerted
                                       ? <span className="text-[11px] bg-red-100 text-red-600 px-2 py-0.5 rounded-full font-semibold">Alert sent</span>
-                                      : <span className="text-[11px] text-gray-300">—</span>}
+                                      : <span className="text-[11px] text-gray-300">â€”</span>}
                                   </td>
-                                  <td className="px-4 py-3 text-xs text-gray-400">{ev.created_at ? new Date(ev.created_at).toLocaleString() : '—'}</td>
+                                  <td className="px-4 py-3 text-xs text-gray-400">{ev.created_at ? new Date(ev.created_at).toLocaleString() : 'â€”'}</td>
                                 </tr>
                               ))}
                             </tbody>
@@ -21706,7 +21706,7 @@ export default function AttorneyDashboard() {
                 );
               })()}
 
-              {/* ── Report view ── */}
+              {/* â”€â”€ Report view â”€â”€ */}
               {enterpriseView === 'report' && (() => {
                 const sum  = reportData?.summary || {};
                 const rows = reportData?.breakdown || [];
@@ -21762,7 +21762,7 @@ export default function AttorneyDashboard() {
                             disabled={reportLoading}
                             className="flex items-center gap-2 bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-white text-sm font-bold px-4 py-2 rounded-lg transition-colors">
                             {reportLoading ? <Loader size={13} className="animate-spin" /> : <Filter size={13} />}
-                            {reportLoading ? 'Loading…' : 'Run Report'}
+                            {reportLoading ? 'Loadingâ€¦' : 'Run Report'}
                           </button>
                           {reportData && (
                             <button onClick={() => downloadExport(reportFrom, reportTo, reportOfficeId)}
@@ -21776,7 +21776,7 @@ export default function AttorneyDashboard() {
 
                     {!reportData && !reportLoading && (
                       <div className="text-center py-16 bg-white rounded-2xl border border-gray-200 text-gray-400">
-                        <p className="text-4xl mb-3">📊</p>
+                        <p className="text-4xl mb-3">ðŸ“Š</p>
                         <p className="text-sm font-medium">Set filters above and click Run Report</p>
                       </div>
                     )}
@@ -21784,7 +21784,7 @@ export default function AttorneyDashboard() {
                     {reportLoading && (
                       <div className="text-center py-16 bg-white rounded-2xl border border-gray-200 text-gray-400">
                         <Loader size={28} className="animate-spin mx-auto mb-3" />
-                        <p className="text-sm">Running report…</p>
+                        <p className="text-sm">Running reportâ€¦</p>
                       </div>
                     )}
 
@@ -21793,10 +21793,10 @@ export default function AttorneyDashboard() {
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                         {[
                           { label: 'Total Leads',      value: sum.total_leads ?? 0,                sub: null },
-                          { label: 'Avg Score',        value: sum.avg_score ? `${sum.avg_score}/100` : '—', sub: null },
-                          { label: 'Contact Rate',     value: contactRate !== null ? `${contactRate}%` : '—', sub: `${sum.contacted ?? 0} contacted` },
-                          { label: 'Conversion Rate',  value: convertRate !== null ? `${convertRate}%` : '—', sub: `${sum.converted ?? 0} booked/closed` },
-                          { label: 'Avg Response',     value: sum.avg_response_hrs ? `${sum.avg_response_hrs}h` : '—', sub: null },
+                          { label: 'Avg Score',        value: sum.avg_score ? `${sum.avg_score}/100` : 'â€”', sub: null },
+                          { label: 'Contact Rate',     value: contactRate !== null ? `${contactRate}%` : 'â€”', sub: `${sum.contacted ?? 0} contacted` },
+                          { label: 'Conversion Rate',  value: convertRate !== null ? `${convertRate}%` : 'â€”', sub: `${sum.converted ?? 0} booked/closed` },
+                          { label: 'Avg Response',     value: sum.avg_response_hrs ? `${sum.avg_response_hrs}h` : 'â€”', sub: null },
                           { label: 'Within 4h SLA',   value: sum.within_4h ?? 0,                  sub: sum.total_leads ? `of ${sum.total_leads}` : null },
                           { label: 'Active Offices',   value: sum.offices_active ?? 0,             sub: null },
                           { label: 'States Reached',   value: sum.states_active ?? 0,              sub: null },
@@ -21823,7 +21823,7 @@ export default function AttorneyDashboard() {
                                     <div className="w-full bg-violet-500 rounded-sm transition-all"
                                       style={{ height: `${h}%`, minHeight: h > 0 ? '2px' : '0' }} />
                                     <div className="absolute bottom-full mb-1 hidden group-hover:block bg-gray-900 text-white text-[10px] rounded px-1.5 py-0.5 whitespace-nowrap z-10">
-                                      {d.day}<br />{d.leads} leads · {d.contacted} contacted
+                                      {d.day}<br />{d.leads} leads Â· {d.contacted} contacted
                                     </div>
                                   </div>
                                 );
@@ -21865,14 +21865,14 @@ export default function AttorneyDashboard() {
                                     <tr key={key} className="hover:bg-gray-50 transition-colors">
                                       <td className="px-5 py-3 font-semibold text-gray-800">{key}</td>
                                       <td className="px-4 py-3 text-right text-gray-700 font-mono tabular-nums">{row.total_leads}</td>
-                                      <td className="px-4 py-3 text-right text-gray-700 font-mono tabular-nums">{row.avg_score ?? '—'}</td>
+                                      <td className="px-4 py-3 text-right text-gray-700 font-mono tabular-nums">{row.avg_score ?? 'â€”'}</td>
                                       <td className="px-4 py-3 text-right">
                                         <span className={`font-mono tabular-nums ${cr >= 80 ? 'text-green-600' : cr >= 50 ? 'text-orange-500' : 'text-red-500'}`}>
                                           {cr}%
                                         </span>
                                       </td>
                                       <td className="px-4 py-3 text-right text-gray-500 font-mono tabular-nums">
-                                        {row.avg_response_hrs ? `${row.avg_response_hrs}h` : '—'}
+                                        {row.avg_response_hrs ? `${row.avg_response_hrs}h` : 'â€”'}
                                       </td>
                                       <td className="px-4 py-3 text-right">
                                         <span className={`font-mono tabular-nums ${convR >= 20 ? 'text-green-600' : 'text-gray-500'}`}>
@@ -21936,7 +21936,7 @@ export default function AttorneyDashboard() {
                         <input
                           value={officeModalData.name}
                           onChange={e => setOfficeModalData(p => ({ ...p, name: e.target.value }))}
-                          placeholder="e.g. New York — Downtown"
+                          placeholder="e.g. New York â€” Downtown"
                           className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300" />
                       </div>
                       <div className="grid grid-cols-2 gap-3">
@@ -21950,9 +21950,9 @@ export default function AttorneyDashboard() {
                               setOfficeModalData(p => ({ ...p, state_code: code, state: fullName }));
                             }}
                             className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300 bg-white">
-                            <option value="">— Select —</option>
+                            <option value="">â€” Select â€”</option>
                             {US_STATES.map(([code, name]) => (
-                              <option key={code} value={code}>{code} — {name}</option>
+                              <option key={code} value={code}>{code} â€” {name}</option>
                             ))}
                           </select>
                         </div>
@@ -22002,7 +22002,7 @@ export default function AttorneyDashboard() {
                           value={officeModalData.overflow_office_id}
                           onChange={e => setOfficeModalData(p => ({ ...p, overflow_office_id: e.target.value }))}
                           className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-300 bg-white">
-                          <option value="">— No overflow —</option>
+                          <option value="">â€” No overflow â€”</option>
                           {enterpriseOffices
                             .filter(o => String(o.id) !== String(officeEditId))
                             .map(o => <option key={o.id} value={String(o.id)}>{o.name}{o.state_code ? ` (${o.state_code})` : ''}</option>)}
@@ -22018,7 +22018,7 @@ export default function AttorneyDashboard() {
                         disabled={!officeModalData.name.trim() || officeSaving}
                         onClick={saveOffice}
                         className="flex items-center gap-2 bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-white text-sm font-bold px-5 py-2 rounded-xl transition-colors">
-                        {officeSaving ? <><Loader size={13} className="animate-spin" /> Saving…</> : (officeModalMode === 'edit' ? 'Save Changes' : 'Create Office')}
+                        {officeSaving ? <><Loader size={13} className="animate-spin" /> Savingâ€¦</> : (officeModalMode === 'edit' ? 'Save Changes' : 'Create Office')}
                       </button>
                     </div>
                   </div>

@@ -3,27 +3,27 @@ import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
 import SalesChatWidget from '../components/SalesChatWidget.jsx';
 
 const INDUSTRIES = [
-  { id: 'law',          icon: '⚖️', name: 'Law Firms',           headline: 'Automate Client Intake and Case Workflows',         services: ['AI Phone Answering', 'Client Intake', 'Appointment Scheduling', 'Document Collection', 'CRM Updates', 'Reminder Texts', 'Lead Follow-Up', 'Billing Reminders'] },
-  { id: 'medical',      icon: '🏥', name: 'Medical Offices',      headline: 'Reduce Front Desk Work',                             services: ['Appointment Scheduling', 'Patient Reminders', 'Insurance Intake', 'Missed-Call Follow-Up', 'Prescription Refill Requests', 'Patient Forms', 'Billing Reminders'] },
-  { id: 'dental',       icon: '🦷', name: 'Dental Offices',       headline: 'Fill Your Schedule Automatically',                   services: ['Appointment Booking', 'Recall Reminders', 'Missed Appointment Follow-Up', 'Insurance Verification', 'Review Requests'] },
-  { id: 'contractors',  icon: '🔨', name: 'Contractors',          headline: 'Stop Losing Leads',                                  services: ['Lead Capture', 'Estimate Requests', 'Appointment Scheduling', 'Quote Follow-Up', 'Invoice Reminders', 'Customer Updates'] },
-  { id: 'electricians', icon: '⚡', name: 'Electricians',         headline: 'Never Miss an Emergency Call',                       services: ['Emergency Dispatch', 'Scheduling', 'Quote Automation', 'Payment Reminders', 'Review Requests'] },
-  { id: 'plumbers',     icon: '🔧', name: 'Plumbers',             headline: 'Answer Every Call, Win Every Job',                   services: ['Emergency Calls', 'Estimate Requests', 'Appointment Reminders', 'Customer Follow-Up'] },
-  { id: 'hvac',         icon: '❄️', name: 'HVAC',                 headline: 'Keep Customers Coming Back Every Season',            services: ['Maintenance Reminders', 'Seasonal Campaigns', 'Scheduling', 'Invoice Automation', 'Membership Renewals'] },
-  { id: 'roofing',      icon: '🏠', name: 'Roofing',              headline: 'Capture Every Storm Lead',                           services: ['Storm Lead Capture', 'Inspection Scheduling', 'Estimate Follow-Up', 'Insurance Claim Reminders'] },
-  { id: 'realestate',   icon: '🏡', name: 'Real Estate',          headline: 'Never Miss Another Buyer or Seller',                 services: ['Lead Qualification', 'Showing Appointments', 'Automated Follow-Up', 'SMS Campaigns', 'Document Reminders'] },
-  { id: 'insurance',    icon: '🛡️', name: 'Insurance',            headline: 'Retain More Clients, Write More Policies',           services: ['Quote Requests', 'Renewal Reminders', 'Claims Updates', 'New Policy Onboarding'] },
-  { id: 'financial',    icon: '💼', name: 'Financial Advisors',   headline: 'Spend More Time Advising, Less Time Scheduling',     services: ['Appointment Scheduling', 'Client Reminders', 'Document Collection', 'Annual Review Scheduling'] },
-  { id: 'restaurants',  icon: '🍽️', name: 'Restaurants',          headline: 'Fill Tables and Build Loyalty Automatically',        services: ['Reservations', 'Catering Requests', 'Review Requests', 'Loyalty Messages', 'Online Ordering Support'] },
-  { id: 'autorepair',   icon: '🚗', name: 'Auto Repair',          headline: 'Keep Bays Full and Customers Coming Back',           services: ['Appointment Scheduling', 'Estimate Approval', 'Vehicle Status Updates', 'Maintenance Reminders'] },
-  { id: 'beauty',       icon: '💅', name: 'Beauty & Spas',        headline: 'Fill Your Book Without Lifting a Finger',            services: ['Appointment Booking', 'Cancellation Filling', 'Membership Reminders', 'Birthday Promotions'] },
-  { id: 'fitness',      icon: '💪', name: 'Fitness Centers',      headline: 'Grow Membership on Autopilot',                       services: ['Membership Follow-Up', 'Class Scheduling', 'Payment Reminders', 'Trial Member Nurturing'] },
-  { id: 'property',     icon: '🏢', name: 'Property Management',  headline: 'Manage More Units With Less Work',                   services: ['Maintenance Requests', 'Tenant Communication', 'Rent Reminders', 'Vendor Coordination'] },
-  { id: 'homeservices', icon: '🧹', name: 'Home Services',        headline: 'Book More Jobs, Chase Less Paper',                   services: ['Scheduling', 'Route Planning', 'Estimates', 'Follow-Up', 'Payment Reminders'] },
-  { id: 'retail',       icon: '🛍️', name: 'Retail Stores',        headline: 'Sell More With Less Staff Time',                     services: ['Customer Support', 'Inventory Alerts', 'Order Updates', 'Loyalty Campaigns'] },
-  { id: 'manufacturing',icon: '🏭', name: 'Manufacturing',        headline: 'Automate the Back Office',                           services: ['Production Notifications', 'Vendor Communication', 'Inventory Tracking', 'Purchase Order Workflows'] },
-  { id: 'funeral',      icon: '🕊️', name: 'Funeral Homes',        headline: 'Support Families With Care and Precision',           services: ['Arrangement Scheduling', 'Family Document Collection', 'Payment Reminders', 'Memorial Information'] },
-  { id: 'nonprofits',   icon: '❤️', name: 'Nonprofits',           headline: 'Do More Good With Less Overhead',                    services: ['Volunteer Scheduling', 'Donation Follow-Up', 'Event Registration', 'Email Campaigns'] },
+  { id: 'law',          icon: 'âš–ï¸', name: 'Law Firms',           headline: 'Automate Client Intake and Case Workflows',         services: ['AI Phone Answering', 'Client Intake', 'Appointment Scheduling', 'Document Collection', 'CRM Updates', 'Reminder Texts', 'Lead Follow-Up', 'Billing Reminders'] },
+  { id: 'medical',      icon: 'ðŸ¥', name: 'Medical Offices',      headline: 'Reduce Front Desk Work',                             services: ['Appointment Scheduling', 'Patient Reminders', 'Insurance Intake', 'Missed-Call Follow-Up', 'Prescription Refill Requests', 'Patient Forms', 'Billing Reminders'] },
+  { id: 'dental',       icon: 'ðŸ¦·', name: 'Dental Offices',       headline: 'Fill Your Schedule Automatically',                   services: ['Appointment Booking', 'Recall Reminders', 'Missed Appointment Follow-Up', 'Insurance Verification', 'Review Requests'] },
+  { id: 'contractors',  icon: 'ðŸ”¨', name: 'Contractors',          headline: 'Stop Losing Leads',                                  services: ['Lead Capture', 'Estimate Requests', 'Appointment Scheduling', 'Quote Follow-Up', 'Invoice Reminders', 'Customer Updates'] },
+  { id: 'electricians', icon: 'âš¡', name: 'Electricians',         headline: 'Never Miss an Emergency Call',                       services: ['Emergency Dispatch', 'Scheduling', 'Quote Automation', 'Payment Reminders', 'Review Requests'] },
+  { id: 'plumbers',     icon: 'ðŸ”§', name: 'Plumbers',             headline: 'Answer Every Call, Win Every Job',                   services: ['Emergency Calls', 'Estimate Requests', 'Appointment Reminders', 'Customer Follow-Up'] },
+  { id: 'hvac',         icon: 'â„ï¸', name: 'HVAC',                 headline: 'Keep Customers Coming Back Every Season',            services: ['Maintenance Reminders', 'Seasonal Campaigns', 'Scheduling', 'Invoice Automation', 'Membership Renewals'] },
+  { id: 'roofing',      icon: 'ðŸ ', name: 'Roofing',              headline: 'Capture Every Storm Lead',                           services: ['Storm Lead Capture', 'Inspection Scheduling', 'Estimate Follow-Up', 'Insurance Claim Reminders'] },
+  { id: 'realestate',   icon: 'ðŸ¡', name: 'Real Estate',          headline: 'Never Miss Another Buyer or Seller',                 services: ['Lead Qualification', 'Showing Appointments', 'Automated Follow-Up', 'SMS Campaigns', 'Document Reminders'] },
+  { id: 'insurance',    icon: 'ðŸ›¡ï¸', name: 'Insurance',            headline: 'Retain More Clients, Write More Policies',           services: ['Quote Requests', 'Renewal Reminders', 'Claims Updates', 'New Policy Onboarding'] },
+  { id: 'financial',    icon: 'ðŸ’¼', name: 'Financial Advisors',   headline: 'Spend More Time Advising, Less Time Scheduling',     services: ['Appointment Scheduling', 'Client Reminders', 'Document Collection', 'Annual Review Scheduling'] },
+  { id: 'restaurants',  icon: 'ðŸ½ï¸', name: 'Restaurants',          headline: 'Fill Tables and Build Loyalty Automatically',        services: ['Reservations', 'Catering Requests', 'Review Requests', 'Loyalty Messages', 'Online Ordering Support'] },
+  { id: 'autorepair',   icon: 'ðŸš—', name: 'Auto Repair',          headline: 'Keep Bays Full and Customers Coming Back',           services: ['Appointment Scheduling', 'Estimate Approval', 'Vehicle Status Updates', 'Maintenance Reminders'] },
+  { id: 'beauty',       icon: 'ðŸ’…', name: 'Beauty & Spas',        headline: 'Fill Your Book Without Lifting a Finger',            services: ['Appointment Booking', 'Cancellation Filling', 'Membership Reminders', 'Birthday Promotions'] },
+  { id: 'fitness',      icon: 'ðŸ’ª', name: 'Fitness Centers',      headline: 'Grow Membership on Autopilot',                       services: ['Membership Follow-Up', 'Class Scheduling', 'Payment Reminders', 'Trial Member Nurturing'] },
+  { id: 'property',     icon: 'ðŸ¢', name: 'Property Management',  headline: 'Manage More Units With Less Work',                   services: ['Maintenance Requests', 'Tenant Communication', 'Rent Reminders', 'Vendor Coordination'] },
+  { id: 'homeservices', icon: 'ðŸ§¹', name: 'Home Services',        headline: 'Book More Jobs, Chase Less Paper',                   services: ['Scheduling', 'Route Planning', 'Estimates', 'Follow-Up', 'Payment Reminders'] },
+  { id: 'retail',       icon: 'ðŸ›ï¸', name: 'Retail Stores',        headline: 'Sell More With Less Staff Time',                     services: ['Customer Support', 'Inventory Alerts', 'Order Updates', 'Loyalty Campaigns'] },
+  { id: 'manufacturing',icon: 'ðŸ­', name: 'Manufacturing',        headline: 'Automate the Back Office',                           services: ['Production Notifications', 'Vendor Communication', 'Inventory Tracking', 'Purchase Order Workflows'] },
+  { id: 'funeral',      icon: 'ðŸ•Šï¸', name: 'Funeral Homes',        headline: 'Support Families With Care and Precision',           services: ['Arrangement Scheduling', 'Family Document Collection', 'Payment Reminders', 'Memorial Information'] },
+  { id: 'nonprofits',   icon: 'â¤ï¸', name: 'Nonprofits',           headline: 'Do More Good With Less Overhead',                    services: ['Volunteer Scheduling', 'Donation Follow-Up', 'Event Registration', 'Email Campaigns'] },
 ];
 
 const INTEGRATIONS = ['Microsoft 365', 'Google Workspace', 'QuickBooks', 'Square', 'Stripe', 'Salesforce', 'HubSpot', 'GoHighLevel', 'Twilio', 'Gmail', 'Outlook', 'Google Calendar', 'Zapier', 'Make', '+ Thousands More'];
@@ -65,7 +65,7 @@ export default function LandingPage() {
               Free Consultation
             </a>
             <button onClick={() => setMobileMenuOpen(o => !o)} className="md:hidden p-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition-colors">
-              <span className="text-lg leading-none">{mobileMenuOpen ? '✕' : '☰'}</span>
+              <span className="text-lg leading-none">{mobileMenuOpen ? 'âœ•' : 'â˜°'}</span>
             </button>
           </div>
         </div>
@@ -91,7 +91,7 @@ export default function LandingPage() {
              style={{ background: 'radial-gradient(ellipse, rgba(6,182,212,0.12) 0%, transparent 70%)' }} />
         <div className="relative max-w-4xl mx-auto">
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-cyan-950/80 border border-cyan-800/50 text-cyan-400 text-xs font-semibold tracking-wide mb-6">
-            ⚡ AI AUTOMATION FOR EVERY INDUSTRY
+            âš¡ AI AUTOMATION FOR EVERY INDUSTRY
           </div>
           <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black leading-tight tracking-tight mb-6">
             We Automate Your Business to{' '}
@@ -105,7 +105,7 @@ export default function LandingPage() {
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
             <a href="#consultation"
                className="flex items-center justify-center gap-2 px-7 py-3.5 text-sm font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl transition-colors shadow-lg shadow-cyan-900/30">
-              Get a Free Automation Review →
+              Get a Free Automation Review â†’
             </a>
             <a href="#industries"
                className="flex items-center justify-center gap-2 px-7 py-3.5 text-sm font-semibold text-gray-300 border border-gray-700 hover:border-gray-500 hover:text-white rounded-xl transition-colors">
@@ -132,9 +132,9 @@ export default function LandingPage() {
           <h2 className="text-3xl sm:text-4xl font-black tracking-tight mb-12">Three Questions Every Business Owner Asks</h2>
           <div className="grid md:grid-cols-3 gap-6">
             {[
-              { icon: '🎯', title: 'Who is this for?', body: "Any business that takes calls, books appointments, follows up with customers, or drowns in repetitive tasks. Law firms, contractors, medical offices, restaurants, retail — if you're doing it manually, we can automate it." },
-              { icon: '⚙️', title: 'What do we automate?', body: 'Phone answering, lead capture, appointment scheduling, customer follow-up, document collection, invoice reminders, CRM updates, review requests — and thousands of custom workflows specific to your business.' },
-              { icon: '📈', title: 'What results do you get?', body: "Fewer missed leads. Less time on the phone. Lower staffing costs. Customers who feel taken care of without you lifting a finger. More revenue from the same amount of work." },
+              { icon: 'ðŸŽ¯', title: 'Who is this for?', body: "Any business that takes calls, books appointments, follows up with customers, or drowns in repetitive tasks. Law firms, contractors, medical offices, restaurants, retail â€” if you're doing it manually, we can automate it." },
+              { icon: 'âš™ï¸', title: 'What do we automate?', body: 'Phone answering, lead capture, appointment scheduling, customer follow-up, document collection, invoice reminders, CRM updates, review requests â€” and thousands of custom workflows specific to your business.' },
+              { icon: 'ðŸ“ˆ', title: 'What results do you get?', body: "Fewer missed leads. Less time on the phone. Lower staffing costs. Customers who feel taken care of without you lifting a finger. More revenue from the same amount of work." },
             ].map(({ icon, title, body }) => (
               <div key={title} className="bg-gray-900 border border-white/5 rounded-2xl p-7 relative overflow-hidden">
                 <div className="absolute top-0 left-0 right-0 h-0.5 bg-gradient-to-r from-cyan-500 to-violet-600" />
@@ -191,9 +191,9 @@ export default function LandingPage() {
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
             {[
               { n: '1', title: 'Free Consultation', body: "We talk about your business, what's taking too long, and where you're losing leads or revenue. No pressure, no sales pitch." },
-              { n: '2', title: 'We Build Your Automation', body: "We design and build a custom automation system around your exact business — your tools, your workflows, your customers." },
+              { n: '2', title: 'We Build Your Automation', body: "We design and build a custom automation system around your exact business â€” your tools, your workflows, your customers." },
               { n: '3', title: 'We Install It', body: "We connect everything and turn it on. You don't touch any code or tech. We handle all of it." },
-              { n: '4', title: 'We Monitor and Improve', body: "We watch it run, fix anything that breaks, and keep making it better. You get results — we do the work." },
+              { n: '4', title: 'We Monitor and Improve', body: "We watch it run, fix anything that breaks, and keep making it better. You get results â€” we do the work." },
             ].map(({ n, title, body }) => (
               <div key={n} className="bg-gray-900 border border-white/5 rounded-2xl p-7">
                 <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-cyan-500 to-violet-600 flex items-center justify-center font-black text-lg text-white mb-5">{n}</div>
@@ -210,7 +210,7 @@ export default function LandingPage() {
         <div className="max-w-6xl mx-auto">
           <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-3">We Connect With Everything</p>
           <h2 className="text-3xl sm:text-4xl font-black tracking-tight mb-3">Your Tools. Your Software. Already Connected.</h2>
-          <p className="text-gray-400 max-w-xl mx-auto mb-10">We integrate with the software you already use — no switching, no learning curve.</p>
+          <p className="text-gray-400 max-w-xl mx-auto mb-10">We integrate with the software you already use â€” no switching, no learning curve.</p>
           <div className="flex flex-wrap gap-3 justify-center">
             {INTEGRATIONS.map(name => (
               <div key={name} className="px-4 py-2 bg-gray-950 border border-white/5 rounded-lg text-sm font-semibold text-gray-400">{name}</div>
@@ -227,9 +227,9 @@ export default function LandingPage() {
           <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-4">Get Started</p>
           <h2 className="text-3xl sm:text-4xl font-black tracking-tight mb-4">Book Your Free Automation Consultation</h2>
           <p className="text-gray-400 text-lg mb-10">Tell us about your business. We'll show you exactly what we'd automate and what it would save you. Free, no obligation, no tech knowledge required.</p>
-          <a href="mailto:sales@myintakeai.com"
+          <a href="mailto:sales@brantvale.com"
              className="inline-flex items-center gap-2 px-8 py-4 text-base font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl transition-colors shadow-lg shadow-cyan-900/30">
-            Book My Free Consultation →
+            Book My Free Consultation â†’
           </a>
           <p className="mt-5 text-sm text-gray-600">Or call us: <a href="tel:+15126768893" className="text-gray-400 hover:text-white transition-colors">(512) 676-8893</a></p>
         </div>
@@ -242,14 +242,14 @@ export default function LandingPage() {
             <div className="w-6 h-6 rounded bg-violet-600 flex items-center justify-center font-black text-white text-xs">AI</div>
             <span className="font-bold text-white">IntakeAI</span>
           </div>
-          <p className="text-xs text-gray-600">© {new Date().getFullYear()} IntakeAI. All rights reserved.</p>
+          <p className="text-xs text-gray-600">Â© {new Date().getFullYear()} IntakeAI. All rights reserved.</p>
           <div className="flex flex-wrap justify-center gap-4 text-xs text-gray-600">
             <a href="/policy" className="hover:text-white transition-colors">Privacy Policy</a>
             <a href="/terms" className="hover:text-white transition-colors">Terms</a>
             <a href="/sms-consent" className="hover:text-white transition-colors">SMS Policy</a>
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
             <a href="tel:+18445265845" className="hover:text-white transition-colors">(844) 526-5845</a>
-            <a href="mailto:sales@myintakeai.com" className="hover:text-white transition-colors">sales@myintakeai.com</a>
+            <a href="mailto:sales@brantvale.com" className="hover:text-white transition-colors">sales@brantvale.com</a>
           </div>
         </div>
         <p className="max-w-6xl mx-auto px-5 mt-4 text-center text-xs text-gray-600">
@@ -259,7 +259,7 @@ export default function LandingPage() {
 
       {/* Mobile bottom nav */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-gray-950/95 backdrop-blur border-t border-white/10 flex items-center justify-around px-2 py-2">
-        {[['/', '🏠', 'Home'], ['#industries', '🏢', 'Industries'], ['#how-it-works', '⚙️', 'How It Works'], ['#consultation', '📞', 'Contact']].map(([href, icon, label]) => (
+        {[['/', 'ðŸ ', 'Home'], ['#industries', 'ðŸ¢', 'Industries'], ['#how-it-works', 'âš™ï¸', 'How It Works'], ['#consultation', 'ðŸ“ž', 'Contact']].map(([href, icon, label]) => (
           <a key={href} href={href}
              className="flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-xl text-gray-400 hover:text-cyan-400 transition-colors min-w-0">
             <span className="text-base leading-none">{icon}</span>
