@@ -77,7 +77,7 @@ export default function AttorneyVerify() {
           <div className="w-9 h-9 rounded-xl bg-violet-600 flex items-center justify-center">
             <Scale size={18} className="text-white" />
           </div>
-          <span className="text-xl font-bold text-gray-900">IntakeAI</span>
+          <span className="text-xl font-bold text-gray-900">Brantvale</span>
         </div>
 
         <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-8 text-center">

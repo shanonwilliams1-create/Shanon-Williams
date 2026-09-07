@@ -57,7 +57,7 @@ class Settings(BaseSettings):
     attorney_email: str = ""
     firm_name: str = "Our Law Firm"
 
-    # ── IntakeAI sales lead notifications ─────────────────────────────
+    # ── Brantvale sales lead notifications ─────────────────────────────
     sales_email: str = ""
 
     # ── Rate limiting ────────────────────────────────────────────────

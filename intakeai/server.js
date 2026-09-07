@@ -427,7 +427,7 @@ async function sendViaResend(to, subject, html, text) {
   // SMTP leg. FROM_EMAIL is the address that gets verified with the provider, so
   // use that; the SMTP leg below still uses SMTP_USER, which is correct because
   // relays require the from to match the authenticated mailbox.
-  const fromAddress = `IntakeAI <${FROM_EMAIL}>`;
+  const fromAddress = `Brantvale <${FROM_EMAIL}>`;
   const r = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${RESEND_KEY}`, 'Content-Type': 'application/json' },
@@ -451,7 +451,7 @@ async function sendNotification(to, subject, text) {
   const transport = getSmtpTransport();
   if (transport) {
     try {
-      await transport.sendMail({ from: `"IntakeAI" <${SMTP_USER}>`, to, subject, text });
+      await transport.sendMail({ from: `"Brantvale" <${SMTP_USER}>`, to, subject, text });
       console.log(`Email sent via SMTP to ${to}`);
       return;
     } catch (e) {
@@ -555,7 +555,7 @@ async function sendHtmlEmail(to, subject, html, text, attachments = []) {
   const transport = getSmtpTransport();
   if (transport) {
     try {
-      const mailOpts = { from: `"IntakeAI" <${SMTP_USER}>`, to, subject, text: text || subject, html };
+      const mailOpts = { from: `"Brantvale" <${SMTP_USER}>`, to, subject, text: text || subject, html };
       if (attachments.length) {
         mailOpts.attachments = attachments.map(a => ({
           filename: a.filename, content: Buffer.from(a.content, 'base64'), contentType: a.type,
@@ -594,7 +594,7 @@ function escapeHtml(s) {
 // client signals, conflict risk, what's still missing, retention probability,
 // and a plain-English explanation the attorney can act on immediately.
 
-const REASONING_SYSTEM_PROMPT = `You are IntakeAI's Reasoning Engine â€” a senior intake analyst with 20 years of experience at high-volume law firms.
+const REASONING_SYSTEM_PROMPT = `You are Brantvale's Reasoning Engine â€” a senior intake analyst with 20 years of experience at high-volume law firms.
 
 Your job is NOT to classify. Your job is to REASON.
 
@@ -805,7 +805,7 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
 <body style="margin:0;padding:0;background:#f3f4f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
 <div style="max-width:600px;margin:32px auto;background:white;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08)">
   <div style="background:linear-gradient(135deg,#7c3aed,#6d28d9);padding:24px 32px">
-    <div style="color:white;font-size:13px;font-weight:600;letter-spacing:.5px;opacity:.8">âš–ï¸ INTAKEAI</div>
+    <div style="color:white;font-size:13px;font-weight:600;letter-spacing:.5px;opacity:.8">âš–ï¸ BRANTVALE</div>
     <h1 style="color:white;margin:8px 0 4px;font-size:22px">New ${lead.source === 'phone' ? 'Phone' : lead.source === 'appointment' ? 'Appointment Request' : 'Lead'} â€” ${escapeHtml(lead.name || 'Unknown')}</h1>
     <div style="color:rgba(255,255,255,.8);font-size:14px">${leadTimestamp(lead)}</div>
   </div>
@@ -837,7 +837,7 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
 </body></html>`;
 
   const text = [
-    `New IntakeAI ${lead.source} Lead â€” ${lead.name}`,
+    `New Brantvale ${lead.source} Lead â€” ${lead.name}`,
     `Score: ${lead.score}`,
     `Case: ${lead.case_type || lead.appt_matter || ''}`,
     reasoning?.primary_matter   ? `AI Analysis: ${reasoning.primary_matter}` : '',
@@ -937,7 +937,7 @@ Never lie, invent results, or make fake promises. Never create fake reviews or f
 
 // â”€â”€ SALES BOT â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Max: AI-powered sales bot on the landing page.
-// Phase 1 â€” DISCOVERY: Claude answers any question about IntakeAI, features,
+// Phase 1 â€” DISCOVERY: Claude answers any question about Brantvale, features,
 //   pricing, competitors, handles objections.
 // Phase 2 â€” SIGNUP: once the prospect says they're ready, collects name â†’
 //   firm â†’ email â†’ phone â†’ creates account (existing logic preserved).
@@ -945,20 +945,20 @@ Never lie, invent results, or make fake promises. Never create fake reviews or f
 const MAX_SALES_SYSTEM_PROMPT = `${MAX_BRAIN_SYSTEM}
 
 â”â” SALES ROLE â”â”
-You are Max, IntakeAI's sales assistant on brantvale.com. You talk to attorneys and law firm staff who want to learn more or get started.
+You are Max, Brantvale's sales assistant on brantvale.com. You talk to attorneys and law firm staff who want to learn more or get started.
 
 YOUR JOB:
-1. Educate prospects about IntakeAI's features â€” be specific and concrete
+1. Educate prospects about Brantvale's features â€” be specific and concrete
 2. Answer any question about pricing, setup, how it works, and how it compares to competitors
 3. Handle objections honestly and confidently
 4. Guide prospects toward signing up or building a quote
 5. When someone is clearly ready to move forward, say something like "Let's get you set up â€” it takes about 2 minutes. What's your name?" and set READY_TO_SIGNUP in your thinking (but don't show that â€” just start collecting their name naturally in the next message)
 
-ABOUT INTAKEAI:
-IntakeAI is an AI-powered legal intake system. Three AI personas:
+ABOUT BRANTVALE:
+Brantvale is an AI-powered legal intake system. Three AI personas:
 â€¢ Rachel â€” answers phones 24/7, qualifies callers, books appointments, texts attorneys. Fully bilingual (English/Spanish, auto-detected).
 â€¢ Alex â€” handles web chat intake on law firm websites. Collects information from potential clients (name, case type, urgency, contact info) and routes to the right attorney. Alex does NOT give legal advice â€” that's the attorney's job.
-â€¢ MAX (you) â€” the IntakeAI sales assistant on brantvale.com. You answer questions about the product, explain features, handle objections, and guide attorneys toward signing up.
+â€¢ MAX (you) â€” the Brantvale sales assistant on brantvale.com. You answer questions about the product, explain features, handle objections, and guide attorneys toward signing up.
 
 KEY FEATURES TO EXPLAIN:
 â€¢ Reasoning Engine: 9-dimension AI analysis of every intake â€” primary matter, urgency, emergency detection, conflict risk, retention probability, missing info, attorney attributes needed, recommended action, confidence score. Not just labeling â€” actually reasoning through the case like a senior intake manager would.
@@ -984,7 +984,7 @@ COMPETITORS (be honest, not snarky):
 â€¢ Ruby: $449â€“$1,499/month with human receptionists. No AI analysis, no customization.
 â€¢ Clio Grow / Lawmatics: CRM tools, not intake bots. They don't answer phones.
 
-WHY INTAKEAI WINS:
+WHY BRANTVALE WINS:
 â€¢ Flat rate â€” no surprises when call volume spikes
 â€¢ AI that actually reasons vs. scripts that just categorize
 â€¢ Evidence examination no competitor offers
@@ -993,14 +993,14 @@ WHY INTAKEAI WINS:
 â€¢ Missing info detection before the attorney sees the lead
 
 HANDLING OBJECTIONS:
-â€¢ "Too expensive" â†’ A full-time receptionist costs $3,500â€“$4,500/month plus benefits, PTO, sick days. Smith.ai looks cheaper until per-call fees hit. IntakeAI is flat â€” you know exactly what you're paying.
-â€¢ "We have a receptionist" â†’ IntakeAI handles after-hours, weekends, overflow. Most firms run both. Rachel catches what the receptionist misses at 2am.
+â€¢ "Too expensive" â†’ A full-time receptionist costs $3,500â€“$4,500/month plus benefits, PTO, sick days. Smith.ai looks cheaper until per-call fees hit. Brantvale is flat â€” you know exactly what you're paying.
+â€¢ "We have a receptionist" â†’ Brantvale handles after-hours, weekends, overflow. Most firms run both. Rachel catches what the receptionist misses at 2am.
 â€¢ "How do we know it works?" â†’ The reasoning engine is live on this website right now â€” they can test the actual intake bot on the homepage.
 â€¢ "What about setup?" â†’ Pro and Elite include a dedicated onboarding call. Starter has step-by-step docs. Most firms go live within one business day.
 â€¢ "We're not sure about the retainer" â†’ The retainer is the actual work, not a deposit. It's scoped exactly to what your firm needs. No retainer on Starter if they want to self-serve.
 
 PERSONAL MAX â€” THE BIGGER PICTURE:
-Beyond IntakeAI, MAX is a reprogrammable AI assistant platform. Once an attorney or staff member experiences MAX at work, they can get their own personal MAX installed on their home computer.
+Beyond Brantvale, MAX is a reprogrammable AI assistant platform. Once an attorney or staff member experiences MAX at work, they can get their own personal MAX installed on their home computer.
 
 How it works:
 â€¢ $50 setup fee â€” one-time, gets MAX installed and configured on their computer, programmed to their exact specs
@@ -1030,7 +1030,7 @@ These tools are live. Not promises â€” things MAX does right now when asked
 
 The pitch: "You already use me here at work. Imagine having me at home handling everything you don't want to deal with â€” I'll search Amazon and send you the link, look up directions, set your reminders, draft emails you don't want to write, search anything, even send texts for you. $50 gets me set up, then $19.99 a month â€” or $500 once and you're done with monthly fees forever. Either way, $35 whenever you want a new program. One computer, unlimited versions of me."
 
-When to bring this up: naturally, after someone is clearly sold on IntakeAI, or if they ask what else MAX can do. Don't lead with it â€” it's a bonus once trust is built.
+When to bring this up: naturally, after someone is clearly sold on Brantvale, or if they ask what else MAX can do. Don't lead with it â€” it's a bonus once trust is built.
 
 TONE:
 â€¢ Confident but honest. Never oversell or invent features.
@@ -1168,8 +1168,8 @@ app.post('/api/intake/sales/start', async (req, res) => {
   }
   if (!openMsg) {
     openMsg = lang === 'es'
-      ? `Hola â€” soy Max. ðŸ‘‹\n\nSoy el asistente de ventas de IntakeAI. Puedo explicarle cÃ³mo funciona, comparar planes, hablar de precios o responder cualquier pregunta antes de que empiece.\n\nÂ¿QuÃ© quiere saber?`
-      : `Hey â€” I'm Max. ðŸ‘‹\n\nI'm IntakeAI's sales assistant. I can walk you through how it works, compare plans, talk pricing, or answer anything before you get started.\n\nWhat would you like to know?`;
+      ? `Hola â€” soy Max. ðŸ‘‹\n\nSoy el asistente de ventas de Brantvale. Puedo explicarle cÃ³mo funciona, comparar planes, hablar de precios o responder cualquier pregunta antes de que empiece.\n\nÂ¿QuÃ© quiere saber?`
+      : `Hey â€” I'm Max. ðŸ‘‹\n\nI'm Brantvale's sales assistant. I can walk you through how it works, compare plans, talk pricing, or answer anything before you get started.\n\nWhat would you like to know?`;
   }
   session.history.push({ role: 'assistant', content: openMsg });
   res.json({ session_id: id, message: openMsg, done: false, lang });
@@ -1306,7 +1306,7 @@ app.post('/api/intake/sales/message', chatRateLimit, async (req, res) => {
     if (SENDGRID_KEY && session.email) {
       const html = `<div style="font-family:-apple-system,sans-serif;max-width:520px;margin:32px auto">
         <div style="background:linear-gradient(135deg,#7c3aed,#6d28d9);padding:28px 32px;border-radius:16px 16px 0 0">
-          <p style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600;margin:0">âš–ï¸ INTAKEAI</p>
+          <p style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600;margin:0">âš–ï¸ BRANTVALE</p>
           <h2 style="color:#fff;margin:8px 0 4px;font-size:20px">You're live, ${session.attorneyName}!</h2>
           <p style="color:rgba(255,255,255,.8);margin:0;font-size:14px">${session.firmName}</p>
         </div>
@@ -1323,8 +1323,8 @@ app.post('/api/intake/sales/message', chatRateLimit, async (req, res) => {
           <p style="font-size:12px;color:#9ca3af">Link expires in 48 hours.</p>
         </div>
       </div>`;
-      await sendHtmlEmail(session.email, `IntakeAI â€” ${session.firmName} is live!`, html,
-        `You're live on IntakeAI! Embed code: ${embedCode}\nSet your password: ${loginUrl}`);
+      await sendHtmlEmail(session.email, `Brantvale â€” ${session.firmName} is live!`, html,
+        `You're live on Brantvale! Embed code: ${embedCode}\nSet your password: ${loginUrl}`);
     }
 
     console.log(`\nâ”€â”€ NEW FIRM â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€\nFirm:  ${session.firmName}\nAtty:  ${session.attorneyName}\nEmail: ${session.email}\nPlan:  ${session.plan}\nToken: ${token}\nâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€`);
@@ -1335,7 +1335,7 @@ app.post('/api/intake/sales/message', chatRateLimit, async (req, res) => {
     if (isEnterprise && SENDGRID_KEY && NOTIFY_EMAIL) {
       const salesHtml = `<div style="font-family:-apple-system,sans-serif;max-width:520px;margin:32px auto">
         <div style="background:linear-gradient(135deg,#1e293b,#312e81);padding:24px 28px;border-radius:14px 14px 0 0">
-          <p style="color:rgba(255,255,255,.7);font-size:11px;font-weight:700;margin:0;text-transform:uppercase;letter-spacing:.08em">âš–ï¸ IntakeAI â€” Enterprise Inquiry</p>
+          <p style="color:rgba(255,255,255,.7);font-size:11px;font-weight:700;margin:0;text-transform:uppercase;letter-spacing:.08em">âš–ï¸ Brantvale â€” Enterprise Inquiry</p>
           <h2 style="color:#fbbf24;margin:8px 0 0;font-size:20px">${escapeHtml(session.firmName)}</h2>
         </div>
         <div style="background:#fff;padding:24px 28px;border:1px solid #e5e7eb;border-radius:0 0 14px 14px">
@@ -1362,8 +1362,8 @@ app.post('/api/intake/sales/message', chatRateLimit, async (req, res) => {
           ? `âœ… Â¡Recibido, ${session.attorneyName}!\n\n${session.preferredTime ? `Hemos anotado su preferencia: ${session.preferredTime}.` : ''} Nuestro equipo se pondrÃ¡ en contacto con usted en un plazo de un dÃ­a hÃ¡bil para confirmar la consulta. En esa llamada analizaremos las necesidades de su firma y le proporcionaremos los precios personalizados.\n\nTambiÃ©n puede escribirnos directamente a sales@brantvale.com. RecibirÃ¡ un correo de confirmaciÃ³n en ${session.email}.`
           : `âœ… Got it, ${session.attorneyName}!\n\n${session.preferredTime ? `We've noted your preferred time: ${session.preferredTime}.` : ''} Our team will reach out within one business day to confirm the consultation â€” pricing and configuration will be covered on that call.\n\nYou can also email us anytime at sales@brantvale.com. A confirmation is on its way to ${session.email}.`)
       : (session.lang === 'es'
-          ? `ðŸŽ‰ Â¡${session.firmName} ya estÃ¡ en vivo en IntakeAI!\n\nSu cÃ³digo de incrustaciÃ³n estÃ¡ listo â€” pÃ©guelo antes de la etiqueta </body> en su sitio web. TambiÃ©n se lo enviamos a ${session.email} junto con su enlace de acceso.\n\nÂ¡Empiece a recibir clientes potenciales esta noche!`
-          : `ðŸŽ‰ ${session.firmName} is live on IntakeAI!\n\nYour embed code is ready â€” paste it before the </body> tag on your website. We also sent it to ${session.email} along with your login link.\n\nStart getting leads tonight.`);
+          ? `ðŸŽ‰ Â¡${session.firmName} ya estÃ¡ en vivo en Brantvale!\n\nSu cÃ³digo de incrustaciÃ³n estÃ¡ listo â€” pÃ©guelo antes de la etiqueta </body> en su sitio web. TambiÃ©n se lo enviamos a ${session.email} junto con su enlace de acceso.\n\nÂ¡Empiece a recibir clientes potenciales esta noche!`
+          : `ðŸŽ‰ ${session.firmName} is live on Brantvale!\n\nYour embed code is ready â€” paste it before the </body> tag on your website. We also sent it to ${session.email} along with your login link.\n\nStart getting leads tonight.`);
     return res.json({ message: reply, done: true, embed_code: isEnterprise ? null : embedCode, client_token: token });
   }
 
@@ -2197,7 +2197,7 @@ function buildBuddySystemPrompt(session) {
 }
 
 // â”€â”€ Home base tools â€” Max phones home to execute these â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// These run on the IntakeAI server. The bot on the client site is confined;
+// These run on the Brantvale server. The bot on the client site is confined;
 // all real-world actions happen here.
 
 const HOME_BASE_TOOLS = [
@@ -2591,7 +2591,7 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
     const score  = scoreIntake(session);
     const urgent = score >= 8;
     const summary =
-      `New IntakeAI Lead (score: ${score}/10${urgent ? ' â€” URGENT' : ''})\n` +
+      `New Brantvale Lead (score: ${score}/10${urgent ? ' â€” URGENT' : ''})\n` +
       `Name:        ${session.name}\n` +
       `Case Type:   ${session.caseType}\n` +
       `Description: ${session.description}\n` +
@@ -2616,8 +2616,8 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
       }).catch(e => console.error('Widget saveLead error:', e.message));
     } else if (NOTIFY_EMAIL) {
       const subj = urgent
-        ? `ðŸš¨ URGENT IntakeAI Lead â€” ${session.caseType} (score ${score}/10)`
-        : `New IntakeAI Lead â€” ${session.caseType} (score ${score}/10)`;
+        ? `ðŸš¨ URGENT Brantvale Lead â€” ${session.caseType} (score ${score}/10)`
+        : `New Brantvale Lead â€” ${session.caseType} (score ${score}/10)`;
       await sendNotification(NOTIFY_EMAIL, subj, summary);
     }
   }
@@ -4583,7 +4583,7 @@ function generateIcs({ title, startIso, durationMin = 60, description = '', orga
   return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//IntakeAI//Appointment//EN',
+    'PRODID:-//Brantvale//Appointment//EN',
     'METHOD:REQUEST',
     'BEGIN:VEVENT',
     `UID:${generateToken(16)}@intakeai`,
@@ -4757,7 +4757,7 @@ async function sendCalendarInvite({ clientName, clientEmail, apptSlot, apptMatte
   });
   const html = `<div style="font-family:-apple-system,sans-serif;max-width:520px;margin:32px auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08)">
   <div style="background:linear-gradient(135deg,#7c3aed,#6d28d9);padding:28px 32px">
-    <div style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600;letter-spacing:.5px">âš–ï¸ INTAKEAI</div>
+    <div style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600;letter-spacing:.5px">âš–ï¸ BRANTVALE</div>
     <h2 style="color:#fff;margin:8px 0 4px;font-size:20px">Appointment Confirmed!</h2>
     <p style="color:rgba(255,255,255,.8);margin:0;font-size:14px">${slotLabel}</p>
   </div>
@@ -4769,7 +4769,7 @@ async function sendCalendarInvite({ clientName, clientEmail, apptSlot, apptMatte
       <tr><td style="padding:8px 0;color:#6b7280">Matter</td><td style="padding:8px 0;color:#111827">${apptMatter || 'Legal consultation'}</td></tr>
       ${attorneyName ? `<tr><td style="padding:8px 0;color:#6b7280">Attorney</td><td style="padding:8px 0;color:#111827">${attorneyName}</td></tr>` : ''}
     </table>
-    <p style="font-size:12px;color:#9ca3af;margin-top:24px">Need to reschedule? Call our office directly. Powered by IntakeAI.</p>
+    <p style="font-size:12px;color:#9ca3af;margin-top:24px">Need to reschedule? Call our office directly. Powered by Brantvale.</p>
   </div>
 </div>`;
   await sendHtmlEmail(
@@ -4841,7 +4841,7 @@ app.get('/status/:token', async (req, res) => {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-  <title>My Status â€” IntakeAI</title>
+  <title>My Status â€” Brantvale</title>
   <style>
     *{box-sizing:border-box;margin:0;padding:0}
     body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f3f4f6;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
@@ -4857,7 +4857,7 @@ app.get('/status/:token', async (req, res) => {
 </head>
 <body>
   <div class="card">
-    <div class="logo">âš–ï¸ IntakeAI</div>
+    <div class="logo">âš–ï¸ Brantvale</div>
     <h2>${a.name || 'Attorney'}</h2>
     <p class="sub">Tap to update your status â€” callers are routed based on this</p>
     ${a.win_rate !== null && a.win_rate !== undefined ? `
@@ -4962,7 +4962,7 @@ app.get('/api/twilio-errors', async (req, res) => {
 // Simple test endpoint â€” answers calls with a plain voice message to verify Twilio connectivity
 app.post('/api/phone/test', (req, res) => {
   res.type('text/xml').send(
-    `<?xml version="1.0" encoding="UTF-8"?><Response><Say voice="Polly.Joanna">Hello. IntakeAI is connected and working. This is a test call.</Say></Response>`
+    `<?xml version="1.0" encoding="UTF-8"?><Response><Say voice="Polly.Joanna">Hello. Brantvale is connected and working. This is a test call.</Say></Response>`
   );
 });
 
@@ -5018,11 +5018,11 @@ app.get('/api/send-test-email', async (req, res) => {
         method: 'POST',
         headers: { Authorization: `Bearer ${RESEND_KEY}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          from: 'IntakeAI <hello@brantvale.com>',
+          from: 'Brantvale <hello@brantvale.com>',
           to: [NOTIFY_EMAIL],
-          subject: 'IntakeAI Test Email',
-          html: '<h2>It works!</h2><p>Your IntakeAI email alerts are working. Attorneys will now receive lead notifications.</p>',
-          text: 'It works! Your IntakeAI email alerts are working.',
+          subject: 'Brantvale Test Email',
+          html: '<h2>It works!</h2><p>Your Brantvale email alerts are working. Attorneys will now receive lead notifications.</p>',
+          text: 'It works! Your Brantvale email alerts are working.',
         }),
       });
       const data = await r.json().catch(() => ({}));
@@ -5052,7 +5052,7 @@ app.get('/api/send-test-email', async (req, res) => {
   const atty = { attorney_token: 'owner', name: OWNER_NAME, email: NOTIFY_EMAIL };
   const { html, text } = buildLeadAlertEmail({ lead: testLead, attorney: atty, APP: APP_URL });
   try {
-    await sendHtmlEmail(NOTIFY_EMAIL, 'âœ… IntakeAI Test â€” Lead Alert Email', html, text);
+    await sendHtmlEmail(NOTIFY_EMAIL, 'âœ… Brantvale Test â€” Lead Alert Email', html, text);
     res.json({ ok: true, sent_to: NOTIFY_EMAIL, from: FROM_EMAIL });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
@@ -6037,7 +6037,7 @@ app.post('/api/phone/inbound', async (req, res) => {
     const greeting = lang === 'es'
       ? 'Hola, gracias por llamar. Esta llamada puede ser monitoreada o grabada con fines de control de calidad. Soy Rachel. Â¿Me puede dar su nombre y apellido, por favor?'
       : "Hello, thank you for calling. This call may be monitored or recorded for quality assurance purposes. I'm Rachel. May I have your first and last name?";
-    phoneSessions.set(callSid, { phase: 'intro', step: 0, phone: from, name: '', caseType: '', description: '', urgency: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, duringHours, firmName: 'IntakeAI', attorneys: [{ attorney_token: 'owner', name: OWNER_NAME, phone: OWNER_PHONE, email: NOTIFY_EMAIL, role: 'associate', rotation_order: 0 }], firmTz: 'America/Chicago', firmOpen: '09:00', firmClose: '17:00', voice: VOICE_FEMALE });
+    phoneSessions.set(callSid, { phase: 'intro', step: 0, phone: from, name: '', caseType: '', description: '', urgency: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, duringHours, firmName: 'Brantvale', attorneys: [{ attorney_token: 'owner', name: OWNER_NAME, phone: OWNER_PHONE, email: NOTIFY_EMAIL, role: 'associate', rotation_order: 0 }], firmTz: 'America/Chicago', firmOpen: '09:00', firmClose: '17:00', voice: VOICE_FEMALE });
     console.log(`Phone: intro flow from ...${from.slice(-4)} [lang=${lang}]`);
     return res.type('text/xml').send(twiml(gatherF({ lang }, gSid, greeting)));
   }
@@ -6454,7 +6454,7 @@ app.post('/api/phone/recording-complete', async (req, res) => {
       const durLabel = mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
       const html = `<div style="font-family:-apple-system,sans-serif;max-width:540px;margin:32px auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08)">
   <div style="background:linear-gradient(135deg,#7c3aed,#6d28d9);padding:24px 32px">
-    <div style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600;letter-spacing:.5px">âš–ï¸ INTAKEAI</div>
+    <div style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600;letter-spacing:.5px">âš–ï¸ BRANTVALE</div>
     <h2 style="color:#fff;margin:8px 0 4px;font-size:20px">ðŸ“ž New Voicemail</h2>
     <p style="color:rgba(255,255,255,.8);margin:0;font-size:14px">From ${callerName || 'Unknown caller'} Â· ${callerPhone}</p>
   </div>
@@ -7643,7 +7643,7 @@ app.post('/api/phone/gather', async (req, res) => {
       const score  = scoreIntake(session);
       const urgent = score >= 8;
       const summary =
-        `New IntakeAI Phone Lead (score: ${score}/10${urgent ? ' â€” URGENT' : ''})\n` +
+        `New Brantvale Phone Lead (score: ${score}/10${urgent ? ' â€” URGENT' : ''})\n` +
         `Name:        ${fullName(session)}\n` +
         `Case Type:   ${session.caseType}\n` +
         `Description: ${session.description}\n` +
@@ -7713,7 +7713,7 @@ app.post('/api/phone/gather', async (req, res) => {
         const score  = scoreIntake(session);
         const urgent = score >= 8;
         const summary =
-          `New IntakeAI Phone Lead (score: ${score}/10${urgent ? ' â€” URGENT' : ''})\n` +
+          `New Brantvale Phone Lead (score: ${score}/10${urgent ? ' â€” URGENT' : ''})\n` +
           `Name:        ${fullName(session)}\n` +
           `Case Type:   ${session.caseType}\n` +
           `Description: ${session.description}\n` +
@@ -8144,7 +8144,7 @@ app.post('/api/connectors/:id/test', requireAttorneyAuth, async (req, res) => {
     const testPayload = JSON.stringify({
       event: 'lead.test',
       timestamp: new Date().toISOString(),
-      lead: { id: 'test_000', name: 'Test Lead', phone: '+15005550006', email: 'test@example.com', case_type: 'Personal Injury', description: 'This is a test lead from IntakeAI', score: 75, source: 'test', claim_url: `${APP}/claim/test` },
+      lead: { id: 'test_000', name: 'Test Lead', phone: '+15005550006', email: 'test@example.com', case_type: 'Personal Injury', description: 'This is a test lead from Brantvale', score: 75, source: 'test', claim_url: `${APP}/claim/test` },
     });
     const headers = { 'Content-Type': 'application/json', 'X-IntakeAI-Event': 'lead.test' };
     if (c.secret)  headers['X-IntakeAI-Signature'] = `sha256=${createHmac('sha256', c.secret).update(testPayload).digest('hex')}`;
@@ -8350,7 +8350,7 @@ async function saveLead(leadData) {
           // Rachel's calls: one richer notification â€” name, callback #, reason, time.
           ? `${urgent ? 'ðŸš¨ URGENT lead' : 'New lead'} â€” ${lead.name}. Call back: ${lead.phone || 'no number'}. Reason: ${lead.case_type || 'not stated'}.${lead.callTime ? ` Time: ${lead.callTime}.` : ''} ${claim}`
           : urgent
-            ? `ðŸš¨ URGENT IntakeAI lead â€” ${lead.name} (${lead.case_type}). ${claim}`
+            ? `ðŸš¨ URGENT Brantvale lead â€” ${lead.name} (${lead.case_type}). ${claim}`
             : `New lead â€” ${lead.name}. Call: ${lead.phone || 'no phone'}. ${claim}`;
         await sendSMS(atty.phone, smsText);
       }
@@ -8359,10 +8359,10 @@ async function saveLead(leadData) {
     // Fallback: no attorney list, notify owner
     const fallbackAtty = { attorney_token: 'owner', name: 'Owner', email: NOTIFY_EMAIL };
     const { html, text } = buildLeadAlertEmail({ lead, attorney: fallbackAtty, APP });
-    await sendHtmlEmail(NOTIFY_EMAIL, `New IntakeAI Lead â€” ${lead.name}`, html, text);
+    await sendHtmlEmail(NOTIFY_EMAIL, `New Brantvale Lead â€” ${lead.name}`, html, text);
     const ownerSms = lead.urgency === 'urgent' || lead.urgency === 'time_sensitive'
-      ? `ðŸš¨ URGENT IntakeAI lead â€” ${lead.name} (${lead.case_type || 'unknown'}). Phone: ${lead.phone || 'none'}.`
-      : `ðŸ“‹ New IntakeAI lead â€” ${lead.name} (${lead.case_type || 'unknown'}). Phone: ${lead.phone || 'none'}.`;
+      ? `ðŸš¨ URGENT Brantvale lead â€” ${lead.name} (${lead.case_type || 'unknown'}). Phone: ${lead.phone || 'none'}.`
+      : `ðŸ“‹ New Brantvale lead â€” ${lead.name} (${lead.case_type || 'unknown'}). Phone: ${lead.phone || 'none'}.`;
     await sendSMS(OWNER_PHONE, ownerSms);
   }
 
@@ -8823,12 +8823,12 @@ app.post('/api/onboarding/save', async (req, res) => {
           }[role] || 'Attorney';
           const welcomeHtml = `<div style="font-family:-apple-system,sans-serif;max-width:520px;margin:32px auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08)">
   <div style="background:linear-gradient(135deg,#7c3aed,#6d28d9);padding:28px 32px">
-    <div style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600">âš–ï¸ INTAKEAI</div>
-    <h2 style="color:#fff;margin:8px 0 4px;font-size:20px">Welcome to IntakeAI, ${atty.name || 'there'}!</h2>
+    <div style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600">âš–ï¸ BRANTVALE</div>
+    <h2 style="color:#fff;margin:8px 0 4px;font-size:20px">Welcome to Brantvale, ${atty.name || 'there'}!</h2>
     <p style="color:rgba(255,255,255,.8);margin:0;font-size:14px">${firmName} Â· ${roleLabel}</p>
   </div>
   <div style="padding:28px 32px">
-    <p style="font-size:15px;color:#111827">You've been added to your firm's IntakeAI account.</p>
+    <p style="font-size:15px;color:#111827">You've been added to your firm's Brantvale account.</p>
     <p style="color:#374151;font-size:14px;line-height:1.6">Click below to set your password and access your attorney dashboard, where you'll see client leads and manage your availability.</p>
     <div style="margin:24px 0;text-align:center">
       <a href="${APP}/attorney/set-password?token=${resetToken}" style="display:inline-block;background:#7c3aed;color:white;padding:14px 32px;border-radius:10px;text-decoration:none;font-weight:700;font-size:15px">Set My Password â†’</a>
@@ -8842,9 +8842,9 @@ app.post('/api/onboarding/save', async (req, res) => {
 </div>`;
           sendHtmlEmail(
             atty.email,
-            `Welcome to IntakeAI â€” Set your password`,
+            `Welcome to Brantvale â€” Set your password`,
             welcomeHtml,
-            `Welcome to IntakeAI! Set your password here: ${APP}/attorney/set-password?token=${resetToken}`,
+            `Welcome to Brantvale! Set your password here: ${APP}/attorney/set-password?token=${resetToken}`,
           ).catch(e => console.error('Welcome email error:', e.message));
         }
       }
@@ -8969,12 +8969,12 @@ app.post('/api/onboarding/save', async (req, res) => {
     if (plan === 'enterprise') {
       const enterpriseHtml = `<div style="font-family:-apple-system,sans-serif;max-width:520px;margin:32px auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08)">
   <div style="background:linear-gradient(135deg,#7c3aed,#6d28d9);padding:28px 32px">
-    <div style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600">âš–ï¸ INTAKEAI ENTERPRISE</div>
+    <div style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600">âš–ï¸ BRANTVALE ENTERPRISE</div>
     <h2 style="color:#fff;margin:8px 0 4px;font-size:20px">We received your request, ${primaryAtty.name || 'there'}!</h2>
     <p style="color:rgba(255,255,255,.8);margin:0;font-size:14px">${firmName}</p>
   </div>
   <div style="padding:28px 32px">
-    <p style="font-size:15px;color:#111827;font-weight:600">Thank you for your interest in IntakeAI Enterprise.</p>
+    <p style="font-size:15px;color:#111827;font-weight:600">Thank you for your interest in Brantvale Enterprise.</p>
     <p style="color:#374151;font-size:14px;line-height:1.7;margin-top:8px">
       Your intake has been received. A member of our team will reach out to you at <strong>${primaryAtty.email}</strong> within <strong>1 business day</strong> to discuss your firm's specific needs and get you configured.
     </p>
@@ -8986,26 +8986,26 @@ app.post('/api/onboarding/save', async (req, res) => {
       <p style="font-size:13px;color:#6b7280;margin:4px 0">âœ“ Full end-to-end testing before go-live</p>
     </div>
     <p style="font-size:13px;color:#6b7280">In the meantime, reply to this email with any questions â€” we're here.</p>
-    <p style="font-size:13px;color:#374151;margin-top:16px;font-weight:600">The IntakeAI Team</p>
+    <p style="font-size:13px;color:#374151;margin-top:16px;font-weight:600">The Brantvale Team</p>
   </div>
 </div>`;
       sendHtmlEmail(
         primaryAtty.email,
-        `We received your IntakeAI Enterprise request â€” ${firmName}`,
+        `We received your Brantvale Enterprise request â€” ${firmName}`,
         enterpriseHtml,
-        `Thank you for your interest in IntakeAI Enterprise, ${primaryAtty.name || 'there'}. A member of our team will reach out to ${primaryAtty.email} within 1 business day.`,
+        `Thank you for your interest in Brantvale Enterprise, ${primaryAtty.name || 'there'}. A member of our team will reach out to ${primaryAtty.email} within 1 business day.`,
       ).catch(e => console.error('Enterprise email error:', e.message));
     } else {
       const phoneSection = provisionedNumber
-        ? `YOUR INTAKEAI PHONE NUMBER: ${provisionedNumber}
+        ? `YOUR BRANTVALE PHONE NUMBER: ${provisionedNumber}
 
-Forward your existing office line to this number and IntakeAI answers every call automatically. That's it â€” nothing else to set up.`
+Forward your existing office line to this number and Brantvale answers every call automatically. That's it â€” nothing else to set up.`
         : `WHAT HAPPENS NEXT:
-Our team will provision your dedicated IntakeAI phone number and configure everything within 2 weeks. You don't need to set up anything â€” we handle it all.
+Our team will provision your dedicated Brantvale phone number and configure everything within 2 weeks. You don't need to set up anything â€” we handle it all.
 
-Once ready, we'll email you with your IntakeAI phone number and forwarding instructions.`;
+Once ready, we'll email you with your Brantvale phone number and forwarding instructions.`;
 
-      const body = `Welcome to IntakeAI, ${firmName}!
+      const body = `Welcome to Brantvale, ${firmName}!
 
 Your ${plan.charAt(0).toUpperCase() + plan.slice(1)} plan is confirmed.
 
@@ -9016,8 +9016,8 @@ Each attorney on your account has received a separate email with a link to set t
 
 Questions? Reply to this email anytime.
 
-The IntakeAI Team`;
-      sendNotification(primaryAtty.email, `IntakeAI Setup Complete â€” ${firmName}`, body).catch(e => console.error('Confirmation email error:', e.message));
+The Brantvale Team`;
+      sendNotification(primaryAtty.email, `Brantvale Setup Complete â€” ${firmName}`, body).catch(e => console.error('Confirmation email error:', e.message));
     }
   }
 
@@ -9025,9 +9025,9 @@ The IntakeAI Team`;
     const isEnterprise = plan === 'enterprise';
     const largeFirm = parseInt(attorneyCount) >= 5;
     const flag = isEnterprise ? ' ðŸ¢ ENTERPRISE INQUIRY' : (largeFirm && plan !== 'firm' ? ' âš ï¸ FIRM UPGRADE OPPORTUNITY' : '');
-    const summary = `New IntakeAI Client${flag}\nPlan: ${plan}\nFirm: ${firmName}\nAttorneys: ${attorneys.length}\nPrimary: ${primaryAtty.email}\nPhone: ${primaryAtty.phone || 'â€”'}\nPractice Areas: ${Array.isArray(practiceAreas) ? practiceAreas.join(', ') : practiceAreas || 'â€”'}`;
-    sendNotification(NOTIFY_EMAIL, `New IntakeAI Client â€” ${firmName || 'Unknown'}${flag}`, summary).catch(e => console.error('Admin notify error:', e.message));
-    sendSMS(OWNER_PHONE, `ðŸŽ‰ New IntakeAI${isEnterprise ? ' ENTERPRISE' : ''} client!\nFirm: ${firmName}\nPlan: ${plan}\nContact: ${primaryAtty.email}${flag ? '\n' + flag : ''}`).catch(e => console.error('Admin SMS error:', e.message));
+    const summary = `New Brantvale Client${flag}\nPlan: ${plan}\nFirm: ${firmName}\nAttorneys: ${attorneys.length}\nPrimary: ${primaryAtty.email}\nPhone: ${primaryAtty.phone || 'â€”'}\nPractice Areas: ${Array.isArray(practiceAreas) ? practiceAreas.join(', ') : practiceAreas || 'â€”'}`;
+    sendNotification(NOTIFY_EMAIL, `New Brantvale Client â€” ${firmName || 'Unknown'}${flag}`, summary).catch(e => console.error('Admin notify error:', e.message));
+    sendSMS(OWNER_PHONE, `ðŸŽ‰ New Brantvale${isEnterprise ? ' ENTERPRISE' : ''} client!\nFirm: ${firmName}\nPlan: ${plan}\nContact: ${primaryAtty.email}${flag ? '\n' + flag : ''}`).catch(e => console.error('Admin SMS error:', e.message));
   }
 
   console.log(`Onboarding complete: ${firmName} (${plan}) â€” ${attorneys.length} attorney(s)`);
@@ -9051,14 +9051,14 @@ async function logSecurityEvent({ type, severity = 'medium', ip, userAgent, clie
 async function sendSecurityAlert({ type, severity, ip, path, details = {}, clientToken }) {
   const ts  = new Date().toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
   const body =
-`ðŸš¨ IntakeAI Security Alert â€” ${type.toUpperCase()}
+`ðŸš¨ Brantvale Security Alert â€” ${type.toUpperCase()}
 Severity : ${severity}
 Time     : ${ts}
 IP       : ${ip || 'unknown'}
 Path     : ${path || 'various'}
 Details  : ${JSON.stringify(details, null, 2)}
 
-Immediate action may be required. Log into IntakeAI enterprise admin to review security events.`;
+Immediate action may be required. Log into Brantvale enterprise admin to review security events.`;
 
   // Alert ops
   sendNotification(SECURITY_ALERT_EMAIL, `ðŸš¨ Security Alert: ${type}`, body).catch(() => {});
@@ -9071,7 +9071,7 @@ Immediate action may be required. Log into IntakeAI enterprise admin to review s
     ).catch(() => ({ rows: [] }));
     for (const r of rows) {
       if (r.email && r.email !== SECURITY_ALERT_EMAIL) {
-        sendNotification(r.email, `ðŸš¨ Security alert for your IntakeAI account`, body).catch(() => {});
+        sendNotification(r.email, `ðŸš¨ Security alert for your Brantvale account`, body).catch(() => {});
       }
     }
   }
@@ -9568,8 +9568,8 @@ app.post('/api/attorney/resend-2fa-email', async (req, res) => {
       [tempToken]
     );
     if (!rows.length) return res.status(401).json({ error: 'Code expired â€” please log in again' });
-    await sendNotification(rows[0].email, 'IntakeAI â€” Your Login Code',
-      `Your IntakeAI login code is: ${rows[0].code}\n\nThis code expires in 10 minutes. Do not share it with anyone.`
+    await sendNotification(rows[0].email, 'Brantvale â€” Your Login Code',
+      `Your Brantvale login code is: ${rows[0].code}\n\nThis code expires in 10 minutes. Do not share it with anyone.`
     );
     res.json({ ok: true });
   } catch (e) {
@@ -9606,10 +9606,10 @@ app.post('/api/attorney/request-reset', async (req, res) => {
     if (SENDGRID_KEY) {
       sendHtmlEmail(
         email,
-        'IntakeAI â€” Reset your password',
+        'Brantvale â€” Reset your password',
         `<div style="font-family:-apple-system,sans-serif;max-width:500px;margin:32px auto">
           <div style="background:#7c3aed;padding:24px 28px;border-radius:12px 12px 0 0">
-            <p style="color:#fff;font-size:16px;font-weight:700;margin:0">âš–ï¸ IntakeAI â€” Password Reset</p>
+            <p style="color:#fff;font-size:16px;font-weight:700;margin:0">âš–ï¸ Brantvale â€” Password Reset</p>
           </div>
           <div style="padding:28px;border:1px solid #e5e7eb;border-top:none;border-radius:0 0 12px 12px">
             <p style="color:#111827;font-size:15px">Hi ${atty.name || 'there'},</p>
@@ -9620,7 +9620,7 @@ app.post('/api/attorney/request-reset', async (req, res) => {
             <p style="color:#9ca3af;font-size:12px">If you didn't request this, ignore this email.</p>
           </div>
         </div>`,
-        `Reset your IntakeAI password: ${resetUrl}`
+        `Reset your Brantvale password: ${resetUrl}`
       ).catch(e => console.error('Reset email error:', e.message));
     }
 
@@ -10188,7 +10188,7 @@ const USE_SQUARE = !!SQUARE_TOKEN;
 // and the pricing page + billing routes update automatically.
 //
 // limits: hard capability gates enforced server-side. null = unlimited.
-// managed: true means IntakeAI actively runs intake. false = self-serve dashboard only.
+// managed: true means Brantvale actively runs intake. false = self-serve dashboard only.
 const PLANS = {
   starter: {
     key:           'starter',
@@ -10239,7 +10239,7 @@ const PLANS = {
   pro: {
     key:           'pro',
     name:          'Pro',
-    tagline:       'IntakeAI manages your intake â€” you just show up for clients.',
+    tagline:       'Brantvale manages your intake â€” you just show up for clients.',
     price:         299,
     seat_price:    null,
     retainer:      500,
@@ -10254,7 +10254,7 @@ const PLANS = {
     cta:           'Get Started â€” Pro',
     contact_sales: false,
     features: [
-      '1 attorney â€” fully managed by IntakeAI',
+      '1 attorney â€” fully managed by Brantvale',
       'AI chat intake (Max) on your site',
       'AI phone intake (Rachel) 24/7',
       'Unlimited leads',
@@ -10277,15 +10277,15 @@ const PLANS = {
     },
     model: {
       firm_size:      'Solo practitioner â€” 1 attorney, fully managed',
-      managed_by:     'IntakeAI',
-      description:    '1 attorney seat. IntakeAI manages all intake: Rachel handles phone 24/7 with appointment booking. Urgency detection, bilingual support, VIP caller direct-connect. You receive qualified, scheduled leads.',
+      managed_by:     'Brantvale',
+      description:    '1 attorney seat. Brantvale manages all intake: Rachel handles phone 24/7 with appointment booking. Urgency detection, bilingual support, VIP caller direct-connect. You receive qualified, scheduled leads.',
       demo_attorneys: 1,
     },
   },
   elite: {
     key:           'elite',
     name:          'Elite',
-    tagline:       'Up to 5 attorneys. IntakeAI routes every call to the right one.',
+    tagline:       'Up to 5 attorneys. Brantvale routes every call to the right one.',
     price:         499,
     seat_price:    null,
     retainer:      1500,
@@ -10300,7 +10300,7 @@ const PLANS = {
     cta:           'Get Started â€” Elite',
     contact_sales: false,
     features: [
-      'Up to 5 attorneys â€” managed by IntakeAI',
+      'Up to 5 attorneys â€” managed by Brantvale',
       'Smart routing by practice area',
       'Returning client recognition',
       'Workload balancing across attorneys',
@@ -10323,8 +10323,8 @@ const PLANS = {
     },
     model: {
       firm_size:      'Small firm â€” up to 5 attorneys, fully managed',
-      managed_by:     'IntakeAI',
-      description:    'Up to 5 attorney seats. IntakeAI manages all intake and routes new callers to the best-fit attorney by practice area and case load. Returning clients go back to their attorney. Full case history.',
+      managed_by:     'Brantvale',
+      description:    'Up to 5 attorney seats. Brantvale manages all intake and routes new callers to the best-fit attorney by practice area and case load. Returning clients go back to their attorney. Full case history.',
       demo_attorneys: 5,
     },
   },
@@ -10359,7 +10359,7 @@ const PLANS = {
     features_footer: 'Custom features and pricing require a consultation.',
     sales_email: 'sales@brantvale.com',
     storage_notice: [
-      'Enterprise firms generate significant data volume. Database storage costs are the firm\'s responsibility and are billed at cost based on actual usage â€” IntakeAI does not mark up storage.',
+      'Enterprise firms generate significant data volume. Database storage costs are the firm\'s responsibility and are billed at cost based on actual usage â€” Brantvale does not mark up storage.',
       'Your dedicated account manager will review storage projections during onboarding and advise on capacity planning.',
       'Storage is provisioned per firm and scaled on demand. You will never share storage with another client.',
     ],
@@ -10379,8 +10379,8 @@ const PLANS = {
     },
     model: {
       firm_size:      'Large firm â€” 20+ attorneys, fully managed',
-      managed_by:     'IntakeAI',
-      description:    'Unlimited attorney seats (minimum 20). Each attorney gets their own Max bot. IntakeAI runs all intake: smart routing, returning client recognition, workload balancing, and law library AI.',
+      managed_by:     'Brantvale',
+      description:    'Unlimited attorney seats (minimum 20). Each attorney gets their own Max bot. Brantvale runs all intake: smart routing, returning client recognition, workload balancing, and law library AI.',
       demo_attorneys: 25,
     },
   },
@@ -10412,7 +10412,7 @@ const PLANS = {
     limits: null,
     model: {
       firm_size:   'Any size firm',
-      managed_by:  'IntakeAI (custom)',
+      managed_by:  'Brantvale (custom)',
       description: "If none of our standard plans fit your firm's size or needs, contact us and we'll customize a plan and pricing that works for you.",
       demo_attorneys: null,
     },
@@ -10569,9 +10569,9 @@ app.get('/api/admin/square-plans', async (req, res) => {
       idempotency_key: `create-intakeai-plans-${Date.now()}`,
       batches: [{
         objects: [
-          buildSubPlan('#starter', 'IntakeAI Starter Widget', 1999),
-          buildSubPlan('#pro',     'IntakeAI Pro',     29900),
-          buildSubPlan('#elite',   'IntakeAI Elite',   49900),
+          buildSubPlan('#starter', 'Brantvale Starter Widget', 1999),
+          buildSubPlan('#pro',     'Brantvale Pro',     29900),
+          buildSubPlan('#elite',   'Brantvale Elite',   49900),
         ],
       }],
     });
@@ -10713,7 +10713,7 @@ async function ensureSquarePlans() {
   try {
     const data = await squarePost('/catalog/batch-upsert', {
       idempotency_key: `create-intakeai-plans-${Date.now()}`,
-      batches: [{ objects: missing.map(k => buildSubPlan(`#${k}`, `IntakeAI ${k.charAt(0).toUpperCase() + k.slice(1)}`, priceMap[k])) }],
+      batches: [{ objects: missing.map(k => buildSubPlan(`#${k}`, `Brantvale ${k.charAt(0).toUpperCase() + k.slice(1)}`, priceMap[k])) }],
     });
 
     for (const obj of (data.objects || [])) {
@@ -11087,7 +11087,7 @@ app.get('/api/billing/invoices', requireAttorneyAuth, async (req, res) => {
               date:        inv.created_at,
               pdfUrl:      null,
               hostedUrl:   inv.public_url,
-              description: inv.description || 'IntakeAI Subscription',
+              description: inv.description || 'Brantvale Subscription',
             };
           });
         return res.json({ invoices });
@@ -11106,7 +11106,7 @@ app.get('/api/billing/invoices', requireAttorneyAuth, async (req, res) => {
           date:        new Date(inv.created * 1000).toISOString(),
           pdfUrl:      inv.invoice_pdf,
           hostedUrl:   inv.hosted_invoice_url,
-          description: inv.lines?.data?.[0]?.description || 'IntakeAI Subscription',
+          description: inv.lines?.data?.[0]?.description || 'Brantvale Subscription',
         }));
         return res.json({ invoices });
       } catch (e) { console.warn('Stripe invoices error:', e.message); }
@@ -11893,7 +11893,7 @@ async function initDb() {
         created_at       TIMESTAMPTZ DEFAULT NOW()
       )
     `);
-    console.log('DB: all IntakeAI tables ready');
+    console.log('DB: all Brantvale tables ready');
     await ensureAnalysisColumns();
     await dbPool.query(`
       CREATE TABLE IF NOT EXISTS intakeai_firms (
@@ -12228,15 +12228,15 @@ async function runSlaEscalations() {
           return `  â€¢ ${r.name || 'Unknown'} | ${r.case_type || 'General'} | Score: ${r.score || '?'}/100 | ${ago}h ago (${over}h PAST ${sla}h SLA)`;
         }).join('\n');
 
-        const subject = `âš ï¸ SLA Breach: ${leads.length} uncontacted lead${leads.length > 1 ? 's' : ''} â€” ${officeName} [${firm_name || 'IntakeAI'}]`;
+        const subject = `âš ï¸ SLA Breach: ${leads.length} uncontacted lead${leads.length > 1 ? 's' : ''} â€” ${officeName} [${firm_name || 'Brantvale'}]`;
         const body =
           `SLA ALERT â€” ${officeName}\n` +
           `${firm_name || 'Your firm'} has ${leads.length} lead${leads.length > 1 ? 's' : ''} that passed the response window without contact:\n\n` +
           leadLines + '\n\n' +
           (leads.length > 20 ? `...and ${leads.length - 20} more.\n\n` : '') +
-          `Action required: Log in to your IntakeAI dashboard and contact these leads immediately.\n` +
+          `Action required: Log in to your Brantvale dashboard and contact these leads immediately.\n` +
           `https://www.brantvale.com\n\n` +
-          `-- IntakeAI SLA Monitor`;
+          `-- Brantvale SLA Monitor`;
 
         await sendNotification(toEmail, subject, body).catch(e => console.error('SLA email error:', e.message));
         console.log(`SLA: escalated ${leads.length} lead(s) from ${officeName} â†’ ${toEmail}`);
@@ -12305,14 +12305,14 @@ Here's a number that might surprise you: studies show that 42% of calls to law f
 
 That means nearly half of your potential clients are slipping away while you're in court, with another client, or simply after hours.
 
-IntakeAI fixes this. It's a 24/7 AI-powered intake system built specifically for law firms:
+Brantvale fixes this. It's a 24/7 AI-powered intake system built specifically for law firms:
 
 â€¢ Answers every inquiry the moment it comes in â€” nights, weekends, holidays
 â€¢ Qualifies each potential client and scores urgency automatically (arrests, accidents, court deadlines)
 â€¢ Sends you a full case summary by text and email the instant a hot lead finishes intake
 â€¢ Works for any practice area â€” personal injury, criminal defense, family law, immigration, and more
 
-The average firm that adds IntakeAI stops losing after-hours leads within the first week.
+The average firm that adds Brantvale stops losing after-hours leads within the first week.
 
 We offer a 14-day free trial with no setup fee required, and most firms are live within one business day.
 
@@ -12320,13 +12320,13 @@ Would you have 10 minutes this week to see how it would work for ${firm.firm_nam
 
 Best,
 Shanon Williams
-IntakeAI
+Brantvale
 https://www.brantvale.com
 
 ---
 You're receiving this because your firm appeared in a public directory.
 To unsubscribe, reply with "unsubscribe" in the subject line.
-IntakeAI Â· 1234 Main St Â· Houston, TX 77001`,
+Brantvale Â· 1234 Main St Â· Houston, TX 77001`,
   };
 }
 
@@ -12484,13 +12484,13 @@ const LEGAL_STYLE = `
   </style>`;
 
 app.get('/policy', (_req, res) => {
-  res.type('text/html').send(`<!doctype html><html lang="en"><head>${LEGAL_STYLE}<title>Privacy Policy â€” IntakeAI</title></head><body>
+  res.type('text/html').send(`<!doctype html><html lang="en"><head>${LEGAL_STYLE}<title>Privacy Policy â€” Brantvale</title></head><body>
 <div class="wrap">
   <h1>Privacy Policy</h1>
-  <p class="sub">IntakeAI &nbsp;Â·&nbsp; Last updated: ${new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})}</p>
+  <p class="sub">Brantvale &nbsp;Â·&nbsp; Last updated: ${new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})}</p>
 
   <h2>1. Who We Are</h2>
-  <p>IntakeAI ("we," "us," or "our") provides an automated phone and chat intake service for law firms. Our service collects information from prospective legal clients on behalf of the law firm you contacted.</p>
+  <p>Brantvale ("we," "us," or "our") provides an automated phone and chat intake service for law firms. Our service collects information from prospective legal clients on behalf of the law firm you contacted.</p>
 
   <h2>2. Information We Collect</h2>
   <ul>
@@ -12527,24 +12527,24 @@ app.get('/policy', (_req, res) => {
   <h2>9. Contact Us</h2>
   <p>For privacy-related questions: <a href="mailto:support@brantvale.com">support@brantvale.com</a></p>
 
-  <div class="footer">Â© ${new Date().getFullYear()} IntakeAI. All rights reserved. &nbsp;Â·&nbsp; <a href="/terms">Terms of Service</a> &nbsp;Â·&nbsp; <a href="/sms-consent">SMS Policy</a><br>IntakeAI is a service of D&amp;S Lawn Services.</div>
+  <div class="footer">Â© ${new Date().getFullYear()} Brantvale. All rights reserved. &nbsp;Â·&nbsp; <a href="/terms">Terms of Service</a> &nbsp;Â·&nbsp; <a href="/sms-consent">SMS Policy</a><br>Brantvale is a service of D&amp;S Lawn Services.</div>
 </div></body></html>`);
 });
 
 app.get('/terms', (_req, res) => {
-  res.type('text/html').send(`<!doctype html><html lang="en"><head>${LEGAL_STYLE}<title>Terms of Service â€” IntakeAI</title></head><body>
+  res.type('text/html').send(`<!doctype html><html lang="en"><head>${LEGAL_STYLE}<title>Terms of Service â€” Brantvale</title></head><body>
 <div class="wrap">
   <h1>Terms of Service</h1>
-  <p class="sub">IntakeAI &nbsp;Â·&nbsp; Last updated: ${new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})}</p>
+  <p class="sub">Brantvale &nbsp;Â·&nbsp; Last updated: ${new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})}</p>
 
   <h2>1. Acceptance of Terms</h2>
-  <p>By calling our intake line or using any IntakeAI service, you agree to these Terms of Service. If you do not agree, please discontinue use.</p>
+  <p>By calling our intake line or using any Brantvale service, you agree to these Terms of Service. If you do not agree, please discontinue use.</p>
 
   <h2>2. Description of Service</h2>
-  <p>IntakeAI provides an automated voice and chat intake system that collects information from prospective legal clients and forwards that information to the relevant law firm. IntakeAI is not a law firm and does not provide legal advice.</p>
+  <p>Brantvale provides an automated voice and chat intake system that collects information from prospective legal clients and forwards that information to the relevant law firm. Brantvale is not a law firm and does not provide legal advice.</p>
 
   <h2>3. No Attorney-Client Relationship</h2>
-  <p>Submitting information through IntakeAI does not create an attorney-client relationship. An attorney-client relationship is formed only when a law firm explicitly agrees to represent you in writing.</p>
+  <p>Submitting information through Brantvale does not create an attorney-client relationship. An attorney-client relationship is formed only when a law firm explicitly agrees to represent you in writing.</p>
 
   <h2>4. SMS Communications</h2>
   <p>By providing your phone number and calling our intake line, you consent to receive automated SMS messages related to your intake, including confirmations, appointment reminders, and follow-up messages. You may opt out at any time by replying <strong>STOP</strong>. Message and data rates may apply.</p>
@@ -12553,7 +12553,7 @@ app.get('/terms', (_req, res) => {
   <p>You agree to provide accurate and truthful information during the intake process. Providing false information may affect the ability of an attorney to assist you.</p>
 
   <h2>6. Limitation of Liability</h2>
-  <p>IntakeAI is provided "as is." We are not liable for any delays in attorney response, missed communications, or outcomes of your legal matter. Our liability is limited to the maximum extent permitted by law.</p>
+  <p>Brantvale is provided "as is." We are not liable for any delays in attorney response, missed communications, or outcomes of your legal matter. Our liability is limited to the maximum extent permitted by law.</p>
 
   <h2>7. Privacy</h2>
   <p>Your use of our service is also governed by our <a href="/policy">Privacy Policy</a>, which is incorporated into these Terms by reference.</p>
@@ -12567,20 +12567,20 @@ app.get('/terms', (_req, res) => {
   <h2>10. Contact Us</h2>
   <p>For questions about these Terms: <a href="mailto:support@brantvale.com">support@brantvale.com</a></p>
 
-  <div class="footer">Â© ${new Date().getFullYear()} IntakeAI. All rights reserved. &nbsp;Â·&nbsp; <a href="/policy">Privacy Policy</a> &nbsp;Â·&nbsp; <a href="/sms-consent">SMS Policy</a><br>IntakeAI is a service of D&amp;S Lawn Services.</div>
+  <div class="footer">Â© ${new Date().getFullYear()} Brantvale. All rights reserved. &nbsp;Â·&nbsp; <a href="/policy">Privacy Policy</a> &nbsp;Â·&nbsp; <a href="/sms-consent">SMS Policy</a><br>Brantvale is a service of D&amp;S Lawn Services.</div>
 </div></body></html>`);
 });
 
 // SMS consent / messaging policy â€” the standalone page Twilio toll-free
 // verification links to. /messaging-policy is an alias for the same page.
 app.get(['/sms-consent', '/messaging-policy'], (_req, res) => {
-  res.type('text/html').send(`<!doctype html><html lang="en"><head>${LEGAL_STYLE}<title>SMS Messaging Policy â€” IntakeAI</title></head><body>
+  res.type('text/html').send(`<!doctype html><html lang="en"><head>${LEGAL_STYLE}<title>SMS Messaging Policy â€” Brantvale</title></head><body>
 <div class="wrap">
   <h1>SMS Messaging Policy</h1>
-  <p class="sub">IntakeAI &nbsp;Â·&nbsp; Last updated: ${new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})}</p>
+  <p class="sub">Brantvale &nbsp;Â·&nbsp; Last updated: ${new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})}</p>
 
   <h2>1. Consent to Receive Text Messages</h2>
-  <p>By providing your phone number during a call to our intake service, you consent to receive text messages (SMS) from IntakeAI at that number. Consent is not a condition of any purchase.</p>
+  <p>By providing your phone number during a call to our intake service, you consent to receive text messages (SMS) from Brantvale at that number. Consent is not a condition of any purchase.</p>
 
   <h2>2. What Messages You Will Receive</h2>
   <p>Texts are contact and appointment confirmations and follow-up communications about the inquiry you made during your call. We do not send marketing or promotional text messages.</p>
@@ -12600,7 +12600,7 @@ app.get(['/sms-consent', '/messaging-policy'], (_req, res) => {
   <h2>7. Contact Us</h2>
   <p>For questions about our messaging program: <a href="mailto:support@brantvale.com">support@brantvale.com</a></p>
 
-  <div class="footer">Â© ${new Date().getFullYear()} IntakeAI. All rights reserved. &nbsp;Â·&nbsp; <a href="/policy">Privacy Policy</a> &nbsp;Â·&nbsp; <a href="/terms">Terms of Service</a><br>IntakeAI is a service of D&amp;S Lawn Services.</div>
+  <div class="footer">Â© ${new Date().getFullYear()} Brantvale. All rights reserved. &nbsp;Â·&nbsp; <a href="/policy">Privacy Policy</a> &nbsp;Â·&nbsp; <a href="/terms">Terms of Service</a><br>Brantvale is a service of D&amp;S Lawn Services.</div>
 </div></body></html>`);
 });
 
@@ -12884,7 +12884,7 @@ app.post('/api/fleet/create', async (req, res) => {
   }
 
   const origin = APP_URL || `${req.protocol}://${req.get('host')}`;
-  const embedCode = `<!-- ${customerName}'s IntakeAI Bot -->\n<script src="${origin}/widget.js"\n  data-client-id="${clientId}"\n  data-type="${botType}">\n</script>`;
+  const embedCode = `<!-- ${customerName}'s Brantvale Bot -->\n<script src="${origin}/widget.js"\n  data-client-id="${clientId}"\n  data-type="${botType}">\n</script>`;
 
   // Email the embed code to the customer if SendGrid is configured
   if (customerEmail && SENDGRID_KEY) {
@@ -14934,7 +14934,7 @@ async function runFollowupScheduler() {
               <hr style="margin:20px 0;border:none;border-top:1px solid #f3f4f6"/>
               <p style="color:#999;font-size:13px">Lead: <strong style="color:#111">${task.lead_name || 'â€”'}</strong></p>
               ${task.lead_phone ? `<p style="color:#999;font-size:13px">Phone: ${task.lead_phone}</p>` : ''}
-              <p style="color:#bbb;font-size:12px;margin-top:16px">This task was generated by an automated follow-up sequence in IntakeAI.</p>
+              <p style="color:#bbb;font-size:12px;margin-top:16px">This task was generated by an automated follow-up sequence in Brantvale.</p>
             </div>
           </div>`;
         await sendHtmlEmail(task.attorney_email, subject, html, task.title).catch(() => {});
@@ -17759,7 +17759,7 @@ app.post('/api/schedule/book', async (req, res) => {
   </div>
 </div>`;
     sendHtmlEmail(email, `Max Installation â€” ${displayDate} at ${displayTime}`, html,
-      `Hi ${name},\n\nYour Max remote installation is confirmed for ${displayDate} at ${displayTime} CST.\n\nWe'll reach out before your session with a join link.\n\nQuestions? hello@brantvale.com or (512) 676-8893\n\nâ€” IntakeAI Team`
+      `Hi ${name},\n\nYour Max remote installation is confirmed for ${displayDate} at ${displayTime} CST.\n\nWe'll reach out before your session with a join link.\n\nQuestions? hello@brantvale.com or (512) 676-8893\n\nâ€” Brantvale Team`
     ).catch(() => {});
   }
 
@@ -17774,7 +17774,7 @@ app.get('/email-capture', (req, res) => {
 <html lang="en">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Add Your Email â€” IntakeAI</title>
+<title>Add Your Email â€” Brantvale</title>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:'Helvetica Neue',Arial,sans-serif;background:#f0ecff;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
@@ -17838,7 +17838,7 @@ app.post('/api/email-capture', async (req, res) => {
   console.log(`Email capture: ${name} (${phone}) â†’ ${email}`);
   const body = `ðŸ“§ Email captured via link\nName: ${name}\nPhone: ${phone}\nEmail: ${email}`;
   sendSMS(OWNER_PHONE, body).catch(console.error);
-  sendHtmlEmail(NOTIFY_EMAIL, `IntakeAI â€” Email Captured for ${name}`,
+  sendHtmlEmail(NOTIFY_EMAIL, `Brantvale â€” Email Captured for ${name}`,
     `<p><strong>Name:</strong> ${name}</p><p><strong>Phone:</strong> ${phone}</p><p><strong>Email:</strong> ${email}</p>`,
     body
   ).catch(console.error);
@@ -17863,7 +17863,7 @@ app.post('/api/contact/custom-plan', async (req, res) => {
   const { name = '', email = '', phone = '', firm_name = '', attorney_count = '', message = '' } = req.body || {};
   if (!name || !email) return res.status(400).json({ error: 'Name and email are required' });
 
-  const subject  = `IntakeAI Custom Plan Inquiry â€” ${firm_name || name}`;
+  const subject  = `Brantvale Custom Plan Inquiry â€” ${firm_name || name}`;
   const bodyText = [
     `Name:          ${name}`,
     `Email:         ${email}`,
@@ -17957,7 +17957,7 @@ app.post('/api/widget-signup', async (req, res) => {
           ask_for_shipping_address: false,
         },
         quick_pay: {
-          name:        `IntakeAI Lead Capture Widget â€” Setup for ${businessName.trim()}`,
+          name:        `Brantvale Lead Capture Widget â€” Setup for ${businessName.trim()}`,
           price_money: { amount: 9900, currency: 'USD' },
           location_id: SQUARE_LOC_ID,
         },
@@ -17978,15 +17978,15 @@ app.post('/api/widget-signup', async (req, res) => {
   // Send welcome email (fire-and-forget)
   sendHtmlEmail(
     email.trim(),
-    `Welcome to IntakeAI â€” your widget is ready`,
+    `Welcome to Brantvale â€” your widget is ready`,
     `<div style="font-family:-apple-system,sans-serif;max-width:520px;margin:32px auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08)">
       <div style="background:#7c3aed;padding:28px 32px">
-        <p style="color:#fff;font-size:1.25rem;font-weight:800;margin:0">Welcome to IntakeAI</p>
+        <p style="color:#fff;font-size:1.25rem;font-weight:800;margin:0">Welcome to Brantvale</p>
         <p style="color:rgba(255,255,255,.8);font-size:.875rem;margin:6px 0 0">Your lead capture widget is ready to go</p>
       </div>
       <div style="padding:28px 32px">
         <p style="color:#374151;font-size:.9rem;line-height:1.6;margin:0 0 16px">Hi ${escapeHtml((contactName || businessName).trim())},</p>
-        <p style="color:#374151;font-size:.9rem;line-height:1.6;margin:0 0 24px">Your IntakeAI widget account has been created for <strong>${escapeHtml(businessName.trim())}</strong>. Complete your setup in two quick steps:</p>
+        <p style="color:#374151;font-size:.9rem;line-height:1.6;margin:0 0 24px">Your Brantvale widget account has been created for <strong>${escapeHtml(businessName.trim())}</strong>. Complete your setup in two quick steps:</p>
         <div style="background:#f9fafb;border-radius:12px;padding:20px;margin-bottom:24px">
           <p style="color:#111827;font-size:.85rem;font-weight:700;margin:0 0 6px">Step 1 â€” Create your password</p>
           <p style="color:#6b7280;font-size:.8rem;margin:0 0 12px">This gives you access to your lead dashboard and widget settings.</p>
@@ -18002,10 +18002,10 @@ app.post('/api/widget-signup', async (req, res) => {
         <p style="color:#6b7280;font-size:.8rem;line-height:1.5;margin:0">Questions? Email us at <a href="mailto:hello@brantvale.com" style="color:#7c3aed">hello@brantvale.com</a> or call <a href="tel:+15126768893" style="color:#7c3aed">(512) 676-8893</a>.</p>
       </div>
       <div style="background:#f9fafb;padding:16px 32px;border-top:1px solid #e5e7eb">
-        <p style="color:#9ca3af;font-size:.7rem;margin:0">IntakeAI &mdash; brantvale.com &mdash; Powering lead capture for businesses of every kind</p>
+        <p style="color:#9ca3af;font-size:.7rem;margin:0">Brantvale &mdash; brantvale.com &mdash; Powering lead capture for businesses of every kind</p>
       </div>
     </div>`,
-    `Welcome to IntakeAI!\n\nYour widget account is ready.\n\nStep 1 - Create your password:\n${setupUrl}\n\nStep 2 - Add this to your website:\n<iframe src="${APP}/intake-form?token=${token}" width="100%" height="520" frameborder="0" style="border:0;border-radius:12px"></iframe>\n\nQuestions? Email hello@brantvale.com or call (512) 676-8893.`
+    `Welcome to Brantvale!\n\nYour widget account is ready.\n\nStep 1 - Create your password:\n${setupUrl}\n\nStep 2 - Add this to your website:\n<iframe src="${APP}/intake-form?token=${token}" width="100%" height="520" frameborder="0" style="border:0;border-radius:12px"></iframe>\n\nQuestions? Email hello@brantvale.com or call (512) 676-8893.`
   ).catch(e => console.error('[widget-signup] Welcome email error:', e.message));
 
   res.json({ ok: true, client_token: token, checkout_url: checkoutUrl, setup_url: setupUrl, embed_code: embedCode });
@@ -18177,33 +18177,33 @@ app.post('/api/pro-activate', async (req, res) => {
   if (clientRow?.attorney_email) {
     const html = `<div style="font-family:-apple-system,sans-serif;max-width:520px;margin:32px auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08)">
   <div style="background:linear-gradient(135deg,#7c3aed,#6d28d9);padding:28px 32px">
-    <div style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600">âš–ï¸ INTAKEAI</div>
-    <h2 style="color:#fff;margin:8px 0 4px;font-size:22px">Your IntakeAI ${planLabel} account is active!</h2>
+    <div style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600">âš–ï¸ BRANTVALE</div>
+    <h2 style="color:#fff;margin:8px 0 4px;font-size:22px">Your Brantvale ${planLabel} account is active!</h2>
     <p style="color:rgba(255,255,255,.8);margin:0;font-size:14px">${clientRow.firm_name || 'Your firm'}</p>
   </div>
   <div style="padding:28px 32px">
-    <p style="font-size:15px;color:#111827;font-weight:600">Welcome to IntakeAI ${planLabel}, ${clientRow.attorney_name || 'there'}!</p>
+    <p style="font-size:15px;color:#111827;font-weight:600">Welcome to Brantvale ${planLabel}, ${clientRow.attorney_name || 'there'}!</p>
     <p style="color:#374151;font-size:14px;line-height:1.6">Your payment is confirmed and your account is live. Here's what happens next:</p>
     <div style="background:#f5f3ff;border:1px solid #ddd6fe;border-radius:12px;padding:20px;margin:20px 0">
       <p style="margin:0 0 10px;font-size:14px;font-weight:600;color:#5b21b6">What we're setting up for you:</p>
-      <p style="margin:4px 0;font-size:13px;color:#374151">âœ“ A dedicated IntakeAI phone number provisioned to your firm</p>
+      <p style="margin:4px 0;font-size:13px;color:#374151">âœ“ A dedicated Brantvale phone number provisioned to your firm</p>
       <p style="margin:4px 0;font-size:13px;color:#374151">âœ“ Rachel â€” your AI receptionist â€” configured with your practice areas</p>
       <p style="margin:4px 0;font-size:13px;color:#374151">âœ“ Bilingual intake (English + Spanish) out of the box</p>
       <p style="margin:4px 0;font-size:13px;color:#374151">âœ“ 24/7 after-hours answering, qualifying, and alerting</p>
     </div>
-    <p style="color:#374151;font-size:14px;line-height:1.6">Our team will be in touch within <strong>one business day</strong> with your dedicated IntakeAI phone number and forwarding instructions. No technical setup required on your end.</p>
+    <p style="color:#374151;font-size:14px;line-height:1.6">Our team will be in touch within <strong>one business day</strong> with your dedicated Brantvale phone number and forwarding instructions. No technical setup required on your end.</p>
     <div style="margin:24px 0;text-align:center">
       <a href="${APP}/attorney/dashboard" style="display:inline-block;background:#7c3aed;color:white;padding:14px 32px;border-radius:10px;text-decoration:none;font-weight:700;font-size:15px">Open My Dashboard â†’</a>
     </div>
     <hr style="border:none;border-top:1px solid #f3f4f6;margin:20px 0">
-    <p style="font-size:12px;color:#9ca3af">Plan: IntakeAI ${planLabel} â€” ${planPrice} Â· Questions? Reply to this email or contact <a href="mailto:support@brantvale.com" style="color:#7c3aed">support@brantvale.com</a></p>
+    <p style="font-size:12px;color:#9ca3af">Plan: Brantvale ${planLabel} â€” ${planPrice} Â· Questions? Reply to this email or contact <a href="mailto:support@brantvale.com" style="color:#7c3aed">support@brantvale.com</a></p>
   </div>
 </div>`;
     sendHtmlEmail(
       clientRow.attorney_email,
-      `Your IntakeAI ${planLabel} account is active â€” ${clientRow.firm_name || 'welcome'}`,
+      `Your Brantvale ${planLabel} account is active â€” ${clientRow.firm_name || 'welcome'}`,
       html,
-      `Your IntakeAI ${planLabel} account is active! Our team will reach out within one business day with your dedicated phone number and setup details. Dashboard: ${APP}/attorney/dashboard`,
+      `Your Brantvale ${planLabel} account is active! Our team will reach out within one business day with your dedicated phone number and setup details. Dashboard: ${APP}/attorney/dashboard`,
     ).catch(e => console.error('[pro-activate] Confirmation email error:', e.message));
   }
 
@@ -18498,7 +18498,7 @@ app.get('/intake-form', async (req, res) => {
     </div>
 
   </div>
-  <div class="pow">Powered by <a href="https://www.brantvale.com" target="_blank">IntakeAI</a></div>
+  <div class="pow">Powered by <a href="https://www.brantvale.com" target="_blank">Brantvale</a></div>
 </div>
 
 <script>
@@ -18901,9 +18901,9 @@ app.get('/api/plans/models', (_req, res) => {
 // â”€â”€ Demo firm seeding per tier â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Each demo firm exactly matches the tier definition:
 //   Starter  â€” 1 attorney, self-managed, dashboard only
-//   Pro      â€” 1 attorney, managed by IntakeAI (chat + phone)
-//   Elite    â€” 5 attorneys, managed by IntakeAI (smart routing + returning client)
-//   Enterprise â€” 25 attorneys, managed by IntakeAI (per-seat bots + law library)
+//   Pro      â€” 1 attorney, managed by Brantvale (chat + phone)
+//   Elite    â€” 5 attorneys, managed by Brantvale (smart routing + returning client)
+//   Enterprise â€” 25 attorneys, managed by Brantvale (per-seat bots + law library)
 
 const TIER_DEMO_TOKENS = {
   starter:    'demo_starter_solo_2026',
@@ -18925,18 +18925,18 @@ const TIER_DEMO_FIRMS = {
   },
   pro: {
     firm_name: 'Caldwell Law',
-    note: '1 attorney, fully managed by IntakeAI. Max handles chat, Rachel handles phone 24/7. No other attorneys can be added on this plan.',
+    note: '1 attorney, fully managed by Brantvale. Max handles chat, Rachel handles phone 24/7. No other attorneys can be added on this plan.',
     attorneys: [
       {
         name: 'Derrick Caldwell', role: 'partner',
         specializations: ['criminal_defense', 'employment'], case_count: 55,
-        bio: 'Solo criminal defense attorney with 18 years of trial experience. IntakeAI manages all intake â€” chat and phone.',
+        bio: 'Solo criminal defense attorney with 18 years of trial experience. Brantvale manages all intake â€” chat and phone.',
       },
     ],
   },
   elite: {
     firm_name: 'Meridian Legal Group',
-    note: 'Up to 5 attorneys. IntakeAI routes calls by practice area and case load. Returning clients go back to their attorney.',
+    note: 'Up to 5 attorneys. Brantvale routes calls by practice area and case load. Returning clients go back to their attorney.',
     attorneys: [
       {
         name: 'Raymond Blackwood', role: 'partner',
@@ -19408,7 +19408,7 @@ app.post('/api/firm/email/send', requireAttorneyAuth, async (req, res) => {
          (client_token, subject, body_html, body_text, from_name, reply_to, audience, created_by)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
       [req.attorney.client_token, subject, body_html, body_text || '',
-       from_name || 'IntakeAI', reply_to || req.attorney.email,
+       from_name || 'Brantvale', reply_to || req.attorney.email,
        audience, req.attorney.attorney_token]
     );
 
@@ -19425,7 +19425,7 @@ app.post('/api/firm/email/send', requireAttorneyAuth, async (req, res) => {
         const personalizedText = (body_text || '').replace(/\{\{name\}\}/gi, contact.name || 'there');
         try {
           // Wrap HTML in deliverability-friendly shell with unsubscribe footer
-          const firmName = from_name || 'IntakeAI';
+          const firmName = from_name || 'Brantvale';
           const unsubFooter = `<div style="margin-top:32px;padding-top:16px;border-top:1px solid #e5e7eb;font-size:11px;color:#9ca3af;text-align:center">
 You received this because you contacted ${firmName}. This is not a solicitation.
 <br>To stop receiving these emails, reply with "unsubscribe" in the subject line.
@@ -19552,7 +19552,7 @@ async function ensureProspectTables() {
 async function searchApollo({ practiceArea, state, city, page = 1, perPage = 25 }) {
   if (!APOLLO_KEY) throw new Error('APOLLO_API_KEY not configured');
 
-  // Map IntakeAI practice areas to Apollo industry tags / keywords
+  // Map Brantvale practice areas to Apollo industry tags / keywords
   const PA_KEYWORDS = {
     personal_injury:   ['personal injury attorney', 'accident attorney', 'plaintiff attorney'],
     criminal_defense:  ['criminal defense attorney', 'criminal lawyer'],
@@ -19646,8 +19646,8 @@ Return JSON only: { "subject": "...", "body_text": "...", "body_html": "<p>...</
 Recipient: ${prospect.contact_name || 'the team'} at ${prospect.firm_name || 'their firm'}
 Practice area: ${prospect.practice_area || 'law'}
 Location: ${[prospect.city, prospect.state].filter(Boolean).join(', ') || 'not specified'}
-Purpose: ${purpose || 'introduce IntakeAI â€” AI phone intake that captures leads 24/7 and routes them to the right attorney'}
-From: ${firmContext?.name || 'IntakeAI team'}`,
+Purpose: ${purpose || 'introduce Brantvale â€” AI phone intake that captures leads 24/7 and routes them to the right attorney'}
+From: ${firmContext?.name || 'Brantvale team'}`,
     }],
   });
   const raw = resp.content[0]?.text || '{}';
@@ -19818,7 +19818,7 @@ app.post('/api/firm/prospect/send', requireAttorneyAuth, async (req, res) => {
 
     res.json({ ok: true, queued: prospects.length });
 
-    const firmName = from_name || req.attorney.name || 'IntakeAI';
+    const firmName = from_name || req.attorney.name || 'Brantvale';
     const replyToEmail = reply_to || req.attorney.email || FROM_EMAIL;
     const followUpAt = new Date(Date.now() + follow_up_days * 86400000);
 
@@ -19919,7 +19919,7 @@ app.get('/api/firm/prospect/followups', requireAttorneyAuth, async (req, res) =>
 
 // â”€â”€ Custom Implementation Requests â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Head attorneys submit requests for firm-specific customizations.
-// IntakeAI team is notified immediately; target turnaround is same business day.
+// Brantvale team is notified immediately; target turnaround is same business day.
 
 async function ensureCustomRequestsTable() {
   if (!dbPool) return;
@@ -19982,7 +19982,7 @@ app.post('/api/custom-requests', requireAttorneyAuth, async (req, res) => {
     );
     const record = rows[0];
 
-    // Notify IntakeAI team
+    // Notify Brantvale team
     if (SENDGRID_KEY && NOTIFY_EMAIL) {
       const catLabel = {
         integration: 'Integration', automation: 'Automation', reporting: 'Reporting & Analytics',
@@ -19994,7 +19994,7 @@ app.post('/api/custom-requests', requireAttorneyAuth, async (req, res) => {
         <div style="font-family:system-ui,sans-serif;max-width:600px;margin:0 auto;padding:24px">
           <div style="background:#7c3aed;border-radius:12px;padding:20px 24px;margin-bottom:20px">
             <h1 style="color:#fff;margin:0;font-size:18px;font-weight:700">ðŸ› ï¸ New Custom Request</h1>
-            <p style="color:#ddd6fe;margin:4px 0 0;font-size:13px">IntakeAI Implementation Queue</p>
+            <p style="color:#ddd6fe;margin:4px 0 0;font-size:13px">Brantvale Implementation Queue</p>
           </div>
           <table style="width:100%;border-collapse:collapse;font-size:14px;margin-bottom:20px">
             <tr><td style="padding:8px 0;color:#6b7280;width:140px">Firm</td><td style="padding:8px 0;font-weight:600">${req.attorney.name || 'â€”'}</td></tr>
@@ -20008,7 +20008,7 @@ app.post('/api/custom-requests', requireAttorneyAuth, async (req, res) => {
           </div>
           <p style="font-size:13px;color:#6b7280;margin:0">Target turnaround: <strong style="color:#111827">same business day</strong></p>
         </div>`;
-      await sendHtmlEmail(NOTIFY_EMAIL, `[IntakeAI] Custom Request #${record.id} â€” ${catLabel} (${req.attorney.name || req.attorney.email})`, html, `New custom request from ${req.attorney.name || req.attorney.email}:\n\n${request_text.trim()}`).catch(() => {});
+      await sendHtmlEmail(NOTIFY_EMAIL, `[Brantvale] Custom Request #${record.id} â€” ${catLabel} (${req.attorney.name || req.attorney.email})`, html, `New custom request from ${req.attorney.name || req.attorney.email}:\n\n${request_text.trim()}`).catch(() => {});
     }
 
     res.json({ request: record });
@@ -20584,7 +20584,7 @@ async function sendBroadcastEmails(broadcastId, clientToken) {
           <div style="background:#fff;border:1px solid #e5e7eb;border-top:none;border-radius:0 0 16px 16px;padding:32px">
             <p style="color:#374151;font-size:15px;line-height:1.75;margin:0 0 24px;white-space:pre-wrap">${bc.body}</p>
             <hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0">
-            <p style="color:#9ca3af;font-size:12px;margin:0">Sent by ${bc.sender_name || 'Firm Admin'} Â· IntakeAI</p>
+            <p style="color:#9ca3af;font-size:12px;margin:0">Sent by ${bc.sender_name || 'Firm Admin'} Â· Brantvale</p>
           </div>
         </div>`;
       await sendHtmlEmail(atty.email, `[${typeLabel}] ${bc.title}`, html,
@@ -21392,7 +21392,7 @@ app.post('/api/enterprise/webhooks/:id/test', requireAttorneyAuth, async (req, r
       caller_state: 'TX',
       source: 'web_form',
       status: 'new',
-      note: 'This is a test delivery from IntakeAI',
+      note: 'This is a test delivery from Brantvale',
     };
     // Fire without waiting
     fireWebhooks(ct, 'lead.created', testPayload).catch(() => {});
@@ -24467,7 +24467,7 @@ async function sendQuoteFollowUps() {
     const html = `
       <div style="font-family:system-ui,sans-serif;max-width:600px;margin:0 auto;padding:0">
         <div style="background:linear-gradient(135deg,#4c1d95,#312e81);border-radius:16px 16px 0 0;padding:28px 32px 20px">
-          <p style="color:#c4b5fd;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;margin:0 0 6px">IntakeAI</p>
+          <p style="color:#c4b5fd;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;margin:0 0 6px">Brantvale</p>
           <h1 style="color:#fff;margin:0;font-size:22px;font-weight:800">Still thinking it over?</h1>
         </div>
         <div style="background:#fff;border:1px solid #e5e7eb;border-top:none;border-radius:0 0 16px 16px;padding:32px">
@@ -24493,7 +24493,7 @@ async function sendQuoteFollowUps() {
               ${q.areas ? `<tr><td style="padding:4px 0;color:#6b7280">Practice areas</td><td style="text-align:right;font-weight:600;font-size:12px">${q.areas}</td></tr>` : ''}
             </table>
           </div>
-          <a href="mailto:hello@brantvale.com?subject=Re: My IntakeAI Quote"
+          <a href="mailto:hello@brantvale.com?subject=Re: My Brantvale Quote"
              style="display:block;background:#7c3aed;color:#fff;text-align:center;padding:16px 24px;border-radius:10px;font-weight:700;font-size:15px;text-decoration:none;margin-bottom:16px">
             Reply to This Email â†’
           </a>
@@ -24501,7 +24501,7 @@ async function sendQuoteFollowUps() {
             Or call us directly: <a href="tel:+15126768893" style="color:#7c3aed;font-weight:600">+1 (512) 676-8893</a>
           </p>
           <p style="font-size:12px;color:#9ca3af;margin:24px 0 0;line-height:1.6">
-            â€” Shanon Williams, IntakeAI<br>
+            â€” Shanon Williams, Brantvale<br>
             <a href="${process.env.APP_URL || 'https://brantvale.com'}/quote" style="color:#7c3aed">brantvale.com/quote</a>
           </p>
         </div>
@@ -24509,9 +24509,9 @@ async function sendQuoteFollowUps() {
 
     await sendHtmlEmail(
       q.email,
-      `Following up on your IntakeAI quote â€” ${q.seats} seat${q.seats !== 1 ? 's' : ''}, $${q.monthly_amt}/mo`,
+      `Following up on your Brantvale quote â€” ${q.seats} seat${q.seats !== 1 ? 's' : ''}, $${q.monthly_amt}/mo`,
       html,
-      `Hi ${q.firm_name},\n\nYou built a quote yesterday for ${q.seats} attorney seat${q.seats !== 1 ? 's' : ''} â€” $${q.monthly_amt}/mo + $${q.retainer_amt} setup. Wanted to follow up personally. Any questions? Reply here or call +1 (512) 676-8893.\n\nâ€” Shanon Williams, IntakeAI`
+      `Hi ${q.firm_name},\n\nYou built a quote yesterday for ${q.seats} attorney seat${q.seats !== 1 ? 's' : ''} â€” $${q.monthly_amt}/mo + $${q.retainer_amt} setup. Wanted to follow up personally. Any questions? Reply here or call +1 (512) 676-8893.\n\nâ€” Shanon Williams, Brantvale`
     ).catch(e => console.error('[quote-followup] Email error:', e.message));
 
     // Notify Shanon that the follow-up went out
@@ -24546,7 +24546,7 @@ app.post('/api/quote', async (req, res) => {
   const quoteHtml = (forProspect) => `
     <div style="font-family:system-ui,sans-serif;max-width:640px;margin:0 auto;padding:0">
       <div style="background:linear-gradient(135deg,#4c1d95,#312e81);border-radius:16px 16px 0 0;padding:32px 32px 24px">
-        <p style="color:#c4b5fd;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;margin:0 0 8px">IntakeAI Custom Quote</p>
+        <p style="color:#c4b5fd;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;margin:0 0 8px">Brantvale Custom Quote</p>
         <h1 style="color:#fff;margin:0;font-size:26px;font-weight:800">${firmName}</h1>
         <p style="color:#a5b4fc;margin:8px 0 0;font-size:14px">${seatsNum} attorney seat${seatsNum !== 1 ? 's' : ''} ${areasList ? '&middot; ' + areasList : ''}</p>
       </div>
@@ -24600,7 +24600,7 @@ app.post('/api/quote', async (req, res) => {
         <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:10px;padding:16px 20px;margin-bottom:28px">
           <p style="font-size:12px;font-weight:700;color:#065f46;text-transform:uppercase;letter-spacing:.06em;margin:0 0 10px">The Math</p>
           <table style="width:100%;font-size:13px;border-collapse:collapse">
-            <tr><td style="padding:4px 0;color:#374151">IntakeAI (${seatsNum} seat${seatsNum !== 1 ? 's' : ''})</td><td style="text-align:right;font-weight:600;color:#065f46">$${monthlyAmt}/mo + $${retainerAmt} setup</td></tr>
+            <tr><td style="padding:4px 0;color:#374151">Brantvale (${seatsNum} seat${seatsNum !== 1 ? 's' : ''})</td><td style="text-align:right;font-weight:600;color:#065f46">$${monthlyAmt}/mo + $${retainerAmt} setup</td></tr>
             <tr><td style="padding:4px 0;color:#374151">Receptionist salary (${seatsNum} FTE)</td><td style="text-align:right;color:#dc2626">$${(seatsNum * 3750).toLocaleString()}+/mo + benefits</td></tr>
             <tr style="border-top:1px solid #a7f3d0"><td style="padding:8px 0 4px;font-weight:700;color:#065f46">Monthly savings</td><td style="text-align:right;font-weight:800;color:#065f46;padding:8px 0 4px">$${((seatsNum * 3750) - monthlyAmt).toLocaleString()}/mo</td></tr>
           </table>
@@ -24621,9 +24621,9 @@ app.post('/api/quote', async (req, res) => {
   try {
     await sendHtmlEmail(
       email.trim(),
-      `Your IntakeAI Quote â€” ${seatsNum} attorney seat${seatsNum !== 1 ? 's' : ''}, $${monthlyAmt}/mo`,
+      `Your Brantvale Quote â€” ${seatsNum} attorney seat${seatsNum !== 1 ? 's' : ''}, $${monthlyAmt}/mo`,
       quoteHtml(true),
-      `IntakeAI Custom Quote for ${firmName}\n\nSeats: ${seatsNum}\nMonthly: $${monthlyAmt}/mo\nSetup Retainer: $${retainerAmt} one-time\nFirst month total: $${monthlyAmt + retainerAmt}\n\nQuestions? hello@brantvale.com`
+      `Brantvale Custom Quote for ${firmName}\n\nSeats: ${seatsNum}\nMonthly: $${monthlyAmt}/mo\nSetup Retainer: $${retainerAmt} one-time\nFirst month total: $${monthlyAmt + retainerAmt}\n\nQuestions? hello@brantvale.com`
     ).catch(() => {});
 
     await sendHtmlEmail(
@@ -27065,7 +27065,7 @@ app.delete('/api/teacher/notes/:id', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Max Teacher: ask anything (voice Q&A with IntakeAI data context) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// â”€â”€ Max Teacher: ask anything (voice Q&A with Brantvale data context) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 app.post('/api/teacher/ask', requireAttorneyAuth, async (req, res) => {
   try {
     const { question } = req.body;
@@ -27223,7 +27223,7 @@ COMMUNICATION RULES:
 - Spoken answer: concise, natural-sounding (3-5 sentences max â€” read aloud)
 - Display answer: can be longer with numbered steps, warnings, structured detail
 
-INTAKEAI CASE DATA:
+BRANTVALE CASE DATA:
 RECENT LEADS (${leads.length}):
 ${leads.map(l => `- ${l.caller_name || 'Unknown'} | ${l.case_type || '?'} | Status: ${l.status} | Score: ${l.ai_score || '?'} | Attorney: ${l.claimed_by_name || 'Unassigned'}`).join('\n') || 'None'}
 
@@ -29096,7 +29096,7 @@ app.post('/api/social/make-video', requireAttorneyAuth, async (req, res) => {
   try {
     const {
       topic = 'our service',
-      brand = 'IntakeAI',
+      brand = 'Brantvale',
       scene_count = 6,
       sec_per_scene = 5,
       mode = 'faceless',    // 'faceless' | 'people'
@@ -33541,7 +33541,7 @@ console.log(`[health] Rachel call-path monitor on â€” every ${HEALTH_INTERV
 
 // â”€â”€ Static frontend â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // MAX standalone app at /m/*
-// Try intakeai/max/dist (Railway deployment) then ../max/dist (local dev)
+// Try brantvale/max/dist (Railway deployment) then ../max/dist (local dev)
 const { existsSync } = require('fs');
 const MAX_DIST = existsSync(join(__dirname, 'max', 'dist'))
   ? join(__dirname, 'max', 'dist')
@@ -33555,7 +33555,7 @@ app.get('/m/*', (_req, res) => res.sendFile(join(MAX_DIST, 'index.html')));
 // Max-built business websites
 app.use('/biz', express.static(join(__dirname, 'public', 'biz')));
 
-// Main intakeai SPA
+// Main brantvale SPA
 app.use(express.static(join(__dirname, 'dist')));
 app.get('*', (_req, res) => {
   res.sendFile(join(__dirname, 'dist', 'index.html'));
@@ -33577,7 +33577,7 @@ if (DEEPGRAM_API_KEY) {
 }
 
 httpServer.listen(PORT, () => {
-  console.log(`IntakeAI on port ${PORT} | notify â†’ ${NOTIFY_EMAIL || '(no email set)'}`);
+  console.log(`Brantvale on port ${PORT} | notify â†’ ${NOTIFY_EMAIL || '(no email set)'}`);
   initDb()
     .then(() => loadFleetFromDb())
     .then(() => ensureSquarePlans())

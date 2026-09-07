@@ -95,7 +95,7 @@ async def chat_message(req: MessageRequest, db: AsyncSession = Depends(get_db)):
     return result
 
 
-# ── Sales chat (selling IntakeAI itself to prospective law firms) ────
+# ── Sales chat (selling Brantvale itself to prospective law firms) ────
 
 @router.post("/sales/start")
 async def sales_start(req: SalesStartRequest, db: AsyncSession = Depends(get_db)):
@@ -107,7 +107,7 @@ async def sales_start(req: SalesStartRequest, db: AsyncSession = Depends(get_db)
 async def sales_message(req: MessageRequest, db: AsyncSession = Depends(get_db)):
     """
     Process a sales-chat reply and advance the lead-capture state machine.
-    When the session completes, emails the IntakeAI sales inbox.
+    When the session completes, emails the Brantvale sales inbox.
     """
     if not req.message.strip():
         raise HTTPException(status_code=400, detail="Message cannot be empty")

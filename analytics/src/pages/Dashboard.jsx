@@ -234,11 +234,11 @@ const SPEND_CATEGORIES = [
       { key: 'crm_software',        label: 'CRM Software',              hint: 'Clio, Salesforce, HubSpot, etc.' },
       { key: 'marketing_automation',label: 'Marketing Automation',      hint: 'Automated email/text follow-up tools' },
       { key: 'call_tracking',       label: 'Call Tracking Software',    hint: 'CallRail, WhatConverts â€” tracks phone leads' },
-      { key: 'chat_software',       label: 'Chat Software',             hint: 'Live chat tools (other than IntakeAI)' },
-      { key: 'analytics_tools',     label: 'Analytics Tools',           hint: 'Analytics platforms beyond IntakeAI' },
+      { key: 'chat_software',       label: 'Chat Software',             hint: 'Live chat tools (other than Brantvale)' },
+      { key: 'analytics_tools',     label: 'Analytics Tools',           hint: 'Analytics platforms beyond Brantvale' },
       { key: 'design_tools',        label: 'Design Tools',              hint: 'Canva, Adobe, freelance graphic design' },
       { key: 'social_mgmt_tools',   label: 'Social Media Management',   hint: 'Hootsuite, Buffer, Sprout Social' },
-      { key: 'virtual_receptionist',label: 'Virtual Receptionist',      hint: 'Smith.ai, Ruby Receptionists (other than IntakeAI)' },
+      { key: 'virtual_receptionist',label: 'Virtual Receptionist',      hint: 'Smith.ai, Ruby Receptionists (other than Brantvale)' },
     ],
   },
   {
@@ -489,9 +489,9 @@ export default function Dashboard() {
                style={{ background: 'linear-gradient(135deg,#6366f1,#7c3aed)' }}>
             <Scale size={24} color="#fff" />
           </div>
-          <h2 className="text-xl font-bold text-gray-900 mb-2">IntakeAI Analytics</h2>
+          <h2 className="text-xl font-bold text-gray-900 mb-2">Brantvale Analytics</h2>
           <p className="text-sm text-gray-500 mb-6">
-            Access this dashboard from your IntakeAI attorney portal, or paste your firm token below.
+            Access this dashboard from your Brantvale attorney portal, or paste your firm token below.
           </p>
           <input type="text" placeholder="Paste your firm tokenâ€¦"
                  className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm mb-3 focus:outline-none focus:border-violet-400"
@@ -529,7 +529,7 @@ export default function Dashboard() {
               <BarChart2 size={18} color="#fff" />
             </div>
             <div>
-              <p className="font-bold text-gray-900 text-sm leading-none">IntakeAI Analytics</p>
+              <p className="font-bold text-gray-900 text-sm leading-none">Brantvale Analytics</p>
               <p className="text-xs text-gray-400 mt-0.5">Marketing Intelligence</p>
             </div>
           </div>
@@ -637,7 +637,7 @@ export default function Dashboard() {
                       </div>
                     ))}
                   </div>
-                : <p className="text-sm text-gray-400">No leads yet â€” data populates as IntakeAI captures inquiries.</p>
+                : <p className="text-sm text-gray-400">No leads yet â€” data populates as Brantvale captures inquiries.</p>
             }
           </div>
         </div>
@@ -731,7 +731,7 @@ export default function Dashboard() {
         {/* Footer */}
         <div className="text-center pb-8">
           <p className="text-xs text-gray-400">
-            IntakeAI Analytics Â· Updated daily Â·{' '}
+            Brantvale Analytics Â· Updated daily Â·{' '}
             <a href="https://brantvale.com" className="text-violet-500 hover:underline">brantvale.com</a>
           </p>
         </div>

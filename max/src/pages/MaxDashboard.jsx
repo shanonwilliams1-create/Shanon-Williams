@@ -3626,7 +3626,7 @@ function SocialTab({ onBadgeChange }) {
       setVideoProgress(hasPeopleClips ? 'Assembling your clips…' : 'Generating AI images & building video…');
       const body = {
         topic: videoTopic,
-        brand: videoBrand.trim() || 'IntakeAI',
+        brand: videoBrand.trim() || 'Brantvale',
         mode: videoMode,
         ...(hasPeopleClips ? {
           clip_paths: uploadedClips.clips,
@@ -3830,7 +3830,7 @@ function SocialTab({ onBadgeChange }) {
               <label style={S.label}>What's the video about?</label>
               <input
                 style={S.input}
-                placeholder="e.g. 'IntakeAI helps law firms get more clients with AI intake'"
+                placeholder="e.g. 'Brantvale helps law firms get more clients with AI intake'"
                 value={videoTopic}
                 onChange={e => setVideoTopic(e.target.value)}
                 disabled={makingVideo}
@@ -3840,7 +3840,7 @@ function SocialTab({ onBadgeChange }) {
               <label style={S.label}>Brand / Firm name</label>
               <input
                 style={S.input}
-                placeholder="IntakeAI  (leave blank to use IntakeAI)"
+                placeholder="Brantvale  (leave blank to use Brantvale)"
                 value={videoBrand}
                 onChange={e => setVideoBrand(e.target.value)}
                 disabled={makingVideo}

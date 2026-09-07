@@ -1,4 +1,4 @@
-# IntakeAI — The Phone Call
+# Brantvale — The Phone Call
 
 This is the shell. It's the same for every law firm.
 Practice-area questions get added later, in the middle.
@@ -197,7 +197,7 @@ them feel handled.
 ## PARKED — DO NOT BUILD YET
 
 **Jail calls.** A call from jail to a lawyer is supposed to be
-privileged. If IntakeAI answers and records it, it may destroy
+privileged. If Brantvale answers and records it, it may destroy
 that privilege and get the attorney in serious trouble.
 
 DO NOT BUILD THIS until a lawyer says how to handle it.

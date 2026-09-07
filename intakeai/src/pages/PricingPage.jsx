@@ -5,7 +5,7 @@ import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
 
 const FAQS = [
   {
-    q: 'How much does IntakeAI automation cost?',
+    q: 'How much does Brantvale automation cost?',
     a: 'Every business is different â€” the cost depends on what we automate, how many workflows, which tools we connect, and the size of your operation. That\'s why we start with a free consultation. We\'ll scope your needs and give you a custom quote with no surprises.',
   },
   {
@@ -172,8 +172,8 @@ export default function PricingPage() {
 
       <footer className="border-t border-white/5 py-6">
         <div className="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <span className="font-bold text-white text-sm">IntakeAI</span>
-          <p className="text-xs text-gray-600">Â© {new Date().getFullYear()} IntakeAI. All rights reserved.</p>
+          <span className="font-bold text-white text-sm">Brantvale</span>
+          <p className="text-xs text-gray-600">Â© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
             <a href="tel:+18445265845" className="hover:text-white transition-colors">(844) 526-5845</a>

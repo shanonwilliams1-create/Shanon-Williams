@@ -95,7 +95,7 @@ export default function LandingPage() {
     <div style={s.page}>
       {/* Nav */}
       <nav style={s.nav}>
-        <div style={s.logo}>âš¡ IntakeAI</div>
+        <div style={s.logo}>âš¡ Brantvale</div>
         <div style={s.navRight}>
           <button style={s.navBtn} onClick={() => navigate('/auth/login')}>Sign In</button>
           <button style={s.navBtnPrimary} onClick={() => navigate('/auth/signup')}>Get Started</button>
@@ -230,7 +230,7 @@ export default function LandingPage() {
 
       {/* Footer */}
       <footer style={s.footer}>
-        Â© 2026 IntakeAI Â· hello@brantvale.com Â· (512) 676-8893
+        Â© 2026 Brantvale Â· hello@brantvale.com Â· (512) 676-8893
       </footer>
     </div>
   );

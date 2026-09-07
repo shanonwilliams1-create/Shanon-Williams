@@ -11,7 +11,7 @@ below and follow the steps in order. Stop as soon as it's working again.
 > nothing to change here.
 
 **Where you do most of these fixes:** the **Railway dashboard** (railway.app) â†’ your
-project â†’ the **IntakeAI** service. Two tabs matter:
+project â†’ the **Brantvale** service. Two tabs matter:
 - **Variables** â€” where API keys and settings live (this is where you swap a key).
 - **Deployments** â†’ **View Logs** â€” where you can read what's happening.
 
@@ -112,7 +112,7 @@ The text will name the likely cause. Do the matching one:
 won't answer, errors out, or sounds wrong. The fastest fix is to **roll back** to the
 version that worked. You don't need to know what changed.
 
-1. Go to **Railway â†’ your project â†’ the IntakeAI service â†’ Deployments**.
+1. Go to **Railway â†’ your project â†’ the Brantvale service â†’ Deployments**.
 2. Find the **last working deployment** â€” the most recent **green / successful** one
    from **before** the break.
 3. Click its **"â€¦" menu** â†’ **Redeploy**.
@@ -131,7 +131,7 @@ no record, no new-lead text/email to the attorney. That almost always means a
 **database (Postgres) problem**: the call worked, but there was nowhere to save the lead.
 
 1. Go to **Railway â†’ your project â†’ the Postgres service** (this is separate from the
-   IntakeAI app service).
+   Brantvale app service).
 2. Check that it's **running** â€” not crashed, paused, or restarting.
 3. Check it's **not out of storage** â€” a full disk makes saves fail. Free up space or
    upgrade the storage/plan.

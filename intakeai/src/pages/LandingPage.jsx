@@ -51,7 +51,7 @@ export default function LandingPage() {
         <div className="max-w-7xl mx-auto px-5 py-3.5 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-violet-600 flex items-center justify-center font-black text-white text-sm">AI</div>
-            <span className="font-extrabold text-white text-lg tracking-tight">IntakeAI</span>
+            <span className="font-extrabold text-white text-lg tracking-tight">Brantvale</span>
           </div>
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-gray-400">
             <a href="#industries" className="hover:text-white transition-colors">Industries</a>
@@ -240,9 +240,9 @@ export default function LandingPage() {
         <div className="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <div className="w-6 h-6 rounded bg-violet-600 flex items-center justify-center font-black text-white text-xs">AI</div>
-            <span className="font-bold text-white">IntakeAI</span>
+            <span className="font-bold text-white">Brantvale</span>
           </div>
-          <p className="text-xs text-gray-600">Â© {new Date().getFullYear()} IntakeAI. All rights reserved.</p>
+          <p className="text-xs text-gray-600">Â© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
           <div className="flex flex-wrap justify-center gap-4 text-xs text-gray-600">
             <a href="/policy" className="hover:text-white transition-colors">Privacy Policy</a>
             <a href="/terms" className="hover:text-white transition-colors">Terms</a>
@@ -253,7 +253,7 @@ export default function LandingPage() {
           </div>
         </div>
         <p className="max-w-6xl mx-auto px-5 mt-4 text-center text-xs text-gray-600">
-          IntakeAI is a service of D&amp;S Lawn Services.
+          Brantvale is a service of D&amp;S Lawn Services.
         </p>
       </footer>
 

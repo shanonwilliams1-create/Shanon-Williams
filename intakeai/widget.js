@@ -296,7 +296,7 @@
       </div>
       <div class="pw">
         ${CLIENT_ID ? `<a href="${BASE}/car?id=${CLIENT_ID}" target="_blank" rel="noopener" style="margin-right:10px;color:#7c3aed;font-weight:700;text-decoration:none;font-size:11px">ðŸš— Car Mode</a>` : ''}
-        <a href="https://www.brantvale.com" target="_blank" rel="noopener">Powered by IntakeAI</a>
+        <a href="https://www.brantvale.com" target="_blank" rel="noopener">Powered by Brantvale</a>
       </div>
     </div>
 

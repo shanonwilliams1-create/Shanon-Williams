@@ -1,11 +1,11 @@
-# IntakeAI â€” Complete Product Overview
+# Brantvale â€” Complete Product Overview
 *Built by Shanon Williams Â· Last updated 2026-07-04*
 
 ---
 
 ## What Is This?
 
-**IntakeAI** is two products in one platform:
+**Brantvale** is two products in one platform:
 
 1. **Law Firm Intake Bot** â€” A conversational AI widget that law firms embed on their websites. It qualifies potential clients, gathers case details, and hands the lead to the attorney â€” all without a receptionist.
 
@@ -26,7 +26,7 @@
 | Character.ai | Personalized AI | App-only. No owner dashboard. No remote control. |
 | Wix AI, Squarespace AI | Site-specific assistants | Locked to one platform. Not portable. |
 
-**What IntakeAI Fleet does that nobody else does:**
+**What Brantvale Fleet does that nobody else does:**
 - One embed code â†’ bot lives on ANY website, anywhere
 - Owner dashboard â†’ see every bot, control them all from one place
 - Remote reprogramming â†’ change what the bot does for $35, no reinstall
@@ -50,7 +50,7 @@ Each bot is **confined by its CLIENT_ID**. Here's how it works:
             â”‚
             â”‚  PHONES HOME on every page load
             â–¼
-[IntakeAI Server â€” Railway]
+[Brantvale Server â€” Railway]
     â””â”€â”€ POST /api/fleet/checkin  { clientId, url, pageTitle }
             â”‚
             â”œâ”€â”€ Registers the bot if new
@@ -151,7 +151,7 @@ This message appears at the bottom of the first bot message. It is the growth en
 
 ### Embed Code Format
 ```html
-<!-- John Doe's IntakeAI Bot -->
+<!-- John Doe's Brantvale Bot -->
 <script src="https://www.brantvale.com/widget.js"
   data-client-id="john-doe-x7k2p"
   data-type="personal">
@@ -214,7 +214,7 @@ The attorney/owner dashboard (`/dashboard/attorney`) shows:
 ## Technical Architecture
 
 ```
-Railway (IntakeAI)
+Railway (Brantvale)
 â”œâ”€â”€ server.js (Express, Node.js)
 â”‚   â”œâ”€â”€ In-memory session store (intakeSessions Map)
 â”‚   â”œâ”€â”€ Bot fleet registry (botFleet Map)

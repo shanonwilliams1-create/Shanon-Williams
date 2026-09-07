@@ -113,7 +113,7 @@ app.use(cors());
 app.use('/webhook', express.raw({ type: 'application/json' }));
 app.use(express.json());
 
-// ── Webhook — receives leads from IntakeAI connector ─────────────────────────
+// ── Webhook — receives leads from Brantvale connector ─────────────────────────
 app.post('/webhook/lead', async (req, res) => {
   res.sendStatus(200);
 
@@ -161,7 +161,7 @@ app.post('/webhook/lead', async (req, res) => {
   }
 });
 
-// ── Internal activate endpoint (called by IntakeAI when firm enables add-on) ──
+// ── Internal activate endpoint (called by Brantvale when firm enables add-on) ──
 app.post('/api/activate', async (req, res) => {
   const { client_token, secret } = req.body || {};
   if (!client_token) return res.status(400).json({ error: 'Missing client_token' });

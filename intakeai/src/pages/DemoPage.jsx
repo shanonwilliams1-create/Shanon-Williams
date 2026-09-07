@@ -4,7 +4,7 @@ import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
 
 const TESTIMONIALS = [
   {
-    quote: 'I tested Smith.ai for 3 months. The per-call billing was unpredictable and the AI kept escalating to humans I didn\'t authorize. IntakeAI is flat-rate and the reasoning output is something I actually use.',
+    quote: 'I tested Smith.ai for 3 months. The per-call billing was unpredictable and the AI kept escalating to humans I didn\'t authorize. Brantvale is flat-rate and the reasoning output is something I actually use.',
     name: 'Marcus T.',
     firm: 'Managing Partner, criminal defense',
     stars: 5,
@@ -90,7 +90,7 @@ export default function DemoPage() {
 
       <footer className="border-t border-white/5 py-4 mb-16 md:mb-0 flex-shrink-0">
         <div className="max-w-7xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <p className="text-xs text-gray-600">Â© {new Date().getFullYear()} IntakeAI. All rights reserved.</p>
+          <p className="text-xs text-gray-600">Â© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white">(512) 676-8893</a>
             <a href="tel:+18445265845" className="hover:text-white">(844) 526-5845</a>

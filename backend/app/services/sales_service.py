@@ -1,5 +1,5 @@
 """
-SalesService — Lead-capture chat flow for the IntakeAI marketing site itself
+SalesService — Lead-capture chat flow for the Brantvale marketing site itself
 (selling the product to law firms). Separate from intake_service.py, which
 runs the client-intake chat that law firms embed for their own clients.
 """
@@ -54,7 +54,7 @@ async def start_sales_session(db: AsyncSession, plan: Optional[str] = None) -> d
     await db.flush()
 
     greeting = (
-        f"Hi there! \U0001F44B I can get your firm set up with IntakeAI{plan_phrase}. "
+        f"Hi there! \U0001F44B I can get your firm set up with Brantvale{plan_phrase}. "
         "First, what's your name?"
     )
     lead.chat_history = [{"role": "bot", "content": greeting}]

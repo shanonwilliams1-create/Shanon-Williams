@@ -191,7 +191,7 @@ export default function BusinessCardPage() {
           🔗 Share This Card
         </button>
 
-        <p className="text-center text-[10px] text-gray-300 pb-4">Powered by IntakeAI</p>
+        <p className="text-center text-[10px] text-gray-300 pb-4">Powered by Brantvale</p>
       </div>
     </div>
   );

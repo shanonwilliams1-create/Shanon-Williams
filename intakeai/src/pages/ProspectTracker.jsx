@@ -95,14 +95,14 @@ Here's a number that might surprise you: studies show that 42% of calls to law f
 
 That means nearly half of your potential clients are slipping away while you're in court, with another client, or simply after hours.
 
-IntakeAI fixes this. It's a 24/7 AI-powered intake system built specifically for law firms:
+Brantvale fixes this. It's a 24/7 AI-powered intake system built specifically for law firms:
 
 • Answers every inquiry the moment it comes in — nights, weekends, holidays
 • Qualifies each potential client and scores urgency automatically (arrests, accidents, court deadlines)
 • Sends you a full case summary by text and email the instant a hot lead finishes intake
 • Works for any practice area — personal injury, criminal defense, family law, immigration, and more
 
-The average firm that adds IntakeAI stops losing after-hours leads within the first week.
+The average firm that adds Brantvale stops losing after-hours leads within the first week.
 
 We offer a 14-day free trial with no setup fee required, and most firms are live within one business day.
 
@@ -110,7 +110,7 @@ Would you have 10 minutes this week to see how it would work for ${prospect.firm
 
 Best,
 Shanon Williams
-IntakeAI
+Brantvale
 https://leadforge-production-3ee8.up.railway.app`,
   };
 }
@@ -130,7 +130,7 @@ function Login({ onSuccess }) {
         <div className="w-12 h-12 rounded-xl bg-violet-600 flex items-center justify-center mx-auto mb-4">
           <Building2 size={22} className="text-white" />
         </div>
-        <h1 className="text-xl font-bold text-gray-900 mb-1">IntakeAI Admin</h1>
+        <h1 className="text-xl font-bold text-gray-900 mb-1">Brantvale Admin</h1>
         <p className="text-sm text-gray-500 mb-8">Prospect Tracker</p>
         <form onSubmit={submit} className="space-y-4">
           <input type="password" value={pw}

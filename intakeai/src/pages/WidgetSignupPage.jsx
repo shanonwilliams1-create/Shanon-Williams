@@ -109,7 +109,7 @@ function SuccessScreen({ token, setupUrl: initialSetupUrl, activating, activateE
         </div>
 
         <p style={{ textAlign: 'center', color: '#9ca3af', fontSize: '.75rem', marginTop: 20 }}>
-          Powered by <a href="https://www.brantvale.com" style={{ color: PRIMARY, textDecoration: 'none', fontWeight: 600 }}>IntakeAI</a>
+          Powered by <a href="https://www.brantvale.com" style={{ color: PRIMARY, textDecoration: 'none', fontWeight: 600 }}>Brantvale</a>
           {' Â· '}$19.99/month after your first billing cycle
         </p>
       </div>
@@ -243,7 +243,7 @@ function SignupForm({ setSuccessToken, setSetupUrl }) {
             <div style={{ width: 38, height: 38, background: PRIMARY, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <span style={{ color: '#fff', fontSize: 18 }}>âš¡</span>
             </div>
-            <span style={{ fontWeight: 800, fontSize: '1.05rem', color: '#111827' }}>IntakeAI</span>
+            <span style={{ fontWeight: 800, fontSize: '1.05rem', color: '#111827' }}>Brantvale</span>
           </div>
           <h1 style={{ fontSize: '1.6rem', fontWeight: 800, color: '#111827', margin: '0 0 8px' }}>
             Get your lead capture widget

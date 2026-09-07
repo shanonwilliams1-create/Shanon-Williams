@@ -180,7 +180,7 @@ def _build_sales_email_body(lead: IntakeLead) -> str:
 <html><body style="font-family:sans-serif;max-width:600px;margin:auto;padding:20px">
   <div style="background:#eef2ff;border-left:4px solid #4f46e5;padding:12px 16px;
               border-radius:4px;margin-bottom:20px">
-    <h2 style="margin:0;color:#4338ca">New IntakeAI Sales Lead</h2>
+    <h2 style="margin:0;color:#4338ca">New Brantvale Sales Lead</h2>
     <p style="margin:4px 0 0;color:#6b7280;font-size:14px">
       Plan interest: {lead.case_type or 'Not specified'}
     </p>
@@ -196,7 +196,7 @@ def _build_sales_email_body(lead: IntakeLead) -> str:
   </table>
   <hr style="margin:20px 0;border:none;border-top:1px solid #e5e7eb"/>
   <p style="color:#9ca3af;font-size:12px">
-    IntakeAI Sales &nbsp;·&nbsp; Session ID: {lead.session_id} &nbsp;·&nbsp;
+    Brantvale Sales &nbsp;·&nbsp; Session ID: {lead.session_id} &nbsp;·&nbsp;
     {datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')}
   </p>
 </body></html>
@@ -210,8 +210,8 @@ async def send_sales_lead_email(lead: IntakeLead) -> bool:
 
     payload = {
         "personalizations": [{"to": [{"email": settings.sales_email}]}],
-        "from": {"email": settings.from_email, "name": "IntakeAI"},
-        "subject": f"[IntakeAI] New sales lead — {lead.client_name or 'Unknown'}",
+        "from": {"email": settings.from_email, "name": "Brantvale"},
+        "subject": f"[Brantvale] New sales lead — {lead.client_name or 'Unknown'}",
         "content": [{"type": "text/html", "value": _build_sales_email_body(lead)}],
     }
 
@@ -233,7 +233,7 @@ async def send_sales_lead_email(lead: IntakeLead) -> bool:
 
 
 async def notify_sales_team(lead: IntakeLead, db) -> bool:
-    """Email the IntakeAI sales inbox when a prospective firm completes the sales chat."""
+    """Email the Brantvale sales inbox when a prospective firm completes the sales chat."""
     if lead.attorney_notified:
         return True  # already sent
 
