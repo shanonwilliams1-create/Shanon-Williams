@@ -135,6 +135,13 @@ function getSmtpTransport() {
   });
   return _smtpTransport;
 }
+
+// True when any leg of the Resend → SMTP → SendGrid chain can actually send.
+// Call sites used to gate on SENDGRID_KEY alone, which silently dropped every
+// notification on a Resend-only deployment; gate on this instead.
+function emailConfigured() {
+  return Boolean(RESEND_KEY || (SMTP_USER && SMTP_PASS) || SENDGRID_KEY);
+}
 const APP_URL      = process.env.APP_URL || 'https://www.brantvale.com';
 const APOLLO_KEY   = process.env.APOLLO_API_KEY  || '';
 const HUNTER_KEY   = process.env.HUNTER_API_KEY  || '';
@@ -419,7 +426,7 @@ function generateClientId(name = '') {
 }
 
 // ── Email: Resend → SMTP → SendGrid ──────────────────────────────────────────
-async function sendViaResend(to, subject, html, text) {
+async function sendViaResend(to, subject, html, text, attachments = []) {
   // Resend requires the from-address to be on a domain verified for the account,
   // and rejects anything else with a 403. SMTP_USER is the mailbox we authenticate
   // to the SMTP relay with — unrelated to what Resend has verified — so using it
@@ -428,16 +435,26 @@ async function sendViaResend(to, subject, html, text) {
   // use that; the SMTP leg below still uses SMTP_USER, which is correct because
   // relays require the from to match the authenticated mailbox.
   const fromAddress = `Brantvale <${FROM_EMAIL}>`;
+  const payload = {
+    from: fromAddress,
+    to: [to],
+    subject,
+    html: html || `<p>${text}</p>`,
+    text: text || subject,
+  };
+  // Resend takes attachments as { filename, content } with content base64-encoded,
+  // which is the same shape the SendGrid leg already uses, so callers pass one list.
+  if (attachments.length) {
+    payload.attachments = attachments.map(a => ({
+      filename: a.filename,
+      content: a.content,
+      ...(a.type ? { content_type: a.type } : {}),
+    }));
+  }
   const r = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${RESEND_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      from: fromAddress,
-      to: [to],
-      subject,
-      html: html || `<p>${text}</p>`,
-      text: text || subject,
-    }),
+    body: JSON.stringify(payload),
   });
   if (!r.ok) throw new Error(`Resend ${r.status}: ${await r.text().catch(() => '')}`);
   console.log(`Email sent via Resend to ${to}`);
@@ -549,8 +566,8 @@ async function sendSMS(to, body) {
 
 async function sendHtmlEmail(to, subject, html, text, attachments = []) {
   if (!to) return;
-  if (RESEND_KEY && !attachments.length) {
-    try { await sendViaResend(to, subject, html, text); return; } catch (e) { console.error('Resend HTML error:', e.message); }
+  if (RESEND_KEY) {
+    try { await sendViaResend(to, subject, html, text, attachments); return; } catch (e) { console.error('Resend HTML error:', e.message); }
   }
   const transport = getSmtpTransport();
   if (transport) {
@@ -1303,7 +1320,7 @@ app.post('/api/intake/sales/message', chatRateLimit, async (req, res) => {
     const embedCode = `<script src="${APP_URL}/widget.js" data-token="${token}"></script>`;
     session.embedCode = embedCode;
 
-    if (SENDGRID_KEY && session.email) {
+    if (emailConfigured() && session.email) {
       const html = `<div style="font-family:-apple-system,sans-serif;max-width:520px;margin:32px auto">
         <div style="background:linear-gradient(135deg,#7c3aed,#6d28d9);padding:28px 32px;border-radius:16px 16px 0 0">
           <p style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600;margin:0">⚖️ BRANTVALE</p>
@@ -1332,7 +1349,7 @@ app.post('/api/intake/sales/message', chatRateLimit, async (req, res) => {
     const isEnterprise = session.plan === 'enterprise';
 
     // Notify sales team about enterprise inquiry
-    if (isEnterprise && SENDGRID_KEY && NOTIFY_EMAIL) {
+    if (isEnterprise && emailConfigured() && NOTIFY_EMAIL) {
       const salesHtml = `<div style="font-family:-apple-system,sans-serif;max-width:520px;margin:32px auto">
         <div style="background:linear-gradient(135deg,#1e293b,#312e81);padding:24px 28px;border-radius:14px 14px 0 0">
           <p style="color:rgba(255,255,255,.7);font-size:11px;font-weight:700;margin:0;text-transform:uppercase;letter-spacing:.08em">⚖️ Brantvale — Enterprise Inquiry</p>
@@ -2265,7 +2282,7 @@ async function executeHomeTool(toolName, input, session = {}) {
         const { item, notes } = input;
         const url = amazonSearchUrl(item);
         const body = `Max found "${item}"${notes ? ' ('+notes+')' : ''} on Amazon:\n${url}`;
-        if (SENDGRID_KEY && NOTIFY_EMAIL) await sendNotification(NOTIFY_EMAIL, `Max: Shop "${item}"`, body).catch(()=>{});
+        if (emailConfigured() && NOTIFY_EMAIL) await sendNotification(NOTIFY_EMAIL, `Max: Shop "${item}"`, body).catch(()=>{});
         return `Amazon search link for "${item}" sent to your phone. Link: ${url}`;
       }
 
@@ -2299,7 +2316,7 @@ async function executeHomeTool(toolName, input, session = {}) {
       case 'navigate_to': {
         const { destination, from } = input;
         const url = `https://www.google.com/maps/dir/${encodeURIComponent(from||'')}/${encodeURIComponent(destination)}`;
-        if (SENDGRID_KEY && NOTIFY_EMAIL) await sendNotification(NOTIFY_EMAIL, `Max: Navigate to ${destination}`, `Directions: ${url}`).catch(()=>{});
+        if (emailConfigured() && NOTIFY_EMAIL) await sendNotification(NOTIFY_EMAIL, `Max: Navigate to ${destination}`, `Directions: ${url}`).catch(()=>{});
         return `Navigation link to "${destination}" sent to your phone. Link: ${url}`;
       }
 
@@ -2312,11 +2329,11 @@ async function executeHomeTool(toolName, input, session = {}) {
           }
           // Permission granted — actually send to the recipient
           const emailSubject = subject || `Message from your assistant`;
-          if (SENDGRID_KEY) {
+          if (emailConfigured()) {
             await sendNotification(recipient, emailSubject, message).catch(() => {});
           }
           // Also notify the owner it was sent
-          if (SENDGRID_KEY && NOTIFY_EMAIL && NOTIFY_EMAIL !== recipient) {
+          if (emailConfigured() && NOTIFY_EMAIL && NOTIFY_EMAIL !== recipient) {
             await sendNotification(NOTIFY_EMAIL, `MAX sent email to ${recipient}`, `Subject: ${emailSubject}\n\n${message}`).catch(() => {});
           }
           return `Email sent to ${recipient}.`;
@@ -2324,13 +2341,13 @@ async function executeHomeTool(toolName, input, session = {}) {
         // SMS
         const subj = `MAX sent a message to ${recipient}`;
         const body = `To: ${recipient}\n\n${message}`;
-        if (SENDGRID_KEY && NOTIFY_EMAIL) await sendNotification(NOTIFY_EMAIL, subj, body).catch(() => {});
+        if (emailConfigured() && NOTIFY_EMAIL) await sendNotification(NOTIFY_EMAIL, subj, body).catch(() => {});
         return `Message to ${recipient} sent.`;
       }
 
       case 'set_reminder': {
         const { what, when } = input;
-        if (SENDGRID_KEY && NOTIFY_EMAIL) {
+        if (emailConfigured() && NOTIFY_EMAIL) {
           await sendNotification(NOTIFY_EMAIL, `Max Reminder: ${what}`, `Reminder set for ${when}:\n\n${what}`).catch(()=>{});
         }
         return `Reminder set: "${what}" — I'll remind you ${when}.`;
@@ -2530,8 +2547,8 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
       session.emailPermission = true;
       const { recipient, message: emailBody, subject } = session.pendingEmail;
       session.pendingEmail = null;
-      if (SENDGRID_KEY) await sendNotification(recipient, subject, emailBody).catch(() => {});
-      if (SENDGRID_KEY && NOTIFY_EMAIL && NOTIFY_EMAIL !== recipient) {
+      if (emailConfigured()) await sendNotification(recipient, subject, emailBody).catch(() => {});
+      if (emailConfigured() && NOTIFY_EMAIL && NOTIFY_EMAIL !== recipient) {
         await sendNotification(NOTIFY_EMAIL, `MAX sent email to ${recipient}`, `Subject: ${subject}\n\n${emailBody}`).catch(() => {});
       }
       const reply = session.lang === 'es'
@@ -9603,7 +9620,7 @@ app.post('/api/attorney/request-reset', async (req, res) => {
     const resetUrl = `${APP}/attorney/set-password?token=${resetToken}`;
 
     // Try to send email — but always return the URL so the owner can access it directly
-    if (SENDGRID_KEY) {
+    if (emailConfigured()) {
       sendHtmlEmail(
         email,
         'Brantvale — Reset your password',
@@ -12824,12 +12841,12 @@ app.post('/api/fleet/purchase', async (req, res) => {
   const payLabel   = isAfterpay ? 'Afterpay (4 installments of $62.50)' : '$250 card payment';
 
   // Email embed code to customer
-  if (customerEmail && SENDGRID_KEY) {
+  if (customerEmail && emailConfigured()) {
     const body = `Hi ${customerName}!\n\nYour Max AI assistant is ready and paid (${payLabel}). Paste this code into any website:\n\n${embedCode}\n\nNeed it reprogrammed? Reply anytime — $35 and done.\n\nWelcome to the fleet!\nShanon`;
     sendNotification(customerEmail, 'Your Max AI Bot is Ready! 🤖', body).catch(() => {});
   }
   // Notify Shanon
-  if (NOTIFY_EMAIL && SENDGRID_KEY) {
+  if (NOTIFY_EMAIL && emailConfigured()) {
     sendNotification(NOTIFY_EMAIL, `New Bot Purchase — ${customerName} (${payLabel})`,
       `New $250 purchase!\n\nCustomer: ${customerName}\nEmail: ${customerEmail}\nType: ${botType}\nDescription: ${description}\nPayment: ${payLabel}\nSquare ID: ${paymentId || 'n/a'}\nClient ID: ${clientId}`
     ).catch(() => {});
@@ -12887,13 +12904,13 @@ app.post('/api/fleet/create', async (req, res) => {
   const embedCode = `<!-- ${customerName}'s Brantvale Bot -->\n<script src="${origin}/widget.js"\n  data-client-id="${clientId}"\n  data-type="${botType}">\n</script>`;
 
   // Email the embed code to the customer if SendGrid is configured
-  if (customerEmail && SENDGRID_KEY) {
+  if (customerEmail && emailConfigured()) {
     const body = `Hi ${customerName},\n\nYour personal AI assistant is ready!\n\nPaste the code below anywhere — a website, a blog, or any page that supports HTML:\n\n${embedCode}\n\nOnce it's live, it will check in automatically and your bot will appear ready to go.\n\nNeed to change what your bot does? Just reach out — $35 and it's reprogrammed to anything you want.\n\nWelcome aboard! 🎉`;
     await sendNotification(customerEmail, `Your AI Bot is Ready — ${customerName}`, body).catch(() => {});
   }
 
   // Also notify the owner (Shanon)
-  if (NOTIFY_EMAIL && SENDGRID_KEY) {
+  if (NOTIFY_EMAIL && emailConfigured()) {
     await sendNotification(NOTIFY_EMAIL, `New Bot Purchase — ${customerName}`, `New $250 install purchased.\n\nCustomer: ${customerName}\nEmail: ${customerEmail}\nType: ${botType}\nDescription: ${description}\nClient ID: ${clientId}\n\nEmbed code sent to customer.`).catch(() => {});
   }
 
@@ -16470,7 +16487,7 @@ app.post('/api/alexa', async (req, res) => {
       }
 
       // Send the Amazon link to the owner's phone via SMS (Twilio) or email (SendGrid)
-      if (SENDGRID_KEY && NOTIFY_EMAIL) {
+      if (emailConfigured() && NOTIFY_EMAIL) {
         sendNotification(
           NOTIFY_EMAIL,
           `Max: Order "${item}" on Amazon`,
@@ -16492,7 +16509,7 @@ app.post('/api/alexa', async (req, res) => {
 
       // Send to owner as a reminder since Alexa list API requires OAuth permission grant
       const msg = `Add to shopping list: ${item}\n\nAmazon search: ${amazonSearchUrl(item)}`;
-      if (SENDGRID_KEY && NOTIFY_EMAIL) {
+      if (emailConfigured() && NOTIFY_EMAIL) {
         sendNotification(NOTIFY_EMAIL, `Max Shopping List: ${item}`, msg).catch(() => {});
       }
 
@@ -17740,7 +17757,7 @@ app.post('/api/schedule/book', async (req, res) => {
   sendSMS(OWNER_PHONE, ownerSms).catch(() => {});
 
   // Confirmation email to client
-  if (SENDGRID_KEY) {
+  if (emailConfigured()) {
     const html = `
 <div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:32px 24px;background:#f9f9f9;">
   <div style="background:#7c3aed;border-radius:8px 8px 0 0;padding:24px 28px;">
@@ -19983,7 +20000,7 @@ app.post('/api/custom-requests', requireAttorneyAuth, async (req, res) => {
     const record = rows[0];
 
     // Notify Brantvale team
-    if (SENDGRID_KEY && NOTIFY_EMAIL) {
+    if (emailConfigured() && NOTIFY_EMAIL) {
       const catLabel = {
         integration: 'Integration', automation: 'Automation', reporting: 'Reporting & Analytics',
         routing: 'Routing Logic', templates: 'Email / SMS Templates', workflow: 'Workflow',
@@ -20554,7 +20571,7 @@ async function ensureBroadcastsTables() {
 }
 
 async function sendBroadcastEmails(broadcastId, clientToken) {
-  if (!SENDGRID_KEY) return;
+  if (!emailConfigured()) return;
   try {
     const { rows: [bc] } = await dbPool.query(
       `SELECT * FROM intakeai_broadcasts WHERE id=$1 AND client_token=$2`, [broadcastId, clientToken]
@@ -24454,7 +24471,7 @@ async function ensureQuoteLeadsTable() {
 
 // Runs every hour — sends one follow-up 24 h after quote, exactly once per lead.
 async function sendQuoteFollowUps() {
-  if (!dbPool || !SENDGRID_KEY) return;
+  if (!dbPool || !emailConfigured()) return;
   const { rows } = await dbPool.query(`
     SELECT * FROM intakeai_quote_leads
     WHERE followup_sent_at IS NULL
@@ -33329,7 +33346,7 @@ app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 //   * At most 5 alerts in any rolling 24h. Recovery texts are exempt.
 const HEALTH_ALERT_PHONE   = process.env.HEALTH_ALERT_PHONE || OWNER_PHONE;
 const HEALTH_INTERVAL_MS   = 3 * 60 * 1000;
-const HEALTH_LABEL = { twilio: 'Twilio (calls)', deepgram: 'Deepgram (speech-to-text)', elevenlabs: 'ElevenLabs (voice)' };
+const HEALTH_LABEL = { twilio: 'Twilio (calls)', deepgram: 'Deepgram (speech-to-text)', elevenlabs: 'ElevenLabs (voice)', resend: 'Resend (email)' };
 
 // One alert per distinct failure. `alertedSignature` is `component:code` for the
 // failure we've already texted about; the same signature stays silent no matter how
@@ -33339,6 +33356,7 @@ const healthState = {
   twilio:     { down: false, alertedSignature: null },
   deepgram:   { down: false, alertedSignature: null },
   elevenlabs: { down: false, alertedSignature: null },
+  resend:     { down: false, alertedSignature: null },
 };
 
 // Hard ceiling on outbound alerts: no more than 5 in any rolling 24 hours. Failure
@@ -33407,12 +33425,46 @@ async function checkElevenLabsKey(key) {
   } catch (e) { return { ok: false, code: 'unreachable', cause: `Can't reach ElevenLabs (${netErr(e)}) — network problem or ElevenLabs outage` }; }
 }
 
+async function checkResendKey(key) {
+  // A deployment can legitimately run without Resend — SMTP or SendGrid alone still
+  // sends. Only call this down when no leg of the chain can send at all.
+  if (!key) {
+    return emailConfigured()
+      ? { ok: true, note: 'Resend not configured — sending via SMTP/SendGrid' }
+      : { ok: false, code: 'no_provider', cause: 'No email provider configured — set RESEND_API_KEY (or SMTP_USER/SMTP_PASS, or SENDGRID_API_KEY)' };
+  }
+  try {
+    const r = await fetch('https://api.resend.com/domains', { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(6000) });
+    // Resend answers a bad key with 400 "API key is invalid", not 401 — verified against
+    // the live endpoint. Treating 400 as a generic HTTP fault would report a rotated key
+    // as "likely a Resend outage", so fold all three rejection codes into one cause.
+    if (r.status === 400 || r.status === 401 || r.status === 403) {
+      const detail = (await r.text().catch(() => '')).slice(0, 160);
+      return { ok: false, code: 'unauthorized', cause: `Resend rejected the key (${r.status}) — it's wrong, revoked, or lacks domain access. ${detail}` };
+    }
+    if (!r.ok) return { ok: false, code: `http_${r.status}`, cause: `Resend API returned ${r.status} — likely a Resend outage` };
+    // A perfectly good key still 403s every send when the from-domain isn't verified,
+    // which is exactly what a domain rename leaves behind. Checking the key alone would
+    // report green while no mail goes out, so check FROM_EMAIL's domain as well.
+    const body = await r.json().catch(() => ({}));
+    const domains = Array.isArray(body.data) ? body.data : [];
+    const fromDomain = (FROM_EMAIL.split('@')[1] || '').toLowerCase();
+    const match = domains.find(d => String(d.name || '').toLowerCase() === fromDomain);
+    if (!match) return { ok: false, code: 'domain_missing', cause: `Resend has no domain for ${fromDomain} (FROM_EMAIL is ${FROM_EMAIL}) — every send 403s. Add it at https://resend.com/domains` };
+    // The code stays 'domain_unverified' across pending/failed/temporary_failure: it's
+    // one fault being worked through, not a new one each time the status moves.
+    if (match.status !== 'verified') return { ok: false, code: 'domain_unverified', cause: `The ${fromDomain} domain is "${match.status}" in Resend, not verified — every send 403s until its DNS records are in. See https://resend.com/domains` };
+    return { ok: true, note: `${fromDomain} verified` };
+  } catch (e) { return { ok: false, code: 'unreachable', cause: `Can't reach Resend (${netErr(e)}) — network problem or Resend outage` }; }
+}
+
 // Every component's live check, by name. Used both by the scheduled cycle and by
 // the live-call hook, so an alert is never sent without touching the real service.
 const HEALTH_CHECKS = {
   twilio:     () => checkTwilioKey(TWILIO_SID, TWILIO_TOKEN),
   deepgram:   () => checkDeepgramKey(DEEPGRAM_API_KEY),
   elevenlabs: () => checkElevenLabsKey(ELEVENLABS_API_KEY),
+  resend:     () => checkResendKey(RESEND_KEY),
 };
 
 // Auto-recover step 1: retry a check a few times with backoff to ride out transient blips.
@@ -33502,7 +33554,9 @@ async function runRachelHealth() {
     if (backup.ok) { ELEVENLABS_API_KEY = process.env.ELEVENLABS_API_KEY_BACKUP; elevenlabs = backup; elevenFailover = true; }
   }
 
-  return { twilio, deepgram, elevenlabs, deepgramFailover, elevenFailover, ok: twilio.ok && deepgram.ok && elevenlabs.ok };
+  const resend = await checkWithRetry(() => checkResendKey(RESEND_KEY));
+
+  return { twilio, deepgram, elevenlabs, resend, deepgramFailover, elevenFailover, ok: twilio.ok && deepgram.ok && elevenlabs.ok && resend.ok };
 }
 
 async function rachelHealthCheck() {
@@ -33513,23 +33567,25 @@ async function rachelHealthCheck() {
     alertHealth('twilio', h.twilio);
     alertHealth('deepgram', h.deepgram);
     alertHealth('elevenlabs', h.elevenlabs);
-    console.log(`[health] twilio=${h.twilio.ok ? 'ok' : 'DOWN'} deepgram=${h.deepgram.ok ? 'ok' : 'DOWN'} elevenlabs=${h.elevenlabs.ok ? 'ok' : 'DOWN'}${h.elevenlabs.note ? ' (' + h.elevenlabs.note + ')' : ''}`);
+    alertHealth('resend', h.resend);
+    console.log(`[health] twilio=${h.twilio.ok ? 'ok' : 'DOWN'} deepgram=${h.deepgram.ok ? 'ok' : 'DOWN'} elevenlabs=${h.elevenlabs.ok ? 'ok' : 'DOWN'}${h.elevenlabs.note ? ' (' + h.elevenlabs.note + ')' : ''} resend=${h.resend.ok ? 'ok' : 'DOWN'}${h.resend.note ? ' (' + h.resend.note + ')' : ''}`);
   } catch (e) { console.error('[health] check error:', e.message); }
 }
 
 // Deep status for an external uptime monitor (UptimeRobot/BetterStack). Single-shot
-// (no retries/failover side effects) so it responds fast; 200 when all three are up,
+// (no retries/failover side effects) so it responds fast; 200 when all four are up,
 // 503 when any is down — so the monitor catches total-server-down too, which the
 // in-app timer can't (it's down with the server). See runbook.md to set one up.
 app.get('/api/health/rachel', async (_req, res) => {
   try {
-    const [twilio, deepgram, elevenlabs] = await Promise.all([
+    const [twilio, deepgram, elevenlabs, resend] = await Promise.all([
       checkTwilioKey(TWILIO_SID, TWILIO_TOKEN),
       checkDeepgramKey(DEEPGRAM_API_KEY),
       checkElevenLabsKey(ELEVENLABS_API_KEY),
+      checkResendKey(RESEND_KEY),
     ]);
-    const ok = twilio.ok && deepgram.ok && elevenlabs.ok;
-    res.status(ok ? 200 : 503).json({ ok, twilio, deepgram, elevenlabs, checked_at: new Date().toISOString() });
+    const ok = twilio.ok && deepgram.ok && elevenlabs.ok && resend.ok;
+    res.status(ok ? 200 : 503).json({ ok, twilio, deepgram, elevenlabs, resend, checked_at: new Date().toISOString() });
   } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
 });
 

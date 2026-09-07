@@ -192,8 +192,10 @@ An outside monitor covers that. Free option — **UptimeRobot**:
 4. Monitoring interval: **5 minutes**.
 5. Under **"Alert When Down"**, add your phone/email.
 
-That page returns **OK (200)** when Twilio, Deepgram, and ElevenLabs are all healthy,
-and **error (503)** when any is down — so UptimeRobot will alert you either way.
+That page returns **OK (200)** when Twilio, Deepgram, ElevenLabs, and Resend (email)
+are all healthy, and **error (503)** when any is down — so UptimeRobot will alert you
+either way. The Resend leg checks the key *and* that `FROM_EMAIL`'s domain is verified,
+because an unverified domain 403s every send while the key itself looks fine.
 
 ---
 
