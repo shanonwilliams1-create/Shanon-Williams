@@ -26,7 +26,7 @@ export default function AttorneyLogin() {
       const data = await res.json();
       setResetResult(data);
     } catch {
-      setResetResult({ error: 'Network error â€” please try again.' });
+      setResetResult({ error: 'Network error — please try again.' });
     } finally {
       setResetLoading(false);
     }
@@ -44,8 +44,8 @@ export default function AttorneyLogin() {
       const data = await res.json();
       if (!res.ok) { setError(data.error || 'Login failed'); return; }
       // Only divert to the 2FA screen when the server actually issued a
-      // challenge. It currently never does â€” login sets the session cookie and
-      // returns { ok, attorney } â€” and branching on a `skip2fa` field the server
+      // challenge. It currently never does — login sets the session cookie and
+      // returns { ok, attorney } — and branching on a `skip2fa` field the server
       // has never sent meant every successful login landed on /attorney/verify
       // waiting for a code that is never generated or emailed. tempToken is what
       // that page consumes, so its presence is the real signal.
@@ -55,7 +55,7 @@ export default function AttorneyLogin() {
         nav('/attorney/dashboard');
       }
     } catch {
-      setError('Network error â€” please try again.');
+      setError('Network error — please try again.');
     } finally {
       setLoading(false);
     }
@@ -93,7 +93,7 @@ export default function AttorneyLogin() {
               <label className="block text-sm font-semibold text-gray-700 mb-1">Password</label>
               <div className="relative">
                 <input type={showPw ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} required
-                  placeholder="â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢"
+                  placeholder="••••••••"
                   className="w-full px-4 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-100 pr-10" />
                 <button type="button" onClick={() => setShowPw(s => !s)}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
@@ -103,7 +103,7 @@ export default function AttorneyLogin() {
             </div>
             <button type="submit" disabled={loading}
               className="w-full py-2.5 bg-violet-600 hover:bg-violet-700 text-white font-semibold rounded-lg text-sm transition-colors disabled:opacity-50">
-              {loading ? 'Signing inâ€¦' : 'Sign in'}
+              {loading ? 'Signing in…' : 'Sign in'}
             </button>
           </form>
         </div>
@@ -137,7 +137,7 @@ export default function AttorneyLogin() {
                     className="flex-1 px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-100" />
                   <button type="submit" disabled={resetLoading}
                     className="px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold rounded-lg transition-colors disabled:opacity-50">
-                    {resetLoading ? 'â€¦' : 'Send'}
+                    {resetLoading ? '…' : 'Send'}
                   </button>
                 </form>
               )}

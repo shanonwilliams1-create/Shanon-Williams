@@ -2,11 +2,11 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { X, Send, Loader2, Scale, Copy, Check } from 'lucide-react';
 import { salesAPI } from '../api.js';
 
-/* â”€â”€ Spanish keyword detection â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
-const ES_WORDS = /\b(hola|buenos|buenas|necesito|ayuda|abogado|abogada|mi nombre|me llamo|tengo|quiero|por favor|gracias|cÃ³mo|como|cuÃ¡ndo|cuando|dÃ³nde|donde|quÃ©|que|espaÃ±ol|espanol|habla|hablar|soy|nosotros|usted|ustedes|tambiÃ©n|tambien|estoy|estÃ¡|esta|son|tiene|tienes|puede|puedo|ahora|aquÃ­|aqui|asÃ­|asi|sÃ­|si|no)\b/i;
+/* ── Spanish keyword detection ───────────────────────────────────────────── */
+const ES_WORDS = /\b(hola|buenos|buenas|necesito|ayuda|abogado|abogada|mi nombre|me llamo|tengo|quiero|por favor|gracias|cómo|como|cuándo|cuando|dónde|donde|qué|que|español|espanol|habla|hablar|soy|nosotros|usted|ustedes|también|tambien|estoy|está|esta|son|tiene|tienes|puede|puedo|ahora|aquí|aqui|así|asi|sí|si|no)\b/i;
 function detectSpanishText(text) { return ES_WORDS.test(text || ''); }
 
-/* â”€â”€ Bubble helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ── Bubble helpers ──────────────────────────────────────────────────────── */
 function BotBubble({ text }) {
   return (
     <div className="flex items-end gap-2">
@@ -84,7 +84,7 @@ function EmbedCodeBlock({ code }) {
   );
 }
 
-/* â”€â”€ Main widget â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ── Main widget ─────────────────────────────────────────────────────────── */
 export default function SalesChatWidget({ open, onClose, plan }) {
   const [messages, setMessages]   = useState([]);
   const [input, setInput]         = useState('');
@@ -153,9 +153,9 @@ export default function SalesChatWidget({ open, onClose, plan }) {
         const blocked = !err?.response;
         addMsg('bot', blocked
           ? (es
-              ? 'âš ï¸ Parece que un bloqueador de anuncios estÃ¡ bloqueando la conexiÃ³n.\n\nDesactÃ­velo para brantvale.com y actualice la pÃ¡gina, o escrÃ­banos directamente a sales@brantvale.com â€” le responderemos en minutos.'
-              : 'âš ï¸ Looks like an ad blocker is preventing the connection.\n\nTry disabling it for brantvale.com and refreshing the page â€” or email us directly at sales@brantvale.com and we\'ll get back to you in minutes.')
-          : (es ? 'Algo saliÃ³ mal. Por favor intente de nuevo.' : 'Something went wrong. Please try again later.'));
+              ? '⚠️ Parece que un bloqueador de anuncios está bloqueando la conexión.\n\nDesactívelo para brantvale.com y actualice la página, o escríbanos directamente a sales@brantvale.com — le responderemos en minutos.'
+              : '⚠️ Looks like an ad blocker is preventing the connection.\n\nTry disabling it for brantvale.com and refreshing the page — or email us directly at sales@brantvale.com and we\'ll get back to you in minutes.')
+          : (es ? 'Algo salió mal. Por favor intente de nuevo.' : 'Something went wrong. Please try again later.'));
         setDone(true);
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -184,9 +184,9 @@ export default function SalesChatWidget({ open, onClose, plan }) {
       const blocked = !err?.response;
       addMsg('bot', blocked
         ? (es
-            ? 'âš ï¸ Se perdiÃ³ la conexiÃ³n â€” puede ser un bloqueador de anuncios. Intente desactivarlo para este sitio y actualice, o escrÃ­banos a sales@brantvale.com.'
-            : 'âš ï¸ Connection lost â€” this is usually caused by an ad blocker. Try disabling it for this site and refreshing, or email us at sales@brantvale.com.')
-        : (es ? 'Algo saliÃ³ mal. Por favor intente de nuevo.' : 'Something went wrong. Please try again.'));
+            ? '⚠️ Se perdió la conexión — puede ser un bloqueador de anuncios. Intente desactivarlo para este sitio y actualice, o escríbanos a sales@brantvale.com.'
+            : '⚠️ Connection lost — this is usually caused by an ad blocker. Try disabling it for this site and refreshing, or email us at sales@brantvale.com.')
+        : (es ? 'Algo salió mal. Por favor intente de nuevo.' : 'Something went wrong. Please try again.'));
       setLoading(false);
     }
   };
@@ -226,7 +226,7 @@ export default function SalesChatWidget({ open, onClose, plan }) {
                     flex flex-col rounded-2xl shadow-2xl overflow-hidden border border-gray-200 bg-white"
          style={{ maxHeight: '80vh', ...panelStyle }}>
 
-      {/* Header â€” drag handle */}
+      {/* Header — drag handle */}
       <div className="flex items-center justify-between px-4 py-3.5"
            style={{ background: 'linear-gradient(135deg,#4f46e5 0%,#7c3aed 100%)', cursor: 'grab' }}
            onMouseDown={onDragStart}
@@ -238,12 +238,12 @@ export default function SalesChatWidget({ open, onClose, plan }) {
           </div>
           <div>
             <p className="text-sm font-bold text-white leading-none">
-              {es ? 'Max â€” Asistente de Ventas' : 'Max â€” Sales Assistant'}
+              {es ? 'Max — Asistente de Ventas' : 'Max — Sales Assistant'}
             </p>
             <div className="flex items-center gap-1.5 mt-0.5">
               <span className="w-1.5 h-1.5 rounded-full bg-green-400" style={{ animation: 'pulse 2s infinite' }} />
               <p className="text-xs" style={{ color: 'rgba(255,255,255,0.75)' }}>
-                {es ? 'Brantvale Â· En lÃ­nea ahora' : 'Brantvale Â· Online now'}
+                {es ? 'Brantvale · En línea ahora' : 'Brantvale · Online now'}
               </p>
             </div>
           </div>
@@ -299,7 +299,7 @@ export default function SalesChatWidget({ open, onClose, plan }) {
         <div className="px-4 py-3 border-t border-gray-100 text-center"
              style={{ background: '#fff' }}>
           <p className="text-xs text-gray-500">
-            {es ? 'Â¿Preguntas? Escriba a ' : 'Questions? Email '}
+            {es ? '¿Preguntas? Escriba a ' : 'Questions? Email '}
             <span className="text-indigo-600">sales@brantvale.com</span>
           </p>
         </div>
@@ -311,7 +311,7 @@ export default function SalesChatWidget({ open, onClose, plan }) {
             onChange={onInputChange}
             onKeyDown={onKey}
             disabled={loading || !sessionId}
-            placeholder={es ? 'Escriba su respuestaâ€¦' : 'Type your replyâ€¦'}
+            placeholder={es ? 'Escriba su respuesta…' : 'Type your reply…'}
             rows={1}
             className="flex-1 resize-none text-gray-900 text-sm placeholder-gray-400
                        rounded-xl px-3 py-2.5 focus:outline-none disabled:opacity-50"

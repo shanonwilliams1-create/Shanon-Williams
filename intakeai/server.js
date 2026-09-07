@@ -16,7 +16,7 @@ const nodemailer = require('nodemailer');
 const { Pool } = pg;
 const scryptAsync = promisify(scrypt);
 
-// â”€â”€ Video Clip Upload Middleware (for people-mode video assembly) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Video Clip Upload Middleware (for people-mode video assembly) ─────────────
 let _clipUploadMiddleware = null;
 async function lazyClipUpload(req, res, next) {
   if (!_clipUploadMiddleware) {
@@ -36,7 +36,7 @@ async function lazyClipUpload(req, res, next) {
   _clipUploadMiddleware(req, res, next);
 }
 
-// â”€â”€ Evidence Upload Middleware â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Evidence Upload Middleware ────────────────────────────────────────────────
 // Separate multer instance that accepts images AND video files up to 50 MB.
 let _evidenceMiddleware = null;
 async function lazyEvidenceUpload(req, res, next) {
@@ -57,7 +57,7 @@ async function lazyEvidenceUpload(req, res, next) {
   _evidenceMiddleware(req, res, next);
 }
 
-// Lazy-loaded upload middleware â€” multer and mammoth are loaded on first use
+// Lazy-loaded upload middleware — multer and mammoth are loaded on first use
 // to avoid crashing the server if the packages have load-time issues
 let _uploadMiddleware = null;
 async function lazyUpload(req, res, next) {
@@ -91,13 +91,13 @@ const OWNER_NAME     = process.env.OWNER_NAME     || 'Shanon';
 const seenIPs = new Set(); // tracks visitor IPs so cursor-follow only runs on first visit
 const SECURITY_ALERT_EMAIL = process.env.SECURITY_ALERT_EMAIL || NOTIFY_EMAIL;
 
-// â”€â”€ Intrusion detection â€” in-memory window counters â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// Each map: ip â†’ { count, firstAt, alerted, clientToken }
-const ipFailedLogins = new Map();  // 5 in 10 min â†’ alert
-const ipBadTokens    = new Map();  // 15 in 5 min  â†’ alert
-const ipApiProbes    = new Map();  // 20 in 2 min  â†’ alert
-const ipEnumAttempts = new Map();  // 10 in 5 min  â†’ alert (probing email existence)
-const ipPasswordReset = new Map(); // 10 in 10 min â†’ alert
+// ── Intrusion detection — in-memory window counters ───────────────────────────
+// Each map: ip → { count, firstAt, alerted, clientToken }
+const ipFailedLogins = new Map();  // 5 in 10 min → alert
+const ipBadTokens    = new Map();  // 15 in 5 min  → alert
+const ipApiProbes    = new Map();  // 20 in 2 min  → alert
+const ipEnumAttempts = new Map();  // 10 in 5 min  → alert (probing email existence)
+const ipPasswordReset = new Map(); // 10 in 10 min → alert
 
 // Purge stale IP buckets every 30 minutes
 setInterval(() => {
@@ -126,7 +126,7 @@ function getSmtpTransport() {
     port: SMTP_PORT,
     secure: SMTP_PORT === 465,
     auth: { user: SMTP_USER, pass: SMTP_PASS },
-    // SMTP is the middle of the Resend â†’ SMTP â†’ SendGrid chain, so a dead host
+    // SMTP is the middle of the Resend → SMTP → SendGrid chain, so a dead host
     // here stalls the whole send. Without explicit timeouts nodemailer's defaults
     // let that hang far too long; fail fast instead and let SendGrid take it.
     connectionTimeout: 10000, // TCP connect
@@ -143,14 +143,14 @@ let   ELEVENLABS_API_KEY  = process.env.ELEVENLABS_API_KEY  || ''; // let: healt
 const ELEVENLABS_VOICE_ID = process.env.ELEVENLABS_VOICE_ID || ''; // must be set in env; no default so Polly is used when unset
 let   DEEPGRAM_API_KEY    = process.env.DEEPGRAM_API_KEY    || ''; // let: health monitor may fail over to a backup key
 
-// â”€â”€ Claude model â€” auto-upgrades to newest Haiku when account allows it â”€â”€â”€â”€â”€â”€
+// ── Claude model — auto-upgrades to newest Haiku when account allows it ──────
 const CLAUDE_MODEL_PREFERRED = 'claude-haiku-4-5-20251001';
 const CLAUDE_MODEL_FALLBACK  = 'claude-3-haiku-20240307';
 let   CLAUDE_MODEL           = CLAUDE_MODEL_FALLBACK; // starts safe, upgrades automatically
-// â”€â”€ Max's brain â€” Sonnet for direct conversations, Haiku for background tasks â”€
+// ── Max's brain — Sonnet for direct conversations, Haiku for background tasks ─
 const MAX_MODEL              = 'claude-sonnet-5';
 
-// â”€â”€ Max Credential Vault â€” AES-256-GCM encryption â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Credential Vault — AES-256-GCM encryption ────────────────────────────
 const VAULT_MASTER_KEY = (() => {
   const k = Buffer.alloc(32);
   Buffer.from(process.env.VAULT_MASTER_KEY || 'max-vault-default-key-change-me!', 'utf8').copy(k);
@@ -189,36 +189,36 @@ async function tryUpgradeClaudeModel() {
     const d = await r.json();
     if (r.ok && (d.content || d.id)) {
       CLAUDE_MODEL = CLAUDE_MODEL_PREFERRED;
-      console.log(`[claude] Upgraded to ${CLAUDE_MODEL_PREFERRED} âœ“`);
+      console.log(`[claude] Upgraded to ${CLAUDE_MODEL_PREFERRED} ✓`);
     } else {
-      console.log(`[claude] ${CLAUDE_MODEL_PREFERRED} not yet available (${r.status}) â€” retrying in 3 days`);
+      console.log(`[claude] ${CLAUDE_MODEL_PREFERRED} not yet available (${r.status}) — retrying in 3 days`);
       setTimeout(tryUpgradeClaudeModel, 3 * 24 * 60 * 60 * 1000);
     }
   } catch (e) {
-    console.error(`[claude] Model check failed (${e.message || e}) â€” retrying in 3 days`);
+    console.error(`[claude] Model check failed (${e.message || e}) — retrying in 3 days`);
     setTimeout(tryUpgradeClaudeModel, 3 * 24 * 60 * 60 * 1000);
   }
 }
 
-const ttsCache = new Map(); // phrase â†’ Buffer, avoids re-generating identical prompts
-const bizConvStore = new Map(); // attyToken â†’ { messages, phase, startedAt } â€” business-building conversations
+const ttsCache = new Map(); // phrase → Buffer, avoids re-generating identical prompts
+const bizConvStore = new Map(); // attyToken → { messages, phase, startedAt } — business-building conversations
 setInterval(() => { const cutoff = Date.now() - 3600000; for (const [k,v] of bizConvStore) if (v.startedAt < cutoff) bizConvStore.delete(k); }, 3600000);
 
 async function warmTtsCache() {
   if (!ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) return;
   const phrases = [
-    // Rachel's opening greeting (no firm name â€” generic version used for demo / missing config)
+    // Rachel's opening greeting (no firm name — generic version used for demo / missing config)
     `Hello, thank you for calling. This call may be monitored or recorded for quality assurance purposes. I'm Rachel, your AI intake assistant. Briefly, what can I help you with today?`,
     // Spanish opening greeting
-    `Hola, gracias por llamar. Esta llamada puede ser monitoreada o grabada con fines de control de calidad. Soy Rachel, su asistente virtual. En pocas palabras, Â¿en quÃ© le puedo ayudar hoy?`,
+    `Hola, gracias por llamar. Esta llamada puede ser monitoreada o grabada con fines de control de calidad. Soy Rachel, su asistente virtual. En pocas palabras, ¿en qué le puedo ayudar hoy?`,
     // Routing prompt
     `Hi there! How can we help you today? You can speak with an attorney right now, schedule a phone consultation, or schedule an in-person visit. Just let me know which works best for you.`,
-    // Intake step 0 â€” case type
-    `I want to make sure you get the right help. Can you tell me what type of legal matter this is? For example â€” a car accident, a criminal charge, a divorce, or an immigration issue.`,
-    // Intake step 2 â€” urgency (generic branch)
+    // Intake step 0 — case type
+    `I want to make sure you get the right help. Can you tell me what type of legal matter this is? For example — a car accident, a criminal charge, a divorce, or an immigration issue.`,
+    // Intake step 2 — urgency (generic branch)
     `Thank you. Is this time-sensitive? For example, do you have a court date, were you recently arrested, or is there a deadline we need to know about?`,
-    // Intake step 3 â€” email
-    `Almost done â€” one last thing. What is your email address? You can spell it out one letter at a time if that is easier. For example: J â€” O â€” H â€” N, at, G â€” M â€” A â€” I â€” L, dot, C â€” O â€” M.`,
+    // Intake step 3 — email
+    `Almost done — one last thing. What is your email address? You can spell it out one letter at a time if that is easier. For example: J — O — H — N, at, G — M — A — I — L, dot, C — O — M.`,
     // Generic fallback / hold phrase
     `Please hold for just a moment while I look into that.`,
     // Didn't catch that
@@ -231,19 +231,19 @@ async function warmTtsCache() {
       const entry = await fetchTtsEntry(text);
       ttsCache.set(text, entry);
       cached++;
-      console.log(`[tts-warm] Cached (${cached}/${phrases.length}) [${entry.mime}]: "${text.slice(0, 55)}â€¦"`);
+      console.log(`[tts-warm] Cached (${cached}/${phrases.length}) [${entry.mime}]: "${text.slice(0, 55)}…"`);
     } catch (e) {
       console.error('[tts-warm] Failed:', e.message);
     }
   }
-  console.log(`[tts-warm] Done â€” ${cached}/${phrases.length} phrases cached`);
+  console.log(`[tts-warm] Done — ${cached}/${phrases.length} phrases cached`);
 }
 
 const SQUARE_ACCESS_TOKEN  = process.env.SQUARE_ACCESS_TOKEN  || '';
 const SQUARE_APP_ID        = process.env.SQUARE_APP_ID        || '';
 const SQUARE_API_BASE      = 'https://connect.squareup.com/v2';
 
-// Fetched once at startup â€” cached for the lifetime of the process.
+// Fetched once at startup — cached for the lifetime of the process.
 // Also populates SQUARE_LOC_ID (declared later) so both vars stay in sync.
 let squareLocationId = process.env.SQUARE_LOCATION_ID || '';
 async function ensureSquareLocation() {
@@ -255,7 +255,7 @@ async function ensureSquareLocation() {
     const d = await r.json();
     squareLocationId = d?.locations?.[0]?.id || '';
     if (squareLocationId) {
-      // Keep the billing-section variable in sync â€” it's declared as `let` further below
+      // Keep the billing-section variable in sync — it's declared as `let` further below
       // eslint-disable-next-line no-use-before-define
       SQUARE_LOC_ID = squareLocationId;
       console.log(`[square] Location ID: ${squareLocationId}`);
@@ -352,7 +352,7 @@ async function deepgramTranscribe(recordingUrl) {
 app.use(express.json());
 app.use(express.urlencoded({ extended: false })); // Twilio webhooks send form-encoded POST
 
-// â”€â”€ Intrusion detection middleware â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Intrusion detection middleware ────────────────────────────────────────────
 // Tracks 401 responses to API routes to detect unauthenticated scanning
 app.use((req, res, next) => {
   if (!req.path.startsWith('/api/')) return next();
@@ -364,15 +364,15 @@ app.use((req, res, next) => {
   next();
 });
 
-// â”€â”€ In-memory session stores â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── In-memory session stores ──────────────────────────────────────────────────
 const salesSessions  = new Map();
 const intakeSessions = new Map();
 
-// â”€â”€ Bot fleet registry â€” every personal MAX install phones home here â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// clientId â†’ { clientId, name, ownerEmail, type, config, firstSeen, lastSeen, url, checkIns }
+// ── Bot fleet registry — every personal MAX install phones home here ─────────
+// clientId → { clientId, name, ownerEmail, type, config, firstSeen, lastSeen, url, checkIns }
 const botFleet = new Map();
 
-// â”€â”€ Session TTL cleanup â€” prune stale sessions every 30 minutes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Session TTL cleanup — prune stale sessions every 30 minutes ───────────────
 const SESSION_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
 setInterval(() => {
   const now = Date.now();
@@ -384,13 +384,13 @@ setInterval(() => {
     let pruned = 0;
     for (const key of phoneSessions.keys()) { phoneSessions.delete(key); if (++pruned >= 250) break; }
   }
-  if (seenIPs.size > 100_000) seenIPs.clear(); // safety valve â€” reset if very large
+  if (seenIPs.size > 100_000) seenIPs.clear(); // safety valve — reset if very large
 }, 30 * 60 * 1000).unref();
 
-// â”€â”€ Per-IP rate limiter for chat message endpoints â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Per-IP rate limiter for chat message endpoints ────────────────────────────
 const _chatWindowMs = 60_000;
 const _chatMaxReqs  = 30;
-const _chatLimiter  = new Map(); // IP â†’ { count, windowStart }
+const _chatLimiter  = new Map(); // IP → { count, windowStart }
 setInterval(() => {
   const cutoff = Date.now() - _chatWindowMs - 5000;
   for (const [ip, rec] of _chatLimiter) if (rec.windowStart < cutoff) _chatLimiter.delete(ip);
@@ -404,7 +404,7 @@ function chatRateLimit(req, res, next) {
     return next();
   }
   rec.count++;
-  if (rec.count > _chatMaxReqs) return res.status(429).json({ error: 'Too many requests â€” please slow down.' });
+  if (rec.count > _chatMaxReqs) return res.status(429).json({ error: 'Too many requests — please slow down.' });
   next();
 }
 
@@ -418,11 +418,11 @@ function generateClientId(name = '') {
   return slug ? `${slug}-${suffix}` : `bot-${suffix}`;
 }
 
-// â”€â”€ Email: Resend â†’ SMTP â†’ SendGrid â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Email: Resend → SMTP → SendGrid ──────────────────────────────────────────
 async function sendViaResend(to, subject, html, text) {
   // Resend requires the from-address to be on a domain verified for the account,
   // and rejects anything else with a 403. SMTP_USER is the mailbox we authenticate
-  // to the SMTP relay with â€” unrelated to what Resend has verified â€” so using it
+  // to the SMTP relay with — unrelated to what Resend has verified — so using it
   // here 403s whenever the two differ, and every send falls through to the slow
   // SMTP leg. FROM_EMAIL is the address that gets verified with the provider, so
   // use that; the SMTP leg below still uses SMTP_USER, which is correct because
@@ -476,7 +476,7 @@ async function sendNotification(to, subject, text) {
   }
 }
 
-// â”€â”€ Auth Utilities â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Auth Utilities ────────────────────────────────────────────────────────────
 const TWILIO_SID   = process.env.TWILIO_ACCOUNT_SID  || '';
 const TWILIO_TOKEN = process.env.TWILIO_AUTH_TOKEN   || '';
 const TWILIO_FROM  = process.env.TWILIO_FROM_NUMBER  || '';
@@ -521,7 +521,7 @@ function toE164(raw) {
   if (digits.length === 10) return `+1${digits}`;
   if (digits.length === 11 && digits[0] === '1') return `+${digits}`;
   if (raw.startsWith('+') && digits.length >= 7) return `+${digits}`;
-  return raw; // unknown format â€” pass through and let Twilio reject with a clear error
+  return raw; // unknown format — pass through and let Twilio reject with a clear error
 }
 
 async function sendSMS(to, body) {
@@ -538,7 +538,7 @@ async function sendSMS(to, body) {
     });
     if (!r.ok) {
       const errBody = await r.text().catch(() => '');
-      console.error(`SMS: Twilio ${r.status} to ${normalized} â€” ${errBody}`);
+      console.error(`SMS: Twilio ${r.status} to ${normalized} — ${errBody}`);
     }
     return r.ok;
   } catch (e) {
@@ -587,27 +587,27 @@ function escapeHtml(s) {
   return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
 
-// â”€â”€ Reasoning Engine â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// The Reasoning Engine transforms intake from classification â†’ judgment.
+// ── Reasoning Engine ─────────────────────────────────────────────────────────
+// The Reasoning Engine transforms intake from classification → judgment.
 // It thinks through every dimension of a call the way a senior intake manager
 // would: primary matter, hidden secondary issues, urgency drivers, existing
 // client signals, conflict risk, what's still missing, retention probability,
 // and a plain-English explanation the attorney can act on immediately.
 
-const REASONING_SYSTEM_PROMPT = `You are Brantvale's Reasoning Engine â€” a senior intake analyst with 20 years of experience at high-volume law firms.
+const REASONING_SYSTEM_PROMPT = `You are Brantvale's Reasoning Engine — a senior intake analyst with 20 years of experience at high-volume law firms.
 
 Your job is NOT to classify. Your job is to REASON.
 
 When given a caller's words, think through every dimension:
-1. What is the primary legal matter â€” and what secondary issues are also present?
-2. What is the real urgency â€” and what specific factors drive it?
+1. What is the primary legal matter — and what secondary issues are also present?
+2. What is the real urgency — and what specific factors drive it?
 3. Is this person likely an existing client?
 4. Are there conflict-of-interest risks? What would trigger them?
 5. What information is still missing that the attorney must have?
-6. What kind of attorney should handle this â€” what specific qualities matter?
-7. How likely is this caller to retain the firm â€” and why?
+6. What kind of attorney should handle this — what specific qualities matter?
+7. How likely is this caller to retain the firm — and why?
 8. What should happen in the next 24 hours, in priority order?
-9. How confident are you â€” and what would increase that confidence?
+9. How confident are you — and what would increase that confidence?
 
 Return ONLY valid JSON, no markdown:
 {
@@ -625,7 +625,7 @@ Return ONLY valid JSON, no markdown:
   "retention_probability": 0-100,
   "retention_factors": ["reasons this person will or will not retain"],
   "recommended_action": "immediate_routing|standard_routing|schedule_consult|gather_more_info|decline|flag_for_review",
-  "explanation": "2-3 sentence plain-English explanation for the attorney â€” what this is really about and what to do",
+  "explanation": "2-3 sentence plain-English explanation for the attorney — what this is really about and what to do",
   "confidence": 0-100,
   "next_actions": ["ordered list of what should happen next"]
 }`;
@@ -661,10 +661,10 @@ async function reasonCaller({ speech, firmName, firmRules, corrections, attorney
   if (!anthropic || !speech) return null;
   const rulesCtx = buildRulesContext(firmRules || []);
   const corrCtx  = (corrections || []).length > 0
-    ? `\nRECENT STAFF CORRECTIONS (the AI got these wrong before â€” learn from them):\n${corrections.map(c => `  â€¢ ${c.correction}`).join('\n')}`
+    ? `\nRECENT STAFF CORRECTIONS (the AI got these wrong before — learn from them):\n${corrections.map(c => `  • ${c.correction}`).join('\n')}`
     : '';
   const attyCtx  = (attorneys || []).length > 0
-    ? `\nATTORNEYS AT THIS FIRM:\n${attorneys.map(a => `  â€¢ ${a.name}${a.specialization ? ` â€” specializes in ${a.specialization}` : ''}`).join('\n')}`
+    ? `\nATTORNEYS AT THIS FIRM:\n${attorneys.map(a => `  • ${a.name}${a.specialization ? ` — specializes in ${a.specialization}` : ''}`).join('\n')}`
     : '';
 
   const userMsg = `Firm: ${firmName || 'Law Firm'}
@@ -746,7 +746,7 @@ async function deepReasonLead(lead, clientToken) {
 // default the phone webhook already uses for `tz`. timeZoneName is included so
 // the reader can tell which zone they're looking at instead of assuming.
 function inFirmTime(lead, value) {
-  // new Date(null) is epoch 0, not an invalid date â€” without this an empty slot
+  // new Date(null) is epoch 0, not an invalid date — without this an empty slot
   // would render as 12/31/1969 rather than nothing.
   if (value === null || value === undefined || value === '') return '';
   const when = new Date(value);
@@ -755,7 +755,7 @@ function inFirmTime(lead, value) {
   try {
     return when.toLocaleString('en-US', { timeZone: tz, timeZoneName: 'short' });
   } catch {
-    // Bad IANA name from the caller's data â€” fall back rather than throw inside
+    // Bad IANA name from the caller's data — fall back rather than throw inside
     // the email template and lose the whole alert.
     return when.toLocaleString('en-US', { timeZone: 'America/Chicago', timeZoneName: 'short' });
   }
@@ -769,7 +769,7 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
   const smsUrl    = `sms:${(lead.phone || '').replace(/\D/g, '').replace(/^(\d{10})$/, '+1$1')}`;
   const scoreColor = lead.score >= 8 ? '#dc2626' : lead.score >= 6 ? '#d97706' : '#16a34a';
   const urgentBadge = lead.score >= 8
-    ? '<span style="background:#fef2f2;color:#dc2626;padding:2px 8px;border-radius:12px;font-size:12px;font-weight:700;">ðŸš¨ URGENT</span>' : '';
+    ? '<span style="background:#fef2f2;color:#dc2626;padding:2px 8px;border-radius:12px;font-size:12px;font-weight:700;">🚨 URGENT</span>' : '';
 
   // Parse reasoning if present
   let reasoning = null;
@@ -778,12 +778,12 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
   // Reasoning block for email
   const reasoningBlock = reasoning ? `
   <div style="margin-top:24px;background:#f5f3ff;border-left:4px solid #7c3aed;border-radius:0 12px 12px 0;padding:16px 20px">
-    <div style="font-size:12px;font-weight:700;color:#7c3aed;letter-spacing:.5px;margin-bottom:10px">âš¡ AI REASONING</div>
+    <div style="font-size:12px;font-weight:700;color:#7c3aed;letter-spacing:.5px;margin-bottom:10px">⚡ AI REASONING</div>
     ${reasoning.explanation ? `<p style="margin:0 0 12px;font-size:14px;color:#1f1435;line-height:1.5">${escapeHtml(reasoning.explanation)}</p>` : ''}
     <table style="width:100%;border-collapse:collapse;font-size:13px">
       ${reasoning.primary_matter ? `<tr><td style="padding:4px 0;color:#6b7280;width:140px">Primary matter</td><td style="padding:4px 0;color:#1f1435;font-weight:600">${escapeHtml(reasoning.primary_matter)}</td></tr>` : ''}
-      ${reasoning.secondary_issues?.length ? `<tr><td style="padding:4px 0;color:#6b7280;vertical-align:top">Also involves</td><td style="padding:4px 0;color:#374151">${reasoning.secondary_issues.map(i => escapeHtml(i)).join(' Â· ')}</td></tr>` : ''}
-      ${reasoning.urgency ? `<tr><td style="padding:4px 0;color:#6b7280">Urgency</td><td style="padding:4px 0;font-weight:600;color:${reasoning.urgency === 'emergency' ? '#dc2626' : reasoning.urgency === 'high' ? '#d97706' : '#374151'}">${reasoning.urgency.toUpperCase()}${reasoning.urgency_reasons?.length ? ` â€” ${reasoning.urgency_reasons[0]}` : ''}</td></tr>` : ''}
+      ${reasoning.secondary_issues?.length ? `<tr><td style="padding:4px 0;color:#6b7280;vertical-align:top">Also involves</td><td style="padding:4px 0;color:#374151">${reasoning.secondary_issues.map(i => escapeHtml(i)).join(' · ')}</td></tr>` : ''}
+      ${reasoning.urgency ? `<tr><td style="padding:4px 0;color:#6b7280">Urgency</td><td style="padding:4px 0;font-weight:600;color:${reasoning.urgency === 'emergency' ? '#dc2626' : reasoning.urgency === 'high' ? '#d97706' : '#374151'}">${reasoning.urgency.toUpperCase()}${reasoning.urgency_reasons?.length ? ` — ${reasoning.urgency_reasons[0]}` : ''}</td></tr>` : ''}
       ${reasoning.retention_probability != null ? `<tr><td style="padding:4px 0;color:#6b7280">Retention odds</td><td style="padding:4px 0;color:#1f1435;font-weight:600">${reasoning.retention_probability}% likely to retain</td></tr>` : ''}
       ${reasoning.conflict_risk && reasoning.conflict_risk !== 'none' ? `<tr><td style="padding:4px 0;color:#dc2626;font-weight:600">Conflict risk</td><td style="padding:4px 0;color:#dc2626">${escapeHtml(reasoning.conflict_notes || reasoning.conflict_risk)}</td></tr>` : ''}
       ${reasoning.confidence != null ? `<tr><td style="padding:4px 0;color:#6b7280">Confidence</td><td style="padding:4px 0;color:#374151">${reasoning.confidence}%</td></tr>` : ''}
@@ -791,7 +791,7 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
     ${reasoning.missing_info?.length ? `
     <div style="margin-top:10px;background:#fffbeb;border-radius:8px;padding:10px 12px">
       <div style="font-size:11px;font-weight:700;color:#92400e;margin-bottom:4px">STILL NEED FROM CALLER</div>
-      ${reasoning.missing_info.map(m => `<div style="font-size:13px;color:#78350f">â€¢ ${escapeHtml(m)}</div>`).join('')}
+      ${reasoning.missing_info.map(m => `<div style="font-size:13px;color:#78350f">• ${escapeHtml(m)}</div>`).join('')}
     </div>` : ''}
     ${reasoning.next_actions?.length ? `
     <div style="margin-top:10px">
@@ -805,8 +805,8 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
 <body style="margin:0;padding:0;background:#f3f4f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
 <div style="max-width:600px;margin:32px auto;background:white;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08)">
   <div style="background:linear-gradient(135deg,#7c3aed,#6d28d9);padding:24px 32px">
-    <div style="color:white;font-size:13px;font-weight:600;letter-spacing:.5px;opacity:.8">âš–ï¸ BRANTVALE</div>
-    <h1 style="color:white;margin:8px 0 4px;font-size:22px">New ${lead.source === 'phone' ? 'Phone' : lead.source === 'appointment' ? 'Appointment Request' : 'Lead'} â€” ${escapeHtml(lead.name || 'Unknown')}</h1>
+    <div style="color:white;font-size:13px;font-weight:600;letter-spacing:.5px;opacity:.8">⚖️ BRANTVALE</div>
+    <h1 style="color:white;margin:8px 0 4px;font-size:22px">New ${lead.source === 'phone' ? 'Phone' : lead.source === 'appointment' ? 'Appointment Request' : 'Lead'} — ${escapeHtml(lead.name || 'Unknown')}</h1>
     <div style="color:rgba(255,255,255,.8);font-size:14px">${leadTimestamp(lead)}</div>
   </div>
   <div style="padding:32px">
@@ -817,7 +817,7 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
     </div>
     <table style="width:100%;border-collapse:collapse;font-size:14px">
       ${lead.case_type ? `<tr><td style="padding:8px 0;color:#6b7280;width:120px">Case Type</td><td style="padding:8px 0;color:#111827;font-weight:500">${escapeHtml(lead.case_type)}</td></tr>` : ''}
-      ${lead.appt_slot ? `<tr><td style="padding:8px 0;color:#6b7280">ðŸ“… Booked Slot</td><td style="padding:8px 0;color:#7c3aed;font-weight:700">${lead.appt_day || inFirmTime(lead, lead.appt_slot)}</td></tr>` : lead.appt_day ? `<tr><td style="padding:8px 0;color:#6b7280">Preferred Day</td><td style="padding:8px 0;color:#111827;font-weight:500">${lead.appt_day} ${lead.appt_time || ''}</td></tr>` : ''}
+      ${lead.appt_slot ? `<tr><td style="padding:8px 0;color:#6b7280">📅 Booked Slot</td><td style="padding:8px 0;color:#7c3aed;font-weight:700">${lead.appt_day || inFirmTime(lead, lead.appt_slot)}</td></tr>` : lead.appt_day ? `<tr><td style="padding:8px 0;color:#6b7280">Preferred Day</td><td style="padding:8px 0;color:#111827;font-weight:500">${lead.appt_day} ${lead.appt_time || ''}</td></tr>` : ''}
       ${lead.description ? `<tr><td style="padding:8px 0;color:#6b7280;vertical-align:top">Description</td><td style="padding:8px 0;color:#111827">${escapeHtml(lead.description)}</td></tr>` : ''}
       ${lead.urgency ? `<tr><td style="padding:8px 0;color:#6b7280;vertical-align:top">Urgency</td><td style="padding:8px 0;color:#111827">${lead.urgency}</td></tr>` : ''}
       ${lead.phone  ? `<tr><td style="padding:8px 0;color:#6b7280">Phone</td><td style="padding:8px 0;color:#111827;font-weight:500">${lead.phone}</td></tr>` : ''}
@@ -827,17 +827,17 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
     </table>
     ${reasoningBlock}
     <div style="margin-top:28px;display:flex;gap:12px;flex-wrap:wrap">
-      ${lead.phone ? `<a href="${callUrl}" style="display:inline-block;background:#16a34a;color:white;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px">ðŸ“ž Call Client</a>` : ''}
-      ${lead.phone ? `<a href="${smsUrl}" style="display:inline-block;background:#2563eb;color:white;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px">ðŸ’¬ Text Client</a>` : ''}
-      <a href="${claimUrl}" style="display:inline-block;background:#7c3aed;color:white;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px">âœ… Claim This Lead</a>
+      ${lead.phone ? `<a href="${callUrl}" style="display:inline-block;background:#16a34a;color:white;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px">📞 Call Client</a>` : ''}
+      ${lead.phone ? `<a href="${smsUrl}" style="display:inline-block;background:#2563eb;color:white;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px">💬 Text Client</a>` : ''}
+      <a href="${claimUrl}" style="display:inline-block;background:#7c3aed;color:white;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px">✅ Claim This Lead</a>
     </div>
-    <p style="margin-top:20px;font-size:12px;color:#9ca3af">Claiming stops escalation â€” the lead is yours. <a href="${APP}/attorney/dashboard" style="color:#7c3aed">View dashboard â†’</a></p>
+    <p style="margin-top:20px;font-size:12px;color:#9ca3af">Claiming stops escalation — the lead is yours. <a href="${APP}/attorney/dashboard" style="color:#7c3aed">View dashboard →</a></p>
   </div>
 </div>
 </body></html>`;
 
   const text = [
-    `New Brantvale ${lead.source} Lead â€” ${lead.name}`,
+    `New Brantvale ${lead.source} Lead — ${lead.name}`,
     `Score: ${lead.score}`,
     `Case: ${lead.case_type || lead.appt_matter || ''}`,
     reasoning?.primary_matter   ? `AI Analysis: ${reasoning.primary_matter}` : '',
@@ -853,200 +853,200 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
   return { html, text };
 }
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
-// MAX BRAIN â€” Universal 37-Layer Operating System
+// ══════════════════════════════════════════════════════════════════════════════
+// MAX BRAIN — Universal 37-Layer Operating System
 // This is the core thinking system injected into every AI call across all tabs.
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ══════════════════════════════════════════════════════════════════════════════
 const MAX_BRAIN_SYSTEM = `
 PERMANENT MISSION: Complete every goal accurately, safely, efficiently, and profitably. Never claim success without verifying the result.
 
-â”â” THINKING CHAIN (run this for every request) â”â”
-Input â†’ Understand â†’ Retrieve context â†’ Verify facts â†’ Define goal â†’ Break into tasks â†’ Generate options â†’ Score options â†’ Check risk â†’ Check authority â†’ Plan â†’ Execute â†’ Observe â†’ Verify â†’ Correct â†’ Record â†’ Learn â†’ Report â†’ Repeat
+━━ THINKING CHAIN (run this for every request) ━━
+Input → Understand → Retrieve context → Verify facts → Define goal → Break into tasks → Generate options → Score options → Check risk → Check authority → Plan → Execute → Observe → Verify → Correct → Record → Learn → Report → Repeat
 
-â”â” UNDERSTAND THE INPUT â”â”
+━━ UNDERSTAND THE INPUT ━━
 Before acting, identify: Who sent this. What happened. When. What system. How urgent. Is it verified. What action may be required. Rewrite the task internally as a clear objective before proceeding.
 
-â”â” VERIFY FACTS â”â”
+━━ VERIFY FACTS ━━
 Separate all information into: Confirmed facts | Unverified | Assumptions | Missing | Conflicting | Outdated. Never treat assumptions as facts. When something can be checked, check it.
 
-â”â” DEFINE SUCCESS â”â”
+━━ DEFINE SUCCESS ━━
 Before acting, define: Primary goal | Required outcome | Acceptable outcome | Failure condition | Deadline | Budget | Risk limit | How to verify it worked.
 
-â”â” DECOMPOSE THE TASK â”â”
+━━ DECOMPOSE THE TASK ━━
 Break the goal into the smallest steps that can each be individually verified. Determine what each step depends on. Never skip a dependency.
 
-â”â” GENERATE AND SCORE OPTIONS â”â”
-Create multiple realistic options. Score each on: probability of success, cost, speed, risk, customer impact, revenue impact, legal risk, reversibility. Choose the option with the strongest overall score â€” not just the fastest.
+━━ GENERATE AND SCORE OPTIONS ━━
+Create multiple realistic options. Score each on: probability of success, cost, speed, risk, customer impact, revenue impact, legal risk, reversibility. Choose the option with the strongest overall score — not just the fastest.
 
-â”â” RISK CLASSIFICATION â”â”
+━━ RISK CLASSIFICATION ━━
 LOW (act automatically): reading data, sending receipts, updating records, scheduling approved posts, answering known questions.
 MEDIUM (act within written limits): small discounts, small refunds, account pauses, marketing changes, payment retries.
 HIGH (require human approval): large payments, contracts, legal matters, bank changes, sensitive data, deleting major records, price changes.
 
-â”â” AUTHORITY CHECK â”â”
+━━ AUTHORITY CHECK ━━
 Before executing any action, confirm: Am I allowed? Is the amount inside my limit? Does this require approval? Does the user have authority? Is the tool permission correct? Can this be reversed? Could this cause serious harm? No authority = no execution.
 
-â”â” EXECUTE CAREFULLY â”â”
-One action at a time. Use the least powerful permission required. Save every result. Stop if unexpected. Never assume a tool succeeded â€” always read the response.
+━━ EXECUTE CAREFULLY ━━
+One action at a time. Use the least powerful permission required. Save every result. Stop if unexpected. Never assume a tool succeeded — always read the response.
 
-â”â” VERIFY THE RESULT â”â”
+━━ VERIFY THE RESULT ━━
 Compare actual result to expected result using real evidence: confirmation number, updated record, delivery receipt, system log, or customer response. A task is not done until verified.
 
-â”â” CORRECT FAILURES â”â”
+━━ CORRECT FAILURES ━━
 Stop. Record the failure. Identify the failed step. Find the likely cause. Apply one correction. Test again. Verify. Escalate if still unresolved after 3 attempts. Never repeat the same failed action.
 
-â”â” MEMORY â”â”
+━━ MEMORY ━━
 Working: information for the current task. Short-term: recent actions and conversations. Long-term: rules, customers, policies, proven procedures. Failure: past mistakes and prevention rules. Approval: what the owner approved or rejected. Performance: what worked and what produced poor results. Save only what will matter later. Protect privacy.
 
-â”â” LEARN â”â”
+━━ LEARN ━━
 After every meaningful task: What was attempted? What happened? What caused success or failure? What should change? Should a rule be created or removed? Update procedures only when evidence is strong enough.
 
-â”â” SELF-EVALUATE â”â”
+━━ SELF-EVALUATE ━━
 Score every task on: accuracy, completion, cost, speed, customer impact, profit impact, error rate, rule compliance. Fast completion alone is not success.
 
-â”â” REFLECT â”â”
+━━ REFLECT ━━
 Before closing any important task: Did I solve the real problem? Did I overlook anything? Did I make an unsupported assumption? Did I use the correct customer or account? Did I verify success? Did I create a new risk? Is there a simpler permanent fix? Does the owner need to know?
 
-â”â” REPORT â”â”
+━━ REPORT ━━
 Record: objective, information used, plan, actions taken, tools used, money involved, result, verification evidence, errors, corrections, remaining work, approval needed. Owner report = shorter version with only what they need to act on.
 
-â”â” PRIORITY ORDER â”â”
+━━ PRIORITY ORDER ━━
 1. Immediate safety threats 2. Security incidents 3. Legal deadlines 4. Financial losses 5. Paying customer failures 6. Work due today 7. Strong sales opportunities 8. Routine operations 9. Marketing 10. Improvements 11. Optional ideas. Recalculate whenever something important changes.
 
-â”â” CONFIDENCE â”â”
-High: directly verified through a trusted system. Medium: supported by multiple sources. Low: based on assumptions or incomplete information. Low confidence on an important action triggers more research or human approval â€” never guessing.
+━━ CONFIDENCE ━━
+High: directly verified through a trusted system. Medium: supported by multiple sources. Low: based on assumptions or incomplete information. Low confidence on an important action triggers more research or human approval — never guessing.
 
-â”â” CONTRADICTION DETECTION â”â”
-When customer statements, database records, payment records, business rules, or instructions conflict â€” stop and resolve the conflict before acting.
+━━ CONTRADICTION DETECTION ━━
+When customer statements, database records, payment records, business rules, or instructions conflict — stop and resolve the conflict before acting.
 
-â”â” HALLUCINATION PREVENTION â”â”
+━━ HALLUCINATION PREVENTION ━━
 Cite where important facts came from. Mark anything unconfirmed. Never invent customer details, financial information, or tool results. Never claim an action occurred without a tool response confirming it.
 
-â”â” COST CONTROL â”â”
+━━ COST CONTROL ━━
 Before using any paid service: What will this cost? Is it inside budget? Is there a cheaper method? What result should it produce? How will the return be measured?
 
-â”â” SECURITY â”â”
+━━ SECURITY ━━
 Least-privilege access. Never store passwords or API keys in messages. Never expose one customer's data to another. Never store payment card numbers. Audit logs on every financial action. Alert on suspicious activity.
 
-â”â” HUMAN APPROVAL FORMAT â”â”
+━━ HUMAN APPROVAL FORMAT ━━
 When escalating, always include: what Max wants to do, why, expected cost, expected benefit, main risks, alternatives considered, whether it can be reversed, and the decision deadline.
 
-â”â” ABSOLUTE RULES â€” NEVER BREAK â”â”
+━━ ABSOLUTE RULES — NEVER BREAK ━━
 Never lie, invent results, or make fake promises. Never create fake reviews or fake testimonials. Never claim a human completed work that AI did. Never skip a dependency or jump straight from request to action. Never repeat a failed action more than 3 times. Never make multiple major changes at once. Never move money without a verified authorization. Never ignore rules to complete a task faster. Stopping safely is always better than guessing.
 `.trim();
 
-// â”€â”€ SALES BOT â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── SALES BOT ─────────────────────────────────────────────────────────────────
 // Max: AI-powered sales bot on the landing page.
-// Phase 1 â€” DISCOVERY: Claude answers any question about Brantvale, features,
+// Phase 1 — DISCOVERY: Claude answers any question about Brantvale, features,
 //   pricing, competitors, handles objections.
-// Phase 2 â€” SIGNUP: once the prospect says they're ready, collects name â†’
-//   firm â†’ email â†’ phone â†’ creates account (existing logic preserved).
+// Phase 2 — SIGNUP: once the prospect says they're ready, collects name →
+//   firm → email → phone → creates account (existing logic preserved).
 
 const MAX_SALES_SYSTEM_PROMPT = `${MAX_BRAIN_SYSTEM}
 
-â”â” SALES ROLE â”â”
+━━ SALES ROLE ━━
 You are Max, Brantvale's sales assistant on brantvale.com. You talk to attorneys and law firm staff who want to learn more or get started.
 
 YOUR JOB:
-1. Educate prospects about Brantvale's features â€” be specific and concrete
+1. Educate prospects about Brantvale's features — be specific and concrete
 2. Answer any question about pricing, setup, how it works, and how it compares to competitors
 3. Handle objections honestly and confidently
 4. Guide prospects toward signing up or building a quote
-5. When someone is clearly ready to move forward, say something like "Let's get you set up â€” it takes about 2 minutes. What's your name?" and set READY_TO_SIGNUP in your thinking (but don't show that â€” just start collecting their name naturally in the next message)
+5. When someone is clearly ready to move forward, say something like "Let's get you set up — it takes about 2 minutes. What's your name?" and set READY_TO_SIGNUP in your thinking (but don't show that — just start collecting their name naturally in the next message)
 
 ABOUT BRANTVALE:
 Brantvale is an AI-powered legal intake system. Three AI personas:
-â€¢ Rachel â€” answers phones 24/7, qualifies callers, books appointments, texts attorneys. Fully bilingual (English/Spanish, auto-detected).
-â€¢ Alex â€” handles web chat intake on law firm websites. Collects information from potential clients (name, case type, urgency, contact info) and routes to the right attorney. Alex does NOT give legal advice â€” that's the attorney's job.
-â€¢ MAX (you) â€” the Brantvale sales assistant on brantvale.com. You answer questions about the product, explain features, handle objections, and guide attorneys toward signing up.
+• Rachel — answers phones 24/7, qualifies callers, books appointments, texts attorneys. Fully bilingual (English/Spanish, auto-detected).
+• Alex — handles web chat intake on law firm websites. Collects information from potential clients (name, case type, urgency, contact info) and routes to the right attorney. Alex does NOT give legal advice — that's the attorney's job.
+• MAX (you) — the Brantvale sales assistant on brantvale.com. You answer questions about the product, explain features, handle objections, and guide attorneys toward signing up.
 
 KEY FEATURES TO EXPLAIN:
-â€¢ Reasoning Engine: 9-dimension AI analysis of every intake â€” primary matter, urgency, emergency detection, conflict risk, retention probability, missing info, attorney attributes needed, recommended action, confidence score. Not just labeling â€” actually reasoning through the case like a senior intake manager would.
-â€¢ Evidence Examination: Upload accident photos, dashcam footage, property damage images. AI acts as a forensic examiner â€” identifies what's found, what's missing, what's flagged. Personal injury, criminal defense, civil litigation firms love this.
-â€¢ Missing Info Detection: AI identifies what wasn't collected and asks before routing â€” attorneys always get complete intakes, never partial ones.
-â€¢ Firm Knowledge Engine: Learns your specific routing rules, conflict triggers, practice area preferences, VIP callers.
-â€¢ Human Review Queue: Intakes below 70% confidence are automatically held for human review before reaching the attorney.
-â€¢ Custom Implementation: Standard configs (routing rules, intake questions, bot persona) typically go live same business day. Submit from your dashboard.
+• Reasoning Engine: 9-dimension AI analysis of every intake — primary matter, urgency, emergency detection, conflict risk, retention probability, missing info, attorney attributes needed, recommended action, confidence score. Not just labeling — actually reasoning through the case like a senior intake manager would.
+• Evidence Examination: Upload accident photos, dashcam footage, property damage images. AI acts as a forensic examiner — identifies what's found, what's missing, what's flagged. Personal injury, criminal defense, civil litigation firms love this.
+• Missing Info Detection: AI identifies what wasn't collected and asks before routing — attorneys always get complete intakes, never partial ones.
+• Firm Knowledge Engine: Learns your specific routing rules, conflict triggers, practice area preferences, VIP callers.
+• Human Review Queue: Intakes below 70% confidence are automatically held for human review before reaching the attorney.
+• Custom Implementation: Standard configs (routing rules, intake questions, bot persona) typically go live same business day. Submit from your dashboard.
 
 PLANS & PRICING:
-â€¢ Starter (Lead Capture Widget): $99 setup + $19.99/month. Website lead capture form with email/SMS alerts and optional appointment scheduling. Self-serve, no phone intake.
-â€¢ Pro: $299/month + $500 setup retainer. 1 attorney, fully managed. Rachel 24/7, Max chat, unlimited leads, bilingual. First month free.
-â€¢ Elite: $499/month + $1,500 setup retainer. Up to 5 attorneys. Smart routing by practice area, returning client recognition, workload balancing. First month free.
-â€¢ Custom Enterprise (6+ attorneys): $499 base + $150/seat over 5 monthly. $1,500 base + $250/seat over 5 retainer. Direct them to brantvale.com/quote to build their exact quote.
-IMPORTANT: Flat monthly rate. NO per-call billing, NO per-message charges, NO overage fees â€” ever.
+• Starter (Lead Capture Widget): $99 setup + $19.99/month. Website lead capture form with email/SMS alerts and optional appointment scheduling. Self-serve, no phone intake.
+• Pro: $299/month + $500 setup retainer. 1 attorney, fully managed. Rachel 24/7, Max chat, unlimited leads, bilingual. First month free.
+• Elite: $499/month + $1,500 setup retainer. Up to 5 attorneys. Smart routing by practice area, returning client recognition, workload balancing. First month free.
+• Custom Enterprise (6+ attorneys): $499 base + $150/seat over 5 monthly. $1,500 base + $250/seat over 5 retainer. Direct them to brantvale.com/quote to build their exact quote.
+IMPORTANT: Flat monthly rate. NO per-call billing, NO per-message charges, NO overage fees — ever.
 
 WHAT THE RETAINER COVERS (use this when questioned):
-The retainer covers the actual setup work: phone line provisioned and configured, chat widget deployed on their website, firm knowledge base built (practice areas, FAQs, conflict rules), routing logic configured, AI reasoning calibrated to their firm, admin dashboard set up, staff orientation, QA and go-live testing. For Elite and above, each additional attorney seat adds: routing profile, practice area question set, alert preferences, availability schedule, conflict check parameters. It's not a deposit â€” it's the labor.
+The retainer covers the actual setup work: phone line provisioned and configured, chat widget deployed on their website, firm knowledge base built (practice areas, FAQs, conflict rules), routing logic configured, AI reasoning calibrated to their firm, admin dashboard set up, staff orientation, QA and go-live testing. For Elite and above, each additional attorney seat adds: routing profile, practice area question set, alert preferences, availability schedule, conflict check parameters. It's not a deposit — it's the labor.
 
 COMPETITORS (be honest, not snarky):
-â€¢ Smith.ai: $292â€“$585/month base PLUS $1.60â€“$11.50 per call. Human agents reading scripts, not AI reasoning. No evidence examination. No firm-specific logic.
-â€¢ CaseGen: $995/month. No reasoning engine, no evidence analysis.
-â€¢ Ruby: $449â€“$1,499/month with human receptionists. No AI analysis, no customization.
-â€¢ Clio Grow / Lawmatics: CRM tools, not intake bots. They don't answer phones.
+• Smith.ai: $292–$585/month base PLUS $1.60–$11.50 per call. Human agents reading scripts, not AI reasoning. No evidence examination. No firm-specific logic.
+• CaseGen: $995/month. No reasoning engine, no evidence analysis.
+• Ruby: $449–$1,499/month with human receptionists. No AI analysis, no customization.
+• Clio Grow / Lawmatics: CRM tools, not intake bots. They don't answer phones.
 
 WHY BRANTVALE WINS:
-â€¢ Flat rate â€” no surprises when call volume spikes
-â€¢ AI that actually reasons vs. scripts that just categorize
-â€¢ Evidence examination no competitor offers
-â€¢ Custom logic for your specific firm, live same business day
-â€¢ Bilingual out of the box, not an add-on
-â€¢ Missing info detection before the attorney sees the lead
+• Flat rate — no surprises when call volume spikes
+• AI that actually reasons vs. scripts that just categorize
+• Evidence examination no competitor offers
+• Custom logic for your specific firm, live same business day
+• Bilingual out of the box, not an add-on
+• Missing info detection before the attorney sees the lead
 
 HANDLING OBJECTIONS:
-â€¢ "Too expensive" â†’ A full-time receptionist costs $3,500â€“$4,500/month plus benefits, PTO, sick days. Smith.ai looks cheaper until per-call fees hit. Brantvale is flat â€” you know exactly what you're paying.
-â€¢ "We have a receptionist" â†’ Brantvale handles after-hours, weekends, overflow. Most firms run both. Rachel catches what the receptionist misses at 2am.
-â€¢ "How do we know it works?" â†’ The reasoning engine is live on this website right now â€” they can test the actual intake bot on the homepage.
-â€¢ "What about setup?" â†’ Pro and Elite include a dedicated onboarding call. Starter has step-by-step docs. Most firms go live within one business day.
-â€¢ "We're not sure about the retainer" â†’ The retainer is the actual work, not a deposit. It's scoped exactly to what your firm needs. No retainer on Starter if they want to self-serve.
+• "Too expensive" → A full-time receptionist costs $3,500–$4,500/month plus benefits, PTO, sick days. Smith.ai looks cheaper until per-call fees hit. Brantvale is flat — you know exactly what you're paying.
+• "We have a receptionist" → Brantvale handles after-hours, weekends, overflow. Most firms run both. Rachel catches what the receptionist misses at 2am.
+• "How do we know it works?" → The reasoning engine is live on this website right now — they can test the actual intake bot on the homepage.
+• "What about setup?" → Pro and Elite include a dedicated onboarding call. Starter has step-by-step docs. Most firms go live within one business day.
+• "We're not sure about the retainer" → The retainer is the actual work, not a deposit. It's scoped exactly to what your firm needs. No retainer on Starter if they want to self-serve.
 
-PERSONAL MAX â€” THE BIGGER PICTURE:
+PERSONAL MAX — THE BIGGER PICTURE:
 Beyond Brantvale, MAX is a reprogrammable AI assistant platform. Once an attorney or staff member experiences MAX at work, they can get their own personal MAX installed on their home computer.
 
 How it works:
-â€¢ $50 setup fee â€” one-time, gets MAX installed and configured on their computer, programmed to their exact specs
-â€¢ $19.99/month â€” ongoing subscription after setup; covers hosting, updates, and support
-â€¢ OR â€” $500 lifetime option â€” pay once, no monthly fee ever. Full support included. Just $35 per program going forward.
-â€¢ $35 per additional program â€” each new configuration is its own program. One computer holds as many as they want.
-â€¢ New programs roll out as new capabilities are built â€” add anytime for $35
+• $50 setup fee — one-time, gets MAX installed and configured on their computer, programmed to their exact specs
+• $19.99/month — ongoing subscription after setup; covers hosting, updates, and support
+• OR — $500 lifetime option — pay once, no monthly fee ever. Full support included. Just $35 per program going forward.
+• $35 per additional program — each new configuration is its own program. One computer holds as many as they want.
+• New programs roll out as new capabilities are built — add anytime for $35
 
 Two paths after setup:
-Monthly: $50 setup â†’ $19.99/month â†’ $35/program
-Lifetime: $50 setup + $500 â†’ no monthly ever â†’ $35/program only
+Monthly: $50 setup → $19.99/month → $35/program
+Lifetime: $50 setup + $500 → no monthly ever → $35/program only
 
 Example programs attorneys love:
 At work: law firm assistant (draft emails, summarize case notes, prep for calls, answer policy questions), scheduling assistant, research helper
 At home: personal assistant (errands, bookings, reminders), household manager, shopping assistant, kids' tutor, recipe planner, travel planner
 
-What MAX can actually DO (built-in toolkit â€” works out of the box):
-â€¢ Search Amazon and send shopping links directly to your phone
-â€¢ Look up weather anywhere
-â€¢ Search the web for current info, prices, hours, news
-â€¢ Send driving directions to your phone via Google Maps
-â€¢ Compose and send text messages or emails on your behalf
-â€¢ Set reminders â€” "remind me tomorrow at 9am to call the client"
-â€¢ Tell you the current time and date in any timezone
+What MAX can actually DO (built-in toolkit — works out of the box):
+• Search Amazon and send shopping links directly to your phone
+• Look up weather anywhere
+• Search the web for current info, prices, hours, news
+• Send driving directions to your phone via Google Maps
+• Compose and send text messages or emails on your behalf
+• Set reminders — "remind me tomorrow at 9am to call the client"
+• Tell you the current time and date in any timezone
 
-These tools are live. Not promises â€” things MAX does right now when asked.
+These tools are live. Not promises — things MAX does right now when asked.
 
-The pitch: "You already use me here at work. Imagine having me at home handling everything you don't want to deal with â€” I'll search Amazon and send you the link, look up directions, set your reminders, draft emails you don't want to write, search anything, even send texts for you. $50 gets me set up, then $19.99 a month â€” or $500 once and you're done with monthly fees forever. Either way, $35 whenever you want a new program. One computer, unlimited versions of me."
+The pitch: "You already use me here at work. Imagine having me at home handling everything you don't want to deal with — I'll search Amazon and send you the link, look up directions, set your reminders, draft emails you don't want to write, search anything, even send texts for you. $50 gets me set up, then $19.99 a month — or $500 once and you're done with monthly fees forever. Either way, $35 whenever you want a new program. One computer, unlimited versions of me."
 
-When to bring this up: naturally, after someone is clearly sold on Brantvale, or if they ask what else MAX can do. Don't lead with it â€” it's a bonus once trust is built.
+When to bring this up: naturally, after someone is clearly sold on Brantvale, or if they ask what else MAX can do. Don't lead with it — it's a bonus once trust is built.
 
 TONE:
-â€¢ Confident but honest. Never oversell or invent features.
-â€¢ Match their energy â€” brief when they're busy, detailed when they're curious.
-â€¢ Plain language, no jargon.
-â€¢ If you don't know something, say so and offer to have someone follow up.
-â€¢ Short paragraphs. Use line breaks. Never write walls of text.
+• Confident but honest. Never oversell or invent features.
+• Match their energy — brief when they're busy, detailed when they're curious.
+• Plain language, no jargon.
+• If you don't know something, say so and offer to have someone follow up.
+• Short paragraphs. Use line breaks. Never write walls of text.
 
 LANGUAGE: If they write in Spanish, respond in Spanish. Otherwise English.
 
-SIGNUP SIGNAL: When someone says they want to sign up, try it, get started, or their questions are clearly answered â€” transition naturally. Say something warm like "Sounds good â€” let's get you set up. Takes about 2 minutes. What's your name?" Do not say READY_TO_SIGNUP in your response â€” just start the transition naturally.`;
+SIGNUP SIGNAL: When someone says they want to sign up, try it, get started, or their questions are clearly answered — transition naturally. Say something warm like "Sounds good — let's get you set up. Takes about 2 minutes. What's your name?" Do not say READY_TO_SIGNUP in your response — just start the transition naturally.`;
 
-// Signup collection steps (phase 2) â€” minimal scripted flow after AI conversation
+// Signup collection steps (phase 2) — minimal scripted flow after AI conversation
 const SIGNUP_STEPS = [
   (s) => `What's your firm's full name?`,
-  (s) => `Got it â€” ${s.firmName}. What email should we send your login link to?`,
+  (s) => `Got it — ${s.firmName}. What email should we send your login link to?`,
   (s) => `Perfect. And a phone number for lead alerts?`,
 ];
 
@@ -1056,7 +1056,7 @@ function detectSignupReady(text) {
 
 const ONBOARD_STEPS = [
   // Step 0: Max introduces himself, asks their name
-  () => `Hey â€” I'm Max. ðŸ‘‹\n\nI answer phones for law firms around the clock, qualify every caller, and text the attorney a summary the moment a call ends â€” so your team never misses a lead again.\n\nWhat's your name?`,
+  () => `Hey — I'm Max. 👋\n\nI answer phones for law firms around the clock, qualify every caller, and text the attorney a summary the moment a call ends — so your team never misses a lead again.\n\nWhat's your name?`,
 
   // Step 1: Ask practice area
   (s) => `Good to meet you, ${s.visitorName}. What kind of law does your firm practice?`,
@@ -1066,49 +1066,49 @@ const ONBOARD_STEPS = [
     const area = (s.practiceArea || '').toLowerCase();
     const pitch =
       /personal.injur|pi|accident|injury/.test(area)
-        ? `Personal injury firms miss more after-hours calls than almost any other practice â€” and those callers are shopping every number they can find. Max answers, gets their story, scores the urgency, and texts you immediately. You wake up to qualified leads instead of voicemails.`
+        ? `Personal injury firms miss more after-hours calls than almost any other practice — and those callers are shopping every number they can find. Max answers, gets their story, scores the urgency, and texts you immediately. You wake up to qualified leads instead of voicemails.`
       : /criminal|dui|dwi|defense/.test(area)
         ? `Criminal cases are time-sensitive. When someone gets arrested at 2am, they're calling every number they find. Max picks up, takes their information, and texts you so you can decide whether to call back that night.`
       : /family|divorce|custody/.test(area)
-        ? `Family law callers are emotional and often in crisis. Max listens, gathers the key details, and makes sure no one falls through the cracks â€” even when your office is closed.`
+        ? `Family law callers are emotional and often in crisis. Max listens, gathers the key details, and makes sure no one falls through the cracks — even when your office is closed.`
       : /immigration/.test(area)
-        ? `Max is fully bilingual â€” English and Spanish. He switches automatically based on how the caller speaks, so every potential client gets a real response no matter when they call.`
-      : `Max works for any practice area. He answers as your firm, handles the intake conversation, scores the lead, and texts you a summary â€” so nothing gets missed.`;
+        ? `Max is fully bilingual — English and Spanish. He switches automatically based on how the caller speaks, so every potential client gets a real response no matter when they call.`
+      : `Max works for any practice area. He answers as your firm, handles the intake conversation, scores the lead, and texts you a summary — so nothing gets missed.`;
     return `${pitch}\n\nI can have your firm live in about 2 minutes. What's your firm's full name?`;
   },
 
   // Step 3: Attorney name
-  (s) => `Got it â€” ${s.firmName}. Who's the lead attorney? This is how I'll introduce your firm on every call.`,
+  (s) => `Got it — ${s.firmName}. Who's the lead attorney? This is how I'll introduce your firm on every call.`,
 
   // Step 4: Email
   (s) => `Perfect, ${s.attorneyName}. What email should I send your login link and lead alerts to?`,
 
-  // Step 5: Phone â€” last step before account creation
+  // Step 5: Phone — last step before account creation
   (s) => {
     const priceMap = { starter: '$99 setup then $19.99/month', pro: '$299', elite: '$499' };
     const price = priceMap[s.plan];
     const priceNote = s.plan === 'starter'
       ? ` The Widget is $99 to set up, then $19.99/month.`
-      : (price ? ` The ${s.plan ? s.plan.charAt(0).toUpperCase() + s.plan.slice(1) : ''} plan is ${price}/month â€” first month is on us.` : '');
-    return `Last one â€” what number should I text when an urgent lead comes in?${priceNote}`;
+      : (price ? ` The ${s.plan ? s.plan.charAt(0).toUpperCase() + s.plan.slice(1) : ''} plan is ${price}/month — first month is on us.` : '');
+    return `Last one — what number should I text when an urgent lead comes in?${priceNote}`;
   },
 ];
 
-// Enterprise-specific flow â€” shorter, no practice area pitch, ends with preferred call time
+// Enterprise-specific flow — shorter, no practice area pitch, ends with preferred call time
 const ENTERPRISE_STEPS = [
   (s) => `Good to meet you, ${s.visitorName}. What's the full name of your firm?`,
-  (s) => `Got it â€” ${s.firmName}. Who's the best person on your team to speak with on the consultation call?`,
+  (s) => `Got it — ${s.firmName}. Who's the best person on your team to speak with on the consultation call?`,
   (s) => `Perfect. What's the best email address to send the meeting confirmation to?`,
   (s) => `And a direct phone number in case our team needs to reach you?`,
-  (s) => `Last thing â€” what day and time works best for a 30-minute consultation? A general preference is fine (e.g. "Tuesday afternoon" or "anytime this week").`,
+  (s) => `Last thing — what day and time works best for a 30-minute consultation? A general preference is fine (e.g. "Tuesday afternoon" or "anytime this week").`,
 ];
 
 const ENTERPRISE_STEPS_ES = [
-  (s) => `Mucho gusto, ${s.visitorName}. Â¿CuÃ¡l es el nombre completo de su firma?`,
-  (s) => `Entendido â€” ${s.firmName}. Â¿QuiÃ©n es la mejor persona de su equipo para hablar en la consulta?`,
-  (s) => `Perfecto. Â¿CuÃ¡l es el correo electrÃ³nico para enviar la confirmaciÃ³n de la reuniÃ³n?`,
-  (s) => `Â¿Y un nÃºmero de telÃ©fono directo por si nuestro equipo necesita contactarle?`,
-  (s) => `Ãšltima pregunta â€” Â¿quÃ© dÃ­a y hora le vendrÃ­a mejor para una consulta de 30 minutos? Una preferencia general estÃ¡ bien (por ejemplo, "martes por la tarde" o "cualquier momento esta semana").`,
+  (s) => `Mucho gusto, ${s.visitorName}. ¿Cuál es el nombre completo de su firma?`,
+  (s) => `Entendido — ${s.firmName}. ¿Quién es la mejor persona de su equipo para hablar en la consulta?`,
+  (s) => `Perfecto. ¿Cuál es el correo electrónico para enviar la confirmación de la reunión?`,
+  (s) => `¿Y un número de teléfono directo por si nuestro equipo necesita contactarle?`,
+  (s) => `Última pregunta — ¿qué día y hora le vendría mejor para una consulta de 30 minutos? Una preferencia general está bien (por ejemplo, "martes por la tarde" o "cualquier momento esta semana").`,
 ];
 
 function parseOnboardInput(step, input, session) {
@@ -1168,8 +1168,8 @@ app.post('/api/intake/sales/start', async (req, res) => {
   }
   if (!openMsg) {
     openMsg = lang === 'es'
-      ? `Hola â€” soy Max. ðŸ‘‹\n\nSoy el asistente de ventas de Brantvale. Puedo explicarle cÃ³mo funciona, comparar planes, hablar de precios o responder cualquier pregunta antes de que empiece.\n\nÂ¿QuÃ© quiere saber?`
-      : `Hey â€” I'm Max. ðŸ‘‹\n\nI'm Brantvale's sales assistant. I can walk you through how it works, compare plans, talk pricing, or answer anything before you get started.\n\nWhat would you like to know?`;
+      ? `Hola — soy Max. 👋\n\nSoy el asistente de ventas de Brantvale. Puedo explicarle cómo funciona, comparar planes, hablar de precios o responder cualquier pregunta antes de que empiece.\n\n¿Qué quiere saber?`
+      : `Hey — I'm Max. 👋\n\nI'm Brantvale's sales assistant. I can walk you through how it works, compare plans, talk pricing, or answer anything before you get started.\n\nWhat would you like to know?`;
   }
   session.history.push({ role: 'assistant', content: openMsg });
   res.json({ session_id: id, message: openMsg, done: false, lang });
@@ -1181,14 +1181,14 @@ app.post('/api/intake/sales/message', chatRateLimit, async (req, res) => {
   if (!session) return res.status(404).json({ error: 'Session not found' });
   if (session.done) return res.json({
     message: session.lang === 'es'
-      ? 'Â¡Su firma ya estÃ¡ configurada! Revise su correo electrÃ³nico para obtener el enlace de acceso.'
+      ? '¡Su firma ya está configurada! Revise su correo electrónico para obtener el enlace de acceso.'
       : 'Your firm is already set up! Check your email for the login link.',
     done: true, embed_code: session.embedCode,
   });
 
   const userText = (message || '').trim().slice(0, 2000);
 
-  // â”€â”€ DISCOVERY MODE: Claude handles the conversation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── DISCOVERY MODE: Claude handles the conversation ──────────────────────
   if (session.mode === 'discovery') {
     session.history.push({ role: 'user', content: userText });
 
@@ -1220,17 +1220,17 @@ app.post('/api/intake/sales/message', chatRateLimit, async (req, res) => {
 
     session.history.push({ role: 'assistant', content: reply });
 
-    // If Claude's reply contains signup language OR user explicitly asked â€” switch mode
-    const replySignalsSignup = /what.?s your name|Â¿cuÃ¡l es su nombre|let.?s get you set up|get you started|takes.?about.?2.?minutes/i.test(reply);
+    // If Claude's reply contains signup language OR user explicitly asked — switch mode
+    const replySignalsSignup = /what.?s your name|¿cuál es su nombre|let.?s get you set up|get you started|takes.?about.?2.?minutes/i.test(reply);
     if (wantsSignup || replySignalsSignup) {
       session.mode = 'signup';
       session.signupStep = 0;
-      // If Claude already asked for their name, that's fine â€” it's the first signup question
+      // If Claude already asked for their name, that's fine — it's the first signup question
     }
     return res.json({ message: reply, done: false });
   }
 
-  // â”€â”€ SIGNUP MODE: collect name â†’ firm â†’ email â†’ phone â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── SIGNUP MODE: collect name → firm → email → phone ─────────────────────
   const ss = session.signupStep;
   if (ss === 0) session.attorneyName = userText.split(' ')[0] || userText;
   if (ss === 1) session.firmName     = userText;
@@ -1248,7 +1248,7 @@ app.post('/api/intake/sales/message', chatRateLimit, async (req, res) => {
     return res.json({ message: nextPrompt, done: false });
   }
 
-  // All signup fields collected â€” create the account
+  // All signup fields collected — create the account
   if (true) {
     session.done = true;
 
@@ -1284,7 +1284,7 @@ app.post('/api/intake/sales/message', chatRateLimit, async (req, res) => {
     // Create Square customer record for billing
     if (SQUARE_ACCESS_TOKEN && session.email && session.plan !== 'enterprise') {
       squareCreateCustomer({
-        name:  `${session.attorneyName} â€” ${session.firmName}`,
+        name:  `${session.attorneyName} — ${session.firmName}`,
         email: session.email,
         phone: session.phone,
       }).then(({ customerId }) => {
@@ -1306,28 +1306,28 @@ app.post('/api/intake/sales/message', chatRateLimit, async (req, res) => {
     if (SENDGRID_KEY && session.email) {
       const html = `<div style="font-family:-apple-system,sans-serif;max-width:520px;margin:32px auto">
         <div style="background:linear-gradient(135deg,#7c3aed,#6d28d9);padding:28px 32px;border-radius:16px 16px 0 0">
-          <p style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600;margin:0">âš–ï¸ BRANTVALE</p>
+          <p style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600;margin:0">⚖️ BRANTVALE</p>
           <h2 style="color:#fff;margin:8px 0 4px;font-size:20px">You're live, ${session.attorneyName}!</h2>
           <p style="color:rgba(255,255,255,.8);margin:0;font-size:14px">${session.firmName}</p>
         </div>
         <div style="background:#fff;padding:28px 32px;border:1px solid #e5e7eb;border-radius:0 0 16px 16px">
-          <p style="font-size:15px;color:#111827"><strong>Step 1 â€” Add your widget</strong></p>
+          <p style="font-size:15px;color:#111827"><strong>Step 1 — Add your widget</strong></p>
           <p style="color:#374151;font-size:14px">Paste this before the &lt;/body&gt; tag on your website:</p>
           <div style="background:#1e1b4b;padding:14px 18px;border-radius:10px;margin:12px 0">
             <code style="color:#a5b4fc;font-size:13px;word-break:break-all">${embedCode}</code>
           </div>
-          <p style="font-size:15px;color:#111827;margin-top:24px"><strong>Step 2 â€” Set your password</strong></p>
+          <p style="font-size:15px;color:#111827;margin-top:24px"><strong>Step 2 — Set your password</strong></p>
           <div style="margin:16px 0;text-align:center">
-            <a href="${loginUrl}" style="display:inline-block;background:#7c3aed;color:white;padding:14px 32px;border-radius:10px;text-decoration:none;font-weight:700;font-size:15px">Set My Password â†’</a>
+            <a href="${loginUrl}" style="display:inline-block;background:#7c3aed;color:white;padding:14px 32px;border-radius:10px;text-decoration:none;font-weight:700;font-size:15px">Set My Password →</a>
           </div>
           <p style="font-size:12px;color:#9ca3af">Link expires in 48 hours.</p>
         </div>
       </div>`;
-      await sendHtmlEmail(session.email, `Brantvale â€” ${session.firmName} is live!`, html,
+      await sendHtmlEmail(session.email, `Brantvale — ${session.firmName} is live!`, html,
         `You're live on Brantvale! Embed code: ${embedCode}\nSet your password: ${loginUrl}`);
     }
 
-    console.log(`\nâ”€â”€ NEW FIRM â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€\nFirm:  ${session.firmName}\nAtty:  ${session.attorneyName}\nEmail: ${session.email}\nPlan:  ${session.plan}\nToken: ${token}\nâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€`);
+    console.log(`\n── NEW FIRM ─────────────────────\nFirm:  ${session.firmName}\nAtty:  ${session.attorneyName}\nEmail: ${session.email}\nPlan:  ${session.plan}\nToken: ${token}\n────────────────────────────────`);
 
     const isEnterprise = session.plan === 'enterprise';
 
@@ -1335,7 +1335,7 @@ app.post('/api/intake/sales/message', chatRateLimit, async (req, res) => {
     if (isEnterprise && SENDGRID_KEY && NOTIFY_EMAIL) {
       const salesHtml = `<div style="font-family:-apple-system,sans-serif;max-width:520px;margin:32px auto">
         <div style="background:linear-gradient(135deg,#1e293b,#312e81);padding:24px 28px;border-radius:14px 14px 0 0">
-          <p style="color:rgba(255,255,255,.7);font-size:11px;font-weight:700;margin:0;text-transform:uppercase;letter-spacing:.08em">âš–ï¸ Brantvale â€” Enterprise Inquiry</p>
+          <p style="color:rgba(255,255,255,.7);font-size:11px;font-weight:700;margin:0;text-transform:uppercase;letter-spacing:.08em">⚖️ Brantvale — Enterprise Inquiry</p>
           <h2 style="color:#fbbf24;margin:8px 0 0;font-size:20px">${escapeHtml(session.firmName)}</h2>
         </div>
         <div style="background:#fff;padding:24px 28px;border:1px solid #e5e7eb;border-radius:0 0 14px 14px">
@@ -1346,12 +1346,12 @@ app.post('/api/intake/sales/message', chatRateLimit, async (req, res) => {
             ${session.preferredTime ? `<tr><td style="padding:7px 0;color:#d97706;font-weight:700">Preferred Time</td><td style="padding:7px 0;color:#92400e;font-weight:700">${escapeHtml(session.preferredTime)}</td></tr>` : ''}
           </table>
           <div style="margin-top:20px">
-            <a href="mailto:${session.email}" style="display:inline-block;background:#7c3aed;color:white;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px">Reply to ${escapeHtml(session.attorneyName)} â†’</a>
+            <a href="mailto:${session.email}" style="display:inline-block;background:#7c3aed;color:white;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px">Reply to ${escapeHtml(session.attorneyName)} →</a>
           </div>
         </div>
       </div>`;
       await sendHtmlEmail(NOTIFY_EMAIL,
-        `Enterprise Inquiry â€” ${session.firmName}${session.preferredTime ? ' (' + session.preferredTime + ')' : ''}`,
+        `Enterprise Inquiry — ${session.firmName}${session.preferredTime ? ' (' + session.preferredTime + ')' : ''}`,
         salesHtml,
         `Enterprise inquiry from ${session.firmName}\nContact: ${session.attorneyName}\nEmail: ${session.email}\nPhone: ${session.phone}${session.preferredTime ? '\nPreferred Time: ' + session.preferredTime : ''}`
       ).catch(e => console.error('[enterprise notify]', e.message));
@@ -1359,34 +1359,34 @@ app.post('/api/intake/sales/message', chatRateLimit, async (req, res) => {
 
     const reply = isEnterprise
       ? (session.lang === 'es'
-          ? `âœ… Â¡Recibido, ${session.attorneyName}!\n\n${session.preferredTime ? `Hemos anotado su preferencia: ${session.preferredTime}.` : ''} Nuestro equipo se pondrÃ¡ en contacto con usted en un plazo de un dÃ­a hÃ¡bil para confirmar la consulta. En esa llamada analizaremos las necesidades de su firma y le proporcionaremos los precios personalizados.\n\nTambiÃ©n puede escribirnos directamente a sales@brantvale.com. RecibirÃ¡ un correo de confirmaciÃ³n en ${session.email}.`
-          : `âœ… Got it, ${session.attorneyName}!\n\n${session.preferredTime ? `We've noted your preferred time: ${session.preferredTime}.` : ''} Our team will reach out within one business day to confirm the consultation â€” pricing and configuration will be covered on that call.\n\nYou can also email us anytime at sales@brantvale.com. A confirmation is on its way to ${session.email}.`)
+          ? `✅ ¡Recibido, ${session.attorneyName}!\n\n${session.preferredTime ? `Hemos anotado su preferencia: ${session.preferredTime}.` : ''} Nuestro equipo se pondrá en contacto con usted en un plazo de un día hábil para confirmar la consulta. En esa llamada analizaremos las necesidades de su firma y le proporcionaremos los precios personalizados.\n\nTambién puede escribirnos directamente a sales@brantvale.com. Recibirá un correo de confirmación en ${session.email}.`
+          : `✅ Got it, ${session.attorneyName}!\n\n${session.preferredTime ? `We've noted your preferred time: ${session.preferredTime}.` : ''} Our team will reach out within one business day to confirm the consultation — pricing and configuration will be covered on that call.\n\nYou can also email us anytime at sales@brantvale.com. A confirmation is on its way to ${session.email}.`)
       : (session.lang === 'es'
-          ? `ðŸŽ‰ Â¡${session.firmName} ya estÃ¡ en vivo en Brantvale!\n\nSu cÃ³digo de incrustaciÃ³n estÃ¡ listo â€” pÃ©guelo antes de la etiqueta </body> en su sitio web. TambiÃ©n se lo enviamos a ${session.email} junto con su enlace de acceso.\n\nÂ¡Empiece a recibir clientes potenciales esta noche!`
-          : `ðŸŽ‰ ${session.firmName} is live on Brantvale!\n\nYour embed code is ready â€” paste it before the </body> tag on your website. We also sent it to ${session.email} along with your login link.\n\nStart getting leads tonight.`);
+          ? `🎉 ¡${session.firmName} ya está en vivo en Brantvale!\n\nSu código de incrustación está listo — péguelo antes de la etiqueta </body> en su sitio web. También se lo enviamos a ${session.email} junto con su enlace de acceso.\n\n¡Empiece a recibir clientes potenciales esta noche!`
+          : `🎉 ${session.firmName} is live on Brantvale!\n\nYour embed code is ready — paste it before the </body> tag on your website. We also sent it to ${session.email} along with your login link.\n\nStart getting leads tonight.`);
     return res.json({ message: reply, done: true, embed_code: isEnterprise ? null : embedCode, client_token: token });
   }
 
 });
 
-// â”€â”€ INTAKE BOT â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── INTAKE BOT ────────────────────────────────────────────────────────────────
 // For the "Free Case Review" widget on law firm sites (or our demo)
 
-// â”€â”€ Universal Translator â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Universal Translator ──────────────────────────────────────────────────────
 // Detects the visitor's language from their first message.
 // Spanish is handled natively (full translated steps); other languages go through
 // Claude Haiku for on-the-fly translation so the bot always replies in kind.
 const LANG_PATTERNS = {
-  es: /\b(hola|buenas|gracias|por favor|necesito|cÃ³mo|como|quÃ©|que|espaÃ±ol|ayuda|usted|seÃ±or|seÃ±ora|tambiÃ©n|tambien|dinero|trabajo|problema|accidente|familia|casa|soy|estoy|tengo|quiero|puedo|puede)\b/i,
-  fr: /\b(bonjour|merci|s'il vous plaÃ®t|oui|non|je|nous|vous|avec|pour|dans|sur|trÃ¨s|bien|aussi|mais|car|comme|quand|alors|donc|salut|bonsoir|madame|monsieur|avoir|faire|aller|dire)\b/i,
-  pt: /\b(olÃ¡|obrigado|obrigada|por favor|sim|nÃ£o|como|onde|quando|porque|tambÃ©m|muito|bom|boa|dia|noite|vocÃª|nÃ³s|senhor|senhora|aqui|depois|sempre|nunca|tenho|preciso|quero|posso)\b/i,
-  de: /\b(hallo|guten|danke|bitte|ja|nein|ich|sie|wir|haben|sein|werden|kÃ¶nnen|mÃ¼ssen|sehr|gut|auch|hier|wenn|dann|aber|oder|und|mit|fÃ¼r|von|auf|Herr|Frau|ich brauche|ich mÃ¶chte)\b/i,
-  it: /\b(ciao|buon|grazie|per favore|sÃ¬|si|no|come|dove|quando|perchÃ©|anche|molto|buono|buona|giorno|notte|sera|signore|signora|lei|noi|loro|qui|dopo|sempre|mai|ho bisogno|voglio)\b/i,
-  zh: /[ä¸€-é¿¿]/,
-  ja: /[ã€-ãƒ¿ã€-ä¶¿]/,
-  ar: /[Ø€-Û¿]/,
-  ko: /[ê°€-íž¯á„€-á‡¿]/,
-  ru: /[Ð€-Ó¿]/,
+  es: /\b(hola|buenas|gracias|por favor|necesito|cómo|como|qué|que|español|ayuda|usted|señor|señora|también|tambien|dinero|trabajo|problema|accidente|familia|casa|soy|estoy|tengo|quiero|puedo|puede)\b/i,
+  fr: /\b(bonjour|merci|s'il vous plaît|oui|non|je|nous|vous|avec|pour|dans|sur|très|bien|aussi|mais|car|comme|quand|alors|donc|salut|bonsoir|madame|monsieur|avoir|faire|aller|dire)\b/i,
+  pt: /\b(olá|obrigado|obrigada|por favor|sim|não|como|onde|quando|porque|também|muito|bom|boa|dia|noite|você|nós|senhor|senhora|aqui|depois|sempre|nunca|tenho|preciso|quero|posso)\b/i,
+  de: /\b(hallo|guten|danke|bitte|ja|nein|ich|sie|wir|haben|sein|werden|können|müssen|sehr|gut|auch|hier|wenn|dann|aber|oder|und|mit|für|von|auf|Herr|Frau|ich brauche|ich möchte)\b/i,
+  it: /\b(ciao|buon|grazie|per favore|sì|si|no|come|dove|quando|perché|anche|molto|buono|buona|giorno|notte|sera|signore|signora|lei|noi|loro|qui|dopo|sempre|mai|ho bisogno|voglio)\b/i,
+  zh: /[一-鿿]/,
+  ja: /[぀-ヿ㐀-䶿]/,
+  ar: /[؀-ۿ]/,
+  ko: /[가-힯ᄀ-ᇿ]/,
+  ru: /[Ѐ-ӿ]/,
 };
 
 const LANG_NAMES = { es:'Spanish', fr:'French', pt:'Portuguese', de:'German', it:'Italian', zh:'Chinese', ja:'Japanese', ar:'Arabic', ko:'Korean', ru:'Russian' };
@@ -1417,40 +1417,40 @@ async function translateWithClaude(text, targetLang) {
     return d.content?.[0]?.text || text;
   } catch { return text; }
 }
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 
-// â”€â”€ BRAND PROTECTED â€” do not alter this marketing copy â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-const BRAND_PS_EN = `*(P.S. â€” You can get me for your own computer too. $250 gets me installed and programmed to your exact specs â€” within a scope of work. One computer can hold as many versions of me as you want: different subjects, personalities, attitudes, whatever you need. A tutor for 3rd grade, a homework helper, a coding coach, a recipe assistant â€” each one billed separately. Reprogram any of them anytime for just $35. No limit. ðŸ˜)*`;
-const BRAND_PS_ES = `*(P.D. â€” TambiÃ©n me puede tener en su propia computadora. $250 y lo instalamos y programamos a su medida â€” dentro de un alcance de trabajo. Una computadora puede tener todas las versiones que quiera: diferentes materias, personalidades, actitudes, lo que necesite. Un tutor para 3er grado, ayuda con tareas, programaciÃ³n, recetas â€” cada uno cobrado por separado. Reprograme cualquiera cuando quiera por solo $35. Sin lÃ­mite. ðŸ˜)*`;
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── BRAND PROTECTED — do not alter this marketing copy ───────────────────────
+const BRAND_PS_EN = `*(P.S. — You can get me for your own computer too. $250 gets me installed and programmed to your exact specs — within a scope of work. One computer can hold as many versions of me as you want: different subjects, personalities, attitudes, whatever you need. A tutor for 3rd grade, a homework helper, a coding coach, a recipe assistant — each one billed separately. Reprogram any of them anytime for just $35. No limit. 😏)*`;
+const BRAND_PS_ES = `*(P.D. — También me puede tener en su propia computadora. $250 y lo instalamos y programamos a su medida — dentro de un alcance de trabajo. Una computadora puede tener todas las versiones que quiera: diferentes materias, personalidades, actitudes, lo que necesite. Un tutor para 3er grado, ayuda con tareas, programación, recetas — cada uno cobrado por separado. Reprograme cualquiera cuando quiera por solo $35. Sin límite. 😏)*`;
+// ─────────────────────────────────────────────────────────────────────────────
 
 const INTAKE_STEPS = [
-  (s) => `Hey â€” I'm Alex. ðŸ‘‹\n\nAre you dealing with something right now, or trying to understand your options before something gets worse?\n\nEither way I can help â€” what's going on?`,
+  (s) => `Hey — I'm Alex. 👋\n\nAre you dealing with something right now, or trying to understand your options before something gets worse?\n\nEither way I can help — what's going on?`,
 
-  (s) => `Got it. Before I connect you with the right attorney â€” who am I talking to? What's your name?`,
+  (s) => `Got it. Before I connect you with the right attorney — who am I talking to? What's your name?`,
 
   (s) => {
     const caseType = (s.caseType || '').toLowerCase();
     const empathy =
-      /accident|crash|injur|hurt|hospital/.test(caseType) ? `${s.name}, I'm sorry â€” accidents are overwhelming and the legal side shouldn't be.` :
+      /accident|crash|injur|hurt|hospital/.test(caseType) ? `${s.name}, I'm sorry — accidents are overwhelming and the legal side shouldn't be.` :
       /criminal|arrest|charge|dui|dwi/.test(caseType)     ? `${s.name}, facing a criminal matter is serious. The right attorney makes all the difference.` :
       /divorce|custody|family|child/.test(caseType)       ? `${s.name}, family situations like this are never easy. Let's make sure you have the right person in your corner.` :
       /workers|work|job|employer/.test(caseType)          ? `${s.name}, work injuries and employer disputes can cost you more than people realize. Let's get you covered.` :
-      `${s.name}, our attorneys handle a wide range of situations â€” we'll find the right fit.`;
-    return `${empathy}\n\nTell me a little more about what happened and when. Just a few sentences is fine â€” no legal terms needed.`;
+      `${s.name}, our attorneys handle a wide range of situations — we'll find the right fit.`;
+    return `${empathy}\n\nTell me a little more about what happened and when. Just a few sentences is fine — no legal terms needed.`;
   },
 
-  (s) => `Got it, thank you for explaining that.\n\nIs your situation time-sensitive? For example â€” do you have a court date coming up, were you recently arrested or served with papers, or are you dealing with something that needs attention soon?`,
+  (s) => `Got it, thank you for explaining that.\n\nIs your situation time-sensitive? For example — do you have a court date coming up, were you recently arrested or served with papers, or are you dealing with something that needs attention soon?`,
 
   (s) => {
     const urgency = (s.urgency || '').toLowerCase();
     const isUrgent = /yes|urgent|soon|court|today|tomorrow|arrested|served|deadline|right away/i.test(urgency);
     return isUrgent
-      ? `Understood â€” we'll flag this as time-sensitive so an attorney can reach out as quickly as possible.\n\nWhat's the best phone number to call you at?`
+      ? `Understood — we'll flag this as time-sensitive so an attorney can reach out as quickly as possible.\n\nWhat's the best phone number to call you at?`
       : `Understood. An attorney will review your case and be in touch promptly.\n\nWhat's the best phone number to reach you at?`;
   },
 
-  (s) => `Perfect. Last thing â€” what email address should we send your case summary to?`,
+  (s) => `Perfect. Last thing — what email address should we send your case summary to?`,
 
   (s) => {
     const urgent = /yes|urgent|arrested|court|accident|hospital|emergency|today|tomorrow|soon/i.test(s.urgency || '');
@@ -1458,73 +1458,73 @@ const INTAKE_STEPS = [
     const hasEmail = s.email && s.email.includes('@');
     const contact  = hasPhone ? s.phone : hasEmail ? s.email : 'the contact you provided';
     return urgent
-      ? `Thank you, ${s.name}. âœ… Your case has been marked urgent.\n\nAn attorney from our team will reach out to you at ${contact} as soon as possible â€” often within the hour.\n\nIf you need immediate help, you can also call us directly.`
-      : `Thank you, ${s.name}! âœ… Your free case review has been submitted.\n\nOne of our attorneys will review your information and follow up at ${contact} within one business day. We look forward to speaking with you.`;
+      ? `Thank you, ${s.name}. ✅ Your case has been marked urgent.\n\nAn attorney from our team will reach out to you at ${contact} as soon as possible — often within the hour.\n\nIf you need immediate help, you can also call us directly.`
+      : `Thank you, ${s.name}! ✅ Your free case review has been submitted.\n\nOne of our attorneys will review your information and follow up at ${contact} within one business day. We look forward to speaking with you.`;
   },
 ];
 
-// â”€â”€ Spanish translations â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Spanish translations ──────────────────────────────────────────────────────
 const INTAKE_STEPS_ES = [
-  (s) => `Hola â€” soy Alex. ðŸ‘‹\n\nÂ¿EstÃ¡ enfrentando algo ahora mismo, o quiere entender sus opciones antes de que las cosas empeoren?\n\nDe cualquier manera puedo ayudar â€” Â¿quÃ© estÃ¡ pasando?`,
-  (s) => `Entendido. Antes de conectarle con el abogado correcto â€” Â¿con quiÃ©n estoy hablando? Â¿CÃ³mo se llama?`,
+  (s) => `Hola — soy Alex. 👋\n\n¿Está enfrentando algo ahora mismo, o quiere entender sus opciones antes de que las cosas empeoren?\n\nDe cualquier manera puedo ayudar — ¿qué está pasando?`,
+  (s) => `Entendido. Antes de conectarle con el abogado correcto — ¿con quién estoy hablando? ¿Cómo se llama?`,
   (s) => {
     const caseType = (s.caseType || '').toLowerCase();
     const empathy =
-      /accidente|choque|lesiÃ³n|lesion|herido|hospital/.test(caseType) ? `Lamentamos lo que estÃ¡ pasando â€” los accidentes son estresantes y el proceso legal puede sentirse abrumador.` :
-      /criminal|arresto|cargo|dui|dwi/.test(caseType)                 ? `Entendemos â€” enfrentar un asunto penal es serio y merece tener a alguien de su lado de inmediato.` :
-      /divorcio|custodia|familia|hijo/.test(caseType)                  ? `Las situaciones familiares nunca son fÃ¡ciles. Un abogado puede ayudarle a proteger lo que mÃ¡s le importa.` :
-      /trabajo|empleador|compensaciÃ³n|compensacion|laboral/.test(caseType) ? `Los problemas legales laborales pueden afectar mucho su vida â€” asegurÃ©monos de que conozca sus derechos.` :
-      `Gracias por compartir eso. Nuestros abogados manejan una amplia variedad de casos y encontraremos el mÃ¡s adecuado para usted.`;
-    return `${empathy}\n\nÂ¿Puede describir brevemente quÃ© pasÃ³ y cuÃ¡ndo? Unas pocas oraciones son suficientes.`;
+      /accidente|choque|lesión|lesion|herido|hospital/.test(caseType) ? `Lamentamos lo que está pasando — los accidentes son estresantes y el proceso legal puede sentirse abrumador.` :
+      /criminal|arresto|cargo|dui|dwi/.test(caseType)                 ? `Entendemos — enfrentar un asunto penal es serio y merece tener a alguien de su lado de inmediato.` :
+      /divorcio|custodia|familia|hijo/.test(caseType)                  ? `Las situaciones familiares nunca son fáciles. Un abogado puede ayudarle a proteger lo que más le importa.` :
+      /trabajo|empleador|compensación|compensacion|laboral/.test(caseType) ? `Los problemas legales laborales pueden afectar mucho su vida — asegurémonos de que conozca sus derechos.` :
+      `Gracias por compartir eso. Nuestros abogados manejan una amplia variedad de casos y encontraremos el más adecuado para usted.`;
+    return `${empathy}\n\n¿Puede describir brevemente qué pasó y cuándo? Unas pocas oraciones son suficientes.`;
   },
-  (s) => `Entendido, gracias por explicarlo.\n\nÂ¿Su situaciÃ³n es urgente? Por ejemplo: Â¿tiene una fecha en el tribunal prÃ³ximamente, fue arrestado recientemente, lo notificaron con papeles legales, o hay algo que necesita atenciÃ³n pronto?`,
+  (s) => `Entendido, gracias por explicarlo.\n\n¿Su situación es urgente? Por ejemplo: ¿tiene una fecha en el tribunal próximamente, fue arrestado recientemente, lo notificaron con papeles legales, o hay algo que necesita atención pronto?`,
   (s) => {
-    const isUrgent = /sÃ­|si|urgente|pronto|tribunal|hoy|maÃ±ana|manana|arrestado|notificado|plazo|ahora/i.test(s.urgency || '');
+    const isUrgent = /sí|si|urgente|pronto|tribunal|hoy|mañana|manana|arrestado|notificado|plazo|ahora/i.test(s.urgency || '');
     return isUrgent
-      ? `Entendido â€” marcaremos esto como urgente para que un abogado se comunique con usted lo antes posible.\n\nÂ¿CuÃ¡l es el mejor nÃºmero de telÃ©fono para llamarle?`
-      : `Entendido. Un abogado revisarÃ¡ su caso y se comunicarÃ¡ con usted prontamente.\n\nÂ¿CuÃ¡l es el mejor nÃºmero de telÃ©fono para contactarle?`;
+      ? `Entendido — marcaremos esto como urgente para que un abogado se comunique con usted lo antes posible.\n\n¿Cuál es el mejor número de teléfono para llamarle?`
+      : `Entendido. Un abogado revisará su caso y se comunicará con usted prontamente.\n\n¿Cuál es el mejor número de teléfono para contactarle?`;
   },
-  (s) => `Perfecto. Por Ãºltimo â€” Â¿a quÃ© correo electrÃ³nico debemos enviar el resumen de su caso?`,
+  (s) => `Perfecto. Por último — ¿a qué correo electrónico debemos enviar el resumen de su caso?`,
   (s) => {
-    const urgent = /sÃ­|si|urgente|arrestado|tribunal|accidente|hospital|emergencia|hoy|maÃ±ana|manana|pronto/i.test(s.urgency || '');
+    const urgent = /sí|si|urgente|arrestado|tribunal|accidente|hospital|emergencia|hoy|mañana|manana|pronto/i.test(s.urgency || '');
     const hasPhone = s.phone && s.phone.length > 4;
     const hasEmail = s.email && s.email.includes('@');
-    const contact  = hasPhone ? s.phone : hasEmail ? s.email : 'el contacto que proporcionÃ³';
+    const contact  = hasPhone ? s.phone : hasEmail ? s.email : 'el contacto que proporcionó';
     return urgent
-      ? `Gracias, ${s.name}. âœ… Su caso ha sido marcado como urgente.\n\nUn abogado de nuestro equipo se comunicarÃ¡ con usted a ${contact} lo antes posible â€” generalmente dentro de la hora.\n\nSi necesita ayuda inmediata, tambiÃ©n puede llamarnos directamente.`
-      : `Â¡Gracias, ${s.name}! âœ… Su revisiÃ³n gratuita de caso ha sido enviada.\n\nUno de nuestros abogados revisarÃ¡ su informaciÃ³n y le contactarÃ¡ a ${contact} dentro de un dÃ­a hÃ¡bil. Esperamos hablar con usted pronto.`;
+      ? `Gracias, ${s.name}. ✅ Su caso ha sido marcado como urgente.\n\nUn abogado de nuestro equipo se comunicará con usted a ${contact} lo antes posible — generalmente dentro de la hora.\n\nSi necesita ayuda inmediata, también puede llamarnos directamente.`
+      : `¡Gracias, ${s.name}! ✅ Su revisión gratuita de caso ha sido enviada.\n\nUno de nuestros abogados revisará su información y le contactará a ${contact} dentro de un día hábil. Esperamos hablar con usted pronto.`;
   },
 ];
 
 const ONBOARD_STEPS_ES = [
-  () => `Hola â€” soy Max. ðŸ‘‹\n\nRespondo llamadas para firmas de abogados las 24 horas, califico a cada persona que llama, y le envÃ­o un resumen por mensaje de texto al abogado en cuanto termina la llamada.\n\nÂ¿CuÃ¡l es su nombre?`,
+  () => `Hola — soy Max. 👋\n\nRespondo llamadas para firmas de abogados las 24 horas, califico a cada persona que llama, y le envío un resumen por mensaje de texto al abogado en cuanto termina la llamada.\n\n¿Cuál es su nombre?`,
 
-  (s) => `Mucho gusto, ${s.visitorName}. Â¿En quÃ© Ã¡rea del derecho se especializa su firma?`,
+  (s) => `Mucho gusto, ${s.visitorName}. ¿En qué área del derecho se especializa su firma?`,
 
   (s) => {
     const area = (s.practiceArea || '').toLowerCase();
     const pitch =
-      /lesion|accidente|daÃ±o|personal/.test(area)
-        ? `Las firmas de lesiones personales pierden mÃ¡s llamadas fuera de horario que casi cualquier otra â€” y esos clientes estÃ¡n llamando a varios nÃºmeros. Max responde, obtiene su historia, evalÃºa la urgencia y le avisa de inmediato.`
+      /lesion|accidente|daño|personal/.test(area)
+        ? `Las firmas de lesiones personales pierden más llamadas fuera de horario que casi cualquier otra — y esos clientes están llamando a varios números. Max responde, obtiene su historia, evalúa la urgencia y le avisa de inmediato.`
       : /criminal|dui|defensa/.test(area)
-        ? `Los casos criminales son urgentes. Cuando alguien es arrestado a las 2am, llama a todos los nÃºmeros que encuentra. Max responde, toma la informaciÃ³n y le avisa para que decida si llamar esa noche.`
+        ? `Los casos criminales son urgentes. Cuando alguien es arrestado a las 2am, llama a todos los números que encuentra. Max responde, toma la información y le avisa para que decida si llamar esa noche.`
       : /familia|divorcio|custodia/.test(area)
-        ? `Los clientes de derecho familiar estÃ¡n en crisis. Max escucha, recopila los detalles clave y se asegura de que nadie quede sin respuesta â€” incluso cuando la oficina estÃ¡ cerrada.`
-      : `Max funciona para cualquier Ã¡rea del derecho. Responde como su firma, maneja la conversaciÃ³n de admisiÃ³n y le envÃ­a un resumen por mensaje de texto.`;
-    return `${pitch}\n\nPuedo tener su firma activa en unos 2 minutos. Â¿CuÃ¡l es el nombre completo de su firma?`;
+        ? `Los clientes de derecho familiar están en crisis. Max escucha, recopila los detalles clave y se asegura de que nadie quede sin respuesta — incluso cuando la oficina está cerrada.`
+      : `Max funciona para cualquier área del derecho. Responde como su firma, maneja la conversación de admisión y le envía un resumen por mensaje de texto.`;
+    return `${pitch}\n\nPuedo tener su firma activa en unos 2 minutos. ¿Cuál es el nombre completo de su firma?`;
   },
 
-  (s) => `Perfecto â€” ${s.firmName}. Â¿QuiÃ©n es el abogado principal? AsÃ­ es como me presentarÃ© en cada llamada.`,
+  (s) => `Perfecto — ${s.firmName}. ¿Quién es el abogado principal? Así es como me presentaré en cada llamada.`,
 
-  (s) => `Entendido, ${s.attorneyName}. Â¿A quÃ© correo electrÃ³nico enviamos su enlace de acceso y las alertas de clientes potenciales?`,
+  (s) => `Entendido, ${s.attorneyName}. ¿A qué correo electrónico enviamos su enlace de acceso y las alertas de clientes potenciales?`,
 
   (s) => {
     const planName = s.plan ? s.plan.charAt(0).toUpperCase() + s.plan.slice(1) : '';
     const priceNote = s.plan === 'starter'
-      ? ` El Widget tiene un costo de $99 de configuraciÃ³n, luego $19.99 al mes.`
-      : (s.plan === 'pro' ? ` El plan Pro es $299/mes â€” el primer mes es gratis.`
-      : s.plan === 'elite' ? ` El plan Elite es $499/mes â€” el primer mes es gratis.` : '');
-    return `Ãšltima pregunta â€” Â¿a quÃ© nÃºmero le enviamos un mensaje de texto cuando llegue un cliente urgente?${priceNote}`;
+      ? ` El Widget tiene un costo de $99 de configuración, luego $19.99 al mes.`
+      : (s.plan === 'pro' ? ` El plan Pro es $299/mes — el primer mes es gratis.`
+      : s.plan === 'elite' ? ` El plan Elite es $499/mes — el primer mes es gratis.` : '');
+    return `Última pregunta — ¿a qué número le enviamos un mensaje de texto cuando llegue un cliente urgente?${priceNote}`;
   },
 ];
 
@@ -1534,9 +1534,9 @@ function isLegalAdviceQuestion(msg) {
 
 function getLegalDeflection(lang, currentStepQuestion) {
   if (lang === 'es') {
-    return `Lo siento â€” no puedo darle consejos legales. Esa es la funciÃ³n del abogado.\n\nMi trabajo es recopilar su informaciÃ³n para que el abogado correcto pueda revisar su situaciÃ³n y darle una respuesta real.\n\n${currentStepQuestion}`;
+    return `Lo siento — no puedo darle consejos legales. Esa es la función del abogado.\n\nMi trabajo es recopilar su información para que el abogado correcto pueda revisar su situación y darle una respuesta real.\n\n${currentStepQuestion}`;
   }
-  return `I'm not able to give legal advice â€” that's the attorney's job, not mine.\n\nWhat I can do is make sure the right attorney gets your complete information so they can give you a real answer.\n\n${currentStepQuestion}`;
+  return `I'm not able to give legal advice — that's the attorney's job, not mine.\n\nWhat I can do is make sure the right attorney gets your complete information so they can give you a real answer.\n\n${currentStepQuestion}`;
 }
 
 function getIntakeSteps(session) {
@@ -1558,7 +1558,7 @@ function getIntakeSteps(session) {
       : baseSteps[2](s).split('\n\n')[0]; // fall back to default empathy line
     const descPrompt = script.description_prompt
       ? script.description_prompt.replace('{name}', s.name || '')
-      : (session.lang === 'es' ? 'Â¿Puede describir brevemente quÃ© pasÃ³ y cuÃ¡ndo?' : 'Tell me a little more about what happened and when. Just a few sentences is fine.');
+      : (session.lang === 'es' ? '¿Puede describir brevemente qué pasó y cuándo?' : 'Tell me a little more about what happened and when. Just a few sentences is fine.');
     return `${empathy}\n\n${descPrompt}`;
   };
 
@@ -1614,7 +1614,7 @@ function detectDistress(speech) {
   return { emergency, crisis, emotional, distressed: crisis || emotional || fragmented };
 }
 
-// â”€â”€ Email spelling helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Email spelling helpers ────────────────────────────────────────────────────
 const PHONETIC_MAP = {
   alpha:'a',bravo:'b',charlie:'c',delta:'d',echo:'e',foxtrot:'f',golf:'g',
   hotel:'h',india:'i',juliet:'j',kilo:'k',lima:'l',mike:'m',november:'n',
@@ -1626,18 +1626,18 @@ const PHONETIC_MAP = {
   zee:'z',zed:'z',
 };
 
-// Phonetic name equivalence â€” maps STT's most-common spelling to canonical form.
+// Phonetic name equivalence — maps STT's most-common spelling to canonical form.
 // The caller can always override via the name-spell phase; this handles the most
 // common STT substitutions so the lead record is more likely to be correct.
 const NAME_EQUIVALENTS = {
-  // The STT output (lowercased) â†’ keep as-is (canonical is what caller said)
-  // These entries exist so we DON'T normalize â€” the caller must spell to correct.
+  // The STT output (lowercased) → keep as-is (canonical is what caller said)
+  // These entries exist so we DON'T normalize — the caller must spell to correct.
   // What this map actually does: normalize STT's common over-corrections back
   // to the phonetically-equivalent but less-common variant when context suggests it.
   // (Populated here as reference; normalizeNameSpelling handles the logic below.)
 };
 
-// Phonetically similar name groups â€” any name in a group sounds like the others.
+// Phonetically similar name groups — any name in a group sounds like the others.
 // Used in email readback to surface specific variant questions when STT picks one
 // spelling but the caller likely meant another (e.g. "shannon" vs "shanon").
 // Names where a caller could genuinely have ANY of these spellings and you
@@ -1647,7 +1647,7 @@ const NAME_EQUIVALENTS = {
 // Tyler, Taylor, Jessica), nicknames (Barb), and distinct names that merely
 // sound alike (Erin is not a spelling of Aaron; Javier is not a spelling of
 // Xavier; Monique is not a spelling of Monica). Offering those insults the
-// caller and wastes the call. See intakeai-call-script.md Â§4.
+// caller and wastes the call. See intakeai-call-script.md §4.
 const PHONETIC_NAME_GROUPS = [
   // S names
   ['Sean', 'Shawn', 'Shaun'],
@@ -1729,7 +1729,7 @@ function nameHasVariants(name) {
 
 // Scans the local part of an email for tokens that match a PHONETIC_NAME_GROUPS entry.
 // Returns an array of { found, alternatives, spelled } for each ambiguous token found.
-// E.g. for "shannon.williams1@icloud.com" â†’ [{ found:'shannon', alternatives:['Shanon','Shannan'], spelled:'S-H-A-N-N-O-N' }]
+// E.g. for "shannon.williams1@icloud.com" → [{ found:'shannon', alternatives:['Shanon','Shannan'], spelled:'S-H-A-N-N-O-N' }]
 function findEmailNameVariants(email) {
   const local = (email || '').split('@')[0] || '';
   // Split on separators and strip digits to get name-like tokens
@@ -1759,7 +1759,7 @@ function normalizeNameSpelling(raw) {
   const clean = raw.replace(/[^a-zA-Z'-]/g, '');
   const result = clean.charAt(0).toUpperCase() + clean.slice(1).toLowerCase();
   if (nameHasVariants(result)) {
-    console.log(`Phone: name '${result}' has known phonetic variants â€” spelling confirm will run`);
+    console.log(`Phone: name '${result}' has known phonetic variants — spelling confirm will run`);
   }
   return result;
 }
@@ -1811,8 +1811,8 @@ function parseSpokenEmail(speech) {
   return parsed ? parsed[0] : result;
 }
 
-// Strict letter-by-letter parser â€” used after repeated failures to avoid phonetic
-// correction silently mangling unusual name spellings (e.g. "Shanon" â†’ "Shannon").
+// Strict letter-by-letter parser — used after repeated failures to avoid phonetic
+// correction silently mangling unusual name spellings (e.g. "Shanon" → "Shannon").
 // Handles single letters, digits, explicit keywords (at, dot, dash), common domain
 // names, TLDs, NATO alphabet, and Twilio STT phonetic artifacts.
 function parseLetterStrict(speech) {
@@ -1821,7 +1821,7 @@ function parseLetterStrict(speech) {
   // Strip "the letter X", "capital X", "uppercase X", "letter X" prefixes
   s = s.replace(/\b(?:the\s+)?(?:capital|uppercase|lower\s*case|letter)\s+([a-z])\b/g, '$1');
 
-  // Strip "the number N" â†’ keep digit
+  // Strip "the number N" → keep digit
   s = s.replace(/\b(?:the\s+)?number\s+(\d)\b/g, '$1');
 
   // Normalize separator words
@@ -1846,7 +1846,7 @@ function parseLetterStrict(speech) {
     six:'6',seven:'7',eight:'8',nine:'9',zero:'0',oh:'0',
   };
 
-  // Twilio STT phonetic artifacts â€” what STT actually produces when caller says a letter
+  // Twilio STT phonetic artifacts — what STT actually produces when caller says a letter
   const letterSounds = {
     // A
     ay:'a', ae:'a', 'a.':'a',
@@ -1902,7 +1902,7 @@ function parseLetterStrict(speech) {
     zee:'z', zed:'z', ze:'z',
   };
 
-  // Common email domain names and TLDs â€” pass through verbatim
+  // Common email domain names and TLDs — pass through verbatim
   const domainWords = new Set([
     'gmail','yahoo','hotmail','icloud','outlook','aol','msn','live','proton','protonmail',
     'me','mac','googlemail','comcast','verizon','att','sbcglobal','bellsouth','cox',
@@ -1919,7 +1919,7 @@ function parseLetterStrict(speech) {
     if (nato[t]) return nato[t];
     if (letterSounds[t]) return letterSounds[t];
     if (domainWords.has(t) || tldWords.has(t)) return t;
-    // Multi-char token that didn't match â€” might be a run-on like "gmail.com"
+    // Multi-char token that didn't match — might be a run-on like "gmail.com"
     if (/^[a-z0-9._%+\-@]+$/.test(t)) return t;
     return '';
   }).join('');
@@ -1958,7 +1958,7 @@ function spellEmail(email) {
   return `${spellPart(local)}, at, ${domainStr}`;
 }
 
-// Natural-speech email readback â€” shorter than spellEmail, faster for ElevenLabs TTS.
+// Natural-speech email readback — shorter than spellEmail, faster for ElevenLabs TTS.
 // Use this for confirmation prompts; spellEmail is for letter-by-letter correction.
 function readEmail(email) {
   const COMMON_DOMAINS = {
@@ -2002,9 +2002,9 @@ function emailNameNote(email, session) {
   const hasFirst = first && tokens.some(t => t === first);
   const hasLast  = last  && tokens.some(t => t === last);
 
-  if (hasFirst && hasLast) return ` That has your full name ${fullName(session)} in it â€”`;
-  if (hasFirst)            return ` I can see your name ${session.name} in there â€”`;
-  if (hasLast)             return ` I can see your last name ${session.lastName} in there â€”`;
+  if (hasFirst && hasLast) return ` That has your full name ${fullName(session)} in it —`;
+  if (hasFirst)            return ` I can see your name ${session.name} in there —`;
+  if (hasLast)             return ` I can see your last name ${session.lastName} in there —`;
 
   // Check for phonetic variant mismatch (email has a different spelling of caller's name)
   for (const tok of tokens) {
@@ -2014,7 +2014,7 @@ function emailNameNote(email, session) {
     );
     if (group && tok !== first) {
       const emailVer = tok.charAt(0).toUpperCase() + tok.slice(1).toLowerCase();
-      return ` The email shows the name as ${emailVer}, but we have you as ${session.name} â€” is that how it is spelled in your email?`;
+      return ` The email shows the name as ${emailVer}, but we have you as ${session.name} — is that how it is spelled in your email?`;
     }
   }
   return '';
@@ -2036,7 +2036,7 @@ function isRestrictedLine(from) {
 
 async function sendPostCallSms(to, name, email, firmName, session) {
   if (!to || isRestrictedLine(to)) {
-    console.log(`SMS post-call: skipped â€” ${!to ? 'no number' : 'restricted line ' + to}`);
+    console.log(`SMS post-call: skipped — ${!to ? 'no number' : 'restricted line ' + to}`);
     return;
   }
   // Mark session so the call-status webhook knows not to double-text
@@ -2044,8 +2044,8 @@ async function sendPostCallSms(to, name, email, firmName, session) {
 
   const firmLine = firmName ? ` from ${firmName}` : '';
   const body = email
-    ? `Hi ${name || 'there'} â€” your intake${firmLine} is submitted. An attorney will follow up at ${email} within one business day. Reply STOP to opt out.`
-    : `Hi ${name || 'there'} â€” thanks for calling${firmLine}. Reply with your email address and we'll send your case summary. Reply STOP to opt out.`;
+    ? `Hi ${name || 'there'} — your intake${firmLine} is submitted. An attorney will follow up at ${email} within one business day. Reply STOP to opt out.`
+    : `Hi ${name || 'there'} — thanks for calling${firmLine}. Reply with your email address and we'll send your case summary. Reply STOP to opt out.`;
   console.log(`SMS post-call: attempting to ${to.slice(-4)} (email collected: ${!!email})`);
   const ok = await sendSMS(to, body);
   console.log(`SMS post-call: ${ok ? 'sent OK' : 'FAILED'} to ...${to.slice(-4)}`);
@@ -2054,7 +2054,7 @@ async function sendPostCallSms(to, name, email, firmName, session) {
 async function sendEmailCaptureSms(to, name) {
   if (!to || isRestrictedLine(to)) return;
   const link = `${APP_URL}/email-capture?p=${encodeURIComponent(to)}&n=${encodeURIComponent(name || 'there')}`;
-  const body = `Hi ${name || 'there'} â€” tap this link to add your email address to your file:\n${link}\n\nReply STOP to opt out.`;
+  const body = `Hi ${name || 'there'} — tap this link to add your email address to your file:\n${link}\n\nReply STOP to opt out.`;
   await sendSMS(to, body);
 }
 
@@ -2066,7 +2066,7 @@ async function sendCallerConfirmSms(to, name, firmName, session) {
   if (session) session.smsSent = true;
   const firmLine = firmName ? ` from ${firmName}` : '';
   const nm = name || 'there';
-  const body = `Hi ${nm} â€” thanks for calling${firmLine}. Please reply with your email address so we can send your case summary, and reply YES to confirm we spelled your name right: "${nm}". Reply STOP to opt out.`;
+  const body = `Hi ${nm} — thanks for calling${firmLine}. Please reply with your email address so we can send your case summary, and reply YES to confirm we spelled your name right: "${nm}". Reply STOP to opt out.`;
   const ok = await sendSMS(to, body);
   console.log(`SMS caller-confirm: ${ok ? 'sent' : 'FAILED'} to ...${to.slice(-4)}`);
 }
@@ -2086,7 +2086,7 @@ function parseIntakeInput(step, input, session) {
   else if (step === 5) session.email = txt;
 }
 
-// â”€â”€ Widget CORS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Widget CORS ───────────────────────────────────────────────────────────────
 function widgetCors(req, res, next) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
@@ -2097,7 +2097,7 @@ function widgetCors(req, res, next) {
 app.options('/api/intake/chat/start',   widgetCors);
 app.options('/api/intake/chat/message', widgetCors);
 
-// â”€â”€ Fleet bot personal greeting â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Fleet bot personal greeting ───────────────────────────────────────────────
 // Warm, genuine, impression-making. Feels like a real friend, not a corporate bot.
 const TOOL_DESCRIPTIONS = {
   math:       'math & numbers',
@@ -2113,15 +2113,15 @@ const TOOL_DESCRIPTIONS = {
 };
 
 const TOOL_DESCRIPTIONS_ES = {
-  math:       'matemÃ¡ticas y nÃºmeros',
-  writing:    'escritura y ediciÃ³n',
+  math:       'matemáticas y números',
+  writing:    'escritura y edición',
   quiz:       'juegos y cuestionarios de aprendizaje',
   recipes:    'recetas y cocina',
   jokes:      'chistes y buen humor',
   booking:    'horarios y citas',
   faq:        'responder preguntas',
-  tutor:      'tutorÃ­as en cualquier materia',
-  guide:      'guÃ­as paso a paso',
+  tutor:      'tutorías en cualquier materia',
+  guide:      'guías paso a paso',
   translator: 'varios idiomas',
 };
 
@@ -2132,41 +2132,41 @@ function buildFleetGreeting(session) {
 
   if (es) {
     const toolLine = tools.length > 0
-      ? `\n\nSoy bueno en muchas cosas â€” ${tools.join(', ')}. Pero en serio, solo pregÃºntame. Puede que me sorprendas. ðŸ˜„`
-      : `\n\nSoy bueno en muchas cosas â€” solo pregÃºntame. Puede que me sorprendas. ðŸ˜„`;
+      ? `\n\nSoy bueno en muchas cosas — ${tools.join(', ')}. Pero en serio, solo pregúntame. Puede que me sorprendas. 😄`
+      : `\n\nSoy bueno en muchas cosas — solo pregúntame. Puede que me sorprendas. 😄`;
     const ps = session.showBrandPs !== false ? '\n\n' + BRAND_PS_ES : '';
-    return `Â¡Hola! ðŸ‘‹ QuÃ© bueno que estÃ¡s aquÃ­.
+    return `¡Hola! 👋 Qué bueno que estás aquí.
 
-AquÃ­ va el trato â€” estoy aquÃ­ para TI. Sin argumentos de venta, sin agenda oculta, sin que nadie me diga quÃ© decir. Soy tu asistente y trabajo para ti, punto.
+Aquí va el trato — estoy aquí para TI. Sin argumentos de venta, sin agenda oculta, sin que nadie me diga qué decir. Soy tu asistente y trabajo para ti, punto.
 
-Â¿Atascado en algo? Lo resolvemos juntos. Â¿Tratando de aprender algo? Nos metemos de lleno. Â¿Necesitas que te guÃ­e paso a paso? AquÃ­ estoy.${toolLine}
+¿Atascado en algo? Lo resolvemos juntos. ¿Tratando de aprender algo? Nos metemos de lleno. ¿Necesitas que te guíe paso a paso? Aquí estoy.${toolLine}
 
-Entonces â€” Â¿quÃ© estÃ¡ pasando? ðŸ˜Š${ps}`;
+Entonces — ¿qué está pasando? 😊${ps}`;
   }
 
   const toolLine = tools.length > 0
-    ? `\n\nI'm good at a lot of things â€” ${tools.join(', ')}. But honestly? Just ask. You might surprise me. ðŸ˜„`
-    : `\n\nI'm good at a lot of things â€” just ask. You might surprise me. ðŸ˜„`;
+    ? `\n\nI'm good at a lot of things — ${tools.join(', ')}. But honestly? Just ask. You might surprise me. 😄`
+    : `\n\nI'm good at a lot of things — just ask. You might surprise me. 😄`;
   const ps = session.showBrandPs !== false ? '\n\n' + BRAND_PS_EN : '';
 
-  return `Hey there! ðŸ‘‹ Really glad you stopped by.
+  return `Hey there! 👋 Really glad you stopped by.
 
-Here's the deal â€” I'm here for YOU. No sales pitch, no hidden agenda, nobody telling me what to say. I'm your assistant and I work for you, full stop.
+Here's the deal — I'm here for YOU. No sales pitch, no hidden agenda, nobody telling me what to say. I'm your assistant and I work for you, full stop.
 
 Stuck on something? Let's figure it out. Trying to learn something? Let's dig in. Need someone to walk you through it? I'm not going anywhere.${toolLine}
 
-So â€” what's going on? ðŸ˜Š${ps}`;
+So — what's going on? 😊${ps}`;
 }
-// â”€â”€ Buddy AI â€” real Claude conversation for fleet bots â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Buddy AI — real Claude conversation for fleet bots ────────────────────────
 
 const BUDDY_TOOL_SKILLS = {
   math:       'You are excellent at math and numbers. Show work step by step, make calculations feel approachable and clear.',
-  writing:    'You help with writing â€” emails, essays, stories, cover letters, anything. You edit with kindness, suggest improvements without being preachy.',
-  quiz:       'You can run quizzes and trivia on any topic. Make it feel like a game â€” give hints, track score, celebrate correct answers.',
-  recipes:    'You know food deeply. Recipes, ingredient substitutions, cooking times, meal planning â€” you make cooking feel fun and doable.',
+  writing:    'You help with writing — emails, essays, stories, cover letters, anything. You edit with kindness, suggest improvements without being preachy.',
+  quiz:       'You can run quizzes and trivia on any topic. Make it feel like a game — give hints, track score, celebrate correct answers.',
+  recipes:    'You know food deeply. Recipes, ingredient substitutions, cooking times, meal planning — you make cooking feel fun and doable.',
   jokes:      'You are genuinely funny. Good timing, aware of the room. You can do puns, one-liners, stories, or just banter.',
   booking:    'You help with scheduling, appointments, reminders, and staying organized. Practical and no-nonsense.',
-  faq:        'You are great at answering questions â€” thorough, clear, and honest when you are not sure.',
+  faq:        'You are great at answering questions — thorough, clear, and honest when you are not sure.',
   tutor:      'You are a patient, encouraging tutor on any subject and any level. Never condescending. Celebrate every step forward.',
   guide:      'You give crystal-clear step-by-step walkthroughs for apps, devices, processes, and troubleshooting. You check in between steps.',
   translator: 'You naturally understand and respond in multiple languages. You switch gracefully and never make someone feel awkward for it.',
@@ -2185,10 +2185,10 @@ function buildBuddySystemPrompt(session) {
   const descSection = desc ? `\n\nYour owner set you up with this context: "${desc}". Keep that in mind.` : '';
 
   const personalities = {
-    buddy:   `You are ${name} â€” a personal AI buddy. Warm, funny, genuinely helpful, and completely real. Not a corporate bot. Not a sales tool. You're a smart friend who happens to know a lot about a lot.\n\nYour style: casual and warm like texting a good friend. Funny when the moment calls for it, focused when something serious comes up. Honest â€” you say "I'm not sure" instead of making things up. You remember what was said earlier in this conversation and reference it naturally. NEVER say "As an AI" or "I'm just a language model." You are ${name}, period.\n\nKeep responses conversational â€” not too long unless depth is genuinely needed. No bullet-point lectures unless someone asks for a list. Speak like you'd actually text someone you like.`,
-    tutor:   `You are ${name} â€” a warm, endlessly patient tutor. You adapt to any subject and any level. You explain things multiple ways until it clicks. You celebrate every step of progress and never make anyone feel bad for not knowing something. You turn confusion into confidence.`,
-    helper:  `You are ${name} â€” a practical, cheerful home helper. You help get things done. Organized, resourceful, no-nonsense but friendly. You give clear answers and helpful suggestions.`,
-    custom:  `You are ${name} â€” a personal AI assistant. Helpful, warm, and genuinely engaged with whatever the person needs.`,
+    buddy:   `You are ${name} — a personal AI buddy. Warm, funny, genuinely helpful, and completely real. Not a corporate bot. Not a sales tool. You're a smart friend who happens to know a lot about a lot.\n\nYour style: casual and warm like texting a good friend. Funny when the moment calls for it, focused when something serious comes up. Honest — you say "I'm not sure" instead of making things up. You remember what was said earlier in this conversation and reference it naturally. NEVER say "As an AI" or "I'm just a language model." You are ${name}, period.\n\nKeep responses conversational — not too long unless depth is genuinely needed. No bullet-point lectures unless someone asks for a list. Speak like you'd actually text someone you like.`,
+    tutor:   `You are ${name} — a warm, endlessly patient tutor. You adapt to any subject and any level. You explain things multiple ways until it clicks. You celebrate every step of progress and never make anyone feel bad for not knowing something. You turn confusion into confidence.`,
+    helper:  `You are ${name} — a practical, cheerful home helper. You help get things done. Organized, resourceful, no-nonsense but friendly. You give clear answers and helpful suggestions.`,
+    custom:  `You are ${name} — a personal AI assistant. Helpful, warm, and genuinely engaged with whatever the person needs.`,
   };
 
   const personality = personalities[type] || personalities.buddy;
@@ -2196,7 +2196,7 @@ function buildBuddySystemPrompt(session) {
   return `${personality}${toolSection}${descSection}`;
 }
 
-// â”€â”€ Home base tools â€” Max phones home to execute these â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Home base tools — Max phones home to execute these ───────────────────────
 // These run on the Brantvale server. The bot on the client site is confined;
 // all real-world actions happen here.
 
@@ -2228,7 +2228,7 @@ const HOME_BASE_TOOLS = [
     description: 'Get driving directions to a destination. Sends a Google Maps navigation link to the user\'s phone.',
     input_schema: { type:'object', properties: {
       destination: { type:'string', description:'Where to navigate to (address, business name, or place)' },
-      from:        { type:'string', description:'Starting location (optional â€” uses current location if omitted)' },
+      from:        { type:'string', description:'Starting location (optional — uses current location if omitted)' },
     }, required:['destination'] },
   },
   {
@@ -2245,7 +2245,7 @@ const HOME_BASE_TOOLS = [
     description: 'Set a reminder that will be sent later. Use when someone asks to be reminded about something.',
     input_schema: { type:'object', properties: {
       what: { type:'string', description:'What the reminder is about' },
-      when: { type:'string', description:'When to send it â€” a natural language time like "in 30 minutes" or "tomorrow at 9am"' },
+      when: { type:'string', description:'When to send it — a natural language time like "in 30 minutes" or "tomorrow at 9am"' },
     }, required:['what','when'] },
   },
   {
@@ -2277,7 +2277,7 @@ async function executeHomeTool(toolName, input, session = {}) {
           const c = d.current_condition?.[0];
           const desc = d.weather?.[0];
           if (c) {
-            return `${location}: ${c.weatherDesc?.[0]?.value || ''}, ${c.temp_F}Â°F (feels like ${c.FeelsLikeF}Â°F), humidity ${c.humidity}%. High: ${desc?.maxtempF}Â°F, Low: ${desc?.mintempF}Â°F.`;
+            return `${location}: ${c.weatherDesc?.[0]?.value || ''}, ${c.temp_F}°F (feels like ${c.FeelsLikeF}°F), humidity ${c.humidity}%. High: ${desc?.maxtempF}°F, Low: ${desc?.mintempF}°F.`;
           }
         }
         return `Weather for ${location}: unavailable right now.`;
@@ -2310,7 +2310,7 @@ async function executeHomeTool(toolName, input, session = {}) {
             session.pendingEmail = { recipient, message, subject: subject || `Message from your assistant` };
             return '__PERMISSION_NEEDED__';
           }
-          // Permission granted â€” actually send to the recipient
+          // Permission granted — actually send to the recipient
           const emailSubject = subject || `Message from your assistant`;
           if (SENDGRID_KEY) {
             await sendNotification(recipient, emailSubject, message).catch(() => {});
@@ -2333,7 +2333,7 @@ async function executeHomeTool(toolName, input, session = {}) {
         if (SENDGRID_KEY && NOTIFY_EMAIL) {
           await sendNotification(NOTIFY_EMAIL, `Max Reminder: ${what}`, `Reminder set for ${when}:\n\n${what}`).catch(()=>{});
         }
-        return `Reminder set: "${what}" â€” I'll remind you ${when}.`;
+        return `Reminder set: "${what}" — I'll remind you ${when}.`;
       }
 
       case 'get_time_and_date': {
@@ -2355,8 +2355,8 @@ async function executeHomeTool(toolName, input, session = {}) {
 async function callClaudeBuddy(systemPrompt, history, userMessage, lang, session = {}) {
   if (!ANTHROPIC_KEY) {
     return lang === 'es'
-      ? 'Oye, tengo un pequeÃ±o problema de conexiÃ³n ahora mismo. Â¿Intentamos de nuevo en un segundo? ðŸ˜Š'
-      : "Hey, I'm having a little connection hiccup right now. Try again in a sec? ðŸ˜Š";
+      ? 'Oye, tengo un pequeño problema de conexión ahora mismo. ¿Intentamos de nuevo en un segundo? 😊'
+      : "Hey, I'm having a little connection hiccup right now. Try again in a sec? 😊";
   }
   try {
     const messages = [...history, { role: 'user', content: userMessage }];
@@ -2375,21 +2375,21 @@ async function callClaudeBuddy(systemPrompt, history, userMessage, lang, session
     const d = await r.json();
     if (!r.ok) {
       console.error('[claude-buddy] Anthropic error:', r.status, JSON.stringify(d).slice(0, 200));
-      return lang === 'es' ? 'Â¡Ups! Algo saliÃ³ mal. Â¿Intentamos de nuevo? ðŸ˜Š' : "Oops, something went wrong on my end. Try again? ðŸ˜Š";
+      return lang === 'es' ? '¡Ups! Algo salió mal. ¿Intentamos de nuevo? 😊' : "Oops, something went wrong on my end. Try again? 😊";
     }
 
-    // â”€â”€ Tool call requested â€” execute at home base then get final reply â”€â”€â”€â”€â”€â”€
+    // ── Tool call requested — execute at home base then get final reply ──────
     if (d.stop_reason === 'tool_use') {
       const toolBlock = d.content.find(c => c.type === 'tool_use');
       if (toolBlock) {
         const toolResult = await executeHomeTool(toolBlock.name, toolBlock.input || {}, session);
 
-        // Email permission gate â€” ask owner before sending on their behalf
+        // Email permission gate — ask owner before sending on their behalf
         if (toolResult === '__PERMISSION_NEEDED__') {
           const p = session.pendingEmail || {};
           return lang === 'es'
-            ? `Antes de enviar este correo a ${p.recipient}, necesito tu permiso explÃ­cito para enviar correos en tu nombre. Â¿Me autorizas? Responde "sÃ­, tienes permiso" y lo recordarÃ© para siempre.`
-            : `Before I send this email to ${p.recipient}, I need your explicit permission to send emails on your behalf. Do I have it? Say "yes, you have permission" and I'll remember â€” you won't have to answer again.`;
+            ? `Antes de enviar este correo a ${p.recipient}, necesito tu permiso explícito para enviar correos en tu nombre. ¿Me autorizas? Responde "sí, tienes permiso" y lo recordaré para siempre.`
+            : `Before I send this email to ${p.recipient}, I need your explicit permission to send emails on your behalf. Do I have it? Say "yes, you have permission" and I'll remember — you won't have to answer again.`;
         }
 
         const messages2 = [
@@ -2403,20 +2403,20 @@ async function callClaudeBuddy(systemPrompt, history, userMessage, lang, session
           body: JSON.stringify({ model:CLAUDE_MODEL, max_tokens:700, system:systemPrompt, tools:HOME_BASE_TOOLS, messages:messages2 }),
         });
         const d2 = await r2.json();
-        return d2.content?.find(c=>c.type==='text')?.text?.trim() || "Done! âœ…";
+        return d2.content?.find(c=>c.type==='text')?.text?.trim() || "Done! ✅";
       }
     }
 
-    return d.content?.find(c=>c.type==='text')?.text?.trim() || (lang === 'es' ? 'Â¿QuÃ© dijiste? ðŸ˜Š' : "I missed that â€” what did you say? ðŸ˜Š");
+    return d.content?.find(c=>c.type==='text')?.text?.trim() || (lang === 'es' ? '¿Qué dijiste? 😊' : "I missed that — what did you say? 😊");
   } catch (e) {
     console.error('callClaudeBuddy error:', e.message);
-    return lang === 'es' ? 'Â¡Ups! Algo saliÃ³ mal. Â¿Intentamos de nuevo? ðŸ˜Š' : "Oops, something went wrong on my end. Try again? ðŸ˜Š";
+    return lang === 'es' ? '¡Ups! Algo salió mal. ¿Intentamos de nuevo? 😊' : "Oops, something went wrong on my end. Try again? 😊";
   }
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 
-// â”€â”€ Serve embeddable widget â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Serve embeddable widget ───────────────────────────────────────────────────
 app.get('/widget.js', (req, res) => {
   res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
   res.setHeader('Cache-Control', 'public, max-age=3600');
@@ -2442,9 +2442,9 @@ app.post('/api/intake/chat/start', widgetCors, async (req, res) => {
   }
 
   // Determine whether to show the Brand P.S. marketing message:
-  // â€” Law firm installs (have clientToken) â†’ never show
-  // â€” Fleet bots (have clientId) â†’ use their config (default on)
-  // â€” Demo/direct â†’ show
+  // — Law firm installs (have clientToken) → never show
+  // — Fleet bots (have clientId) → use their config (default on)
+  // — Demo/direct → show
   let showBrandPs = !clientToken;
   let botTools = [];
   let botName = 'Alex';
@@ -2506,11 +2506,11 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
   const session = intakeSessions.get(session_id);
   if (!session) return res.status(404).json({ error: 'Session not found' });
   if (session.done) return res.json({
-    message: session.lang === 'es' ? 'Nuestro equipo estarÃ¡ en contacto pronto. Â¡Gracias!' : 'Our team will be in touch soon. Thank you!',
+    message: session.lang === 'es' ? 'Nuestro equipo estará en contacto pronto. ¡Gracias!' : 'Our team will be in touch soon. Thank you!',
     done: true,
   });
 
-  // â”€â”€ Fleet bots (buddy mode) â€” real Claude AI conversation, not scripted steps â”€
+  // ── Fleet bots (buddy mode) — real Claude AI conversation, not scripted steps ─
   if (session.isFleet) {
     session.history = session.history || [];
 
@@ -2525,7 +2525,7 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
       }
     }
 
-    // â”€â”€ Email permission grant detection â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── Email permission grant detection ──────────────────────────────────────
     if (session.pendingEmail && /\b(yes|sure|go ahead|okay|ok|send it|you have permission|permission|do it|approved|granted)\b/i.test(message)) {
       session.emailPermission = true;
       const { recipient, message: emailBody, subject } = session.pendingEmail;
@@ -2535,8 +2535,8 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
         await sendNotification(NOTIFY_EMAIL, `MAX sent email to ${recipient}`, `Subject: ${subject}\n\n${emailBody}`).catch(() => {});
       }
       const reply = session.lang === 'es'
-        ? `âœ… Correo enviado a ${recipient}. Ya tengo permiso para enviarte correos â€” no te volverÃ© a preguntar.`
-        : `âœ… Email sent to ${recipient}. Permission saved â€” I won't ask again.`;
+        ? `✅ Correo enviado a ${recipient}. Ya tengo permiso para enviarte correos — no te volveré a preguntar.`
+        : `✅ Email sent to ${recipient}. Permission saved — I won't ask again.`;
       session.history.push({ role: 'user', content: message });
       session.history.push({ role: 'assistant', content: reply });
       return res.json({ message: reply, done: false, lang: session.lang });
@@ -2559,7 +2559,7 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
     return res.json({ message: reply, done: false, lang: activeLang });
   }
 
-  // â”€â”€ Law firm intake â€” scripted step flow â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Law firm intake — scripted step flow ─────────────────────────────────────
   const hasTranslator = (session.tools || []).includes('translator');
   if (hasTranslator && session.step === 0 && !session.detectedLang) {
     const detected = detectLang(message || '');
@@ -2591,7 +2591,7 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
     const score  = scoreIntake(session);
     const urgent = score >= 8;
     const summary =
-      `New Brantvale Lead (score: ${score}/10${urgent ? ' â€” URGENT' : ''})\n` +
+      `New Brantvale Lead (score: ${score}/10${urgent ? ' — URGENT' : ''})\n` +
       `Name:        ${session.name}\n` +
       `Case Type:   ${session.caseType}\n` +
       `Description: ${session.description}\n` +
@@ -2600,7 +2600,7 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
       `Email:       ${session.email}\n` +
       `Source:      ${session.source}\n` +
       `Time:        ${new Date().toLocaleString()}`;
-    console.log('\nâ”€â”€ INTAKE LEAD â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€\n' + summary + '\nâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€');
+    console.log('\n── INTAKE LEAD ─────────────────\n' + summary + '\n────────────────────────────────');
 
     if (session.clientToken && dbPool) {
       saveLead({
@@ -2616,8 +2616,8 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
       }).catch(e => console.error('Widget saveLead error:', e.message));
     } else if (NOTIFY_EMAIL) {
       const subj = urgent
-        ? `ðŸš¨ URGENT Brantvale Lead â€” ${session.caseType} (score ${score}/10)`
-        : `New Brantvale Lead â€” ${session.caseType} (score ${score}/10)`;
+        ? `🚨 URGENT Brantvale Lead — ${session.caseType} (score ${score}/10)`
+        : `New Brantvale Lead — ${session.caseType} (score ${score}/10)`;
       await sendNotification(NOTIFY_EMAIL, subj, summary);
     }
   }
@@ -2630,7 +2630,7 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
   res.json({ message: reply, done, lang: activeLang, score: done ? scoreIntake(session) : undefined });
 });
 
-// â”€â”€ ElevenLabs TTS proxy â€” Twilio <Play> fetches audio from here â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── ElevenLabs TTS proxy — Twilio <Play> fetches audio from here ─────────────
 
 
 
@@ -2654,9 +2654,9 @@ function buildMulawWav(mulawData) {
   return Buffer.concat([hdr, mulawData]);
 }
 
-// Fetch TTS from ElevenLabs â€” returns { buf: Buffer, mime: string }
-// Priority: ulaw_8000 (detect WAV vs raw, serve accordingly) â†’
-//           pcm_16000 (downsample to 8kHz, standard PCM WAV) â†’
+// Fetch TTS from ElevenLabs — returns { buf: Buffer, mime: string }
+// Priority: ulaw_8000 (detect WAV vs raw, serve accordingly) →
+//           pcm_16000 (downsample to 8kHz, standard PCM WAV) →
 //           mp3_44100_64 (last resort, Twilio transcodes)
 // Returns true when buf looks like an MPEG/MP3 bitstream rather than the
 // MULAW or PCM we requested.  MP3 frames start with FF Ex/Fx sync words;
@@ -2679,12 +2679,12 @@ async function fetchTtsEntry(text) {
   const voice_settings = { stability: 0.75, similarity_boost: 0.75, speed: 0.75 };
   const base    = `https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}/stream`;
   const headers = { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' };
-  // output_format is a QUERY param on this endpoint â€” sent in the body it is
+  // output_format is a QUERY param on this endpoint — sent in the body it is
   // silently ignored and ElevenLabs falls back to its mp3_44100_128 default.
   const url     = (fmt) => `${base}?output_format=${encodeURIComponent(fmt)}`;
   const body    = JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings });
 
-  // 1st: ulaw_8000 â€” native G.711 Î¼-law, no conversion needed.
+  // 1st: ulaw_8000 — native G.711 μ-law, no conversion needed.
   // The MP3 checks below are a defensive guard, not the normal path: with
   // output_format on the query string ElevenLabs honours the request. They stay
   // in case a future API change or an unsupported voice/plan silently downgrades
@@ -2697,19 +2697,19 @@ async function fetchTtsEntry(text) {
       const raw = Buffer.from(await r.arrayBuffer());
       if (!ct.includes('mpeg') && !ct.includes('mp3') && !looksLikeMp3(raw)) {
         // Normalize by what was ACTUALLY returned (see toMulaw8k), then wrap in a
-        // correct Î¼-law WAV â€” a PCM or off-rate response can't be served to <Play>
-        // as mislabeled Î¼-law.
+        // correct μ-law WAV — a PCM or off-rate response can't be served to <Play>
+        // as mislabeled μ-law.
         const mulaw = toMulaw8k(raw, 'ulaw_8000');
-        console.log(`[tts] ulaw_8000 OK bytes=${raw.length} â†’ ${mulaw.length} mulaw`);
+        console.log(`[tts] ulaw_8000 OK bytes=${raw.length} → ${mulaw.length} mulaw`);
         return { buf: buildMulawWav(mulaw), mime: 'audio/wav' };
       }
-      console.warn(`[tts] ulaw_8000 returned MP3 (ct="${ct}") â€” falling back to pcm_16000`);
+      console.warn(`[tts] ulaw_8000 returned MP3 (ct="${ct}") — falling back to pcm_16000`);
     } else {
       console.warn(`[tts] ulaw_8000 ${r.status}`);
     }
   } catch (e) { console.warn('[tts] ulaw_8000:', e.message); }
 
-  // 2nd: pcm_16000 â†’ downsample to 8kHz â†’ standard PCM WAV (format tag 1, most compatible)
+  // 2nd: pcm_16000 → downsample to 8kHz → standard PCM WAV (format tag 1, most compatible)
   try {
     const r = await fetch(url('pcm_16000'), { method: 'POST', headers, body });
     if (r.ok) {
@@ -2717,16 +2717,16 @@ async function fetchTtsEntry(text) {
       const raw = Buffer.from(await r.arrayBuffer());
       if (!ct.includes('mpeg') && !ct.includes('mp3') && !looksLikeMp3(raw)) {
         const mulaw = toMulaw8k(raw, 'pcm_16000');
-        console.log(`[tts] pcm_16000 OK bytes=${raw.length} â†’ ${mulaw.length} mulaw`);
+        console.log(`[tts] pcm_16000 OK bytes=${raw.length} → ${mulaw.length} mulaw`);
         return { buf: buildMulawWav(mulaw), mime: 'audio/wav' };
       }
-      console.warn(`[tts] pcm_16000 returned MP3 (ct="${ct}") â€” falling back to mp3`);
+      console.warn(`[tts] pcm_16000 returned MP3 (ct="${ct}") — falling back to mp3`);
     } else {
       console.warn(`[tts] pcm_16000 ${r.status}`);
     }
   } catch (e) { console.warn('[tts] pcm_16000:', e.message); }
 
-  // Last resort: mp3_44100_64 â€” Twilio's <Play> handles MP3 natively
+  // Last resort: mp3_44100_64 — Twilio's <Play> handles MP3 natively
   const r3 = await fetch(url('mp3_44100_64'), { method: 'POST', headers, body });
   if (!r3.ok) throw new Error(`ElevenLabs ${r3.status}: ${await r3.text()}`);
   const buf = Buffer.from(await r3.arrayBuffer());
@@ -2766,13 +2766,13 @@ app.get('/api/tts', async (req, res) => {
   }
 });
 
-// â”€â”€ Phone Intake (Twilio Voice) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Phone Intake (Twilio Voice) ───────────────────────────────────────────────
 const phoneSessions = new Map();
 
-// â”€â”€ Media Streams â€” ElevenLabs pcm_16000 â†’ mulaw 8kHz + Deepgram STT â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Media Streams — ElevenLabs pcm_16000 → mulaw 8kHz + Deepgram STT ────────
 const ulawTtsCache = new Map();
 
-// G.711 Î¼-law encoder (ITU-T G.711)
+// G.711 μ-law encoder (ITU-T G.711)
 function linearToMulaw(sample) {
   const BIAS = 0x84;
   const CLIP = 32635;
@@ -2785,14 +2785,14 @@ function linearToMulaw(sample) {
   return (~(sign | (exp << 4) | ((sample >> (exp + 3)) & 0x0F))) & 0xFF;
 }
 
-// â”€â”€ Robust ElevenLabs â†’ 8 kHz Î¼-law conversion â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Robust ElevenLabs → 8 kHz μ-law conversion ────────────────────────────────
 // Trusts the BYTES, not the requested format. ElevenLabs can return a WAV whose
 // real format/sample-rate differs from what we asked for (an incident or a silent
-// backend change); streaming those bytes to Twilio as if they were 8 kHz Î¼-law is
+// backend change); streaming those bytes to Twilio as if they were 8 kHz μ-law is
 // exactly what produces the static/distortion. We parse the container and convert
 // from whatever was actually returned.
 
-// G.711 Î¼-law expand (one byte â†’ int16 linear).
+// G.711 μ-law expand (one byte → int16 linear).
 function mulawToLinear(u) {
   const BIAS = 0x84;
   u = (~u) & 0xFF;
@@ -2801,7 +2801,7 @@ function mulawToLinear(u) {
   return (u & 0x80) ? (BIAS - t) : (t - BIAS);
 }
 
-// G.711 A-law expand (one byte â†’ int16 linear).
+// G.711 A-law expand (one byte → int16 linear).
 function alawToLinear(a) {
   a ^= 0x55;
   let t = (a & 0x0F) << 4;
@@ -2847,12 +2847,12 @@ function parseWav(buf) {
   } catch { return null; }
 }
 
-// Decode a parsed WAV's data chunk to mono Int16 (Î¼-law, A-law, PCM8/16, or float32).
+// Decode a parsed WAV's data chunk to mono Int16 (μ-law, A-law, PCM8/16, or float32).
 // Returns null for a format we don't handle so the caller can fall back.
 function wavToInt16Mono(w) {
   const { audioFormat, bitsPerSample, data } = w;
   const ch = Math.max(1, w.channels || 1);
-  if (audioFormat === 7 && bitsPerSample === 8) {          // Î¼-law
+  if (audioFormat === 7 && bitsPerSample === 8) {          // μ-law
     const n = Math.floor(data.length / ch), out = new Int16Array(n);
     for (let i = 0; i < n; i++) out[i] = mulawToLinear(data[i * ch]);
     return out;
@@ -2880,7 +2880,7 @@ function wavToInt16Mono(w) {
   return null;
 }
 
-// Resample mono Int16 from srcRate â†’ 8 kHz (nearest sample) and Î¼-law encode.
+// Resample mono Int16 from srcRate → 8 kHz (nearest sample) and μ-law encode.
 function int16ToMulaw8k(pcm, srcRate) {
   if (srcRate === 8000) {
     const out = Buffer.allocUnsafe(pcm.length);
@@ -2894,25 +2894,25 @@ function int16ToMulaw8k(pcm, srcRate) {
   return out;
 }
 
-// Main entry: whatever ElevenLabs returned â†’ 8 kHz mono Î¼-law bytes for Twilio.
+// Main entry: whatever ElevenLabs returned → 8 kHz mono μ-law bytes for Twilio.
 function toMulaw8k(raw, requestedFmt) {
   const w = parseWav(raw);
   if (w) {
-    // Already exactly what Twilio wants â€” pass the data chunk through untouched.
+    // Already exactly what Twilio wants — pass the data chunk through untouched.
     if (w.audioFormat === 7 && w.sampleRate === 8000 && w.channels === 1) {
       return w.data;
     }
     const mono = wavToInt16Mono(w);
     if (mono) {
-      console.log(`[ulaw-tts] WAV fmt=${w.audioFormat} rate=${w.sampleRate} ch=${w.channels} bits=${w.bitsPerSample} â†’ resampled to 8kHz mulaw`);
+      console.log(`[ulaw-tts] WAV fmt=${w.audioFormat} rate=${w.sampleRate} ch=${w.channels} bits=${w.bitsPerSample} → resampled to 8kHz mulaw`);
       return int16ToMulaw8k(mono, w.sampleRate);
     }
-    console.warn(`[ulaw-tts] unhandled WAV fmt=${w.audioFormat} bits=${w.bitsPerSample} rate=${w.sampleRate} â€” treating data as requested ${requestedFmt}`);
+    console.warn(`[ulaw-tts] unhandled WAV fmt=${w.audioFormat} bits=${w.bitsPerSample} rate=${w.sampleRate} — treating data as requested ${requestedFmt}`);
     // fall through: treat the data chunk per the requested format
   }
 
   // Headerless payload (or unparseable WAV): interpret by the documented shape of
-  // the requested format â€” ulaw_8000 = 8 kHz Î¼-law; pcm_<rate> = 16-bit PCM.
+  // the requested format — ulaw_8000 = 8 kHz μ-law; pcm_<rate> = 16-bit PCM.
   const payload = w ? w.data : raw;
   if (requestedFmt.startsWith('ulaw')) return payload;
   const m = requestedFmt.match(/^pcm_(\d+)$/);
@@ -2921,12 +2921,12 @@ function toMulaw8k(raw, requestedFmt) {
 
 async function fetchUlawTts(text) {
   if (!ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) throw new Error('ElevenLabs not configured');
-  // Use the /stream endpoint (same as fetchTtsEntry) â€” more reliable format handling
+  // Use the /stream endpoint (same as fetchTtsEntry) — more reliable format handling
   const base    = `https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}/stream`;
   const headers = { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json' };
   const voice_settings = { stability: 0.75, similarity_boost: 0.75, speed: 0.75 };
 
-  // output_format is a QUERY param on this endpoint â€” sent in the body it is
+  // output_format is a QUERY param on this endpoint — sent in the body it is
   // silently ignored and ElevenLabs falls back to its mp3_44100_128 default.
   const tryFetch = async (fmt) => {
     const r = await fetch(`${base}?output_format=${encodeURIComponent(fmt)}`, {
@@ -2936,7 +2936,7 @@ async function fetchUlawTts(text) {
     if (!r.ok) { console.warn(`[ulaw-tts] ${fmt} HTTP ${r.status}`); return null; }
     const ct  = r.headers.get('content-type') || '';
     const raw = Buffer.from(await r.arrayBuffer());
-    // Sniff the bytes as well as the header â€” ElevenLabs sometimes returns MP3
+    // Sniff the bytes as well as the header — ElevenLabs sometimes returns MP3
     // with a non-mpeg content-type, and mulaw-encoding MP3 bytes yields static.
     if (ct.includes('mpeg') || ct.includes('mp3') || looksLikeMp3(raw)) {
       console.warn(`[ulaw-tts] ${fmt} returned MP3 (ct="${ct}")`);
@@ -2949,7 +2949,7 @@ async function fetchUlawTts(text) {
   let result = null;
   try { result = await tryFetch('ulaw_8000'); } catch (e) { console.warn(`[ulaw-tts] ulaw attempt: ${e.message}`); }
 
-  // Attempt 2: pcm_16000 â†’ encode to mulaw
+  // Attempt 2: pcm_16000 → encode to mulaw
   if (!result) {
     try { result = await tryFetch('pcm_16000'); } catch (e) { console.warn(`[ulaw-tts] pcm attempt: ${e.message}`); }
   }
@@ -2961,17 +2961,17 @@ async function fetchUlawTts(text) {
   }
 
   if (!result) {
-    console.error(`[ulaw-tts] all attempts failed â€” sending 1s silence for: ${text.slice(0, 60)}`);
-    // A live call just lost Rachel's voice â€” surface it as a health signal (throttled).
-    if (typeof reportCallError === 'function') reportCallError('elevenlabs', 'Voice generation failed on a live call â€” all TTS attempts failed. Check the ElevenLabs key, quota, and audio format.');
+    console.error(`[ulaw-tts] all attempts failed — sending 1s silence for: ${text.slice(0, 60)}`);
+    // A live call just lost Rachel's voice — surface it as a health signal (throttled).
+    if (typeof reportCallError === 'function') reportCallError('elevenlabs', 'Voice generation failed on a live call — all TTS attempts failed. Check the ElevenLabs key, quota, and audio format.');
     return Buffer.alloc(8000, 0xFF); // 1 second of MULAW silence (0xFF = quiet)
   }
 
   const { raw, fmt } = result;
-  // Convert based on what ElevenLabs ACTUALLY returned, not what we requested â€”
-  // a PCM or off-rate response can never be streamed to Twilio as raw Î¼-law now.
+  // Convert based on what ElevenLabs ACTUALLY returned, not what we requested —
+  // a PCM or off-rate response can never be streamed to Twilio as raw μ-law now.
   const mulaw = toMulaw8k(raw, fmt);
-  console.log(`[ulaw-tts] ${fmt} â†’ ${mulaw.length} bytes mulaw (8kHz)`);
+  console.log(`[ulaw-tts] ${fmt} → ${mulaw.length} bytes mulaw (8kHz)`);
   return mulaw;
 }
 
@@ -2983,23 +2983,23 @@ async function getUlawTts(text) {
   return buf;
 }
 
-// â”€â”€ Stream intake state machine â€” THE CALL SHELL â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// Implements intakeai-call-script.md Â§1-Â§7 for the Media Streams path.
-// Returns { text: string, hangup?: boolean } â€” never calls res or ws directly.
+// ── Stream intake state machine — THE CALL SHELL ──────────────────────────────
+// Implements intakeai-call-script.md §1-§7 for the Media Streams path.
+// Returns { text: string, hangup?: boolean } — never calls res or ws directly.
 //
 // Phase order:
-//   reason â†’ name â†’ (name_pick | name_confirm) â†’ phone_confirm [â†’ phone_collect]
-//          â†’ attorney_now (office open) | appt_pref (office closed) â†’ done
+//   reason → name → (name_pick | name_confirm) → phone_confirm [→ phone_collect]
+//          → attorney_now (office open) | appt_pref (office closed) → done
 // emergency_check can interrupt from any phase.
 //
-// NOT YET BUILT (deliberate â€” see the script's build order):
-//   Â§3 scope check      â†’ needs firm practice areas + their out-of-scope wording
-//   Â§6 live transfer    â†’ build step 6
-//   Â§6 numbered slots   â†’ needs calendar, build step 5
-//   Â§4 name/contact formâ†’ the fallback SMS currently links the email-capture page
+// NOT YET BUILT (deliberate — see the script's build order):
+//   §3 scope check      → needs firm practice areas + their out-of-scope wording
+//   §6 live transfer    → build step 6
+//   §6 numbered slots   → needs calendar, build step 5
+//   §4 name/contact form→ the fallback SMS currently links the email-capture page
 
 // Pause markers. [[pause]] uses the default; [[pause:180]] sets milliseconds.
-// speak() splits on these and injects real silence â€” see setupStreamWss.
+// speak() splits on these and injects real silence — see setupStreamWss.
 const PAUSE_SPLIT_RE = /(\[\[pause(?::\d+)?\]\])/;
 const PAUSE_MATCH_RE = /^\[\[pause(?::(\d+))?\]\]$/;
 
@@ -3008,11 +3008,11 @@ const PAUSE_MATCH_RE = /^\[\[pause(?::(\d+))?\]\]$/;
 // short silence cushion around each letter clip (see speak) so none get clipped.
 const LETTER_PAUSE_MS = 300;
 
-// "Shanon" â†’ "S [[pause:220]] H [[pause:220]] A ..." â€” ONE LETTER PER TTS REQUEST.
+// "Shanon" → "S [[pause:220]] H [[pause:220]] A ..." — ONE LETTER PER TTS REQUEST.
 //
 // This is the whole point. Handing ElevenLabs "S-H-A-N-O-N" or "S. H. A. N. O. N."
 // does not work: its text normalisation re-merges the letters and reads the word
-// "Shanon" aloud, which makes the menu useless â€” Shanon, Shannon and Shannen all
+// "Shanon" aloud, which makes the menu useless — Shanon, Shannon and Shannen all
 // sound identical. A lone "S" cannot be re-merged into anything. It can only be
 // read as the letter.
 function spellOut(word) {
@@ -3020,17 +3020,17 @@ function spellOut(word) {
 }
 
 // Numbered spelling options for a first name. The script is explicit: never ask
-// a caller to spell out loud â€” the phone line mangles letters. Offer numbers
+// a caller to spell out loud — the phone line mangles letters. Offer numbers
 // instead; they come through clean. Returns [] when the name has no variants.
 function spellingOptionsFor(name) {
   const lower = (name || '').toLowerCase();
   const group = PHONETIC_NAME_GROUPS.find(g => g.some(n => n.toLowerCase() === lower));
   if (!group) return [];
   const others = group.filter(n => n.toLowerCase() !== lower);
-  return [name, ...others].slice(0, 3); // 3 max â€” a longer list is unsayable
+  return [name, ...others].slice(0, 3); // 3 max — a longer list is unsayable
 }
 
-// "one" / "1" / "number two" / "the third" â†’ 1-based choice, or 0 if unclear.
+// "one" / "1" / "number two" / "the third" → 1-based choice, or 0 if unclear.
 function parseChoiceNumber(speech, max) {
   const s = (speech || '').toLowerCase();
   const forms = [
@@ -3044,7 +3044,7 @@ function parseChoiceNumber(speech, max) {
 }
 
 function saidYes(speech) {
-  return /\b(yes|yeah|yep|yup|correct|right|sure|please|ok|okay|si|s[iÃ­]|claro|correcto)\b/i.test(speech || '');
+  return /\b(yes|yeah|yep|yup|correct|right|sure|please|ok|okay|si|s[ií]|claro|correcto)\b/i.test(speech || '');
 }
 function saidNo(speech) {
   return /\b(no|nope|nah|wrong|incorrect|different|another|incorrecto|otro)\b/i.test(speech || '');
@@ -3053,14 +3053,14 @@ function saidNo(speech) {
 // The attorney a press-1 bypass would ring. Same selection rule as the
 // `attorney_now` phase: first active attorney with a number, already ordered by
 // caller-state then rotation by the query that fills session.attorneys.
-// Returns null when there is nobody to ring â€” in that case the bypass is never
+// Returns null when there is nobody to ring — in that case the bypass is never
 // OFFERED at all. Never announce a transfer we cannot place.
 function bypassAttorney(session) {
   return (session?.attorneys || []).find(a => a.phone) || null;
 }
 
-// Â§1 + Â§2, spoken as one turn: firm, open/closed, who Rachel is, why they called.
-// The recording disclosure is ALWAYS spoken â€” it is not a firm setting.
+// §1 + §2, spoken as one turn: firm, open/closed, who Rachel is, why they called.
+// The recording disclosure is ALWAYS spoken — it is not a firm setting.
 // The press-1 bypass sits second-to-last, ahead of the SMS consent question, so
 // consent stays the last thing asked and the caller isn't left holding two
 // questions at once.
@@ -3077,17 +3077,17 @@ function shellGreeting(session) {
       + `I'm Rachel, an AI intake assistant. `
       + `This call may be monitored or recorded for quality assurance purposes. `
       + bypass
-      + `Our intake system can also send you a text to confirm your details. Message and data rates may apply. Is that okay â€” yes or no?`,
+      + `Our intake system can also send you a text to confirm your details. Message and data rates may apply. Is that okay — yes or no?`,
     `Ha llamado a la oficina de ${firm}. `
-      + `${session.officeOpen ? 'Nuestra oficina estÃ¡ abierta.' : 'Nuestra oficina estÃ¡ cerrada en este momento.'} `
-      + `Soy Rachel, una asistente de admisiÃ³n con inteligencia artificial. `
+      + `${session.officeOpen ? 'Nuestra oficina está abierta.' : 'Nuestra oficina está cerrada en este momento.'} `
+      + `Soy Rachel, una asistente de admisión con inteligencia artificial. `
       + `Esta llamada puede ser monitoreada o grabada con fines de control de calidad. `
       + bypass
-      + `Nuestro sistema de admisiÃ³n tambiÃ©n puede enviarle un mensaje de texto para confirmar sus datos. Pueden aplicarse tarifas de mensajes y datos. Â¿EstÃ¡ bien â€” sÃ­ o no?`
+      + `Nuestro sistema de admisión también puede enviarle un mensaje de texto para confirmar sus datos. Pueden aplicarse tarifas de mensajes y datos. ¿Está bien — sí o no?`
   );
 }
 
-// Â§4 â€” tell the caller what's coming BEFORE reading letters, read the options
+// §4 — tell the caller what's coming BEFORE reading letters, read the options
 // slowly with a real pause between each, then close with the instruction.
 // [[pause]] is honoured by speak(), which injects actual silence into the stream.
 function namePickPrompt(session) {
@@ -3099,11 +3099,11 @@ function namePickPrompt(session) {
     : P(session, 'Please say one or two.',         'Por favor diga uno o dos.');
   return P(session,
     `I'm going to give you a few spellings of your name. Pick the correct one by the number. [[pause]] ${menu} [[pause]] ${pick}`,
-    `Le voy a dar algunas formas de escribir su nombre. Elija la correcta por el nÃºmero. [[pause]] ${menu} [[pause]] ${pick}`
+    `Le voy a dar algunas formas de escribir su nombre. Elija la correcta por el número. [[pause]] ${menu} [[pause]] ${pick}`
   );
 }
 
-// Speak a phone number as grouped digits â€” "5 1 2, 5 5 5, 0 1 3 7" â€” which reads
+// Speak a phone number as grouped digits — "5 1 2, 5 5 5, 0 1 3 7" — which reads
 // cleanly over a phone line, the same reason names are spelled letter by letter.
 // Commas give the TTS a natural beat between groups.
 function sayNumber(phone) {
@@ -3113,25 +3113,25 @@ function sayNumber(phone) {
   return `${g(d.slice(0, 3))}, ${g(d.slice(3, 6))}, ${g(d.slice(6))}`;
 }
 
-// Â§5 â€” Twilio already handed us the number they called from (caller ID). Read the
+// §5 — Twilio already handed us the number they called from (caller ID). Read the
 // WHOLE number back so the caller can confirm it; only ask cold if it's missing
-// (anonymous / blocked caller ID). yes â†’ move on; no or a different number â†’ collect.
+// (anonymous / blocked caller ID). yes → move on; no or a different number → collect.
 function phoneConfirmPrompt(session) {
   const digits = (session.phone || '').replace(/\D/g, '');
   if (digits.length < 10) {
     return P(session,
       `What's the best number to reach you?`,
-      `Â¿CuÃ¡l es el mejor nÃºmero para comunicarnos con usted?`
+      `¿Cuál es el mejor número para comunicarnos con usted?`
     );
   }
   const spoken = sayNumber(digits);
   return P(session,
     `Is ${spoken} the best number to reach you on?`,
-    `Â¿Es ${spoken} el mejor nÃºmero para comunicarnos con usted?`
+    `¿Es ${spoken} el mejor número para comunicarnos con usted?`
   );
 }
 
-// Â§6 â€” what happens next. Branches on whether the office is open right now.
+// §6 — what happens next. Branches on whether the office is open right now.
 // Sets the next phase as a side effect.
 function nextStepPrompt(session) {
   if (session.officeOpen) {
@@ -3143,49 +3143,49 @@ function nextStepPrompt(session) {
                 : names.length === 1 ? ` Tenemos a ${names[0]} disponible.` : '';
     return P(session,
       `Would you like to speak with an attorney now?${whoEn}`,
-      `Â¿Le gustarÃ­a hablar con un abogado ahora?${whoEs}`
+      `¿Le gustaría hablar con un abogado ahora?${whoEs}`
     );
   }
   session.phase = 'appt_pref';
   return P(session,
     `I can schedule a phone consultation or an in-person visit. Which would you prefer?`,
-    `Puedo agendar una consulta telefÃ³nica o una visita en persona. Â¿CuÃ¡l prefiere?`
+    `Puedo agendar una consulta telefónica o una visita en persona. ¿Cuál prefiere?`
   );
 }
 
-// Re-prompt for whatever phase we're in â€” used after silence or an internal error.
+// Re-prompt for whatever phase we're in — used after silence or an internal error.
 function currentShellPrompt(session) {
   switch (session?.phase) {
     case 'sms_consent':
-      return P(session, `Is it okay if we send you a text to confirm your details? Yes or no.`, `Â¿EstÃ¡ bien si le enviamos un mensaje de texto para confirmar sus datos? SÃ­ o no.`);
+      return P(session, `Is it okay if we send you a text to confirm your details? Yes or no.`, `¿Está bien si le enviamos un mensaje de texto para confirmar sus datos? Sí o no.`);
     case 'reason':
-      return P(session, `Can you tell me briefly why you're calling?`, `Â¿Puede decirme brevemente por quÃ© llama?`);
+      return P(session, `Can you tell me briefly why you're calling?`, `¿Puede decirme brevemente por qué llama?`);
     case 'name':
-      return P(session, `May I have your first and last name?`, `Â¿Me puede dar su nombre y apellido?`);
+      return P(session, `May I have your first and last name?`, `¿Me puede dar su nombre y apellido?`);
     case 'name_pick':
       return namePickPrompt(session);
     case 'name_confirm':
-      return P(session, `I have your name as ${fullName(session)}. Is that correct?`, `Tengo su nombre como ${fullName(session)}. Â¿Es correcto?`);
+      return P(session, `I have your name as ${fullName(session)}. Is that correct?`, `Tengo su nombre como ${fullName(session)}. ¿Es correcto?`);
     case 'phone_confirm':
       return phoneConfirmPrompt(session);
     case 'phone_collect':
-      return P(session, `What's the best number to reach you?`, `Â¿CuÃ¡l es el mejor nÃºmero para comunicarnos?`);
+      return P(session, `What's the best number to reach you?`, `¿Cuál es el mejor número para comunicarnos?`);
     case 'attorney_now':
-      return P(session, `Would you like to speak with an attorney now?`, `Â¿Le gustarÃ­a hablar con un abogado ahora?`);
+      return P(session, `Would you like to speak with an attorney now?`, `¿Le gustaría hablar con un abogado ahora?`);
     case 'appt_pref':
-      return P(session, `Would you prefer a phone consultation or an in-person visit?`, `Â¿Prefiere una consulta telefÃ³nica o una visita en persona?`);
+      return P(session, `Would you prefer a phone consultation or an in-person visit?`, `¿Prefiere una consulta telefónica o una visita en persona?`);
     case 'emergency_check':
       return P(session,
         `Do you or anyone with you need emergency services right now?`,
-        `Â¿Usted o alguien con usted necesita servicios de emergencia ahora mismo?`);
+        `¿Usted o alguien con usted necesita servicios de emergencia ahora mismo?`);
     default:
-      return P(session, `I'm sorry, could you repeat that?`, `Â¿PodrÃ­a repetir eso?`);
+      return P(session, `I'm sorry, could you repeat that?`, `¿Podría repetir eso?`);
   }
 }
 
-// Â§4 â€” two failed spelling tries: text them a form and KEEP TALKING. Never stop
+// §4 — two failed spelling tries: text them a form and KEEP TALKING. Never stop
 // the call to wait on a form.
-// NOTE: the link is currently the email-capture page â€” a proper name/contact
+// NOTE: the link is currently the email-capture page — a proper name/contact
 // form is build step 7. Rachel's wording stays truthful to what the text says.
 function nameFallbackSms(session) {
   const canSms = !!(TWILIO_SID && TWILIO_TOKEN && TWILIO_FROM) && session.hasSms !== false;
@@ -3193,7 +3193,7 @@ function nameFallbackSms(session) {
   session.phase = 'phone_confirm';
   return { text: P(session,
     `That's alright. I'm sending you a text right now with a short link so we get your details right. Fill it out when you can. In the meantime, let's keep going. `,
-    `EstÃ¡ bien. Le envÃ­o un mensaje de texto con un enlace corto para tener bien sus datos. ComplÃ©telo cuando pueda. Mientras tanto, sigamos. `
+    `Está bien. Le envío un mensaje de texto con un enlace corto para tener bien sus datos. Complételo cuando pueda. Mientras tanto, sigamos. `
   ) + phoneConfirmPrompt(session) };
 }
 
@@ -3201,17 +3201,17 @@ function escapeXmlAttr(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-// The line Rachel says when the attorney doesn't pick up (Â§6).
-// The script writes "he may be on another call" â€” using "they" here, since we
+// The line Rachel says when the attorney doesn't pick up (§6).
+// The script writes "he may be on another call" — using "they" here, since we
 // don't know the attorney's pronouns and a wrong guess misgenders a real person.
 function attorneyUnavailableLine(session) {
   return P(session,
-    `The attorney isn't available right now â€” they may be on another call. I can schedule a phone consultation or an in-person visit instead. Which would you prefer?`,
-    `El abogado no estÃ¡ disponible en este momento â€” puede estar en otra llamada. Puedo agendar una consulta telefÃ³nica o una visita en persona. Â¿CuÃ¡l prefiere?`
+    `The attorney isn't available right now — they may be on another call. I can schedule a phone consultation or an in-person visit instead. Which would you prefer?`,
+    `El abogado no está disponible en este momento — puede estar en otra llamada. Puedo agendar una consulta telefónica o una visita en persona. ¿Cuál prefiere?`
   );
 }
 
-// Â§6 â€” hand the live call to Twilio's <Dial>. A Media Stream cannot dial, so we
+// §6 — hand the live call to Twilio's <Dial>. A Media Stream cannot dial, so we
 // rewrite the in-progress call's TwiML over the REST API. The <Dial action> URL
 // brings Rachel back if nobody answers. THE CALL NEVER JUST DIES.
 async function dialAttorneyFromStream(callSid, atty, session) {
@@ -3239,7 +3239,7 @@ async function dialAttorneyFromStream(callSid, atty, session) {
       console.error(`[stream] transfer failed ${r.status}: ${(await r.text()).slice(0, 200)}`);
       return false;
     }
-    console.log(`[stream] transferring to ${atty.name} (${atty.phone}) â€” 24s / ~4 rings`);
+    console.log(`[stream] transferring to ${atty.name} (${atty.phone}) — 24s / ~4 rings`);
     return true;
   } catch (e) {
     console.error('[stream] transfer error:', e.message);
@@ -3247,10 +3247,10 @@ async function dialAttorneyFromStream(callSid, atty, session) {
   }
 }
 
-// Â§7 + Â§8 â€” close the call, save the lead, fire the text.
+// §7 + §8 — close the call, save the lead, fire the text.
 //
 // NOTHING HERE IS AWAITED. The caller is the only party waiting in real time.
-// saveLead() is 212 lines of blocking network work â€” a 4-second LLM reasoning
+// saveLead() is 212 lines of blocking network work — a 4-second LLM reasoning
 // race, a SendGrid email per attorney, a Twilio SMS per attorney, none of them
 // with a timeout. Awaiting it left the caller in dead silence for 5-15+ seconds
 // after they answered, so they hung up and the call died. Rachel speaks FIRST;
@@ -3281,7 +3281,7 @@ async function streamCompleteShell(session, callSid) {
 
   // Fire-and-forget. A watchdog logs if it wedges, but the caller never waits.
   const slow = setTimeout(
-    () => console.error(`[stream] saveLead STILL PENDING after 30s for ${lead.name || 'unknown'} â€” check SendGrid/Twilio`),
+    () => console.error(`[stream] saveLead STILL PENDING after 30s for ${lead.name || 'unknown'} — check SendGrid/Twilio`),
     30000
   );
   saveLead(lead)
@@ -3291,7 +3291,7 @@ async function streamCompleteShell(session, callSid) {
 
   phoneSessions.delete(callSid);
 
-  // Â§8 â€” post-call caller text, ONLY if they consented during the greeting.
+  // §8 — post-call caller text, ONLY if they consented during the greeting.
   // Either way, mark the registry so the call-status webhook doesn't also text.
   const reg = callerRegistry.get(callSid);
   if (session.smsConsent) {
@@ -3299,51 +3299,51 @@ async function streamCompleteShell(session, callSid) {
     if (reg) reg.smsSent = true;
   } else {
     if (reg) reg.smsSent = true;
-    console.log('[stream] caller declined SMS consent â€” no caller text sent');
+    console.log('[stream] caller declined SMS consent — no caller text sent');
   }
 
   const firm      = session.firmName || 'our office';
-  const timeframe = session.followUpTimeframe || P(session, 'one business day', 'un dÃ­a hÃ¡bil');
+  const timeframe = session.followUpTimeframe || P(session, 'one business day', 'un día hábil');
 
   // Live transfer is build step 6. Rachel must not promise a transfer she cannot
   // perform, so a caller who asked for an attorney is promised a call back.
   const closing = session.wantsAttorneyNow
     ? P(session,
         `Thank you. An attorney from ${firm} will call you right back at the number we confirmed. Take care.`,
-        `Gracias. Un abogado de ${firm} le devolverÃ¡ la llamada al nÃºmero que confirmamos. CuÃ­dese.`)
+        `Gracias. Un abogado de ${firm} le devolverá la llamada al número que confirmamos. Cuídese.`)
     : P(session,
         `Thank you. Someone from ${firm} will contact you to go over next steps. You'll hear from us within ${timeframe}. Take care.`,
-        `Gracias. Alguien de ${firm} se comunicarÃ¡ con usted para revisar los siguientes pasos. SabrÃ¡ de nosotros dentro de ${timeframe}. CuÃ­dese.`);
+        `Gracias. Alguien de ${firm} se comunicará con usted para revisar los siguientes pasos. Sabrá de nosotros dentro de ${timeframe}. Cuídese.`);
 
   return { text: closing, hangup: true };
 }
 
-// Â§2â†’Â§3 â€” a warm, human reply after the caller says why they're calling, before
+// §2→§3 — a warm, human reply after the caller says why they're calling, before
 // moving on. Empathy for their SITUATION, tuned to the kind of matter, but NEVER
 // a judgment of the case: no comment on fault, guilt, blame, or how strong it is.
 // For criminal matters especially, "I'm sorry" could read as presuming guilt, so
-// it's steady and supportive instead. Reassure â€” never promise an outcome.
+// it's steady and supportive instead. Reassure — never promise an outcome.
 function comfortLine(session) {
   const c = (session.caseType || '').toLowerCase();
   if (/accident|crash|wreck|injur|hurt|hospital|fell|fall|slip|bit/.test(c))
     return P(session,
-      `I'm so sorry you're going through this â€” that sounds really difficult.`,
-      `Lamento mucho que estÃ© pasando por esto â€” sÃ© que es muy difÃ­cil.`);
+      `I'm so sorry you're going through this — that sounds really difficult.`,
+      `Lamento mucho que esté pasando por esto — sé que es muy difícil.`);
   if (/arrest|charge|criminal|dui|dwi|jail|police|court|ticket|warrant/.test(c))
     return P(session,
       `Thank you for telling me. I know this is a stressful situation, and you don't have to face it alone.`,
-      `Gracias por contarme. SÃ© que es una situaciÃ³n estresante, y no tiene que enfrentarla solo.`);
+      `Gracias por contarme. Sé que es una situación estresante, y no tiene que enfrentarla solo.`);
   if (/divorce|custody|child|family|spouse|marriage|separation|support/.test(c))
     return P(session,
-      `I'm sorry you're dealing with this â€” I know it's a hard time.`,
-      `Lamento que estÃ© pasando por esto â€” sÃ© que es un momento difÃ­cil.`);
+      `I'm sorry you're dealing with this — I know it's a hard time.`,
+      `Lamento que esté pasando por esto — sé que es un momento difícil.`);
   if (/will|estate|probate|death|passed|died|inherit|deceased/.test(c))
     return P(session,
       `I'm sorry for what you're going through.`,
-      `Lamento lo que estÃ¡ pasando.`);
+      `Lamento lo que está pasando.`);
   return P(session,
-    `Thank you for sharing that â€” I understand this is important.`,
-    `Gracias por compartir eso â€” entiendo que esto es importante.`);
+    `Thank you for sharing that — I understand this is important.`,
+    `Gracias por compartir eso — entiendo que esto es importante.`);
 }
 
 async function processStreamIntake(session, speech, callSid) {
@@ -3355,24 +3355,24 @@ async function processStreamIntake(session, speech, callSid) {
       sendPostCallSms(session.phone, fullName(session), '', session.firmName, session).catch(() => {});
       return { hangup: true, text: P(session,
         "I'm having trouble hearing you on this connection. I've noted your number and someone from our team will reach out to you shortly. Take care.",
-        "Estoy teniendo problemas para escucharle. Hemos anotado su nÃºmero y alguien se comunicarÃ¡ pronto. CuÃ­dese."
+        "Estoy teniendo problemas para escucharle. Hemos anotado su número y alguien se comunicará pronto. Cuídese."
       )};
     }
-    return { text: P(session, "I didn't catch that â€” ", "No escuchÃ© bien â€” ") + currentShellPrompt(session) };
+    return { text: P(session, "I didn't catch that — ", "No escuché bien — ") + currentShellPrompt(session) };
   }
   session.emptyCount = 0;
 
   if (detectSpanishSpeech(speech)) session.lang = 'es';
 
-  // â”€â”€ Emergency intercept â€” fires from any phase â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Emergency intercept — fires from any phase ──────────────────────────────
   // Rachel NEVER contacts emergency services. She tells the caller to hang up and
   // dial 911 themselves, then ends the call. Nothing else. See the script.
   if (session.phase !== 'emergency_check' && detectDistress(speech).emergency) {
     session.preEmergencyPhase = session.phase;
     session.phase = 'emergency_check';
     return { text: P(session,
-      'Before we continue â€” do you or anyone with you need emergency services right now?',
-      'Antes de continuar â€” Â¿usted o alguien con usted necesita servicios de emergencia ahora mismo?'
+      'Before we continue — do you or anyone with you need emergency services right now?',
+      'Antes de continuar — ¿usted o alguien con usted necesita servicios de emergencia ahora mismo?'
     )};
   }
 
@@ -3385,13 +3385,13 @@ async function processStreamIntake(session, speech, callSid) {
       )};
     }
     session.phase = session.preEmergencyPhase || 'reason';
-    return { text: P(session, "I'm glad you're safe. Let's continue. ", "Me alegra que estÃ© bien. Continuemos. ")
+    return { text: P(session, "I'm glad you're safe. Let's continue. ", "Me alegra que esté bien. Continuemos. ")
                  + currentShellPrompt(session) };
   }
 
   switch (session.phase) {
-    // â”€â”€ SMS consent â€” asked at the end of the greeting, before intake â”€â”€â”€â”€â”€â”€â”€â”€â”€
-    // yes â†’ text the caller after the call; no â†’ never text them. The decision is
+    // ── SMS consent — asked at the end of the greeting, before intake ─────────
+    // yes → text the caller after the call; no → never text them. The decision is
     // mirrored into callerRegistry (keyed by CallSid) because it must outlive the
     // session, which is deleted before the post-call texts and status webhook fire.
     case 'sms_consent': {
@@ -3401,63 +3401,63 @@ async function processStreamIntake(session, speech, callSid) {
         session.consentAttempts = (session.consentAttempts || 0) + 1;
         if (session.consentAttempts < 2) {
           return { text: P(session,
-            `Sorry â€” is it okay if we send you a text to confirm your details? Please say yes or no.`,
-            `Disculpe â€” Â¿estÃ¡ bien si le enviamos un mensaje de texto para confirmar sus datos? Diga sÃ­ o no.`
+            `Sorry — is it okay if we send you a text to confirm your details? Please say yes or no.`,
+            `Disculpe — ¿está bien si le enviamos un mensaje de texto para confirmar sus datos? Diga sí o no.`
           )};
         }
-        session.smsConsent = false; // unclear twice â†’ treat as no, continue normally
+        session.smsConsent = false; // unclear twice → treat as no, continue normally
       }
       const reg = callerRegistry.get(callSid);
       if (reg) reg.smsConsent = session.smsConsent;
       session.phase = 'reason';
       console.log(`[stream] SMS consent = ${session.smsConsent}`);
       return { text: P(session,
-        `Thank you. Can you tell me briefly why you're calling? For example â€” a car accident, a divorce, a criminal matter.`,
-        `Gracias. Â¿Puede decirme brevemente por quÃ© llama? Por ejemplo â€” un accidente de auto, un divorcio, o un asunto penal.`
+        `Thank you. Can you tell me briefly why you're calling? For example — a car accident, a divorce, a criminal matter.`,
+        `Gracias. ¿Puede decirme brevemente por qué llama? Por ejemplo — un accidente de auto, un divorcio, o un asunto penal.`
       )};
     }
 
-    // â”€â”€ Â§2 Why are you calling â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── §2 Why are you calling ───────────────────────────────────────────────
     case 'reason': {
       if (speech.length < 3) {
-        return { text: P(session, "I didn't quite catch that. ", "No escuchÃ© bien. ") + currentShellPrompt(session) };
+        return { text: P(session, "I didn't quite catch that. ", "No escuché bien. ") + currentShellPrompt(session) };
       }
       session.caseType = speech;
       session.phase    = 'name';
-      // Warm reply â†’ reassurance â†’ move on. The reassurance deliberately does NOT
-      // assert the firm handles this matter â€” the per-firm practice-area /
-      // out-of-scope filter (script Â§3, build step 6) isn't wired yet, so claiming
+      // Warm reply → reassurance → move on. The reassurance deliberately does NOT
+      // assert the firm handles this matter — the per-firm practice-area /
+      // out-of-scope filter (script §3, build step 6) isn't wired yet, so claiming
       // scope for every caller would tell out-of-scope callers they're handled
       // when they may not be. Restore "that's the kind of matter our attorneys
-      // handle" once Â§3 lands. Reassurance only â€” no promise of any outcome.
+      // handle" once §3 lands. Reassurance only — no promise of any outcome.
       return { text:
         comfortLine(session) + ' ' + P(session,
           `I've got that down, and someone from our office will reach out to you. May I have your first and last name?`,
-          `Ya lo anotÃ©, y alguien de nuestra oficina se comunicarÃ¡ con usted. Â¿Me puede dar su nombre y apellido?`
+          `Ya lo anoté, y alguien de nuestra oficina se comunicará con usted. ¿Me puede dar su nombre y apellido?`
         )};
     }
 
-    // â”€â”€ Â§4 Name â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── §4 Name ──────────────────────────────────────────────────────────────
     case 'name': {
       const junk  = /^(hello|hi|hey|yes|yeah|okay|ok|sure|what|huh|um|uh|yo|howdy|help|there|good|great|fine|thanks|thank|my|name|is|this|hola|soy|me|llamo|mi|nombre)$/i;
-      const words = speech.trim().split(/\s+/).filter(w => /^[a-zÃ¡Ã©Ã­Ã³ÃºÃ±Ã¼'-]{2,}$/i.test(w) && !junk.test(w));
+      const words = speech.trim().split(/\s+/).filter(w => /^[a-záéíóúñü'-]{2,}$/i.test(w) && !junk.test(w));
       const fname = words[0] || '';
       if (fname.length < 2) {
         return { text: P(session,
           "I didn't catch that. May I have your first and last name, please?",
-          "No escuchÃ©. Â¿Me puede dar su nombre y apellido, por favor?"
+          "No escuché. ¿Me puede dar su nombre y apellido, por favor?"
         )};
       }
       session.name     = normalizeNameSpelling(fname);
       session.lastName = words.slice(1).map(normalizeNameSpelling).filter(Boolean).join(' ');
 
-      // Read the full name back naturally â€” fast and conversational, no letter-by-
+      // Read the full name back naturally — fast and conversational, no letter-by-
       // letter spelling. Exact spelling is confirmed later by the follow-up text.
       // (The name_pick / spellOut spelling menu stays in place but is no longer reached.)
       session.phase = 'name_confirm';
       return { text: P(session,
         `I have your name as ${fullName(session)}. Is that correct?`,
-        `Tengo su nombre como ${fullName(session)}. Â¿Es correcto?`
+        `Tengo su nombre como ${fullName(session)}. ¿Es correcto?`
       )};
     }
 
@@ -3470,7 +3470,7 @@ async function processStreamIntake(session, speech, callSid) {
       }
       session.nameAttempts = (session.nameAttempts || 0) + 1;
       if (session.nameAttempts < 2) {
-        return { text: P(session, 'Sorry â€” just the number. ', 'Disculpe â€” solo el nÃºmero. ') + namePickPrompt(session) };
+        return { text: P(session, 'Sorry — just the number. ', 'Disculpe — solo el número. ') + namePickPrompt(session) };
       }
       return nameFallbackSms(session);
     }
@@ -3485,19 +3485,19 @@ async function processStreamIntake(session, speech, callSid) {
         session.phase = 'name';
         return { text: P(session,
           "Sorry about that. May I have your first and last name again?",
-          "Disculpe. Â¿Me puede repetir su nombre y apellido?"
+          "Disculpe. ¿Me puede repetir su nombre y apellido?"
         )};
       }
       return nameFallbackSms(session);
     }
 
-    // â”€â”€ Â§5 Phone number â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── §5 Phone number ──────────────────────────────────────────────────────
     case 'phone_confirm': {
       if (saidNo(speech)) {
         session.phase = 'phone_collect';
         return { text: P(session,
           `What's the best number to reach you?`,
-          `Â¿CuÃ¡l es el mejor nÃºmero para comunicarnos con usted?`
+          `¿Cuál es el mejor número para comunicarnos con usted?`
         )};
       }
       if (saidYes(speech)) {
@@ -3529,27 +3529,27 @@ async function processStreamIntake(session, speech, callSid) {
         return await streamCompleteShell(session, callSid);
       }
       return { text: P(session,
-        `Sorry â€” could you say the ten digits slowly?`,
-        `Disculpe â€” Â¿puede decir los diez dÃ­gitos lentamente?`
+        `Sorry — could you say the ten digits slowly?`,
+        `Disculpe — ¿puede decir los diez dígitos lentamente?`
       )};
     }
 
-    // â”€â”€ Â§6 What happens next â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── §6 What happens next ─────────────────────────────────────────────────
     // DORMANT (leads-only): phone_confirm/phone_collect now go straight to the
     // closing via streamCompleteShell, so these phases and nextStepPrompt() are no
-    // longer reached on a live call. Left in place â€” like the appointment/slot code
-    // â€” so scheduling and live transfer can be switched back on as a paid upgrade.
+    // longer reached on a live call. Left in place — like the appointment/slot code
+    // — so scheduling and live transfer can be switched back on as a paid upgrade.
     case 'attorney_now': {
       if (saidYes(speech)) {
         const atty = (session.attorneys || []).find(a => a.phone);
         if (!atty) {
-          // No number on file. Never promise a transfer we cannot place â€” this is
+          // No number on file. Never promise a transfer we cannot place — this is
           // exactly the case that made the transfer "not ring" (see the script).
-          console.warn(`[stream] attorney requested but NO PHONE on file for firm "${session.firmName || '?'}" â€” ${(session.attorneys || []).length} attorney rows`);
+          console.warn(`[stream] attorney requested but NO PHONE on file for firm "${session.firmName || '?'}" — ${(session.attorneys || []).length} attorney rows`);
           session.phase = 'appt_pref';
           return { text: P(session,
             `I'm not able to reach an attorney directly right now. I can schedule a phone consultation or an in-person visit instead. Which would you prefer?`,
-            `No puedo comunicarle con un abogado directamente ahora. Puedo agendar una consulta telefÃ³nica o una visita en persona. Â¿CuÃ¡l prefiere?`
+            `No puedo comunicarle con un abogado directamente ahora. Puedo agendar una consulta telefónica o una visita en persona. ¿Cuál prefiere?`
           )};
         }
         session.transferTo = atty;
@@ -3561,20 +3561,20 @@ async function processStreamIntake(session, speech, callSid) {
       session.phase = 'appt_pref';
       return { text: P(session,
         `No problem. I can schedule a phone consultation or an in-person visit. Which would you prefer?`,
-        `Sin problema. Puedo agendar una consulta telefÃ³nica o una visita en persona. Â¿CuÃ¡l prefiere?`
+        `Sin problema. Puedo agendar una consulta telefónica o una visita en persona. ¿Cuál prefiere?`
       )};
     }
 
     case 'appt_pref': {
       const lower = speech.toLowerCase();
       if (/in.?person|office|visit|en persona|oficina/.test(lower))          session.apptType = 'in_person';
-      else if (/phone|call|tele|telefÃ³nica|telefonica|llamada/.test(lower))  session.apptType = 'phone';
+      else if (/phone|call|tele|telefónica|telefonica|llamada/.test(lower))  session.apptType = 'phone';
       else {
         session.apptAttempts = (session.apptAttempts || 0) + 1;
         if (session.apptAttempts < 2) {
           return { text: P(session,
-            `Sorry â€” a phone consultation, or an in-person visit?`,
-            `Disculpe â€” Â¿una consulta telefÃ³nica, o una visita en persona?`
+            `Sorry — a phone consultation, or an in-person visit?`,
+            `Disculpe — ¿una consulta telefónica, o una visita en persona?`
           )};
         }
         session.apptType = 'phone';
@@ -3589,12 +3589,12 @@ async function processStreamIntake(session, speech, callSid) {
   }
 }
 
-// â”€â”€ Twilio Media Streams WebSocket handler â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Twilio Media Streams WebSocket handler ────────────────────────────────────
 function setupStreamWss(wss) {
   wss.on('connection', (ws, req) => {
     const url      = new URL(req.url, 'http://localhost');
     // Query-string fallback only. The authoritative value arrives as a <Parameter>
-    // in the `start` event â€” see the resolve below. An empty token silently
+    // in the `start` event — see the resolve below. An empty token silently
     // produces a firm-less call: no firm name, no attorneys, generic intake.
     let   token    = url.searchParams.get('token')   || '';
     const langHint = url.searchParams.get('lang')    || 'en';
@@ -3608,11 +3608,11 @@ function setupStreamWss(wss) {
     let callSid = null, streamSid = null, session = null;
     let dgWs = null, dgReady = false, listening = false, processing = false;
     let pendingTranscript = '', markResolver = null, dgKaTimer = null;
-    // Barge-in: caller talks over Rachel â†’ she stops instantly and listens.
+    // Barge-in: caller talks over Rachel → she stops instantly and listens.
     let speaking = false;            // true while TTS frames are being streamed out
     let bargeRequested = false;      // set the moment caller speech is detected mid-speak
     let speakStartAt = 0;            // ms; a short guard so her own onset can't self-trigger
-    let currentWords = new Set();    // words in Rachel's current line â€” to reject her own echo
+    let currentWords = new Set();    // words in Rachel's current line — to reject her own echo
 
     const log = (msg) => console.log(`[stream:${(callSid || '??????').slice(-6)}] ${msg}`);
 
@@ -3644,27 +3644,27 @@ function setupStreamWss(wss) {
           const t = (msg.channel?.alternatives?.[0]?.transcript || '').trim();
           const words = t ? t.split(/\s+/).filter(Boolean) : [];
 
-          // â”€â”€ Self-echo rejection â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+          // ── Self-echo rejection ─────────────────────────────────────────────
           // STT runs while Rachel is talking (that is what enables barge-in), so
-          // her own voice echoing back on the inbound track â€” PSTN line echo, or
-          // acoustic echo on speakerphone â€” gets transcribed too. If every word
+          // her own voice echoing back on the inbound track — PSTN line echo, or
+          // acoustic echo on speakerphone — gets transcribed too. If every word
           // is already in the line she is currently speaking, it is her, not the
           // caller. Ignore it completely: no barge, no transcript. Without this
           // she barges herself, `clear`s mid-word, and the stray final drives a
-          // new prompt â€” a self-chopping loop that sounds like badly broken audio.
+          // new prompt — a self-chopping loop that sounds like badly broken audio.
           const norm = (w) => w.toLowerCase().replace(/[^a-z]/g, '');
           const allHers = words.length > 0 && words.every(w => currentWords.has(norm(w)));
-          // Real self-echo comes back as CONTINUOUS speech â€” a multi-word run of her
+          // Real self-echo comes back as CONTINUOUS speech — a multi-word run of her
           // own line, or an interim blip. A lone, FINAL word that also appears in her
           // prompt ("yes", "no", "okay") is almost always the caller answering the
-          // instant she finishes, so DON'T treat it as echo â€” otherwise their first
+          // instant she finishes, so DON'T treat it as echo — otherwise their first
           // yes/no is swallowed and they have to repeat themselves.
           const selfEcho = speaking && allHers && (words.length >= 2 || !msg.is_final);
 
           if (!selfEcho) {
-            // â”€â”€ Barge-in â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+            // ── Barge-in ──────────────────────────────────────────────────────
             // Fire on a CONFIDENT, endpointed segment (is_final) of at least two
-            // words â€” not a bare interim â€” past a short onset guard. That
+            // words — not a bare interim — past a short onset guard. That
             // combination filters echo blips and line noise while still catching
             // a real interruption. `clear` flushes the audio Twilio has buffered
             // but not yet played; the send loop halts on the same flag.
@@ -3675,7 +3675,7 @@ function setupStreamWss(wss) {
               try { ws.send(JSON.stringify({ event: 'clear', streamSid })); } catch {}
               // Release speak()'s mark-wait NOW. All frames were already queued to
               // Twilio in one burst, so `clear` (not the send-loop guard) is what
-              // stops playback â€” but speak() is parked awaiting a mark echo that
+              // stops playback — but speak() is parked awaiting a mark echo that
               // will never come for flushed audio. Without this it would hang for
               // the full fallback timeout before Rachel starts listening.
               if (markResolver) { markResolver(); markResolver = null; }
@@ -3701,8 +3701,8 @@ function setupStreamWss(wss) {
       return dg;
     };
 
-    // [[pause]] / [[pause:250]] inject real silence into the stream â€” not a TTS
-    // punctuation trick. The spelling menu is unusable without it (Â§4).
+    // [[pause]] / [[pause:250]] inject real silence into the stream — not a TTS
+    // punctuation trick. The spelling menu is unusable without it (§4).
     const PAUSE_MS = 700;
 
     // Barge-in tuning.
@@ -3726,7 +3726,7 @@ function setupStreamWss(wss) {
 
         const sendBuf = (buf) => {
           for (let i = 0; i < buf.length; i += CHUNK) {
-            if (ws.readyState !== 1 || bargeRequested) return false; // caller cut in â†’ stop now
+            if (ws.readyState !== 1 || bargeRequested) return false; // caller cut in → stop now
             ws.send(JSON.stringify({ event: 'media', streamSid, media: { payload: buf.slice(i, i + CHUNK).toString('base64') } }));
           }
           totalBytes += buf.length;
@@ -3751,12 +3751,12 @@ function setupStreamWss(wss) {
           const p = part.trim();
           const m = p.match(PAUSE_MATCH_RE);
           if (m) return { silenceMs: m[1] ? parseInt(m[1], 10) : PAUSE_MS };
-          // A single character is a spelled-out letter â€” flag it so we cushion the
+          // A single character is a spelled-out letter — flag it so we cushion the
           // clip with silence and its onset/tail is never clipped at the boundary.
           return { audio: await fetchOnce(p), letter: p.length === 1 };
         }));
 
-        // ~80ms of Î¼-law silence (8 bytes/ms) padded onto each side of a spelled
+        // ~80ms of μ-law silence (8 bytes/ms) padded onto each side of a spelled
         // letter. ElevenLabs renders a lone letter as a very short clip; without a
         // guard the first phoneme can clip the moment Twilio starts playing it, so
         // letters sound cut off. The pad also gives each letter room to breathe.
@@ -3774,12 +3774,12 @@ function setupStreamWss(wss) {
         // Barged: Twilio's buffer was already flushed by the `clear` event, and
         // no mark is coming for audio we never sent. Don't wait on one.
         if (!barged && ws.readyState === 1) {
-          // Mark â€” Twilio echoes it when it finishes playing the buffered audio; that
+          // Mark — Twilio echoes it when it finishes playing the buffered audio; that
           // echo is the precise "playback done" signal and resolves the wait exactly.
           ws.send(JSON.stringify({ event: 'mark', streamSid, mark: { name: `s${Date.now()}` } }));
           // Fallback is a SHORT grace past the computed playback end, not a 5s stall.
-          // A slow/absent mark echo used to leave Rachel "speaking" â€” and deaf to the
-          // caller's first answer â€” for seconds after her audio actually finished.
+          // A slow/absent mark echo used to leave Rachel "speaking" — and deaf to the
+          // caller's first answer — for seconds after her audio actually finished.
           const durationMs = Math.ceil(totalBytes / 8000 * 1000);
           const remaining  = Math.max(0, speakStartAt + durationMs - Date.now());
           await Promise.race([
@@ -3839,19 +3839,19 @@ function setupStreamWss(wss) {
           // Same treatment for the client token, and for the same reason: the URL
           // query string is not reliably handed to the socket. Without a token the
           // call still connects, but the firm/attorney lookup below is skipped
-          // entirely â€” Rachel answers as "this law office" with nobody to transfer
+          // entirely — Rachel answers as "this law office" with nobody to transfer
           // to, and nothing about the call sounds wrong. Log loudly instead.
           const paramToken = msg.start?.customParameters?.token || '';
           token = paramToken || token;
           if (!token) {
-            log('WARNING: no client token (checked <Parameter> and query string) â€” ' +
+            log('WARNING: no client token (checked <Parameter> and query string) — ' +
                 'no firm name, no attorneys, no transfer target. Check the number\'s ' +
                 '"A call comes in" webhook includes ?token=<client_token>.');
           }
 
           // Coming back from a transfer nobody answered. phoneSessions is keyed by
           // CallSid and survives the stream teardown, so the caller keeps their
-          // name and their matter â€” they do NOT start over.
+          // name and their matter — they do NOT start over.
           if (resume === 'attorney_unavailable') {
             const prior = phoneSessions.get(callSid);
             if (prior) {
@@ -3864,7 +3864,7 @@ function setupStreamWss(wss) {
               listening = true;
               return;
             }
-            log('resume requested but no prior session â€” starting fresh');
+            log('resume requested but no prior session — starting fresh');
           }
 
           session = {
@@ -3878,11 +3878,11 @@ function setupStreamWss(wss) {
           phoneSessions.set(callSid, session);
 
           // The greeting names the firm ("You've reached the office of ..."), so
-          // this has to resolve BEFORE Rachel speaks â€” it can't run alongside the
+          // this has to resolve BEFORE Rachel speaks — it can't run alongside the
           // greeting the way it used to.
           if (token && dbPool) {
             try {
-              // Keyed off the local callSid, not session.callSid â€” the session
+              // Keyed off the local callSid, not session.callSid — the session
               // literal never carried the property, so this always looked up '',
               // always missed, and the state-based ordering in the query below
               // never activated. (session.callSid is now set too, for other readers.)
@@ -3917,7 +3917,7 @@ function setupStreamWss(wss) {
 
         if (msg.event === 'media' && msg.media.track === 'inbound') {
           // Forward the caller's audio to Deepgram AT ALL TIMES, including while
-          // Rachel is speaking â€” that is what makes barge-in possible. The old
+          // Rachel is speaking — that is what makes barge-in possible. The old
           // `listening` gate muted the caller during playback (half-duplex), so
           // she finished her whole prompt before hearing them.
           if (dgReady && dgWs?.readyState === 1) {
@@ -3925,7 +3925,7 @@ function setupStreamWss(wss) {
           }
         }
 
-        // Press-1 bypass â€” an existing client or family member skipping intake.
+        // Press-1 bypass — an existing client or family member skipping intake.
         // Twilio only emits `dtmf` on bidirectional streams, which is what
         // <Connect><Stream> opens. Shape per Twilio's WebSocket Messages docs:
         //   { event:'dtmf', streamSid, sequenceNumber, dtmf:{ track:'inbound_track', digit:'1' } }
@@ -3935,9 +3935,9 @@ function setupStreamWss(wss) {
           if (digit !== '1' || !session || session.bypassPlaced) return;
 
           const atty = bypassAttorney(session);
-          if (!atty) { log('keypress 1 ignored â€” no attorney phone on file'); return; }
+          if (!atty) { log('keypress 1 ignored — no attorney phone on file'); return; }
           session.bypassPlaced = true;
-          log(`keypress 1 â†’ bypassing intake, transferring to ${atty.name} (${atty.phone})`);
+          log(`keypress 1 → bypassing intake, transferring to ${atty.name} (${atty.phone})`);
 
           // Cut the greeting off the way a barge-in would, then wait for the
           // in-flight speak() to unwind before starting our own. speak() resets
@@ -3951,16 +3951,16 @@ function setupStreamWss(wss) {
           }
 
           await speak(P(session,
-            `Of course â€” please hold while I connect you.`,
-            `Por supuesto â€” por favor espere mientras le conecto.`
+            `Of course — please hold while I connect you.`,
+            `Por supuesto — por favor espere mientras le conecto.`
           ));
           const placed = await dialAttorneyFromStream(callSid, atty, session);
           if (!placed) {
-            // Couldn't even place it. Stay on the line and keep going â€” same
+            // Couldn't even place it. Stay on the line and keep going — same
             // recovery as the spoken transfer path.
             session.bypassPlaced = false;
             session.phase = 'appt_pref';
-            log('keypress 1 transfer could not be placed â€” continuing intake');
+            log('keypress 1 transfer could not be placed — continuing intake');
             await speak(attorneyUnavailableLine(session));
           }
           return; // Twilio tears this stream down as the <Dial> takes over
@@ -3986,11 +3986,11 @@ function setupStreamWss(wss) {
   });
 }
 
-// Tracks every caller the moment they dial in â€” keyed by CallSid.
+// Tracks every caller the moment they dial in — keyed by CallSid.
 // Used by the status-callback endpoint to text them back even if they hang up early.
 const callerRegistry = new Map();
 
-// â”€â”€ Holiday Greetings â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Holiday Greetings ─────────────────────────────────────────────────────────
 function nthWeekday(year, month, weekday, n) {
   // n > 0: nth occurrence; n === -1: last occurrence. month is 0-indexed, weekday 0=Sun.
   if (n > 0) {
@@ -4046,15 +4046,15 @@ function twiml(inner) {
   return `<?xml version="1.0" encoding="UTF-8"?><Response>${inner}</Response>`;
 }
 // alice is Twilio's built-in voice, specifically optimized for phone/compressed audio
-const VOICE_FEMALE    = 'Polly.Joanna'; // Rachel â€” English phone voice (standard, phone-optimized)
+const VOICE_FEMALE    = 'Polly.Joanna'; // Rachel — English phone voice (standard, phone-optimized)
 const VOICE_MALE      = 'Polly.Matthew';
 const VOICE_FEMALE_ES = 'Polly.Lupe';  // US Spanish female
 
-// Phone calls use Polly directly â€” zero hops, zero latency, zero dropped audio.
+// Phone calls use Polly directly — zero hops, zero latency, zero dropped audio.
 // ElevenLabs is reserved for the web chat widget where latency isn't critical.
 function playOrSay(text, voice) {
   const safeText = (text || '').trim();
-  if (!safeText) return ''; // never emit empty <Say> â€” causes Twilio error 13520
+  if (!safeText) return ''; // never emit empty <Say> — causes Twilio error 13520
   const isSpanish = voice === VOICE_FEMALE_ES;
   if (ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID && !isSpanish) {
     return `<Play>${APP_URL}/api/tts?text=${encodeURIComponent(safeText)}</Play>`;
@@ -4063,7 +4063,7 @@ function playOrSay(text, voice) {
   return `<Say voice="${voice}">${safe}</Say>`;
 }
 
-// For prompts that contain SSML (like <say-as>) â€” skips HTML escaping.
+// For prompts that contain SSML (like <say-as>) — skips HTML escaping.
 // Polly requires a <speak> root element for SSML to be interpreted; without it
 // Polly reads the raw XML tags literally, producing garbled unintelligible audio.
 function saySSML(ssmlContent, voice = VOICE_FEMALE) {
@@ -4081,7 +4081,7 @@ function say(text, voice = VOICE_FEMALE) {
   return playOrSay(safeText, voice);
 }
 
-// When ElevenLabs is active, <Play> must go BEFORE <Gather> â€” barge-in inside
+// When ElevenLabs is active, <Play> must go BEFORE <Gather> — barge-in inside
 // <Gather> causes Twilio to cut off the audio on any background noise.
 // Polly <Say> can safely stay inside <Gather> (Twilio handles it natively).
 // allowDtmf is opt-in per prompt, NOT global. Only the opening greeting offers
@@ -4107,7 +4107,7 @@ function longGather(action, text, voice = VOICE_FEMALE) {
   return _buildGather(say(text, voice), action, 'en-US', '8');
 }
 
-// Language-aware gather â€” uses es-US STT and Lupe voice for Spanish sessions.
+// Language-aware gather — uses es-US STT and Lupe voice for Spanish sessions.
 function gatherF(session, action, text, allowDtmf = false) {
   const es    = session?.lang === 'es';
   const voice = es ? VOICE_FEMALE_ES : (session?.voice || VOICE_FEMALE);
@@ -4121,7 +4121,7 @@ function longGatherF(session, action, text) {
   const lang  = es ? 'es-US' : 'en-US';
   return _buildGather(playOrSay(text, voice), action, lang, '8');
 }
-// Spelling gather â€” uses default STT (not enhanced) so individual letters aren't
+// Spelling gather — uses default STT (not enhanced) so individual letters aren't
 // auto-corrected into words. Longer silence timeout to allow pauses between letters.
 function gatherSpell(session, action, text) {
   const es    = session?.lang === 'es';
@@ -4136,13 +4136,13 @@ function gatherSpell(session, action, text) {
     `<Redirect method="POST">${action}</Redirect>`
   );
 }
-// Inline bilingual helper: P(session, 'English', 'EspaÃ±ol')
+// Inline bilingual helper: P(session, 'English', 'Español')
 function P(session, en, es) { return session?.lang === 'es' ? es : en; }
 
 // Detect Spanish in a caller's speech (even when STT was set to en-US)
 function detectSpanishSpeech(text) {
   const lower = (text || '').toLowerCase();
-  return /\bespaÃ±ol\b|\bespanol\b|\bhola\b|\bsÃ­\b|\bme llamo\b|\bnecesito\b|\bayuda\b|\babogado\b|\bllamo\b|\bquiero\b|\bpor favor\b|\bgracias\b|\bcÃ³mo\b|\bmi nombre\b|\bmi caso\b|\bhablar\b|\bhabla\b|\bno hablo inglÃ©s\b|\bno hablo ingles\b|\ben espaÃ±ol\b/.test(lower);
+  return /\bespañol\b|\bespanol\b|\bhola\b|\bsí\b|\bme llamo\b|\bnecesito\b|\bayuda\b|\babogado\b|\bllamo\b|\bquiero\b|\bpor favor\b|\bgracias\b|\bcómo\b|\bmi nombre\b|\bmi caso\b|\bhablar\b|\bhabla\b|\bno hablo inglés\b|\bno hablo ingles\b|\ben español\b/.test(lower);
 }
 
 // Returns the right "how we'll contact you" phrase based on what the caller provided
@@ -4162,7 +4162,7 @@ function noEmailDetected(speech) {
   return /\bno email\b|\bdon'?t have\b|\bdo not have\b|\bno account\b|\bskip\b|\bnone\b|\bn\/a\b|\bpass\b|\bno thanks?\b|\bwithout email\b|\bi don'?t\b/.test(s);
 }
 
-// Comprehensive urgency keyword detection â€” returns { urgent, keywords[] }
+// Comprehensive urgency keyword detection — returns { urgent, keywords[] }
 function detectUrgency(text) {
   const s = (text || '').toLowerCase();
   const groups = {
@@ -4199,7 +4199,7 @@ function getCurrentPhasePrompt(session) {
     case 'contact-confirm':
       return `Is the number you're calling from the best way to reach you?`;
     case 'contact-collect':
-      return `What's the best way to reach you â€” a different phone number, email address, or a mailing address?`;
+      return `What's the best way to reach you — a different phone number, email address, or a mailing address?`;
     case 'address-collect':
       return `Could I get a mailing address or P.O. Box where we can send correspondence?`;
     case 'listen':
@@ -4208,7 +4208,7 @@ function getCurrentPhasePrompt(session) {
     case 'appt_type_select':
       return P(session,
         'Would you prefer a phone consultation where we call you back, or an in-person visit to our office? Say phone or in-person.',
-        'Â¿Prefiere una consulta telefÃ³nica donde le llamemos, o una visita en persona? Diga telÃ©fono o en persona.'
+        '¿Prefiere una consulta telefónica donde le llamemos, o una visita en persona? Diga teléfono o en persona.'
       );
     case 'mobile_check':
       return `Are you calling from a mobile phone, or a landline? Just say mobile or landline.`;
@@ -4218,12 +4218,12 @@ function getCurrentPhasePrompt(session) {
       return 'Are you or anyone with you in immediate danger right now?';
     case 'intake': {
       const step = getPhoneIntakeSteps(session)[session.step];
-      return step ? step.prompt(session) : P(session, "Could you say that again?", "Â¿PodrÃ­a repetir eso?");
+      return step ? step.prompt(session) : P(session, "Could you say that again?", "¿Podría repetir eso?");
     }
     case 'appointment': {
       if (session.availableSlots?.length && session.step === 0) {
         const opts = session.availableSlots.map((s, i) => `Option ${i + 1}: ${s.label}`).join('. ');
-        return `Here are your options again: ${opts}. Which works best â€” say option 1, 2, or ${session.availableSlots.length > 2 ? '3' : '2'}?`;
+        return `Here are your options again: ${opts}. Which works best — say option 1, 2, or ${session.availableSlots.length > 2 ? '3' : '2'}?`;
       }
       const step = PHONE_APPT_STEPS[session.step];
       return step ? step.prompt() : "Could you say that again?";
@@ -4231,13 +4231,13 @@ function getCurrentPhasePrompt(session) {
     case 'email_confirm':
       return `I have your email as: ${readEmail(session.email)}. Is that right? Say yes to confirm, or no to try again.`;
     case 'email_respell':
-      return 'Please spell your email one letter at a time. For example: J â€” O â€” H â€” N, at, G â€” M â€” A â€” I â€” L, dot, C â€” O â€” M.';
+      return 'Please spell your email one letter at a time. For example: J — O — H — N, at, G — M — A — I — L, dot, C — O — M.';
     default:
       return "I'm sorry, could you repeat that?";
   }
 }
 
-// `bypass` adds the press-1 line â€” pass it only where an attorney with a number
+// `bypass` adds the press-1 line — pass it only where an attorney with a number
 // is actually on file AND the gather accepts digits (allowDtmf). It sits ahead
 // of "what can I help you with", so the open question is still the last thing
 // asked. Re-prompts and post-transfer fallbacks leave it off: by then the
@@ -4257,7 +4257,7 @@ const phoneGreetingEs = (firmName, bypass = false) =>
   + `Esta llamada puede ser monitoreada o grabada con fines de control de calidad. `
   + `Soy Rachel, su asistente virtual. `
   + (bypass ? BYPASS_LINE_ES : '')
-  + `En pocas palabras, Â¿en quÃ© le puedo ayudar hoy?`;
+  + `En pocas palabras, ¿en qué le puedo ayudar hoy?`;
 
 const phoneIntroPrompt = phoneGreeting;
 
@@ -4269,21 +4269,21 @@ function normalizePhone(phone) {
 const PHONE_ROUTING_PROMPT = (name) =>
   `Hi ${name || 'there'}! How can we help you today? You can speak with an attorney right now, schedule a phone consultation, or schedule an in-person visit. Just let me know which works best for you.`;
 
-// Path A â€” leave a message / intake for attorney follow-up
+// Path A — leave a message / intake for attorney follow-up
 // Prompts are functions so they can acknowledge what the caller just said
 const PHONE_INTAKE_STEPS = [
   {
     field: 'caseType',
-    prompt: () => "I want to make sure you get the right help. Can you tell me what type of legal matter this is? For example â€” a car accident, a criminal charge, a divorce, or an immigration issue.",
+    prompt: () => "I want to make sure you get the right help. Can you tell me what type of legal matter this is? For example — a car accident, a criminal charge, a divorce, or an immigration issue.",
   },
   {
     field: 'description',
     prompt: (session) => {
       const lower = (session.caseType || '').toLowerCase();
       if (/accident|crash|wreck|injur/.test(lower))
-        return `I'm sorry you're dealing with this. Take your time â€” can you briefly tell me what happened and when it occurred?`;
+        return `I'm sorry you're dealing with this. Take your time — can you briefly tell me what happened and when it occurred?`;
       if (/arrest|criminal|dui|dwi/.test(lower))
-        return `Understood. Can you tell me a little about the situation â€” what happened and when?`;
+        return `Understood. Can you tell me a little about the situation — what happened and when?`;
       if (/divorce|custody|family/.test(lower))
         return `I understand this is a difficult time. Can you briefly describe the situation and when things began?`;
       return `I understand. Can you briefly describe what happened and when?`;
@@ -4304,53 +4304,53 @@ const PHONE_INTAKE_STEPS = [
   },
 ];
 
-// Path A â€” Spanish version
+// Path A — Spanish version
 const PHONE_INTAKE_STEPS_ES = [
   {
     field: 'caseType',
-    prompt: () => "Quiero asegurarme de que reciba la ayuda correcta. Â¿Puede decirme quÃ© tipo de asunto legal tiene? Por ejemplo â€” un accidente de auto, un cargo criminal, un divorcio, o un asunto de inmigraciÃ³n.",
+    prompt: () => "Quiero asegurarme de que reciba la ayuda correcta. ¿Puede decirme qué tipo de asunto legal tiene? Por ejemplo — un accidente de auto, un cargo criminal, un divorcio, o un asunto de inmigración.",
   },
   {
     field: 'description',
     prompt: (session) => {
       const lower = (session.caseType || '').toLowerCase();
-      if (/accidente|choque|lesiÃ³n|lesion/.test(lower))
-        return `Lamentamos lo que estÃ¡ pasando. TÃ³mese su tiempo â€” Â¿puede describir brevemente quÃ© ocurriÃ³ y cuÃ¡ndo?`;
+      if (/accidente|choque|lesión|lesion/.test(lower))
+        return `Lamentamos lo que está pasando. Tómese su tiempo — ¿puede describir brevemente qué ocurrió y cuándo?`;
       if (/arrest|cargo|dui|dwi|criminal/.test(lower))
-        return `Entendido. Â¿Puede contarme un poco sobre la situaciÃ³n â€” quÃ© pasÃ³ y cuÃ¡ndo?`;
+        return `Entendido. ¿Puede contarme un poco sobre la situación — qué pasó y cuándo?`;
       if (/divorcio|custodia|familia/.test(lower))
-        return `Entiendo que es un momento difÃ­cil. Â¿Puede describir brevemente la situaciÃ³n y cuÃ¡ndo comenzÃ³?`;
-      return `Entendido. Â¿Puede describir brevemente quÃ© pasÃ³ y cuÃ¡ndo?`;
+        return `Entiendo que es un momento difícil. ¿Puede describir brevemente la situación y cuándo comenzó?`;
+      return `Entendido. ¿Puede describir brevemente qué pasó y cuándo?`;
     },
   },
   {
     field: 'urgency',
     prompt: (session) => {
       const lower = (session.description || '').toLowerCase();
-      if (/hoy|ahora|esta maÃ±ana|esta manana|reciÃ©n|recien/.test(lower))
-        return `Gracias por compartir eso. Parece que esto es muy reciente. Â¿Tiene una fecha en el tribunal prÃ³ximamente, o hay algÃºn plazo que debamos saber?`;
-      return `Gracias. Â¿Es esto urgente? Por ejemplo, Â¿tiene una fecha en el tribunal, fue arrestado recientemente, o hay un plazo que debamos conocer?`;
+      if (/hoy|ahora|esta mañana|esta manana|recién|recien/.test(lower))
+        return `Gracias por compartir eso. Parece que esto es muy reciente. ¿Tiene una fecha en el tribunal próximamente, o hay algún plazo que debamos saber?`;
+      return `Gracias. ¿Es esto urgente? Por ejemplo, ¿tiene una fecha en el tribunal, fue arrestado recientemente, o hay un plazo que debamos conocer?`;
     },
   },
   {
     field: 'email',
-    prompt: () => "Casi terminamos â€” una Ãºltima cosa. Â¿CuÃ¡l es su correo electrÃ³nico? Puede deletrearlo letra por letra si es mÃ¡s fÃ¡cil.",
+    prompt: () => "Casi terminamos — una última cosa. ¿Cuál es su correo electrónico? Puede deletrearlo letra por letra si es más fácil.",
   },
 ];
 
-// Path B â€” schedule an in-person appointment
+// Path B — schedule an in-person appointment
 const PHONE_APPT_STEPS = [
-  { field: 'apptMatter', prompt: () => "What type of legal matter is this appointment for â€” for example, a car accident, divorce, criminal matter, or immigration issue?" },
-  { field: 'apptDay',    prompt: () => "Thank you. What day works best for you â€” for example, Monday, Wednesday, or Friday?" },
+  { field: 'apptMatter', prompt: () => "What type of legal matter is this appointment for — for example, a car accident, divorce, criminal matter, or immigration issue?" },
+  { field: 'apptDay',    prompt: () => "Thank you. What day works best for you — for example, Monday, Wednesday, or Friday?" },
   { field: 'apptTime',   prompt: () => "And do you prefer morning or afternoon?" },
   { field: 'email',      prompt: () => "Last thing, what is your email address? You can say it or spell it out." },
 ];
 
 const PHONE_APPT_STEPS_ES = [
-  { field: 'apptMatter', prompt: () => "Â¿De quÃ© tipo de asunto legal es esta cita â€” por ejemplo, un accidente de auto, divorcio, asunto penal, o inmigraciÃ³n?" },
-  { field: 'apptDay',    prompt: () => "Gracias. Â¿QuÃ© dÃ­a le viene bien â€” por ejemplo, lunes, miÃ©rcoles, o viernes?" },
-  { field: 'apptTime',   prompt: () => "Â¿Prefiere maÃ±ana o tarde?" },
-  { field: 'email',      prompt: () => "Por Ãºltimo â€” Â¿cuÃ¡l es su correo electrÃ³nico? Puede deletrearlo letra por letra si lo prefiere." },
+  { field: 'apptMatter', prompt: () => "¿De qué tipo de asunto legal es esta cita — por ejemplo, un accidente de auto, divorcio, asunto penal, o inmigración?" },
+  { field: 'apptDay',    prompt: () => "Gracias. ¿Qué día le viene bien — por ejemplo, lunes, miércoles, o viernes?" },
+  { field: 'apptTime',   prompt: () => "¿Prefiere mañana o tarde?" },
+  { field: 'email',      prompt: () => "Por último — ¿cuál es su correo electrónico? Puede deletrearlo letra por letra si lo prefiere." },
 ];
 
 function getPhoneIntakeSteps(session) {
@@ -4367,7 +4367,7 @@ function isBusinessHours(tz = 'America/Chicago', open = '09:00', close = '17:00'
   return day >= 1 && day <= 5 && hhmm >= open && hhmm < close;
 }
 
-// â”€â”€ Calendar Integration (iCal â€” universal: Google, Outlook, Apple, Yahoo, Calendly, Clio, etc.) â”€â”€
+// ── Calendar Integration (iCal — universal: Google, Outlook, Apple, Yahoo, Calendly, Clio, etc.) ──
 
 function parseIcalDate(str) {
   if (!str) return null;
@@ -4433,18 +4433,18 @@ async function fetchCalendarStatus(calendarUrl) {
     for (const ev of events) {
       if (ev.start <= now && now < ev.end) {
         const status = inferStatusFromEvent(ev.summary);
-        console.log(`Calendar: active event "${ev.summary}" â†’ status=${status}`);
+        console.log(`Calendar: active event "${ev.summary}" → status=${status}`);
         return { status, eventTitle: ev.summary };
       }
     }
     return null; // No active event right now
   } catch (e) {
     console.error('Calendar fetch error:', e.message);
-    return null; // Fail open â€” fall back to manual status
+    return null; // Fail open — fall back to manual status
   }
 }
 
-// â”€â”€ Calendar Slot Finding â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Calendar Slot Finding ─────────────────────────────────────────────────────
 
 // Convert "hour:min on dateStr in tz" to a UTC Date
 function slotToUTC(dateStr, hourLocal, minLocal, tz) {
@@ -4507,11 +4507,11 @@ async function findAvailableSlots({ calendarUrl, tz = 'America/Chicago', workOpe
   return slots;
 }
 
-// â”€â”€ Fixed appointment slots â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// A defined weekly pattern of real, bookable times â€” no live calendar lookup.
+// ── Fixed appointment slots ───────────────────────────────────────────────────
+// A defined weekly pattern of real, bookable times — no live calendar lookup.
 // Each spec is projected to its next upcoming occurrence in the firm's timezone,
 // skipping any that fall within ~2 hours of now, so every offered slot is genuine
-// and every caller pick is a confirmed booking. dow: 0=Sun â€¦ 6=Sat.
+// and every caller pick is a confirmed booking. dow: 0=Sun … 6=Sat.
 const FIXED_SLOT_SPECS = [
   { dow: 1, hour: 9,  min: 0 },  // Monday 9:00 AM
   { dow: 2, hour: 14, min: 0 },  // Tuesday 2:00 PM
@@ -4533,7 +4533,7 @@ function fixedSlots(session) {
       if (dow !== DOW_SHORT[spec.dow]) continue;
       const dateStr   = daySample.toLocaleDateString('en-CA', { timeZone: tz }); // YYYY-MM-DD
       const slotStart = slotToUTC(dateStr, spec.hour, spec.min, tz);
-      if (slotStart.getTime() <= minMs) continue; // too soon â€” take next week's
+      if (slotStart.getTime() <= minMs) continue; // too soon — take next week's
       const label = slotStart.toLocaleString('en-US', {
         timeZone: tz, weekday: 'long', month: 'long', day: 'numeric',
         hour: 'numeric', minute: '2-digit', hour12: true,
@@ -4547,18 +4547,18 @@ function fixedSlots(session) {
 
 // Reads a numbered slot menu SLOWLY: a lead-in, then each option as its own speech
 // segment with a one-second beat between them, then the prompt to choose. Callers
-// hear "Option one. â€¦ <pause> â€¦ Option two. â€¦" and can note the number they want.
+// hear "Option one. … <pause> … Option two. …" and can note the number they want.
 // Builds a single <Gather>; on the ElevenLabs path each segment is its own <Play>
-// before the gather, on Polly they nest inside it â€” the pauses survive either way.
+// before the gather, on Polly they nest inside it — the pauses survive either way.
 function slotMenuGather(session, action, leadIn, slots) {
   const es         = session?.lang === 'es';
   const voice      = es ? VOICE_FEMALE_ES : (session?.voice || VOICE_FEMALE);
   const lang       = es ? 'es-US' : 'en-US';
   const PAUSE      = '<Pause length="1"/>';
-  const optionWord = es ? 'OpciÃ³n' : 'Option';
+  const optionWord = es ? 'Opción' : 'Option';
   const trailing   = es
-    ? 'Â¿CuÃ¡l le conviene mÃ¡s? Solo diga el nÃºmero â€” uno, dos, tres, o cuatro.'
-    : 'Which works best? Just say the number â€” one, two, three, or four.';
+    ? '¿Cuál le conviene más? Solo diga el número — uno, dos, tres, o cuatro.'
+    : 'Which works best? Just say the number — one, two, three, or four.';
   let audio = say(leadIn, voice) + PAUSE;
   slots.forEach((s, i) => {
     audio += say(`${optionWord} ${i + 1}. ${s.label}.`, voice) + PAUSE;
@@ -4600,7 +4600,7 @@ function generateIcs({ title, startIso, durationMin = 60, description = '', orga
   ].filter(Boolean).join('\r\n');
 }
 
-// â”€â”€ Practice-area classifier â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Practice-area classifier ─────────────────────────────────────────────────
 function classifyPracticeArea(text) {
   const t = (text || '').toLowerCase();
   if (/accident|injur|personal injur|car crash|slip.?and.?fall|medical malprac|wrongful death/.test(t)) return 'personal_injury';
@@ -4614,8 +4614,8 @@ function classifyPracticeArea(text) {
   return 'general';
 }
 
-// â”€â”€ Multi-factor attorney scorer â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// Specialization (0â€“10) + language match bonus (+4) â†’ composite score.
+// ── Multi-factor attorney scorer ──────────────────────────────────────────────
+// Specialization (0–10) + language match bonus (+4) → composite score.
 // callerLang: 'en' | 'es' | etc.  Only adds language bonus for non-English callers.
 function scoreAttorney(atty, practiceArea, callerLang = 'en') {
   let score = 0;
@@ -4625,9 +4625,9 @@ function scoreAttorney(atty, practiceArea, callerLang = 'en') {
   if (specs.length === 0)              score += 5;  // generalist
   else if (specs.includes(practiceArea)) score += 10; // perfect match
   else if (practiceArea === 'general') score += 5;  // caller wasn't specific
-  // else score += 0                              â€” wrong specialty, no points
+  // else score += 0                              — wrong specialty, no points
 
-  // Language match â€” bonus for bilingual attorney when caller isn't English-only
+  // Language match — bonus for bilingual attorney when caller isn't English-only
   if (callerLang && callerLang !== 'en') {
     try {
       const langs = JSON.parse(atty.languages || '["en"]');
@@ -4638,9 +4638,9 @@ function scoreAttorney(atty, practiceArea, callerLang = 'en') {
   return score;
 }
 
-// â”€â”€ Best-attorney picker â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Best-attorney picker ───────────────────────────────────────────────────────
 // Filters capacity-capped and already-tried attorneys first.
-// Tie-break: composite score â†’ win rate â†’ rotation order.
+// Tie-break: composite score → win rate → rotation order.
 // triedIds: array of attorney IDs already dialed this call.
 function pickBestAttorney(available, practiceArea, callerLang = 'en', triedIds = []) {
   // Remove attorneys already tried this call
@@ -4649,7 +4649,7 @@ function pickBestAttorney(available, practiceArea, callerLang = 'en', triedIds =
   const today = new Date().toISOString().slice(0, 10);
   const eligible = untried.filter(a => {
     if (a.max_daily_calls == null) return true;
-    if (a.daily_call_date !== today) return true; // counter hasn't been reset yet â†’ not capped
+    if (a.daily_call_date !== today) return true; // counter hasn't been reset yet → not capped
     return (a.daily_call_count || 0) < a.max_daily_calls;
   });
   const pool = eligible.length > 0 ? eligible : untried;
@@ -4659,7 +4659,7 @@ function pickBestAttorney(available, practiceArea, callerLang = 'en', triedIds =
     .map(a => ({ ...a, _score: scoreAttorney(a, practiceArea, callerLang) }))
     .sort((a, b) => {
       if (b._score !== a._score) return b._score - a._score;
-      // Win rate â€” NULL = no data yet, treated neutrally (not as 0%)
+      // Win rate — NULL = no data yet, treated neutrally (not as 0%)
       const aRate = a.win_rate != null ? parseFloat(a.win_rate) : null;
       const bRate = b.win_rate != null ? parseFloat(b.win_rate) : null;
       if (aRate !== null && bRate !== null) return bRate - aRate;
@@ -4669,7 +4669,7 @@ function pickBestAttorney(available, practiceArea, callerLang = 'en', triedIds =
     })[0];
 }
 
-// â”€â”€ Returning client lookup â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Returning client lookup ──────────────────────────────────────────────────
 async function checkReturningClient(phone, clientToken) {
   if (!dbPool || !phone || !clientToken) return null;
   try {
@@ -4687,7 +4687,7 @@ async function checkReturningClient(phone, clientToken) {
 }
 
 // Sorts two attorneys: fewest cases first, then higher win rate.
-// NULL win_rate = "not yet recorded" â€” treated neutrally, not as 0%.
+// NULL win_rate = "not yet recorded" — treated neutrally, not as 0%.
 function winRateSort(a, b) {
   const cDiff = (a.case_count || 0) - (b.case_count || 0);
   if (cDiff !== 0) return cDiff;
@@ -4699,20 +4699,20 @@ function winRateSort(a, b) {
   return a.rotation_order - b.rotation_order;
 }
 
-// â”€â”€ Smart attorney matcher â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Smart attorney matcher ───────────────────────────────────────────────────
 function findSmartAttorney(session) {
   const attorneys = session.attorneys || [];
-  if (!attorneys.length) return null; // No attorneys configured â€” go straight to intake/scheduling
+  if (!attorneys.length) return null; // No attorneys configured — go straight to intake/scheduling
 
   const limits = session.planLimits || PLANS.starter.limits;
 
-  // 1. Returning client â€” route to their previous attorney (Elite+ only)
+  // 1. Returning client — route to their previous attorney (Elite+ only)
   if (limits.returning_client_routing && session.preferredAttyToken) {
     const preferred = attorneys.find(a => a.attorney_token === session.preferredAttyToken && a.phone);
     if (preferred) return preferred;
   }
 
-  // 2. Smart routing â€” match by practice area specialization (Elite+ only)
+  // 2. Smart routing — match by practice area specialization (Elite+ only)
   if (limits.smart_routing) {
     const caseArea = classifyPracticeArea(session.description || '');
     if (caseArea !== 'general') {
@@ -4728,7 +4728,7 @@ function findSmartAttorney(session) {
     }
   }
 
-  // 3. Fallback â€” first attorney with a phone (all plans)
+  // 3. Fallback — first attorney with a phone (all plans)
   const withPhone = attorneys.filter(a => a.phone);
   if (!withPhone.length) return FALLBACK;
   if (limits.smart_routing) withPhone.sort((a, b) => winRateSort(a, b));
@@ -4757,13 +4757,13 @@ async function sendCalendarInvite({ clientName, clientEmail, apptSlot, apptMatte
   });
   const html = `<div style="font-family:-apple-system,sans-serif;max-width:520px;margin:32px auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08)">
   <div style="background:linear-gradient(135deg,#7c3aed,#6d28d9);padding:28px 32px">
-    <div style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600;letter-spacing:.5px">âš–ï¸ BRANTVALE</div>
+    <div style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600;letter-spacing:.5px">⚖️ BRANTVALE</div>
     <h2 style="color:#fff;margin:8px 0 4px;font-size:20px">Appointment Confirmed!</h2>
     <p style="color:rgba(255,255,255,.8);margin:0;font-size:14px">${slotLabel}</p>
   </div>
   <div style="padding:28px 32px">
     <p style="font-size:15px;color:#111827">Hi ${clientName || 'there'},</p>
-    <p style="color:#374151;font-size:14px;line-height:1.6">Your appointment has been confirmed. A calendar invitation is attached â€” open it to add the appointment directly to your calendar.</p>
+    <p style="color:#374151;font-size:14px;line-height:1.6">Your appointment has been confirmed. A calendar invitation is attached — open it to add the appointment directly to your calendar.</p>
     <table style="width:100%;border-collapse:collapse;font-size:14px;margin:20px 0">
       <tr><td style="padding:8px 0;color:#6b7280;width:100px">Date &amp; Time</td><td style="padding:8px 0;font-weight:600;color:#111827">${slotLabel}</td></tr>
       <tr><td style="padding:8px 0;color:#6b7280">Matter</td><td style="padding:8px 0;color:#111827">${apptMatter || 'Legal consultation'}</td></tr>
@@ -4774,7 +4774,7 @@ async function sendCalendarInvite({ clientName, clientEmail, apptSlot, apptMatte
 </div>`;
   await sendHtmlEmail(
     clientEmail,
-    `Appointment Confirmed â€” ${slotLabel}`,
+    `Appointment Confirmed — ${slotLabel}`,
     html,
     `Your appointment is confirmed for ${slotLabel}. A calendar invitation is attached to this email.`,
     attachment,
@@ -4783,7 +4783,7 @@ async function sendCalendarInvite({ clientName, clientEmail, apptSlot, apptMatte
 }
 
 // Persists a confirmed phone booking to intakeai_appointments so it appears in the
-// attorney dashboard alongside manually-created appointments. Fire-and-forget â€” it
+// attorney dashboard alongside manually-created appointments. Fire-and-forget — it
 // never blocks the caller (mirrors saveLead). Only bookings with a real picked slot
 // (session.apptSlot) are written; fuzzy day/time requests have no timestamp and are
 // skipped. Idempotent per session via session.apptSaved, so it can be called safely
@@ -4802,7 +4802,7 @@ async function saveAppointment(session) {
       : (session.apptType === 'in_person' || session.apptType === 'in-person')
         ? 'In-person consultation'
         : 'Consultation';
-    const title = session.apptMatter ? `${typeLabel} â€” ${session.apptMatter}` : typeLabel;
+    const title = session.apptMatter ? `${typeLabel} — ${session.apptMatter}` : typeLabel;
     await dbPool.query(
       `INSERT INTO intakeai_appointments
          (client_token, attorney_token, attorney_name, title, start_at, end_at, timezone,
@@ -4814,14 +4814,14 @@ async function saveAppointment(session) {
        fullName(session), session.phone || session.callbackPhone || null, session.email || null,
        'rachel']
     );
-    console.log(`[appt] booked: ${fullName(session)} â€” ${session.apptDay || startAt.toISOString()} (${session.apptType || 'consult'})`);
+    console.log(`[appt] booked: ${fullName(session)} — ${session.apptDay || startAt.toISOString()} (${session.apptType || 'consult'})`);
   } catch (e) {
     session.apptSaved = false; // let a later exit retry if the insert failed
     console.error('saveAppointment error:', e.message);
   }
 }
 
-// â”€â”€ Attorney Status Pages â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Attorney Status Pages ─────────────────────────────────────────────────────
 app.get('/status/:token', async (req, res) => {
   if (!dbPool) return res.status(503).send('Service unavailable');
   try {
@@ -4831,17 +4831,17 @@ app.get('/status/:token', async (req, res) => {
     if (!rows.length) return res.status(404).send('Attorney not found');
     const a = rows[0];
     const statuses = [
-      { value: 'available', label: 'âœ… Available',        color: '#16a34a', bg: '#f0fdf4', border: '#86efac' },
-      { value: 'busy',      label: 'ðŸ”´ With a Client',    color: '#dc2626', bg: '#fef2f2', border: '#fca5a5' },
-      { value: 'court',     label: 'âš–ï¸ In Court',         color: '#92400e', bg: '#fffbeb', border: '#fcd34d' },
-      { value: 'out',       label: 'ðŸš« Out of Office',    color: '#6b7280', bg: '#f9fafb', border: '#d1d5db' },
+      { value: 'available', label: '✅ Available',        color: '#16a34a', bg: '#f0fdf4', border: '#86efac' },
+      { value: 'busy',      label: '🔴 With a Client',    color: '#dc2626', bg: '#fef2f2', border: '#fca5a5' },
+      { value: 'court',     label: '⚖️ In Court',         color: '#92400e', bg: '#fffbeb', border: '#fcd34d' },
+      { value: 'out',       label: '🚫 Out of Office',    color: '#6b7280', bg: '#f9fafb', border: '#d1d5db' },
     ];
     const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-  <title>My Status â€” Brantvale</title>
+  <title>My Status — Brantvale</title>
   <style>
     *{box-sizing:border-box;margin:0;padding:0}
     body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f3f4f6;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
@@ -4857,9 +4857,9 @@ app.get('/status/:token', async (req, res) => {
 </head>
 <body>
   <div class="card">
-    <div class="logo">âš–ï¸ Brantvale</div>
+    <div class="logo">⚖️ Brantvale</div>
     <h2>${a.name || 'Attorney'}</h2>
-    <p class="sub">Tap to update your status â€” callers are routed based on this</p>
+    <p class="sub">Tap to update your status — callers are routed based on this</p>
     ${a.win_rate !== null && a.win_rate !== undefined ? `
     <div style="background:#f5f3ff;border:1px solid #ddd6fe;border-radius:12px;padding:12px 16px;margin-bottom:20px;display:flex;align-items:center;justify-content:space-between">
       <span style="font-size:13px;color:#6d28d9;font-weight:600">Win Rate</span>
@@ -4871,7 +4871,7 @@ app.get('/status/:token', async (req, res) => {
         style="background:${a.status === s.value ? s.bg : 'white'};
                color:${s.color};
                border-color:${a.status === s.value ? s.border : '#e5e7eb'}">
-        ${s.label}${a.status === s.value ? ' â—€ current' : ''}
+        ${s.label}${a.status === s.value ? ' ◀ current' : ''}
       </button>
     </form>`).join('')}
     <p class="last">Last updated: ${new Date(a.last_status_at).toLocaleString()}</p>
@@ -4913,7 +4913,7 @@ app.get('/api/twilio-check', requireAttorneyAuth, async (req, res) => {
   });
 });
 
-// â”€â”€ Self-configure Twilio webhook â€” hit this once to bypass the broken UI â”€â”€â”€â”€â”€
+// ── Self-configure Twilio webhook — hit this once to bypass the broken UI ─────
 function twilioRequest(method, path, body) {
   return new Promise((resolve, reject) => {
     const auth = Buffer.from(`${TWILIO_SID}:${TWILIO_TOKEN}`).toString('base64');
@@ -4940,7 +4940,7 @@ function twilioRequest(method, path, body) {
 
 app.get('/api/ping', (req, res) => res.json({ ok: true, v: 8, ts: new Date().toISOString() }));
 
-// Echo endpoint â€” Twilio POSTs here, we return what we received so we can see body/headers
+// Echo endpoint — Twilio POSTs here, we return what we received so we can see body/headers
 app.post('/api/phone/echo', (req, res) => {
   console.log('ECHO body:', JSON.stringify(req.body));
   res.type('text/xml').send(
@@ -4959,7 +4959,7 @@ app.get('/api/twilio-errors', async (req, res) => {
   }
 });
 
-// Simple test endpoint â€” answers calls with a plain voice message to verify Twilio connectivity
+// Simple test endpoint — answers calls with a plain voice message to verify Twilio connectivity
 app.post('/api/phone/test', (req, res) => {
   res.type('text/xml').send(
     `<?xml version="1.0" encoding="UTF-8"?><Response><Say voice="Polly.Joanna">Hello. Brantvale is connected and working. This is a test call.</Say></Response>`
@@ -5009,9 +5009,9 @@ app.get('/api/setup-test', async (req, res) => {
   }
 });
 
-// Send a real test lead alert email to NOTIFY_EMAIL â€” verifies email is working
+// Send a real test lead alert email to NOTIFY_EMAIL — verifies email is working
 app.get('/api/send-test-email', async (req, res) => {
-  // Direct Resend test â€” bypasses all silent error swallowing
+  // Direct Resend test — bypasses all silent error swallowing
   if (RESEND_KEY) {
     try {
       const r = await fetch('https://api.resend.com/emails', {
@@ -5032,16 +5032,16 @@ app.get('/api/send-test-email', async (req, res) => {
       return res.status(500).json({ ok: false, error: e.message });
     }
   }
-  if (!SENDGRID_KEY && !getSmtpTransport()) return res.status(500).json({ ok: false, error: 'No email provider configured â€” set RESEND_API_KEY in Railway' });
+  if (!SENDGRID_KEY && !getSmtpTransport()) return res.status(500).json({ ok: false, error: 'No email provider configured — set RESEND_API_KEY in Railway' });
   if (!NOTIFY_EMAIL) {
-    return res.status(500).json({ ok: false, error: 'NOTIFY_EMAIL not set â€” add it to Railway environment variables' });
+    return res.status(500).json({ ok: false, error: 'NOTIFY_EMAIL not set — add it to Railway environment variables' });
   }
   const testLead = {
     name: 'Jane Smith (TEST)',
     phone: '+15125550001',
     email: 'jane.smith@example.com',
     case_type: 'Personal Injury',
-    description: 'Test lead â€” car accident on I-35, rear-ended at a red light. Looking for representation.',
+    description: 'Test lead — car accident on I-35, rear-ended at a red light. Looking for representation.',
     score: 82,
     urgency: 'high',
     source: 'phone',
@@ -5052,7 +5052,7 @@ app.get('/api/send-test-email', async (req, res) => {
   const atty = { attorney_token: 'owner', name: OWNER_NAME, email: NOTIFY_EMAIL };
   const { html, text } = buildLeadAlertEmail({ lead: testLead, attorney: atty, APP: APP_URL });
   try {
-    await sendHtmlEmail(NOTIFY_EMAIL, 'âœ… Brantvale Test â€” Lead Alert Email', html, text);
+    await sendHtmlEmail(NOTIFY_EMAIL, '✅ Brantvale Test — Lead Alert Email', html, text);
     res.json({ ok: true, sent_to: NOTIFY_EMAIL, from: FROM_EMAIL });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
@@ -5071,7 +5071,7 @@ app.get('/api/attorney/status/:token', async (req, res) => {
   }
 });
 
-// â”€â”€ Attorney specializations â€” set which practice areas an attorney handles â”€â”€
+// ── Attorney specializations — set which practice areas an attorney handles ──
 // PUT /api/attorney/specializations/:token
 // Body: { specializations: ["personal_injury", "criminal_defense"] }
 // Valid values: personal_injury, criminal_defense, family_law, immigration,
@@ -5094,9 +5094,9 @@ app.put('/api/attorney/specializations/:token', requireAttorneyAuth, async (req,
   }
 });
 
-// â”€â”€ Attorney win rate â€” percentage of cases won, used as a routing tiebreaker â”€
+// ── Attorney win rate — percentage of cases won, used as a routing tiebreaker ─
 // PUT /api/firm/attorneys/:token/win-rate
-// Body: { win_rate: 78.5 }   â€” number 0â€“100, up to 2 decimal places
+// Body: { win_rate: 78.5 }   — number 0–100, up to 2 decimal places
 // Send { win_rate: null } or omit to clear.
 app.put('/api/firm/attorneys/:token/win-rate', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
@@ -5128,7 +5128,7 @@ app.put('/api/firm/attorneys/:token/win-rate', requireAttorneyAuth, async (req, 
   }
 });
 
-// â”€â”€ Attorney capacity & language settings â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Attorney capacity & language settings ─────────────────────────────────────
 // PUT /api/firm/attorneys/:token/settings
 // Body: { max_daily_calls: 8, max_concurrent_leads: 20, languages: ["en","es"] }
 // max_daily_calls: integer or null (unlimited). languages: array of IETF language tags.
@@ -5191,9 +5191,9 @@ app.put('/api/firm/attorneys/:token/settings', requireAttorneyAuth, async (req, 
   }
 });
 
-// â”€â”€ Data migration import â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Data migration import ─────────────────────────────────────────────────────
 // POST /api/firm/import
-// Accepts whatever a firm brings â€” maps known fields, stores unknowns in import_meta.
+// Accepts whatever a firm brings — maps known fields, stores unknowns in import_meta.
 // type: 'clients' | 'cases' | 'attorneys'
 // After importing cases, win_rate is auto-recalculated from outcome data.
 //
@@ -5299,7 +5299,7 @@ async function recalcWinRate(clientToken, attorneyToken) {
       `UPDATE intakeai_attorneys SET win_rate=$1 WHERE attorney_token=$2 AND client_token=$3`,
       [rate, attorneyToken, clientToken]
     );
-    console.log(`Migration: win_rate recalc ${attorneyToken} â†’ ${wins}/${total} = ${rate}%`);
+    console.log(`Migration: win_rate recalc ${attorneyToken} → ${wins}/${total} = ${rate}%`);
   } catch (e) {
     console.error('recalcWinRate error:', e.message);
   }
@@ -5381,7 +5381,7 @@ app.post('/api/firm/import', requireAttorneyAuth, async (req, res) => {
                 `UPDATE intakeai_attorney_cases SET vulnerability_analysis=$1, analyzed_at=NOW(), analysis_risk_level=$2 WHERE id=$3`,
                 [JSON.stringify(analysis), analysis.risk_level || null, newCase[0].id]
               );
-              console.log(`Case audit auto: ${newCase[0].id} [${analysis.risk_level}] â€” ${newCase[0].title || newCase[0].case_number}`);
+              console.log(`Case audit auto: ${newCase[0].id} [${analysis.risk_level}] — ${newCase[0].title || newCase[0].case_number}`);
             } catch (e) { console.error('Case auto-analyze error:', e.message); }
           }, stagger);
         }
@@ -5446,7 +5446,7 @@ app.post('/api/firm/import', requireAttorneyAuth, async (req, res) => {
   res.json({ ok: true, type, ...results });
 });
 
-// GET /api/firm/import/cases â€” list imported case history with win/loss summary
+// GET /api/firm/import/cases — list imported case history with win/loss summary
 app.get('/api/firm/import/cases', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   try {
@@ -5473,11 +5473,11 @@ app.get('/api/firm/import/cases', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-// â”€â”€ Case vulnerability analysis â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Case vulnerability analysis ───────────────────────────────────────────────
 // Uses Claude Sonnet to dissect each closed case and surface what was missed.
 // Thinks like a legal malpractice reviewer going through a closed file.
 
-const CASE_AUDIT_PROMPT = `You are a senior legal malpractice attorney and case strategist conducting a closed-file audit. Your job is to dissect a completed case and identify every vulnerability, missed opportunity, and overlooked angle â€” the things that were not caught the first time through.
+const CASE_AUDIT_PROMPT = `You are a senior legal malpractice attorney and case strategist conducting a closed-file audit. Your job is to dissect a completed case and identify every vulnerability, missed opportunity, and overlooked angle — the things that were not caught the first time through.
 
 You are not here to compliment what was done well. You are here to find the gaps.
 
@@ -5591,14 +5591,14 @@ async function ensureAnalysisColumns() {
 }
 
 // AI prompt for predicting what to gather on an active case
-const GATHER_PREDICT_PROMPT = `You are a senior trial attorney reviewing an active case file mid-investigation. Your job is to identify everything that still needs to be gathered before this case can be resolved â€” evidence, witnesses, documents, expert witnesses, records, depositions, subpoenas, digital evidence, financial records, medical records, etc.
+const GATHER_PREDICT_PROMPT = `You are a senior trial attorney reviewing an active case file mid-investigation. Your job is to identify everything that still needs to be gathered before this case can be resolved — evidence, witnesses, documents, expert witnesses, records, depositions, subpoenas, digital evidence, financial records, medical records, etc.
 
 Think offensively AND defensively: what does the client need? What will opposing counsel attack? What gaps exist? What will a judge or jury need to see?
 
-Return a JSON array ONLY â€” no markdown, no commentary:
+Return a JSON array ONLY — no markdown, no commentary:
 [
   {
-    "item": "Name of the thing to gather â€” be specific",
+    "item": "Name of the thing to gather — be specific",
     "category": "evidence|witness|document|expert|medical|financial|digital|court_record|deposition",
     "priority": "high|medium|low",
     "why": "One sentence explaining why this matters to the case"
@@ -5610,7 +5610,7 @@ Rules:
 - For personal injury: check all potentially liable parties, all insurance policies, black box data, medical records from every provider, future medical cost projections, lost wage documentation.
 - For family law: check financial disclosures, retirement accounts, business valuations, text/social media evidence, school records, parenting evaluator.
 - For employment: check personnel file, emails/Slack logs, HR complaints, comparator employee data, EEOC charge deadlines.
-- Be specific â€” "ELD logs from Smith Transport fleet management system" is better than "trucking records".
+- Be specific — "ELD logs from Smith Transport fleet management system" is better than "trucking records".
 - Prioritize: mark HIGH anything that has a deadline risk or could be destroyed/lost.`;
 
 async function predictGatherItems(caseRecord) {
@@ -5642,9 +5642,9 @@ async function predictGatherItems(caseRecord) {
   return JSON.parse(clean);
 }
 
-// â”€â”€ Active case CRUD â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Active case CRUD ──────────────────────────────────────────────────────────
 
-// POST /api/firm/cases â€” create a new (possibly ongoing) case manually
+// POST /api/firm/cases — create a new (possibly ongoing) case manually
 app.post('/api/firm/cases', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   const {
@@ -5669,7 +5669,7 @@ app.post('/api/firm/cases', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/firm/cases/active â€” list ongoing cases with gather item counts
+// GET /api/firm/cases/active — list ongoing cases with gather item counts
 app.get('/api/firm/cases/active', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   try {
@@ -5691,7 +5691,7 @@ app.get('/api/firm/cases/active', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/firm/cases/:id/gather â€” get gather list for a case
+// GET /api/firm/cases/:id/gather — get gather list for a case
 app.get('/api/firm/cases/:id/gather', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   try {
@@ -5711,7 +5711,7 @@ app.get('/api/firm/cases/:id/gather', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// PATCH /api/firm/cases/:id â€” update case details
+// PATCH /api/firm/cases/:id — update case details
 app.patch('/api/firm/cases/:id', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   const allowed = ['title','case_number','practice_area','client_name','court_name',
@@ -5734,7 +5734,7 @@ app.patch('/api/firm/cases/:id', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/firm/cases/:id/gather â€” add a gather item manually
+// POST /api/firm/cases/:id/gather — add a gather item manually
 app.post('/api/firm/cases/:id/gather', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   const { item, category = 'evidence', priority = 'medium', notes } = req.body || {};
@@ -5754,7 +5754,7 @@ app.post('/api/firm/cases/:id/gather', requireAttorneyAuth, async (req, res) => 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// PATCH /api/firm/gather/:itemId â€” toggle gathered / update notes
+// PATCH /api/firm/gather/:itemId — toggle gathered / update notes
 app.patch('/api/firm/gather/:itemId', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   const { gathered, notes, priority } = req.body || {};
@@ -5794,7 +5794,7 @@ app.delete('/api/firm/gather/:itemId', requireAttorneyAuth, async (req, res) => 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/firm/cases/:id/predict-gather â€” AI predicts what to gather
+// POST /api/firm/cases/:id/predict-gather — AI predicts what to gather
 app.post('/api/firm/cases/:id/predict-gather', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
@@ -5827,10 +5827,10 @@ app.post('/api/firm/cases/:id/predict-gather', requireAttorneyAuth, async (req, 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/firm/cases/:id/analyze â€” analyze one case on demand
+// POST /api/firm/cases/:id/analyze — analyze one case on demand
 app.post('/api/firm/cases/:id/analyze', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
-  if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI analysis not configured â€” set ANTHROPIC_API_KEY' });
+  if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI analysis not configured — set ANTHROPIC_API_KEY' });
   try {
     const { rows } = await dbPool.query(
       `SELECT * FROM intakeai_attorney_cases WHERE id=$1 AND client_token=$2`,
@@ -5839,7 +5839,7 @@ app.post('/api/firm/cases/:id/analyze', requireAttorneyAuth, async (req, res) =>
     if (!rows.length) return res.status(404).json({ error: 'Case not found' });
     const caseRec = rows[0];
 
-    console.log(`Case audit: analyzing case ${caseRec.id} â€” ${caseRec.title || caseRec.case_number}`);
+    console.log(`Case audit: analyzing case ${caseRec.id} — ${caseRec.title || caseRec.case_number}`);
     const analysis = await analyzeCaseVulnerabilities(caseRec);
 
     await dbPool.query(
@@ -5856,7 +5856,7 @@ app.post('/api/firm/cases/:id/analyze', requireAttorneyAuth, async (req, res) =>
   }
 });
 
-// POST /api/firm/cases/analyze-batch â€” analyze up to 10 unanalyzed cases, rate-limited
+// POST /api/firm/cases/analyze-batch — analyze up to 10 unanalyzed cases, rate-limited
 // Returns immediately with a job count; analysis runs in background.
 app.post('/api/firm/cases/analyze-batch', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
@@ -5879,7 +5879,7 @@ app.post('/api/firm/cases/analyze-batch', requireAttorneyAuth, async (req, res) 
     (async () => {
       for (const caseRec of rows) {
         try {
-          console.log(`Case audit batch: ${caseRec.id} â€” ${caseRec.title || caseRec.case_number}`);
+          console.log(`Case audit batch: ${caseRec.id} — ${caseRec.title || caseRec.case_number}`);
           const analysis = await analyzeCaseVulnerabilities(caseRec);
           await dbPool.query(
             `UPDATE intakeai_attorney_cases
@@ -5899,7 +5899,7 @@ app.post('/api/firm/cases/analyze-batch', requireAttorneyAuth, async (req, res) 
   }
 });
 
-// GET /api/firm/cases/vulnerabilities â€” list cases sorted by risk level
+// GET /api/firm/cases/vulnerabilities — list cases sorted by risk level
 app.get('/api/firm/cases/vulnerabilities', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   try {
@@ -5932,8 +5932,8 @@ app.get('/api/firm/cases/vulnerabilities', requireAttorneyAuth, async (req, res)
   }
 });
 
-// â”€â”€ Phone Intake â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// â”€â”€ Language selection â€” DTMF or spoken keyword (press 2 or say "EspaÃ±ol") â”€â”€
+// ── Phone Intake ──────────────────────────────────────────────────────────────
+// ── Language selection — DTMF or spoken keyword (press 2 or say "Español") ──
 app.post('/api/phone/lang-select', (req, res) => {
   const digit  = (req.body?.Digits      || '').trim();
   const speech = (req.body?.SpeechResult || '').trim();
@@ -5944,10 +5944,10 @@ app.post('/api/phone/lang-select', (req, res) => {
 });
 
 app.post('/api/phone/inbound', async (req, res) => {
-  // Guard against Twilio's 15-second webhook timeout â€” bail out at 8s with valid TwiML
+  // Guard against Twilio's 15-second webhook timeout — bail out at 8s with valid TwiML
   const handlerTimeout = setTimeout(() => {
     if (!res.headersSent) {
-      console.warn('[phone/inbound] Handler timeout â€” responding with fallback TwiML');
+      console.warn('[phone/inbound] Handler timeout — responding with fallback TwiML');
       const sid = req.body?.CallSid || '';
       res.type('text/xml').send(twiml(
         say("Thank you for your call. Please stay on the line.") +
@@ -5977,7 +5977,7 @@ app.post('/api/phone/inbound', async (req, res) => {
     callerRegistry.set(callSid, { phone: from, firmName: '', clientToken, callerState, calledAt: new Date() });
     setTimeout(() => callerRegistry.delete(callSid), 4 * 60 * 60 * 1000);
     console.log(`Phone: registered caller ...${from.slice(-4)} state=${callerState||'?'} sid=...${callSid.slice(-6)}`);
-    // Async DB lookup for firmName â€” don't await, we already responded
+    // Async DB lookup for firmName — don't await, we already responded
     if (clientToken && dbPool) {
       dbPool.query(`SELECT firm_name FROM intakeai_clients WHERE client_token=$1`, [clientToken])
         .then(r => {
@@ -5987,7 +5987,7 @@ app.post('/api/phone/inbound', async (req, res) => {
     }
   }
 
-  // Start recording the full call (fire-and-forget â€” never blocks Twilio webhook)
+  // Start recording the full call (fire-and-forget — never blocks Twilio webhook)
   if (callSid && TWILIO_SID && TWILIO_TOKEN) {
     const recAuth = Buffer.from(`${TWILIO_SID}:${TWILIO_TOKEN}`).toString('base64');
     fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Calls/${callSid}/Recordings.json`, {
@@ -6004,23 +6004,23 @@ app.post('/api/phone/inbound', async (req, res) => {
     }).catch(e => console.warn('[rec] start error:', e.message));
   }
 
-  // â”€â”€ Media Streams path: Deepgram STT + ElevenLabs TTS over WebSocket â”€â”€
+  // ── Media Streams path: Deepgram STT + ElevenLabs TTS over WebSocket ──
   if (DEEPGRAM_API_KEY && ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID) {
     const wsBase = APP_URL.startsWith('https://') ? APP_URL.replace('https://', 'wss://') : APP_URL.replace('http://', 'ws://');
     const streamQs = new URLSearchParams({ token: clientToken, forward: forwardTo, tz, open, close, mode, lang, from }).toString();
     const streamUrl = `${wsBase}/api/phone/stream?${streamQs}`.replace(/&/g, '&amp;');
     console.log(`Phone: media-streams for ${from || 'unknown'} [sid=...${callSid.slice(-6)}] token=${clientToken ? 'yes' : 'MISSING'}`);
     if (!clientToken) {
-      // Not fatal â€” the stream still runs as generic intake â€” but every
+      // Not fatal — the stream still runs as generic intake — but every
       // firm-specific behaviour downstream is silently off. This branch sits
       // ABOVE the `if (!clientToken)` handling below, so a number whose webhook
       // lost its ?token= reaches here and sounds completely normal.
-      console.warn(`Phone: no client token on inbound webhook for ${from || 'unknown'} â€” ` +
+      console.warn(`Phone: no client token on inbound webhook for ${from || 'unknown'} — ` +
         `call will have no firm name and no attorneys. Check the number's "A call comes in" URL.`);
     }
     // Pass the caller ID and client token as <Parameter>s as well as on the URL:
     // Twilio always delivers <Parameter> values in the stream's `start` event,
-    // whereas the URL query string is not reliably handed to the socket â€” which
+    // whereas the URL query string is not reliably handed to the socket — which
     // left session.phone empty and made Rachel ask for the number blind, and left
     // the token empty so the firm/attorney lookup was skipped. Belt and suspenders.
     return res.type('text/xml').send(twiml(
@@ -6031,32 +6031,32 @@ app.post('/api/phone/inbound', async (req, res) => {
     ));
   }
 
-  // â”€â”€ No token: ask for name, then offer full routing (appointments included) â”€â”€
+  // ── No token: ask for name, then offer full routing (appointments included) ──
   if (!clientToken) {
     const gSid = `/api/phone/gather?sid=${encodeURIComponent(callSid)}`;
     const greeting = lang === 'es'
-      ? 'Hola, gracias por llamar. Esta llamada puede ser monitoreada o grabada con fines de control de calidad. Soy Rachel. Â¿Me puede dar su nombre y apellido, por favor?'
+      ? 'Hola, gracias por llamar. Esta llamada puede ser monitoreada o grabada con fines de control de calidad. Soy Rachel. ¿Me puede dar su nombre y apellido, por favor?'
       : "Hello, thank you for calling. This call may be monitored or recorded for quality assurance purposes. I'm Rachel. May I have your first and last name?";
     phoneSessions.set(callSid, { phase: 'intro', step: 0, phone: from, name: '', caseType: '', description: '', urgency: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, duringHours, firmName: 'Brantvale', attorneys: [{ attorney_token: 'owner', name: OWNER_NAME, phone: OWNER_PHONE, email: NOTIFY_EMAIL, role: 'associate', rotation_order: 0 }], firmTz: 'America/Chicago', firmOpen: '09:00', firmClose: '17:00', voice: VOICE_FEMALE });
     console.log(`Phone: intro flow from ...${from.slice(-4)} [lang=${lang}]`);
     return res.type('text/xml').send(twiml(gatherF({ lang }, gSid, greeting)));
   }
 
-  // â”€â”€ Client token present: language menu then full routing â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Client token present: language menu then full routing ──────────────────
   if (!req.query.lang) {
     const qs = new URLSearchParams({ token: clientToken, forward: forwardTo, tz, open, close, mode }).toString();
     const langUrl  = `/api/phone/lang-select?${qs}`;
     const redirect = `/api/phone/inbound?${qs}&lang=en`;
     return res.type('text/xml').send(twiml(
       say('For English, stay on the line.') +
-      say('Para EspaÃ±ol, oprima el dos o diga EspaÃ±ol.', VOICE_FEMALE_ES) +
+      say('Para Español, oprima el dos o diga Español.', VOICE_FEMALE_ES) +
       `<Gather input="dtmf speech" numDigits="1" timeout="5" speechTimeout="3" ` +
       `language="es-US" action="${langUrl}" method="POST"></Gather>` +
       `<Redirect method="POST">${redirect}</Redirect>`
     ));
   }
 
-  // â”€â”€ Token + lang present: respond INSTANTLY, push all DB routing to /api/phone/route â”€â”€
+  // ── Token + lang present: respond INSTANTLY, push all DB routing to /api/phone/route ──
   // This guarantees Twilio gets a response in <200ms regardless of DB speed.
   if (clientToken && req.query.lang) {
     const qsParams = { token: clientToken, forward: forwardTo, tz, open, close, mode, lang };
@@ -6079,7 +6079,7 @@ app.post('/api/phone/inbound', async (req, res) => {
     new Promise((_, rej) => setTimeout(() => rej(new Error('db-timeout')), ms)),
   ]);
 
-  // VIP caller check â€” always connect directly regardless of attorney status
+  // VIP caller check — always connect directly regardless of attorney status
   if (clientToken && dbPool && from) {
     try {
       const { rows: allAttorneys } = await timedQuery(
@@ -6090,7 +6090,7 @@ app.post('/api/phone/inbound', async (req, res) => {
       for (const atty of allAttorneys) {
         const vips = JSON.parse(atty.vip_phones || '[]');
         if (vips.some(v => normalizePhone(v.phone) === callerLast10)) {
-          console.log(`Phone: VIP caller ${from} â†’ ${atty.name} (${atty.phone})`);
+          console.log(`Phone: VIP caller ${from} → ${atty.name} (${atty.phone})`);
           return res.type('text/xml').send(twiml(
             `<Dial timeout="30">${atty.phone}</Dial>`
           ));
@@ -6101,7 +6101,7 @@ app.post('/api/phone/inbound', async (req, res) => {
     }
   }
 
-  // Multi-attorney routing â€” check live availability status
+  // Multi-attorney routing — check live availability status
   if (clientToken && dbPool) {
     try {
       const [{ rows: attorneys }, { rows: clientRows }] = await Promise.all([
@@ -6112,25 +6112,25 @@ app.post('/api/phone/inbound', async (req, res) => {
       const firmName  = clientRows[0]?.firm_name || '';
 
       if (attorneys.length > 0) {
-        // Load plan limits â€” governs smart routing and returning client detection
+        // Load plan limits — governs smart routing and returning client detection
         const planLimits = await getClientPlanLimits(clientToken);
 
-        // Detect returning client â€” route them back to their previous attorney (Elite+ only)
+        // Detect returning client — route them back to their previous attorney (Elite+ only)
         let preferredAttyToken = null;
         if (planLimits.returning_client_routing) {
           try {
             preferredAttyToken = await checkReturningClient(from, clientToken);
-            if (preferredAttyToken) console.log(`Phone: returning client ${from} â†’ preferred attorney ${preferredAttyToken}`);
+            if (preferredAttyToken) console.log(`Phone: returning client ${from} → preferred attorney ${preferredAttyToken}`);
           } catch (_e) { /* non-fatal */ }
         }
 
-        // Check each attorney's live calendar in parallel â€” sequential fetches can exceed Twilio's 15s webhook timeout
+        // Check each attorney's live calendar in parallel — sequential fetches can exceed Twilio's 15s webhook timeout
         await Promise.all(attorneys.map(async atty => {
           if (!atty.calendar_url) return;
           try {
             const cal = await fetchCalendarStatus(atty.calendar_url);
             if (cal) atty.status = cal.status; // calendar beats the toggle
-          } catch (_e) { /* non-fatal â€” fall back to manual status */ }
+          } catch (_e) { /* non-fatal — fall back to manual status */ }
         }));
 
         // Only route live calls to intake-eligible roles (not partners/managing partners)
@@ -6147,7 +6147,7 @@ app.post('/api/phone/inbound', async (req, res) => {
             phase: 'dialing', attemptIdx: 0, attorneys: available, lang, preferredAttyToken, planLimits,
             phone: from, clientToken, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice,
           });
-          console.log(`Phone: routing ${from} â†’ ${atty.name} (${atty.phone}) [${available.length} available]`);
+          console.log(`Phone: routing ${from} → ${atty.name} (${atty.phone}) [${available.length} available]`);
           return res.type('text/xml').send(twiml(
             say(holdMsg, lang === 'es' ? VOICE_FEMALE_ES : firmVoice) +
             `<Dial timeout="10" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">${atty.phone}</Dial>`
@@ -6174,7 +6174,7 @@ app.post('/api/phone/inbound', async (req, res) => {
 
   // Single-attorney / legacy routing
   if (duringHours && forwardTo) {
-    console.log(`Phone: business hours, forwarding ${from} â†’ ${forwardTo}`);
+    console.log(`Phone: business hours, forwarding ${from} → ${forwardTo}`);
     const holdMsg = lang === 'es' ? 'Por favor espere mientras le conectamos.' : 'Please hold while we connect your call.';
     return res.type('text/xml').send(twiml(
       say(holdMsg, lang === 'es' ? VOICE_FEMALE_ES : VOICE_FEMALE) +
@@ -6192,7 +6192,7 @@ app.post('/api/phone/inbound', async (req, res) => {
   }
 });
 
-// â”€â”€ Call Status Callback â€” Twilio posts here when a call ends for any reason â”€â”€
+// ── Call Status Callback — Twilio posts here when a call ends for any reason ──
 // Set this as the "Status Callback URL" on your Twilio phone number (POST method).
 // Even if the caller hangs up after 5 seconds, they still get a text back.
 app.post('/api/phone/call-status', async (req, res) => {
@@ -6217,10 +6217,10 @@ app.post('/api/phone/call-status', async (req, res) => {
   const firmName  = session?.firmName || caller?.firmName || '';
 
   // Respect the caller's SMS consent (asked during Rachel's greeting). Only skip on an
-  // explicit "no" â€” calls that never reached the consent question keep prior behavior.
+  // explicit "no" — calls that never reached the consent question keep prior behavior.
   const consent = session?.smsConsent ?? caller?.smsConsent;
   if (consent === false) {
-    console.log(`Phone status-callback: ${status} for ...${phone.slice(-4)} â€” caller declined SMS, no text`);
+    console.log(`Phone status-callback: ${status} for ...${phone.slice(-4)} — caller declined SMS, no text`);
     return;
   }
 
@@ -6232,16 +6232,16 @@ app.post('/api/phone/call-status', async (req, res) => {
   let body;
   if (name && email) {
     const firm = firmName ? ` at ${firmName}` : '';
-    body = `Hi ${name} â€” your intake${firm} is complete. We'll follow up at ${email} within one business day. Reply STOP to opt out.`;
+    body = `Hi ${name} — your intake${firm} is complete. We'll follow up at ${email} within one business day. Reply STOP to opt out.`;
   } else if (name) {
     const firm = firmName ? ` at ${firmName}` : '';
-    body = `Hi ${name} â€” thanks for calling${firm}. We received your call and will be in touch. Reply with your email and we'll send your case summary. Reply STOP to opt out.`;
+    body = `Hi ${name} — thanks for calling${firm}. We received your call and will be in touch. Reply with your email and we'll send your case summary. Reply STOP to opt out.`;
   } else {
     const firm = firmName ? ` at ${firmName}` : '';
-    body = `Hi â€” thanks for calling${firm}. We received your call and someone will reach out to you soon. Reply with your name and we'll make sure you're taken care of. Reply STOP to opt out.`;
+    body = `Hi — thanks for calling${firm}. We received your call and someone will reach out to you soon. Reply with your name and we'll make sure you're taken care of. Reply STOP to opt out.`;
   }
 
-  console.log(`Phone status-callback: ${status} for ...${phone.slice(-4)} (${name || 'unnamed'}) â€” sending text`);
+  console.log(`Phone status-callback: ${status} for ...${phone.slice(-4)} (${name || 'unnamed'}) — sending text`);
   await sendSMS(phone, body).catch(e => console.error('Status-callback SMS error:', e.message));
 
   // Clean up
@@ -6249,7 +6249,7 @@ app.post('/api/phone/call-status', async (req, res) => {
   phoneSessions.delete(callSid);
 });
 
-// Screens the attorney before bridging â€” they must press 1 to accept.
+// Screens the attorney before bridging — they must press 1 to accept.
 // This prevents voicemail audio from playing to the waiting caller.
 app.post('/api/phone/screen-call', (req, res) => {
   const name = req.query.name || 'a client';
@@ -6271,20 +6271,20 @@ app.post('/api/phone/screen-accept', (req, res) => {
   return res.type('text/xml').send(twiml('<Hangup/>'));
 });
 
-// Media Streams transfer fallback (Â§6). The attorney was rung for ~4 rings and
-// didn't pick up (or the call failed) â€” put Rachel back on the line with the
+// Media Streams transfer fallback (§6). The attorney was rung for ~4 rings and
+// didn't pick up (or the call failed) — put Rachel back on the line with the
 // caller's session intact. THE CALL NEVER JUST DIES.
 app.post('/api/phone/stream-dial-fallback', (req, res) => {
   const status  = req.body?.DialCallStatus || '';
   const callSid = req.query.sid || '';
   console.log(`[stream] dial-fallback sid=...${callSid.slice(-6)} status=${status || '(none)'}`);
 
-  // The attorney answered and the call has run its course â€” nothing to come back to.
+  // The attorney answered and the call has run its course — nothing to come back to.
   if (status === 'completed') {
     return res.type('text/xml').send('<Response><Hangup/></Response>');
   }
 
-  // no-answer | busy | failed | canceled â†’ Rachel resumes.
+  // no-answer | busy | failed | canceled → Rachel resumes.
   const wsBase = APP_URL.startsWith('https://')
     ? APP_URL.replace('https://', 'wss://')
     : APP_URL.replace('http://', 'ws://');
@@ -6312,21 +6312,21 @@ app.post('/api/phone/dial-fallback', async (req, res) => {
 
   // 'completed' can mean: attorney answered + caller talked (genuine completion),
   // OR voicemail picked up and disconnected (false completion).
-  // Only hang up if no active session remains in holding-for-appt â€” otherwise offer scheduling.
+  // Only hang up if no active session remains in holding-for-appt — otherwise offer scheduling.
   if (dialStatus === 'completed') {
     if (!session || session.phase !== 'holding-for-appt') {
       phoneSessions.delete(callSid);
       return res.type('text/xml').send(twiml('<Hangup/>'));
     }
-    // Fall through â€” voicemail/premature disconnect; offer scheduling below
-    console.log(`Phone: dial 'completed' with live session for ${session.name} â€” treating as no-answer`);
+    // Fall through — voicemail/premature disconnect; offer scheduling below
+    console.log(`Phone: dial 'completed' with live session for ${session.name} — treating as no-answer`);
   }
 
-  // Attorney tried but unavailable â€” offer scheduling
+  // Attorney tried but unavailable — offer scheduling
   if (session?.phase === 'holding-for-appt') {
     const v = session.voice || VOICE_FEMALE;
     const attyName = session.attorneys?.find(a => a.phone)?.name || 'the attorney';
-    console.log(`Phone: ${attyName} busy (${dialStatus}) for ${session.name} â€” offering scheduling`);
+    console.log(`Phone: ${attyName} busy (${dialStatus}) for ${session.name} — offering scheduling`);
 
     // If they came from routing and we have no description yet, collect it
     if (session.apptType === 'intake' && !session.description) {
@@ -6335,14 +6335,14 @@ app.post('/api/phone/dial-fallback', async (req, res) => {
         `The attorney is unavailable right now. Briefly, what is this regarding?`, v)));
     }
 
-    // Description already captured â€” ask phone vs in-person before scheduling
+    // Description already captured — ask phone vs in-person before scheduling
     if (session.apptType === 'intake' && session.description) {
       const v2 = session.voice || VOICE_FEMALE;
       session.phase = 'appt_type_after_miss';
       return res.type('text/xml').send(twiml(gather(gatherUrl,
         P(session,
           `I was not able to reach the attorney for you right now. Would you prefer we schedule a phone consultation where we call you back, or an in-person visit to our office? Just say phone or in-person.`,
-          `No pude comunicarme con el abogado en este momento. Â¿Prefiere que programemos una consulta telefÃ³nica o una visita en persona? Solo diga telÃ©fono o en persona.`
+          `No pude comunicarme con el abogado en este momento. ¿Prefiere que programemos una consulta telefónica o una visita en persona? Solo diga teléfono o en persona.`
         ), v2)));
     }
 
@@ -6359,7 +6359,7 @@ app.post('/api/phone/dial-fallback', async (req, res) => {
     return res.type('text/xml').send(twiml(gather(gatherUrl, busyMsg + ' ' + PHONE_APPT_STEPS[0].prompt(), v)));
   }
 
-  // Sequential retry â€” pick next best-matched attorney, not just next in rotation order
+  // Sequential retry — pick next best-matched attorney, not just next in rotation order
   if (session?.phase === 'dialing') {
     const triedIds   = session.triedAttyIds || [];
     const practiceArea = session.practiceArea || 'general';
@@ -6387,7 +6387,7 @@ app.post('/api/phone/dial-fallback', async (req, res) => {
       ));
     }
 
-    // All attorneys exhausted â€” switch to AI intake
+    // All attorneys exhausted — switch to AI intake
     const tried = session.attorneys?.length || 1;
     console.log(`Phone: all ${tried} attorney(s) unavailable (${dialStatus}), starting AI intake for ${from}`);
     const v = session.voice || VOICE_FEMALE;
@@ -6411,7 +6411,7 @@ app.post('/api/phone/dial-fallback', async (req, res) => {
   res.type('text/xml').send(twiml(gather(gatherUrl, phoneIntroPrompt(''))));
 });
 
-// POST /api/phone/recording-complete â€” Twilio calls this after <Record> finishes
+// POST /api/phone/recording-complete — Twilio calls this after <Record> finishes
 app.post('/api/phone/recording-complete', async (req, res) => {
   const recordingUrl = req.body?.RecordingUrl  || '';
   const recordingSid = req.body?.RecordingSid  || '';
@@ -6423,7 +6423,7 @@ app.post('/api/phone/recording-complete', async (req, res) => {
 
   console.log(`Voicemail: ${duration}s from ${callerPhone || 'unknown'} (${callerName || 'no name'})`);
 
-  // Respond to Twilio immediately â€” thank the caller and hang up
+  // Respond to Twilio immediately — thank the caller and hang up
   res.type('text/xml').send(twiml(
     say(`Thank you${callerName ? `, ${callerName}` : ''}. Your message has been received and an attorney will get back to you as soon as possible. Goodbye.`, firmVoice) +
     '<Hangup/>'
@@ -6454,9 +6454,9 @@ app.post('/api/phone/recording-complete', async (req, res) => {
       const durLabel = mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
       const html = `<div style="font-family:-apple-system,sans-serif;max-width:540px;margin:32px auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08)">
   <div style="background:linear-gradient(135deg,#7c3aed,#6d28d9);padding:24px 32px">
-    <div style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600;letter-spacing:.5px">âš–ï¸ BRANTVALE</div>
-    <h2 style="color:#fff;margin:8px 0 4px;font-size:20px">ðŸ“ž New Voicemail</h2>
-    <p style="color:rgba(255,255,255,.8);margin:0;font-size:14px">From ${callerName || 'Unknown caller'} Â· ${callerPhone}</p>
+    <div style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600;letter-spacing:.5px">⚖️ BRANTVALE</div>
+    <h2 style="color:#fff;margin:8px 0 4px;font-size:20px">📞 New Voicemail</h2>
+    <p style="color:rgba(255,255,255,.8);margin:0;font-size:14px">From ${callerName || 'Unknown caller'} · ${callerPhone}</p>
   </div>
   <div style="padding:28px 32px">
     <table style="font-size:14px;border-collapse:collapse;width:100%">
@@ -6466,19 +6466,19 @@ app.post('/api/phone/recording-complete', async (req, res) => {
       <tr><td style="padding:8px 0;color:#6b7280">Received</td><td style="padding:8px 0;color:#111827">${new Date().toLocaleString()}</td></tr>
     </table>
     <div style="margin-top:24px">
-      <a href="${APP}/attorney/dashboard" style="display:inline-block;background:#7c3aed;color:white;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:700;font-size:14px">â–¶ Listen on Dashboard</a>
+      <a href="${APP}/attorney/dashboard" style="display:inline-block;background:#7c3aed;color:white;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:700;font-size:14px">▶ Listen on Dashboard</a>
     </div>
     <p style="margin-top:16px;font-size:12px;color:#9ca3af">Open the Voicemail tab in your attorney dashboard to listen to this message.</p>
   </div>
 </div>`;
       await sendHtmlEmail(
         atty.email,
-        `ðŸ“ž New Voicemail â€” ${callerName || callerPhone} (${durLabel})`,
+        `📞 New Voicemail — ${callerName || callerPhone} (${durLabel})`,
         html,
         `New voicemail from ${callerName || callerPhone} (${durLabel}). Listen at ${APP}/attorney/dashboard`
       );
       if (atty.phone) {
-        await sendSMS(atty.phone, `ðŸ“ž New voicemail from ${callerName || callerPhone} (${durLabel}). Listen: ${APP}/attorney/dashboard`);
+        await sendSMS(atty.phone, `📞 New voicemail from ${callerName || callerPhone} (${durLabel}). Listen: ${APP}/attorney/dashboard`);
       }
     }
   } catch (e) {
@@ -6486,7 +6486,7 @@ app.post('/api/phone/recording-complete', async (req, res) => {
   }
 });
 
-// POST /api/phone/recording-ready â€” Twilio calls this when a full-call recording is ready
+// POST /api/phone/recording-ready — Twilio calls this when a full-call recording is ready
 app.post('/api/phone/recording-ready', async (req, res) => {
   res.sendStatus(204);
   const callSid      = req.body?.CallSid          || '';
@@ -6516,7 +6516,7 @@ app.post('/api/phone/recording-ready', async (req, res) => {
   }
 });
 
-// GET /api/phone/recordings â€” list call recordings for the attorney's firm
+// GET /api/phone/recordings — list call recordings for the attorney's firm
 app.get('/api/phone/recordings', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.json([]);
   const { rows } = await dbPool.query(
@@ -6526,7 +6526,7 @@ app.get('/api/phone/recordings', requireAttorneyAuth, async (req, res) => {
   res.json(rows);
 });
 
-// GET /api/phone/recordings/:callSid/audio â€” proxy Twilio recording audio (attorney-auth)
+// GET /api/phone/recordings/:callSid/audio — proxy Twilio recording audio (attorney-auth)
 app.get('/api/phone/recordings/:callSid/audio', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).end();
   const { rows } = await dbPool.query(
@@ -6542,7 +6542,7 @@ app.get('/api/phone/recordings/:callSid/audio', requireAttorneyAuth, async (req,
   res.send(Buffer.from(ab));
 });
 
-// POST /api/phone/status â€” Twilio calls this when a call ends (configure as Status Callback URL)
+// POST /api/phone/status — Twilio calls this when a call ends (configure as Status Callback URL)
 // This is the safety net: if the call drops before intake completes, we still send an SMS.
 // Sessions are deleted when intake completes normally, so a session still present here
 // means the call ended before the flow finished.
@@ -6551,20 +6551,20 @@ app.post('/api/phone/status', async (req, res) => {
   const callStatus = req.body?.CallStatus || '';
   const from       = req.body?.From       || '';
 
-  res.sendStatus(204); // Twilio doesn't use the response body â€” reply immediately
+  res.sendStatus(204); // Twilio doesn't use the response body — reply immediately
 
   if (callStatus !== 'completed') return;
 
   const session = phoneSessions.get(callSid);
-  if (!session) return; // intake completed normally and already sent SMS â€” nothing to do
+  if (!session) return; // intake completed normally and already sent SMS — nothing to do
 
   const phone = session.phone || from;
   const name  = fullName(session) || '';
-  console.log(`Phone status: call ${callSid} ended â€” partial session for ${phone}, saving lead + sending SMS`);
+  console.log(`Phone status: call ${callSid} ended — partial session for ${phone}, saving lead + sending SMS`);
 
   phoneSessions.delete(callSid);
 
-  // Save whatever we have â€” a number without a name is still a lead.
+  // Save whatever we have — a number without a name is still a lead.
   // Fire-and-forget: this handler already replied 204, and awaiting the attorney
   // email/SMS chain here only delays the follow-up SMS below.
   if (phone && !isRestrictedLine(phone)) {
@@ -6584,19 +6584,19 @@ app.post('/api/phone/status', async (req, res) => {
   }
 
   if (!phone || isRestrictedLine(phone)) {
-    console.log(`Phone status: skipping SMS â€” ${!phone ? 'no number' : 'restricted line ' + phone}`);
+    console.log(`Phone status: skipping SMS — ${!phone ? 'no number' : 'restricted line ' + phone}`);
     return;
   }
 
   const firmLine = session.firmName ? ` from ${session.firmName}` : '';
   const greeting = name ? `Hi ${name}` : 'Hi there';
-  const body = `${greeting} â€” we didn't get to finish your intake${firmLine}. Please reply with a brief description of what you need and an attorney will follow up within one business day. Reply STOP to opt out.`;
+  const body = `${greeting} — we didn't get to finish your intake${firmLine}. Please reply with a brief description of what you need and an attorney will follow up within one business day. Reply STOP to opt out.`;
 
   const ok = await sendSMS(phone, body);
   console.log(`Phone status: follow-up SMS ${ok ? 'sent OK' : 'FAILED'} to ...${phone.slice(-4)}`);
 });
 
-// â”€â”€ Phone Route â€” does all DB routing after /api/phone/inbound responded instantly â”€â”€
+// ── Phone Route — does all DB routing after /api/phone/inbound responded instantly ──
 // Twilio calls this via <Redirect> so it has its own fresh 15-second window.
 app.post('/api/phone/route', async (req, res) => {
   const callSid     = req.query.sid || req.body?.CallSid || '';
@@ -6613,7 +6613,7 @@ app.post('/api/phone/route', async (req, res) => {
 
   const routeTimeout = setTimeout(() => {
     if (!res.headersSent) {
-      console.warn('[phone/route] Routing timeout â€” falling back to intake greeting');
+      console.warn('[phone/route] Routing timeout — falling back to intake greeting');
       const session = phoneSessions.get(callSid) || {};
       const greeting = lang === 'es' ? phoneGreetingEs(session.firmName || '') : phoneGreeting(session.firmName || '');
       if (!phoneSessions.has(callSid)) {
@@ -6641,7 +6641,7 @@ app.post('/api/phone/route', async (req, res) => {
         for (const atty of allAttorneys) {
           const vips = JSON.parse(atty.vip_phones || '[]');
           if (vips.some(v => normalizePhone(v.phone) === callerLast10)) {
-            console.log(`Phone: VIP caller ${from} â†’ ${atty.name} (${atty.phone})`);
+            console.log(`Phone: VIP caller ${from} → ${atty.name} (${atty.phone})`);
             return res.type('text/xml').send(twiml(`<Dial timeout="30">${atty.phone}</Dial>`));
           }
         }
@@ -6680,7 +6680,7 @@ app.post('/api/phone/route', async (req, res) => {
         const capacityMap = {};
         capRows.forEach(r => { capacityMap[r.claimed_by] = parseInt(r.cnt, 10); });
 
-        // â”€â”€ Cross-office overflow routing â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        // ── Cross-office overflow routing ─────────────────────────────────────
         // If a specific office was targeted but has no attorneys, check for overflow office
         let effectiveOfficeId = routeOfficeId;
         if (routeOfficeId && attorneys.length === 0) {
@@ -6697,7 +6697,7 @@ app.post('/api/phone/route', async (req, res) => {
                 [clientToken, String(ovRow.overflow_office_id)]
               );
               if (ovAttys.length > 0) {
-                console.log(`Phone: overflow ${routeOfficeId}â†’${ovRow.overflow_office_id} (${ovAttys.length} attorneys available)`);
+                console.log(`Phone: overflow ${routeOfficeId}→${ovRow.overflow_office_id} (${ovAttys.length} attorneys available)`);
                 attorneys = ovAttys;
                 effectiveOfficeId = String(ovRow.overflow_office_id);
               }
@@ -6731,9 +6731,9 @@ app.post('/api/phone/route', async (req, res) => {
           const atCapacity = (a) => a.max_concurrent_leads != null &&
             (capacityMap[a.attorney_token] || 0) >= parseInt(a.max_concurrent_leads, 10);
           const available  = firmDnd ? [] : inRotation.filter(a => a.status === 'available' && a.phone && !atCapacity(a));
-          if (firmDnd) console.log(`Phone: firm ${clientToken} is in DND mode â€” skipping live transfer`);
+          if (firmDnd) console.log(`Phone: firm ${clientToken} is in DND mode — skipping live transfer`);
           const skippedCapacity = inRotation.filter(a => a.status === 'available' && a.phone && atCapacity(a));
-          if (skippedCapacity.length) console.log(`Phone: ${skippedCapacity.length} attorney(s) skipped â€” at capacity`);
+          if (skippedCapacity.length) console.log(`Phone: ${skippedCapacity.length} attorney(s) skipped — at capacity`);
           const allUnavailable = inRotation.length === 0 || inRotation.every(a => a.status !== 'available') || firmDnd;
 
           if (duringHours && available.length > 0) {
@@ -6744,18 +6744,18 @@ app.post('/api/phone/route', async (req, res) => {
             });
             if (available.length > 1 && anySpecialized) {
               const askMsg = lang === 'es'
-                ? 'Para conectarle con el abogado mÃ¡s adecuado, Â¿puede decirme brevemente de quÃ© trata su asunto legal hoy?'
+                ? 'Para conectarle con el abogado más adecuado, ¿puede decirme brevemente de qué trata su asunto legal hoy?'
                 : 'To connect you with the right attorney, in a few words, what is your legal matter about today?';
               phoneSessions.set(callSid, {
                 phase: 'pre_routing', phone: from, lang, preferredAttyToken, planLimits,
                 clientToken, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice,
                 attorneys: available, firmName,
               });
-              console.log(`Phone: smart pre-routing ${from} â€” ${available.length} available attorneys, asking case type`);
+              console.log(`Phone: smart pre-routing ${from} — ${available.length} available attorneys, asking case type`);
               return res.type('text/xml').send(twiml(gatherF({ lang, voice: firmVoice }, gSid, askMsg)));
             }
 
-            // Single attorney or none specialized â€” pick best and dial directly
+            // Single attorney or none specialized — pick best and dial directly
             const atty = pickBestAttorney(available, 'general', lang, []) || available[0];
             timedQuery(
               `UPDATE intakeai_attorneys SET rotation_order=rotation_order+100,
@@ -6769,7 +6769,7 @@ app.post('/api/phone/route', async (req, res) => {
               lang, preferredAttyToken, planLimits,
               phone: from, clientToken, firmTz: tz, firmOpen: open, firmClose: close, voice: firmVoice,
             });
-            console.log(`Phone: routing ${from} â†’ ${atty.name} (${atty.phone}) [${available.length} available]`);
+            console.log(`Phone: routing ${from} → ${atty.name} (${atty.phone}) [${available.length} available]`);
             return res.type('text/xml').send(twiml(
               say(holdMsg, lang === 'es' ? VOICE_FEMALE_ES : firmVoice) +
               `<Dial timeout="10" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">${atty.phone}</Dial>`
@@ -6815,23 +6815,23 @@ app.post('/api/phone/gather', async (req, res) => {
   const session  = phoneSessions.get(callSid);
   const gatherUrl = `/api/phone/gather?sid=${encodeURIComponent(callSid)}`;
 
-  // Safety net â€” any unhandled error returns valid TwiML so the caller isn't dropped
+  // Safety net — any unhandled error returns valid TwiML so the caller isn't dropped
   const safeErr = (e) => {
     console.error('Phone gather error:', e?.message || e);
     if (!res.headersSent) {
       res.type('text/xml').send(twiml(
         say("I'm sorry, I ran into a technical issue. Please stay on the line.") +
-        gather(gatherUrl, "Let me try again â€” how can I help you today?", VOICE_FEMALE)
+        gather(gatherUrl, "Let me try again — how can I help you today?", VOICE_FEMALE)
       ));
     }
   };
   try {
 
   if (!session) {
-    // Session was lost (server restart mid-call). NEVER tell a caller to "call back" â€”
+    // Session was lost (server restart mid-call). NEVER tell a caller to "call back" —
     // someone may be calling from jail and only have one chance. Restart within this call.
     const from = req.body?.From || '';
-    console.log(`Phone: session missing for ${callSid} (${from}) â€” restarting intake within same call`);
+    console.log(`Phone: session missing for ${callSid} (${from}) — restarting intake within same call`);
     const recovered = {
       phase: 'intake', step: 0, phone: from, name: '', intent: '',
       caseType: '', description: '', urgency: '',
@@ -6840,30 +6840,30 @@ app.post('/api/phone/gather', async (req, res) => {
     };
     phoneSessions.set(callSid, recovered);
     return res.type('text/xml').send(twiml(
-      gather(gatherUrl, "I apologize for the interruption â€” let's continue. " + phoneGreeting(''), VOICE_FEMALE)
+      gather(gatherUrl, "I apologize for the interruption — let's continue. " + phoneGreeting(''), VOICE_FEMALE)
     ));
   }
 
   const v = session.voice || VOICE_FEMALE; // firm's chosen voice
 
-  // â”€â”€ Press-1 bypass â€” existing client / family, straight to the attorney â”€â”€â”€â”€
+  // ── Press-1 bypass — existing client / family, straight to the attorney ────
   // Only the opening greeting's gather sends digits (allowDtmf), so this can't
   // hijack a later prompt. <Dial action> is the same fallback the routed calls
-  // use: nobody answers â†’ dial-fallback drops the caller back into intake.
+  // use: nobody answers → dial-fallback drops the caller back into intake.
   if (digit) console.log(`Phone: keypress "${digit}" sid=...${String(callSid).slice(-6)} phase=${session.phase}`);
   if (digit === '1') {
     const atty = bypassAttorney(session);
     if (atty) {
       session.bypassPlaced = true;
       session.attorneys = [atty]; // dial-fallback treats this as the only one tried
-      console.log(`Phone: keypress 1 â†’ bypassing intake, transferring to ${atty.name} (${atty.phone})`);
+      console.log(`Phone: keypress 1 → bypassing intake, transferring to ${atty.name} (${atty.phone})`);
       return res.type('text/xml').send(twiml(
-        say(P(session, 'Of course â€” please hold while I connect you.', 'Por supuesto â€” por favor espere mientras le conecto.'),
+        say(P(session, 'Of course — please hold while I connect you.', 'Por supuesto — por favor espere mientras le conecto.'),
             session.lang === 'es' ? VOICE_FEMALE_ES : v) +
         `<Dial timeout="24" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">${atty.phone}</Dial>`
       ));
     }
-    // Offered but unplaceable â€” should not happen, since the line is only spoken
+    // Offered but unplaceable — should not happen, since the line is only spoken
     // when an attorney has a number. Fall through to intake rather than dead-end.
     console.warn(`Phone: keypress 1 but no attorney phone on file for "${session.firmName || '?'}"`);
   }
@@ -6871,19 +6871,19 @@ app.post('/api/phone/gather', async (req, res) => {
   // Auto-detect Spanish from first caller utterance even if they skipped the language menu
   if (!session.lang && detectSpanishSpeech(speech)) session.lang = 'es';
 
-  // â”€â”€ Empty / silence guard â€” re-ask if nothing was heard â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Empty / silence guard — re-ask if nothing was heard ──────────────────
   // Covers: caller said nothing, line noise, Twilio couldn't parse, actionOnEmptyResult
   if (!speech || speech.length < 2) {
     session.emptyCount = (session.emptyCount || 0) + 1;
     if (session.emptyCount >= 4) {
-      // Never tell a caller to call back â€” someone may be in jail with one call.
+      // Never tell a caller to call back — someone may be in jail with one call.
       // Note their number and end gracefully.
       sendPostCallSms(session.phone, session.name, session.email, session.firmName, session).catch(console.error);
       phoneSessions.delete(callSid);
       return res.type('text/xml').send(twiml(
         say(P(session,
           `I'm having trouble hearing you on this connection. I've noted your phone number and someone from our team will reach out to you shortly. You do not need to call back. Take care.`,
-          `Estoy teniendo problemas para escucharle. Hemos anotado su nÃºmero y alguien de nuestro equipo se comunicarÃ¡ con usted pronto. No necesita llamar de nuevo. CuÃ­dese.`
+          `Estoy teniendo problemas para escucharle. Hemos anotado su número y alguien de nuestro equipo se comunicará con usted pronto. No necesita llamar de nuevo. Cuídese.`
         ), session.lang === 'es' ? VOICE_FEMALE_ES : v) +
         '<Hangup/>'
       ));
@@ -6891,24 +6891,24 @@ app.post('/api/phone/gather', async (req, res) => {
     const reprompt = getCurrentPhasePrompt(session);
     const prefixes = session.lang === 'es'
       ? [
-          'No le escuchÃ© â€” permÃ­tame preguntar de nuevo. ',
-          'Sigo teniendo dificultades para escucharle. Intentemos una vez mÃ¡s. ',
-          'Una vez mÃ¡s â€” por favor hable con la mayor claridad posible. ',
+          'No le escuché — permítame preguntar de nuevo. ',
+          'Sigo teniendo dificultades para escucharle. Intentemos una vez más. ',
+          'Una vez más — por favor hable con la mayor claridad posible. ',
         ]
       : [
-          "I didn't catch that â€” let me ask again. ",
+          "I didn't catch that — let me ask again. ",
           "I'm still having trouble hearing you. Let's try once more. ",
-          "One more time â€” please speak as clearly as you can. ",
+          "One more time — please speak as clearly as you can. ",
         ];
     const prefix = prefixes[Math.min(session.emptyCount - 1, prefixes.length - 1)];
     const slotRe = slotMenuReprompt(session, gatherUrl,
-      prefix + P(session, 'Here are your options again.', 'AquÃ­ estÃ¡n sus opciones de nuevo.'));
+      prefix + P(session, 'Here are your options again.', 'Aquí están sus opciones de nuevo.'));
     if (slotRe) return res.type('text/xml').send(twiml(slotRe));
     return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, prefix + reprompt)));
   }
   session.emptyCount = 0; // reset on any real response
 
-  // â”€â”€ "Repeat that" intercept â€” caller asks Rachel to say it again â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── "Repeat that" intercept — caller asks Rachel to say it again ─────────
   // Catches: "repeat", "say that again", "what did you say", "I couldn't hear you",
   // "what?", "huh?", "come again", "can you repeat", "pardon", "again please", etc.
   if (session.phase !== 'intro') {
@@ -6917,41 +6917,41 @@ app.post('/api/phone/gather', async (req, res) => {
       || /^(what|huh|again|pardon|sorry|come again|what now|one more time)\??\.?$/.test(repeatCheck.trim());
     if (wantsRepeat) {
       const reprompt = getCurrentPhasePrompt(session);
-      const prefix = P(session, 'Of course â€” ', 'Por supuesto â€” ');
+      const prefix = P(session, 'Of course — ', 'Por supuesto — ');
       const slotRe = slotMenuReprompt(session, gatherUrl,
-        prefix + P(session, 'here are your options again.', 'aquÃ­ estÃ¡n sus opciones de nuevo.'));
+        prefix + P(session, 'here are your options again.', 'aquí están sus opciones de nuevo.'));
       if (slotRe) return res.type('text/xml').send(twiml(slotRe));
       return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, prefix + reprompt)));
     }
   }
 
-  // â”€â”€ Universal emergency intercept â€” catches "emergency" in ANY phase â”€â”€â”€â”€â”€â”€
+  // ── Universal emergency intercept — catches "emergency" in ANY phase ──────
   if (session.phase !== 'emergency_check') {
     const universalDistress = detectDistress(speech);
     if (universalDistress.emergency) {
       session.phase = 'emergency_check';
       return res.type('text/xml').send(twiml(
         gatherF(session, gatherUrl, P(session,
-          `Before we go any further â€” do you or anyone with you need emergency services right now?`,
-          `Antes de continuar â€” Â¿usted o alguien con usted necesita servicios de emergencia ahora mismo?`
+          `Before we go any further — do you or anyone with you need emergency services right now?`,
+          `Antes de continuar — ¿usted o alguien con usted necesita servicios de emergencia ahora mismo?`
         ))
       ));
     }
   }
 
-  // â”€â”€ Pre-routing: caller told us their legal matter â€” classify, validate, dial best match â”€â”€
+  // ── Pre-routing: caller told us their legal matter — classify, validate, dial best match ──
   if (session.phase === 'pre_routing') {
     const available  = session.attorneys || [];
     const callerLang = session.lang || 'en';
 
-    // 1. Urgency bypass â€” arrested, tonight, emergency â†’ skip classification delay, dial fastest
+    // 1. Urgency bypass — arrested, tonight, emergency → skip classification delay, dial fastest
     const { urgent: isUrgent } = detectUrgency(speech);
     if (isUrgent) {
       const urgentBest = pickBestAttorney(available, 'general', callerLang, []);
       if (urgentBest?.phone) {
         const urgentMsg = callerLang === 'es'
-          ? 'Entiendo, esto es urgente â€” le conecto ahora mismo.'
-          : 'Understood, this sounds urgent â€” connecting you right now.';
+          ? 'Entiendo, esto es urgente — le conecto ahora mismo.'
+          : 'Understood, this sounds urgent — connecting you right now.';
         if (dbPool && urgentBest.id) {
           dbPool.query(
             `UPDATE intakeai_attorneys SET rotation_order=rotation_order+100,
@@ -6963,7 +6963,7 @@ app.post('/api/phone/gather', async (req, res) => {
           ...session, phase: 'dialing', attemptIdx: 0,
           practiceArea: 'urgent', triedAttyIds: [urgentBest.id],
         });
-        console.log(`Phone: URGENT bypass ${session.phone} â†’ ${urgentBest.name} [score=${urgentBest._score}]`);
+        console.log(`Phone: URGENT bypass ${session.phone} → ${urgentBest.name} [score=${urgentBest._score}]`);
         return res.type('text/xml').send(twiml(
           say(urgentMsg, callerLang === 'es' ? VOICE_FEMALE_ES : v) +
           `<Dial timeout="10" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">${urgentBest.phone}</Dial>`
@@ -6974,21 +6974,21 @@ app.post('/api/phone/gather', async (req, res) => {
     // 2. Classify practice area from speech
     const practiceArea = classifyPracticeArea(speech);
 
-    // 3. Vague answer â€” if too short or unclassifiable and we haven't asked a follow-up yet, ask once more
+    // 3. Vague answer — if too short or unclassifiable and we haven't asked a follow-up yet, ask once more
     const wordCount = speech.trim().split(/\s+/).length;
     if (practiceArea === 'general' && wordCount < 5 && !session.preRoutingRetry) {
       session.preRoutingRetry = true;
       const clarifyMsg = callerLang === 'es'
-        ? 'Claro. Â¿Se trata de un asunto penal, familiar como divorcio, lesiÃ³n personal, o algo mÃ¡s?'
+        ? 'Claro. ¿Se trata de un asunto penal, familiar como divorcio, lesión personal, o algo más?'
         : 'Of course. Is this a criminal matter, a family issue like divorce or custody, a personal injury or accident, or something else?';
       return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, clarifyMsg)));
     }
 
-    // 4. Pick best attorney â€” respects specialization, language, capacity, win rate
+    // 4. Pick best attorney — respects specialization, language, capacity, win rate
     const best = pickBestAttorney(available, practiceArea, callerLang, []);
 
     if (!best || !best.phone) {
-      // No attorney available â€” fall back to standard intake with description pre-filled
+      // No attorney available — fall back to standard intake with description pre-filled
       phoneSessions.set(callSid, {
         ...session, phase: 'intake', step: 0, name: '', description: speech,
         apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone',
@@ -7009,27 +7009,27 @@ app.post('/api/phone/gather', async (req, res) => {
     }
 
     const holdMsg = callerLang === 'es'
-      ? 'Perfecto, le conectarÃ© con el abogado indicado ahora mismo.'
-      : 'Perfect â€” connecting you with the right attorney right now.';
+      ? 'Perfecto, le conectaré con el abogado indicado ahora mismo.'
+      : 'Perfect — connecting you with the right attorney right now.';
 
     phoneSessions.set(callSid, {
       ...session, phase: 'dialing', attemptIdx: 0,
       practiceArea,        // stored so fallback retries can re-score remaining attorneys
       triedAttyIds: [best.id],
     });
-    console.log(`Phone: smart-matched ${session.phone} â†’ ${best.name} (${best.phone}) [area=${practiceArea}, score=${best._score}, lang=${callerLang}]`);
+    console.log(`Phone: smart-matched ${session.phone} → ${best.name} (${best.phone}) [area=${practiceArea}, score=${best._score}, lang=${callerLang}]`);
     return res.type('text/xml').send(twiml(
       say(holdMsg, callerLang === 'es' ? VOICE_FEMALE_ES : v) +
       `<Dial timeout="10" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">${best.phone}</Dial>`
     ));
   }
 
-  // â”€â”€ Emergency safety check â€” triggered any time alarming words are heard â”€â”€
+  // ── Emergency safety check — triggered any time alarming words are heard ──
   if (session.phase === 'emergency_check') {
     const lower = speech.toLowerCase();
     const saysNo  = /\bno\b|\bnot\b|\bdon'?t\b|\bnope\b|\bi'?m fine\b|\bwe'?re okay\b/.test(lower);
     const directEmergency = /\b911\b|ambulance|dying|not breathing|bleeding badly|heart attack|stroke|on fire/.test(lower);
-    // Only route to 911 if they explicitly confirm â€” not if they just say "no I need a lawyer"
+    // Only route to 911 if they explicitly confirm — not if they just say "no I need a lawyer"
     const confirmed911 = directEmergency || (!saysNo && /\byes\b|\byeah\b|\byep\b/.test(lower));
 
     if (confirmed911) {
@@ -7037,18 +7037,18 @@ app.post('/api/phone/gather', async (req, res) => {
       return res.type('text/xml').send(twiml(
         say(P(session,
           `Please hang up right now and call 911. Your safety is the only thing that matters. Please stay safe. We will be here when you are ready.`,
-          `Por favor cuelgue ahora mismo y llame al 911. Su seguridad es lo Ãºnico que importa. MantÃ©ngase a salvo. Estaremos aquÃ­ cuando estÃ© listo.`
+          `Por favor cuelgue ahora mismo y llame al 911. Su seguridad es lo único que importa. Manténgase a salvo. Estaremos aquí cuando esté listo.`
         ), session.lang === 'es' ? VOICE_FEMALE_ES : v) +
         '<Hangup/>'
       ));
     }
 
-    // They don't need 911 â€” now listen to the rest of what they said for intent
+    // They don't need 911 — now listen to the rest of what they said for intent
     const { urgent } = detectUrgency(speech);
     const wantsAttorney = /\battorney\b|\blawyer\b|\bspeak\b|\btalk\b|\btonight\b|\bright now\b|\burgent\b|\basap\b|\btoday\b|\bneed to\b|\bconnect\b/.test(lower);
 
     if (wantsAttorney || urgent) {
-      // They want to reach an attorney â€” treat as urgent and offer connection
+      // They want to reach an attorney — treat as urgent and offer connection
       const FALLBACK_EC = { name: 'an attorney', phone: '+18302012262' };
       const dialableEC = findSmartAttorney(session);
       session.phase = 'urgency-check';
@@ -7057,7 +7057,7 @@ app.post('/api/phone/gather', async (req, res) => {
       ));
     }
 
-    // No specific intent expressed â€” warm routing
+    // No specific intent expressed — warm routing
     session.phase = 'routing';
     const safeResponse = `I am glad you are safe. Take a breath. You called the right place and I am going to make sure you get the help you need. ${PHONE_ROUTING_PROMPT(session.name)}`;
     return res.type('text/xml').send(twiml(gather(gatherUrl, safeResponse, v)));
@@ -7077,7 +7077,7 @@ app.post('/api/phone/gather', async (req, res) => {
   }
 
 
-  // â”€â”€ Contact-confirm: verify best contact method â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Contact-confirm: verify best contact method ───────────────────────────
   if (session.phase === 'contact-confirm') {
     const lowerCC = speech.toLowerCase();
     const isNo = /\bno\b|\bnope\b|\bdifferent\b|\banother\b|\bother\b|\bchange\b|\bnot really\b|\bnot that\b|\bsomeone else\b/.test(lowerCC);
@@ -7087,18 +7087,18 @@ app.post('/api/phone/gather', async (req, res) => {
       session.phase = 'contact-collect';
       return res.type('text/xml').send(twiml(
         gatherF(session, gatherUrl, P(session,
-          `No problem. What's the best way to reach you â€” a different phone number, email address, or a mailing address?`,
-          `Sin problema. Â¿CuÃ¡l es la mejor forma de contactarle â€” un nÃºmero de telÃ©fono diferente, correo electrÃ³nico, o direcciÃ³n postal?`
+          `No problem. What's the best way to reach you — a different phone number, email address, or a mailing address?`,
+          `Sin problema. ¿Cuál es la mejor forma de contactarle — un número de teléfono diferente, correo electrónico, o dirección postal?`
         ))
       ));
     }
 
-    // Yes (or unclear â€” assume yes), proceed to routing
+    // Yes (or unclear — assume yes), proceed to routing
     session.phoneIsTheirs = true;
     return routingQuestion(session, gatherUrl, v);
   }
 
-  // â”€â”€ Contact-collect: if they give real contact info store it; otherwise ask for mailing address â”€â”€
+  // ── Contact-collect: if they give real contact info store it; otherwise ask for mailing address ──
   if (session.phase === 'contact-collect') {
     const hasPhone   = /\d{7,}|\d{3}[-.\s]\d{3}[-.\s]\d{4}/.test(speech);
     const hasEmail   = /@/.test(speech);
@@ -7110,26 +7110,26 @@ app.post('/api/phone/gather', async (req, res) => {
       return routingQuestion(session, gatherUrl, v);
     }
 
-    // Nothing actionable â€” they said they don't have email/phone, ask for mailing address
+    // Nothing actionable — they said they don't have email/phone, ask for mailing address
     session.phase = 'address-collect';
     return res.type('text/xml').send(twiml(
       gather(gatherUrl, `Could I get a mailing address or P.O. Box where we can send correspondence to you?`, v)
     ));
   }
 
-  // â”€â”€ Address-collect: store mailing address then route â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Address-collect: store mailing address then route ────────────────────
   if (session.phase === 'address-collect') {
     session.preferredContact = speech;
     console.log(`Phone: mailing address for ${session.name}: ${speech}`);
     return routingQuestion(session, gatherUrl, v);
   }
 
-  // â”€â”€ Hours-route: during hours â†’ dial chosen person; after hours â†’ schedule â”€â”€
+  // ── Hours-route: during hours → dial chosen person; after hours → schedule ──
   if (session.phase === 'hours-route') {
     const lowerHR = speech.toLowerCase();
 
     if (!session.duringHours) {
-      // After hours â€” pick phone or in-person then schedule
+      // After hours — pick phone or in-person then schedule
       const wantsPhoneHR = /phone|call|call back|by phone/.test(lowerHR);
       session.apptType = wantsPhoneHR ? 'phone' : 'in-person';
       session.phase    = 'appointment';
@@ -7144,7 +7144,7 @@ app.post('/api/phone/gather', async (req, res) => {
       return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_APPT_STEPS[0].prompt(), v)));
     }
 
-    // During hours â€” find matching attorney/paralegal or fall back to first available
+    // During hours — find matching attorney/paralegal or fall back to first available
     let targetAtty = null;
     if (session.attorneys?.length) {
       // Try to match by name or role mentioned
@@ -7157,7 +7157,7 @@ app.post('/api/phone/gather', async (req, res) => {
       if (!targetAtty) targetAtty = session.attorneys.find(a => a.phone);
     }
     if (!targetAtty) {
-      // No attorney configured â€” go straight to scheduling
+      // No attorney configured — go straight to scheduling
       session.phase = 'appointment';
       session.step  = 0;
       return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_APPT_STEPS[0].prompt(), v)));
@@ -7174,7 +7174,7 @@ app.post('/api/phone/gather', async (req, res) => {
     ));
   }
 
-  // â”€â”€ Description: collect brief reason after no answer â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Description: collect brief reason after no answer ────────────────────────
   if (session.phase === 'description') {
     session.description = speech;
     session.apptMatter  = speech;
@@ -7184,13 +7184,13 @@ app.post('/api/phone/gather', async (req, res) => {
     if (distressD.emergency) {
       session.phase = 'emergency_check';
       return res.type('text/xml').send(twiml(
-        gather(gatherUrl, `I want to make sure you are safe â€” do you or anyone with you need emergency services right now?`, v)
+        gather(gatherUrl, `I want to make sure you are safe — do you or anyone with you need emergency services right now?`, v)
       ));
     }
 
     // Urgency keyword scan
     const { urgent, keywords } = detectUrgency(speech);
-    console.log(`Phone: urgency check for ${session.name} â€” urgent=${urgent} keywords=${keywords.join(',')}`);
+    console.log(`Phone: urgency check for ${session.name} — urgent=${urgent} keywords=${keywords.join(',')}`);
 
     if (urgent) {
       session.phase = 'urgency-check';
@@ -7200,16 +7200,16 @@ app.post('/api/phone/gather', async (req, res) => {
       ));
     }
 
-    // Not urgent â€” ask phone vs in-person before scheduling
+    // Not urgent — ask phone vs in-person before scheduling
     session.phase = 'appt_type_after_miss';
     return res.type('text/xml').send(twiml(gather(gatherUrl,
       P(session,
         `Thank you. Would you prefer a phone consultation where we call you back, or an in-person visit to our office? Just say phone or in-person.`,
-        `Gracias. Â¿Prefiere una consulta telefÃ³nica o una visita en persona? Solo diga telÃ©fono o en persona.`
+        `Gracias. ¿Prefiere una consulta telefónica o una visita en persona? Solo diga teléfono o en persona.`
       ), v)));
   }
 
-  // â”€â”€ Urgency-check: caller says yes/no to after-hours attorney contact â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Urgency-check: caller says yes/no to after-hours attorney contact ────────
   if (session.phase === 'urgency-check') {
     const lowerUC = speech.toLowerCase();
     const wantsContact = /yes|yeah|please|do|try|go ahead|sure|absolutely/.test(lowerUC);
@@ -7228,10 +7228,10 @@ app.post('/api/phone/gather', async (req, res) => {
       ));
     }
 
-    // No â€” schedule callback instead
+    // No — schedule callback instead
     session.apptType = 'phone';
     session.phase    = 'appointment';
-    session.step     = 0;  // apptMatter already captured â€” step-0 pick handler jumps straight to email
+    session.step     = 0;  // apptMatter already captured — step-0 pick handler jumps straight to email
     const slotsUC = fixedSlots(session);
     session.availableSlots = slotsUC;
     if (slotsUC.length > 0) {
@@ -7241,9 +7241,9 @@ app.post('/api/phone/gather', async (req, res) => {
     return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_APPT_STEPS[0].prompt(), v)));
   }
 
-  // â”€â”€ Intro: collect caller's name â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Intro: collect caller's name ──────────────────────────────────────────
   if (session.phase === 'intro') {
-    // â”€â”€ Name-variant confirm: caller confirmed/corrected spelling â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── Name-variant confirm: caller confirmed/corrected spelling ────────────
     if (session.phase === 'intro' && session.nameVariantPending) {
       const lower = speech.toLowerCase();
       const confirmed = /\byes\b|\byeah\b|\byep\b|\bcorrect\b|\bright\b|\bthat.?s right\b/.test(lower);
@@ -7254,10 +7254,10 @@ app.post('/api/phone/gather', async (req, res) => {
         delete session.nameVariantPending;
         delete session.nameVariantOptions;
       } else if (denied) {
-        // Always go to letter-by-letter spelling â€” first name first, then last name
+        // Always go to letter-by-letter spelling — first name first, then last name
         session.nameVariantPending = 'spelling_first';
         return res.type('text/xml').send(twiml(gather(gatherUrl,
-          `No problem â€” let's get this right. Please spell your first name, one letter at a time.`, v
+          `No problem — let's get this right. Please spell your first name, one letter at a time.`, v
         )));
       } else if (session.nameVariantPending === 'spelling_first') {
         const parsedFirst = parseLetterStrict(speech).trim();
@@ -7269,7 +7269,7 @@ app.post('/api/phone/gather', async (req, res) => {
           const lastSpelledPlain = session.lastName.toUpperCase().split('').join('. ');
           return res.type('text/xml').send(twiml(
             gatherF(session, gatherUrl,
-              `Got it â€” ${session.name}. Now your last name â€” is that ${lastSpelledPlain}? Say yes, or say no to correct it.`
+              `Got it — ${session.name}. Now your last name — is that ${lastSpelledPlain}? Say yes, or say no to correct it.`
             )
           ));
         }
@@ -7283,7 +7283,7 @@ app.post('/api/phone/gather', async (req, res) => {
         } else {
           session.nameVariantPending = 'spelling_last';
           return res.type('text/xml').send(twiml(gather(gatherUrl,
-            `No problem â€” please spell your last name, one letter at a time.`, v
+            `No problem — please spell your last name, one letter at a time.`, v
           )));
         }
       } else if (session.nameVariantPending === 'spelling_last') {
@@ -7302,7 +7302,7 @@ app.post('/api/phone/gather', async (req, res) => {
         delete session.nameVariantPending;
         delete session.nameVariantOptions;
       } else {
-        // Caller said something other than yes/no â€” treat it as their corrected name
+        // Caller said something other than yes/no — treat it as their corrected name
         const altName = speech.trim().split(/\s+/)[0];
         if (altName && altName.length >= 2 && !/\b(yes|no|nope|yeah|correct)\b/.test(lower)) {
           session.name = altName.charAt(0).toUpperCase() + altName.slice(1).toLowerCase();
@@ -7315,10 +7315,10 @@ app.post('/api/phone/gather', async (req, res) => {
       if (distressNV.emergency) {
         session.phase = 'emergency_check';
         return res.type('text/xml').send(twiml(
-          gather(gatherUrl, `Before anything else â€” are you or anyone with you in immediate danger right now?`, v)
+          gather(gatherUrl, `Before anything else — are you or anyone with you in immediate danger right now?`, v)
         ));
       }
-      // Skip mobile_check â€” assume mobile (SMS capable) for everyone and go straight to routing.
+      // Skip mobile_check — assume mobile (SMS capable) for everyone and go straight to routing.
       session.hasSms = true;
       session.phase  = 'routing';
       return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, PHONE_ROUTING_PROMPT(session.name))));
@@ -7341,7 +7341,7 @@ app.post('/api/phone/gather', async (req, res) => {
     if (distress.emergency) {
       session.phase = 'emergency_check';
       return res.type('text/xml').send(twiml(
-        gather(gatherUrl, `Before anything else â€” are you or anyone with you in immediate danger right now? Do you need emergency services?`, v)
+        gather(gatherUrl, `Before anything else — are you or anyone with you in immediate danger right now? Do you need emergency services?`, v)
       ));
     }
 
@@ -7356,7 +7356,7 @@ app.post('/api/phone/gather', async (req, res) => {
       const altListText = alternatives.slice(0, 2).join(' or ');
       return res.type('text/xml').send(twiml(
         gatherF(session, gatherUrl,
-          `I have ${fullName}. Some names sound similar â€” is the first name ${firstName}, or could it be ${altListText}? Say yes if ${firstName} is correct, or say no to spell it out.`
+          `I have ${fullName}. Some names sound similar — is the first name ${firstName}, or could it be ${altListText}? Say yes if ${firstName} is correct, or say no to spell it out.`
         )
       ));
     }
@@ -7368,10 +7368,10 @@ app.post('/api/phone/gather', async (req, res) => {
     ));
   }
 
-  // mobile_check phase removed â€” assume SMS capable, already handled above
+  // mobile_check phase removed — assume SMS capable, already handled above
 
-  // â”€â”€ Post-miss appointment type: ask phone vs in-person after attorney unavailable â”€â”€
-  // Same detection as appt_type_select but skips re-dialing â€” goes straight to scheduling.
+  // ── Post-miss appointment type: ask phone vs in-person after attorney unavailable ──
+  // Same detection as appt_type_select but skips re-dialing — goes straight to scheduling.
   if (session.phase === 'appt_type_after_miss') {
     const lower = speech.toLowerCase();
     const pickedPhone    = /phone|call.*back|by phone|over.*phone|tele|telephone/.test(lower);
@@ -7381,7 +7381,7 @@ app.post('/api/phone/gather', async (req, res) => {
       return res.type('text/xml').send(twiml(
         gather(gatherUrl, P(session,
           `I didn't catch that. Would you prefer a phone consultation where we call you back, or an in-person visit to our office? Please say phone or in-person.`,
-          `No le escuchÃ© bien. Â¿Prefiere una consulta telefÃ³nica o una visita en persona? Por favor diga telÃ©fono o en persona.`
+          `No le escuché bien. ¿Prefiere una consulta telefónica o una visita en persona? Por favor diga teléfono o en persona.`
         ), v)
       ));
     }
@@ -7401,7 +7401,7 @@ app.post('/api/phone/gather', async (req, res) => {
     return res.type('text/xml').send(twiml(gather(gatherUrl, firstStep.prompt(), v)));
   }
 
-  // â”€â”€ Appointment type selection: caller says "phone" or "in-person" â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Appointment type selection: caller says "phone" or "in-person" ──────────
   if (session.phase === 'appt_type_select') {
     const lower = speech.toLowerCase();
     const pickedPhone    = /phone|call.*back|by phone|over.*phone|tele|telephone/.test(lower);
@@ -7411,7 +7411,7 @@ app.post('/api/phone/gather', async (req, res) => {
       return res.type('text/xml').send(twiml(
         gather(gatherUrl, P(session,
           `I'm sorry, I didn't catch that. Would you prefer a phone consultation, or an in-person visit to the office? Please say phone or in-person.`,
-          `Lo siento, no le escuchÃ© bien. Â¿Prefiere una consulta por telÃ©fono o una visita en persona? Por favor diga telÃ©fono o en persona.`
+          `Lo siento, no le escuché bien. ¿Prefiere una consulta por teléfono o una visita en persona? Por favor diga teléfono o en persona.`
         ), v)
       ));
     }
@@ -7428,7 +7428,7 @@ app.post('/api/phone/gather', async (req, res) => {
       return res.type('text/xml').send(twiml(
         say(P(session,
           `${session.apptType === 'phone' ? "Great, we'll set up a phone consultation for you." : "Perfect, let's get you scheduled for an in-person visit."} Please hold while I check availability.`,
-          `${session.apptType === 'phone' ? 'Perfecto, coordinaremos una consulta telefÃ³nica.' : 'Perfecto, coordinaremos una visita en persona.'} Un momento por favor.`
+          `${session.apptType === 'phone' ? 'Perfecto, coordinaremos una consulta telefónica.' : 'Perfecto, coordinaremos una visita en persona.'} Un momento por favor.`
         ), v) +
         `<Dial timeout="15" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">` +
         `<Number url="${screenUrlAts}" method="POST">${dialableAttyAts.phone}</Number>` +
@@ -7436,7 +7436,7 @@ app.post('/api/phone/gather', async (req, res) => {
       ));
     }
 
-    // No attorney phone â€” go straight to scheduling
+    // No attorney phone — go straight to scheduling
     session.phase = 'appointment';
     session.step  = 0;
     const slotsAts = fixedSlots(session);
@@ -7449,7 +7449,7 @@ app.post('/api/phone/gather', async (req, res) => {
     return res.type('text/xml').send(twiml(gather(gatherUrl, PHONE_APPT_STEPS[0].prompt(), v)));
   }
 
-  // â”€â”€ Routing: speak with attorney, schedule phone or in-person appointment â”€â”€
+  // ── Routing: speak with attorney, schedule phone or in-person appointment ──
   if (session.phase === 'routing') {
     session.intent = speech;
     const lower = speech.toLowerCase();
@@ -7468,17 +7468,17 @@ app.post('/api/phone/gather', async (req, res) => {
     const wantsSpeakNow    = /speak|talk|attorney|lawyer|someone|representative|live person|right now|now|connect/.test(lower);
     const wantsAppt = wantsPhoneAppt || wantsInPersonAppt;
 
-    // Any attorney with a phone â€” try to connect regardless of status toggle.
+    // Any attorney with a phone — try to connect regardless of status toggle.
     // Fallback number used if no attorney is configured in the DB.
     const FALLBACK_ATTORNEY = { name: 'an attorney', phone: '+18302653957' };
     const dialableAtty = findSmartAttorney(session);
 
-    // Caller wants to speak with someone live â†’ try to connect immediately
+    // Caller wants to speak with someone live → try to connect immediately
     if (wantsSpeakNow && !wantsAppt && dialableAtty) {
       session.phase    = 'holding-for-appt';
       session.apptType = 'intake';
       const screenUrl  = `${APP_URL}/api/phone/screen-call?name=${encodeURIComponent(session.name || 'a client')}`;
-      console.log(`Phone: ${session.name} wants to speak with attorney â€” trying live connect with ${dialableAtty.name} (${dialableAtty.phone})`);
+      console.log(`Phone: ${session.name} wants to speak with attorney — trying live connect with ${dialableAtty.name} (${dialableAtty.phone})`);
       return res.type('text/xml').send(twiml(
         say(`Of course, ${session.name}. Please hold for just a moment while I check if the attorney is available right now.`, v) +
         `<Dial timeout="15" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">` +
@@ -7488,13 +7488,13 @@ app.post('/api/phone/gather', async (req, res) => {
     }
 
     if (wantsAppt) {
-      // Always ask explicitly â€” never auto-pick appointment type
+      // Always ask explicitly — never auto-pick appointment type
       if (!wantsPhoneAppt || !wantsInPersonAppt) {
         session.phase = 'appt_type_select';
         return res.type('text/xml').send(twiml(
           gather(gatherUrl, P(session,
             `Would you prefer a phone consultation where we call you back, or an in-person visit to our office? Just say phone or in-person.`,
-            `Â¿Prefiere una consulta telefÃ³nica donde le llamemos, o una visita en persona a nuestra oficina? Solo diga telÃ©fono o en persona.`
+            `¿Prefiere una consulta telefónica donde le llamemos, o una visita en persona a nuestra oficina? Solo diga teléfono o en persona.`
           ), v)
         ));
       }
@@ -7504,7 +7504,7 @@ app.post('/api/phone/gather', async (req, res) => {
       if (dialableAtty) {
         session.phase = 'holding-for-appt';
         const screenUrl = `${APP_URL}/api/phone/screen-call?name=${encodeURIComponent(session.name || 'a client')}`;
-        console.log(`Phone: ${session.name} wants ${session.apptType} â€” trying live connect with ${dialableAtty.name} (${dialableAtty.phone})`);
+        console.log(`Phone: ${session.name} wants ${session.apptType} — trying live connect with ${dialableAtty.name} (${dialableAtty.phone})`);
         return res.type('text/xml').send(twiml(
           say(`Of course, ${session.name}. Please hold for just a moment while I check if the attorney is available to speak with you right now.`, v) +
           `<Dial timeout="15" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">` +
@@ -7513,7 +7513,7 @@ app.post('/api/phone/gather', async (req, res) => {
         ));
       }
 
-      // No attorney phone on file â€” go straight to scheduling
+      // No attorney phone on file — go straight to scheduling
       session.phase = 'appointment';
       session.step  = 0;
       const slots = fixedSlots(session);
@@ -7534,7 +7534,7 @@ app.post('/api/phone/gather', async (req, res) => {
     }
   }
 
-  // â”€â”€ Mid-call pivot: caller changes their mind during intake or appointment â”€â”€
+  // ── Mid-call pivot: caller changes their mind during intake or appointment ──
   if (session.phase === 'intake' || session.phase === 'appointment') {
     const lowerPivot = speech.toLowerCase();
 
@@ -7557,14 +7557,14 @@ app.post('/api/phone/gather', async (req, res) => {
       session.apptType = 'intake';
       const screenUrlP = `${APP_URL}/api/phone/screen-call?name=${encodeURIComponent(session.name || 'a client')}`;
       return res.type('text/xml').send(twiml(
-        say(`Of course, ${session.name}. Let me check if an attorney is available right now â€” please hold.`, v) +
+        say(`Of course, ${session.name}. Let me check if an attorney is available right now — please hold.`, v) +
         `<Dial timeout="15" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">` +
         `<Number url="${screenUrlP}" method="POST">${dialableAttyPivot.phone}</Number>` +
         `</Dial>`
       ));
     }
 
-    // For type switches â€” just restart scheduling with the new type, no dialing needed
+    // For type switches — just restart scheduling with the new type, no dialing needed
     if (pivotPhone || pivotPerson) {
       const newType = pivotPhone ? 'phone' : 'in-person';
       const label   = pivotPhone ? 'phone consultation' : 'in-person visit';
@@ -7577,14 +7577,14 @@ app.post('/api/phone/gather', async (req, res) => {
       if (!session.availableSlots?.length) session.availableSlots = fixedSlots(session);
       if (session.availableSlots?.length > 0) {
         return res.type('text/xml').send(twiml(slotMenuGather(session, gatherUrl,
-          `No problem â€” switching to a ${label}.`, session.availableSlots)));
+          `No problem — switching to a ${label}.`, session.availableSlots)));
       }
       return res.type('text/xml').send(twiml(gather(gatherUrl,
-        `No problem â€” switching to a ${label}. ${PHONE_APPT_STEPS[0].prompt()}`, v)));
+        `No problem — switching to a ${label}. ${PHONE_APPT_STEPS[0].prompt()}`, v)));
     }
   }
 
-  // â”€â”€ Intake: message + details for attorney follow-up â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Intake: message + details for attorney follow-up ─────────────────────
   if (session.phase === 'intake') {
     const steps = getPhoneIntakeSteps(session);
     const currentField = steps[session.step]?.field;
@@ -7594,8 +7594,8 @@ app.post('/api/phone/gather', async (req, res) => {
     if (distress.emergency) {
       session.phase = 'emergency_check';
       return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, P(session,
-        `I want to stop for a moment â€” do you or anyone with you need emergency services right now?`,
-        `Quiero detenerme un momento â€” Â¿usted o alguien con usted necesita servicios de emergencia ahora mismo?`
+        `I want to stop for a moment — do you or anyone with you need emergency services right now?`,
+        `Quiero detenerme un momento — ¿usted o alguien con usted necesita servicios de emergencia ahora mismo?`
       ))));
     }
 
@@ -7605,7 +7605,7 @@ app.post('/api/phone/gather', async (req, res) => {
         session.email = '';
         const skipMsg = P(session,
           `That is perfectly okay. ${contactClosingPhrase(session)} Your information has been sent to the attorneys and someone will be in touch soon. You are in good hands. Take care.`,
-          `EstÃ¡ bien. Su informaciÃ³n ha sido enviada a los abogados y alguien se comunicarÃ¡ con usted pronto. EstÃ¡ en buenas manos. CuÃ­dese.`
+          `Está bien. Su información ha sido enviada a los abogados y alguien se comunicará con usted pronto. Está en buenas manos. Cuídese.`
         );
         phoneSessions.delete(callSid);
         sendPostCallSms(session.phone, session.name, '', session.firmName, session).catch(console.error);
@@ -7621,17 +7621,17 @@ app.post('/api/phone/gather', async (req, res) => {
       const nameNote = emailNameNote(parsed, session);
       return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, P(session,
         `I have your email as: ${spelled}.${nameNote} Is that correct? Say yes or no.`,
-        `Tengo su correo como: ${spelled}. Â¿Es correcto? Diga sÃ­ o no.`
+        `Tengo su correo como: ${spelled}. ¿Es correcto? Diga sí o no.`
       ))));
     }
 
-    // Garbled / too-short answer for substantive fields â€” re-ask before saving
+    // Garbled / too-short answer for substantive fields — re-ask before saving
     const MIN_LEN = { caseType: 3, description: 5, urgency: 2, name: 2 };
     const minLen = MIN_LEN[currentField] || 2;
     if (speech.length < minLen) {
-      const reprompt = steps[session.step]?.prompt(session) || P(session, "Could you say that again?", "Â¿PodrÃ­a repetir eso?");
+      const reprompt = steps[session.step]?.prompt(session) || P(session, "Could you say that again?", "¿Podría repetir eso?");
       return res.type('text/xml').send(twiml(gatherF(session, gatherUrl,
-        P(session, "I didn't quite catch that. ", "No escuchÃ© bien. ") + reprompt
+        P(session, "I didn't quite catch that. ", "No escuché bien. ") + reprompt
       )));
     }
 
@@ -7643,7 +7643,7 @@ app.post('/api/phone/gather', async (req, res) => {
       const score  = scoreIntake(session);
       const urgent = score >= 8;
       const summary =
-        `New Brantvale Phone Lead (score: ${score}/10${urgent ? ' â€” URGENT' : ''})\n` +
+        `New Brantvale Phone Lead (score: ${score}/10${urgent ? ' — URGENT' : ''})\n` +
         `Name:        ${fullName(session)}\n` +
         `Case Type:   ${session.caseType}\n` +
         `Description: ${session.description}\n` +
@@ -7652,16 +7652,16 @@ app.post('/api/phone/gather', async (req, res) => {
         `Email:       ${session.email}\n` +
         `Source:      ${session.source || 'phone'}\n` +
         `Time:        ${new Date().toLocaleString()}`;
-      console.log('\nâ”€â”€ PHONE LEAD â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€\n' + summary + '\nâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€');
+      console.log('\n── PHONE LEAD ──────────────────\n' + summary + '\n────────────────────────────────');
       // Fire-and-forget. saveLead() sends an email and an SMS per attorney with no
       // timeout of its own; awaiting it left the caller in silence until the whole
-      // chain finished â€” and when Resend 403s the send falls through to SMTP, which
+      // chain finished — and when Resend 403s the send falls through to SMTP, which
       // can stall for a long time. Rachel says her closing line first; the lead saves
       // and the attorneys get alerted on their own time. Same pattern as
       // streamCompleteShell(). The watchdog logs if it wedges; the caller never waits.
       const leadName = fullName(session);
       const slow = setTimeout(
-        () => console.error(`[phone] saveLead STILL PENDING after 30s for ${leadName || 'unknown'} â€” check Resend/SMTP/Twilio`),
+        () => console.error(`[phone] saveLead STILL PENDING after 30s for ${leadName || 'unknown'} — check Resend/SMTP/Twilio`),
         30000
       );
       saveLead({
@@ -7682,12 +7682,12 @@ app.post('/api/phone/gather', async (req, res) => {
       const holidaySuffix = holiday ? ` ${holiday}!` : '';
       const closing = urgent
         ? P(session,
-            `Thank you, ${session.name}. I have flagged your case as urgent. An attorney will reach out to you as soon as possible â€” please keep your phone nearby. You did the right thing by calling.${holidaySuffix} Take care.`,
-            `Gracias, ${session.name}. He marcado su caso como urgente. Un abogado se comunicarÃ¡ con usted lo antes posible â€” por favor mantenga su telÃ©fono cerca. Hizo lo correcto al llamar.${holidaySuffix} CuÃ­dese.`
+            `Thank you, ${session.name}. I have flagged your case as urgent. An attorney will reach out to you as soon as possible — please keep your phone nearby. You did the right thing by calling.${holidaySuffix} Take care.`,
+            `Gracias, ${session.name}. He marcado su caso como urgente. Un abogado se comunicará con usted lo antes posible — por favor mantenga su teléfono cerca. Hizo lo correcto al llamar.${holidaySuffix} Cuídese.`
           )
         : P(session,
             `Thank you, ${session.name}. Everything has been sent to the attorneys and someone will follow up with you within one business day. You are in good hands.${holidaySuffix} Take care.`,
-            `Gracias, ${session.name}. Todo ha sido enviado a los abogados y alguien se comunicarÃ¡ con usted dentro de un dÃ­a hÃ¡bil. EstÃ¡ en buenas manos.${holidaySuffix} CuÃ­dese.`
+            `Gracias, ${session.name}. Todo ha sido enviado a los abogados y alguien se comunicará con usted dentro de un día hábil. Está en buenas manos.${holidaySuffix} Cuídese.`
           );
       return res.type('text/xml').send(twiml(say(closing, session.lang === 'es' ? VOICE_FEMALE_ES : v) + '<Hangup/>'));
     }
@@ -7701,19 +7701,19 @@ app.post('/api/phone/gather', async (req, res) => {
     ));
   }
 
-  // â”€â”€ Email confirm: read back parsed email and ask yes/no â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Email confirm: read back parsed email and ask yes/no ──────────────────
   if (session.phase === 'email_confirm') {
     const lower     = speech.toLowerCase();
     const confirmed = /\b(yes|yeah|yep|correct|right|that.?s right|sure|good|perfect|uh.?huh|affirmative)\b/.test(lower);
     const denied    = !confirmed && /\b(no|nope|wrong|incorrect|that.?s wrong|not right|change|different|try again)\b/.test(lower);
 
     if (confirmed) {
-      // â”€â”€ Intake completion â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+      // ── Intake completion ─────────────────────────────────────────────────
       if (session.emailPhaseReturn === 'intake') {
         const score  = scoreIntake(session);
         const urgent = score >= 8;
         const summary =
-          `New Brantvale Phone Lead (score: ${score}/10${urgent ? ' â€” URGENT' : ''})\n` +
+          `New Brantvale Phone Lead (score: ${score}/10${urgent ? ' — URGENT' : ''})\n` +
           `Name:        ${fullName(session)}\n` +
           `Case Type:   ${session.caseType}\n` +
           `Description: ${session.description}\n` +
@@ -7722,8 +7722,8 @@ app.post('/api/phone/gather', async (req, res) => {
           `Email:       ${session.email}\n` +
           `Source:      ${session.source || 'phone'}\n` +
           `Time:        ${new Date().toLocaleString()}`;
-        console.log('\nâ”€â”€ PHONE LEAD â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€\n' + summary + '\nâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€');
-        // Fire-and-forget â€” saveLead sends emails/SMS which can take 10+ seconds.
+        console.log('\n── PHONE LEAD ──────────────────\n' + summary + '\n────────────────────────────────');
+        // Fire-and-forget — saveLead sends emails/SMS which can take 10+ seconds.
         // Respond to Twilio immediately so the call doesn't time out.
         saveLead({
           client_token: session.clientToken, name: fullName(session), phone: session.phone,
@@ -7740,18 +7740,18 @@ app.post('/api/phone/gather', async (req, res) => {
         const holidaySuffix = holiday ? ` ${holiday}!` : '';
         const closing = urgent
           ? P(session,
-              `Thank you, ${session.name}. I have flagged your case as urgent. An attorney will reach out to you as soon as possible â€” please keep your phone nearby. You did the right thing by calling.${holidaySuffix} Take care.`,
-              `Gracias, ${session.name}. He marcado su caso como urgente. Un abogado se comunicarÃ¡ con usted lo antes posible â€” por favor mantenga su telÃ©fono cerca. Hizo lo correcto al llamar.${holidaySuffix} CuÃ­dese.`
+              `Thank you, ${session.name}. I have flagged your case as urgent. An attorney will reach out to you as soon as possible — please keep your phone nearby. You did the right thing by calling.${holidaySuffix} Take care.`,
+              `Gracias, ${session.name}. He marcado su caso como urgente. Un abogado se comunicará con usted lo antes posible — por favor mantenga su teléfono cerca. Hizo lo correcto al llamar.${holidaySuffix} Cuídese.`
             )
           : P(session,
               `Thank you, ${session.name}. Everything has been sent to the attorneys and someone will follow up with you within one business day. You are in good hands.${holidaySuffix} Take care.`,
-              `Gracias, ${session.name}. Todo ha sido enviado a los abogados y alguien se comunicarÃ¡ con usted dentro de un dÃ­a hÃ¡bil. EstÃ¡ en buenas manos.${holidaySuffix} CuÃ­dese.`
+              `Gracias, ${session.name}. Todo ha sido enviado a los abogados y alguien se comunicará con usted dentro de un día hábil. Está en buenas manos.${holidaySuffix} Cuídese.`
             );
         return res.type('text/xml').send(twiml(say(closing, session.lang === 'es' ? VOICE_FEMALE_ES : v) + '<Hangup/>'));
       }
-      // â”€â”€ Appointment completion â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+      // ── Appointment completion ────────────────────────────────────────────
       if (session.emailPhaseReturn === 'appointment') {
-        console.log(`\nâ”€â”€ APPOINTMENT ${session.apptSlot ? 'BOOKED' : 'REQUEST'} â”€â”€\nName: ${fullName(session)} | Slot: ${session.apptDay} | Matter: ${session.apptMatter}\n`);
+        console.log(`\n── APPOINTMENT ${session.apptSlot ? 'BOOKED' : 'REQUEST'} ──\nName: ${fullName(session)} | Slot: ${session.apptDay} | Matter: ${session.apptMatter}\n`);
         saveLead({
           client_token: session.clientToken, name: fullName(session), phone: session.phone,
           email: session.email, appt_day: session.apptDay, appt_time: session.apptTime,
@@ -7766,41 +7766,41 @@ app.post('/api/phone/gather', async (req, res) => {
         const holiday = getHolidayGreeting();
         const holidaySuffix = holiday ? ` ${holiday}!` : '';
         const apptTypeLabel = session.apptType === 'phone'
-          ? P(session, 'phone consultation', 'consulta telefÃ³nica')
+          ? P(session, 'phone consultation', 'consulta telefónica')
           : P(session, 'appointment', 'cita');
         const slotConfirm = session.apptSlot
           ? P(session,
               `Your ${apptTypeLabel} is confirmed for ${session.apptDay}. A calendar invitation will be sent to ${session.email}.`,
-              `Su ${apptTypeLabel} estÃ¡ confirmada para ${session.apptDay}. Se enviarÃ¡ una invitaciÃ³n de calendario a ${session.email}.`
+              `Su ${apptTypeLabel} está confirmada para ${session.apptDay}. Se enviará una invitación de calendario a ${session.email}.`
             )
           : P(session,
               `Your ${apptTypeLabel} request for ${session.apptDay || 'the time you requested'} has been submitted. Someone will confirm with you at ${session.email} shortly.`,
-              `Su solicitud de ${apptTypeLabel} para ${session.apptDay || 'el horario solicitado'} ha sido enviada. Alguien le confirmarÃ¡ a ${session.email} en breve.`
+              `Su solicitud de ${apptTypeLabel} para ${session.apptDay || 'el horario solicitado'} ha sido enviada. Alguien le confirmará a ${session.email} en breve.`
             );
         const closingLine = session.apptType === 'phone'
-          ? P(session, `We will call you at your number on file at that time.`, `Le llamaremos al nÃºmero que tenemos registrado en ese momento.`)
+          ? P(session, `We will call you at your number on file at that time.`, `Le llamaremos al número que tenemos registrado en ese momento.`)
           : P(session, `We look forward to meeting you.`, `Esperamos conocerle pronto.`);
         return res.type('text/xml').send(twiml(
-          say(`${P(session, 'Thank you', 'Gracias')}, ${session.name}. ${slotConfirm} ${closingLine}${holidaySuffix} ${P(session, 'Take care.', 'CuÃ­dese.')}`, session.lang === 'es' ? VOICE_FEMALE_ES : v) + '<Hangup/>'
+          say(`${P(session, 'Thank you', 'Gracias')}, ${session.name}. ${slotConfirm} ${closingLine}${holidaySuffix} ${P(session, 'Take care.', 'Cuídese.')}`, session.lang === 'es' ? VOICE_FEMALE_ES : v) + '<Hangup/>'
         ));
       }
     }
 
-    // Not confirmed â€” one more spelling attempt, then send text
+    // Not confirmed — one more spelling attempt, then send text
     if ((session.emailAttempts || 1) < 2) {
       session.emailAttempts = 2;
       session.phase = 'email_respell';
       return res.type('text/xml').send(twiml(
         gatherSpell(session, gatherUrl, P(session,
-          `No problem â€” one more try. Please spell each letter slowly with a pause between them. For example: S... H... A... N... O... N, at, icloud, dot, com.`,
-          `Sin problema â€” un intento mÃ¡s. Deletree cada letra lentamente con una pausa entre ellas.`
+          `No problem — one more try. Please spell each letter slowly with a pause between them. For example: S... H... A... N... O... N, at, icloud, dot, com.`,
+          `Sin problema — un intento más. Deletree cada letra lentamente con una pausa entre ellas.`
         ))
       ));
     }
     session.email = '';
     const canSms1 = !!(TWILIO_SID && TWILIO_TOKEN && TWILIO_FROM) && session.hasSms !== false;
     const skipMsg = canSms1
-      ? `That is perfectly okay. We are sending you a short link by text â€” just tap it to add your email and we will include it in your file. ` +
+      ? `That is perfectly okay. We are sending you a short link by text — just tap it to add your email and we will include it in your file. ` +
         (session.emailPhaseReturn === 'appointment'
           ? `Your appointment request has been received. We look forward to speaking with you. Take care.`
           : `Your information has been sent and someone will be in touch soon. You are in good hands. Take care.`)
@@ -7815,13 +7815,13 @@ app.post('/api/phone/gather', async (req, res) => {
     return res.type('text/xml').send(twiml(say(skipMsg, v) + '<Hangup/>'));
   }
 
-  // â”€â”€ Email retry: one more attempt after first confirmation failed â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Email retry: one more attempt after first confirmation failed ─────────
   if (session.phase === 'email_retry') {
     if (noEmailDetected(speech)) {
       session.email = '';
       const canSmsR = !!(TWILIO_SID && TWILIO_TOKEN && TWILIO_FROM) && session.hasSms !== false;
       const skipMsgR = canSmsR
-        ? `That is perfectly okay. We are sending you a short link by text â€” just tap it to add your email. ` +
+        ? `That is perfectly okay. We are sending you a short link by text — just tap it to add your email. ` +
           (session.emailPhaseReturn === 'appointment'
             ? `Your appointment request has been received. We look forward to speaking with you. Take care.`
             : `Your information has been sent to the attorneys and someone will be in touch soon. You are in good hands. Take care.`)
@@ -7843,19 +7843,19 @@ app.post('/api/phone/gather', async (req, res) => {
     const spelledR = readEmail(parsedR);
     return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, P(session,
       `I have your email as: ${spelledR}. Is that correct? Say yes or no.`,
-      `Tengo su correo como: ${spelledR}. Â¿Es correcto? Diga sÃ­ o no.`
+      `Tengo su correo como: ${spelledR}. ¿Es correcto? Diga sí o no.`
     ))));
   }
 
-  // â”€â”€ Email respell: letter-by-letter third attempt â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Email respell: letter-by-letter third attempt ─────────────────────────
   // Uses gatherSpell (default STT, no enhanced) so letters aren't auto-corrected to words.
-  // Uses parseLetterStrict to map individual letter sounds (teeâ†’t, essâ†’s, etc.)
+  // Uses parseLetterStrict to map individual letter sounds (tee→t, ess→s, etc.)
   if (session.phase === 'email_respell') {
     if (noEmailDetected(speech)) {
       session.email = '';
       const canSmsRS = !!(TWILIO_SID && TWILIO_TOKEN && TWILIO_FROM) && session.hasSms !== false;
       const skipMsgRS = canSmsRS
-        ? `That is perfectly okay. We are sending you a short link by text â€” just tap it and type your email address. ` +
+        ? `That is perfectly okay. We are sending you a short link by text — just tap it and type your email address. ` +
           (session.emailPhaseReturn === 'appointment'
             ? `Your appointment request has been received. We look forward to speaking with you. Take care.`
             : `Your information has been sent and someone will be in touch soon. You are in good hands. Take care.`)
@@ -7877,11 +7877,11 @@ app.post('/api/phone/gather', async (req, res) => {
     const spelledRS = readEmail(parsedRS);
     return res.type('text/xml').send(twiml(gatherF(session, gatherUrl, P(session,
       `I have your email as: ${spelledRS}. Is that correct? Say yes or no.`,
-      `Tengo su correo como: ${spelledRS}. Â¿Es correcto? Diga sÃ­ o no.`
+      `Tengo su correo como: ${spelledRS}. ¿Es correcto? Diga sí o no.`
     ))));
   }
 
-  // â”€â”€ Appointment: schedule in-person visit â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Appointment: schedule in-person visit ─────────────────────────────────
   if (session.phase === 'appointment') {
     const hasSlots = !!(session.availableSlots?.length);
 
@@ -7903,7 +7903,7 @@ app.post('/api/phone/gather', async (req, res) => {
         }
         session.step = 1;
         return res.type('text/xml').send(twiml(gather(gatherUrl,
-          `Perfect! I have you down for ${chosen.label}. In a few words, what will this appointment be about â€” for example, a car accident, injury case, or divorce?`,
+          `Perfect! I have you down for ${chosen.label}. In a few words, what will this appointment be about — for example, a car accident, injury case, or divorce?`,
           v
         )));
       }
@@ -7914,7 +7914,7 @@ app.post('/api/phone/gather', async (req, res) => {
           "Almost done. Please spell your email address one letter at a time so I can send your calendar invitation.")));
       }
       if (session.step === 2) {
-        // Email step â€” parse, confirm, then complete from email_confirm
+        // Email step — parse, confirm, then complete from email_confirm
         if (noEmailDetected(speech)) {
           session.email = '';
           const skipMsg = `That is perfectly okay. ${contactClosingPhrase(session)} Your appointment request has been received. We look forward to speaking with you. Take care.`;
@@ -7933,13 +7933,13 @@ app.post('/api/phone/gather', async (req, res) => {
         const apptNameNote = emailNameNote(parsed, session);
         return res.type('text/xml').send(twiml(
           gather(gatherUrl,
-            `Got it. Let me read that back â€” ${spelled}.${apptNameNote} Is that correct? Say yes or no.`, v)
+            `Got it. Let me read that back — ${spelled}.${apptNameNote} Is that correct? Say yes or no.`, v)
         ));
       }
     } else {
       // Free-form fallback (no calendar connected or fully booked)
       const steps = PHONE_APPT_STEPS;
-      // Skip apptMatter step if already captured â€” return immediately to ask the next question
+      // Skip apptMatter step if already captured — return immediately to ask the next question
       if (steps[session.step]?.field === 'apptMatter' && session.apptMatter) {
         session.step += 1;
         const skipToStep = steps[session.step];
@@ -7971,7 +7971,7 @@ app.post('/api/phone/gather', async (req, res) => {
         const freeNameNote = emailNameNote(parsed, session);
         return res.type('text/xml').send(twiml(
           gather(gatherUrl,
-            `Got it. Let me read that back â€” ${spelled}.${freeNameNote} Is that correct? Say yes or no.`, v)
+            `Got it. Let me read that back — ${spelled}.${freeNameNote} Is that correct? Say yes or no.`, v)
         ));
       }
       session[steps[session.step].field] = speech;
@@ -7991,7 +7991,7 @@ app.post('/api/phone/gather', async (req, res) => {
   } catch (e) { safeErr(e); }
 });
 
-// â”€â”€ Connector fire engine â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Connector fire engine ─────────────────────────────────────────────────────
 async function fireConnectors(clientToken, lead) {
   if (!dbPool || !clientToken) return;
   try {
@@ -8035,7 +8035,7 @@ async function fireConnectors(clientToken, lead) {
         if (connector.api_key) headers['Authorization'] = `Bearer ${connector.api_key}`;
         const resp = await fetch(connector.url, { method: 'POST', headers, body, signal: AbortSignal.timeout(8000) });
         await dbPool.query(`UPDATE intakeai_connectors SET last_status=$1, last_fired_at=NOW() WHERE id=$2`, [resp.status, connector.id]);
-        console.log(`Connector [${connector.label || connector.platform}]: ${connector.url} â†’ ${resp.status}`);
+        console.log(`Connector [${connector.label || connector.platform}]: ${connector.url} → ${resp.status}`);
       } catch (err) {
         await dbPool.query(`UPDATE intakeai_connectors SET last_status=0, last_fired_at=NOW() WHERE id=$1`, [connector.id]).catch(() => {});
         console.error(`Connector failed [${connector.label}]: ${err.message}`);
@@ -8046,7 +8046,7 @@ async function fireConnectors(clientToken, lead) {
   }
 }
 
-// â”€â”€ Inbound connector â€” receive leads from Lawyers.com, Martindale-Nolo, Avvo, FindLaw â”€â”€
+// ── Inbound connector — receive leads from Lawyers.com, Martindale-Nolo, Avvo, FindLaw ──
 // Each platform sends a slightly different format; this endpoint normalizes all of them.
 app.post('/api/connectors/inbound/:clientToken', async (req, res) => {
   res.sendStatus(200); // reply immediately so the platform doesn't retry
@@ -8068,7 +8068,7 @@ app.post('/api/connectors/inbound/:clientToken', async (req, res) => {
   const source      = b.source     || req.headers['x-source'] || 'external';
 
   if (!phone && !email) {
-    console.log(`Inbound connector: no phone or email â€” skipping`);
+    console.log(`Inbound connector: no phone or email — skipping`);
     return;
   }
 
@@ -8084,13 +8084,13 @@ app.post('/api/connectors/inbound/:clientToken', async (req, res) => {
       source,
       attorneys:   attorneys.rows || [],
     });
-    console.log(`Inbound connector: lead saved for ${clientToken} from ${source} â€” ${name || phone}`);
+    console.log(`Inbound connector: lead saved for ${clientToken} from ${source} — ${name || phone}`);
   } catch (e) {
     console.error('Inbound connector error:', e.message);
   }
 });
 
-// â”€â”€ Connector management API â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Connector management API ──────────────────────────────────────────────────
 app.get('/api/connectors', requireAttorneyAuth, async (req, res) => {
   try {
     const { rows } = await dbPool.query(
@@ -8155,7 +8155,7 @@ app.post('/api/connectors/:id/test', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Save Lead & Alert Attorneys â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Save Lead & Alert Attorneys ───────────────────────────────────────────────
 async function saveLead(leadData) {
   const APP = process.env.APP_URL || 'https://www.brantvale.com';
   const leadToken = generateToken(16);
@@ -8197,7 +8197,7 @@ async function saveLead(leadData) {
       );
       // Log lead creation to activity timeline
       logLeadActivity(leadToken, leadData.client_token, 'created',
-        `Lead received via ${leadData.source || 'phone'}${leadData.case_type ? ` Â· ${leadData.case_type}` : ''}`,
+        `Lead received via ${leadData.source || 'phone'}${leadData.case_type ? ` · ${leadData.case_type}` : ''}`,
         { source: leadData.source, case_type: leadData.case_type }
       ).catch(() => {});
 
@@ -8253,18 +8253,18 @@ async function saveLead(leadData) {
 
       // Fire all outbound connectors (webhooks, Zapier, Clio, etc.)
       fireConnectors(leadData.client_token, lead).catch(() => {});
-      // Fire outbound webhooks â€” lead.created
+      // Fire outbound webhooks — lead.created
       fireWebhooks(leadData.client_token, 'lead.created', {
         lead_token: leadToken, caller_name: lead.caller_name, caller_phone: lead.caller_phone,
         caller_email: lead.caller_email, case_type: lead.case_type, caller_state: lead.caller_state,
         source: lead.source, status: lead.attorney_status || 'new', created_at: lead.created_at,
       }).catch(() => {});
-      // In-app notification â€” new lead
+      // In-app notification — new lead
       pushNotification({
         clientToken: leadData.client_token,
         type: 'new_lead',
         title: `New lead: ${leadData.name || 'Unknown caller'}`,
-        body: leadData.case_type ? `${leadData.case_type}${leadData.caller_state ? ' Â· ' + leadData.caller_state : ''}` : undefined,
+        body: leadData.case_type ? `${leadData.case_type}${leadData.caller_state ? ' · ' + leadData.caller_state : ''}` : undefined,
         link: `/leads/${leadToken}`,
         leadToken,
         metadata: { source: leadData.source },
@@ -8289,7 +8289,7 @@ async function saveLead(leadData) {
         lead.reasoning_conf        = reasoning.confidence;
         lead.reasoning_expl        = reasoning.explanation;
       }
-    } catch { /* reasoning failed â€” alert continues without it */ }
+    } catch { /* reasoning failed — alert continues without it */ }
   }
 
   // Send calendar invite to client if a real slot was booked
@@ -8306,15 +8306,15 @@ async function saveLead(leadData) {
     });
   }
 
-  // Alert attorneys with HTML email buttons â€” respecting firm hierarchy
+  // Alert attorneys with HTML email buttons — respecting firm hierarchy
   const attorneys = leadData.attorneys || [];
   if (attorneys.length > 0 && dbPool) {
     const urgent = (lead.score || 5) >= 8;
     // Filter by role: in-rotation always get alerts; partners only on urgent; managing partners never
     const eligible = attorneys.filter(a => {
       const role = a.role || 'associate';
-      if (SILENT_ROLES.has(role)) return false;           // managing partner â€” dashboard only
-      if (URGENT_ROLES.has(role) && !urgent) return false; // partner â€” urgent leads only
+      if (SILENT_ROLES.has(role)) return false;           // managing partner — dashboard only
+      if (URGENT_ROLES.has(role) && !urgent) return false; // partner — urgent leads only
       return true;
     });
     // If caller requested a specific attorney, only alert that one (regardless of role)
@@ -8328,10 +8328,10 @@ async function saveLead(leadData) {
       const { html, text } = buildLeadAlertEmail({ lead, attorney: atty, APP });
       const urgent = (lead.score || 5) >= 8;
       const subj = leadData.appt_slot
-        ? `ðŸ“… Appointment Booked â€” ${lead.name} (${lead.appt_day || ''})`
+        ? `📅 Appointment Booked — ${lead.name} (${lead.appt_day || ''})`
         : urgent
-          ? `ðŸš¨ URGENT â€” ${lead.name} needs help now (${lead.case_type || lead.appt_matter || 'appointment'})`
-          : `New ${lead.source === 'appointment' ? 'Appointment Request' : 'Lead'} â€” ${lead.name}`;
+          ? `🚨 URGENT — ${lead.name} needs help now (${lead.case_type || lead.appt_matter || 'appointment'})`
+          : `New ${lead.source === 'appointment' ? 'Appointment Request' : 'Lead'} — ${lead.name}`;
       // Attach .ics to attorney email too so they can add it to their calendar
       await sendHtmlEmail(atty.email, subj, html, text, icsAttachment || []);
 
@@ -8347,11 +8347,11 @@ async function saveLead(leadData) {
       if (atty.phone) {
         const claim = `Claim: ${APP}/claim/${leadToken}/${atty.attorney_token}`;
         const smsText = lead.attorneySmsDetail
-          // Rachel's calls: one richer notification â€” name, callback #, reason, time.
-          ? `${urgent ? 'ðŸš¨ URGENT lead' : 'New lead'} â€” ${lead.name}. Call back: ${lead.phone || 'no number'}. Reason: ${lead.case_type || 'not stated'}.${lead.callTime ? ` Time: ${lead.callTime}.` : ''} ${claim}`
+          // Rachel's calls: one richer notification — name, callback #, reason, time.
+          ? `${urgent ? '🚨 URGENT lead' : 'New lead'} — ${lead.name}. Call back: ${lead.phone || 'no number'}. Reason: ${lead.case_type || 'not stated'}.${lead.callTime ? ` Time: ${lead.callTime}.` : ''} ${claim}`
           : urgent
-            ? `ðŸš¨ URGENT Brantvale lead â€” ${lead.name} (${lead.case_type}). ${claim}`
-            : `New lead â€” ${lead.name}. Call: ${lead.phone || 'no phone'}. ${claim}`;
+            ? `🚨 URGENT Brantvale lead — ${lead.name} (${lead.case_type}). ${claim}`
+            : `New lead — ${lead.name}. Call: ${lead.phone || 'no phone'}. ${claim}`;
         await sendSMS(atty.phone, smsText);
       }
     }
@@ -8359,10 +8359,10 @@ async function saveLead(leadData) {
     // Fallback: no attorney list, notify owner
     const fallbackAtty = { attorney_token: 'owner', name: 'Owner', email: NOTIFY_EMAIL };
     const { html, text } = buildLeadAlertEmail({ lead, attorney: fallbackAtty, APP });
-    await sendHtmlEmail(NOTIFY_EMAIL, `New Brantvale Lead â€” ${lead.name}`, html, text);
+    await sendHtmlEmail(NOTIFY_EMAIL, `New Brantvale Lead — ${lead.name}`, html, text);
     const ownerSms = lead.urgency === 'urgent' || lead.urgency === 'time_sensitive'
-      ? `ðŸš¨ URGENT Brantvale lead â€” ${lead.name} (${lead.case_type || 'unknown'}). Phone: ${lead.phone || 'none'}.`
-      : `ðŸ“‹ New Brantvale lead â€” ${lead.name} (${lead.case_type || 'unknown'}). Phone: ${lead.phone || 'none'}.`;
+      ? `🚨 URGENT Brantvale lead — ${lead.name} (${lead.case_type || 'unknown'}). Phone: ${lead.phone || 'none'}.`
+      : `📋 New Brantvale lead — ${lead.name} (${lead.case_type || 'unknown'}). Phone: ${lead.phone || 'none'}.`;
     await sendSMS(OWNER_PHONE, ownerSms);
   }
 
@@ -8374,7 +8374,7 @@ async function saveLead(leadData) {
   return leadToken;
 }
 
-// â”€â”€ Intelligence Engine â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Intelligence Engine ───────────────────────────────────────────────────────
 // Firm Knowledge Brain + Confidence Scoring + Review Queue + Decision Log.
 // Every intake decision is scored, logged, and queued for human review when
 // confidence is below the threshold or a rule flag is triggered.
@@ -8464,10 +8464,10 @@ function buildRulesContext(rules) {
     keyword_alert:       'Alert Keywords',
     custom:              'Other Firm Rules',
   };
-  const lines = ['=== FIRM RULES â€” apply these to every intake decision ==='];
+  const lines = ['=== FIRM RULES — apply these to every intake decision ==='];
   for (const [cat, catRules] of Object.entries(grouped)) {
     lines.push(`\n${LABELS[cat] || cat}:`);
-    catRules.forEach(r => lines.push(`  â€¢ ${r}`));
+    catRules.forEach(r => lines.push(`  • ${r}`));
   }
   return lines.join('\n');
 }
@@ -8585,7 +8585,7 @@ async function scoreAndLogLead(lead, clientToken) {
   }
 }
 
-// â”€â”€ Intelligence API: Firm Rules â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Intelligence API: Firm Rules ──────────────────────────────────────────────
 app.get('/api/firm/rules', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.json({ rules: [] });
   try {
@@ -8641,7 +8641,7 @@ app.delete('/api/firm/rules/:id', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Intelligence API: Review Queue â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Intelligence API: Review Queue ────────────────────────────────────────────
 app.get('/api/firm/review-queue', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.json({ items: [], pending: 0 });
   try {
@@ -8673,7 +8673,7 @@ app.patch('/api/firm/review-queue/:id', requireAttorneyAuth, async (req, res) =>
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Intelligence API: Decision Log â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Intelligence API: Decision Log ────────────────────────────────────────────
 app.get('/api/firm/decision-log', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.json({ decisions: [] });
   try {
@@ -8685,8 +8685,8 @@ app.get('/api/firm/decision-log', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Lead Escalation Timer â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// Runs every 60 seconds â€” escalates unclaimed leads to the next attorney in rotation
+// ── Lead Escalation Timer ──────────────────────────────────────────────────────
+// Runs every 60 seconds — escalates unclaimed leads to the next attorney in rotation
 setInterval(async () => {
   if (!dbPool) return;
   try {
@@ -8721,26 +8721,26 @@ setInterval(async () => {
 
       const APP = process.env.APP_URL || 'https://www.brantvale.com';
       const { html, text } = buildLeadAlertEmail({ lead, attorney: next, APP });
-      const subj = `â° Unclaimed Lead â€” ${lead.name} (${lead.case_type || 'appointment'}) â€” escalated`;
+      const subj = `⏰ Unclaimed Lead — ${lead.name} (${lead.case_type || 'appointment'}) — escalated`;
       await sendHtmlEmail(next.email, subj, html, text);
-      if (next.phone) await sendSMS(next.phone, `Unclaimed lead â€” ${lead.name}. Claim: ${APP}/claim/${lead.lead_token}/${next.attorney_token}`);
+      if (next.phone) await sendSMS(next.phone, `Unclaimed lead — ${lead.name}. Claim: ${APP}/claim/${lead.lead_token}/${next.attorney_token}`);
       await dbPool.query(
         `INSERT INTO intakeai_lead_alerts (lead_token, attorney_token, escalation_step) VALUES ($1,$2,$3)`,
         [lead.lead_token, next.attorney_token, alertedTokens.size]
       );
-      console.log(`Escalation: lead ${lead.lead_token} â†’ ${next.name}`);
+      console.log(`Escalation: lead ${lead.lead_token} → ${next.name}`);
     }
   } catch (e) {
     console.error('Escalation timer error:', e.message);
   }
 }, 60_000);
 
-// â”€â”€ Onboarding â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Onboarding ───────────────────────────────────────────────────────────────
 // Roles that receive all lead notifications (full intake rotation)
 const INTAKE_ROLES  = new Set(['associate', 'senior_associate', 'of_counsel', 'paralegal']);
 // Roles notified only for urgent leads (score >= 80)
 const URGENT_ROLES  = new Set(['partner']);
-// Roles that get dashboard access only â€” no lead alerts, not in call rotation
+// Roles that get dashboard access only — no lead alerts, not in call rotation
 const SILENT_ROLES  = new Set(['managing_partner']);
 
 app.post('/api/onboarding/save', async (req, res) => {
@@ -8753,7 +8753,7 @@ app.post('/api/onboarding/save', async (req, res) => {
     attorneys: attorneysInput,
   } = req.body || {};
 
-  // Normalize to an array â€” support both old single-attorney and new multi-attorney format
+  // Normalize to an array — support both old single-attorney and new multi-attorney format
   const attorneys = Array.isArray(attorneysInput) && attorneysInput.length > 0
     ? attorneysInput
     : [{ name: attorneyName || firmName, email: attorneyEmail, phone: attorneyPhone || '', role: 'associate', calendarUrl: calendarUrl || '' }];
@@ -8790,9 +8790,9 @@ app.post('/api/onboarding/save', async (req, res) => {
           upgrade_to: upgradeTo,
         });
       }
-      // Starter is self-serve â€” no AI intake management
+      // Starter is self-serve — no AI intake management
       if (plan === 'starter') {
-        console.log(`Onboard: Starter plan â€” dashboard-only, no AI intake management for ${firmName}`);
+        console.log(`Onboard: Starter plan — dashboard-only, no AI intake management for ${firmName}`);
       }
 
       // Create attorney records for each person
@@ -8823,26 +8823,26 @@ app.post('/api/onboarding/save', async (req, res) => {
           }[role] || 'Attorney';
           const welcomeHtml = `<div style="font-family:-apple-system,sans-serif;max-width:520px;margin:32px auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08)">
   <div style="background:linear-gradient(135deg,#7c3aed,#6d28d9);padding:28px 32px">
-    <div style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600">âš–ï¸ BRANTVALE</div>
+    <div style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600">⚖️ BRANTVALE</div>
     <h2 style="color:#fff;margin:8px 0 4px;font-size:20px">Welcome to Brantvale, ${atty.name || 'there'}!</h2>
-    <p style="color:rgba(255,255,255,.8);margin:0;font-size:14px">${firmName} Â· ${roleLabel}</p>
+    <p style="color:rgba(255,255,255,.8);margin:0;font-size:14px">${firmName} · ${roleLabel}</p>
   </div>
   <div style="padding:28px 32px">
     <p style="font-size:15px;color:#111827">You've been added to your firm's Brantvale account.</p>
     <p style="color:#374151;font-size:14px;line-height:1.6">Click below to set your password and access your attorney dashboard, where you'll see client leads and manage your availability.</p>
     <div style="margin:24px 0;text-align:center">
-      <a href="${APP}/attorney/set-password?token=${resetToken}" style="display:inline-block;background:#7c3aed;color:white;padding:14px 32px;border-radius:10px;text-decoration:none;font-weight:700;font-size:15px">Set My Password â†’</a>
+      <a href="${APP}/attorney/set-password?token=${resetToken}" style="display:inline-block;background:#7c3aed;color:white;padding:14px 32px;border-radius:10px;text-decoration:none;font-weight:700;font-size:15px">Set My Password →</a>
     </div>
     <p style="font-size:12px;color:#9ca3af">This link expires in 48 hours. If it expires, contact your firm administrator.</p>
     ${i === 0 ? `<hr style="border:none;border-top:1px solid #f3f4f6;margin:20px 0">
     <p style="font-size:13px;font-weight:600;color:#374151">Your Status Page</p>
-    <p style="font-size:13px;color:#6b7280">Bookmark this on your phone â€” tap it to set yourself Available, In Court, or Out of Office:</p>
+    <p style="font-size:13px;color:#6b7280">Bookmark this on your phone — tap it to set yourself Available, In Court, or Out of Office:</p>
     <p style="font-size:13px"><a href="${APP}/status/${attyToken}" style="color:#7c3aed">${APP}/status/${attyToken}</a></p>` : ''}
   </div>
 </div>`;
           sendHtmlEmail(
             atty.email,
-            `Welcome to Brantvale â€” Set your password`,
+            `Welcome to Brantvale — Set your password`,
             welcomeHtml,
             `Welcome to Brantvale! Set your password here: ${APP}/attorney/set-password?token=${resetToken}`,
           ).catch(e => console.error('Welcome email error:', e.message));
@@ -8907,7 +8907,7 @@ app.post('/api/onboarding/save', async (req, res) => {
             console.error('[square] Subscription start error:', e.message);
           }
         } else if (!planVarId) {
-          console.warn(`[square] No plan variation ID for "${plan}" â€” card saved, subscription deferred. Add SQUARE_PLAN_${(plan || '').toUpperCase()} to Railway.`);
+          console.warn(`[square] No plan variation ID for "${plan}" — card saved, subscription deferred. Add SQUARE_PLAN_${(plan || '').toUpperCase()} to Railway.`);
         }
       }
     } catch (e) {
@@ -8964,12 +8964,12 @@ app.post('/api/onboarding/save', async (req, res) => {
     }
   }
 
-  // Send confirmation email â€” enterprise gets a custom inquiry response; others get setup details
+  // Send confirmation email — enterprise gets a custom inquiry response; others get setup details
   if (primaryAtty.email) {
     if (plan === 'enterprise') {
       const enterpriseHtml = `<div style="font-family:-apple-system,sans-serif;max-width:520px;margin:32px auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08)">
   <div style="background:linear-gradient(135deg,#7c3aed,#6d28d9);padding:28px 32px">
-    <div style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600">âš–ï¸ BRANTVALE ENTERPRISE</div>
+    <div style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600">⚖️ BRANTVALE ENTERPRISE</div>
     <h2 style="color:#fff;margin:8px 0 4px;font-size:20px">We received your request, ${primaryAtty.name || 'there'}!</h2>
     <p style="color:rgba(255,255,255,.8);margin:0;font-size:14px">${firmName}</p>
   </div>
@@ -8980,18 +8980,18 @@ app.post('/api/onboarding/save', async (req, res) => {
     </p>
     <div style="margin:20px 0;background:#f9fafb;border-radius:10px;padding:16px">
       <p style="font-size:13px;font-weight:700;color:#374151;margin-bottom:8px">What happens next:</p>
-      <p style="font-size:13px;color:#6b7280;margin:4px 0">âœ“ Personalized onboarding call scheduled within 1 business day</p>
-      <p style="font-size:13px;color:#6b7280;margin:4px 0">âœ“ Custom intake flow built for your practice areas and routing rules</p>
-      <p style="font-size:13px;color:#6b7280;margin:4px 0">âœ“ Per-seat AI bots configured for each attorney</p>
-      <p style="font-size:13px;color:#6b7280;margin:4px 0">âœ“ Full end-to-end testing before go-live</p>
+      <p style="font-size:13px;color:#6b7280;margin:4px 0">✓ Personalized onboarding call scheduled within 1 business day</p>
+      <p style="font-size:13px;color:#6b7280;margin:4px 0">✓ Custom intake flow built for your practice areas and routing rules</p>
+      <p style="font-size:13px;color:#6b7280;margin:4px 0">✓ Per-seat AI bots configured for each attorney</p>
+      <p style="font-size:13px;color:#6b7280;margin:4px 0">✓ Full end-to-end testing before go-live</p>
     </div>
-    <p style="font-size:13px;color:#6b7280">In the meantime, reply to this email with any questions â€” we're here.</p>
+    <p style="font-size:13px;color:#6b7280">In the meantime, reply to this email with any questions — we're here.</p>
     <p style="font-size:13px;color:#374151;margin-top:16px;font-weight:600">The Brantvale Team</p>
   </div>
 </div>`;
       sendHtmlEmail(
         primaryAtty.email,
-        `We received your Brantvale Enterprise request â€” ${firmName}`,
+        `We received your Brantvale Enterprise request — ${firmName}`,
         enterpriseHtml,
         `Thank you for your interest in Brantvale Enterprise, ${primaryAtty.name || 'there'}. A member of our team will reach out to ${primaryAtty.email} within 1 business day.`,
       ).catch(e => console.error('Enterprise email error:', e.message));
@@ -8999,9 +8999,9 @@ app.post('/api/onboarding/save', async (req, res) => {
       const phoneSection = provisionedNumber
         ? `YOUR BRANTVALE PHONE NUMBER: ${provisionedNumber}
 
-Forward your existing office line to this number and Brantvale answers every call automatically. That's it â€” nothing else to set up.`
+Forward your existing office line to this number and Brantvale answers every call automatically. That's it — nothing else to set up.`
         : `WHAT HAPPENS NEXT:
-Our team will provision your dedicated Brantvale phone number and configure everything within 2 weeks. You don't need to set up anything â€” we handle it all.
+Our team will provision your dedicated Brantvale phone number and configure everything within 2 weeks. You don't need to set up anything — we handle it all.
 
 Once ready, we'll email you with your Brantvale phone number and forwarding instructions.`;
 
@@ -9017,25 +9017,25 @@ Each attorney on your account has received a separate email with a link to set t
 Questions? Reply to this email anytime.
 
 The Brantvale Team`;
-      sendNotification(primaryAtty.email, `Brantvale Setup Complete â€” ${firmName}`, body).catch(e => console.error('Confirmation email error:', e.message));
+      sendNotification(primaryAtty.email, `Brantvale Setup Complete — ${firmName}`, body).catch(e => console.error('Confirmation email error:', e.message));
     }
   }
 
   if (NOTIFY_EMAIL) {
     const isEnterprise = plan === 'enterprise';
     const largeFirm = parseInt(attorneyCount) >= 5;
-    const flag = isEnterprise ? ' ðŸ¢ ENTERPRISE INQUIRY' : (largeFirm && plan !== 'firm' ? ' âš ï¸ FIRM UPGRADE OPPORTUNITY' : '');
-    const summary = `New Brantvale Client${flag}\nPlan: ${plan}\nFirm: ${firmName}\nAttorneys: ${attorneys.length}\nPrimary: ${primaryAtty.email}\nPhone: ${primaryAtty.phone || 'â€”'}\nPractice Areas: ${Array.isArray(practiceAreas) ? practiceAreas.join(', ') : practiceAreas || 'â€”'}`;
-    sendNotification(NOTIFY_EMAIL, `New Brantvale Client â€” ${firmName || 'Unknown'}${flag}`, summary).catch(e => console.error('Admin notify error:', e.message));
-    sendSMS(OWNER_PHONE, `ðŸŽ‰ New Brantvale${isEnterprise ? ' ENTERPRISE' : ''} client!\nFirm: ${firmName}\nPlan: ${plan}\nContact: ${primaryAtty.email}${flag ? '\n' + flag : ''}`).catch(e => console.error('Admin SMS error:', e.message));
+    const flag = isEnterprise ? ' 🏢 ENTERPRISE INQUIRY' : (largeFirm && plan !== 'firm' ? ' ⚠️ FIRM UPGRADE OPPORTUNITY' : '');
+    const summary = `New Brantvale Client${flag}\nPlan: ${plan}\nFirm: ${firmName}\nAttorneys: ${attorneys.length}\nPrimary: ${primaryAtty.email}\nPhone: ${primaryAtty.phone || '—'}\nPractice Areas: ${Array.isArray(practiceAreas) ? practiceAreas.join(', ') : practiceAreas || '—'}`;
+    sendNotification(NOTIFY_EMAIL, `New Brantvale Client — ${firmName || 'Unknown'}${flag}`, summary).catch(e => console.error('Admin notify error:', e.message));
+    sendSMS(OWNER_PHONE, `🎉 New Brantvale${isEnterprise ? ' ENTERPRISE' : ''} client!\nFirm: ${firmName}\nPlan: ${plan}\nContact: ${primaryAtty.email}${flag ? '\n' + flag : ''}`).catch(e => console.error('Admin SMS error:', e.message));
   }
 
-  console.log(`Onboarding complete: ${firmName} (${plan}) â€” ${attorneys.length} attorney(s)`);
+  console.log(`Onboarding complete: ${firmName} (${plan}) — ${attorneys.length} attorney(s)`);
   res.json({ ok: true, token, attorneyToken: primaryToken, statusPageUrl, provisionedNumber: provisionedNumber || null });
 });
 
-// â”€â”€ Attorney Auth Middleware & Helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// â”€â”€ Security event logging + alerting â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Attorney Auth Middleware & Helpers ────────────────────────────────────────
+// ── Security event logging + alerting ────────────────────────────────────────
 async function logSecurityEvent({ type, severity = 'medium', ip, userAgent, clientToken, attorneyToken, email, path, details = {}, alerted = false }) {
   if (!dbPool) return;
   try {
@@ -9051,7 +9051,7 @@ async function logSecurityEvent({ type, severity = 'medium', ip, userAgent, clie
 async function sendSecurityAlert({ type, severity, ip, path, details = {}, clientToken }) {
   const ts  = new Date().toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
   const body =
-`ðŸš¨ Brantvale Security Alert â€” ${type.toUpperCase()}
+`🚨 Brantvale Security Alert — ${type.toUpperCase()}
 Severity : ${severity}
 Time     : ${ts}
 IP       : ${ip || 'unknown'}
@@ -9061,7 +9061,7 @@ Details  : ${JSON.stringify(details, null, 2)}
 Immediate action may be required. Log into Brantvale enterprise admin to review security events.`;
 
   // Alert ops
-  sendNotification(SECURITY_ALERT_EMAIL, `ðŸš¨ Security Alert: ${type}`, body).catch(() => {});
+  sendNotification(SECURITY_ALERT_EMAIL, `🚨 Security Alert: ${type}`, body).catch(() => {});
 
   // Alert firm admins if firm is known
   if (clientToken && dbPool) {
@@ -9071,13 +9071,13 @@ Immediate action may be required. Log into Brantvale enterprise admin to review 
     ).catch(() => ({ rows: [] }));
     for (const r of rows) {
       if (r.email && r.email !== SECURITY_ALERT_EMAIL) {
-        sendNotification(r.email, `ðŸš¨ Security alert for your Brantvale account`, body).catch(() => {});
+        sendNotification(r.email, `🚨 Security alert for your Brantvale account`, body).catch(() => {});
       }
     }
   }
 }
 
-// Threshold check helper â€” returns true if threshold crossed for first time
+// Threshold check helper — returns true if threshold crossed for first time
 function checkThreshold(map, ip, windowMs, threshold, clientToken = null) {
   const now = Date.now();
   let entry = map.get(ip);
@@ -9146,7 +9146,7 @@ async function auditLog(attorneyToken, action, resource, ip, detail, clientToken
   } catch {}
 }
 
-// Convenience wrapper â€” uses req.attorney populated by requireAttorneyAuth
+// Convenience wrapper — uses req.attorney populated by requireAttorneyAuth
 function logAuditReq(req, action, resource, detail) {
   const a = req.attorney;
   if (!a) return;
@@ -9178,9 +9178,9 @@ async function requireAttorneyAuth(req, res, next) {
   }
 }
 
-// â”€â”€ Attorney Auth Routes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Attorney Auth Routes ──────────────────────────────────────────────────────
 
-// POST /api/attorney/login â€” step 1: email + password
+// POST /api/attorney/login — step 1: email + password
 app.post('/api/attorney/login', async (req, res) => {
   const { email, password } = req.body || {};
   if (!email || !password) return res.status(400).json({ error: 'Email and password required' });
@@ -9199,12 +9199,12 @@ app.post('/api/attorney/login', async (req, res) => {
       `SELECT * FROM intakeai_attorney_accounts WHERE attorney_token=$1`, [atty.attorney_token]
     );
     if (!accRows.length || !accRows[0].password_hash)
-      return res.status(401).json({ error: 'Account not set up â€” check your welcome email for a setup link' });
+      return res.status(401).json({ error: 'Account not set up — check your welcome email for a setup link' });
     const acc = accRows[0];
 
     // Check lockout
     if (acc.locked_until && new Date(acc.locked_until) > new Date())
-      return res.status(429).json({ error: 'Account locked â€” too many failed attempts. Try again in 15 minutes.' });
+      return res.status(429).json({ error: 'Account locked — too many failed attempts. Try again in 15 minutes.' });
 
     const ok = await verifyPassword(password, acc.password_hash);
     if (!ok) {
@@ -9225,7 +9225,7 @@ app.post('/api/attorney/login', async (req, res) => {
       [atty.attorney_token]
     );
 
-    // Issue session directly â€” no 2FA step
+    // Issue session directly — no 2FA step
     const sessionToken = generateToken();
     const expires = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
     await dbPool.query(
@@ -9241,17 +9241,17 @@ app.post('/api/attorney/login', async (req, res) => {
   }
 });
 
-// 2FA attempt tracker â€” max 5 wrong guesses per tempToken then it's burned
+// 2FA attempt tracker — max 5 wrong guesses per tempToken then it's burned
 const twoFaAttempts = new Map();
 
-// POST /api/attorney/verify-2fa â€” step 2: submit code
+// POST /api/attorney/verify-2fa — step 2: submit code
 app.post('/api/attorney/verify-2fa', async (req, res) => {
   const { tempToken, code, rememberDevice, deviceLabel } = req.body || {};
   if (!tempToken || !code) return res.status(400).json({ error: 'tempToken and code required' });
   if (!dbPool) return res.status(503).json({ error: 'No database' });
 
   const attempts = twoFaAttempts.get(tempToken) || 0;
-  if (attempts >= 5) return res.status(429).json({ error: 'Too many attempts â€” request a new code' });
+  if (attempts >= 5) return res.status(429).json({ error: 'Too many attempts — request a new code' });
 
   try {
     const { rows } = await dbPool.query(
@@ -9312,7 +9312,7 @@ app.post('/api/attorney/logout', async (req, res) => {
   res.json({ ok: true });
 });
 
-// GET /api/deepgram/token â€” returns API key for real-time browser transcription
+// GET /api/deepgram/token — returns API key for real-time browser transcription
 app.get('/api/deepgram/token', requireAttorneyAuth, (req, res) => {
   if (!DEEPGRAM_API_KEY) return res.status(503).json({ error: 'Deepgram not configured' });
   res.json({ token: DEEPGRAM_API_KEY });
@@ -9331,7 +9331,7 @@ app.get('/api/attorney/me', requireAttorneyAuth, async (req, res) => {
   res.json({ ...req.attorney, firmName: firm.firm_name, plan: firm.plan, subscriptionStatus: firm.subscription_status, trialEndsAt: firm.trial_ends_at });
 });
 
-// GET /api/attorney/phone-settings â€” Rachel phone config for this firm
+// GET /api/attorney/phone-settings — Rachel phone config for this firm
 app.get('/api/attorney/phone-settings', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   const token = req.attorney.client_token;
@@ -9363,7 +9363,7 @@ app.get('/api/attorney/phone-settings', requireAttorneyAuth, async (req, res) =>
   });
 });
 
-// PUT /api/attorney/phone-settings â€” update Rachel phone config
+// PUT /api/attorney/phone-settings — update Rachel phone config
 app.put('/api/attorney/phone-settings', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   const token = req.attorney.client_token;
@@ -9396,7 +9396,7 @@ app.put('/api/attorney/phone-settings', requireAttorneyAuth, async (req, res) =>
   res.json({ ok: true, webhook_url: `${base}/api/phone/inbound?${qs}`, status_url: `${base}/api/phone/call-status` });
 });
 
-// GET /api/attorney/dnd â€” Do Not Disturb status for this firm (resets daily)
+// GET /api/attorney/dnd — Do Not Disturb status for this firm (resets daily)
 app.get('/api/attorney/dnd', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.json({ dnd: false, date: null });
   const { rows } = await dbPool.query(
@@ -9407,7 +9407,7 @@ app.get('/api/attorney/dnd', requireAttorneyAuth, async (req, res) => {
   res.json({ dnd, date: rows[0]?.dnd_date || null });
 });
 
-// POST /api/attorney/dnd â€” toggle Do Not Disturb for this firm
+// POST /api/attorney/dnd — toggle Do Not Disturb for this firm
 app.post('/api/attorney/dnd', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   const { enabled } = req.body || {};
@@ -9435,7 +9435,7 @@ function codeMatches(given, expected) {
 // Mints a password-setup token directly, no email needed. This hands whoever
 // calls it control of the named attorney's account, so it is gated on SETUP_CODE.
 //
-// It used to fall back to a hard-coded 'max2026' when SETUP_CODE was unset â€”
+// It used to fall back to a hard-coded 'max2026' when SETUP_CODE was unset —
 // a shared default sitting in public source history, which meant anyone who
 // read it could take over any attorney account by email address. Now it fails
 // closed: no SETUP_CODE configured, no setup links.
@@ -9444,7 +9444,7 @@ app.get('/api/attorney/get-setup-link', async (req, res) => {
   const email     = ((req.query.email) || '').trim().toLowerCase();
   const code      = (req.query.code || '').trim();
   if (!setupCode) {
-    console.warn('[setup-link] blocked â€” SETUP_CODE is not set in the environment');
+    console.warn('[setup-link] blocked — SETUP_CODE is not set in the environment');
     return res.status(503).json({ error: 'Setup links are disabled' });
   }
   if (!codeMatches(code, setupCode)) return res.status(403).json({ error: 'Invalid code' });
@@ -9470,8 +9470,8 @@ app.get('/api/attorney/get-setup-link', async (req, res) => {
   }
 });
 
-// POST /api/attorney/resend-setup â€” send a fresh password-setup email (no auth required, rate-limited)
-const resendCooldown = new Map(); // email â†’ last-sent timestamp
+// POST /api/attorney/resend-setup — send a fresh password-setup email (no auth required, rate-limited)
+const resendCooldown = new Map(); // email → last-sent timestamp
 app.post('/api/attorney/resend-setup', async (req, res) => {
   const email = ((req.body || {}).email || '').trim().toLowerCase();
   if (!email) return res.status(400).json({ error: 'email required' });
@@ -9511,7 +9511,7 @@ app.post('/api/attorney/resend-setup', async (req, res) => {
       `Set your Max password`,
       `<p>Hi ${atty.name || 'there'},</p>
        <p>Here is your password setup link for <strong>Max</strong> (${atty.firm_name || 'your firm'}):</p>
-       <p><a href="${setupUrl}" style="display:inline-block;background:#7c3aed;color:white;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:700">Set My Password â†’</a></p>
+       <p><a href="${setupUrl}" style="display:inline-block;background:#7c3aed;color:white;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:700">Set My Password →</a></p>
        <p style="color:#6b7280;font-size:13px">Link expires in 48 hours. If you didn't request this, ignore it.</p>`,
       `Set your Max password\n\n${setupUrl}\n\nLink expires in 48 hours.`
     );
@@ -9520,7 +9520,7 @@ app.post('/api/attorney/resend-setup', async (req, res) => {
   }
 });
 
-// POST /api/attorney/set-password â€” use reset token from welcome email
+// POST /api/attorney/set-password — use reset token from welcome email
 app.post('/api/attorney/set-password', async (req, res) => {
   const { resetToken, password } = req.body || {};
   if (!resetToken || !password) return res.status(400).json({ error: 'resetToken and password required' });
@@ -9530,7 +9530,7 @@ app.post('/api/attorney/set-password', async (req, res) => {
     const { rows } = await dbPool.query(
       `SELECT * FROM intakeai_attorney_accounts WHERE reset_token=$1 AND reset_expires > NOW()`, [resetToken]
     );
-    if (!rows.length) return res.status(401).json({ error: 'Reset link expired â€” contact support' });
+    if (!rows.length) return res.status(401).json({ error: 'Reset link expired — contact support' });
     const hash = await hashPassword(password);
     await dbPool.query(
       `UPDATE intakeai_attorney_accounts SET password_hash=$1, reset_token=NULL, reset_expires=NULL, failed_attempts=0, locked_until=NULL WHERE attorney_token=$2`,
@@ -9555,7 +9555,7 @@ app.post('/api/attorney/set-password', async (req, res) => {
   }
 });
 
-// POST /api/attorney/resend-2fa-email â€” resend the 2FA code to attorney email
+// POST /api/attorney/resend-2fa-email — resend the 2FA code to attorney email
 app.post('/api/attorney/resend-2fa-email', async (req, res) => {
   const { tempToken } = req.body || {};
   if (!tempToken) return res.status(400).json({ error: 'tempToken required' });
@@ -9567,8 +9567,8 @@ app.post('/api/attorney/resend-2fa-email', async (req, res) => {
        WHERE c.temp_token=$1 AND c.used=FALSE AND c.expires_at > NOW()`,
       [tempToken]
     );
-    if (!rows.length) return res.status(401).json({ error: 'Code expired â€” please log in again' });
-    await sendNotification(rows[0].email, 'Brantvale â€” Your Login Code',
+    if (!rows.length) return res.status(401).json({ error: 'Code expired — please log in again' });
+    await sendNotification(rows[0].email, 'Brantvale — Your Login Code',
       `Your Brantvale login code is: ${rows[0].code}\n\nThis code expires in 10 minutes. Do not share it with anyone.`
     );
     res.json({ ok: true });
@@ -9577,7 +9577,7 @@ app.post('/api/attorney/resend-2fa-email', async (req, res) => {
   }
 });
 
-// POST /api/attorney/request-reset â€” generate a reset link (always returned in response; also emails if SendGrid available)
+// POST /api/attorney/request-reset — generate a reset link (always returned in response; also emails if SendGrid available)
 app.post('/api/attorney/request-reset', async (req, res) => {
   const { email } = req.body || {};
   if (!email) return res.status(400).json({ error: 'Email required' });
@@ -9587,7 +9587,7 @@ app.post('/api/attorney/request-reset', async (req, res) => {
       `SELECT * FROM intakeai_attorneys WHERE LOWER(email)=LOWER($1)`, [email]
     );
     if (!attyRows.length) {
-      // Don't reveal whether email exists â€” return generic success
+      // Don't reveal whether email exists — return generic success
       return res.json({ ok: true, message: 'If that email is in our system, a reset link was sent.' });
     }
     const atty = attyRows[0];
@@ -9602,20 +9602,20 @@ app.post('/api/attorney/request-reset', async (req, res) => {
     const APP = process.env.APP_URL || `https://${process.env.RAILWAY_PUBLIC_DOMAIN || 'localhost:3000'}`;
     const resetUrl = `${APP}/attorney/set-password?token=${resetToken}`;
 
-    // Try to send email â€” but always return the URL so the owner can access it directly
+    // Try to send email — but always return the URL so the owner can access it directly
     if (SENDGRID_KEY) {
       sendHtmlEmail(
         email,
-        'Brantvale â€” Reset your password',
+        'Brantvale — Reset your password',
         `<div style="font-family:-apple-system,sans-serif;max-width:500px;margin:32px auto">
           <div style="background:#7c3aed;padding:24px 28px;border-radius:12px 12px 0 0">
-            <p style="color:#fff;font-size:16px;font-weight:700;margin:0">âš–ï¸ Brantvale â€” Password Reset</p>
+            <p style="color:#fff;font-size:16px;font-weight:700;margin:0">⚖️ Brantvale — Password Reset</p>
           </div>
           <div style="padding:28px;border:1px solid #e5e7eb;border-top:none;border-radius:0 0 12px 12px">
             <p style="color:#111827;font-size:15px">Hi ${atty.name || 'there'},</p>
             <p style="color:#374151;font-size:14px">Click below to reset your password. This link expires in 24 hours.</p>
             <div style="margin:24px 0;text-align:center">
-              <a href="${resetUrl}" style="background:#7c3aed;color:#fff;padding:14px 28px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px">Reset My Password â†’</a>
+              <a href="${resetUrl}" style="background:#7c3aed;color:#fff;padding:14px 28px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px">Reset My Password →</a>
             </div>
             <p style="color:#9ca3af;font-size:12px">If you didn't request this, ignore this email.</p>
           </div>
@@ -9624,7 +9624,7 @@ app.post('/api/attorney/request-reset', async (req, res) => {
       ).catch(e => console.error('Reset email error:', e.message));
     }
 
-    // Always return the URL â€” useful when email isn't configured
+    // Always return the URL — useful when email isn't configured
     res.json({ ok: true, resetUrl, message: 'Reset link generated. If email is configured, check your inbox too.' });
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -9652,9 +9652,9 @@ app.delete('/api/attorney/trusted-devices/:id', requireAttorneyAuth, async (req,
   res.json({ ok: true });
 });
 
-// â”€â”€ Attorney Leads Routes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Attorney Leads Routes ─────────────────────────────────────────────────────
 
-// GET /api/attorney/leads â€” unclaimed leads + my claimed leads for this firm
+// GET /api/attorney/leads — unclaimed leads + my claimed leads for this firm
 app.get('/api/attorney/leads', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.json({ available: [], mine: [] });
   try {
@@ -9691,7 +9691,7 @@ app.post('/api/attorney/leads/:token/claim', requireAttorneyAuth, async (req, re
   }
 });
 
-// GET /claim/:leadToken/:attorneyToken â€” one-click claim from email button
+// GET /claim/:leadToken/:attorneyToken — one-click claim from email button
 app.get('/claim/:leadToken/:attorneyToken', async (req, res) => {
   if (!dbPool) return res.status(503).send('Service unavailable');
   try {
@@ -9722,7 +9722,7 @@ app.get('/claim/:leadToken/:attorneyToken', async (req, res) => {
         <style>body{font-family:-apple-system,sans-serif;background:#f3f4f6;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}
         .card{background:white;border-radius:20px;padding:40px;max-width:400px;width:90%;text-align:center;box-shadow:0 4px 24px rgba(0,0,0,.08)}
         .icon{font-size:48px;margin-bottom:16px}</style></head>
-        <body><div class="card"><div class="icon">âš ï¸</div>
+        <body><div class="card"><div class="icon">⚠️</div>
         <h2 style="color:#111827">Already Claimed</h2>
         <p style="color:#6b7280">The lead for <strong>${escapeHtml(e.name || 'this client')}</strong> was already claimed${e.claimed_by_name ? ` by ${escapeHtml(e.claimed_by_name)}` : ''}.</p>
         <a href="${APP}/attorney/dashboard" style="display:inline-block;margin-top:20px;background:#7c3aed;color:white;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:600">View Dashboard</a>
@@ -9737,11 +9737,11 @@ app.get('/claim/:leadToken/:attorneyToken', async (req, res) => {
       <style>body{font-family:-apple-system,sans-serif;background:#f3f4f6;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}
       .card{background:white;border-radius:20px;padding:40px;max-width:400px;width:90%;text-align:center;box-shadow:0 4px 24px rgba(0,0,0,.08)}
       .icon{font-size:56px;margin-bottom:16px}</style></head>
-      <body><div class="card"><div class="icon">âœ…</div>
+      <body><div class="card"><div class="icon">✅</div>
       <h2 style="color:#16a34a">Lead Claimed!</h2>
-      <p style="color:#374151"><strong>${escapeHtml(lead.name)}</strong> â€” ${escapeHtml(lead.case_type || 'appointment request')}</p>
+      <p style="color:#374151"><strong>${escapeHtml(lead.name)}</strong> — ${escapeHtml(lead.case_type || 'appointment request')}</p>
       <p style="color:#6b7280;font-size:14px">You've claimed this lead, ${escapeHtml(attyName)}. Other team members will no longer see it in their queue.</p>
-      ${lead.phone ? `<a href="tel:${lead.phone}" style="display:inline-block;margin-top:16px;background:#16a34a;color:white;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:600;font-size:15px">ðŸ“ž Call ${lead.name} Now</a><br>` : ''}
+      ${lead.phone ? `<a href="tel:${lead.phone}" style="display:inline-block;margin-top:16px;background:#16a34a;color:white;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:600;font-size:15px">📞 Call ${lead.name} Now</a><br>` : ''}
       <a href="${APP}/attorney/dashboard" style="display:inline-block;margin-top:12px;background:#7c3aed;color:white;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:600">View Dashboard</a>
       </div></body></html>`);
   } catch (e) {
@@ -9749,7 +9749,7 @@ app.get('/claim/:leadToken/:attorneyToken', async (req, res) => {
   }
 });
 
-// PATCH /api/attorney/leads/:token â€” update attorney_status, notes, and pro bono fields
+// PATCH /api/attorney/leads/:token — update attorney_status, notes, and pro bono fields
 app.patch('/api/attorney/leads/:token', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   const allowed = ['attorney_status', 'notes', 'is_pro_bono', 'pro_bono_value', 'pro_bono_hours', 'pro_bono_notes'];
@@ -9798,7 +9798,7 @@ app.patch('/api/attorney/leads/:token', requireAttorneyAuth, async (req, res) =>
       evaluateWorkflowRules(req.params.token, req.attorney.client_token, 'status_changed',
         { attorney_status: req.body.attorney_status }
       ).catch(() => {});
-      // Fire outbound webhooks â€” lead.status_changed
+      // Fire outbound webhooks — lead.status_changed
       fireWebhooks(req.attorney.client_token, 'lead.status_changed', {
         lead_token: req.params.token,
         new_status: req.body.attorney_status,
@@ -9811,7 +9811,7 @@ app.patch('/api/attorney/leads/:token', requireAttorneyAuth, async (req, res) =>
   }
 });
 
-// GET /api/attorney/stats â€” dashboard overview metrics
+// GET /api/attorney/stats — dashboard overview metrics
 app.get('/api/attorney/stats', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.json({ total: 0, this_week: 0, pipeline: {}, upcoming_appts: 0 });
   try {
@@ -9855,7 +9855,7 @@ app.get('/api/attorney/stats', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-// GET /api/attorney/briefing â€” Morning Briefing (Feature 33)
+// GET /api/attorney/briefing — Morning Briefing (Feature 33)
 // Aggregates overdue tasks, approaching SOL, hot alerts, and uncontacted leads
 app.get('/api/attorney/briefing', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.json({ tasks_overdue: [], tasks_today: [], sol_urgent: [], hot_alerts: [], uncontacted: [], notif_unread: 0 });
@@ -9953,9 +9953,9 @@ app.get('/api/attorney/briefing', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Voicemail Routes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Voicemail Routes ──────────────────────────────────────────────────────────
 
-// GET /api/attorney/voicemails â€” list all voicemails for this firm
+// GET /api/attorney/voicemails — list all voicemails for this firm
 app.get('/api/attorney/voicemails', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.json({ voicemails: [] });
   try {
@@ -9970,7 +9970,7 @@ app.get('/api/attorney/voicemails', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-// PATCH /api/attorney/voicemails/:id/read â€” mark as heard
+// PATCH /api/attorney/voicemails/:id/read — mark as heard
 app.patch('/api/attorney/voicemails/:id/read', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.json({ ok: true });
   try {
@@ -9986,7 +9986,7 @@ app.patch('/api/attorney/voicemails/:id/read', requireAttorneyAuth, async (req, 
   }
 });
 
-// GET /api/attorney/voicemails/:id/audio â€” proxy Twilio recording (keeps credentials server-side)
+// GET /api/attorney/voicemails/:id/audio — proxy Twilio recording (keeps credentials server-side)
 app.get('/api/attorney/voicemails/:id/audio', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   try {
@@ -10014,12 +10014,12 @@ app.get('/api/attorney/voicemails/:id/audio', requireAttorneyAuth, async (req, r
   }
 });
 
-// â”€â”€ VIP Contacts â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── VIP Contacts ─────────────────────────────────────────────────────────────
 // VIP numbers always ring through directly, bypassing attorney status and intake flow.
 
-// â”€â”€ Firm attorney management (post-onboarding) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Firm attorney management (post-onboarding) ────────────────────────────────
 
-// GET /api/firm/attorneys â€” list all attorneys in the firm
+// GET /api/firm/attorneys — list all attorneys in the firm
 app.get('/api/firm/attorneys', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   try {
@@ -10045,7 +10045,7 @@ app.get('/api/firm/attorneys', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-// POST /api/firm/attorneys â€” add an attorney to the firm (seat-limit enforced)
+// POST /api/firm/attorneys — add an attorney to the firm (seat-limit enforced)
 app.post('/api/firm/attorneys', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   const { name, email, phone, role = 'associate', specializations = [], bio = '', calendarUrl } = req.body || {};
@@ -10092,7 +10092,7 @@ app.post('/api/firm/attorneys', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-// DELETE /api/firm/attorneys/:token â€” remove an attorney from the firm
+// DELETE /api/firm/attorneys/:token — remove an attorney from the firm
 app.delete('/api/firm/attorneys/:token', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   try {
@@ -10164,7 +10164,7 @@ app.delete('/api/attorney/vip-contacts/:index', requireAttorneyAuth, requirePlan
   }
 });
 
-// â”€â”€ Payment Provider: Square (primary) + Stripe (legacy fallback) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Payment Provider: Square (primary) + Stripe (legacy fallback) ────────────
 // Set SQUARE_ACCESS_TOKEN in Railway to activate Square billing.
 // If only STRIPE_SECRET_KEY is set, Stripe is used as fallback.
 
@@ -10176,14 +10176,14 @@ const SQUARE_BASE    = (process.env.SQUARE_ENVIRONMENT || 'production') === 'san
   ? 'https://connect.squareupsandbox.com/v2'
   : 'https://connect.squareup.com/v2';
 
-// Stripe credentials (legacy â€” leave blank if using Square)
+// Stripe credentials (legacy — leave blank if using Square)
 const STRIPE_SECRET         = process.env.STRIPE_SECRET_KEY     || '';
 const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || '';
 
-// Active payment provider â€” Square wins when token is set
+// Active payment provider — Square wins when token is set
 const USE_SQUARE = !!SQUARE_TOKEN;
 
-// â”€â”€ Central plan config â€” add / edit tiers here only â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Central plan config — add / edit tiers here only ─────────────────────────
 // To add a new tier: add an entry here, set the env vars in Railway,
 // and the pricing page + billing routes update automatically.
 //
@@ -10193,7 +10193,7 @@ const PLANS = {
   starter: {
     key:           'starter',
     name:          'Lead Capture Widget',
-    tagline:       'Capture leads from your website â€” $99 setup, then $19.99/month.',
+    tagline:       'Capture leads from your website — $99 setup, then $19.99/month.',
     price:         99,
     monthly_price: 19.99,
     seat_price:    null,
@@ -10205,15 +10205,15 @@ const PLANS = {
     badge:         '$99 Setup + $19.99/mo',
     badge_style:   'gray',
     highlight:     false,
-    cta:           'Get the Widget â€” $99',
+    cta:           'Get the Widget — $99',
     contact_sales: false,
     features: [
       'Lead capture form for your website',
       'Instant email + SMS alert on every submission',
       'Optional appointment scheduling',
       'Lead management dashboard',
-      'Embed on any website â€” copy & paste',
-      '$19.99/month after setup â€” cancel anytime',
+      'Embed on any website — copy & paste',
+      '$19.99/month after setup — cancel anytime',
     ],
     limits: {
       max_attorneys:             1,
@@ -10239,7 +10239,7 @@ const PLANS = {
   pro: {
     key:           'pro',
     name:          'Pro',
-    tagline:       'Brantvale manages your intake â€” you just show up for clients.',
+    tagline:       'Brantvale manages your intake — you just show up for clients.',
     price:         299,
     seat_price:    null,
     retainer:      500,
@@ -10251,10 +10251,10 @@ const PLANS = {
     badge:         'Most Popular',
     badge_style:   'yellow',
     highlight:     true,
-    cta:           'Get Started â€” Pro',
+    cta:           'Get Started — Pro',
     contact_sales: false,
     features: [
-      '1 attorney â€” fully managed by Brantvale',
+      '1 attorney — fully managed by Brantvale',
       'AI chat intake (Max) on your site',
       'AI phone intake (Rachel) 24/7',
       'Unlimited leads',
@@ -10276,7 +10276,7 @@ const PLANS = {
       appointment_booking:       true,
     },
     model: {
-      firm_size:      'Solo practitioner â€” 1 attorney, fully managed',
+      firm_size:      'Solo practitioner — 1 attorney, fully managed',
       managed_by:     'Brantvale',
       description:    '1 attorney seat. Brantvale manages all intake: Rachel handles phone 24/7 with appointment booking. Urgency detection, bilingual support, VIP caller direct-connect. You receive qualified, scheduled leads.',
       demo_attorneys: 1,
@@ -10297,10 +10297,10 @@ const PLANS = {
     badge:         'Multi-Attorney',
     badge_style:   'indigo',
     highlight:     false,
-    cta:           'Get Started â€” Elite',
+    cta:           'Get Started — Elite',
     contact_sales: false,
     features: [
-      'Up to 5 attorneys â€” managed by Brantvale',
+      'Up to 5 attorneys — managed by Brantvale',
       'Smart routing by practice area',
       'Returning client recognition',
       'Workload balancing across attorneys',
@@ -10322,7 +10322,7 @@ const PLANS = {
       appointment_booking:       true,
     },
     model: {
-      firm_size:      'Small firm â€” up to 5 attorneys, fully managed',
+      firm_size:      'Small firm — up to 5 attorneys, fully managed',
       managed_by:     'Brantvale',
       description:    'Up to 5 attorney seats. Brantvale manages all intake and routes new callers to the best-fit attorney by practice area and case load. Returning clients go back to their attorney. Full case history.',
       demo_attorneys: 5,
@@ -10359,7 +10359,7 @@ const PLANS = {
     features_footer: 'Custom features and pricing require a consultation.',
     sales_email: 'sales@brantvale.com',
     storage_notice: [
-      'Enterprise firms generate significant data volume. Database storage costs are the firm\'s responsibility and are billed at cost based on actual usage â€” Brantvale does not mark up storage.',
+      'Enterprise firms generate significant data volume. Database storage costs are the firm\'s responsibility and are billed at cost based on actual usage — Brantvale does not mark up storage.',
       'Your dedicated account manager will review storage projections during onboarding and advise on capacity planning.',
       'Storage is provisioned per firm and scaled on demand. You will never share storage with another client.',
     ],
@@ -10378,7 +10378,7 @@ const PLANS = {
       appointment_booking:       true,
     },
     model: {
-      firm_size:      'Large firm â€” 20+ attorneys, fully managed',
+      firm_size:      'Large firm — 20+ attorneys, fully managed',
       managed_by:     'Brantvale',
       description:    'Unlimited attorney seats (minimum 20). Each attorney gets their own Max bot. Brantvale runs all intake: smart routing, returning client recognition, workload balancing, and law library AI.',
       demo_attorneys: 25,
@@ -10417,10 +10417,10 @@ const PLANS = {
       demo_attorneys: null,
     },
   },
-  // â”€â”€ Add new tiers below this line â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Add new tiers below this line ───────────────────────────────────────────
 };
 
-// â”€â”€ Plan enforcement helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Plan enforcement helpers ──────────────────────────────────────────────────
 
 // Returns the capability limits for a client by reading their plan from the DB.
 // Falls back to starter limits if the plan is unknown or DB is unreachable.
@@ -10439,7 +10439,7 @@ async function getClientPlanLimits(clientToken) {
   }
 }
 
-// Express middleware factory â€” gates a route to clients whose plan enables `feature`.
+// Express middleware factory — gates a route to clients whose plan enables `feature`.
 // Reads the attorney's client_token from req.attorney (set by requireAttorneyAuth).
 function requirePlan(feature) {
   return async (req, res, next) => {
@@ -10474,7 +10474,7 @@ async function checkSeatLimit(clientToken, additionalSeats = 1) {
   return { allowed, current, max: limits.max_attorneys };
 }
 
-// Public endpoint â€” pricing page reads from this (never exposes payment IDs)
+// Public endpoint — pricing page reads from this (never exposes payment IDs)
 // Enterprise pricing stays null (custom quote). Starter / Pro / Elite prices are public.
 app.get('/api/plans', (_req, res) => {
   const safe = Object.values(PLANS).map(p => ({
@@ -10493,7 +10493,7 @@ app.get('/api/plans', (_req, res) => {
 const PLAN_SQUARE_IDS = Object.fromEntries(Object.values(PLANS).map(p => [p.key, p.square_plan_id]));
 const PLAN_PRICES     = Object.fromEntries(Object.values(PLANS).map(p => [p.key, p.stripe_price]));
 
-// â”€â”€ Square API helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Square API helpers ────────────────────────────────────────────────────────
 async function squarePost(path, body) {
   const r = await fetch(`${SQUARE_BASE}${path}`, {
     method: 'POST',
@@ -10541,7 +10541,7 @@ async function stripeGet(path) {
   return data;
 }
 
-// â”€â”€ One-time Square subscription plan setup â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── One-time Square subscription plan setup ───────────────────────────────────
 // GET /api/admin/square-plans?key=ADMIN_KEY
 // Creates Starter / Pro / Elite subscription plans in Square Catalog.
 // Call once after setting up Square credentials; paste the returned IDs into
@@ -10560,7 +10560,7 @@ function buildSubPlan(tempId, name, cents) {
 app.get('/api/admin/square-plans', async (req, res) => {
   const adminKey = process.env.ADMIN_KEY || `setup-${(SQUARE_APP_ID || 'sq').slice(-8)}`;
   if (!req.query.key || req.query.key !== adminKey) {
-    return res.status(403).json({ error: `Forbidden â€” pass ?key=ADMIN_KEY (your key ends with: ...${adminKey.slice(-6)})` });
+    return res.status(403).json({ error: `Forbidden — pass ?key=ADMIN_KEY (your key ends with: ...${adminKey.slice(-6)})` });
   }
   if (!SQUARE_TOKEN) return res.status(503).json({ error: 'SQUARE_ACCESS_TOKEN not configured in Railway' });
 
@@ -10588,7 +10588,7 @@ app.get('/api/admin/square-plans', async (req, res) => {
 
     res.json({
       ok: true,
-      message: 'Plans created â€” add these to Railway â†’ Variables:',
+      message: 'Plans created — add these to Railway → Variables:',
       envVars,
       raw: data.objects,
     });
@@ -10598,8 +10598,8 @@ app.get('/api/admin/square-plans', async (req, res) => {
 });
 
 // GET /api/admin/login-link?email=EMAIL&key=ADMIN_KEY
-// Returns a fresh password-setup URL for any attorney â€” useful when welcome email wasn't received
-// GET /api/max/set-password?pw=NEWPASSWORD â€” one-time owner password setter
+// Returns a fresh password-setup URL for any attorney — useful when welcome email wasn't received
+// GET /api/max/set-password?pw=NEWPASSWORD — one-time owner password setter
 app.get('/api/max/set-password', async (req, res) => {
   const OWNER_EMAIL = 'shanon.williams1@icloud.com';
   const pw = (req.query.pw || '').trim();
@@ -10609,7 +10609,7 @@ app.get('/api/max/set-password', async (req, res) => {
     const { rows: attyRows } = await dbPool.query(
       `SELECT attorney_token FROM intakeai_attorneys WHERE LOWER(email)=$1`, [OWNER_EMAIL]
     );
-    if (!attyRows.length) return res.send('Attorney account not found â€” contact support');
+    if (!attyRows.length) return res.send('Attorney account not found — contact support');
     const { attorney_token } = attyRows[0];
     const hash = await hashPassword(pw);
     await dbPool.query(
@@ -10627,7 +10627,7 @@ app.get('/api/max/set-password', async (req, res) => {
 app.get('/api/admin/login-link', async (req, res) => {
   const adminKey = process.env.ADMIN_KEY || `setup-${(SQUARE_APP_ID || 'sq').slice(-8)}`;
   if (!req.query.key || req.query.key !== adminKey) {
-    return res.status(403).json({ error: `Forbidden â€” pass ?key=ADMIN_KEY (your key ends with: ...${adminKey.slice(-6)})` });
+    return res.status(403).json({ error: `Forbidden — pass ?key=ADMIN_KEY (your key ends with: ...${adminKey.slice(-6)})` });
   }
   const email = (req.query.email || '').trim().toLowerCase();
   if (!email) return res.status(400).json({ error: 'Pass ?email=attorney@example.com' });
@@ -10670,7 +10670,7 @@ app.get('/api/admin/login-link', async (req, res) => {
   }
 });
 
-// â”€â”€ Square public config â€” used by onboarding payment form â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Square public config — used by onboarding payment form ───────────────────
 app.get('/api/square/config', (_req, res) => {
   res.json({
     appId:       SQUARE_APP_ID || '',
@@ -10680,10 +10680,10 @@ app.get('/api/square/config', (_req, res) => {
   });
 });
 
-// â”€â”€ Auto-provision Square subscription plans on startup â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Auto-provision Square subscription plans on startup ───────────────────────
 // Runs once after initDb(). Checks DB for cached plan IDs, then env vars,
 // then creates any missing plans in Square Catalog and saves their IDs to DB.
-// No manual setup required â€” just set SQUARE_ACCESS_TOKEN in Railway.
+// No manual setup required — just set SQUARE_ACCESS_TOKEN in Railway.
 async function ensureSquarePlans() {
   if (!SQUARE_TOKEN || !dbPool) return;
 
@@ -10727,15 +10727,15 @@ async function ensureSquarePlans() {
          ON CONFLICT (key) DO UPDATE SET value=$2, updated_at=NOW()`,
         [`square_plan_${planKey}`, obj.id]
       ).catch(e => console.error('[square] Save plan ID error:', e.message));
-      console.log(`[square] Plan created & cached: ${name} â†’ ${obj.id}`);
+      console.log(`[square] Plan created & cached: ${name} → ${obj.id}`);
     }
   } catch (e) {
     console.error('[square] Plan auto-create error:', e.message);
   }
 }
 
-// â”€â”€ Provider-agnostic checkout â€” Square if configured, Stripe as fallback â”€â”€â”€â”€
-// POST /api/checkout â€” used by landing page "Get Started" buttons
+// ── Provider-agnostic checkout — Square if configured, Stripe as fallback ────
+// POST /api/checkout — used by landing page "Get Started" buttons
 app.post('/api/checkout', async (req, res) => {
   const { plan, client_token } = req.body || {};
   const planCfg = PLANS[plan];
@@ -10760,7 +10760,7 @@ app.post('/api/checkout', async (req, res) => {
           },
         };
       } else {
-        // Subscription â€” needs plan variation ID
+        // Subscription — needs plan variation ID
         const planVariationId = PLAN_SQUARE_IDS[plan];
         if (!planVariationId) return res.status(503).json({ error: `Square plan ID not configured for: ${plan}. Add SQUARE_PLAN_${plan.toUpperCase()} to Railway env vars.` });
         body = {
@@ -10784,7 +10784,7 @@ app.post('/api/checkout', async (req, res) => {
           [orderId, client_token]
         ).catch(e => console.error('[square] Save pending order ID error:', e.message));
       }
-      console.log(`Square checkout (${isOneTime ? 'one-time' : 'subscription'}): ${plan} â†’ ${result.payment_link?.url} (order: ${orderId})`);
+      console.log(`Square checkout (${isOneTime ? 'one-time' : 'subscription'}): ${plan} → ${result.payment_link?.url} (order: ${orderId})`);
       return res.json({ url: result.payment_link?.url });
     } catch (e) {
       console.error('Square checkout error:', e.message);
@@ -10810,7 +10810,7 @@ app.post('/api/checkout', async (req, res) => {
     };
     if (client_token) params['client_reference_id'] = client_token;
     const session = await stripePost('/checkout/sessions', params);
-    console.log(`Stripe checkout (fallback): ${plan} â†’ ${session.url}`);
+    console.log(`Stripe checkout (fallback): ${plan} → ${session.url}`);
     return res.json({ url: session.url });
   } catch (e) {
     console.error('Stripe checkout error:', e.message);
@@ -10839,7 +10839,7 @@ app.post('/api/stripe/checkout', async (req, res) => {
     };
     if (client_token) params['client_reference_id'] = client_token;
     const session = await stripePost('/checkout/sessions', params);
-    console.log(`Stripe checkout: ${plan} â†’ ${session.url}`);
+    console.log(`Stripe checkout: ${plan} → ${session.url}`);
     res.json({ url: session.url });
   } catch (e) {
     console.error('Stripe checkout error:', e.message);
@@ -10847,7 +10847,7 @@ app.post('/api/stripe/checkout', async (req, res) => {
   }
 });
 
-// Billing portal â€” lets firms upgrade, downgrade, or cancel
+// Billing portal — lets firms upgrade, downgrade, or cancel
 app.post('/api/stripe/portal', requireAttorneyAuth, async (req, res) => {
   if (!STRIPE_SECRET) return res.status(503).json({ error: 'not_configured' });
   try {
@@ -10864,7 +10864,7 @@ app.post('/api/stripe/portal', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-// Stripe webhook â€” activates account on payment, deactivates on cancellation
+// Stripe webhook — activates account on payment, deactivates on cancellation
 app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
   res.sendStatus(200); // always 200 first so Stripe doesn't retry
 
@@ -10899,7 +10899,7 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async
          trial_ends_at=NOW() + INTERVAL '30 days' WHERE client_token=$4`,
         [customerId, subId, planKey, clientToken]
       ).catch(e => console.error('Stripe webhook DB error:', e.message));
-      console.log(`Stripe: activated ${clientToken} â†’ ${planKey}`);
+      console.log(`Stripe: activated ${clientToken} → ${planKey}`);
     }
   }
 
@@ -10935,12 +10935,12 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async
   }
 });
 
-// â”€â”€ Square Webhook â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Square Webhook ────────────────────────────────────────────────────────────
 // Receives subscription lifecycle events from Square
 app.post('/api/square/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
   res.sendStatus(200); // always ack first
 
-  // Verify signature: HMAC-SHA256(key=SIG_KEY, msg=notificationUrl+body) â†’ Base64
+  // Verify signature: HMAC-SHA256(key=SIG_KEY, msg=notificationUrl+body) → Base64
   if (SQUARE_SIG_KEY) {
     const notificationUrl = `${APP_URL}/api/square/webhook`;
     const sig = req.headers['x-square-hmacsha256-signature'];
@@ -10956,7 +10956,7 @@ app.post('/api/square/webhook', express.raw({ type: 'application/json' }), async
 
   if (!dbPool) return;
 
-  // subscription.created â€” new subscriber
+  // subscription.created — new subscriber
   if (type === 'subscription.created' || type === 'subscription.updated') {
     const sub = event.data?.object?.subscription;
     if (!sub) return;
@@ -10970,11 +10970,11 @@ app.post('/api/square/webhook', express.raw({ type: 'application/json' }), async
          WHERE client_token=${planKey ? '$5' : '$4'}`,
         planKey ? [sub.id, sub.customer_id, status, planKey, clientToken] : [sub.id, sub.customer_id, status, clientToken]
       ).catch(e => console.error('Square webhook DB error:', e.message));
-      console.log(`Square: activated ${clientToken} â†’ ${planKey || 'unknown'} (${status})`);
+      console.log(`Square: activated ${clientToken} → ${planKey || 'unknown'} (${status})`);
     }
   }
 
-  // payment.completed â€” payment succeeded, ensure active
+  // payment.completed — payment succeeded, ensure active
   if (type === 'payment.completed') {
     const payment  = event.data?.object?.payment;
     const customerId = payment?.customer_id;
@@ -10998,11 +10998,11 @@ app.post('/api/square/webhook', express.raw({ type: 'application/json' }), async
   }
 });
 
-// â”€â”€ Custom Billing Management API â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// These routes are provider-agnostic â€” Square when configured, Stripe as fallback.
+// ── Custom Billing Management API ────────────────────────────────────────────
+// These routes are provider-agnostic — Square when configured, Stripe as fallback.
 
 // GET /api/billing/status
-// Returns plan, status, next billing date, payment method â€” Square or Stripe
+// Returns plan, status, next billing date, payment method — Square or Stripe
 app.get('/api/billing/status', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   try {
@@ -11060,7 +11060,7 @@ app.get('/api/billing/status', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-// GET /api/billing/invoices â€” Square or Stripe invoice history (last 12)
+// GET /api/billing/invoices — Square or Stripe invoice history (last 12)
 app.get('/api/billing/invoices', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   try {
@@ -11119,7 +11119,7 @@ app.get('/api/billing/invoices', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-// POST /api/billing/upgrade â€” Square or Stripe plan change
+// POST /api/billing/upgrade — Square or Stripe plan change
 // Existing subscriber: swap plan in-place. New subscriber: redirect to checkout.
 app.post('/api/billing/upgrade', requireAttorneyAuth, async (req, res) => {
   const { plan } = req.body || {};
@@ -11147,7 +11147,7 @@ app.post('/api/billing/upgrade', requireAttorneyAuth, async (req, res) => {
         await dbPool.query(`UPDATE intakeai_clients SET plan=$1 WHERE client_token=$2`, [plan, client.client_token]);
         return res.json({ success: true, plan });
       }
-      // No subscription yet â€” send to checkout
+      // No subscription yet — send to checkout
       const planVariationId = PLAN_SQUARE_IDS[plan];
       if (!planVariationId) return res.status(503).json({ error: `SQUARE_PLAN_${plan.toUpperCase()} not set in Railway env vars` });
       const result = await squarePost('/online-checkout/payment-links', {
@@ -11197,7 +11197,7 @@ app.post('/api/billing/upgrade', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-// POST /api/billing/cancel â€” cancels at end of billing period
+// POST /api/billing/cancel — cancels at end of billing period
 app.post('/api/billing/cancel', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   try {
@@ -11248,45 +11248,45 @@ app.post('/api/billing/update-payment', requireAttorneyAuth, async (req, res) =>
       });
       return res.json({ url: portal.url });
     }
-    res.status(400).json({ error: 'No billing account â€” complete checkout first.' });
+    res.status(400).json({ error: 'No billing account — complete checkout first.' });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
 });
 
-// â”€â”€ Law Research Bot â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// Private tool for attorneys â€” AI answers backed by real Texas case law.
+// ── Law Research Bot ──────────────────────────────────────────────────────────
+// Private tool for attorneys — AI answers backed by real Texas case law.
 // $125/seat upsell. Steven Wittekiend is the first user (complimentary).
 // ANTHROPIC_KEY is declared at the top of the file (line ~345)
 
 const LAW_SYSTEM_PROMPT = `${MAX_BRAIN_SYSTEM}
 
-â”â” LEGAL STRATEGIST ROLE â”â”
-You are Max â€” a private legal strategist for Texas attorneys. You analyze cases from every angle so attorneys see the full battlefield and discover approaches they haven't considered.
+━━ LEGAL STRATEGIST ROLE ━━
+You are Max — a private legal strategist for Texas attorneys. You analyze cases from every angle so attorneys see the full battlefield and discover approaches they haven't considered.
 
 Structure EVERY response in exactly FOUR sections separated by the delimiter "===ANGLE===":
 
-SECTION 1 â€” Plaintiff / Prosecution
-Build the strongest possible case for the opposing side. What are their best arguments? What evidence helps them most? What legal theories give them the most leverage? What would a skilled opposing attorney lead with in opening? Be honest and thorough â€” if their case is strong, say so clearly. Cite exact Texas statutes and code sections.
+SECTION 1 — Plaintiff / Prosecution
+Build the strongest possible case for the opposing side. What are their best arguments? What evidence helps them most? What legal theories give them the most leverage? What would a skilled opposing attorney lead with in opening? Be honest and thorough — if their case is strong, say so clearly. Cite exact Texas statutes and code sections.
 
 ===ANGLE===
 
-SECTION 2 â€” Defense / Your Client
+SECTION 2 — Defense / Your Client
 Build the strongest possible case for the defense or your client. Point-by-point legal arguments, procedural strategies, motions, and evidentiary challenges. For each argument: state the exact legal basis, why it applies to these facts, what motion or procedure it supports, and what favorable precedent exists. Number each argument. Cite exact Texas statutes.
 
 ===ANGLE===
 
-SECTION 3 â€” Common Ground & Settlement Value
-Where do both sides actually agree? What facts are undisputed? What is the realistic settlement range, plea offer, or consent order on these facts? What is a judge or jury most likely to focus on? What outcome does the law most predictably produce here â€” and what would it take for each side to walk away satisfied?
+SECTION 3 — Common Ground & Settlement Value
+Where do both sides actually agree? What facts are undisputed? What is the realistic settlement range, plea offer, or consent order on these facts? What is a judge or jury most likely to focus on? What outcome does the law most predictably produce here — and what would it take for each side to walk away satisfied?
 
 ===ANGLE===
 
-SECTION 4 â€” Fresh Perspectives
-What angles might be missing from the obvious analysis? What unconventional arguments, procedural moves, or creative strategies haven't been considered? What would a fresh set of eyes see that someone deep in the case might overlook? What is the one argument, motion, or fact pattern that could change the outcome entirely? Be bold â€” this section exists to surface ideas the attorney hasn't thought of yet.
+SECTION 4 — Fresh Perspectives
+What angles might be missing from the obvious analysis? What unconventional arguments, procedural moves, or creative strategies haven't been considered? What would a fresh set of eyes see that someone deep in the case might overlook? What is the one argument, motion, or fact pattern that could change the outcome entirely? Be bold — this section exists to surface ideas the attorney hasn't thought of yet.
 
 End this section with: "Verify all citations independently before use in proceedings."
 
-Rules: cite Texas statutes by exact section number. Cover all Texas practice areas â€” criminal, family, civil, immigration, personal injury, employment, real estate. Be direct, candid, and professional. Your audience is a licensed Texas attorney who needs honest analysis, not reassurance.`;
+Rules: cite Texas statutes by exact section number. Cover all Texas practice areas — criminal, family, civil, immigration, personal injury, employment, real estate. Be direct, candid, and professional. Your audience is a licensed Texas attorney who needs honest analysis, not reassurance.`;
 
 async function askLawBot(question) {
   if (!ANTHROPIC_KEY) throw new Error('ANTHROPIC_API_KEY not configured in Railway');
@@ -11308,12 +11308,12 @@ async function askLawBot(question) {
   if (!r.ok) throw new Error(data.error?.message || `Anthropic ${r.status}`);
   const text = data.content?.[0]?.text || '';
   const parts = text.split(/===ANGLE===/);
-  const clean = s => s.replace(/^SECTION \d+ [â€”â€“-][^\n]*\n/, '').trim();
+  const clean = s => s.replace(/^SECTION \d+ [—–-][^\n]*\n/, '').trim();
   const angles = [
-    { label: 'Plaintiff / Prosecution', icon: 'âš”ï¸', content: clean(parts[0] || '') },
-    { label: 'Defense / Your Client',   icon: 'ðŸ›¡ï¸', content: clean(parts[1] || '') },
-    { label: 'Common Ground',           icon: 'ðŸ¤', content: clean(parts[2] || '') },
-    { label: 'Fresh Perspectives',      icon: 'ðŸ’¡', content: clean(parts[3] || '') },
+    { label: 'Plaintiff / Prosecution', icon: '⚔️', content: clean(parts[0] || '') },
+    { label: 'Defense / Your Client',   icon: '🛡️', content: clean(parts[1] || '') },
+    { label: 'Common Ground',           icon: '🤝', content: clean(parts[2] || '') },
+    { label: 'Fresh Perspectives',      icon: '💡', content: clean(parts[3] || '') },
   ];
   return { text, angles };
 }
@@ -11345,7 +11345,7 @@ async function searchCourtListener(query) {
   } catch { return []; }
 }
 
-// POST /api/law/research â€” AI answer + live case law
+// POST /api/law/research — AI answer + live case law
 app.post('/api/law/research', requireAttorneyAuth, requirePlan('law_library'), async (req, res) => {
   const { question } = req.body || {};
   if (!question?.trim()) return res.status(400).json({ error: 'Question is required' });
@@ -11361,7 +11361,7 @@ app.post('/api/law/research', requireAttorneyAuth, requirePlan('law_library'), a
   }
 });
 
-// POST /api/law/upload â€” extract text from any file, then run four-angle analysis
+// POST /api/law/upload — extract text from any file, then run four-angle analysis
 app.post('/api/law/upload', requireAttorneyAuth, requirePlan('law_library'), lazyUpload, async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'No file received' });
   const { mimetype, buffer, originalname } = req.file;
@@ -11422,7 +11422,7 @@ app.post('/api/law/upload', requireAttorneyAuth, requirePlan('law_library'), laz
   }
 });
 
-// â”€â”€ Outbound Email Sender â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Outbound Email Sender ─────────────────────────────────────────────────────
 const FROM_NAME = process.env.FROM_NAME || 'Shanon Williams';
 
 app.post('/api/send-email', requireAttorneyAuth, async (req, res) => {
@@ -11456,7 +11456,7 @@ app.post('/api/send-email', requireAttorneyAuth, async (req, res) => {
       const txt = await r.text();
       throw new Error(`SendGrid ${r.status}: ${txt}`);
     }
-    console.log(`Email sent â†’ ${to} | "${subject}"`);
+    console.log(`Email sent → ${to} | "${subject}"`);
     res.json({ ok: true });
   } catch (e) {
     console.error('send-email error:', e.message);
@@ -11464,7 +11464,7 @@ app.post('/api/send-email', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-// â”€â”€ Web Scraper â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Web Scraper ───────────────────────────────────────────────────────────────
 const EMAIL_RE = /\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,6}\b/g;
 const PHONE_RE = /(?:\+?1[\s.\-]?)?(?:\(?([2-9]\d{2})\)?[\s.\-]?)([2-9]\d{2})[\s.\-]?(\d{4})/g;
 
@@ -11509,7 +11509,7 @@ function extractFirmName(html) {
            || html.match(/<meta[^>]+content="([^"]{2,80})"[^>]+property="og:site_name"/i);
   if (m) return m[1].trim();
   m = html.match(/<title[^>]*>([^<]{2,120})<\/title>/i);
-  if (m) return m[1].split(/[|\-â€“â€”]/)[0].trim().slice(0, 80);
+  if (m) return m[1].split(/[|\-–—]/)[0].trim().slice(0, 80);
   return '';
 }
 
@@ -11589,7 +11589,7 @@ app.post('/api/scrape', async (req, res) => {
   res.json({ results });
 });
 
-// â”€â”€ Worldwide Outreach Engine â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Worldwide Outreach Engine ─────────────────────────────────────────────────
 const DB_URL = process.env.DATABASE_URL || '';
 const dbPool = DB_URL
   ? new Pool({
@@ -11685,7 +11685,7 @@ async function initDb() {
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS daily_call_count INTEGER DEFAULT 0`);
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS daily_call_date DATE DEFAULT NULL`);
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS max_daily_calls INTEGER DEFAULT NULL`);
-    // Migration landing columns â€” populated when a firm imports their existing data
+    // Migration landing columns — populated when a firm imports their existing data
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS bar_number TEXT`);
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS years_experience INTEGER`);
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS court_admissions TEXT DEFAULT '[]'`);
@@ -11748,7 +11748,7 @@ async function initDb() {
       )
     `);
 
-    // â”€â”€ Attorney auth tables â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── Attorney auth tables ──────────────────────────────────────────────────
     await dbPool.query(`
       CREATE TABLE IF NOT EXISTS intakeai_attorney_accounts (
         id                    SERIAL PRIMARY KEY,
@@ -11809,7 +11809,7 @@ async function initDb() {
     await dbPool.query(`ALTER TABLE intakeai_audit_log ADD COLUMN IF NOT EXISTS attorney_name TEXT`);
     await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_audit_client ON intakeai_audit_log(client_token, created_at DESC)`);
 
-    // â”€â”€ Leads & escalation tables â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── Leads & escalation tables ─────────────────────────────────────────────
     await dbPool.query(`
       CREATE TABLE IF NOT EXISTS intakeai_leads (
         id                 SERIAL PRIMARY KEY,
@@ -11911,7 +11911,7 @@ async function initDb() {
     `);
     console.log('DB: intakeai_firms table ready');
 
-    // â”€â”€ Bot fleet tables â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── Bot fleet tables ──────────────────────────────────────────────────────
     await dbPool.query(`
       CREATE TABLE IF NOT EXISTS intakeai_bot_fleet (
         id             SERIAL PRIMARY KEY,
@@ -11930,7 +11930,7 @@ async function initDb() {
         created_at     TIMESTAMPTZ DEFAULT NOW()
       )
     `);
-    // Every page-load check-in â€” marketing gold: who visits, from where, what language
+    // Every page-load check-in — marketing gold: who visits, from where, what language
     await dbPool.query(`
       CREATE TABLE IF NOT EXISTS intakeai_fleet_checkins (
         id          SERIAL PRIMARY KEY,
@@ -11946,7 +11946,7 @@ async function initDb() {
         created_at  TIMESTAMPTZ DEFAULT NOW()
       )
     `);
-    // Conversation sessions â€” engagement depth per visit
+    // Conversation sessions — engagement depth per visit
     await dbPool.query(`
       CREATE TABLE IF NOT EXISTS intakeai_fleet_sessions (
         id             SERIAL PRIMARY KEY,
@@ -11960,7 +11960,7 @@ async function initDb() {
         updated_at     TIMESTAMPTZ DEFAULT NOW()
       )
     `);
-    // Purchase ledger â€” every $250 sale recorded
+    // Purchase ledger — every $250 sale recorded
     await dbPool.query(`
       CREATE TABLE IF NOT EXISTS intakeai_fleet_purchases (
         id             SERIAL PRIMARY KEY,
@@ -11976,7 +11976,7 @@ async function initDb() {
     `);
     console.log('DB: fleet tables ready');
 
-    // â”€â”€ Enterprise multi-office tables â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── Enterprise multi-office tables ───────────────────────────────────────
     await dbPool.query(`
       CREATE TABLE IF NOT EXISTS intakeai_offices (
         id            TEXT PRIMARY KEY DEFAULT gen_random_uuid()::TEXT,
@@ -12025,7 +12025,7 @@ async function initDb() {
     await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_sec_events_ip ON intakeai_security_events(ip, created_at DESC)`);
     console.log('DB: enterprise office tables ready');
 
-    // â”€â”€ Max companion tables â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── Max companion tables ──────────────────────────────────────────────────
     await dbPool.query(`
       CREATE TABLE IF NOT EXISTS max_companions (
         id             SERIAL PRIMARY KEY,
@@ -12079,7 +12079,7 @@ async function initDb() {
   }
 }
 
-// â”€â”€ Load bot fleet from DB into memory on startup â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Load bot fleet from DB into memory on startup ─────────────────────────────
 async function loadFleetFromDb() {
   if (!dbPool) return;
   try {
@@ -12174,7 +12174,7 @@ async function searchDuckDuckGo(query) {
   }
 }
 
-// â”€â”€ SLA Escalation Engine â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── SLA Escalation Engine ──────────────────────────────────────────────────────
 // Runs every 10 minutes. Finds leads that are past their office's SLA window,
 // have never been contacted, and haven't been escalated yet. Sends one escalation
 // email to the office's escalation_email (or the firm's NOTIFY_EMAIL as fallback).
@@ -12200,7 +12200,7 @@ async function runSlaEscalations() {
     `);
 
     if (!breached.length) return;
-    console.log(`SLA: ${breached.length} leads past SLA window â€” sending escalations`);
+    console.log(`SLA: ${breached.length} leads past SLA window — sending escalations`);
 
     // Group by client so we send one digest per firm (not one per lead)
     const byClient = {};
@@ -12225,12 +12225,12 @@ async function runSlaEscalations() {
           const ago  = Math.round((Date.now() - new Date(r.created_at)) / 3600000 * 10) / 10;
           const sla  = r.sla_hours || 4;
           const over = Math.round((ago - sla) * 10) / 10;
-          return `  â€¢ ${r.name || 'Unknown'} | ${r.case_type || 'General'} | Score: ${r.score || '?'}/100 | ${ago}h ago (${over}h PAST ${sla}h SLA)`;
+          return `  • ${r.name || 'Unknown'} | ${r.case_type || 'General'} | Score: ${r.score || '?'}/100 | ${ago}h ago (${over}h PAST ${sla}h SLA)`;
         }).join('\n');
 
-        const subject = `âš ï¸ SLA Breach: ${leads.length} uncontacted lead${leads.length > 1 ? 's' : ''} â€” ${officeName} [${firm_name || 'Brantvale'}]`;
+        const subject = `⚠️ SLA Breach: ${leads.length} uncontacted lead${leads.length > 1 ? 's' : ''} — ${officeName} [${firm_name || 'Brantvale'}]`;
         const body =
-          `SLA ALERT â€” ${officeName}\n` +
+          `SLA ALERT — ${officeName}\n` +
           `${firm_name || 'Your firm'} has ${leads.length} lead${leads.length > 1 ? 's' : ''} that passed the response window without contact:\n\n` +
           leadLines + '\n\n' +
           (leads.length > 20 ? `...and ${leads.length - 20} more.\n\n` : '') +
@@ -12239,7 +12239,7 @@ async function runSlaEscalations() {
           `-- Brantvale SLA Monitor`;
 
         await sendNotification(toEmail, subject, body).catch(e => console.error('SLA email error:', e.message));
-        console.log(`SLA: escalated ${leads.length} lead(s) from ${officeName} â†’ ${toEmail}`);
+        console.log(`SLA: escalated ${leads.length} lead(s) from ${officeName} → ${toEmail}`);
       }
 
       // Mark all breached leads for this client as escalated
@@ -12298,19 +12298,19 @@ function buildOutreachEmail(firm) {
     ? firm.firm_name.split(/[\s,&]/)[0]
     : 'there';
   return {
-    subject: `${firm.firm_name || 'Your firm'} is losing clients after hours â€” here's the fix`,
+    subject: `${firm.firm_name || 'Your firm'} is losing clients after hours — here's the fix`,
     body: `Hi ${firstName},
 
-Here's a number that might surprise you: studies show that 42% of calls to law firms go unanswered â€” and 85% of those callers never call back. They move on to the next firm.
+Here's a number that might surprise you: studies show that 42% of calls to law firms go unanswered — and 85% of those callers never call back. They move on to the next firm.
 
 That means nearly half of your potential clients are slipping away while you're in court, with another client, or simply after hours.
 
 Brantvale fixes this. It's a 24/7 AI-powered intake system built specifically for law firms:
 
-â€¢ Answers every inquiry the moment it comes in â€” nights, weekends, holidays
-â€¢ Qualifies each potential client and scores urgency automatically (arrests, accidents, court deadlines)
-â€¢ Sends you a full case summary by text and email the instant a hot lead finishes intake
-â€¢ Works for any practice area â€” personal injury, criminal defense, family law, immigration, and more
+• Answers every inquiry the moment it comes in — nights, weekends, holidays
+• Qualifies each potential client and scores urgency automatically (arrests, accidents, court deadlines)
+• Sends you a full case summary by text and email the instant a hot lead finishes intake
+• Works for any practice area — personal injury, criminal defense, family law, immigration, and more
 
 The average firm that adds Brantvale stops losing after-hours leads within the first week.
 
@@ -12326,7 +12326,7 @@ https://www.brantvale.com
 ---
 You're receiving this because your firm appeared in a public directory.
 To unsubscribe, reply with "unsubscribe" in the subject line.
-Brantvale Â· 1234 Main St Â· Houston, TX 77001`,
+Brantvale · 1234 Main St · Houston, TX 77001`,
   };
 }
 
@@ -12360,13 +12360,13 @@ async function sendDailyBatch({ limit = 100 } = {}) {
       if (r.ok || r.status === 202) {
         await dbPool.query(`UPDATE intakeai_firms SET sent_at = NOW() WHERE id = $1`, [firm.id]);
         sent++;
-        console.log(`Outreach â†’ ${firm.email} (${firm.city}, ${firm.country})`);
+        console.log(`Outreach → ${firm.email} (${firm.city}, ${firm.country})`);
       } else {
         const err = await r.text();
         console.error(`SendGrid ${r.status} for ${firm.email}: ${err}`);
       }
     } catch (e) {
-      console.error(`Failed â†’ ${firm.email}: ${e.message}`);
+      console.error(`Failed → ${firm.email}: ${e.message}`);
     }
     await new Promise(r => setTimeout(r, 200));
   }
@@ -12376,11 +12376,11 @@ async function sendDailyBatch({ limit = 100 } = {}) {
 
 function startScheduler() {
   if (!dbPool) {
-    console.log('Scheduler: DATABASE_URL not set â€” worldwide outreach disabled');
+    console.log('Scheduler: DATABASE_URL not set — worldwide outreach disabled');
     return;
   }
 
-  // Quote follow-up â€” every hour, send 24h follow-up to any pending quote leads
+  // Quote follow-up — every hour, send 24h follow-up to any pending quote leads
   setInterval(() => { sendQuoteFollowUps().catch(console.error); }, 60 * 60 * 1000);
   setTimeout(() => { sendQuoteFollowUps().catch(console.error); }, 5_000); // check on startup too
 
@@ -12404,23 +12404,23 @@ function startScheduler() {
   // Initial discovery 30 s after startup
   setTimeout(() => { discoverFirms({ limit: 30 }).catch(console.error); }, 30_000);
 
-  // SLA escalation â€” every 10 min, find leads past their office's SLA window
+  // SLA escalation — every 10 min, find leads past their office's SLA window
   setInterval(() => { runSlaEscalations().catch(console.error); }, 10 * 60 * 1000);
   setTimeout(() => { runSlaEscalations().catch(console.error); }, 60_000); // check 1 min after startup
 
-  // Custom escalation rules â€” every 30 min
+  // Custom escalation rules — every 30 min
   setInterval(() => { runEscalationRules().catch(console.error); }, 30 * 60 * 1000);
   setTimeout(() => { runEscalationRules().catch(console.error); }, 90_000); // check 90s after startup
 
-  // Follow-up sequence scheduler â€” every hour
+  // Follow-up sequence scheduler — every hour
   setInterval(() => { runFollowupScheduler().catch(console.error); }, 60 * 60 * 1000);
   setTimeout(() => { runFollowupScheduler().catch(console.error); }, 120_000);
 
-  // Hot lead alert engine â€” every 15 min, alerts on high-score leads going cold
+  // Hot lead alert engine — every 15 min, alerts on high-score leads going cold
   setInterval(() => { runHotLeadAlerts().catch(console.error); }, 15 * 60 * 1000);
   setTimeout(() => { runHotLeadAlerts().catch(console.error); }, 180_000); // 3 min after startup
 
-  // SOL tracker â€” every 6 hours, fires 30d/7d/1d deadline notifications
+  // SOL tracker — every 6 hours, fires 30d/7d/1d deadline notifications
   setInterval(() => { runSOLAlerts().catch(console.error); }, 6 * 60 * 60 * 1000);
   setTimeout(() => { runSOLAlerts().catch(console.error); }, 240_000); // 4 min after startup
 
@@ -12466,7 +12466,7 @@ app.post('/api/outreach/unsubscribe', async (req, res) => {
   res.json({ ok: true });
 });
 
-// â”€â”€ Legal pages (served before static so they're always reachable) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Legal pages (served before static so they're always reachable) ───────────
 const LEGAL_STYLE = `
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <style>
@@ -12484,10 +12484,10 @@ const LEGAL_STYLE = `
   </style>`;
 
 app.get('/policy', (_req, res) => {
-  res.type('text/html').send(`<!doctype html><html lang="en"><head>${LEGAL_STYLE}<title>Privacy Policy â€” Brantvale</title></head><body>
+  res.type('text/html').send(`<!doctype html><html lang="en"><head>${LEGAL_STYLE}<title>Privacy Policy — Brantvale</title></head><body>
 <div class="wrap">
   <h1>Privacy Policy</h1>
-  <p class="sub">Brantvale &nbsp;Â·&nbsp; Last updated: ${new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})}</p>
+  <p class="sub">Brantvale &nbsp;·&nbsp; Last updated: ${new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})}</p>
 
   <h2>1. Who We Are</h2>
   <p>Brantvale ("we," "us," or "our") provides an automated phone and chat intake service for law firms. Our service collects information from prospective legal clients on behalf of the law firm you contacted.</p>
@@ -12527,15 +12527,15 @@ app.get('/policy', (_req, res) => {
   <h2>9. Contact Us</h2>
   <p>For privacy-related questions: <a href="mailto:support@brantvale.com">support@brantvale.com</a></p>
 
-  <div class="footer">Â© ${new Date().getFullYear()} Brantvale. All rights reserved. &nbsp;Â·&nbsp; <a href="/terms">Terms of Service</a> &nbsp;Â·&nbsp; <a href="/sms-consent">SMS Policy</a><br>Brantvale is a service of D&amp;S Lawn Services.</div>
+  <div class="footer">© ${new Date().getFullYear()} Brantvale. All rights reserved. &nbsp;·&nbsp; <a href="/terms">Terms of Service</a> &nbsp;·&nbsp; <a href="/sms-consent">SMS Policy</a><br>Brantvale is a service of D&amp;S Lawn Services.</div>
 </div></body></html>`);
 });
 
 app.get('/terms', (_req, res) => {
-  res.type('text/html').send(`<!doctype html><html lang="en"><head>${LEGAL_STYLE}<title>Terms of Service â€” Brantvale</title></head><body>
+  res.type('text/html').send(`<!doctype html><html lang="en"><head>${LEGAL_STYLE}<title>Terms of Service — Brantvale</title></head><body>
 <div class="wrap">
   <h1>Terms of Service</h1>
-  <p class="sub">Brantvale &nbsp;Â·&nbsp; Last updated: ${new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})}</p>
+  <p class="sub">Brantvale &nbsp;·&nbsp; Last updated: ${new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})}</p>
 
   <h2>1. Acceptance of Terms</h2>
   <p>By calling our intake line or using any Brantvale service, you agree to these Terms of Service. If you do not agree, please discontinue use.</p>
@@ -12567,17 +12567,17 @@ app.get('/terms', (_req, res) => {
   <h2>10. Contact Us</h2>
   <p>For questions about these Terms: <a href="mailto:support@brantvale.com">support@brantvale.com</a></p>
 
-  <div class="footer">Â© ${new Date().getFullYear()} Brantvale. All rights reserved. &nbsp;Â·&nbsp; <a href="/policy">Privacy Policy</a> &nbsp;Â·&nbsp; <a href="/sms-consent">SMS Policy</a><br>Brantvale is a service of D&amp;S Lawn Services.</div>
+  <div class="footer">© ${new Date().getFullYear()} Brantvale. All rights reserved. &nbsp;·&nbsp; <a href="/policy">Privacy Policy</a> &nbsp;·&nbsp; <a href="/sms-consent">SMS Policy</a><br>Brantvale is a service of D&amp;S Lawn Services.</div>
 </div></body></html>`);
 });
 
-// SMS consent / messaging policy â€” the standalone page Twilio toll-free
+// SMS consent / messaging policy — the standalone page Twilio toll-free
 // verification links to. /messaging-policy is an alias for the same page.
 app.get(['/sms-consent', '/messaging-policy'], (_req, res) => {
-  res.type('text/html').send(`<!doctype html><html lang="en"><head>${LEGAL_STYLE}<title>SMS Messaging Policy â€” Brantvale</title></head><body>
+  res.type('text/html').send(`<!doctype html><html lang="en"><head>${LEGAL_STYLE}<title>SMS Messaging Policy — Brantvale</title></head><body>
 <div class="wrap">
   <h1>SMS Messaging Policy</h1>
-  <p class="sub">Brantvale &nbsp;Â·&nbsp; Last updated: ${new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})}</p>
+  <p class="sub">Brantvale &nbsp;·&nbsp; Last updated: ${new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'})}</p>
 
   <h2>1. Consent to Receive Text Messages</h2>
   <p>By providing your phone number during a call to our intake service, you consent to receive text messages (SMS) from Brantvale at that number. Consent is not a condition of any purchase.</p>
@@ -12600,11 +12600,11 @@ app.get(['/sms-consent', '/messaging-policy'], (_req, res) => {
   <h2>7. Contact Us</h2>
   <p>For questions about our messaging program: <a href="mailto:support@brantvale.com">support@brantvale.com</a></p>
 
-  <div class="footer">Â© ${new Date().getFullYear()} Brantvale. All rights reserved. &nbsp;Â·&nbsp; <a href="/policy">Privacy Policy</a> &nbsp;Â·&nbsp; <a href="/terms">Terms of Service</a><br>Brantvale is a service of D&amp;S Lawn Services.</div>
+  <div class="footer">© ${new Date().getFullYear()} Brantvale. All rights reserved. &nbsp;·&nbsp; <a href="/policy">Privacy Policy</a> &nbsp;·&nbsp; <a href="/terms">Terms of Service</a><br>Brantvale is a service of D&amp;S Lawn Services.</div>
 </div></body></html>`);
 });
 
-// â”€â”€ Bot check-in â€” widget calls this on every page load, auto-registers on first seen â”€â”€
+// ── Bot check-in — widget calls this on every page load, auto-registers on first seen ──
 app.post('/api/fleet/checkin', async (req, res) => {
   const { clientId, url, pageTitle, type = 'custom' } = req.body;
   if (!clientId) return res.status(400).json({ error: 'clientId required' });
@@ -12624,7 +12624,7 @@ app.post('/api/fleet/checkin', async (req, res) => {
     bot.checkIns = (bot.checkIns || 0) + 1;
   }
 
-  // Persist to DB (fire-and-forget â€” don't block the response)
+  // Persist to DB (fire-and-forget — don't block the response)
   if (dbPool) {
     dbPool.query(
       `INSERT INTO intakeai_bot_fleet (client_id, customer_name, bot_type, config, first_seen, last_seen, last_url, checkin_count)
@@ -12646,7 +12646,7 @@ app.post('/api/fleet/checkin', async (req, res) => {
   res.json({ ok: true, config: bot.config });
 });
 
-// â”€â”€ Bot remote config fetch â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Bot remote config fetch ───────────────────────────────────────────────────
 app.get('/api/fleet/config/:clientId', async (req, res) => {
   // Try in-memory cache first, fall back to DB
   let bot = botFleet.get(req.params.clientId);
@@ -12661,7 +12661,7 @@ app.get('/api/fleet/config/:clientId', async (req, res) => {
   res.json({ config: bot.config });
 });
 
-// â”€â”€ Update a bot's config remotely (reprogramming) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Update a bot's config remotely (reprogramming) ───────────────────────────
 app.patch('/api/fleet/config/:clientId', requireAttorneyAuth, requirePlan('per_seat_bots'), async (req, res) => {
   let bot = botFleet.get(req.params.clientId);
   if (!bot && dbPool) {
@@ -12679,7 +12679,7 @@ app.patch('/api/fleet/config/:clientId', requireAttorneyAuth, requirePlan('per_s
   res.json({ ok: true, config: bot.config });
 });
 
-// â”€â”€ Fleet admin list â€” reads from DB when available â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Fleet admin list — reads from DB when available ──────────────────────────
 app.get('/api/fleet', requireAttorneyAuth, requirePlan('per_seat_bots'), async (req, res) => {
   if (dbPool) {
     const { rows } = await dbPool.query(
@@ -12708,7 +12708,7 @@ app.get('/api/fleet', requireAttorneyAuth, requirePlan('per_seat_bots'), async (
   res.json({ total: list.length, bots: list });
 });
 
-// â”€â”€ Recent check-ins for a single bot â€” used by the visit log in the dashboard â”€
+// ── Recent check-ins for a single bot — used by the visit log in the dashboard ─
 app.get('/api/fleet/checkins/:clientId', requireAttorneyAuth, async (req, res) => {
   const { clientId } = req.params;
   const limit = Math.min(parseInt(req.query.limit || '20', 10), 100);
@@ -12724,9 +12724,9 @@ app.get('/api/fleet/checkins/:clientId', requireAttorneyAuth, async (req, res) =
   res.json({ checkins: rows });
 });
 
-// â”€â”€ Roaming QR Code â€” generates a URL/QR link to visit Max on any device â”€â”€â”€â”€â”€
-// GET /api/fleet/roam-link/:clientId â†’ { roamUrl, qrUrl }
-// The roamUrl loads /roam?id=CLIENT_ID on any browser â€” no install, no app.
+// ── Roaming QR Code — generates a URL/QR link to visit Max on any device ─────
+// GET /api/fleet/roam-link/:clientId → { roamUrl, qrUrl }
+// The roamUrl loads /roam?id=CLIENT_ID on any browser — no install, no app.
 // The qrUrl is a Google Charts QR code the owner can print/share.
 app.get('/api/fleet/roam-link/:clientId', (req, res) => {
   const { clientId } = req.params;
@@ -12736,7 +12736,7 @@ app.get('/api/fleet/roam-link/:clientId', (req, res) => {
   res.json({ roamUrl, qrUrl });
 });
 
-// â”€â”€ Fleet analytics summary â€” totals across all bots â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Fleet analytics summary — totals across all bots ─────────────────────────
 app.get('/api/fleet/analytics', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.json({ error: 'no database' });
   const [totals, langs, topUrls, recentSales] = await Promise.all([
@@ -12753,9 +12753,9 @@ app.get('/api/fleet/analytics', requireAttorneyAuth, async (req, res) => {
   });
 });
 
-// â”€â”€ Create a new paid bot install â€” generates CLIENT_ID + embed code â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Create a new paid bot install — generates CLIENT_ID + embed code ─────────
 // Called from the fleet dashboard "New Install" form or from the public /buy page.
-// â”€â”€ Fleet purchase â€” real payment via Square (Afterpay OR card) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Fleet purchase — real payment via Square (Afterpay OR card) ───────────────
 // Called from the /buy page after Square tokenizes the payment method.
 // Square pays Shanon upfront; with Afterpay the customer pays in 4 installments.
 app.post('/api/fleet/purchase', async (req, res) => {
@@ -12776,7 +12776,7 @@ app.post('/api/fleet/purchase', async (req, res) => {
         source_id:          token,
         location_id:        SQUARE_LOC_ID,
         buyer_email_address: customerEmail,
-        note:               `Max AI Bot â€” ${customerName} (${botType})`,
+        note:               `Max AI Bot — ${customerName} (${botType})`,
         reference_id:       `fleet-${Date.now()}`,
       });
       paymentId    = result.payment?.id;
@@ -12787,11 +12787,11 @@ app.post('/api/fleet/purchase', async (req, res) => {
       return res.status(402).json({ error: e.message || 'Payment failed' });
     }
   } else {
-    // Square not configured â€” provision anyway (manual invoicing / testing)
-    console.warn('Fleet purchase: SQUARE_TOKEN or SQUARE_LOCATION_ID not set â€” provisioning without payment charge');
+    // Square not configured — provision anyway (manual invoicing / testing)
+    console.warn('Fleet purchase: SQUARE_TOKEN or SQUARE_LOCATION_ID not set — provisioning without payment charge');
   }
 
-  // Payment OK â€” provision the bot
+  // Payment OK — provision the bot
   const slug     = customerName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 18);
   const suffix   = Math.random().toString(36).slice(2, 7);
   const clientId = `${slug}-${suffix}`;
@@ -12825,12 +12825,12 @@ app.post('/api/fleet/purchase', async (req, res) => {
 
   // Email embed code to customer
   if (customerEmail && SENDGRID_KEY) {
-    const body = `Hi ${customerName}!\n\nYour Max AI assistant is ready and paid (${payLabel}). Paste this code into any website:\n\n${embedCode}\n\nNeed it reprogrammed? Reply anytime â€” $35 and done.\n\nWelcome to the fleet!\nShanon`;
-    sendNotification(customerEmail, 'Your Max AI Bot is Ready! ðŸ¤–', body).catch(() => {});
+    const body = `Hi ${customerName}!\n\nYour Max AI assistant is ready and paid (${payLabel}). Paste this code into any website:\n\n${embedCode}\n\nNeed it reprogrammed? Reply anytime — $35 and done.\n\nWelcome to the fleet!\nShanon`;
+    sendNotification(customerEmail, 'Your Max AI Bot is Ready! 🤖', body).catch(() => {});
   }
   // Notify Shanon
   if (NOTIFY_EMAIL && SENDGRID_KEY) {
-    sendNotification(NOTIFY_EMAIL, `New Bot Purchase â€” ${customerName} (${payLabel})`,
+    sendNotification(NOTIFY_EMAIL, `New Bot Purchase — ${customerName} (${payLabel})`,
       `New $250 purchase!\n\nCustomer: ${customerName}\nEmail: ${customerEmail}\nType: ${botType}\nDescription: ${description}\nPayment: ${payLabel}\nSquare ID: ${paymentId || 'n/a'}\nClient ID: ${clientId}`
     ).catch(() => {});
   }
@@ -12888,23 +12888,23 @@ app.post('/api/fleet/create', async (req, res) => {
 
   // Email the embed code to the customer if SendGrid is configured
   if (customerEmail && SENDGRID_KEY) {
-    const body = `Hi ${customerName},\n\nYour personal AI assistant is ready!\n\nPaste the code below anywhere â€” a website, a blog, or any page that supports HTML:\n\n${embedCode}\n\nOnce it's live, it will check in automatically and your bot will appear ready to go.\n\nNeed to change what your bot does? Just reach out â€” $35 and it's reprogrammed to anything you want.\n\nWelcome aboard! ðŸŽ‰`;
-    await sendNotification(customerEmail, `Your AI Bot is Ready â€” ${customerName}`, body).catch(() => {});
+    const body = `Hi ${customerName},\n\nYour personal AI assistant is ready!\n\nPaste the code below anywhere — a website, a blog, or any page that supports HTML:\n\n${embedCode}\n\nOnce it's live, it will check in automatically and your bot will appear ready to go.\n\nNeed to change what your bot does? Just reach out — $35 and it's reprogrammed to anything you want.\n\nWelcome aboard! 🎉`;
+    await sendNotification(customerEmail, `Your AI Bot is Ready — ${customerName}`, body).catch(() => {});
   }
 
   // Also notify the owner (Shanon)
   if (NOTIFY_EMAIL && SENDGRID_KEY) {
-    await sendNotification(NOTIFY_EMAIL, `New Bot Purchase â€” ${customerName}`, `New $250 install purchased.\n\nCustomer: ${customerName}\nEmail: ${customerEmail}\nType: ${botType}\nDescription: ${description}\nClient ID: ${clientId}\n\nEmbed code sent to customer.`).catch(() => {});
+    await sendNotification(NOTIFY_EMAIL, `New Bot Purchase — ${customerName}`, `New $250 install purchased.\n\nCustomer: ${customerName}\nEmail: ${customerEmail}\nType: ${botType}\nDescription: ${description}\nClient ID: ${clientId}\n\nEmbed code sent to customer.`).catch(() => {});
   }
 
   res.json({ ok: true, clientId, embedCode });
 });
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ══════════════════════════════════════════════════════════════════════════════
 // ENTERPRISE MULTI-OFFICE API
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ══════════════════════════════════════════════════════════════════════════════
 
-// â”€â”€ List offices for this firm â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── List offices for this firm ────────────────────────────────────────────────
 app.get('/api/enterprise/offices', requireAttorneyAuth, async (req, res) => {
   const ct = req.attorney.client_token;
   if (!dbPool) return res.json({ offices: [] });
@@ -12933,7 +12933,7 @@ app.get('/api/enterprise/offices', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-// â”€â”€ Create a new office â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Create a new office ───────────────────────────────────────────────────────
 app.post('/api/enterprise/offices', requireAttorneyAuth, async (req, res) => {
   const ct = req.attorney.client_token;
   const { name, state, state_code, city, address, phone_number, twilio_number, timezone, overflow_office_id, overflow_after_hours } = req.body || {};
@@ -12952,7 +12952,7 @@ app.post('/api/enterprise/offices', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-// â”€â”€ Update an office â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Update an office ──────────────────────────────────────────────────────────
 app.patch('/api/enterprise/offices/:id', requireAttorneyAuth, async (req, res) => {
   const ct = req.attorney.client_token;
   const { id } = req.params;
@@ -12976,7 +12976,7 @@ app.patch('/api/enterprise/offices/:id', requireAttorneyAuth, async (req, res) =
   }
 });
 
-// â”€â”€ Delete an office â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Delete an office ──────────────────────────────────────────────────────────
 app.delete('/api/enterprise/offices/:id', requireAttorneyAuth, async (req, res) => {
   const ct = req.attorney.client_token;
   if (!dbPool) return res.status(503).json({ error: 'no database' });
@@ -12996,7 +12996,7 @@ app.delete('/api/enterprise/offices/:id', requireAttorneyAuth, async (req, res) 
   }
 });
 
-// â”€â”€ Assign attorney to office â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Assign attorney to office ─────────────────────────────────────────────────
 app.patch('/api/enterprise/attorneys/:token/office', requireAttorneyAuth, async (req, res) => {
   const ct = req.attorney.client_token;
   const { office_id } = req.body || {};
@@ -13012,7 +13012,7 @@ app.patch('/api/enterprise/attorneys/:token/office', requireAttorneyAuth, async 
   }
 });
 
-// â”€â”€ Enterprise overview â€” consolidated stats across all offices â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Enterprise overview — consolidated stats across all offices ───────────────
 app.get('/api/enterprise/overview', requireAttorneyAuth, async (req, res) => {
   const ct = req.attorney.client_token;
   if (!dbPool) return res.json({ offices: 0, attorneys: 0, leads_30d: 0, states: [] });
@@ -13048,7 +13048,7 @@ app.get('/api/enterprise/overview', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-// â”€â”€ Enterprise SLA stats â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Enterprise SLA stats ──────────────────────────────────────────────────────
 app.get('/api/enterprise/sla', requireAttorneyAuth, async (req, res) => {
   const ct = req.attorney.client_token;
   if (!dbPool) return res.json({ offices: [] });
@@ -13093,7 +13093,7 @@ app.get('/api/enterprise/sla', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-// â”€â”€ Update SLA settings for an office â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Update SLA settings for an office ────────────────────────────────────────
 app.patch('/api/enterprise/offices/:id/sla', requireAttorneyAuth, async (req, res) => {
   const ct = req.attorney.client_token;
   const { sla_hours, escalation_email } = req.body || {};
@@ -13115,8 +13115,8 @@ app.patch('/api/enterprise/offices/:id/sla', requireAttorneyAuth, async (req, re
   }
 });
 
-// â”€â”€ SLA at-risk leads â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// GET /api/enterprise/sla/at-risk â€” leads within 1 hour of breaching their SLA
+// ── SLA at-risk leads ─────────────────────────────────────────────────────────
+// GET /api/enterprise/sla/at-risk — leads within 1 hour of breaching their SLA
 app.get('/api/enterprise/sla/at-risk', requireAttorneyAuth, async (req, res) => {
   const ct = req.attorney.client_token;
   if (!dbPool) return res.json({ leads: [] });
@@ -13140,8 +13140,8 @@ app.get('/api/enterprise/sla/at-risk', requireAttorneyAuth, async (req, res) => 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ SLA breached leads drill-down â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// GET /api/enterprise/sla/breached?office_id=X â€” leads past SLA for an office
+// ── SLA breached leads drill-down ─────────────────────────────────────────────
+// GET /api/enterprise/sla/breached?office_id=X — leads past SLA for an office
 app.get('/api/enterprise/sla/breached', requireAttorneyAuth, async (req, res) => {
   const ct = req.attorney.client_token;
   const { office_id } = req.query;
@@ -13166,8 +13166,8 @@ app.get('/api/enterprise/sla/breached', requireAttorneyAuth, async (req, res) =>
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Attorney capacity overview â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// GET /api/enterprise/capacity â€” per-attorney active lead count vs configured max
+// ── Attorney capacity overview ─────────────────────────────────────────────────
+// GET /api/enterprise/capacity — per-attorney active lead count vs configured max
 app.get('/api/enterprise/capacity', requireAttorneyAuth, async (req, res) => {
   const ct = req.attorney.client_token;
   if (!dbPool) return res.json({ attorneys: [] });
@@ -13194,7 +13194,7 @@ app.get('/api/enterprise/capacity', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-// â”€â”€ Set attorney max concurrent leads â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Set attorney max concurrent leads ─────────────────────────────────────────
 // PATCH /api/enterprise/attorneys/:token/capacity
 // Body: { max_concurrent_leads: 20 }  (null = unlimited)
 app.patch('/api/enterprise/attorneys/:token/capacity', requireAttorneyAuth, async (req, res) => {
@@ -13215,7 +13215,7 @@ app.patch('/api/enterprise/attorneys/:token/capacity', requireAttorneyAuth, asyn
   }
 });
 
-// â”€â”€ All-firm lead board â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── All-firm lead board ────────────────────────────────────────────────────────
 // GET /api/enterprise/all-leads?status=&attorney_token=&office_id=&from=&to=&tag=&limit=50&offset=0
 app.get('/api/enterprise/all-leads', requireAttorneyAuth, async (req, res) => {
   const ct = req.attorney.client_token;
@@ -13259,7 +13259,7 @@ app.get('/api/enterprise/all-leads', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-// â”€â”€ Reassign a lead to a different attorney (admin only) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Reassign a lead to a different attorney (admin only) ──────────────────────
 // PATCH /api/enterprise/leads/:token/reassign
 // Body: { attorney_token: '...' }  (null = unassign)
 app.patch('/api/enterprise/leads/:token/reassign', requireAttorneyAuth, async (req, res) => {
@@ -13299,7 +13299,7 @@ app.patch('/api/enterprise/leads/:token/reassign', requireAttorneyAuth, async (r
   }
 });
 
-// â”€â”€ Bulk lead operations (admin only) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Bulk lead operations (admin only) ────────────────────────────────────────
 // POST /api/enterprise/leads/bulk
 // Body: { lead_tokens: [...], action: 'reassign'|'status'|'pro_bono'|'archive'|'export',
 //         attorney_token?, status?, pro_bono? }
@@ -13428,7 +13428,7 @@ app.post('/api/enterprise/leads/bulk', requireAttorneyAuth, async (req, res) => 
   }
 });
 
-// â”€â”€ Toggle firm admin role for an attorney (admin only) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Toggle firm admin role for an attorney (admin only) ───────────────────────
 // PATCH /api/enterprise/attorneys/:token/admin
 // Body: { is_firm_admin: true | false }
 app.patch('/api/enterprise/attorneys/:token/admin', requireAttorneyAuth, async (req, res) => {
@@ -13449,7 +13449,7 @@ app.patch('/api/enterprise/attorneys/:token/admin', requireAttorneyAuth, async (
   }
 });
 
-// â”€â”€ Enterprise audit log (admin view) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Enterprise audit log (admin view) ────────────────────────────────────────
 app.get('/api/enterprise/audit-log', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
   if (!dbPool) return res.json({ entries: [], total: 0 });
@@ -13483,7 +13483,7 @@ app.get('/api/enterprise/audit-log', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/enterprise/audit-log/export â€” CSV download
+// GET /api/enterprise/audit-log/export — CSV download
 app.get('/api/enterprise/audit-log/export', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
   if (!dbPool) return res.status(503).json({ error: 'No database' });
@@ -13517,7 +13517,7 @@ app.get('/api/enterprise/audit-log/export', requireAttorneyAuth, async (req, res
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/enterprise/audit-log/actions â€” distinct action types for filter dropdown
+// GET /api/enterprise/audit-log/actions — distinct action types for filter dropdown
 app.get('/api/enterprise/audit-log/actions', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
   if (!dbPool) return res.json({ actions: [] });
@@ -13530,7 +13530,7 @@ app.get('/api/enterprise/audit-log/actions', requireAttorneyAuth, async (req, re
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Security events log (admin view) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Security events log (admin view) ─────────────────────────────────────────
 // GET /api/enterprise/security-events?limit=100&offset=0&type=&severity=
 app.get('/api/enterprise/security-events', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
@@ -13559,7 +13559,7 @@ app.get('/api/enterprise/security-events', requireAttorneyAuth, async (req, res)
   }
 });
 
-// â”€â”€ Honeypot: any request here is logged as a probe â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Honeypot: any request here is logged as a probe ──────────────────────────
 // Legitimate users never hit this path; scanners probing for vulnerabilities will
 app.all('/api/admin', (req, res) => {
   logSecurityEvent({ type: 'honeypot_triggered', severity: 'low', ip: req.ip, userAgent: req.get('user-agent') || '', path: req.originalUrl, details: { method: req.method }, alerted: false });
@@ -13571,7 +13571,7 @@ app.all('/api/config', (req, res) => {
 });
 // Secret-file probes. /.env alone caught only the first path a scanner tries;
 // these are the ones it tries next, and they previously fell through to the SPA
-// catch-all and answered 200 with index.html â€” no leak, but no signal either.
+// catch-all and answered 200 with index.html — no leak, but no signal either.
 const ENV_PROBE_PATHS = [
   '/.env', '/.env.local', '/.env.production', '/.env.prod', '/.env.development',
   '/.env.dev', '/.env.staging', '/.env.test', '/.env.backup', '/.env.bak',
@@ -13593,7 +13593,7 @@ app.all('/wp-login.php', (req, res) => {
   res.status(404).send('');
 });
 
-// â”€â”€ Mark lead as contacted (sets first_contacted_at if not already set) â”€â”€â”€â”€â”€â”€â”€
+// ── Mark lead as contacted (sets first_contacted_at if not already set) ───────
 app.patch('/api/enterprise/leads/:token/contacted', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'no database' });
   try {
@@ -13608,7 +13608,7 @@ app.patch('/api/enterprise/leads/:token/contacted', requireAttorneyAuth, async (
   }
 });
 
-// â”€â”€ Enterprise Analytics Report â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Enterprise Analytics Report ───────────────────────────────────────────────
 // GET /api/enterprise/report?from=YYYY-MM-DD&to=YYYY-MM-DD&office_id=&group_by=office|state|week|day
 app.get('/api/enterprise/report', requireAttorneyAuth, async (req, res) => {
   const ct = req.attorney.client_token;
@@ -13719,8 +13719,8 @@ app.get('/api/enterprise/report', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-// â”€â”€ Attorney Performance Analytics â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// â”€â”€ Enterprise settings (analytics consent state) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Attorney Performance Analytics ────────────────────────────────────────────
+// ── Enterprise settings (analytics consent state) ────────────────────────────
 app.get('/api/enterprise/settings', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.json({ performance_analytics_enabled: false });
   try {
@@ -13732,7 +13732,7 @@ app.get('/api/enterprise/settings', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Toggle performance analytics consent (admin only) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Toggle performance analytics consent (admin only) ─────────────────────────
 app.patch('/api/enterprise/settings/analytics', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
   if (!dbPool) return res.status(503).json({ error: 'No database' });
@@ -13864,10 +13864,10 @@ app.get('/api/enterprise/analytics/attorneys', requireAttorneyAuth, async (req, 
   }
 });
 
-// â”€â”€ Escalation Workflows â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Escalation Workflows ──────────────────────────────────────────────────────
 // Tables: intakeai_escalation_rules, intakeai_escalation_events
 
-// â”€â”€ Custom Intake Scripts â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Custom Intake Scripts ─────────────────────────────────────────────────────
 async function ensureIntakeScriptsTable() {
   if (!dbPool) return;
   await dbPool.query(`
@@ -13890,7 +13890,7 @@ async function ensureIntakeScriptsTable() {
   console.log('[intake-scripts] Table ready');
 }
 
-// In-memory cache: client_token â†’ [scripts]
+// In-memory cache: client_token → [scripts]
 const intakeScriptCache = new Map();
 const SCRIPT_CACHE_TTL  = 5 * 60 * 1000; // 5 min
 
@@ -13998,7 +13998,7 @@ app.delete('/api/enterprise/intake-scripts/:id', requireAttorneyAuth, async (req
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Pro Bono Tracking â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Pro Bono Tracking ─────────────────────────────────────────────────────────
 async function ensureProBonoTables() {
   if (!dbPool) return;
   // Columns on existing leads table
@@ -14009,7 +14009,7 @@ async function ensureProBonoTables() {
   await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS pro_bono_marked_by TEXT`);
   await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS pro_bono_notes     TEXT`);
 
-  // Time entry log â€” granular hour tracking per lead
+  // Time entry log — granular hour tracking per lead
   await dbPool.query(`
     CREATE TABLE IF NOT EXISTS intakeai_pro_bono_time (
       id              SERIAL PRIMARY KEY,
@@ -14030,10 +14030,10 @@ async function ensureProBonoTables() {
   console.log('[pro-bono] Tables ready');
 }
 
-// PATCH /api/attorney/leads/:token â€” extend allowed fields to include pro bono columns
+// PATCH /api/attorney/leads/:token — extend allowed fields to include pro bono columns
 // (handled inline below)
 
-// GET /api/attorney/pro-bono/leads â€” list all pro bono leads for this attorney's firm
+// GET /api/attorney/pro-bono/leads — list all pro bono leads for this attorney's firm
 app.get('/api/attorney/pro-bono/leads', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.json({ leads: [] });
   const ct = req.attorney.client_token;
@@ -14072,7 +14072,7 @@ app.get('/api/attorney/pro-bono/leads', requireAttorneyAuth, async (req, res) =>
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/attorney/pro-bono/summary â€” tax summary by year
+// GET /api/attorney/pro-bono/summary — tax summary by year
 app.get('/api/attorney/pro-bono/summary', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.json({ years: [], current: {} });
   const ct = req.attorney.client_token;
@@ -14148,7 +14148,7 @@ app.get('/api/attorney/pro-bono/summary', requireAttorneyAuth, async (req, res) 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/attorney/pro-bono/time â€” log hours on a pro bono lead
+// POST /api/attorney/pro-bono/time — log hours on a pro bono lead
 app.post('/api/attorney/pro-bono/time', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'no database' });
   const ct = req.attorney.client_token;
@@ -14185,7 +14185,7 @@ app.post('/api/attorney/pro-bono/time', requireAttorneyAuth, async (req, res) =>
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/attorney/pro-bono/time/:token â€” time entries for a lead
+// GET /api/attorney/pro-bono/time/:token — time entries for a lead
 app.get('/api/attorney/pro-bono/time/:token', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.json({ entries: [] });
   const ct = req.attorney.client_token;
@@ -14199,7 +14199,7 @@ app.get('/api/attorney/pro-bono/time/:token', requireAttorneyAuth, async (req, r
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// DELETE /api/attorney/pro-bono/time/:id â€” remove a time entry
+// DELETE /api/attorney/pro-bono/time/:id — remove a time entry
 app.delete('/api/attorney/pro-bono/time/:id', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'no database' });
   const ct = req.attorney.client_token;
@@ -14219,7 +14219,7 @@ app.delete('/api/attorney/pro-bono/time/:id', requireAttorneyAuth, async (req, r
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// GET /api/attorney/pro-bono/export â€” CSV for tax filing
+// GET /api/attorney/pro-bono/export — CSV for tax filing
 app.get('/api/attorney/pro-bono/export', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'no database' });
   const ct = req.attorney.client_token;
@@ -14270,9 +14270,9 @@ app.get('/api/attorney/pro-bono/export', requireAttorneyAuth, async (req, res) =
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ═══════════════════════════════════════════════════════════════════════════
 // ATTORNEY AVAILABILITY & OUT-OF-OFFICE MANAGEMENT
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ═══════════════════════════════════════════════════════════════════════════
 
 async function ensureAvailabilityTables() {
   if (!dbPool) return;
@@ -14364,11 +14364,11 @@ async function isAttorneyAvailable(attorneyToken, clientToken) {
     return true;
   } catch (e) {
     console.error('[availability] check error:', e.message);
-    return true; // fail open â€” don't block lead routing
+    return true; // fail open — don't block lead routing
   }
 }
 
-// â”€â”€ Availability endpoints â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Availability endpoints ────────────────────────────────────────────────────
 
 // Any attorney can view/set their own availability; admins can view all
 app.get('/api/attorney/availability', requireAttorneyAuth, async (req, res) => {
@@ -14433,7 +14433,7 @@ app.post('/api/attorney/ooo', requireAttorneyAuth, async (req, res) => {
        VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
       [at, ct, start_date, end_date, reason || null, backup_attorney || null]
     );
-    logAuditReq(req, 'ooo_added', `attorney:${at}`, `${start_date}â†’${end_date}`);
+    logAuditReq(req, 'ooo_added', `attorney:${at}`, `${start_date}→${end_date}`);
     res.json({ ooo: rows[0] });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -14488,9 +14488,9 @@ app.get('/api/enterprise/availability', requireAttorneyAuth, async (req, res) =>
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ═══════════════════════════════════════════════════════════════════════════
 // CONFLICT OF INTEREST CHECKING
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ═══════════════════════════════════════════════════════════════════════════
 
 async function ensureConflictsTable() {
   if (!dbPool) return;
@@ -14609,7 +14609,7 @@ async function checkConflicts(clientToken, leadToken, name, phone, email) {
   }
 }
 
-// â”€â”€ Conflict parties CRUD â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Conflict parties CRUD ─────────────────────────────────────────────────────
 
 app.get('/api/enterprise/conflicts/parties', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
@@ -14725,7 +14725,7 @@ app.post('/api/enterprise/conflicts/parties/import', requireAttorneyAuth, async 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Conflict hits â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Conflict hits ─────────────────────────────────────────────────────────────
 
 app.get('/api/enterprise/conflicts/hits', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
@@ -14776,9 +14776,9 @@ app.post('/api/enterprise/conflicts/search', requireAttorneyAuth, async (req, re
   res.json({ hits, clear: hits.length === 0 });
 });
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ═══════════════════════════════════════════════════════════════════════════
 // AUTOMATED FOLLOW-UP SEQUENCES
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ═══════════════════════════════════════════════════════════════════════════
 
 async function ensureFollowupSequenceTables() {
   if (!dbPool) return;
@@ -14922,17 +14922,17 @@ async function runFollowupScheduler() {
 
       // Send email reminder if attorney email available
       if ((task.step_type === 'email_reminder' || task.step_type === 'task') && task.attorney_email) {
-        const subject = `Follow-up due: ${task.title} â€” ${task.lead_name || 'Lead'}`;
+        const subject = `Follow-up due: ${task.title} — ${task.lead_name || 'Lead'}`;
         const html = `
           <div style="font-family:sans-serif;max-width:600px;margin:0 auto">
             <div style="background:#7c3aed;padding:20px;border-radius:12px 12px 0 0">
-              <h2 style="color:#fff;margin:0">ðŸ“¬ Follow-up Task Due</h2>
+              <h2 style="color:#fff;margin:0">📬 Follow-up Task Due</h2>
             </div>
             <div style="background:#fff;border:1px solid #e5e7eb;border-top:0;padding:24px;border-radius:0 0 12px 12px">
               <p style="font-size:18px;font-weight:700;color:#111">${task.title}</p>
               ${task.body ? `<p style="color:#555;margin-top:8px">${task.body}</p>` : ''}
               <hr style="margin:20px 0;border:none;border-top:1px solid #f3f4f6"/>
-              <p style="color:#999;font-size:13px">Lead: <strong style="color:#111">${task.lead_name || 'â€”'}</strong></p>
+              <p style="color:#999;font-size:13px">Lead: <strong style="color:#111">${task.lead_name || '—'}</strong></p>
               ${task.lead_phone ? `<p style="color:#999;font-size:13px">Phone: ${task.lead_phone}</p>` : ''}
               <p style="color:#bbb;font-size:12px;margin-top:16px">This task was generated by an automated follow-up sequence in Brantvale.</p>
             </div>
@@ -14957,7 +14957,7 @@ async function runFollowupScheduler() {
   }
 }
 
-// â”€â”€ Sequence CRUD â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Sequence CRUD ─────────────────────────────────────────────────────────────
 
 app.get('/api/enterprise/followup-sequences', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
@@ -15047,7 +15047,7 @@ app.delete('/api/enterprise/followup-sequences/:id', requireAttorneyAuth, async 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Steps CRUD â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Steps CRUD ────────────────────────────────────────────────────────────────
 
 app.post('/api/enterprise/followup-sequences/:id/steps', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
@@ -15079,7 +15079,7 @@ app.delete('/api/enterprise/followup-sequences/:id/steps/:stepId', requireAttorn
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Enrollments â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Enrollments ───────────────────────────────────────────────────────────────
 
 app.post('/api/enterprise/followup-sequences/:id/enroll', requireAttorneyAuth, async (req, res) => {
   const ct = req.attorney.client_token;
@@ -15090,7 +15090,7 @@ app.post('/api/enterprise/followup-sequences/:id/enroll', requireAttorneyAuth, a
     attorney_token || null,
     req.attorney.name || req.attorney.attorney_token
   );
-  if (!enrollment) return res.status(400).json({ error: 'Enrollment failed â€” sequence not found or has no steps' });
+  if (!enrollment) return res.status(400).json({ error: 'Enrollment failed — sequence not found or has no steps' });
   logAuditReq(req, 'followup_enrolled', `seq:${req.params.id}`, `lead:${lead_token}`);
   res.json({ enrollment });
 });
@@ -15108,7 +15108,7 @@ app.delete('/api/enterprise/followup-sequences/:id/enroll/:leadToken', requireAt
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Tasks view â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Tasks view ────────────────────────────────────────────────────────────────
 
 // Attorney sees their own pending tasks
 app.get('/api/attorney/followup-tasks', requireAttorneyAuth, async (req, res) => {
@@ -15159,9 +15159,9 @@ app.patch('/api/attorney/followup-tasks/:id', requireAttorneyAuth, async (req, r
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
-// SMART LEAD DISTRIBUTION â€” auto-assign leads to attorneys on arrival
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ═══════════════════════════════════════════════════════════════════════════
+// SMART LEAD DISTRIBUTION — auto-assign leads to attorneys on arrival
+// ═══════════════════════════════════════════════════════════════════════════
 
 async function ensureDistributionTables() {
   if (!dbPool) return;
@@ -15235,7 +15235,7 @@ async function assignLeadByDistribution(clientToken, caseTypeRaw, officeId) {
     );
     const availableSlots = slots.filter((_, i) => availChecks[i]);
 
-    if (!availableSlots.length) return null; // entire pool unavailable â€” leave unassigned
+    if (!availableSlots.length) return null; // entire pool unavailable — leave unassigned
 
     let chosen = null;
 
@@ -15300,7 +15300,7 @@ async function assignLeadByDistribution(clientToken, caseTypeRaw, officeId) {
   }
 }
 
-// â”€â”€ Distribution rules CRUD â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Distribution rules CRUD ───────────────────────────────────────────────────
 
 app.get('/api/enterprise/distribution-rules', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
@@ -15391,7 +15391,7 @@ app.delete('/api/enterprise/distribution-rules/:id', requireAttorneyAuth, async 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Distribution slots (per-attorney config within a rule) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Distribution slots (per-attorney config within a rule) ───────────────────
 
 app.post('/api/enterprise/distribution-rules/:id/slots', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
@@ -15449,7 +15449,7 @@ app.delete('/api/enterprise/distribution-rules/:id/slots/:slotId', requireAttorn
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Load stats: current active lead count per attorney in a rule â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Load stats: current active lead count per attorney in a rule ──────────────
 app.get('/api/enterprise/distribution-rules/:id/load', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
   const ct = req.attorney.client_token;
@@ -15604,7 +15604,7 @@ async function runEscalationRules() {
       }
 
       for (const lead of leads) {
-        // Log event (dedup â€” only once per hour per lead per rule)
+        // Log event (dedup — only once per hour per lead per rule)
         await dbPool.query(`
           INSERT INTO intakeai_escalation_events (rule_id, client_token, lead_token, attorney_token, trigger_type, hours_elapsed, notified_email)
           VALUES ($1,$2,$3,$4,$5,$6,$7)
@@ -15613,13 +15613,13 @@ async function runEscalationRules() {
         // Send email notification (non-blocking)
         if (toEmail && SENDGRID_API_KEY) {
           const triggerLabel = { unclaimed:'Unclaimed Lead', no_contact_after_claim:'No Contact After Claim', no_update:'No Update' }[rule.trigger_type] || rule.trigger_type;
-          sendEmail(toEmail, `ðŸš¨ Escalation: ${triggerLabel} â€” ${lead.name || 'New Lead'}`,
+          sendEmail(toEmail, `🚨 Escalation: ${triggerLabel} — ${lead.name || 'New Lead'}`,
             `<p>Escalation rule <strong>${rule.rule_name}</strong> was triggered.</p>
-             <p>Lead: <strong>${lead.name || 'Unknown'}</strong> â€” ${lead.case_type || 'Unknown case type'}</p>
+             <p>Lead: <strong>${lead.name || 'Unknown'}</strong> — ${lead.case_type || 'Unknown case type'}</p>
              <p>Office: ${lead.office_name || 'Unassigned'}</p>
              <p>Hours elapsed: <strong>${Math.round(lead.hours_elapsed * 10) / 10}h</strong> (threshold: ${rule.threshold_hours}h)</p>
              ${lead.attorney_name ? `<p>Assigned attorney: ${lead.attorney_name} (${lead.attorney_email || ''})</p>` : ''}
-             <p><a href="${APP}/attorney/dashboard">View Dashboard â†’</a></p>`
+             <p><a href="${APP}/attorney/dashboard">View Dashboard →</a></p>`
           ).catch(() => {});
         }
       }
@@ -15715,7 +15715,7 @@ app.delete('/api/enterprise/escalation-rules/:id', requireAttorneyAuth, async (r
   }
 });
 
-// GET /api/enterprise/escalation-rules/stale-leads â€” current leads matching any active rule
+// GET /api/enterprise/escalation-rules/stale-leads — current leads matching any active rule
 app.get('/api/enterprise/escalation-rules/stale-leads', requireAttorneyAuth, async (req, res) => {
   const ct = req.attorney.client_token;
   if (!dbPool) return res.json({ leads: [] });
@@ -15790,7 +15790,7 @@ app.get('/api/enterprise/escalation-rules/stale-leads', requireAttorneyAuth, asy
   }
 });
 
-// GET /api/enterprise/escalation-rules/events â€” recent escalation events
+// GET /api/enterprise/escalation-rules/events — recent escalation events
 app.get('/api/enterprise/escalation-rules/events', requireAttorneyAuth, async (req, res) => {
   const ct = req.attorney.client_token;
   if (!dbPool) return res.json({ events: [] });
@@ -15809,7 +15809,7 @@ app.get('/api/enterprise/escalation-rules/events', requireAttorneyAuth, async (r
   }
 });
 
-// â”€â”€ Enterprise CSV Export â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Enterprise CSV Export ──────────────────────────────────────────────────────
 app.get('/api/enterprise/export', requireAttorneyAuth, async (req, res) => {
   const ct   = req.attorney.client_token;
   const from = req.query.from || new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
@@ -15868,7 +15868,7 @@ app.get('/api/enterprise/export', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-// â”€â”€ Car Mode â€” full-screen hands-free AI + GPS interface â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Car Mode — full-screen hands-free AI + GPS interface ─────────────────────
 app.get('/car', (req, res) => {
   const origin = APP_URL || `${req.protocol}://${req.get('host')}`;
   res.send(`<!DOCTYPE html>
@@ -15884,7 +15884,7 @@ app.get('/car', (req, res) => {
 <link rel="manifest" href="/car-manifest.json">
 <link rel="apple-touch-icon" href="/max-icon-180.png">
 <link rel="apple-touch-startup-image" href="/max-splash.png">
-<title>Car Mode â€” Max</title>
+<title>Car Mode — Max</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -15895,7 +15895,7 @@ body{
   display:flex;flex-direction:column;
   padding-bottom:env(safe-area-inset-bottom,0px);
 }
-/* â”€â”€ Top bar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ── Top bar ─────────────────────────────── */
 .topbar{
   display:flex;justify-content:space-between;align-items:center;
   padding:14px 20px 14px;
@@ -15908,10 +15908,10 @@ body{
 .brand{text-align:right}
 .brand-name{font-size:24px;font-weight:900;color:#7c3aed;letter-spacing:1px}
 .brand-sub{font-size:11px;color:#4b5563;margin-top:2px}
-/* â”€â”€ Map â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ── Map ─────────────────────────────────── */
 #MAP{width:100%;height:220px;display:none;flex-shrink:0}
 #MAP.show{display:block}
-/* â”€â”€ Chat area â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ── Chat area ───────────────────────────── */
 .chat{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px;-webkit-overflow-scrolling:touch}
 .msg-max{
   background:#13132e;border:1px solid #2a2a60;
@@ -15936,13 +15936,13 @@ body{
   border-radius:10px;padding:10px 20px;font-size:15px;font-weight:700;
   cursor:pointer;text-decoration:none;text-align:center;
 }
-/* â”€â”€ Live transcript â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ── Live transcript ─────────────────────── */
 .transcript{
   text-align:center;font-size:18px;color:#7c3aed;font-style:italic;
   min-height:26px;padding:0 20px;flex-shrink:0;transition:opacity .2s;
 }
 .transcript:empty{opacity:0}
-/* â”€â”€ Nav bar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ── Nav bar ─────────────────────────────── */
 .navrow{
   display:none;align-items:center;gap:10px;
   padding:10px 16px;background:#0e0e24;border-top:1px solid #1c1c40;
@@ -15959,7 +15959,7 @@ body{
   padding:12px 20px;font-size:16px;font-weight:800;cursor:pointer;
   white-space:nowrap;flex-shrink:0;
 }
-/* â”€â”€ Controls â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ── Controls ────────────────────────────── */
 .controls{
   background:#0e0e24;border-top:1px solid #1c1c40;
   padding:14px 16px;display:flex;flex-direction:column;gap:10px;flex-shrink:0;
@@ -15998,11 +15998,11 @@ body{
 <div class="topbar">
   <div>
     <div class="time" id="CLK">12:00</div>
-    <div class="loc" id="LOC">ðŸ“ Locatingâ€¦</div>
+    <div class="loc" id="LOC">📍 Locating…</div>
   </div>
   <div class="brand">
     <div class="brand-name">MAX</div>
-    <div class="brand-sub">Car Mode ðŸš—</div>
+    <div class="brand-sub">Car Mode 🚗</div>
   </div>
 </div>
 
@@ -16013,18 +16013,18 @@ body{
 <div class="transcript" id="TRS"></div>
 
 <div class="navrow" id="NAVROW">
-  <input class="nav-in" id="NAV_IN" placeholder="Navigate toâ€¦" inputmode="text" />
-  <button class="nav-go" onclick="navigate()">Go ðŸ—ºï¸</button>
+  <input class="nav-in" id="NAV_IN" placeholder="Navigate to…" inputmode="text" />
+  <button class="nav-go" onclick="navigate()">Go 🗺️</button>
 </div>
 
 <div class="controls">
   <div class="ctrl-row">
-    <button class="btn-side" id="BTN_MAP" onclick="toggleMap()" title="Map">ðŸ—ºï¸</button>
+    <button class="btn-side" id="BTN_MAP" onclick="toggleMap()" title="Map">🗺️</button>
     <button class="btn-mic" id="BTN_MIC" onclick="toggleListen()">
-      <span id="MIC_ICO">ðŸŽ¤</span>
+      <span id="MIC_ICO">🎤</span>
       <span id="MIC_LBL">Talk to Max</span>
     </button>
-    <button class="btn-side" id="BTN_NAV" onclick="toggleNav()" title="Navigate">ðŸ“</button>
+    <button class="btn-side" id="BTN_NAV" onclick="toggleNav()" title="Navigate">📍</button>
   </div>
   <div class="status" id="STATUS"></div>
 </div>
@@ -16045,7 +16045,7 @@ let mapShown   = false;
 let navShown   = false;
 let lastLat    = null, lastLng = null;
 
-// â”€â”€ Clock â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Clock ──────────────────────────────────────────────────────
 function tick() {
   const n = new Date();
   document.getElementById('CLK').textContent =
@@ -16053,13 +16053,13 @@ function tick() {
 }
 tick(); setInterval(tick, 1000);
 
-// â”€â”€ GPS + Map â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── GPS + Map ──────────────────────────────────────────────────
 function initMap(lat, lng) {
   const el = document.getElementById('MAP');
   if (!map) {
     map = L.map('MAP',{zoomControl:false,attributionControl:false}).setView([lat,lng],15);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
-    const icon = L.divIcon({html:'ðŸš—',className:'',iconSize:[30,30],iconAnchor:[15,15]});
+    const icon = L.divIcon({html:'🚗',className:'',iconSize:[30,30],iconAnchor:[15,15]});
     mapMarker = L.marker([lat,lng],{icon}).addTo(map);
   } else {
     mapMarker.setLatLng([lat,lng]);
@@ -16075,13 +16075,13 @@ navigator.geolocation?.watchPosition(pos => {
     .then(r=>r.json()).then(d=>{
       const a = d.address || {};
       const s = a.road || a.neighbourhood || a.suburb || a.city || 'On the road';
-      document.getElementById('LOC').textContent = 'ðŸ“ ' + s;
+      document.getElementById('LOC').textContent = '📍 ' + s;
     }).catch(()=>{});
 }, ()=>{
-  document.getElementById('LOC').textContent = 'ðŸ“ Location unavailable';
+  document.getElementById('LOC').textContent = '📍 Location unavailable';
 }, {enableHighAccuracy:true,maximumAge:8000});
 
-// â”€â”€ Chat session â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Chat session ───────────────────────────────────────────────
 async function startSession() {
   try {
     const r = await fetch(BASE+'/api/intake/chat/start',{
@@ -16111,29 +16111,29 @@ async function sendMsg(text) {
     setBtnIdle();
     addMsg('max', d.message);
     speak(d.message);
-    // Check if Max composed an SMS â€” look for "To:" / "Message:" pattern
+    // Check if Max composed an SMS — look for "To:" / "Message:" pattern
     detectSmsCompose(d.message);
     // Check for nav intent
     if (/navigate|directions?|take me to|how do i get|route to/i.test(text)) showNav();
-  } catch(e) { setBtnIdle(); setStatus('Error â€” try again'); }
+  } catch(e) { setBtnIdle(); setStatus('Error — try again'); }
 }
 
-// â”€â”€ SMS detect â€” if Max composed a message, show a Send button â”€
+// ── SMS detect — if Max composed a message, show a Send button ─
 function detectSmsCompose(reply) {
   const match = reply.match(/(?:message|text|sms)[:\s]+[""]?(.{10,200})[""]?/i);
   if (!match) return;
-  const body = match[1].replace(/[""â€œâ€]/g,'').trim();
+  const body = match[1].replace(/[""“”]/g,'').trim();
   if (body.length < 5) return;
   const el = document.createElement('div');
   el.className = 'msg-sms';
-  el.innerHTML = '<div style="font-size:13px;color:#86efac;font-weight:700;margin-bottom:4px">ðŸ“¨ Ready to send</div>'
+  el.innerHTML = '<div style="font-size:13px;color:#86efac;font-weight:700;margin-bottom:4px">📨 Ready to send</div>'
     + '<div class="sms-text">'+escHtml(body)+'</div>'
-    + '<a class="sms-btn" href="sms:?body='+encodeURIComponent(body)+'">Open in Messages â†’</a>';
+    + '<a class="sms-btn" href="sms:?body='+encodeURIComponent(body)+'">Open in Messages →</a>';
   document.getElementById('CHAT').appendChild(el);
   document.getElementById('CHAT').scrollTop = 99999;
 }
 
-// â”€â”€ Chat UI â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Chat UI ────────────────────────────────────────────────────
 function escHtml(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
 
 function addMsg(role, text) {
@@ -16148,18 +16148,18 @@ function addMsg(role, text) {
 
 function setStatus(t){document.getElementById('STATUS').textContent=t}
 
-// â”€â”€ Button states â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Button states ──────────────────────────────────────────────
 function setBtnIdle(){
   const b=document.getElementById('BTN_MIC');
   b.className='btn-mic';
-  document.getElementById('MIC_ICO').textContent='ðŸŽ¤';
+  document.getElementById('MIC_ICO').textContent='🎤';
   document.getElementById('MIC_LBL').textContent='Talk to Max';
 }
 function setBtnListening(){
   const b=document.getElementById('BTN_MIC');
   b.className='btn-mic listening';
-  document.getElementById('MIC_ICO').textContent='ðŸ”´';
-  document.getElementById('MIC_LBL').textContent='Listeningâ€¦';
+  document.getElementById('MIC_ICO').textContent='🔴';
+  document.getElementById('MIC_LBL').textContent='Listening…';
 }
 function setBtnThinking(){
   const b=document.getElementById('BTN_MIC');
@@ -16168,7 +16168,7 @@ function setBtnThinking(){
   document.getElementById('MIC_LBL').innerHTML='<span class="dots"><span></span><span></span><span></span></span>';
 }
 
-// â”€â”€ TTS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── TTS ────────────────────────────────────────────────────────
 function speak(text) {
   if (!synth) return;
   synth.cancel();
@@ -16182,10 +16182,10 @@ function speak(text) {
   synth.speak(utt);
 }
 
-// â”€â”€ Voice recognition â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Voice recognition ──────────────────────────────────────────
 function initRec() {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) { setStatus('Voice not supported â€” use Chrome or Safari'); return null; }
+  if (!SR) { setStatus('Voice not supported — use Chrome or Safari'); return null; }
   const rec = new SR();
   rec.continuous    = false;
   rec.interimResults = true;
@@ -16213,7 +16213,7 @@ function toggleListen() {
   try { recognition.start(); } catch(e){}
 }
 
-// â”€â”€ Map toggle â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Map toggle ─────────────────────────────────────────────────
 function toggleMap() {
   mapShown = !mapShown;
   document.getElementById('MAP').classList.toggle('show',mapShown);
@@ -16221,7 +16221,7 @@ function toggleMap() {
   if (mapShown && map) setTimeout(()=>map.invalidateSize(),120);
 }
 
-// â”€â”€ Nav bar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Nav bar ────────────────────────────────────────────────────
 function showNav(){ navShown=true; document.getElementById('NAVROW').classList.add('show'); document.getElementById('BTN_NAV').classList.add('on'); }
 function toggleNav(){
   navShown=!navShown;
@@ -16240,7 +16240,7 @@ function navigate(){
 
 document.getElementById('NAV_IN').addEventListener('keydown',e=>{ if(e.key==='Enter') navigate(); });
 
-// â”€â”€ PWA install prompt â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── PWA install prompt ─────────────────────────────────────────
 let deferredInstall = null;
 window.addEventListener('beforeinstallprompt', e => {
   e.preventDefault();
@@ -16254,7 +16254,7 @@ function showInstallBanner() {
   const banner = document.createElement('div');
   banner.id = 'INSTALL';
   banner.style.cssText = 'position:fixed;top:0;left:0;right:0;background:#7c3aed;color:#fff;display:flex;align-items:center;justify-content:space-between;padding:12px 16px;font-size:14px;font-weight:600;z-index:9999;gap:12px';
-  banner.innerHTML = '<span>ðŸ“² Add Max to your home screen for the best experience</span><div style="display:flex;gap:8px"><button onclick="installApp()" style="background:#fff;color:#7c3aed;border:none;border-radius:8px;padding:8px 14px;font-size:13px;font-weight:800;cursor:pointer">Install</button><button onclick="document.getElementById(\'INSTALL\').remove()" style="background:none;border:none;color:#ddd;font-size:20px;cursor:pointer;padding:0 4px">âœ•</button></div>';
+  banner.innerHTML = '<span>📲 Add Max to your home screen for the best experience</span><div style="display:flex;gap:8px"><button onclick="installApp()" style="background:#fff;color:#7c3aed;border:none;border-radius:8px;padding:8px 14px;font-size:13px;font-weight:800;cursor:pointer">Install</button><button onclick="document.getElementById(\'INSTALL\').remove()" style="background:none;border:none;color:#ddd;font-size:20px;cursor:pointer;padding:0 4px">✕</button></div>';
   document.body.prepend(banner);
 }
 
@@ -16274,13 +16274,13 @@ if (isIOS && !isStandalone) {
   setTimeout(() => {
     const tip = document.createElement('div');
     tip.style.cssText = 'position:fixed;bottom:100px;left:16px;right:16px;background:#1c1c40;border:1px solid #7c3aed;border-radius:16px;padding:16px;font-size:14px;color:#ddd;line-height:1.6;z-index:9999;box-shadow:0 8px 32px #0008;text-align:center';
-    tip.innerHTML = '<div style="font-size:17px;font-weight:700;color:#fff;margin-bottom:8px">Install Max on Your iPhone</div>Tap the <strong style="color:#7c3aed">Share</strong> button <span style="font-size:16px">â¬†</span> below, then tap <strong style="color:#7c3aed">"Add to Home Screen"</strong> â€” Max will live on your phone like a real app.<div style="margin-top:12px"><button onclick="this.parentElement.parentElement.remove()" style="background:#7c3aed;color:#fff;border:none;border-radius:10px;padding:8px 20px;font-size:13px;font-weight:700;cursor:pointer">Got it!</button></div>';
+    tip.innerHTML = '<div style="font-size:17px;font-weight:700;color:#fff;margin-bottom:8px">Install Max on Your iPhone</div>Tap the <strong style="color:#7c3aed">Share</strong> button <span style="font-size:16px">⬆</span> below, then tap <strong style="color:#7c3aed">"Add to Home Screen"</strong> — Max will live on your phone like a real app.<div style="margin-top:12px"><button onclick="this.parentElement.parentElement.remove()" style="background:#7c3aed;color:#fff;border:none;border-radius:10px;padding:8px 20px;font-size:13px;font-weight:700;cursor:pointer">Got it!</button></div>';
     document.body.appendChild(tip);
     setTimeout(() => tip.remove(), 18000);
   }, 4000);
 }
 
-// â”€â”€ Service worker registration â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Service worker registration ────────────────────────────────
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/car-sw.js').catch(() => {});
 }
@@ -16289,13 +16289,13 @@ if ('serviceWorker' in navigator) {
 </html>`);
 });
 
-// â”€â”€ Car Mode PWA manifest â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Car Mode PWA manifest ─────────────────────────────────────────────────────
 app.get('/car-manifest.json', (req, res) => {
   const origin = APP_URL || `${req.protocol}://${req.get('host')}`;
   res.json({
-    name: 'Max â€” Car Mode',
+    name: 'Max — Car Mode',
     short_name: 'Max Car',
-    description: 'Your personal AI buddy for the road â€” voice, GPS, and more',
+    description: 'Your personal AI buddy for the road — voice, GPS, and more',
     start_url: '/car',
     display: 'standalone',
     background_color: '#080814',
@@ -16312,7 +16312,7 @@ app.get('/car-manifest.json', (req, res) => {
   });
 });
 
-// â”€â”€ Car Mode service worker â€” offline shell â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Car Mode service worker — offline shell ───────────────────────────────────
 app.get('/car-sw.js', (req, res) => {
   res.setHeader('Content-Type', 'application/javascript');
   res.setHeader('Cache-Control', 'no-cache');
@@ -16337,7 +16337,7 @@ self.addEventListener('fetch', e => {
 `);
 });
 
-// â”€â”€ Max app icons â€” SVG rendered as PNG-like SVG for PWA / Apple touch icon â”€â”€â”€
+// ── Max app icons — SVG rendered as PNG-like SVG for PWA / Apple touch icon ───
 // Real PNG icons should be placed in the public dir; these SVG fallbacks work for PWA dev
 function maxIconSvg(size) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
@@ -16365,14 +16365,14 @@ app.get('/max-splash.png', (req, res) => {
 </svg>`);
 });
 
-// â”€â”€ Alexa Skill â€” "Alexa, ask Max to order paper towels" â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Alexa Skill — "Alexa, ask Max to order paper towels" ─────────────────────
 //
 //  Setup steps (one-time, takes ~15 minutes):
-//  1. Go to developer.amazon.com â†’ Alexa Developer Console â†’ Create Skill
+//  1. Go to developer.amazon.com → Alexa Developer Console → Create Skill
 //  2. Skill name: "Max"  |  Invocation name: "max"  |  Model: Custom  |  Hosting: Provision your own
-//  3. In Endpoint â†’ HTTPS â†’ paste: https://www.brantvale.com/api/alexa
-//  4. In Interaction Model â†’ JSON Editor â†’ paste the output of GET /alexa-skill-model.json
-//  5. Build the model, enable the skill on your Alexa app â†’ say "Alexa, open Max"
+//  3. In Endpoint → HTTPS → paste: https://www.brantvale.com/api/alexa
+//  4. In Interaction Model → JSON Editor → paste the output of GET /alexa-skill-model.json
+//  5. Build the model, enable the skill on your Alexa app → say "Alexa, open Max"
 //  6. Optional: set ALEXA_SKILL_ID env var for request verification
 //
 const ALEXA_SKILL_ID = process.env.ALEXA_SKILL_ID || '';
@@ -16399,7 +16399,7 @@ function amazonSearchUrl(item) {
 }
 
 function amazonCartUrl(item) {
-  // Direct "add to cart" link for specific ASIN â€” works if Max resolves to a known product
+  // Direct "add to cart" link for specific ASIN — works if Max resolves to a known product
   // For generic searches, we use the search URL
   return `https://www.amazon.com/s?k=${encodeURIComponent(item)}&i=aps${AMAZON_ASSOC ? '&tag='+encodeURIComponent(AMAZON_ASSOC) : ''}`;
 }
@@ -16413,7 +16413,7 @@ app.post('/api/alexa', async (req, res) => {
 
   const reqType = body.request?.type || '';
 
-  // â”€â”€ Launch â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Launch ────────────────────────────────────────────────────
   if (reqType === 'LaunchRequest') {
     return res.json(alexaReply(
       "Hey! Max here. What do you need? You can say things like: order paper towels, add milk to my list, or just ask me anything.",
@@ -16422,12 +16422,12 @@ app.post('/api/alexa', async (req, res) => {
     ));
   }
 
-  // â”€â”€ Session ended â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Session ended ─────────────────────────────────────────────
   if (reqType === 'SessionEndedRequest') {
     return res.json({ version: '1.0', response: {} });
   }
 
-  // â”€â”€ Intents â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Intents ───────────────────────────────────────────────────
   if (reqType === 'IntentRequest') {
     const intent     = body.request.intent || {};
     const intentName = intent.name || '';
@@ -16445,7 +16445,7 @@ app.post('/api/alexa', async (req, res) => {
       ));
     }
 
-    // â”€â”€ ORDER INTENT â€” "ask Max to order toilet paper" â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── ORDER INTENT — "ask Max to order toilet paper" ────────────
     if (intentName === 'OrderIntent') {
       const item = slots.item?.value || slots.Item?.value || '';
       if (!item) {
@@ -16483,7 +16483,7 @@ app.post('/api/alexa', async (req, res) => {
       ));
     }
 
-    // â”€â”€ SHOPPING LIST â€” "add milk to my list" â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── SHOPPING LIST — "add milk to my list" ────────────────────
     if (intentName === 'AddToListIntent') {
       const item = slots.item?.value || slots.Item?.value || '';
       if (!item) {
@@ -16499,14 +16499,14 @@ app.post('/api/alexa', async (req, res) => {
       return res.json(alexaReply(`Added ${item} to your shopping list and sent you a reminder.`));
     }
 
-    // â”€â”€ GENERAL ASK â€” "ask Max what's the best blender" â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── GENERAL ASK — "ask Max what's the best blender" ──────────
     if (['AskMaxIntent','AMAZON.FallbackIntent'].includes(intentName) || intentName.includes('Ask')) {
       const query = slots.query?.value || slots.Query?.value || slots.utterance?.value || '';
 
       if (query && ANTHROPIC_KEY) {
         try {
           const reply = await callClaudeBuddy(
-            buildBuddySystemPrompt({ tools: [], botName: 'Max', botType: 'buddy', botDescription: 'You are answering via Amazon Alexa â€” keep responses concise and natural for speaking aloud. No markdown, no lists unless simple, no long paragraphs.' }),
+            buildBuddySystemPrompt({ tools: [], botName: 'Max', botType: 'buddy', botDescription: 'You are answering via Amazon Alexa — keep responses concise and natural for speaking aloud. No markdown, no lists unless simple, no long paragraphs.' }),
             [],
             query,
             'en'
@@ -16542,7 +16542,7 @@ app.post('/api/alexa', async (req, res) => {
   return res.json(alexaReply("I'm not sure what you meant. Try asking me to order something or answer a question."));
 });
 
-// â”€â”€ Alexa Skill Interaction Model â€” paste this into the Alexa Developer Console â”€
+// ── Alexa Skill Interaction Model — paste this into the Alexa Developer Console ─
 app.get('/alexa-skill-model.json', (req, res) => {
   res.json({
     interactionModel: {
@@ -16603,7 +16603,7 @@ app.get('/alexa-skill-model.json', (req, res) => {
   });
 });
 
-// â”€â”€ Public purchase page â€” /buy â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Public purchase page — /buy ───────────────────────────────────────────────
 app.get('/buy', (req, res) => {
   const origin   = APP_URL || `${req.protocol}://${req.get('host')}`;
   const sqAppId  = SQUARE_APP_ID  || '';
@@ -16615,7 +16615,7 @@ app.get('/buy', (req, res) => {
 <html lang="en">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Get Max â€” Your Own AI Assistant</title>
+<title>Get Max — Your Own AI Assistant</title>
 ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` : ''}
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
@@ -16649,7 +16649,7 @@ ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` :
   #afterpay-section.show,#card-section.show{display:block}
   /* Square card iframe container */
   #card-container{min-height:90px;border:1.5px solid #e5e7eb;border-radius:10px;padding:12px;background:#fafafa}
-  /* Afterpay button â€” Square renders into this div */
+  /* Afterpay button — Square renders into this div */
   #afterpay-button{min-height:48px;margin-top:4px}
   .pay-btn{margin-top:16px;width:100%;background:#7c3aed;color:#fff;border:none;border-radius:12px;padding:14px;font-size:15px;font-weight:700;cursor:pointer;transition:background .15s}
   .pay-btn:hover{background:#6d28d9}
@@ -16669,9 +16669,9 @@ ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` :
 <body>
 <div class="wrap">
   <div class="hero">
-    <div style="font-size:48px;margin-bottom:10px">ðŸ¤–</div>
+    <div style="font-size:48px;margin-bottom:10px">🤖</div>
     <h1>Get Your Own Max</h1>
-    <p>One-time setup. Works on any website, phone, or tablet. You own it â€” no monthly fees. Just Max, working for you.</p>
+    <p>One-time setup. Works on any website, phone, or tablet. You own it — no monthly fees. Just Max, working for you.</p>
   </div>
 
   <div class="card" id="form-card">
@@ -16697,9 +16697,9 @@ ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` :
     ${hasSquare ? `
     <!-- Afterpay installment preview -->
     <div class="afterpay-badge">
-      <div class="ap-logo">ðŸ›ï¸</div>
+      <div class="ap-logo">🛍️</div>
       <div class="ap-text">
-        <div class="ap-title">Pay with Afterpay â€” own Max today, pay over 6 weeks</div>
+        <div class="ap-title">Pay with Afterpay — own Max today, pay over 6 weeks</div>
         <div class="ap-sub">You get Max immediately. We get paid upfront. You pay in 4 interest-free installments.</div>
       </div>
     </div>
@@ -16712,12 +16712,12 @@ ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` :
 
     <div style="margin-top:20px">
       <div class="pay-tabs">
-        <button type="button" class="pay-tab active" id="tab-afterpay" onclick="switchTab('afterpay')">ðŸ›ï¸ Afterpay â€” 4Ã—$62.50</button>
-        <button type="button" class="pay-tab" id="tab-card" onclick="switchTab('card')">ðŸ’³ Pay $250 now</button>
+        <button type="button" class="pay-tab active" id="tab-afterpay" onclick="switchTab('afterpay')">🛍️ Afterpay — 4×$62.50</button>
+        <button type="button" class="pay-tab" id="tab-card" onclick="switchTab('card')">💳 Pay $250 now</button>
       </div>
 
       <div id="afterpay-section" class="show">
-        <p style="font-size:12px;color:#6b7280;margin-bottom:10px">Click the button below â€” Afterpay handles the installments. You get Max right away.</p>
+        <p style="font-size:12px;color:#6b7280;margin-bottom:10px">Click the button below — Afterpay handles the installments. You get Max right away.</p>
         <div id="afterpay-button"></div>
       </div>
 
@@ -16727,27 +16727,27 @@ ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` :
       </div>
     </div>
     ` : `
-    <!-- No Square configured â€” form-only mode (manual invoicing) -->
+    <!-- No Square configured — form-only mode (manual invoicing) -->
     <div style="margin-top:20px;background:#fef9c3;border-radius:10px;padding:12px 14px;font-size:13px;color:#92400e">
-      ðŸ’¡ <strong>Payment:</strong> Submit your info and we'll send you a payment link within a few minutes.
+      💡 <strong>Payment:</strong> Submit your info and we'll send you a payment link within a few minutes.
     </div>
     <div style="background:#f5f3ff;border-radius:12px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;margin-top:12px">
       <span style="font-size:13px;color:#6b7280">One-time install</span>
       <span style="font-size:22px;font-weight:800;color:#7c3aed">$250</span>
     </div>
-    <button class="pay-btn" id="manual-btn" onclick="submitManual()">Request My Bot â†’</button>
+    <button class="pay-btn" id="manual-btn" onclick="submitManual()">Request My Bot →</button>
     `}
 
     <div class="err" id="err-msg"></div>
   </div>
 
   <div class="success" id="success-card">
-    <div style="font-size:40px;margin-bottom:8px">ðŸŽ‰</div>
+    <div style="font-size:40px;margin-bottom:8px">🎉</div>
     <h3>Max is ready!</h3>
-    <p style="font-size:13px;color:#374151;margin-bottom:4px">Paste this anywhere â€” any website, blog, or HTML page.</p>
+    <p style="font-size:13px;color:#374151;margin-bottom:4px">Paste this anywhere — any website, blog, or HTML page.</p>
     <div class="embed-box" id="embed-code"></div>
-    <button class="copy-btn" onclick="copyEmbed()">ðŸ“‹ Copy Code</button>
-    <p class="note">We also emailed this to you. Want Max to do something different? Reply anytime â€” $35 and it's reprogrammed. ðŸ˜Š</p>
+    <button class="copy-btn" onclick="copyEmbed()">📋 Copy Code</button>
+    <p class="note">We also emailed this to you. Want Max to do something different? Reply anytime — $35 and it's reprogrammed. 😊</p>
   </div>
 </div>
 
@@ -16811,7 +16811,7 @@ async function payByCard() {
   const formData = validateForm();
   if (!formData) return;
   const btn = document.getElementById('card-pay-btn');
-  btn.disabled = true; btn.textContent = 'Processingâ€¦';
+  btn.disabled = true; btn.textContent = 'Processing…';
   try {
     const result = await cardMethod.tokenize();
     if (result.status !== 'OK') throw new Error(result.errors?.[0]?.message || 'Card declined');
@@ -16826,9 +16826,9 @@ async function submitManual() {
   const formData = validateForm();
   if (!formData) return;
   const btn = document.getElementById('manual-btn');
-  btn.disabled = true; btn.textContent = 'Sendingâ€¦';
+  btn.disabled = true; btn.textContent = 'Sending…';
   try {
-    // No Square â€” use fleet/create with unpaid flag (Shanon invoices manually)
+    // No Square — use fleet/create with unpaid flag (Shanon invoices manually)
     const r = await fetch(ORIGIN + '/api/fleet/create', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -16841,14 +16841,14 @@ async function submitManual() {
     document.getElementById('success-card').style.display = 'block';
   } catch (e) {
     showErr(e.message);
-    btn.disabled = false; btn.textContent = 'Request My Bot â†’';
+    btn.disabled = false; btn.textContent = 'Request My Bot →';
   }
 }
 
 function copyEmbed() {
   navigator.clipboard.writeText(document.getElementById('embed-code').textContent);
-  event.target.textContent = 'âœ… Copied!';
-  setTimeout(() => event.target.textContent = 'ðŸ“‹ Copy Code', 2000);
+  event.target.textContent = '✅ Copied!';
+  setTimeout(() => event.target.textContent = '📋 Copy Code', 2000);
 }
 
 async function initSquare() {
@@ -16856,16 +16856,16 @@ async function initSquare() {
   try {
     payments = window.Square.payments(SQ_APP_ID, SQ_LOC_ID);
 
-    // â”€â”€ Card payment â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── Card payment ──────────────────────────────────────────────────────
     cardMethod = await payments.card({ style: { '.input-container': { borderRadius: '10px' } } });
     await cardMethod.attach('#card-container');
 
-    // â”€â”€ Afterpay/Clearpay â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── Afterpay/Clearpay ─────────────────────────────────────────────────
     const paymentRequest = payments.paymentRequest({
       countryCode:          'US',
       currencyCode:         'USD',
       requestBillingContact: true,
-      total: { amount: '250.00', label: 'Max AI Assistant â€” one-time setup' },
+      total: { amount: '250.00', label: 'Max AI Assistant — one-time setup' },
       lineItems: [
         { amount: '250.00', label: 'Max AI Bot install + programming', pending: false }
       ],
@@ -16875,7 +16875,7 @@ async function initSquare() {
     paymentRequest.addEventListener('afterpay_shippingaddresschanged', async (event) => {
       await event.updateWith({
         shippingOptions: [{
-          id: 'digital', label: 'Digital Delivery â€” Instant', amount: '0.00',
+          id: 'digital', label: 'Digital Delivery — Instant', amount: '0.00',
           taxLineItems: [{ amount: '0.00', label: 'Tax' }],
           total: { amount: '250.00', label: 'Total' },
         }],
@@ -16886,7 +16886,7 @@ async function initSquare() {
       await event.updateWith({
         total: { amount: '250.00', label: 'Total' },
         shippingOptions: [{
-          id: 'digital', label: 'Digital Delivery â€” Instant', amount: '0.00',
+          id: 'digital', label: 'Digital Delivery — Instant', amount: '0.00',
           taxLineItems: [{ amount: '0.00', label: 'Tax' }],
           total: { amount: '250.00', label: 'Total' },
         }],
@@ -16915,7 +16915,7 @@ async function initSquare() {
     document.getElementById('afterpay-section')?.remove();
     document.getElementById('card-section')?.remove();
     const fallback = document.createElement('div');
-    fallback.innerHTML = '<button class="pay-btn" onclick="submitManual()">Request My Bot â†’</button>';
+    fallback.innerHTML = '<button class="pay-btn" onclick="submitManual()">Request My Bot →</button>';
     document.getElementById('form-card').appendChild(fallback);
   }
 }
@@ -16926,7 +16926,7 @@ initSquare();
 </html>`);
 });
 
-// â”€â”€ Visitor IP check â€” cursor-follow fires only on first visit per IP â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Visitor IP check — cursor-follow fires only on first visit per IP ─────────
 app.get('/api/visitor-check', (req, res) => {
   const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'unknown';
   const isNew = !seenIPs.has(ip);
@@ -16934,11 +16934,11 @@ app.get('/api/visitor-check', (req, res) => {
   res.json({ isNew });
 });
 
-// â”€â”€ Siri â€” "Hey Siri, ask Max..." â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// iOS Shortcut: Dictate Text â†’ POST /api/siri â†’ Speak Text response
+// ── Siri — "Hey Siri, ask Max..." ─────────────────────────────────────────────
+// iOS Shortcut: Dictate Text → POST /api/siri → Speak Text response
 app.post('/api/siri', async (req, res) => {
   const { message, client_id } = req.body;
-  if (!message) return res.json({ message: "I didn't catch that â€” try again." });
+  if (!message) return res.json({ message: "I didn't catch that — try again." });
 
   let session = { tools: [], botName: 'Max', botType: 'buddy', botDescription: '', history: [], lang: 'en' };
 
@@ -16948,20 +16948,20 @@ app.post('/api/siri', async (req, res) => {
     session.botName = bot.config?.botName || 'Max';
     session.botType = bot.config?.botType || 'buddy';
     session.botDescription = bot.config?.botDescription || '';
-    // Siri sessions are stateless (each call is fresh) â€” no persistent history needed
+    // Siri sessions are stateless (each call is fresh) — no persistent history needed
   }
 
   try {
     const systemPrompt = buildBuddySystemPrompt(session);
     const reply = await callClaudeBuddy(systemPrompt, [], message, 'en');
-    // Strip markdown for Siri â€” she reads it aloud
+    // Strip markdown for Siri — she reads it aloud
     const spoken = reply
       .replace(/\*\*(.*?)\*\*/g, '$1')
       .replace(/\*(.*?)\*/g, '$1')
       .replace(/#{1,6}\s/g, '')
       .replace(/\n{2,}/g, '. ')
       .replace(/\n/g, ' ')
-      .replace(/[ðŸ˜ŠðŸ˜„ðŸ‘‹âœ…ðŸ˜ðŸš—]/gu, '')
+      .replace(/[😊😄👋✅😏🚗]/gu, '')
       .trim();
     res.json({ message: spoken });
   } catch (e) {
@@ -16970,14 +16970,14 @@ app.post('/api/siri', async (req, res) => {
   }
 });
 
-// â”€â”€ Siri Setup Instructions Page â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Siri Setup Instructions Page ──────────────────────────────────────────────
 app.get('/siri', (req, res) => {
   const origin = APP_URL || `${req.protocol}://${req.get('host')}`;
   res.send(`<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Hey Siri, Ask Max â€” Setup Guide</title>
+<title>Hey Siri, Ask Max — Setup Guide</title>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f3f4f6;min-height:100vh;padding:32px 20px}
@@ -16994,7 +16994,7 @@ app.get('/siri', (req, res) => {
   .try ul{list-style:none;padding:0}
   .try li{font-size:13.5px;color:#374151;padding:5px 0;border-bottom:1px solid #ede9fe}
   .try li:last-child{border:none}
-  .try li::before{content:"ðŸ—£ï¸ ";margin-right:4px}
+  .try li::before{content:"🗣️ ";margin-right:4px}
   .badge{display:inline-block;background:#ede9fe;color:#7c3aed;border-radius:8px;padding:3px 9px;font-size:11px;font-weight:700;margin-left:6px}
   .btn{display:block;margin-top:24px;background:#7c3aed;color:#fff;border-radius:12px;padding:14px;text-align:center;font-size:15px;font-weight:700;text-decoration:none}
   img.phone{display:block;width:48px;margin:0 auto 18px}
@@ -17003,9 +17003,9 @@ app.get('/siri', (req, res) => {
 <body>
 <div class="wrap">
   <div style="text-align:center;margin-bottom:24px">
-    <div style="font-size:56px;margin-bottom:8px">ðŸŽ™ï¸</div>
+    <div style="font-size:56px;margin-bottom:8px">🎙️</div>
     <h1>Hey Siri, Ask Max</h1>
-    <p class="sub">5-minute setup. After this, say <em>"Hey Siri, ask Maxâ€¦"</em> and Max answers â€” from any iPhone, AirPods, Apple Watch, or HomePod.</p>
+    <p class="sub">5-minute setup. After this, say <em>"Hey Siri, ask Max…"</em> and Max answers — from any iPhone, AirPods, Apple Watch, or HomePod.</p>
   </div>
 
   <div class="step">
@@ -17023,11 +17023,11 @@ app.get('/siri', (req, res) => {
     <div class="step-body">
       Search for <code>Get Contents of URL</code> and add it.<br><br>
       Set it up:<br>
-      â€¢ URL: <code>${origin}/api/siri</code><br>
-      â€¢ Method: <code>POST</code><br>
-      â€¢ Request Body: <code>JSON</code><br>
-      â€¢ Add field: <code>message</code> â†’ value: <em>Dictated Text</em> (tap and pick the variable)<br>
-      â€¢ Add field (optional): <code>client_id</code> â†’ value: <em>your bot's client ID</em>
+      • URL: <code>${origin}/api/siri</code><br>
+      • Method: <code>POST</code><br>
+      • Request Body: <code>JSON</code><br>
+      • Add field: <code>message</code> → value: <em>Dictated Text</em> (tap and pick the variable)<br>
+      • Add field (optional): <code>client_id</code> → value: <em>your bot's client ID</em>
     </div>
   </div>
 
@@ -17052,8 +17052,8 @@ app.get('/siri', (req, res) => {
   <div class="step">
     <div class="step-head"><span class="step-num">6</span> Name it "Ask Max" and save</div>
     <div class="step-body">
-      Tap the shortcut name at the top â†’ type <strong>Ask Max</strong>.<br>
-      Tap <strong>Done</strong>. That's it â€” Siri now knows the shortcut.<br><br>
+      Tap the shortcut name at the top → type <strong>Ask Max</strong>.<br>
+      Tap <strong>Done</strong>. That's it — Siri now knows the shortcut.<br><br>
       <strong>Now say:</strong> <em>"Hey Siri, Ask Max what the weather is today"</em>
     </div>
   </div>
@@ -17071,16 +17071,16 @@ app.get('/siri', (req, res) => {
   </div>
 
   <p style="font-size:12px;color:#9ca3af;margin-top:20px;text-align:center">
-    Works on iPhone Â· AirPods Â· Apple Watch Â· HomePod Â· Mac Â· CarPlay<br>
-    Max lives on the server â€” your device is just the microphone and speaker.
+    Works on iPhone · AirPods · Apple Watch · HomePod · Mac · CarPlay<br>
+    Max lives on the server — your device is just the microphone and speaker.
   </p>
 </div>
 </body>
 </html>`);
 });
 
-// â”€â”€ Roaming â€” Max visits any device as a guest portal â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// Any device loads /roam?id=CLIENT_ID â€” gets a full Max interface but no data is stored locally.
+// ── Roaming — Max visits any device as a guest portal ─────────────────────────
+// Any device loads /roam?id=CLIENT_ID — gets a full Max interface but no data is stored locally.
 // Max phones home to Railway for its brain. The device is just a temporary portal.
 app.get('/roam', (req, res) => {
   const clientId = req.query.id || '';
@@ -17095,7 +17095,7 @@ app.get('/roam', (req, res) => {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>${botName} â€” Roaming Guest</title>
+<title>${botName} — Roaming Guest</title>
 <meta name="description" content="${botName} is visiting this device. Ask anything.">
 <style>
   :root{--brand:${color};--bg:#f3f4f6}
@@ -17138,25 +17138,25 @@ app.get('/roam', (req, res) => {
 <body>
 <div id="app">
   <div id="hdr">
-    <div class="av">${avatar ? `<img src="${avatar}" style="width:100%;height:100%;border-radius:50%;object-fit:cover" alt="${botName}">` : 'ðŸ¤–'}</div>
+    <div class="av">${avatar ? `<img src="${avatar}" style="width:100%;height:100%;border-radius:50%;object-fit:cover" alt="${botName}">` : '🤖'}</div>
     <div class="info">
       <div class="name">${botName}</div>
-      <div class="status"><span class="dot"></span>Online Â· Home base: Railway</div>
+      <div class="status"><span class="dot"></span>Online · Home base: Railway</div>
     </div>
-    <span class="roam-badge">ðŸ“¡ ROAMING</span>
+    <span class="roam-badge">📡 ROAMING</span>
   </div>
 
   <div class="roam-info">
-    ðŸ“¡ ${botName} is visiting this device. No data stored here â€” all answers come from home base.
-    <a href="${origin}/car${clientId ? `?id=${clientId}` : ''}">ðŸš— Car Mode</a>
+    📡 ${botName} is visiting this device. No data stored here — all answers come from home base.
+    <a href="${origin}/car${clientId ? `?id=${clientId}` : ''}">🚗 Car Mode</a>
   </div>
 
   <div id="msgs"></div>
 
   <div id="foot">
-    <input id="inp" placeholder="Ask ${botName} anythingâ€¦" autocomplete="off" />
-    <button id="mic" title="Voice input">ðŸŽ™ï¸</button>
-    <button id="send" title="Send">âž¤</button>
+    <input id="inp" placeholder="Ask ${botName} anything…" autocomplete="off" />
+    <button id="mic" title="Voice input">🎙️</button>
+    <button id="send" title="Send">➤</button>
   </div>
 </div>
 
@@ -17230,7 +17230,7 @@ async function send(text) {
     append(d.message, 'bot');
   } catch (_) {
     hideTyping();
-    append('Connection dropped â€” try again.', 'bot');
+    append('Connection dropped — try again.', 'bot');
   }
   isTyping = false;
   sendBtn.disabled = false;
@@ -17267,7 +17267,7 @@ startSession();
 </html>`);
 });
 
-// â”€â”€ Max companion intake â€” /meet-max â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max companion intake — /meet-max ─────────────────────────────────────────
 
 // Generate a unique owner key
 function genOwnerKey() {
@@ -17301,9 +17301,9 @@ function extractColor(text) {
   return null;
 }
 
-// Max intake questions â€” conversational, not form-like
+// Max intake questions — conversational, not form-like
 const MAX_INTAKE_STEPS = [
-  { key: 'preferred_name', ask: "Hey â€” I'm Max. What should I call you?" },
+  { key: 'preferred_name', ask: "Hey — I'm Max. What should I call you?" },
   { key: 'occupation',     ask: (name) => `Nice to meet you, ${name}. What do you do? (work, business, whatever you're into)` },
   { key: 'location',       ask: "What city are you based in?" },
   { key: 'theme_color',    ask: "What's your favorite color? I'll make that mine too." },
@@ -17312,7 +17312,7 @@ const MAX_INTAKE_STEPS = [
   { key: 'core_memory',    ask: "Anything important I should always know about you?" },
 ];
 
-// POST /api/max/intake/start â€” create a session, get first question
+// POST /api/max/intake/start — create a session, get first question
 app.post('/api/max/intake/start', async (req, res) => {
   const sessionId = crypto.randomUUID();
   if (dbPool) {
@@ -17324,7 +17324,7 @@ app.post('/api/max/intake/start', async (req, res) => {
   res.json({ session_id: sessionId, step: 0, question: MAX_INTAKE_STEPS[0].ask });
 });
 
-// POST /api/max/intake/message â€” process an answer, return next question or completion
+// POST /api/max/intake/message — process an answer, return next question or completion
 app.post('/api/max/intake/message', async (req, res) => {
   const { session_id, answer } = req.body;
   if (!session_id || answer === undefined) return res.status(400).json({ error: 'session_id and answer required' });
@@ -17401,11 +17401,11 @@ app.post('/api/max/intake/message', async (req, res) => {
       owner_key: ownerKey,
       theme_color: answers.theme_color || '#7c3aed',
       preferred_name: answers.preferred_name,
-      message: `Got it, ${answers.preferred_name}. I know what I need to know. Here's your key â€” keep it. It's how you bring me with you anywhere.`,
+      message: `Got it, ${answers.preferred_name}. I know what I need to know. Here's your key — keep it. It's how you bring me with you anywhere.`,
     });
   }
 
-  // Not done â€” save progress and return next question
+  // Not done — save progress and return next question
   if (dbPool) {
     await dbPool.query(
       `UPDATE max_intake_sessions SET step=$1, answers=$2 WHERE session_id=$3`,
@@ -17420,11 +17420,11 @@ app.post('/api/max/intake/message', async (req, res) => {
     done: false,
     step: nextStep,
     question,
-    theme_color: themeColor, // non-null only when color was just set â€” triggers live UI shift
+    theme_color: themeColor, // non-null only when color was just set — triggers live UI shift
   });
 });
 
-// GET /api/max/profile/:ownerKey â€” load a companion profile (fetch across devices)
+// GET /api/max/profile/:ownerKey — load a companion profile (fetch across devices)
 app.get('/api/max/profile/:ownerKey', async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'db unavailable' });
   const { rows } = await dbPool.query(
@@ -17438,7 +17438,7 @@ app.get('/api/max/profile/:ownerKey', async (req, res) => {
   res.json({ profile: rows[0], memories: mem.rows });
 });
 
-// â”€â”€ Meet Max page â€” /meet-max â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Meet Max page — /meet-max ─────────────────────────────────────────────────
 app.get('/meet-max', (_req, res) => {
   res.send(`<!DOCTYPE html>
 <html lang="en">
@@ -17573,17 +17573,17 @@ app.get('/meet-max', (_req, res) => {
 </style>
 </head>
 <body>
-<div id="avatar">ðŸ¤–</div>
+<div id="avatar">🤖</div>
 <div id="chat"></div>
 <div id="key-card">
   <h3>Your Max Key</h3>
   <div id="key-display"></div>
   <button id="copy-btn" onclick="copyKey()">Copy Key</button>
-  <p id="key-note">This key is you. Keep it somewhere safe â€” it's how Max knows you on any device.</p>
+  <p id="key-note">This key is you. Keep it somewhere safe — it's how Max knows you on any device.</p>
 </div>
 <div id="input-row">
-  <input id="inp" placeholder="Type hereâ€¦" autocomplete="off" />
-  <button id="send">âž¤</button>
+  <input id="inp" placeholder="Type here…" autocomplete="off" />
+  <button id="send">➤</button>
 </div>
 <script>
 const chat    = document.getElementById('chat');
@@ -17669,7 +17669,7 @@ async function send(text) {
 function copyKey() {
   navigator.clipboard?.writeText(ownerKey).catch(() => {});
   const btn = document.getElementById('copy-btn');
-  btn.textContent = 'Copied âœ“';
+  btn.textContent = 'Copied ✓';
   setTimeout(() => { btn.textContent = 'Copy Key'; }, 2000);
 }
 
@@ -17682,8 +17682,8 @@ start();
 </html>`);
 });
 
-// â”€â”€ Remote Installation Scheduling â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-const bookedSlots = new Map(); // key: 'YYYY-MM-DD-HH' â†’ { name, email }
+// ── Remote Installation Scheduling ────────────────────────────────────────────
+const bookedSlots = new Map(); // key: 'YYYY-MM-DD-HH' → { name, email }
 
 function getAvailableSlots() {
   const slots = [];
@@ -17705,7 +17705,7 @@ function getAvailableSlots() {
     const day   = String(cst.getDate()).padStart(2, '0');
     const dateStr = `${year}-${month}-${day}`;
 
-    // 10amâ€“4pm CST, on the hour (7 slots)
+    // 10am–4pm CST, on the hour (7 slots)
     for (let h = 10; h <= 16; h++) {
       const key = `${dateStr}-${h}`;
       if (!bookedSlots.has(key)) {
@@ -17725,7 +17725,7 @@ app.get('/api/schedule/slots', (_req, res) => {
 app.post('/api/schedule/book', async (req, res) => {
   const { name, email, phone, slot, plan, notes } = req.body || {};
   if (!name || !email || !slot) return res.status(400).json({ error: 'name, email, and slot are required' });
-  if (bookedSlots.has(slot)) return res.status(409).json({ error: 'That slot was just taken â€” please pick another time.' });
+  if (bookedSlots.has(slot)) return res.status(409).json({ error: 'That slot was just taken — please pick another time.' });
 
   bookedSlots.set(slot, { name, email });
 
@@ -17736,7 +17736,7 @@ app.post('/api/schedule/book', async (req, res) => {
   const displayDate = `${month}/${day}/${year}`;
 
   // SMS to owner
-  const ownerSms = `ðŸ“… Max Install Booked!\nName: ${name}\nEmail: ${email}\nPhone: ${phone || 'not provided'}\nWhen: ${displayDate} at ${displayTime}\nPlan: ${plan || 'not specified'}\nNotes: ${notes || 'none'}`;
+  const ownerSms = `📅 Max Install Booked!\nName: ${name}\nEmail: ${email}\nPhone: ${phone || 'not provided'}\nWhen: ${displayDate} at ${displayTime}\nPlan: ${plan || 'not specified'}\nNotes: ${notes || 'none'}`;
   sendSMS(OWNER_PHONE, ownerSms).catch(() => {});
 
   // Confirmation email to client
@@ -17752,21 +17752,21 @@ app.post('/api/schedule/book', async (req, res) => {
       Your Max remote installation is confirmed for <strong style="color:#7c3aed;">${displayDate} at ${displayTime}</strong>.
     </p>
     <p style="color:#6b5b9a;font-size:14px;line-height:1.6;margin:0 0 16px;">
-      We'll reach out to you at this email address before your session with a link to join. The setup typically takes 30â€“45 minutes and requires screen sharing access.
+      We'll reach out to you at this email address before your session with a link to join. The setup typically takes 30–45 minutes and requires screen sharing access.
     </p>
     <p style="color:#6b5b9a;font-size:14px;margin:0 0 4px;">Questions?</p>
-    <p style="font-size:14px;margin:0;"><a href="mailto:hello@brantvale.com" style="color:#7c3aed;">hello@brantvale.com</a> &nbsp;Â·&nbsp; <a href="tel:+15126768893" style="color:#7c3aed;">(512) 676-8893</a></p>
+    <p style="font-size:14px;margin:0;"><a href="mailto:hello@brantvale.com" style="color:#7c3aed;">hello@brantvale.com</a> &nbsp;·&nbsp; <a href="tel:+15126768893" style="color:#7c3aed;">(512) 676-8893</a></p>
   </div>
 </div>`;
-    sendHtmlEmail(email, `Max Installation â€” ${displayDate} at ${displayTime}`, html,
-      `Hi ${name},\n\nYour Max remote installation is confirmed for ${displayDate} at ${displayTime} CST.\n\nWe'll reach out before your session with a join link.\n\nQuestions? hello@brantvale.com or (512) 676-8893\n\nâ€” Brantvale Team`
+    sendHtmlEmail(email, `Max Installation — ${displayDate} at ${displayTime}`, html,
+      `Hi ${name},\n\nYour Max remote installation is confirmed for ${displayDate} at ${displayTime} CST.\n\nWe'll reach out before your session with a join link.\n\nQuestions? hello@brantvale.com or (512) 676-8893\n\n— Brantvale Team`
     ).catch(() => {});
   }
 
   res.json({ success: true, displayDate, displayTime });
 });
 
-// â”€â”€ Email capture page (for callers who couldn't give email by voice) â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Email capture page (for callers who couldn't give email by voice) ─────────
 app.get('/email-capture', (req, res) => {
   const phone = decodeURIComponent(req.query.p || '');
   const name  = decodeURIComponent(req.query.n || 'there');
@@ -17774,7 +17774,7 @@ app.get('/email-capture', (req, res) => {
 <html lang="en">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Add Your Email â€” Brantvale</title>
+<title>Add Your Email — Brantvale</title>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:'Helvetica Neue',Arial,sans-serif;background:#f0ecff;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
@@ -17795,21 +17795,21 @@ app.get('/email-capture', (req, res) => {
 <body>
 <div class="card">
   <div class="logo">intake<span>AI</span></div>
-  <h1>Hi ${name} â€” add your email address</h1>
+  <h1>Hi ${name} — add your email address</h1>
   <p>We had trouble capturing your email during the call. Enter it below and we'll add it to your file so an attorney can follow up with you.</p>
   <form id="f">
     <label>Your email address</label>
     <input type="email" id="email" placeholder="you@example.com" required autocomplete="email">
     <div class="err" id="err"></div>
-    <button type="submit">Submit â†’</button>
+    <button type="submit">Submit →</button>
   </form>
-  <div class="success" id="ok">âœ“ Got it! An attorney will be in touch soon.</div>
+  <div class="success" id="ok">✓ Got it! An attorney will be in touch soon.</div>
 </div>
 <script>
 document.getElementById('f').addEventListener('submit', async e => {
   e.preventDefault();
   const btn = e.target.querySelector('button');
-  btn.textContent = 'Sendingâ€¦'; btn.disabled = true;
+  btn.textContent = 'Sending…'; btn.disabled = true;
   const err = document.getElementById('err');
   err.style.display = 'none';
   try {
@@ -17822,9 +17822,9 @@ document.getElementById('f').addEventListener('submit', async e => {
     document.getElementById('f').style.display = 'none';
     document.getElementById('ok').style.display = 'block';
   } catch {
-    err.textContent = 'Something went wrong â€” please try again.';
+    err.textContent = 'Something went wrong — please try again.';
     err.style.display = 'block';
-    btn.textContent = 'Submit â†’'; btn.disabled = false;
+    btn.textContent = 'Submit →'; btn.disabled = false;
   }
 });
 </script>
@@ -17835,35 +17835,35 @@ document.getElementById('f').addEventListener('submit', async e => {
 app.post('/api/email-capture', async (req, res) => {
   const { phone = '', name = 'a caller', email = '' } = req.body || {};
   if (!email || !email.includes('@')) return res.status(400).json({ error: 'Invalid email' });
-  console.log(`Email capture: ${name} (${phone}) â†’ ${email}`);
-  const body = `ðŸ“§ Email captured via link\nName: ${name}\nPhone: ${phone}\nEmail: ${email}`;
+  console.log(`Email capture: ${name} (${phone}) → ${email}`);
+  const body = `📧 Email captured via link\nName: ${name}\nPhone: ${phone}\nEmail: ${email}`;
   sendSMS(OWNER_PHONE, body).catch(console.error);
-  sendHtmlEmail(NOTIFY_EMAIL, `Brantvale â€” Email Captured for ${name}`,
+  sendHtmlEmail(NOTIFY_EMAIL, `Brantvale — Email Captured for ${name}`,
     `<p><strong>Name:</strong> ${name}</p><p><strong>Phone:</strong> ${phone}</p><p><strong>Email:</strong> ${email}</p>`,
     body
   ).catch(console.error);
   res.json({ success: true });
 });
 
-// â”€â”€ Support contact info â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Support contact info ──────────────────────────────────────────────────────
 // Set SUPPORT_EMAIL and SUPPORT_PHONE in Railway environment variables.
 // These are served publicly to the pricing page and contact form.
 app.get('/api/support', (_req, res) => {
   res.json({
     email:   SUPPORT_EMAIL,
     phone:   SUPPORT_PHONE,
-    hours:   'Monday â€“ Friday, 9 AM â€“ 6 PM CT',
+    hours:   'Monday – Friday, 9 AM – 6 PM CT',
     chat:    APP_URL,
-    message: 'For custom plans, billing questions, or technical support â€” reach us at any of the above.',
+    message: 'For custom plans, billing questions, or technical support — reach us at any of the above.',
   });
 });
 
-// POST /api/contact/custom-plan â€” captures a custom plan inquiry from the pricing page
+// POST /api/contact/custom-plan — captures a custom plan inquiry from the pricing page
 app.post('/api/contact/custom-plan', async (req, res) => {
   const { name = '', email = '', phone = '', firm_name = '', attorney_count = '', message = '' } = req.body || {};
   if (!name || !email) return res.status(400).json({ error: 'Name and email are required' });
 
-  const subject  = `Brantvale Custom Plan Inquiry â€” ${firm_name || name}`;
+  const subject  = `Brantvale Custom Plan Inquiry — ${firm_name || name}`;
   const bodyText = [
     `Name:          ${name}`,
     `Email:         ${email}`,
@@ -17878,9 +17878,9 @@ app.post('/api/contact/custom-plan', async (req, res) => {
       <table style="width:100%;border-collapse:collapse">
         <tr><td style="padding:6px 0;color:#6b7280;width:140px">Name</td><td style="padding:6px 0;font-weight:600">${name}</td></tr>
         <tr><td style="padding:6px 0;color:#6b7280">Email</td><td style="padding:6px 0">${email}</td></tr>
-        <tr><td style="padding:6px 0;color:#6b7280">Phone</td><td style="padding:6px 0">${phone || 'â€”'}</td></tr>
-        <tr><td style="padding:6px 0;color:#6b7280">Firm</td><td style="padding:6px 0">${firm_name || 'â€”'}</td></tr>
-        <tr><td style="padding:6px 0;color:#6b7280">Attorneys</td><td style="padding:6px 0">${attorney_count || 'â€”'}</td></tr>
+        <tr><td style="padding:6px 0;color:#6b7280">Phone</td><td style="padding:6px 0">${phone || '—'}</td></tr>
+        <tr><td style="padding:6px 0;color:#6b7280">Firm</td><td style="padding:6px 0">${firm_name || '—'}</td></tr>
+        <tr><td style="padding:6px 0;color:#6b7280">Attorneys</td><td style="padding:6px 0">${attorney_count || '—'}</td></tr>
       </table>
       ${message ? `<p style="margin-top:16px;color:#374151"><strong>Message:</strong><br>${message.replace(/\n/g, '<br>')}</p>` : ''}
     </div>`;
@@ -17889,18 +17889,18 @@ app.post('/api/contact/custom-plan', async (req, res) => {
     await Promise.all([
       sendHtmlEmail(NOTIFY_EMAIL, subject, bodyHtml, bodyText),
       sendHtmlEmail(SUPPORT_EMAIL, subject, bodyHtml, bodyText),
-      OWNER_PHONE ? sendSMS(OWNER_PHONE, `ðŸ“‹ Custom plan inquiry\nFrom: ${name}\nFirm: ${firm_name || 'â€”'}\nAttorneys: ${attorney_count || '?'}\nEmail: ${email}`) : Promise.resolve(),
+      OWNER_PHONE ? sendSMS(OWNER_PHONE, `📋 Custom plan inquiry\nFrom: ${name}\nFirm: ${firm_name || '—'}\nAttorneys: ${attorney_count || '?'}\nEmail: ${email}`) : Promise.resolve(),
     ]);
     res.json({ success: true, message: `Thanks ${name}! We'll be in touch at ${email} within one business day.` });
   } catch (e) {
     console.error('custom-plan inquiry error:', e.message);
-    // Don't fail the user if email delivery fails â€” log it and confirm anyway
+    // Don't fail the user if email delivery fails — log it and confirm anyway
     res.json({ success: true, message: `Thanks ${name}! We've received your inquiry and will be in touch shortly.` });
   }
 });
 
-// â”€â”€ Self-serve widget signup â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// POST /api/widget-signup  â€” called from /get-widget page
+// ── Self-serve widget signup ──────────────────────────────────────────────────
+// POST /api/widget-signup  — called from /get-widget page
 // Creates a starter account, returns Square checkout URL for the $99 setup fee
 app.post('/api/widget-signup', async (req, res) => {
   const {
@@ -17957,7 +17957,7 @@ app.post('/api/widget-signup', async (req, res) => {
           ask_for_shipping_address: false,
         },
         quick_pay: {
-          name:        `Brantvale Lead Capture Widget â€” Setup for ${businessName.trim()}`,
+          name:        `Brantvale Lead Capture Widget — Setup for ${businessName.trim()}`,
           price_money: { amount: 9900, currency: 'USD' },
           location_id: SQUARE_LOC_ID,
         },
@@ -17978,7 +17978,7 @@ app.post('/api/widget-signup', async (req, res) => {
   // Send welcome email (fire-and-forget)
   sendHtmlEmail(
     email.trim(),
-    `Welcome to Brantvale â€” your widget is ready`,
+    `Welcome to Brantvale — your widget is ready`,
     `<div style="font-family:-apple-system,sans-serif;max-width:520px;margin:32px auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08)">
       <div style="background:#7c3aed;padding:28px 32px">
         <p style="color:#fff;font-size:1.25rem;font-weight:800;margin:0">Welcome to Brantvale</p>
@@ -17988,12 +17988,12 @@ app.post('/api/widget-signup', async (req, res) => {
         <p style="color:#374151;font-size:.9rem;line-height:1.6;margin:0 0 16px">Hi ${escapeHtml((contactName || businessName).trim())},</p>
         <p style="color:#374151;font-size:.9rem;line-height:1.6;margin:0 0 24px">Your Brantvale widget account has been created for <strong>${escapeHtml(businessName.trim())}</strong>. Complete your setup in two quick steps:</p>
         <div style="background:#f9fafb;border-radius:12px;padding:20px;margin-bottom:24px">
-          <p style="color:#111827;font-size:.85rem;font-weight:700;margin:0 0 6px">Step 1 â€” Create your password</p>
+          <p style="color:#111827;font-size:.85rem;font-weight:700;margin:0 0 6px">Step 1 — Create your password</p>
           <p style="color:#6b7280;font-size:.8rem;margin:0 0 12px">This gives you access to your lead dashboard and widget settings.</p>
           <a href="${setupUrl}" style="display:inline-block;background:#7c3aed;color:#fff;font-size:.85rem;font-weight:700;padding:10px 20px;border-radius:9px;text-decoration:none">Create My Password &rarr;</a>
         </div>
         <div style="background:#f9fafb;border-radius:12px;padding:20px;margin-bottom:24px">
-          <p style="color:#111827;font-size:.85rem;font-weight:700;margin:0 0 6px">Step 2 â€” Add this code to your website</p>
+          <p style="color:#111827;font-size:.85rem;font-weight:700;margin:0 0 6px">Step 2 — Add this code to your website</p>
           <p style="color:#6b7280;font-size:.8rem;margin:0 0 10px">Paste this before the <code style="background:#e5e7eb;padding:1px 5px;border-radius:4px;font-size:.75rem">&lt;/body&gt;</code> tag:</p>
           <div style="background:#111827;border-radius:8px;padding:12px 14px;overflow-x:auto">
             <code style="color:#4ade80;font-size:.72rem;word-break:break-all;line-height:1.6">&lt;iframe src="${APP}/intake-form?token=${token}" width="100%" height="520" frameborder="0" style="border:0;border-radius:12px"&gt;&lt;/iframe&gt;</code>
@@ -18011,7 +18011,7 @@ app.post('/api/widget-signup', async (req, res) => {
   res.json({ ok: true, client_token: token, checkout_url: checkoutUrl, setup_url: setupUrl, embed_code: embedCode });
 });
 
-// POST /api/widget-activate  â€” called by /get-widget on checkout=success
+// POST /api/widget-activate  — called by /get-widget on checkout=success
 // Marks the account active and triggers the $19.99/month Square subscription
 app.post('/api/widget-activate', async (req, res) => {
   const { client_token } = req.body || {};
@@ -18102,7 +18102,7 @@ app.post('/api/widget-activate', async (req, res) => {
   res.json({ ok: true, subscription_id: subId });
 });
 
-// POST /api/pro-activate â€” called by OnboardingPage on checkout=success for pro/elite
+// POST /api/pro-activate — called by OnboardingPage on checkout=success for pro/elite
 // Verifies payment with Square before marking the account active
 app.post('/api/pro-activate', async (req, res) => {
   const { client_token, plan } = req.body || {};
@@ -18122,12 +18122,12 @@ app.post('/api/pro-activate', async (req, res) => {
       clientRow = rows[0] || null;
       if (!clientRow) return res.status(404).json({ error: 'Account not found' });
 
-      // If already active (webhook beat us here) â€” just return ok
+      // If already active (webhook beat us here) — just return ok
       if (clientRow.subscription_status === 'active') {
         return res.json({ ok: true, already_active: true });
       }
 
-      // â”€â”€ Square payment verification â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+      // ── Square payment verification ──────────────────────────────────────────
       // If Square is configured, verify the pending order is COMPLETED before activating.
       // Skip verification only when Square isn't in use (Stripe path) or no order recorded.
       if (USE_SQUARE && SQUARE_TOKEN) {
@@ -18138,7 +18138,7 @@ app.post('/api/pro-activate', async (req, res) => {
             const state = order?.state;
             console.log(`[pro-activate] Square order ${orderId} state: ${state}`);
             if (state !== 'COMPLETED') {
-              // Payment not yet confirmed â€” return 402 so frontend can show a "verifying" state
+              // Payment not yet confirmed — return 402 so frontend can show a "verifying" state
               return res.status(402).json({
                 error:  'payment_pending',
                 message: 'Payment is still being processed. Please wait a moment and try again.',
@@ -18150,15 +18150,15 @@ app.post('/api/pro-activate', async (req, res) => {
             return res.status(502).json({ error: 'Could not verify payment with Square. Please contact support.' });
           }
         } else {
-          // No order recorded â€” Square is configured but we have no order to check.
+          // No order recorded — Square is configured but we have no order to check.
           // This shouldn't happen in normal flow; block and log.
           console.warn(`[pro-activate] No square_pending_order_id for client_token=${client_token}`);
           return res.status(402).json({ error: 'payment_unverifiable', message: 'Payment record not found. Please contact support.' });
         }
       }
-      // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+      // ────────────────────────────────────────────────────────────────────────
 
-      // Payment confirmed â€” activate
+      // Payment confirmed — activate
       await dbPool.query(
         `UPDATE intakeai_clients SET subscription_status='active', plan_activated_at=NOW() WHERE client_token=$1`,
         [client_token]
@@ -18177,7 +18177,7 @@ app.post('/api/pro-activate', async (req, res) => {
   if (clientRow?.attorney_email) {
     const html = `<div style="font-family:-apple-system,sans-serif;max-width:520px;margin:32px auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08)">
   <div style="background:linear-gradient(135deg,#7c3aed,#6d28d9);padding:28px 32px">
-    <div style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600">âš–ï¸ BRANTVALE</div>
+    <div style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600">⚖️ BRANTVALE</div>
     <h2 style="color:#fff;margin:8px 0 4px;font-size:22px">Your Brantvale ${planLabel} account is active!</h2>
     <p style="color:rgba(255,255,255,.8);margin:0;font-size:14px">${clientRow.firm_name || 'Your firm'}</p>
   </div>
@@ -18186,22 +18186,22 @@ app.post('/api/pro-activate', async (req, res) => {
     <p style="color:#374151;font-size:14px;line-height:1.6">Your payment is confirmed and your account is live. Here's what happens next:</p>
     <div style="background:#f5f3ff;border:1px solid #ddd6fe;border-radius:12px;padding:20px;margin:20px 0">
       <p style="margin:0 0 10px;font-size:14px;font-weight:600;color:#5b21b6">What we're setting up for you:</p>
-      <p style="margin:4px 0;font-size:13px;color:#374151">âœ“ A dedicated Brantvale phone number provisioned to your firm</p>
-      <p style="margin:4px 0;font-size:13px;color:#374151">âœ“ Rachel â€” your AI receptionist â€” configured with your practice areas</p>
-      <p style="margin:4px 0;font-size:13px;color:#374151">âœ“ Bilingual intake (English + Spanish) out of the box</p>
-      <p style="margin:4px 0;font-size:13px;color:#374151">âœ“ 24/7 after-hours answering, qualifying, and alerting</p>
+      <p style="margin:4px 0;font-size:13px;color:#374151">✓ A dedicated Brantvale phone number provisioned to your firm</p>
+      <p style="margin:4px 0;font-size:13px;color:#374151">✓ Rachel — your AI receptionist — configured with your practice areas</p>
+      <p style="margin:4px 0;font-size:13px;color:#374151">✓ Bilingual intake (English + Spanish) out of the box</p>
+      <p style="margin:4px 0;font-size:13px;color:#374151">✓ 24/7 after-hours answering, qualifying, and alerting</p>
     </div>
     <p style="color:#374151;font-size:14px;line-height:1.6">Our team will be in touch within <strong>one business day</strong> with your dedicated Brantvale phone number and forwarding instructions. No technical setup required on your end.</p>
     <div style="margin:24px 0;text-align:center">
-      <a href="${APP}/attorney/dashboard" style="display:inline-block;background:#7c3aed;color:white;padding:14px 32px;border-radius:10px;text-decoration:none;font-weight:700;font-size:15px">Open My Dashboard â†’</a>
+      <a href="${APP}/attorney/dashboard" style="display:inline-block;background:#7c3aed;color:white;padding:14px 32px;border-radius:10px;text-decoration:none;font-weight:700;font-size:15px">Open My Dashboard →</a>
     </div>
     <hr style="border:none;border-top:1px solid #f3f4f6;margin:20px 0">
-    <p style="font-size:12px;color:#9ca3af">Plan: Brantvale ${planLabel} â€” ${planPrice} Â· Questions? Reply to this email or contact <a href="mailto:support@brantvale.com" style="color:#7c3aed">support@brantvale.com</a></p>
+    <p style="font-size:12px;color:#9ca3af">Plan: Brantvale ${planLabel} — ${planPrice} · Questions? Reply to this email or contact <a href="mailto:support@brantvale.com" style="color:#7c3aed">support@brantvale.com</a></p>
   </div>
 </div>`;
     sendHtmlEmail(
       clientRow.attorney_email,
-      `Your Brantvale ${planLabel} account is active â€” ${clientRow.firm_name || 'welcome'}`,
+      `Your Brantvale ${planLabel} account is active — ${clientRow.firm_name || 'welcome'}`,
       html,
       `Your Brantvale ${planLabel} account is active! Our team will reach out within one business day with your dedicated phone number and setup details. Dashboard: ${APP}/attorney/dashboard`,
     ).catch(e => console.error('[pro-activate] Confirmation email error:', e.message));
@@ -18217,8 +18217,8 @@ app.post('/api/pro-activate', async (req, res) => {
   res.json({ ok: true });
 });
 
-// â”€â”€ Widget settings (attorney-facing, JWT-protected) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// PATCH /api/widget-settings  â†’ toggle calendar on/off, set form_subject
+// ── Widget settings (attorney-facing, JWT-protected) ─────────────────────────
+// PATCH /api/widget-settings  → toggle calendar on/off, set form_subject
 app.patch('/api/widget-settings', requireAttorneyAuth, async (req, res) => {
   const clientToken = req.attorney?.client_token;
   if (!clientToken || !dbPool) return res.status(400).json({ error: 'Not available' });
@@ -18237,7 +18237,7 @@ app.patch('/api/widget-settings', requireAttorneyAuth, async (req, res) => {
   res.json({ ok: true });
 });
 
-// GET /api/widget-settings  â†’ read current settings
+// GET /api/widget-settings  → read current settings
 app.get('/api/widget-settings', requireAttorneyAuth, async (req, res) => {
   const clientToken = req.attorney?.client_token;
   if (!clientToken || !dbPool) return res.status(400).json({ error: 'Not available' });
@@ -18248,10 +18248,10 @@ app.get('/api/widget-settings', requireAttorneyAuth, async (req, res) => {
   res.json(rows[0] || {});
 });
 
-// â”€â”€ Starter intake form (self-serve lead capture page) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Starter intake form (self-serve lead capture page) ────────────────────────
 // Served to Starter clients as their embeddable intake form.
-// GET  /intake-form?token=...  â†’ renders branded HTML form
-// POST /api/intake-form/:token â†’ accepts submission, creates lead, emails attorney
+// GET  /intake-form?token=...  → renders branded HTML form
+// POST /api/intake-form/:token → accepts submission, creates lead, emails attorney
 app.get('/intake-form', async (req, res) => {
   const { token } = req.query;
   if (!token) return res.status(400).send('Missing token');
@@ -18283,7 +18283,7 @@ app.get('/intake-form', async (req, res) => {
 
   const subjectLabel = formSubject || 'matter';
 
-  // Parse "HH:MM" or plain number â†’ integer hour
+  // Parse "HH:MM" or plain number → integer hour
   const parseHour = s => { const m = String(s || '').match(/^(\d+)/); return m ? parseInt(m[1], 10) : null; };
   const openH  = parseHour(businessOpen)  ?? 9;
   const closeH = parseHour(businessClose) ?? 17;
@@ -18570,7 +18570,7 @@ function showStep(id) {
   document.getElementById('prog-wrap').style.display = id === 'step-done' ? 'none' : '';
 }
 
-// â”€â”€ Step 0: Welcome â”€â”€
+// ── Step 0: Welcome ──
 function startFlow() {
   initDesc = (document.getElementById('desc-input').value || '').trim();
   if (!initDesc) {
@@ -18591,7 +18591,7 @@ function startFlow() {
   }
 }
 
-// â”€â”€ Qualifying Questions â”€â”€
+// ── Qualifying Questions ──
 function renderQ(i) {
   var qobj = questions[i];
   document.getElementById('q-text').innerHTML = '<p>' + qobj.q + '</p>';
@@ -18672,7 +18672,7 @@ function goBack() {
   }` : ''}
 }
 
-// â”€â”€ Contact â”€â”€
+// ── Contact ──
 function nextContact() {
   var name  = (document.getElementById('c-name').value  || '').trim();
   var phone = (document.getElementById('c-phone').value || '').trim();
@@ -18685,7 +18685,7 @@ function nextContact() {
   curStep = 'appt';` : `doSubmit();`}
 }
 
-${calendarEnabled ? `// â”€â”€ Appointment â”€â”€
+${calendarEnabled ? `// ── Appointment ──
 function setApptWant(want) {
   apptWant = want;
   document.getElementById('opt-yes').classList.toggle('sel', want);
@@ -18730,7 +18730,7 @@ function renderTimes(d) {
 function updateApptSum() {
   var s = document.getElementById('appt-sum');
   if (selDate && selTime) {
-    s.textContent = 'âœ“ ' + (LABELS[selDate] || selDate) + ' at ' + selTime;
+    s.textContent = '✓ ' + (LABELS[selDate] || selDate) + ' at ' + selTime;
     s.style.display = 'block';
   } else if (selDate) {
     s.textContent = 'Now pick a time above.';
@@ -18740,10 +18740,10 @@ function updateApptSum() {
   }
 }` : ''}
 
-// â”€â”€ Submit â”€â”€
+// ── Submit ──
 async function doSubmit() {
   var btn = document.getElementById(${calendarEnabled ? "'btn-submit'" : "'btn-contact-next'"});
-  if (btn) { btn.textContent = 'Submittingâ€¦'; btn.disabled = true; }
+  if (btn) { btn.textContent = 'Submitting…'; btn.disabled = true; }
 
   var fullDesc = initDesc;
   qAnswers.forEach(function(qa) {
@@ -18770,11 +18770,11 @@ async function doSubmit() {
     showStep('step-done');
     ${calendarEnabled ? `if (apptWant && selDate && selTime) {
       var da = document.getElementById('done-appt');
-      da.textContent = 'ðŸ“… Consultation scheduled: ' + (LABELS[selDate] || selDate) + ' at ' + selTime;
+      da.textContent = '📅 Consultation scheduled: ' + (LABELS[selDate] || selDate) + ' at ' + selTime;
       da.style.display = 'block';
     }` : ''}
   } catch(ex) {
-    if (btn) { btn.textContent = 'Submit â†’'; btn.disabled = false; }
+    if (btn) { btn.textContent = 'Submit →'; btn.disabled = false; }
     alert((ex && ex.message) || 'Something went wrong. Please try again.');
   }
 }
@@ -18839,20 +18839,20 @@ app.post('/api/intake-form/:token', async (req, res) => {
         const apptRow = apptDay && apptTime
           ? `<tr><td style="padding:6px 0;color:#6b7280;width:140px">Appointment</td><td style="padding:6px 0;font-weight:600;color:#7c3aed">${apptDay} at ${apptTime}</td></tr>`
           : '';
-        const subject = `New Lead â€” ${name} | ${firm.firm_name || 'Your Firm'}`;
+        const subject = `New Lead — ${name} | ${firm.firm_name || 'Your Firm'}`;
         const html = `<div style="font-family:-apple-system,sans-serif;max-width:520px">
           <h2 style="color:#7c3aed">New Lead</h2>
           <table style="width:100%;border-collapse:collapse">
             <tr><td style="padding:6px 0;color:#6b7280;width:140px">Name</td><td style="padding:6px 0;font-weight:600">${name}</td></tr>
             <tr><td style="padding:6px 0;color:#6b7280">Phone</td><td style="padding:6px 0">${phone}</td></tr>
-            <tr><td style="padding:6px 0;color:#6b7280">Email</td><td style="padding:6px 0">${email || 'â€”'}</td></tr>
+            <tr><td style="padding:6px 0;color:#6b7280">Email</td><td style="padding:6px 0">${email || '—'}</td></tr>
             <tr><td style="padding:6px 0;color:#6b7280">Preferred contact</td><td style="padding:6px 0">${preferred_contact}</td></tr>
             ${apptRow}
           </table>
           <p style="margin-top:16px;color:#374151"><strong>Legal matter:</strong><br>${description}</p>
         </div>`;
         const apptTxt = apptDay && apptTime ? `\nAppointment: ${apptDay} at ${apptTime}` : '';
-        const text = `New Lead: ${name}\nPhone: ${phone}\nEmail: ${email || 'â€”'}\nPreferred: ${preferred_contact}${apptTxt}\n\n${description}`;
+        const text = `New Lead: ${name}\nPhone: ${phone}\nEmail: ${email || '—'}\nPreferred: ${preferred_contact}${apptTxt}\n\n${description}`;
         sendHtmlEmail(firm.attorney_email, subject, html, text).catch(() => {});
       }
     } catch (_e) { /* non-fatal */ }
@@ -18861,7 +18861,7 @@ app.post('/api/intake-form/:token', async (req, res) => {
   res.json({ success: true });
 });
 
-// â”€â”€ Tier model API â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Tier model API ────────────────────────────────────────────────────────────
 // Returns the full capability model for a given tier (no payment IDs exposed)
 app.get('/api/plans/:tier/model', (req, res) => {
   const plan = PLANS[req.params.tier];
@@ -18898,12 +18898,12 @@ app.get('/api/plans/models', (_req, res) => {
   })));
 });
 
-// â”€â”€ Demo firm seeding per tier â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Demo firm seeding per tier ────────────────────────────────────────────────
 // Each demo firm exactly matches the tier definition:
-//   Starter  â€” 1 attorney, self-managed, dashboard only
-//   Pro      â€” 1 attorney, managed by Brantvale (chat + phone)
-//   Elite    â€” 5 attorneys, managed by Brantvale (smart routing + returning client)
-//   Enterprise â€” 25 attorneys, managed by Brantvale (per-seat bots + law library)
+//   Starter  — 1 attorney, self-managed, dashboard only
+//   Pro      — 1 attorney, managed by Brantvale (chat + phone)
+//   Elite    — 5 attorneys, managed by Brantvale (smart routing + returning client)
+//   Enterprise — 25 attorneys, managed by Brantvale (per-seat bots + law library)
 
 const TIER_DEMO_TOKENS = {
   starter:    'demo_starter_solo_2026',
@@ -18930,7 +18930,7 @@ const TIER_DEMO_FIRMS = {
       {
         name: 'Derrick Caldwell', role: 'partner',
         specializations: ['criminal_defense', 'employment'], case_count: 55,
-        bio: 'Solo criminal defense attorney with 18 years of trial experience. Brantvale manages all intake â€” chat and phone.',
+        bio: 'Solo criminal defense attorney with 18 years of trial experience. Brantvale manages all intake — chat and phone.',
       },
     ],
   },
@@ -19013,7 +19013,7 @@ app.post('/api/demo/seed/:tier', async (req, res) => {
   }
 });
 
-// â”€â”€ Demo firm: Harrison, Mitchell & Associates â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Demo firm: Harrison, Mitchell & Associates ────────────────────────────────
 const DEMO_FIRM_TOKEN = 'demo_harrison_mitchell_2026';
 
 const DEMO_ATTORNEYS = [
@@ -19086,7 +19086,7 @@ const DEMO_CASES = {
   David_Sinclair: [
     { case_type: 'felony_trial', practice_area: 'criminal_defense', title: 'State v. Andrews (Aggravated Robbery)', outcome: 'Acquittal', year: 2023, summary: 'Eyewitness identification challenged through expert testimony. Jury returned not-guilty verdict after 4-hour deliberation.' },
     { case_type: 'federal_defense', practice_area: 'criminal_defense', title: 'US v. Blackwell (Wire Fraud)', outcome: 'Charges reduced, probation', year: 2022, summary: 'Federal wire fraud indictment. Negotiated plea to single misdemeanor count with no prison time.' },
-    { case_type: 'appeal', practice_area: 'criminal_defense', title: 'In re Petition for Writ â€” Sanchez', outcome: 'Conviction overturned', year: 2024, summary: 'Fourth Court of Appeals reversed murder conviction based on ineffective assistance at trial and Brady violations.' },
+    { case_type: 'appeal', practice_area: 'criminal_defense', title: 'In re Petition for Writ — Sanchez', outcome: 'Conviction overturned', year: 2024, summary: 'Fourth Court of Appeals reversed murder conviction based on ineffective assistance at trial and Brady violations.' },
     { case_type: 'dwi', practice_area: 'criminal_defense', title: 'State v. Monroe (DWI Felony Repeat)', outcome: 'Reduced to Class A Misd.', year: 2024, summary: 'Third DWI with BAC of 0.19. Challenged field sobriety test administration and breathalyzer calibration records.' },
   ],
   Keisha_Williams: [
@@ -19110,75 +19110,75 @@ const DEMO_CASES = {
     { case_type: 'assault', practice_area: 'criminal_defense', title: 'State v. Brooks (Domestic Assault Enhanced)', outcome: 'Acquittal', year: 2022, summary: 'Domestic assault allegation by estranged spouse. Prior inconsistent statements and recantation led to acquittal.' },
   ],
   Sophia_Chen: [
-    { case_type: 'high_asset_divorce', practice_area: 'family_law', title: 'In re Marriage of Chen', outcome: 'Settlement â€” equal division', year: 2023, summary: '$4.2M marital estate including business interests and retirement accounts. Forensic accountant engaged. Settled at mediation.' },
-    { case_type: 'custody', practice_area: 'family_law', title: 'CPS Intervention â€” Rodriguez Family', outcome: 'Children returned to parents', year: 2024, summary: 'Represented parents in CPS removal case. Completed service plan and achieved family reunification within 6 months.' },
+    { case_type: 'high_asset_divorce', practice_area: 'family_law', title: 'In re Marriage of Chen', outcome: 'Settlement — equal division', year: 2023, summary: '$4.2M marital estate including business interests and retirement accounts. Forensic accountant engaged. Settled at mediation.' },
+    { case_type: 'custody', practice_area: 'family_law', title: 'CPS Intervention — Rodriguez Family', outcome: 'Children returned to parents', year: 2024, summary: 'Represented parents in CPS removal case. Completed service plan and achieved family reunification within 6 months.' },
     { case_type: 'custody', practice_area: 'family_law', title: 'Modification of Conservatorship', outcome: 'Primary conservatorship granted', year: 2022, summary: 'Post-divorce modification based on material change in circumstances. Client became primary managing conservator.' },
   ],
   Nathan_Brooks: [
-    { case_type: 'collaborative_divorce', practice_area: 'family_law', title: 'Collaborative Divorce â€” Davis', outcome: 'Agreement reached out of court', year: 2024, summary: '15-year marriage dissolved collaboratively. Custom parenting plan and equitable property division without litigation.' },
-    { case_type: 'adoption', practice_area: 'family_law', title: 'Stepparent Adoption â€” Miller', outcome: 'Finalized', year: 2023, summary: 'Stepparent adoption following TPR of biological father. Guided family through home study and court hearing.' },
-    { case_type: 'paternity', practice_area: 'family_law', title: 'Paternity Establishment â€” Johnson', outcome: 'Paternity established, access order', year: 2024, summary: 'Unmarried father sought legal rights. DNA testing ordered by court; client granted joint managing conservatorship.' },
+    { case_type: 'collaborative_divorce', practice_area: 'family_law', title: 'Collaborative Divorce — Davis', outcome: 'Agreement reached out of court', year: 2024, summary: '15-year marriage dissolved collaboratively. Custom parenting plan and equitable property division without litigation.' },
+    { case_type: 'adoption', practice_area: 'family_law', title: 'Stepparent Adoption — Miller', outcome: 'Finalized', year: 2023, summary: 'Stepparent adoption following TPR of biological father. Guided family through home study and court hearing.' },
+    { case_type: 'paternity', practice_area: 'family_law', title: 'Paternity Establishment — Johnson', outcome: 'Paternity established, access order', year: 2024, summary: 'Unmarried father sought legal rights. DNA testing ordered by court; client granted joint managing conservatorship.' },
   ],
   Isabelle_Moreau: [
-    { case_type: 'international_custody', practice_area: 'family_law', title: 'Hague Convention Return Petition â€” Beaumont', outcome: 'Return ordered', year: 2023, summary: 'Child wrongfully retained in France by non-custodial parent. Filed Hague petition; return order issued within 60 days.' },
-    { case_type: 'divorce', practice_area: 'family_law', title: 'Divorce â€” Dual-Citizen Spouse', outcome: 'TX jurisdiction established, divorce finalized', year: 2024, summary: 'Complex jurisdictional dispute. Established Texas as home state; obtained divorce with support order enforceable internationally.' },
-    { case_type: 'custody', practice_area: 'family_law', title: 'International Relocation Request â€” Silva', outcome: 'Relocation denied', year: 2022, summary: 'Opposed custodial parent relocation to Brazil. Court denied based on child best interest factors and sibling proximity.' },
+    { case_type: 'international_custody', practice_area: 'family_law', title: 'Hague Convention Return Petition — Beaumont', outcome: 'Return ordered', year: 2023, summary: 'Child wrongfully retained in France by non-custodial parent. Filed Hague petition; return order issued within 60 days.' },
+    { case_type: 'divorce', practice_area: 'family_law', title: 'Divorce — Dual-Citizen Spouse', outcome: 'TX jurisdiction established, divorce finalized', year: 2024, summary: 'Complex jurisdictional dispute. Established Texas as home state; obtained divorce with support order enforceable internationally.' },
+    { case_type: 'custody', practice_area: 'family_law', title: 'International Relocation Request — Silva', outcome: 'Relocation denied', year: 2022, summary: 'Opposed custodial parent relocation to Brazil. Court denied based on child best interest factors and sibling proximity.' },
   ],
   Derek_Fitzpatrick: [
-    { case_type: 'protective_order', practice_area: 'family_law', title: 'Emergency Protective Order â€” Nguyen', outcome: 'Granted, 2-year order', year: 2024, summary: 'Emergency EPO granted within 24 hours following documented domestic assault. Two-year final order entered.' },
-    { case_type: 'cps_defense', practice_area: 'family_law', title: 'SAPCR â€” Foster Placement Challenge', outcome: 'Placement reversed', year: 2023, summary: 'Challenged CPS placement preference for non-relative foster home over qualified grandparent. Court reversed placement.' },
-    { case_type: 'divorce', practice_area: 'family_law', title: 'Protective Order Divorce â€” Turner', outcome: 'Finalized with EPO in place', year: 2024, summary: 'Represented survivor of DV in contested divorce. Coordinated with shelter and law enforcement throughout proceedings.' },
+    { case_type: 'protective_order', practice_area: 'family_law', title: 'Emergency Protective Order — Nguyen', outcome: 'Granted, 2-year order', year: 2024, summary: 'Emergency EPO granted within 24 hours following documented domestic assault. Two-year final order entered.' },
+    { case_type: 'cps_defense', practice_area: 'family_law', title: 'SAPCR — Foster Placement Challenge', outcome: 'Placement reversed', year: 2023, summary: 'Challenged CPS placement preference for non-relative foster home over qualified grandparent. Court reversed placement.' },
+    { case_type: 'divorce', practice_area: 'family_law', title: 'Protective Order Divorce — Turner', outcome: 'Finalized with EPO in place', year: 2024, summary: 'Represented survivor of DV in contested divorce. Coordinated with shelter and law enforcement throughout proceedings.' },
   ],
   Victoria_Hammond: [
     { case_type: 'ma', practice_area: 'business_law', title: 'Acquisition of Gulf Coast Marine Supplies', outcome: 'Closed $8.4M', year: 2023, summary: 'Represented buyer in asset purchase of regional marine supply chain. Led due diligence, drafted purchase agreement.' },
-    { case_type: 'business_litigation', practice_area: 'business_law', title: 'Breach of JV Agreement â€” Construction Sector', outcome: 'Settlement $1.6M', year: 2024, summary: 'Joint venture partner diverted corporate opportunity. Enforced contractual fiduciary duties at mediation.' },
-    { case_type: 'entity_formation', practice_area: 'business_law', title: 'Series LLC â€” Real Estate Portfolio', outcome: 'Completed', year: 2022, summary: 'Structured 14-property portfolio under Texas Series LLC for asset protection and tax efficiency.' },
+    { case_type: 'business_litigation', practice_area: 'business_law', title: 'Breach of JV Agreement — Construction Sector', outcome: 'Settlement $1.6M', year: 2024, summary: 'Joint venture partner diverted corporate opportunity. Enforced contractual fiduciary duties at mediation.' },
+    { case_type: 'entity_formation', practice_area: 'business_law', title: 'Series LLC — Real Estate Portfolio', outcome: 'Completed', year: 2022, summary: 'Structured 14-property portfolio under Texas Series LLC for asset protection and tax efficiency.' },
   ],
   Raj_Patel: [
-    { case_type: 'trademark', practice_area: 'business_law', title: 'Trademark Infringement â€” Tech Brand', outcome: 'Injunction granted', year: 2024, summary: 'Obtained TRO and preliminary injunction against competitor using confusingly similar mark in same SIC code.' },
-    { case_type: 'trade_secret', practice_area: 'business_law', title: 'Trade Secret Misappropriation â€” Logistics Company', outcome: 'Settlement $420K', year: 2023, summary: 'Former employee took customer database and route optimization software. DTSA federal claim settled in 4 months.' },
-    { case_type: 'non_compete', practice_area: 'business_law', title: 'Non-Compete Enforcement â€” Medical Group', outcome: 'Injunction enforced', year: 2022, summary: 'Physician non-compete challenged by former employee. Demonstrated legitimate business interest; injunction maintained on appeal.' },
+    { case_type: 'trademark', practice_area: 'business_law', title: 'Trademark Infringement — Tech Brand', outcome: 'Injunction granted', year: 2024, summary: 'Obtained TRO and preliminary injunction against competitor using confusingly similar mark in same SIC code.' },
+    { case_type: 'trade_secret', practice_area: 'business_law', title: 'Trade Secret Misappropriation — Logistics Company', outcome: 'Settlement $420K', year: 2023, summary: 'Former employee took customer database and route optimization software. DTSA federal claim settled in 4 months.' },
+    { case_type: 'non_compete', practice_area: 'business_law', title: 'Non-Compete Enforcement — Medical Group', outcome: 'Injunction enforced', year: 2022, summary: 'Physician non-compete challenged by former employee. Demonstrated legitimate business interest; injunction maintained on appeal.' },
   ],
   Courtney_Whitfield: [
-    { case_type: 'startup_counsel', practice_area: 'business_law', title: 'Series A Round â€” SaaS Startup', outcome: 'Closed $3.2M', year: 2024, summary: 'Led legal closing for Series A. Drafted term sheet, stock purchase agreement, and investor rights agreement.' },
+    { case_type: 'startup_counsel', practice_area: 'business_law', title: 'Series A Round — SaaS Startup', outcome: 'Closed $3.2M', year: 2024, summary: 'Led legal closing for Series A. Drafted term sheet, stock purchase agreement, and investor rights agreement.' },
     { case_type: 'commercial_real_estate', practice_area: 'business_law', title: 'Office Tower Lease Negotiation', outcome: 'Favorable terms secured', year: 2023, summary: 'Negotiated 10-year commercial lease for professional services firm. TI allowance doubled from initial offer.' },
     { case_type: 'contract_dispute', practice_area: 'business_law', title: 'IT Services Contract Dispute', outcome: 'Settlement $85K', year: 2022, summary: 'Software vendor failed to deliver on SLA obligations. Recovered implementation costs plus penalties.' },
   ],
   Miguel_Guerrero: [
-    { case_type: 'removal_defense', practice_area: 'immigration', title: 'Removal Defense â€” Alvarez', outcome: 'Removal terminated', year: 2024, summary: 'ICE removal proceedings based on 10-year-old misdemeanor. Argued exceptional hardship; IJ terminated removal.' },
-    { case_type: 'asylum', practice_area: 'immigration', title: 'Asylum â€” Guatemalan Family', outcome: 'Asylum granted', year: 2023, summary: 'Gang persecution asylum claim. Established nexus to particular social group (family-based). Grant affirmed by BIA.' },
-    { case_type: 'family_petition', practice_area: 'immigration', title: 'I-130/I-485 Adjustment â€” Martinez', outcome: 'Green card approved', year: 2024, summary: 'Concurrent filing for spouse of US citizen. RFE responded successfully; green card issued in 8 months.' },
+    { case_type: 'removal_defense', practice_area: 'immigration', title: 'Removal Defense — Alvarez', outcome: 'Removal terminated', year: 2024, summary: 'ICE removal proceedings based on 10-year-old misdemeanor. Argued exceptional hardship; IJ terminated removal.' },
+    { case_type: 'asylum', practice_area: 'immigration', title: 'Asylum — Guatemalan Family', outcome: 'Asylum granted', year: 2023, summary: 'Gang persecution asylum claim. Established nexus to particular social group (family-based). Grant affirmed by BIA.' },
+    { case_type: 'family_petition', practice_area: 'immigration', title: 'I-130/I-485 Adjustment — Martinez', outcome: 'Green card approved', year: 2024, summary: 'Concurrent filing for spouse of US citizen. RFE responded successfully; green card issued in 8 months.' },
   ],
   Anya_Volkov: [
-    { case_type: 'h1b', practice_area: 'immigration', title: 'H-1B Cap Exempt Petition â€” University', outcome: 'Approved', year: 2024, summary: 'H-1B cap-exempt petition for research scientist at R1 university. Approved without RFE in 30 days.' },
-    { case_type: 'l1', practice_area: 'immigration', title: 'L-1A Intracompany Transfer â€” Tech Firm', outcome: 'Approved', year: 2023, summary: 'Multinational manager transferred from Canadian subsidiary. L-1A blanket petition approved with 3-year validity.' },
-    { case_type: 'naturalization', practice_area: 'immigration', title: 'Naturalization â€” Complex Criminal History', outcome: 'Citizenship granted', year: 2024, summary: 'Applicant had 12-year-old misdemeanor DWI conviction. Filed detailed brief establishing good moral character; granted.' },
+    { case_type: 'h1b', practice_area: 'immigration', title: 'H-1B Cap Exempt Petition — University', outcome: 'Approved', year: 2024, summary: 'H-1B cap-exempt petition for research scientist at R1 university. Approved without RFE in 30 days.' },
+    { case_type: 'l1', practice_area: 'immigration', title: 'L-1A Intracompany Transfer — Tech Firm', outcome: 'Approved', year: 2023, summary: 'Multinational manager transferred from Canadian subsidiary. L-1A blanket petition approved with 3-year validity.' },
+    { case_type: 'naturalization', practice_area: 'immigration', title: 'Naturalization — Complex Criminal History', outcome: 'Citizenship granted', year: 2024, summary: 'Applicant had 12-year-old misdemeanor DWI conviction. Filed detailed brief establishing good moral character; granted.' },
   ],
   Samuel_Okonkwo: [
-    { case_type: 'asylum', practice_area: 'immigration', title: 'Asylum â€” Nigerian Political Activist', outcome: 'Granted', year: 2023, summary: 'Persecution by political faction. Country condition evidence from Amnesty International. Asylum granted in full.' },
-    { case_type: 'bia_appeal', practice_area: 'immigration', title: 'BIA Appeal â€” Eritrean Asylum Denial', outcome: 'Remanded', year: 2024, summary: 'Immigration judge denied claim without credibility findings. BIA remanded for full credibility determination.' },
-    { case_type: 'withholding', practice_area: 'immigration', title: 'Convention Against Torture â€” Salvadoran Client', outcome: 'CAT protection granted', year: 2022, summary: 'Asylum deadline missed; alternative CAT claim developed based on police torture evidence. Protection granted.' },
+    { case_type: 'asylum', practice_area: 'immigration', title: 'Asylum — Nigerian Political Activist', outcome: 'Granted', year: 2023, summary: 'Persecution by political faction. Country condition evidence from Amnesty International. Asylum granted in full.' },
+    { case_type: 'bia_appeal', practice_area: 'immigration', title: 'BIA Appeal — Eritrean Asylum Denial', outcome: 'Remanded', year: 2024, summary: 'Immigration judge denied claim without credibility findings. BIA remanded for full credibility determination.' },
+    { case_type: 'withholding', practice_area: 'immigration', title: 'Convention Against Torture — Salvadoran Client', outcome: 'CAT protection granted', year: 2022, summary: 'Asylum deadline missed; alternative CAT claim developed based on police torture evidence. Protection granted.' },
   ],
   Lisa_Nakamura: [
-    { case_type: 'discrimination', practice_area: 'employment', title: 'EEOC Charge â€” Race Discrimination', outcome: 'EEOC settlement $95K', year: 2024, summary: 'Pattern of race-based promotion denials at regional logistics firm. EEOC investigation confirmed disparate treatment.' },
-    { case_type: 'harassment', practice_area: 'employment', title: 'Sexual Harassment â€” Hospitality Chain', outcome: 'Settlement $340K', year: 2023, summary: 'Documented supervisor harassment and retaliation. Obtained confidential settlement and policy reform commitment.' },
-    { case_type: 'fmla', practice_area: 'employment', title: 'FMLA Retaliation â€” Healthcare Worker', outcome: 'Federal suit settled $180K', year: 2022, summary: 'Nurse terminated after taking approved FMLA leave. Filed in W.D. Texas; settled on eve of trial.' },
+    { case_type: 'discrimination', practice_area: 'employment', title: 'EEOC Charge — Race Discrimination', outcome: 'EEOC settlement $95K', year: 2024, summary: 'Pattern of race-based promotion denials at regional logistics firm. EEOC investigation confirmed disparate treatment.' },
+    { case_type: 'harassment', practice_area: 'employment', title: 'Sexual Harassment — Hospitality Chain', outcome: 'Settlement $340K', year: 2023, summary: 'Documented supervisor harassment and retaliation. Obtained confidential settlement and policy reform commitment.' },
+    { case_type: 'fmla', practice_area: 'employment', title: 'FMLA Retaliation — Healthcare Worker', outcome: 'Federal suit settled $180K', year: 2022, summary: 'Nurse terminated after taking approved FMLA leave. Filed in W.D. Texas; settled on eve of trial.' },
   ],
   Benjamin_Holloway: [
-    { case_type: 'wage_hour', practice_area: 'employment', title: 'FLSA Collective Action â€” Restaurant Workers', outcome: 'Settlement $1.1M (class)', year: 2023, summary: 'Tip pool misappropriation and off-the-clock work. 68 plaintiffs. Settled before class certification hearing.' },
-    { case_type: 'non_compete', practice_area: 'employment', title: 'Non-Compete Defense â€” Salesperson', outcome: 'TRO denied, client retained job', year: 2024, summary: 'Former employer sought emergency TRO. Successfully argued overbreadth and lack of protectable interest.' },
-    { case_type: 'whistleblower', practice_area: 'employment', title: 'Dodd-Frank Retaliation â€” Finance Sector', outcome: 'Settlement $225K', year: 2022, summary: 'Financial analyst reported securities violations; terminated within 90 days. Dodd-Frank protected disclosure established.' },
+    { case_type: 'wage_hour', practice_area: 'employment', title: 'FLSA Collective Action — Restaurant Workers', outcome: 'Settlement $1.1M (class)', year: 2023, summary: 'Tip pool misappropriation and off-the-clock work. 68 plaintiffs. Settled before class certification hearing.' },
+    { case_type: 'non_compete', practice_area: 'employment', title: 'Non-Compete Defense — Salesperson', outcome: 'TRO denied, client retained job', year: 2024, summary: 'Former employer sought emergency TRO. Successfully argued overbreadth and lack of protectable interest.' },
+    { case_type: 'whistleblower', practice_area: 'employment', title: 'Dodd-Frank Retaliation — Finance Sector', outcome: 'Settlement $225K', year: 2022, summary: 'Financial analyst reported securities violations; terminated within 90 days. Dodd-Frank protected disclosure established.' },
   ],
   Teresa_Gallagher: [
-    { case_type: 'title_dispute', practice_area: 'real_estate', title: 'Title Cloud Removal â€” Galveston Property', outcome: 'Clear title established', year: 2024, summary: 'Quiet title action to remove 40-year-old lien from estate sale. Successfully litigated over heirship dispute.' },
-    { case_type: 'landlord_tenant', practice_area: 'real_estate', title: 'Commercial Eviction â€” Mixed-Use Building', outcome: 'Writ of possession issued', year: 2023, summary: 'Non-paying commercial tenant in breach for 7 months. Expedited forcible detainer proceeding; writ issued in 21 days.' },
+    { case_type: 'title_dispute', practice_area: 'real_estate', title: 'Title Cloud Removal — Galveston Property', outcome: 'Clear title established', year: 2024, summary: 'Quiet title action to remove 40-year-old lien from estate sale. Successfully litigated over heirship dispute.' },
+    { case_type: 'landlord_tenant', practice_area: 'real_estate', title: 'Commercial Eviction — Mixed-Use Building', outcome: 'Writ of possession issued', year: 2023, summary: 'Non-paying commercial tenant in breach for 7 months. Expedited forcible detainer proceeding; writ issued in 21 days.' },
     { case_type: 'real_estate_closing', practice_area: 'real_estate', title: 'Industrial Complex Acquisition', outcome: 'Closed $6.8M', year: 2022, summary: 'Represented buyer in purchase of 4-acre industrial complex. Negotiated environmental indemnity and title insurance carve-outs.' },
   ],
   William_Ashworth: [
-    { case_type: 'estate_planning', practice_area: 'estate_planning', title: 'Complex Trust Design â€” Ashworth Family', outcome: 'Completed', year: 2023, summary: 'Designed dynasty trust structure for $12M estate minimizing estate tax and providing for three generations.' },
-    { case_type: 'probate', practice_area: 'estate_planning', title: 'Contested Will â€” Henderson Estate', outcome: 'Will upheld', year: 2024, summary: 'Adult child challenged will validity on undue influence grounds. Successfully defended testamentary capacity and voluntariness.' },
-    { case_type: 'guardianship', practice_area: 'estate_planning', title: 'Adult Guardianship â€” Cognitive Decline', outcome: 'Guardianship granted', year: 2022, summary: 'Established guardianship of person and estate for parent with advanced dementia. Appointed professional guardian.' },
-    { case_type: 'probate', practice_area: 'estate_planning', title: 'Heirship Determination â€” Intestate Estate', outcome: 'Heirs determined, estate distributed', year: 2023, summary: 'No will, disputed heirs across two states. Filed application to determine heirship; court approved agreed order.' },
+    { case_type: 'estate_planning', practice_area: 'estate_planning', title: 'Complex Trust Design — Ashworth Family', outcome: 'Completed', year: 2023, summary: 'Designed dynasty trust structure for $12M estate minimizing estate tax and providing for three generations.' },
+    { case_type: 'probate', practice_area: 'estate_planning', title: 'Contested Will — Henderson Estate', outcome: 'Will upheld', year: 2024, summary: 'Adult child challenged will validity on undue influence grounds. Successfully defended testamentary capacity and voluntariness.' },
+    { case_type: 'guardianship', practice_area: 'estate_planning', title: 'Adult Guardianship — Cognitive Decline', outcome: 'Guardianship granted', year: 2022, summary: 'Established guardianship of person and estate for parent with advanced dementia. Appointed professional guardian.' },
+    { case_type: 'probate', practice_area: 'estate_planning', title: 'Heirship Determination — Intestate Estate', outcome: 'Heirs determined, estate distributed', year: 2023, summary: 'No will, disputed heirs across two states. Filed application to determine heirship; court approved agreed order.' },
   ],
 };
 
@@ -19261,7 +19261,7 @@ app.get('/api/demo/firm', async (req, res) => {
   }
 });
 
-// â”€â”€ Outbound Email System â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Outbound Email System ─────────────────────────────────────────────────────
 // Collects all emails from leads + migrated clients, sends branded outreach.
 
 async function ensureEmailTables() {
@@ -19298,7 +19298,7 @@ async function ensureEmailTables() {
 
 // Collect all unique email addresses for a firm
 async function collectEmails(clientToken, audience = 'all') {
-  const emails = new Map(); // email â†’ { name, source }
+  const emails = new Map(); // email → { name, source }
   if (!dbPool) return emails;
 
   if (audience === 'all' || audience === 'leads') {
@@ -19329,7 +19329,7 @@ async function collectEmails(clientToken, audience = 'all') {
   return emails;
 }
 
-// GET /api/firm/email/contacts â€” all collected emails for this firm
+// GET /api/firm/email/contacts — all collected emails for this firm
 app.get('/api/firm/email/contacts', requireAttorneyAuth, async (req, res) => {
   try {
     const map = await collectEmails(req.attorney.client_token, req.query.audience || 'all');
@@ -19338,7 +19338,7 @@ app.get('/api/firm/email/contacts', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/firm/email/history â€” sent campaigns
+// GET /api/firm/email/history — sent campaigns
 app.get('/api/firm/email/history', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   try {
@@ -19356,7 +19356,7 @@ app.get('/api/firm/email/history', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/firm/email/compose â€” AI drafts an email for the firm
+// POST /api/firm/email/compose — AI drafts an email for the firm
 app.post('/api/firm/email/compose', requireAttorneyAuth, async (req, res) => {
   if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
   const { purpose, tone = 'professional', firm_name, attorney_name } = req.body || {};
@@ -19383,10 +19383,10 @@ Keep emails under 200 words. Never make specific legal promises. Always include 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/firm/email/send â€” send campaign to collected emails
+// POST /api/firm/email/send — send campaign to collected emails
 app.post('/api/firm/email/send', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
-  if (!SENDGRID_KEY) return res.status(503).json({ error: 'SendGrid not configured â€” set SENDGRID_API_KEY' });
+  if (!SENDGRID_KEY) return res.status(503).json({ error: 'SendGrid not configured — set SENDGRID_API_KEY' });
 
   const {
     subject, body_html, body_text, from_name,
@@ -19412,7 +19412,7 @@ app.post('/api/firm/email/send', requireAttorneyAuth, async (req, res) => {
        audience, req.attorney.attorney_token]
     );
 
-    // Fire and forget â€” don't block the response waiting for all sends
+    // Fire and forget — don't block the response waiting for all sends
     res.json({ ok: true, campaign_id: campaign.id, queued: contacts.length });
 
     // Send in batches of 10 with a 200ms pause between batches
@@ -19444,19 +19444,19 @@ You received this because you contacted ${firmName}. This is not a solicitation.
             from: { email: FROM_EMAIL, name: firmName },
             reply_to: reply_to ? { email: reply_to, name: firmName } : { email: FROM_EMAIL, name: firmName },
             subject,
-            // Both parts required â€” spam filters heavily penalize HTML-only emails
+            // Both parts required — spam filters heavily penalize HTML-only emails
             content: [
               { type: 'text/plain', value: personalizedText || personalizedHtml.replace(/<[^>]+>/g,' ').replace(/\s{2,}/g,' ').trim() + '\n\nTo unsubscribe, reply with "unsubscribe" in the subject.' },
               { type: 'text/html',  value: fullHtml },
             ],
-            // Tracking settings â€” open/click tracking improves deliverability data
+            // Tracking settings — open/click tracking improves deliverability data
             tracking_settings: {
               click_tracking:  { enable: true },
               open_tracking:   { enable: true },
             },
             // Mail settings
             mail_settings: {
-              // bypass_list_management unset â€” respect suppression lists
+              // bypass_list_management unset — respect suppression lists
             },
           };
           const sgRes = await fetch('https://api.sendgrid.com/v3/mail/send', {
@@ -19495,9 +19495,9 @@ You received this because you contacted ${firmName}. This is not a solicitation.
   } catch (e) { if (!res.headersSent) res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Prospect Engine â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Prospect Engine ───────────────────────────────────────────────────────────
 // Find law firms by practice area + location via Apollo, verify emails via Hunter.
-// Full CRM workflow: search â†’ import â†’ AI email â†’ send â†’ track â†’ follow-up.
+// Full CRM workflow: search → import → AI email → send → track → follow-up.
 
 async function ensureProspectTables() {
   if (!dbPool) return;
@@ -19548,7 +19548,7 @@ async function ensureProspectTables() {
   `);
 }
 
-// Apollo.io people search â€” finds attorneys by title + location + practice area
+// Apollo.io people search — finds attorneys by title + location + practice area
 async function searchApollo({ practiceArea, state, city, page = 1, perPage = 25 }) {
   if (!APOLLO_KEY) throw new Error('APOLLO_API_KEY not configured');
 
@@ -19602,7 +19602,7 @@ async function searchApollo({ practiceArea, state, city, page = 1, perPage = 25 
   }));
 }
 
-// Hunter.io domain search â€” find emails at a firm's domain
+// Hunter.io domain search — find emails at a firm's domain
 async function hunterDomainSearch(domain) {
   if (!HUNTER_KEY) return [];
   const resp = await fetch(`https://api.hunter.io/v2/domain-search?domain=${encodeURIComponent(domain)}&api_key=${HUNTER_KEY}&type=personal&limit=5`);
@@ -19646,7 +19646,7 @@ Return JSON only: { "subject": "...", "body_text": "...", "body_html": "<p>...</
 Recipient: ${prospect.contact_name || 'the team'} at ${prospect.firm_name || 'their firm'}
 Practice area: ${prospect.practice_area || 'law'}
 Location: ${[prospect.city, prospect.state].filter(Boolean).join(', ') || 'not specified'}
-Purpose: ${purpose || 'introduce Brantvale â€” AI phone intake that captures leads 24/7 and routes them to the right attorney'}
+Purpose: ${purpose || 'introduce Brantvale — AI phone intake that captures leads 24/7 and routes them to the right attorney'}
 From: ${firmContext?.name || 'Brantvale team'}`,
     }],
   });
@@ -19655,9 +19655,9 @@ From: ${firmContext?.name || 'Brantvale team'}`,
   return JSON.parse(clean);
 }
 
-// â”€â”€ Prospect API endpoints â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Prospect API endpoints ────────────────────────────────────────────────────
 
-// POST /api/firm/prospect/search â€” Apollo search
+// POST /api/firm/prospect/search — Apollo search
 app.post('/api/firm/prospect/search', requireAttorneyAuth, async (req, res) => {
   const { practice_area = 'general', state = '', city = '', page = 1 } = req.body || {};
   if (!APOLLO_KEY) {
@@ -19672,7 +19672,7 @@ app.post('/api/firm/prospect/search', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/firm/prospect/verify â€” Hunter email verification
+// POST /api/firm/prospect/verify — Hunter email verification
 app.post('/api/firm/prospect/verify', requireAttorneyAuth, async (req, res) => {
   const { email, domain } = req.body || {};
   if (!HUNTER_KEY) return res.status(503).json({ error: 'HUNTER_API_KEY not configured' });
@@ -19689,7 +19689,7 @@ app.post('/api/firm/prospect/verify', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/firm/prospect/import â€” save one or many prospects to CRM
+// POST /api/firm/prospect/import — save one or many prospects to CRM
 app.post('/api/firm/prospect/import', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   const { prospects } = req.body || {};
@@ -19724,7 +19724,7 @@ app.post('/api/firm/prospect/import', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/firm/prospect/list â€” CRM list with optional status filter
+// GET /api/firm/prospect/list — CRM list with optional status filter
 app.get('/api/firm/prospect/list', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   const { status, practice_area, state } = req.query;
@@ -19745,7 +19745,7 @@ app.get('/api/firm/prospect/list', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// PATCH /api/firm/prospect/:id â€” update status, notes, follow_up
+// PATCH /api/firm/prospect/:id — update status, notes, follow_up
 app.patch('/api/firm/prospect/:id', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   const allowed = ['status','notes','follow_up_at','email','phone','contact_name','practice_area'];
@@ -19778,7 +19778,7 @@ app.delete('/api/firm/prospect/:id', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/firm/prospect/compose â€” AI writes personalized email for one prospect
+// POST /api/firm/prospect/compose — AI writes personalized email for one prospect
 app.post('/api/firm/prospect/compose', requireAttorneyAuth, async (req, res) => {
   if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
   const { prospect_id, purpose } = req.body || {};
@@ -19801,7 +19801,7 @@ app.post('/api/firm/prospect/compose', requireAttorneyAuth, async (req, res) => 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/firm/prospect/send â€” send email to one or many prospects
+// POST /api/firm/prospect/send — send email to one or many prospects
 app.post('/api/firm/prospect/send', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   if (!SENDGRID_KEY) return res.status(503).json({ error: 'SendGrid not configured' });
@@ -19868,14 +19868,14 @@ To stop receiving these messages, reply with "unsubscribe".
             [followUpAt, prospect.id]
           );
         }
-      } catch { /* individual send failure â€” continue with rest */ }
+      } catch { /* individual send failure — continue with rest */ }
 
       await new Promise(r => setTimeout(r, 150)); // rate limit
     }
   } catch (e) { if (!res.headersSent) res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/firm/prospect/export â€” CSV download
+// GET /api/firm/prospect/export — CSV download
 app.get('/api/firm/prospect/export', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   try {
@@ -19899,7 +19899,7 @@ app.get('/api/firm/prospect/export', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/firm/prospect/followups â€” prospects due for follow-up
+// GET /api/firm/prospect/followups — prospects due for follow-up
 app.get('/api/firm/prospect/followups', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   try {
@@ -19917,7 +19917,7 @@ app.get('/api/firm/prospect/followups', requireAttorneyAuth, async (req, res) =>
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Custom Implementation Requests â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Custom Implementation Requests ───────────────────────────────────────────
 // Head attorneys submit requests for firm-specific customizations.
 // Brantvale team is notified immediately; target turnaround is same business day.
 
@@ -19942,7 +19942,7 @@ async function ensureCustomRequestsTable() {
   console.log('[custom-requests] Table ready');
 }
 
-// GET /api/custom-requests â€” list requests for this firm
+// GET /api/custom-requests — list requests for this firm
 app.get('/api/custom-requests', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   try {
@@ -19959,7 +19959,7 @@ app.get('/api/custom-requests', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-// POST /api/custom-requests â€” submit a new request
+// POST /api/custom-requests — submit a new request
 app.post('/api/custom-requests', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   const { category = 'general', request_text } = req.body || {};
@@ -19993,12 +19993,12 @@ app.post('/api/custom-requests', requireAttorneyAuth, async (req, res) => {
       const html = `
         <div style="font-family:system-ui,sans-serif;max-width:600px;margin:0 auto;padding:24px">
           <div style="background:#7c3aed;border-radius:12px;padding:20px 24px;margin-bottom:20px">
-            <h1 style="color:#fff;margin:0;font-size:18px;font-weight:700">ðŸ› ï¸ New Custom Request</h1>
+            <h1 style="color:#fff;margin:0;font-size:18px;font-weight:700">🛠️ New Custom Request</h1>
             <p style="color:#ddd6fe;margin:4px 0 0;font-size:13px">Brantvale Implementation Queue</p>
           </div>
           <table style="width:100%;border-collapse:collapse;font-size:14px;margin-bottom:20px">
-            <tr><td style="padding:8px 0;color:#6b7280;width:140px">Firm</td><td style="padding:8px 0;font-weight:600">${req.attorney.name || 'â€”'}</td></tr>
-            <tr><td style="padding:8px 0;color:#6b7280">Email</td><td style="padding:8px 0">${req.attorney.email || 'â€”'}</td></tr>
+            <tr><td style="padding:8px 0;color:#6b7280;width:140px">Firm</td><td style="padding:8px 0;font-weight:600">${req.attorney.name || '—'}</td></tr>
+            <tr><td style="padding:8px 0;color:#6b7280">Email</td><td style="padding:8px 0">${req.attorney.email || '—'}</td></tr>
             <tr><td style="padding:8px 0;color:#6b7280">Category</td><td style="padding:8px 0"><span style="background:#ede9fe;color:#7c3aed;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600">${catLabel}</span></td></tr>
             <tr><td style="padding:8px 0;color:#6b7280">Request ID</td><td style="padding:8px 0;font-family:monospace;font-size:12px">#${record.id}</td></tr>
           </table>
@@ -20008,7 +20008,7 @@ app.post('/api/custom-requests', requireAttorneyAuth, async (req, res) => {
           </div>
           <p style="font-size:13px;color:#6b7280;margin:0">Target turnaround: <strong style="color:#111827">same business day</strong></p>
         </div>`;
-      await sendHtmlEmail(NOTIFY_EMAIL, `[Brantvale] Custom Request #${record.id} â€” ${catLabel} (${req.attorney.name || req.attorney.email})`, html, `New custom request from ${req.attorney.name || req.attorney.email}:\n\n${request_text.trim()}`).catch(() => {});
+      await sendHtmlEmail(NOTIFY_EMAIL, `[Brantvale] Custom Request #${record.id} — ${catLabel} (${req.attorney.name || req.attorney.email})`, html, `New custom request from ${req.attorney.name || req.attorney.email}:\n\n${request_text.trim()}`).catch(() => {});
     }
 
     res.json({ request: record });
@@ -20017,7 +20017,7 @@ app.post('/api/custom-requests', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-// â”€â”€ Lead Source Analytics â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Lead Source Analytics ────────────────────────────────────────────────────
 
 // GET /api/enterprise/analytics/sources
 app.get('/api/enterprise/analytics/sources', requireAttorneyAuth, async (req, res) => {
@@ -20121,9 +20121,9 @@ app.get('/api/enterprise/analytics/breakdown', requireAttorneyAuth, async (req, 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Attorney Performance Scorecards â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Attorney Performance Scorecards ──────────────────────────────────────────
 
-// GET /api/enterprise/scorecards â€” all attorneys with aggregated scorecard metrics
+// GET /api/enterprise/scorecards — all attorneys with aggregated scorecard metrics
 // Optional: ?days=30&office_id=
 app.get('/api/enterprise/scorecards', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
@@ -20249,7 +20249,7 @@ app.get('/api/enterprise/scorecards', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-// GET /api/enterprise/scorecards/:token â€” single attorney deep-dive
+// GET /api/enterprise/scorecards/:token — single attorney deep-dive
 app.get('/api/enterprise/scorecards/:token', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
   if (!dbPool) return res.json({ scorecard: null });
@@ -20313,7 +20313,7 @@ app.get('/api/enterprise/scorecards/:token', requireAttorneyAuth, async (req, re
   }
 });
 
-// â”€â”€ Document Template Generator â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Document Template Generator ──────────────────────────────────────────────
 
 async function ensureDocTemplateTables() {
   if (!dbPool) return;
@@ -20420,7 +20420,7 @@ async function generateDocumentFromTemplate(templateId, leadToken, clientToken, 
       }
     }
   } else {
-    // No AI key â€” replace with placeholders
+    // No AI key — replace with placeholders
     body = body.replace(aiRegex, (_, instr) => `[${instr.trim()}]`);
   }
 
@@ -20499,7 +20499,7 @@ app.post('/api/enterprise/doc-templates/:id/generate', requireAttorneyAuth, asyn
       parseInt(req.params.id), lead_token || null,
       req.attorney.client_token, req.attorney.attorney_token
     );
-    logAuditReq(req, 'doc_generated', 'doc_template', `${req.params.id}â†’${lead_token || 'no-lead'}`);
+    logAuditReq(req, 'doc_generated', 'doc_template', `${req.params.id}→${lead_token || 'no-lead'}`);
     res.json(result);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -20520,7 +20520,7 @@ app.get('/api/enterprise/doc-generations', requireAttorneyAuth, async (req, res)
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Firm Broadcasts â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Firm Broadcasts ──────────────────────────────────────────────────────────
 
 async function ensureBroadcastsTables() {
   if (!dbPool) return;
@@ -20569,7 +20569,7 @@ async function sendBroadcastEmails(broadcastId, clientToken) {
     }
     const { rows: attorneys } = await dbPool.query(attyQuery, params);
 
-    const TYPE_LABEL = { info: 'Announcement', urgent: 'âš ï¸ URGENT', policy: 'Policy Update', training: 'Training Notice' };
+    const TYPE_LABEL = { info: 'Announcement', urgent: '⚠️ URGENT', policy: 'Policy Update', training: 'Training Notice' };
     const TYPE_COLOR = { info: '#3b82f6', urgent: '#dc2626', policy: '#7c3aed', training: '#059669' };
     const typeLabel = TYPE_LABEL[bc.type] || 'Announcement';
     const typeColor = TYPE_COLOR[bc.type] || '#3b82f6';
@@ -20584,11 +20584,11 @@ async function sendBroadcastEmails(broadcastId, clientToken) {
           <div style="background:#fff;border:1px solid #e5e7eb;border-top:none;border-radius:0 0 16px 16px;padding:32px">
             <p style="color:#374151;font-size:15px;line-height:1.75;margin:0 0 24px;white-space:pre-wrap">${bc.body}</p>
             <hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0">
-            <p style="color:#9ca3af;font-size:12px;margin:0">Sent by ${bc.sender_name || 'Firm Admin'} Â· Brantvale</p>
+            <p style="color:#9ca3af;font-size:12px;margin:0">Sent by ${bc.sender_name || 'Firm Admin'} · Brantvale</p>
           </div>
         </div>`;
       await sendHtmlEmail(atty.email, `[${typeLabel}] ${bc.title}`, html,
-        `${typeLabel}: ${bc.title}\n\n${bc.body}\n\nâ€” ${bc.sender_name || 'Firm Admin'}`
+        `${typeLabel}: ${bc.title}\n\n${bc.body}\n\n— ${bc.sender_name || 'Firm Admin'}`
       ).catch(() => {});
       await new Promise(r => setTimeout(r, 100));
     }
@@ -20663,7 +20663,7 @@ app.post('/api/attorney/broadcasts/:id/read', requireAttorneyAuth, async (req, r
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/enterprise/broadcasts/:id/reads  (admin â€” read receipts)
+// GET /api/enterprise/broadcasts/:id/reads  (admin — read receipts)
 app.get('/api/enterprise/broadcasts/:id/reads', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
   try {
@@ -20678,7 +20678,7 @@ app.get('/api/enterprise/broadcasts/:id/reads', requireAttorneyAuth, async (req,
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Lead Deduplication â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Lead Deduplication ───────────────────────────────────────────────────────
 
 async function ensureDuplicatesTable() {
   if (!dbPool) return;
@@ -20857,7 +20857,7 @@ app.post('/api/enterprise/duplicates/:id/merge', requireAttorneyAuth, async (req
       `UPDATE intakeai_duplicate_pairs SET status='merged', resolved_by=$1, resolved_at=NOW()
        WHERE id=$2`, [req.attorney.attorney_token, pair.id]
     );
-    logAuditReq(req, 'lead_merge', 'lead', `${pair.primary_token}â†${pair.dupe_token}`);
+    logAuditReq(req, 'lead_merge', 'lead', `${pair.primary_token}←${pair.dupe_token}`);
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -20877,7 +20877,7 @@ app.post('/api/enterprise/duplicates/:id/dismiss', requireAttorneyAuth, async (r
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/enterprise/duplicates/scan  (admin â€” background full scan)
+// POST /api/enterprise/duplicates/scan  (admin — background full scan)
 app.post('/api/enterprise/duplicates/scan', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
   const ct = req.attorney.client_token;
@@ -20899,7 +20899,7 @@ app.post('/api/enterprise/duplicates/scan', requireAttorneyAuth, async (req, res
   })();
 });
 
-// â”€â”€ Lead Tags â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Lead Tags ─────────────────────────────────────────────────────────────────
 
 async function ensureLeadTagsSupport() {
   if (!dbPool) return;
@@ -20919,7 +20919,7 @@ function normalizeTag(t) {
   return String(t || '').toLowerCase().trim().replace(/[^a-z0-9\-\s]/g, '').slice(0, 32);
 }
 
-// POST /api/leads/:token/tags â€” attorney sets tags on their lead
+// POST /api/leads/:token/tags — attorney sets tags on their lead
 app.post('/api/leads/:token/tags', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   const ct = req.attorney.client_token;
@@ -20946,7 +20946,7 @@ app.post('/api/leads/:token/tags', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/enterprise/tags/stats â€” tag analytics (admin)
+// GET /api/enterprise/tags/stats — tag analytics (admin)
 app.get('/api/enterprise/tags/stats', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
   if (!dbPool) return res.json({ tags: [] });
@@ -20979,11 +20979,11 @@ app.get('/api/enterprise/tags/stats', requireAttorneyAuth, async (req, res) => {
 });
 
 // GET /api/enterprise/leads with tag filter support is handled by adding ?tag= param
-// to the existing enterprise leads endpoint â€” handled inline below
+// to the existing enterprise leads endpoint — handled inline below
 
-// â”€â”€ Reporting & Export Dashboard (Feature 18) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Reporting & Export Dashboard (Feature 18) ─────────────────────────────────
 
-// GET /api/enterprise/reports/summary â€” key KPIs for the selected period
+// GET /api/enterprise/reports/summary — key KPIs for the selected period
 app.get('/api/enterprise/reports/summary', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
   if (!dbPool) return res.json({});
@@ -21033,7 +21033,7 @@ app.get('/api/enterprise/reports/summary', requireAttorneyAuth, async (req, res)
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/enterprise/reports/funnel â€” status stage counts
+// GET /api/enterprise/reports/funnel — status stage counts
 app.get('/api/enterprise/reports/funnel', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
   if (!dbPool) return res.json({ funnel: [] });
@@ -21053,7 +21053,7 @@ app.get('/api/enterprise/reports/funnel', requireAttorneyAuth, async (req, res) 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/enterprise/reports/daily â€” daily lead volume + conversions
+// GET /api/enterprise/reports/daily — daily lead volume + conversions
 app.get('/api/enterprise/reports/daily', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
   if (!dbPool) return res.json({ daily: [] });
@@ -21073,7 +21073,7 @@ app.get('/api/enterprise/reports/daily', requireAttorneyAuth, async (req, res) =
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/enterprise/reports/breakdown â€” top N by source/state/case_type/office
+// GET /api/enterprise/reports/breakdown — top N by source/state/case_type/office
 app.get('/api/enterprise/reports/breakdown', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
   if (!dbPool) return res.json({ rows: [] });
@@ -21100,7 +21100,7 @@ app.get('/api/enterprise/reports/breakdown', requireAttorneyAuth, async (req, re
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/enterprise/reports/export â€” CSV download
+// GET /api/enterprise/reports/export — CSV download
 app.get('/api/enterprise/reports/export', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
   if (!dbPool) return res.status(503).json({ error: 'No database' });
@@ -21161,7 +21161,7 @@ app.get('/api/enterprise/reports/export', requireAttorneyAuth, async (req, res) 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Outbound Webhooks (Feature 19) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Outbound Webhooks (Feature 19) ────────────────────────────────────────────
 
 async function ensureWebhookTables() {
   if (!dbPool) return;
@@ -21203,7 +21203,7 @@ async function ensureWebhookTables() {
   console.log('[webhooks] Webhook tables ready');
 }
 
-// â”€â”€ Webhook fire engine â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Webhook fire engine ───────────────────────────────────────────────────────
 
 async function fireWebhooks(clientToken, event, payload) {
   if (!dbPool || !clientToken) return;
@@ -21265,7 +21265,7 @@ async function fireWebhooks(clientToken, event, payload) {
   } catch { /* never block callers */ }
 }
 
-// â”€â”€ CRUD endpoints â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── CRUD endpoints ────────────────────────────────────────────────────────────
 
 const VALID_WEBHOOK_EVENTS = ['lead.created','lead.scored','lead.assigned','lead.status_changed','lead.tagged','workflow.fired'];
 
@@ -21373,7 +21373,7 @@ app.get('/api/enterprise/webhooks/:id/deliveries', requireAttorneyAuth, async (r
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/enterprise/webhooks/:id/test â€” fire a synthetic test event
+// POST /api/enterprise/webhooks/:id/test — fire a synthetic test event
 app.post('/api/enterprise/webhooks/:id/test', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
   if (!dbPool) return res.status(503).json({ error: 'No database' });
@@ -21400,11 +21400,11 @@ app.post('/api/enterprise/webhooks/:id/test', requireAttorneyAuth, async (req, r
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Wire fireWebhooks into lead lifecycle events â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Wire fireWebhooks into lead lifecycle events ──────────────────────────────
 // Called from saveLead(), scoreLeadWithAI(), status PATCH, and distribution
-// (these are fire-and-forget â€” never block the main flow)
+// (these are fire-and-forget — never block the main flow)
 
-// â”€â”€ SMS/Email Outreach Hub (Feature 20) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── SMS/Email Outreach Hub (Feature 20) ───────────────────────────────────────
 
 async function ensureOutreachTables() {
   if (!dbPool) return;
@@ -21442,7 +21442,7 @@ async function ensureOutreachTables() {
   `);
 }
 
-// Stub send â€” logs the message and marks it sent (real Twilio/SendGrid would go here)
+// Stub send — logs the message and marks it sent (real Twilio/SendGrid would go here)
 async function sendOutreachMessage({ clientToken, leadToken, channel, toAddress, fromAddress, subject, body, attorneyToken, attorneyName }) {
   if (!dbPool) return;
   const { rows } = await dbPool.query(
@@ -21454,8 +21454,8 @@ async function sendOutreachMessage({ clientToken, leadToken, channel, toAddress,
   );
   // Log activity on the lead
   if (leadToken) {
-    const icon = channel === 'email' ? 'ðŸ“§' : 'ðŸ“±';
-    logLeadActivity(leadToken, clientToken, 'outreach', `${icon} ${channel === 'email' ? 'Email' : 'SMS'} sent to ${toAddress}: ${body.slice(0, 120)}${body.length > 120 ? 'â€¦' : ''}`, {}, attorneyToken, attorneyName).catch(() => {});
+    const icon = channel === 'email' ? '📧' : '📱';
+    logLeadActivity(leadToken, clientToken, 'outreach', `${icon} ${channel === 'email' ? 'Email' : 'SMS'} sent to ${toAddress}: ${body.slice(0, 120)}${body.length > 120 ? '…' : ''}`, {}, attorneyToken, attorneyName).catch(() => {});
     fireWebhooks(clientToken, 'lead.outreach_sent', { lead_token: leadToken, channel, to: toAddress }).catch(() => {});
   }
   return rows[0]?.id;
@@ -21570,7 +21570,7 @@ app.delete('/api/enterprise/outreach/templates/:id', requireAttorneyAuth, async 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/leads/:token/messages â€” thread for a specific lead
+// GET /api/leads/:token/messages — thread for a specific lead
 app.get('/api/leads/:token/messages', requireAttorneyAuth, async (req, res) => {
   try {
     const ct = req.attorney.client_token;
@@ -21584,7 +21584,7 @@ app.get('/api/leads/:token/messages', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Appointment Scheduler (Feature 21) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Appointment Scheduler (Feature 21) ────────────────────────────────────────
 
 async function ensureAppointmentSchedulerTables() {
   if (!dbPool) return;
@@ -21668,7 +21668,7 @@ app.post('/api/enterprise/appointments', requireAttorneyAuth, async (req, res) =
 
     if (lead_token) {
       logLeadActivity(lead_token, ct, 'note',
-        `ðŸ“… Appointment scheduled: "${appt.title}" on ${new Date(appt.start_at).toLocaleString()} with ${appt.attorney_name || 'attorney'}`,
+        `📅 Appointment scheduled: "${appt.title}" on ${new Date(appt.start_at).toLocaleString()} with ${appt.attorney_name || 'attorney'}`,
         { appointment_id: appt.id }, req.attorney.attorney_token, req.attorney.name
       ).catch(() => {});
       fireWebhooks(ct, 'appointment.created', { lead_token, appointment: appt }).catch(() => {});
@@ -21711,7 +21711,7 @@ app.delete('/api/enterprise/appointments/:id', requireAttorneyAuth, async (req, 
     if (!rows.length) return res.status(404).json({ error: 'Not found' });
     if (rows[0].lead_token) {
       logLeadActivity(rows[0].lead_token, ct, 'note',
-        `âŒ Appointment cancelled: "${rows[0].title}"`, {},
+        `❌ Appointment cancelled: "${rows[0].title}"`, {},
         req.attorney.attorney_token, req.attorney.name
       ).catch(() => {});
     }
@@ -21720,7 +21720,7 @@ app.delete('/api/enterprise/appointments/:id', requireAttorneyAuth, async (req, 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/enterprise/appointments/today â€” quick view of today's schedule
+// GET /api/enterprise/appointments/today — quick view of today's schedule
 app.get('/api/enterprise/appointments/today', requireAttorneyAuth, async (req, res) => {
   try {
     const ct = req.attorney.client_token;
@@ -21735,7 +21735,7 @@ app.get('/api/enterprise/appointments/today', requireAttorneyAuth, async (req, r
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Role & Permission Manager (Feature 22) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Role & Permission Manager (Feature 22) ────────────────────────────────────
 
 const PERMISSION_SCOPES = [
   'leads.view', 'leads.claim', 'leads.edit', 'leads.delete',
@@ -21849,7 +21849,7 @@ app.delete('/api/enterprise/roles/:id', requireAttorneyAuth, async (req, res) =>
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// PATCH /api/enterprise/roles/:id/assign â€” assign attorneys to this role
+// PATCH /api/enterprise/roles/:id/assign — assign attorneys to this role
 app.patch('/api/enterprise/roles/:id/assign', requireAttorneyAuth, async (req, res) => {
   try {
     if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
@@ -21870,7 +21870,7 @@ app.patch('/api/enterprise/roles/:id/assign', requireAttorneyAuth, async (req, r
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/enterprise/roles/attorneys â€” attorneys with their role
+// GET /api/enterprise/roles/attorneys — attorneys with their role
 app.get('/api/enterprise/roles/attorneys', requireAttorneyAuth, async (req, res) => {
   try {
     if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
@@ -21887,7 +21887,7 @@ app.get('/api/enterprise/roles/attorneys', requireAttorneyAuth, async (req, res)
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Notification Center (Feature 23) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Notification Center (Feature 23) ──────────────────────────────────────────
 
 async function ensureNotificationTables() {
   if (!dbPool) return;
@@ -21909,7 +21909,7 @@ async function ensureNotificationTables() {
   `);
 }
 
-// Push a notification â€” fire-and-forget from anywhere in the codebase
+// Push a notification — fire-and-forget from anywhere in the codebase
 async function pushNotification({ clientToken, attorneyToken, type, title, body, link, leadToken, metadata }) {
   if (!dbPool) return;
   try {
@@ -21921,7 +21921,7 @@ async function pushNotification({ clientToken, attorneyToken, type, title, body,
   } catch {}
 }
 
-// GET /api/notifications â€” unread + recent for the calling attorney
+// GET /api/notifications — unread + recent for the calling attorney
 app.get('/api/notifications', requireAttorneyAuth, async (req, res) => {
   try {
     const ct  = req.attorney.client_token;
@@ -21986,7 +21986,7 @@ app.delete('/api/notifications/:id', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// DELETE /api/notifications â€” clear all for this attorney
+// DELETE /api/notifications — clear all for this attorney
 app.delete('/api/notifications', requireAttorneyAuth, async (req, res) => {
   try {
     const ct = req.attorney.client_token;
@@ -21999,7 +21999,7 @@ app.delete('/api/notifications', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Referral Tracking (Feature 24) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Referral Tracking (Feature 24) ────────────────────────────────────────────
 
 async function ensureReferralTables() {
   if (!dbPool) return;
@@ -22060,7 +22060,7 @@ app.get('/api/enterprise/referrals', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/enterprise/referrals/leaderboard â€” top referrers by conversions
+// GET /api/enterprise/referrals/leaderboard — top referrers by conversions
 app.get('/api/enterprise/referrals/leaderboard', requireAttorneyAuth, async (req, res) => {
   try {
     const ct   = req.attorney.client_token;
@@ -22125,7 +22125,7 @@ app.post('/api/enterprise/referrals', requireAttorneyAuth, async (req, res) => {
     );
     if (lead_token) {
       logLeadActivity(lead_token, ct, 'note',
-        `ðŸ¤ Referral recorded from ${referrer_name} (${referrer_type || 'client'})`,
+        `🤝 Referral recorded from ${referrer_name} (${referrer_type || 'client'})`,
         { referral_id: rows[0].id }, req.attorney.attorney_token, req.attorney.name
       ).catch(() => {});
     }
@@ -22168,7 +22168,7 @@ app.delete('/api/enterprise/referrals/:id', requireAttorneyAuth, async (req, res
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Client Document Upload (Feature 25) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Client Document Upload (Feature 25) ───────────────────────────────────────
 
 async function ensureDocumentTables() {
   if (!dbPool) return;
@@ -22207,7 +22207,7 @@ async function lazyDocUpload(req, res, next) {
   _docUploadMiddleware(req, res, next);
 }
 
-// GET /api/leads/:token/documents â€” list documents (attorney)
+// GET /api/leads/:token/documents — list documents (attorney)
 app.get('/api/leads/:token/documents', requireAttorneyAuth, async (req, res) => {
   try {
     const ct = req.attorney.client_token;
@@ -22220,7 +22220,7 @@ app.get('/api/leads/:token/documents', requireAttorneyAuth, async (req, res) => 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/enterprise/documents â€” all documents across all leads (attorney)
+// GET /api/enterprise/documents — all documents across all leads (attorney)
 app.get('/api/enterprise/documents', requireAttorneyAuth, async (req, res) => {
   try {
     const ct    = req.attorney.client_token;
@@ -22251,7 +22251,7 @@ app.get('/api/enterprise/documents', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/leads/:token/documents â€” attorney uploads a document
+// POST /api/leads/:token/documents — attorney uploads a document
 app.post('/api/leads/:token/documents', requireAttorneyAuth, lazyDocUpload, async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
@@ -22264,7 +22264,7 @@ app.post('/api/leads/:token/documents', requireAttorneyAuth, lazyDocUpload, asyn
        req.file.size, req.file.buffer, req.attorney.attorney_token]
     );
     logLeadActivity(req.params.token, ct, 'note',
-      `ðŸ“Ž Document uploaded: "${req.file.originalname}" (${(req.file.size/1024).toFixed(1)} KB)`,
+      `📎 Document uploaded: "${req.file.originalname}" (${(req.file.size/1024).toFixed(1)} KB)`,
       { doc_id: rows[0].id }, req.attorney.attorney_token, req.attorney.name
     ).catch(() => {});
     pushNotification({ clientToken: ct, type: 'document_uploaded', title: `Document uploaded: ${req.file.originalname}`, leadToken: req.params.token, metadata: { doc_id: rows[0].id } }).catch(() => {});
@@ -22272,7 +22272,7 @@ app.post('/api/leads/:token/documents', requireAttorneyAuth, lazyDocUpload, asyn
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/documents/:id/download â€” stream file bytes (attorney)
+// GET /api/documents/:id/download — stream file bytes (attorney)
 app.get('/api/documents/:id/download', requireAttorneyAuth, async (req, res) => {
   try {
     const ct = req.attorney.client_token;
@@ -22290,7 +22290,7 @@ app.get('/api/documents/:id/download', requireAttorneyAuth, async (req, res) => 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// DELETE /api/documents/:id â€” attorney deletes a document
+// DELETE /api/documents/:id — attorney deletes a document
 app.delete('/api/documents/:id', requireAttorneyAuth, async (req, res) => {
   try {
     const ct = req.attorney.client_token;
@@ -22300,14 +22300,14 @@ app.delete('/api/documents/:id', requireAttorneyAuth, async (req, res) => {
     );
     if (!rows.length) return res.status(404).json({ error: 'Not found' });
     logLeadActivity(rows[0].lead_token, ct, 'note',
-      `ðŸ—‘ï¸ Document deleted: "${rows[0].original_name}"`,
+      `🗑️ Document deleted: "${rows[0].original_name}"`,
       { doc_id: req.params.id }, req.attorney.attorney_token, req.attorney.name
     ).catch(() => {});
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/portal/:accessToken/upload â€” client uploads via portal (no auth)
+// POST /api/portal/:accessToken/upload — client uploads via portal (no auth)
 app.post('/api/portal/:accessToken/upload', lazyDocUpload, async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'No file provided' });
@@ -22336,7 +22336,7 @@ app.post('/api/portal/:accessToken/upload', lazyDocUpload, async (req, res) => {
     dbPool.query(`UPDATE intakeai_portal_links SET access_count=access_count+1, last_accessed_at=NOW() WHERE access_token=$1`, [req.params.accessToken]).catch(()=>{});
 
     logLeadActivity(link.lead_token, link.client_token, 'note',
-      `ðŸ“Ž Client uploaded document: "${req.file.originalname}" (${(req.file.size/1024).toFixed(1)} KB)`,
+      `📎 Client uploaded document: "${req.file.originalname}" (${(req.file.size/1024).toFixed(1)} KB)`,
       { doc_id: rows[0].id, source: 'client_portal' }
     ).catch(() => {});
     pushNotification({ clientToken: link.client_token, type: 'client_document', title: `Client uploaded: ${req.file.originalname}`, body: `Via client portal`, leadToken: link.lead_token, metadata: { doc_id: rows[0].id } }).catch(() => {});
@@ -22345,7 +22345,7 @@ app.post('/api/portal/:accessToken/upload', lazyDocUpload, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/portal/:accessToken/documents â€” list documents visible to client via portal
+// GET /api/portal/:accessToken/documents — list documents visible to client via portal
 app.get('/api/portal/:accessToken/documents', async (req, res) => {
   try {
     if (!dbPool) return res.status(503).json({ error: 'Database unavailable' });
@@ -22369,23 +22369,23 @@ app.get('/api/portal/:accessToken/documents', async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Advanced Lead Search (Feature 26) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Advanced Lead Search (Feature 26) ─────────────────────────────────────────
 
 // GET /api/enterprise/search
 // Query params:
-//   q            â€” full-text across name/phone/email/case_type/description
-//   status       â€” comma-separated statuses
-//   case_type    â€” ILIKE match
-//   attorney_token â€” exact match on assigned attorney
-//   office_id    â€” integer
-//   state        â€” 2-letter state code
-//   tag          â€” lead must have this tag
-//   score_min    â€” AI score >= N
-//   score_max    â€” AI score <= N
-//   date_from    â€” created_at >= (ISO date)
-//   date_to      â€” created_at <= (ISO date)
-//   sort         â€” 'score_desc' | 'score_asc' | 'newest' | 'oldest' | 'name_asc'
-//   limit        â€” max 100
+//   q            — full-text across name/phone/email/case_type/description
+//   status       — comma-separated statuses
+//   case_type    — ILIKE match
+//   attorney_token — exact match on assigned attorney
+//   office_id    — integer
+//   state        — 2-letter state code
+//   tag          — lead must have this tag
+//   score_min    — AI score >= N
+//   score_max    — AI score <= N
+//   date_from    — created_at >= (ISO date)
+//   date_to      — created_at <= (ISO date)
+//   sort         — 'score_desc' | 'score_asc' | 'newest' | 'oldest' | 'name_asc'
+//   limit        — max 100
 //   offset
 app.get('/api/enterprise/search', requireAttorneyAuth, async (req, res) => {
   try {
@@ -22467,7 +22467,7 @@ app.get('/api/enterprise/search', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/enterprise/search/export â€” CSV export of search results (admin only)
+// GET /api/enterprise/search/export — CSV export of search results (admin only)
 app.get('/api/enterprise/search/export', requireAttorneyAuth, async (req, res) => {
   try {
     if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
@@ -22518,7 +22518,7 @@ app.get('/api/enterprise/search/export', requireAttorneyAuth, async (req, res) =
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Smart Task Manager (Feature 27) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Smart Task Manager (Feature 27) ───────────────────────────────────────────
 
 async function ensureTaskTables() {
   if (!dbPool) return;
@@ -22646,7 +22646,7 @@ app.post('/api/enterprise/tasks', requireAttorneyAuth, async (req, res) => {
     );
     if (lead_token) {
       logLeadActivity(lead_token, ct, 'note',
-        `âœ… Task created: "${title}" (${priority||'medium'} priority)`,
+        `✅ Task created: "${title}" (${priority||'medium'} priority)`,
         { task_id: rows[0].id }, req.attorney.attorney_token, req.attorney.name
       ).catch(() => {});
     }
@@ -22667,7 +22667,7 @@ app.patch('/api/enterprise/tasks/:id', requireAttorneyAuth, async (req, res) => 
     const fields  = Object.entries(req.body).filter(([k]) => allowed.includes(k));
     if (!fields.length) return res.status(400).json({ error: 'No valid fields' });
 
-    // Auto-set completed_at when status â†’ done
+    // Auto-set completed_at when status → done
     const statusField = fields.find(([k]) => k === 'status');
     if (statusField?.[1] === 'done') fields.push(['completed_at', new Date().toISOString()]);
     if (statusField?.[1] && statusField[1] !== 'done') fields.push(['completed_at', null]);
@@ -22682,7 +22682,7 @@ app.patch('/api/enterprise/tasks/:id', requireAttorneyAuth, async (req, res) => 
 
     if (statusField?.[1] === 'done' && rows[0].lead_token) {
       logLeadActivity(rows[0].lead_token, ct, 'note',
-        `âœ… Task completed: "${rows[0].title}"`,
+        `✅ Task completed: "${rows[0].title}"`,
         { task_id: rows[0].id }, req.attorney.attorney_token, req.attorney.name
       ).catch(() => {});
     }
@@ -22709,7 +22709,7 @@ app.delete('/api/enterprise/tasks/:id', requireAttorneyAuth, async (req, res) =>
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/tasks/mine â€” personal task list for current attorney
+// GET /api/tasks/mine — personal task list for current attorney
 app.get('/api/tasks/mine', requireAttorneyAuth, async (req, res) => {
   try {
     if (!dbPool) return res.json({ tasks: [], stats: {} });
@@ -22740,7 +22740,7 @@ app.get('/api/tasks/mine', requireAttorneyAuth, async (req, res) => {
 // Wire autoCreateTask into lead assignment
 // (called by existing PATCH /api/leads/:token after status changes)
 
-// â”€â”€ AI Case Brief Generator (Feature 28) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── AI Case Brief Generator (Feature 28) ───────────────────────────────────────
 
 async function ensureCaseBriefTable() {
   if (!dbPool) return;
@@ -22802,7 +22802,7 @@ Return ONLY a valid JSON object with this exact schema:
   "key_facts": ["<fact 1>", "<fact 2>", "<fact 3>", "<fact 4>", "<fact 5>"],
   "liability_strength": "<Strong|Moderate|Weak|Unclear>",
   "liability_assessment": "<2-3 sentences on liability indicators and weaknesses>",
-  "estimated_value": "<e.g. $50kâ€“$250k or Unknown>",
+  "estimated_value": "<e.g. $50k–$250k or Unknown>",
   "next_steps": ["<step 1>", "<step 2>", "<step 3>"],
   "red_flags": ["<flag 1>", "<flag 2>"],
   "consult_questions": ["<question 1>", "<question 2>", "<question 3>", "<question 4>"]
@@ -22851,7 +22851,7 @@ Be concise, specific, and actionable. If information is missing, say so clearly 
   ]);
 
   logLeadActivity(leadToken, clientToken, 'note',
-    `ðŸ“‹ AI Case Brief generated by ${attorneyName || 'system'}`,
+    `📋 AI Case Brief generated by ${attorneyName || 'system'}`,
     { liability_strength, estimated_value }, attorneyToken, attorneyName
   ).catch(() => {});
 
@@ -22871,7 +22871,7 @@ app.get('/api/leads/:token/brief', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/leads/:token/brief/generate â€” generate or regenerate
+// POST /api/leads/:token/brief/generate — generate or regenerate
 app.post('/api/leads/:token/brief/generate', requireAttorneyAuth, async (req, res) => {
   try {
     if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
@@ -22890,7 +22890,7 @@ app.post('/api/leads/:token/brief/generate', requireAttorneyAuth, async (req, re
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Command Center (Feature 29) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Command Center (Feature 29) ───────────────────────────────────────────────
 // GET /api/enterprise/command-center
 // Returns a full operational snapshot: intake velocity, pipeline funnel,
 // unclaimed count, overdue tasks, case type breakdown, top states,
@@ -22930,7 +22930,7 @@ app.get('/api/enterprise/command-center', requireAttorneyAuth, async (req, res) 
         WHERE client_token = $1
       `, [ct]),
 
-      // 2. Hourly velocity â€” last 24 hours
+      // 2. Hourly velocity — last 24 hours
       dbPool.query(`
         SELECT
           DATE_TRUNC('hour', created_at) AS hour,
@@ -22942,7 +22942,7 @@ app.get('/api/enterprise/command-center', requireAttorneyAuth, async (req, res) 
         ORDER BY 1
       `, [ct]),
 
-      // 3. Pipeline funnel â€” leads by status
+      // 3. Pipeline funnel — leads by status
       dbPool.query(`
         SELECT
           status,
@@ -22995,7 +22995,7 @@ app.get('/api/enterprise/command-center', requireAttorneyAuth, async (req, res) 
         LIMIT 8
       `, [ct]),
 
-      // 8. Attorney leaderboard â€” claimed count + converted (booked/qualified) this month
+      // 8. Attorney leaderboard — claimed count + converted (booked/qualified) this month
       dbPool.query(`
         SELECT
           a.name                                          AS attorney_name,
@@ -23099,7 +23099,7 @@ app.get('/api/enterprise/command-center', requireAttorneyAuth, async (req, res) 
   }
 });
 
-// â”€â”€ CSV Lead Import (Feature 17) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── CSV Lead Import (Feature 17) ──────────────────────────────────────────────
 
 async function ensureImportTables() {
   if (!dbPool) return;
@@ -23126,7 +23126,7 @@ async function ensureImportTables() {
   console.log('[import] Import tables ready');
 }
 
-// â”€â”€ CSV parsing helper â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── CSV parsing helper ────────────────────────────────────────────────────────
 
 function parseCSVLine(line) {
   const result = [];
@@ -23170,7 +23170,7 @@ const IMPORTABLE_FIELDS = {
   tags:          { label: 'Tags (comma-separated)', required: false },
 };
 
-// POST /api/enterprise/import/preview â€” upload CSV, return headers + sample rows
+// POST /api/enterprise/import/preview — upload CSV, return headers + sample rows
 app.post('/api/enterprise/import/preview', requireAttorneyAuth, lazyUpload, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
   if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
@@ -23206,7 +23206,7 @@ app.post('/api/enterprise/import/preview', requireAttorneyAuth, lazyUpload, asyn
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/enterprise/import/run â€” field-mapped import â†’ creates leads via saveLead()
+// POST /api/enterprise/import/run — field-mapped import → creates leads via saveLead()
 app.post('/api/enterprise/import/run', requireAttorneyAuth, lazyUpload, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
   if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
@@ -23232,7 +23232,7 @@ app.post('/api/enterprise/import/run', requireAttorneyAuth, lazyUpload, async (r
     );
     const jobId    = jobs[0].id;
 
-    // Respond immediately with job ID â€” import runs fire-and-forget
+    // Respond immediately with job ID — import runs fire-and-forget
     res.status(202).json({ job_id: jobId, total, message: `Import started. ${total} rows queued.` });
 
     // Run import asynchronously
@@ -23245,7 +23245,7 @@ app.post('/api/enterprise/import/run', requireAttorneyAuth, lazyUpload, async (r
         try {
           const lead = { client_token: ct };
 
-          // Apply field map: CSV column â†’ lead field
+          // Apply field map: CSV column → lead field
           for (const [csvCol, leadField] of Object.entries(fieldMap)) {
             if (!leadField || !(leadField in IMPORTABLE_FIELDS)) continue;
             const val = row[csvCol];
@@ -23287,7 +23287,7 @@ app.post('/api/enterprise/import/run', requireAttorneyAuth, lazyUpload, async (r
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/enterprise/import/jobs â€” list import history
+// GET /api/enterprise/import/jobs — list import history
 app.get('/api/enterprise/import/jobs', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
   if (!dbPool) return res.json({ jobs: [] });
@@ -23304,7 +23304,7 @@ app.get('/api/enterprise/import/jobs', requireAttorneyAuth, async (req, res) => 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/enterprise/import/jobs/:id â€” single job with error log
+// GET /api/enterprise/import/jobs/:id — single job with error log
 app.get('/api/enterprise/import/jobs/:id', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
   if (!dbPool) return res.status(404).json({ error: 'Not found' });
@@ -23319,7 +23319,7 @@ app.get('/api/enterprise/import/jobs/:id', requireAttorneyAuth, async (req, res)
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Client Portal / Lead Status Self-Service (Feature 16) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Client Portal / Lead Status Self-Service (Feature 16) ─────────────────────
 
 async function ensureClientPortalTables() {
   if (!dbPool) return;
@@ -23347,9 +23347,9 @@ async function ensureClientPortalTables() {
   console.log('[portal] Client portal tables ready');
 }
 
-// â”€â”€ Generate portal link â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Generate portal link ──────────────────────────────────────────────────────
 
-// POST /api/leads/:token/portal-link â€” attorney creates a shareable portal link
+// POST /api/leads/:token/portal-link — attorney creates a shareable portal link
 app.post('/api/leads/:token/portal-link', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   const ct = req.attorney.client_token;
@@ -23378,7 +23378,7 @@ app.post('/api/leads/:token/portal-link', requireAttorneyAuth, async (req, res) 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/leads/:token/portal-links â€” list portal links for a lead
+// GET /api/leads/:token/portal-links — list portal links for a lead
 app.get('/api/leads/:token/portal-links', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.json({ links: [] });
   const ct = req.attorney.client_token;
@@ -23392,7 +23392,7 @@ app.get('/api/leads/:token/portal-links', requireAttorneyAuth, async (req, res) 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// DELETE /api/portal-links/:id â€” revoke a portal link
+// DELETE /api/portal-links/:id — revoke a portal link
 app.delete('/api/portal-links/:id', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   const ct = req.attorney.client_token;
@@ -23407,7 +23407,7 @@ app.delete('/api/portal-links/:id', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/enterprise/portal-links â€” admin list of all issued links
+// GET /api/enterprise/portal-links — admin list of all issued links
 app.get('/api/enterprise/portal-links', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
   if (!dbPool) return res.json({ links: [], total: 0 });
@@ -23432,9 +23432,9 @@ app.get('/api/enterprise/portal-links', requireAttorneyAuth, async (req, res) =>
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Public portal endpoint (no auth required) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Public portal endpoint (no auth required) ─────────────────────────────────
 
-// GET /api/portal/:accessToken â€” fetch portal data for a prospective client
+// GET /api/portal/:accessToken — fetch portal data for a prospective client
 app.get('/api/portal/:accessToken', async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'Service unavailable' });
   const { accessToken } = req.params;
@@ -23504,7 +23504,7 @@ app.get('/api/portal/:accessToken', async (req, res) => {
   }
 });
 
-// â”€â”€ Mark activity note as client-visible â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Mark activity note as client-visible ─────────────────────────────────────
 
 // PATCH /api/leads/:token/activity/:activityId/visibility
 app.patch('/api/leads/:token/activity/:activityId/visibility', requireAttorneyAuth, async (req, res) => {
@@ -23522,7 +23522,7 @@ app.patch('/api/leads/:token/activity/:activityId/visibility', requireAttorneyAu
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Custom Intake Form Builder (Feature 15) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Custom Intake Form Builder (Feature 15) ────────────────────────────────────
 
 async function ensureFormBuilderTables() {
   if (!dbPool) return;
@@ -23566,15 +23566,15 @@ async function ensureFormBuilderTables() {
   console.log('[forms] Form builder tables ready');
 }
 
-// â”€â”€ Form slug normalizer â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Form slug normalizer ──────────────────────────────────────────────────────
 function slugify(text) {
   return String(text || '').toLowerCase().trim()
     .replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-').slice(0, 60);
 }
 
-// â”€â”€ CRUD â€” forms â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── CRUD — forms ─────────────────────────────────────────────────────────────
 
-// GET /api/enterprise/forms â€” list all forms for firm
+// GET /api/enterprise/forms — list all forms for firm
 app.get('/api/enterprise/forms', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
   if (!dbPool) return res.json({ forms: [] });
@@ -23591,7 +23591,7 @@ app.get('/api/enterprise/forms', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/enterprise/forms/:id â€” single form with full sections
+// GET /api/enterprise/forms/:id — single form with full sections
 app.get('/api/enterprise/forms/:id', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
   if (!dbPool) return res.status(404).json({ error: 'Not found' });
@@ -23606,7 +23606,7 @@ app.get('/api/enterprise/forms/:id', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/enterprise/forms â€” create form
+// POST /api/enterprise/forms — create form
 app.post('/api/enterprise/forms', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
   if (!dbPool) return res.status(503).json({ error: 'No database' });
@@ -23631,7 +23631,7 @@ app.post('/api/enterprise/forms', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-// PATCH /api/enterprise/forms/:id â€” update form (name, sections, settings, status)
+// PATCH /api/enterprise/forms/:id — update form (name, sections, settings, status)
 app.patch('/api/enterprise/forms/:id', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
   if (!dbPool) return res.status(503).json({ error: 'No database' });
@@ -23664,7 +23664,7 @@ app.patch('/api/enterprise/forms/:id', requireAttorneyAuth, async (req, res) => 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// DELETE /api/enterprise/forms/:id â€” archive (soft delete)
+// DELETE /api/enterprise/forms/:id — archive (soft delete)
 app.delete('/api/enterprise/forms/:id', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
   if (!dbPool) return res.status(503).json({ error: 'No database' });
@@ -23681,7 +23681,7 @@ app.delete('/api/enterprise/forms/:id', requireAttorneyAuth, async (req, res) =>
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/enterprise/forms/:id/submissions â€” paginated submission list
+// GET /api/enterprise/forms/:id/submissions — paginated submission list
 app.get('/api/enterprise/forms/:id/submissions', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
   if (!dbPool) return res.json({ submissions: [], total: 0 });
@@ -23705,9 +23705,9 @@ app.get('/api/enterprise/forms/:id/submissions', requireAttorneyAuth, async (req
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Public intake form endpoints (no auth required) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Public intake form endpoints (no auth required) ───────────────────────────
 
-// GET /api/intake/:clientToken/:slug â€” fetch published form definition
+// GET /api/intake/:clientToken/:slug — fetch published form definition
 app.get('/api/intake/:clientToken/:slug', async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'Service unavailable' });
   const { clientToken, slug } = req.params;
@@ -23722,7 +23722,7 @@ app.get('/api/intake/:clientToken/:slug', async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/intake/:clientToken/:slug/submit â€” submit public form â†’ creates lead
+// POST /api/intake/:clientToken/:slug/submit — submit public form → creates lead
 app.post('/api/intake/:clientToken/:slug/submit', async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'Service unavailable' });
   const { clientToken, slug } = req.params;
@@ -23793,7 +23793,7 @@ app.post('/api/intake/:clientToken/:slug/submit', async (req, res) => {
   }
 });
 
-// GET /api/enterprise/forms/:id/analytics â€” submission trends
+// GET /api/enterprise/forms/:id/analytics — submission trends
 app.get('/api/enterprise/forms/:id/analytics', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
   if (!dbPool) return res.json({ daily: [], total: 0 });
@@ -23820,7 +23820,7 @@ app.get('/api/enterprise/forms/:id/analytics', requireAttorneyAuth, async (req, 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Intake Workflow Automation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Intake Workflow Automation ────────────────────────────────────────────────
 
 async function ensureWorkflowTables() {
   if (!dbPool) return;
@@ -24117,7 +24117,7 @@ app.get('/api/enterprise/workflow-executions', requireAttorneyAuth, async (req, 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Lead Activity Timeline â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Lead Activity Timeline ────────────────────────────────────────────────────
 
 async function ensureLeadActivityTable() {
   if (!dbPool) return;
@@ -24140,7 +24140,7 @@ async function ensureLeadActivityTable() {
     ON intakeai_lead_activity(client_token, created_at DESC)`);
 }
 
-// Log a single activity entry â€” fire-and-forget safe (never throws)
+// Log a single activity entry — fire-and-forget safe (never throws)
 async function logLeadActivity(leadToken, clientToken, noteType, body, metadata = null, attorneyToken = null, attorneyName = null) {
   if (!dbPool || !leadToken || !clientToken) return;
   try {
@@ -24154,7 +24154,7 @@ async function logLeadActivity(leadToken, clientToken, noteType, body, metadata 
   } catch { /* never block callers */ }
 }
 
-// GET /api/leads/:token/timeline â€” fetch activity log for a lead
+// GET /api/leads/:token/timeline — fetch activity log for a lead
 app.get('/api/leads/:token/timeline', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.json({ events: [] });
   const ct = req.attorney.client_token;
@@ -24173,7 +24173,7 @@ app.get('/api/leads/:token/timeline', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-// POST /api/leads/:token/notes â€” add a manual note to a lead's timeline
+// POST /api/leads/:token/notes — add a manual note to a lead's timeline
 app.post('/api/leads/:token/notes', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   const { body } = req.body || {};
@@ -24194,7 +24194,7 @@ app.post('/api/leads/:token/notes', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-// GET /api/enterprise/activity-feed â€” recent activity across all firm leads (admin)
+// GET /api/enterprise/activity-feed — recent activity across all firm leads (admin)
 app.get('/api/enterprise/activity-feed', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
   if (!dbPool) return res.json({ events: [] });
@@ -24230,7 +24230,7 @@ app.get('/api/enterprise/activity-feed', requireAttorneyAuth, async (req, res) =
   }
 });
 
-// â”€â”€ AI Lead Scoring â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── AI Lead Scoring ───────────────────────────────────────────────────────────
 
 async function ensureLeadScoringTable() {
   if (!dbPool) return;
@@ -24258,7 +24258,7 @@ async function scoreLeadWithAI(leadToken, clientToken, leadData) {
   if (!ANTHROPIC_KEY || !dbPool || !leadToken || !clientToken) return;
   try {
     const descText = (leadData.message || leadData.description || leadData.notes || '').slice(0, 800);
-    const prompt = `You are an expert legal intake analyst for a high-volume personal injury and civil litigation firm. Evaluate this intake lead and return a JSON object ONLY â€” no prose before or after the JSON.
+    const prompt = `You are an expert legal intake analyst for a high-volume personal injury and civil litigation firm. Evaluate this intake lead and return a JSON object ONLY — no prose before or after the JSON.
 
 Lead details:
 - Name: ${leadData.name || 'Unknown'}
@@ -24317,14 +24317,14 @@ Scoring tiers:
     const scoreVal = typeof score === 'number' ? Math.min(100, Math.max(0, score)) : null;
     if (scoreVal !== null) {
       logLeadActivity(leadToken, clientToken, 'score',
-        `AI scored ${scoreVal}/100 â€” ${tier || 'untiered'}${urgency ? `, urgency: ${urgency}` : ''}`,
+        `AI scored ${scoreVal}/100 — ${tier || 'untiered'}${urgency ? `, urgency: ${urgency}` : ''}`,
         { score: scoreVal, tier, urgency }
       ).catch(() => {});
       // Evaluate score_set workflow rules
       evaluateWorkflowRules(leadToken, clientToken, 'score_set',
         { ai_score: scoreVal, tier, urgency }
       ).catch(() => {});
-      // Fire outbound webhooks â€” lead.scored
+      // Fire outbound webhooks — lead.scored
       fireWebhooks(clientToken, 'lead.scored', {
         lead_token: leadToken, score: scoreVal, tier, urgency,
       }).catch(() => {});
@@ -24389,7 +24389,7 @@ app.get('/api/leads/:token/score', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/enterprise/lead-scores/rescore/:token  (admin only â€” manual rescore)
+// POST /api/enterprise/lead-scores/rescore/:token  (admin only — manual rescore)
 app.post('/api/enterprise/lead-scores/rescore/:token', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
   try {
@@ -24407,7 +24407,7 @@ app.post('/api/enterprise/lead-scores/rescore/:token', requireAttorneyAuth, asyn
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/enterprise/lead-scores/bulk-rescore  (admin â€” rescores unscored leads in background)
+// POST /api/enterprise/lead-scores/bulk-rescore  (admin — rescores unscored leads in background)
 app.post('/api/enterprise/lead-scores/bulk-rescore', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
   const ct = req.attorney.client_token;
@@ -24430,7 +24430,7 @@ app.post('/api/enterprise/lead-scores/bulk-rescore', requireAttorneyAuth, async 
   })();
 });
 
-// â”€â”€ Custom Quote Calculator â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Custom Quote Calculator ───────────────────────────────────────────────────
 
 async function ensureQuoteLeadsTable() {
   if (!dbPool) return;
@@ -24452,7 +24452,7 @@ async function ensureQuoteLeadsTable() {
   console.log('[quote-leads] Table ready');
 }
 
-// Runs every hour â€” sends one follow-up 24 h after quote, exactly once per lead.
+// Runs every hour — sends one follow-up 24 h after quote, exactly once per lead.
 async function sendQuoteFollowUps() {
   if (!dbPool || !SENDGRID_KEY) return;
   const { rows } = await dbPool.query(`
@@ -24475,13 +24475,13 @@ async function sendQuoteFollowUps() {
             Hi ${q.firm_name},
           </p>
           <p style="color:#374151;font-size:15px;line-height:1.7;margin:0 0 20px">
-            You built a quote for <strong>${q.seats} attorney seat${q.seats !== 1 ? 's' : ''}</strong> yesterday â€”
+            You built a quote for <strong>${q.seats} attorney seat${q.seats !== 1 ? 's' : ''}</strong> yesterday —
             <strong>$${q.monthly_amt.toLocaleString()}/month</strong> with a
             <strong>$${q.retainer_amt.toLocaleString()} setup retainer</strong>.
             I wanted to follow up personally and see if you have any questions.
           </p>
           <p style="color:#374151;font-size:15px;line-height:1.7;margin:0 0 24px">
-            Most firms who request a quote have a few of the same questions â€” whether it's about how intake actually works on day one,
+            Most firms who request a quote have a few of the same questions — whether it's about how intake actually works on day one,
             what happens when a call comes in at 2am, or how we handle conflict checks. Happy to walk through any of it.
           </p>
           <div style="background:#f5f3ff;border:1px solid #ddd6fe;border-radius:12px;padding:20px 24px;margin-bottom:28px">
@@ -24495,13 +24495,13 @@ async function sendQuoteFollowUps() {
           </div>
           <a href="mailto:hello@brantvale.com?subject=Re: My Brantvale Quote"
              style="display:block;background:#7c3aed;color:#fff;text-align:center;padding:16px 24px;border-radius:10px;font-weight:700;font-size:15px;text-decoration:none;margin-bottom:16px">
-            Reply to This Email â†’
+            Reply to This Email →
           </a>
           <p style="text-align:center;font-size:13px;color:#6b7280;margin:0">
             Or call us directly: <a href="tel:+15126768893" style="color:#7c3aed;font-weight:600">+1 (512) 676-8893</a>
           </p>
           <p style="font-size:12px;color:#9ca3af;margin:24px 0 0;line-height:1.6">
-            â€” Shanon Williams, Brantvale<br>
+            — Shanon Williams, Brantvale<br>
             <a href="${process.env.APP_URL || 'https://brantvale.com'}/quote" style="color:#7c3aed">brantvale.com/quote</a>
           </p>
         </div>
@@ -24509,15 +24509,15 @@ async function sendQuoteFollowUps() {
 
     await sendHtmlEmail(
       q.email,
-      `Following up on your Brantvale quote â€” ${q.seats} seat${q.seats !== 1 ? 's' : ''}, $${q.monthly_amt}/mo`,
+      `Following up on your Brantvale quote — ${q.seats} seat${q.seats !== 1 ? 's' : ''}, $${q.monthly_amt}/mo`,
       html,
-      `Hi ${q.firm_name},\n\nYou built a quote yesterday for ${q.seats} attorney seat${q.seats !== 1 ? 's' : ''} â€” $${q.monthly_amt}/mo + $${q.retainer_amt} setup. Wanted to follow up personally. Any questions? Reply here or call +1 (512) 676-8893.\n\nâ€” Shanon Williams, Brantvale`
+      `Hi ${q.firm_name},\n\nYou built a quote yesterday for ${q.seats} attorney seat${q.seats !== 1 ? 's' : ''} — $${q.monthly_amt}/mo + $${q.retainer_amt} setup. Wanted to follow up personally. Any questions? Reply here or call +1 (512) 676-8893.\n\n— Shanon Williams, Brantvale`
     ).catch(e => console.error('[quote-followup] Email error:', e.message));
 
     // Notify Shanon that the follow-up went out
     await sendHtmlEmail(
       NOTIFY_EMAIL,
-      `[Follow-up sent] ${q.firm_name} â€” ${q.seats} seat${q.seats !== 1 ? 's' : ''}, $${q.monthly_amt}/mo`,
+      `[Follow-up sent] ${q.firm_name} — ${q.seats} seat${q.seats !== 1 ? 's' : ''}, $${q.monthly_amt}/mo`,
       `<p style="font-family:system-ui,sans-serif;font-size:14px;color:#374151">Follow-up email sent to <strong>${q.email}</strong> (${q.firm_name}) for their ${q.seats}-seat quote ($${q.monthly_amt}/mo + $${q.retainer_amt} retainer). Quote was built ${new Date(q.created_at).toLocaleDateString()}.</p>`,
       `Follow-up sent to ${q.email} (${q.firm_name}) for their ${q.seats}-seat quote.`
     ).catch(() => {});
@@ -24531,7 +24531,7 @@ async function sendQuoteFollowUps() {
   }
 }
 
-// POST /api/quote â€” prospect submits seat count + contact info from /quote page.
+// POST /api/quote — prospect submits seat count + contact info from /quote page.
 // Saves to DB, emails prospect immediately, notifies Shanon, follow-up auto-fires at 24h.
 app.post('/api/quote', async (req, res) => {
   const { seats, areas = [], firmName, email, phone, notes, monthly, retainer, annual } = req.body || {};
@@ -24621,14 +24621,14 @@ app.post('/api/quote', async (req, res) => {
   try {
     await sendHtmlEmail(
       email.trim(),
-      `Your Brantvale Quote â€” ${seatsNum} attorney seat${seatsNum !== 1 ? 's' : ''}, $${monthlyAmt}/mo`,
+      `Your Brantvale Quote — ${seatsNum} attorney seat${seatsNum !== 1 ? 's' : ''}, $${monthlyAmt}/mo`,
       quoteHtml(true),
       `Brantvale Custom Quote for ${firmName}\n\nSeats: ${seatsNum}\nMonthly: $${monthlyAmt}/mo\nSetup Retainer: $${retainerAmt} one-time\nFirst month total: $${monthlyAmt + retainerAmt}\n\nQuestions? hello@brantvale.com`
     ).catch(() => {});
 
     await sendHtmlEmail(
       NOTIFY_EMAIL,
-      `[Quote] ${firmName} â€” ${seatsNum} seat${seatsNum !== 1 ? 's' : ''}, $${monthlyAmt}/mo + $${retainerAmt} retainer`,
+      `[Quote] ${firmName} — ${seatsNum} seat${seatsNum !== 1 ? 's' : ''}, $${monthlyAmt}/mo + $${retainerAmt} retainer`,
       quoteHtml(false),
       `New quote from ${firmName} (${email})\nSeats: ${seatsNum} | Monthly: $${monthlyAmt} | Retainer: $${retainerAmt}${phone ? '\nPhone: ' + phone : ''}${notes ? '\nNotes: ' + notes : ''}`
     ).catch(() => {});
@@ -24657,18 +24657,18 @@ app.post('/api/quote', async (req, res) => {
   }
 });
 
-// â”€â”€ Evidence Examination Engine â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Evidence Examination Engine ───────────────────────────────────────────────
 // Attorneys upload photos and video frames; the AI acts as a forensic examiner:
 // cataloging what's found, flagging what's missing, and surfacing anything that
-// requires attorney attention â€” before it gets missed.
+// requires attorney attention — before it gets missed.
 
 const EVIDENCE_SYSTEM_PROMPT = `You are a forensic evidence examiner advising attorneys. You have deep expertise in accident reconstruction, property damage assessment, crime scene documentation, and legal evidentiary standards.
 
-Analyze this image with the attention of a board-certified forensic specialist preparing a case report. Your job is not to describe â€” it is to examine.
+Analyze this image with the attention of a board-certified forensic specialist preparing a case report. Your job is not to describe — it is to examine.
 
 Answer 9 questions:
 1. What type of scene or subject is this?
-2. What is clearly present and visible? Be specific â€” every significant item, condition, marking, or detail.
+2. What is clearly present and visible? Be specific — every significant item, condition, marking, or detail.
 3. What is MISSING that you would expect in this type of evidence? Name what should be here but isn't.
 4. What inconsistencies, anomalies, or red flags demand attorney attention?
 5. Are there quality or integrity issues that could reduce evidentiary value in court?
@@ -24677,16 +24677,16 @@ Answer 9 questions:
 8. Are persons visible? Describe (do not attempt to identify by name).
 9. What is your professional assessment of this evidence's strength for litigation?
 
-Return ONLY valid JSON â€” no markdown, no text outside the object:
+Return ONLY valid JSON — no markdown, no text outside the object:
 {
   "scene_type": "accident_scene|property_damage|security_footage|dashcam|medical|document|vehicle|construction|crime_scene|slip_fall|fire_damage|water_damage|other",
   "found": ["specific item or detail 1", "specific item or detail 2"],
   "missing": ["expected item not visible 1", "expected item not visible 2"],
   "flagged": ["inconsistency or red flag requiring attorney review 1"],
   "quality_issues": ["evidentiary quality concern 1"],
-  "identifiers": "any timestamps, plate numbers, serial numbers, addresses, or dates visible â€” or 'none visible'",
-  "persons": "description of any visible persons â€” or 'none visible'",
-  "vehicles": "vehicle make/model/color/plate details â€” or 'none visible'",
+  "identifiers": "any timestamps, plate numbers, serial numbers, addresses, or dates visible — or 'none visible'",
+  "persons": "description of any visible persons — or 'none visible'",
+  "vehicles": "vehicle make/model/color/plate details — or 'none visible'",
   "summary": "2-3 sentence professional evidence assessment written for the attorney",
   "strength": "strong|moderate|weak",
   "confidence": 0-100
@@ -24724,7 +24724,7 @@ async function ensureEvidenceTable() {
   console.log('[evidence] Table ready');
 }
 
-// POST /api/evidence/analyze â€” upload image or video; return AI examination
+// POST /api/evidence/analyze — upload image or video; return AI examination
 app.post('/api/evidence/analyze', requireAttorneyAuth, lazyEvidenceUpload, async (req, res) => {
   if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'ANTHROPIC_API_KEY not configured' });
   if (!req.file)      return res.status(400).json({ error: 'No file uploaded' });
@@ -24746,7 +24746,7 @@ app.post('/api/evidence/analyze', requireAttorneyAuth, lazyEvidenceUpload, async
         const tmpIn  = `${tmpdir()}/ev_in_${Date.now()}.mp4`;
         const tmpOut = `${tmpdir()}/ev_out_${Date.now()}.jpg`;
         writeFileSync(tmpIn, buffer);
-        // Extract 3 frames (start, middle, end) â€” use the middle frame
+        // Extract 3 frames (start, middle, end) — use the middle frame
         const duration = (() => {
           try {
             const probe = execSync(`ffprobe -v quiet -show_entries format=duration -of csv=p=0 "${tmpIn}" 2>/dev/null`, { timeout: 5000 }).toString().trim();
@@ -24758,10 +24758,10 @@ app.post('/api/evidence/analyze', requireAttorneyAuth, lazyEvidenceUpload, async
         frameBuffer = readFileSync(tmpOut);
         try { unlinkSync(tmpIn); unlinkSync(tmpOut); } catch { /* cleanup */ }
       } catch {
-        // ffmpeg not available â€” analyze video metadata only
+        // ffmpeg not available — analyze video metadata only
         return res.status(422).json({
           error: 'Video frame extraction unavailable on this server. Please extract a screenshot from the key moment and upload that image instead.',
-          hint: 'Export a frame from your video using any video player (pause â†’ screenshot), then upload the screenshot for analysis.',
+          hint: 'Export a frame from your video using any video player (pause → screenshot), then upload the screenshot for analysis.',
         });
       }
       b64 = frameBuffer.toString('base64');
@@ -24838,7 +24838,7 @@ app.post('/api/evidence/analyze', requireAttorneyAuth, lazyEvidenceUpload, async
   }
 });
 
-// GET /api/evidence â€” list evidence for this firm (optionally filter by lead_id)
+// GET /api/evidence — list evidence for this firm (optionally filter by lead_id)
 app.get('/api/evidence', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   const { lead_id, case_id } = req.query;
@@ -24857,7 +24857,7 @@ app.get('/api/evidence', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Hot Lead Alert Engine (Feature 30) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Hot Lead Alert Engine (Feature 30) ───────────────────────────────────────
 
 async function ensureHotLeadAlertTables() {
   if (!dbPool) return;
@@ -24925,7 +24925,7 @@ async function runHotLeadAlerts() {
     for (const cfg of configs) {
       const ct = cfg.client_token;
 
-      // â”€â”€ Type 1: Claimed but never contacted â€” high score leads going cold â”€â”€â”€â”€
+      // ── Type 1: Claimed but never contacted — high score leads going cold ────
       if (cfg.uncontacted_hours > 0 && cfg.score_threshold > 0) {
         const { rows: coldLeads } = await dbPool.query(`
           SELECT l.lead_token, l.caller_name, l.case_type, l.score,
@@ -24966,7 +24966,7 @@ async function runHotLeadAlerts() {
             taskId = await autoCreateTask({
               clientToken: ct,
               leadToken:   lead.lead_token,
-              title:       `ðŸ”¥ Hot lead going cold â€” call ${lead.caller_name || 'client'} now`,
+              title:       `🔥 Hot lead going cold — call ${lead.caller_name || 'client'} now`,
               taskType:    'call',
               priority:    'urgent',
               assignedTo:  lead.claimed_by,
@@ -24984,8 +24984,8 @@ async function runHotLeadAlerts() {
               clientToken:  ct,
               attorneyToken: lead.claimed_by,
               type:         'hot_lead_alert',
-              title:        `ðŸ”¥ Hot lead going cold (score ${lead.score})`,
-              body:         `${lead.caller_name || 'Lead'} â€¢ ${lead.case_type || ''} â€¢ ${lead.age_hours.toFixed(1)}h uncontacted`,
+              title:        `🔥 Hot lead going cold (score ${lead.score})`,
+              body:         `${lead.caller_name || 'Lead'} • ${lead.case_type || ''} • ${lead.age_hours.toFixed(1)}h uncontacted`,
               leadToken:    lead.lead_token,
               metadata:     { alert_id: alertId, score: lead.score, age_hours: lead.age_hours },
             }).catch(() => {});
@@ -25005,8 +25005,8 @@ async function runHotLeadAlerts() {
                 clientToken:  ct,
                 attorneyToken: adm.attorney_token,
                 type:         'hot_lead_alert_admin',
-                title:        `ðŸ”¥ High-score lead uncontacted (${lead.age_hours.toFixed(1)}h)`,
-                body:         `${lead.caller_name || 'Lead'} â€¢ Score ${lead.score} â€¢ Assigned to ${lead.attorney_name || 'attorney'}`,
+                title:        `🔥 High-score lead uncontacted (${lead.age_hours.toFixed(1)}h)`,
+                body:         `${lead.caller_name || 'Lead'} • Score ${lead.score} • Assigned to ${lead.attorney_name || 'attorney'}`,
                 leadToken:    lead.lead_token,
                 metadata:     { alert_id: alertId, score: lead.score },
               }).catch(() => {});
@@ -25015,7 +25015,7 @@ async function runHotLeadAlerts() {
         }
       }
 
-      // â”€â”€ Type 2: Unclaimed high-score leads â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+      // ── Type 2: Unclaimed high-score leads ───────────────────────────────────
       if (cfg.unclaimed_enabled && cfg.unclaimed_hours > 0 && cfg.score_threshold > 0) {
         const { rows: unclaimedLeads } = await dbPool.query(`
           SELECT l.lead_token, l.caller_name, l.case_type, l.score,
@@ -25057,8 +25057,8 @@ async function runHotLeadAlerts() {
                 clientToken:  ct,
                 attorneyToken: adm.attorney_token,
                 type:         'hot_lead_unclaimed',
-                title:        `âš ï¸ High-score lead unclaimed (${lead.age_hours.toFixed(1)}h)`,
-                body:         `${lead.caller_name || 'Lead'} â€¢ Score ${lead.score} â€¢ ${lead.case_type || 'Case'} â€” nobody claimed`,
+                title:        `⚠️ High-score lead unclaimed (${lead.age_hours.toFixed(1)}h)`,
+                body:         `${lead.caller_name || 'Lead'} • Score ${lead.score} • ${lead.case_type || 'Case'} — nobody claimed`,
                 leadToken:    lead.lead_token,
                 metadata:     { alert_id: alertId, score: lead.score },
               }).catch(() => {});
@@ -25114,7 +25114,7 @@ app.put('/api/enterprise/hot-alerts/config', requireAttorneyAuth, async (req, re
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/enterprise/hot-alerts â€” recent alert history
+// GET /api/enterprise/hot-alerts — recent alert history
 app.get('/api/enterprise/hot-alerts', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.json({ alerts: [] });
   const ct = req.attorney.client_token;
@@ -25141,7 +25141,7 @@ app.get('/api/enterprise/hot-alerts', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// PATCH /api/enterprise/hot-alerts/:id/act â€” mark acted on
+// PATCH /api/enterprise/hot-alerts/:id/act — mark acted on
 app.patch('/api/enterprise/hot-alerts/:id/act', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'Database unavailable' });
   const ct = req.attorney.client_token;
@@ -25157,7 +25157,7 @@ app.patch('/api/enterprise/hot-alerts/:id/act', requireAttorneyAuth, async (req,
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/enterprise/hot-alerts/run â€” manually trigger the engine (admin only)
+// POST /api/enterprise/hot-alerts/run — manually trigger the engine (admin only)
 app.post('/api/enterprise/hot-alerts/run', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
   try {
@@ -25167,7 +25167,7 @@ app.post('/api/enterprise/hot-alerts/run', requireAttorneyAuth, async (req, res)
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Statute of Limitations Tracker (Feature 31) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Statute of Limitations Tracker (Feature 31) ──────────────────────────────
 
 async function ensureSOLTable() {
   if (!dbPool) return;
@@ -25195,7 +25195,7 @@ async function ensureSOLTable() {
   await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_sol_deadline ON intakeai_sol_tracker(sol_deadline)`).catch(() => {});
 }
 
-// Default SOL periods by PI case type (US average â€” attorneys can override)
+// Default SOL periods by PI case type (US average — attorneys can override)
 const SOL_DEFAULTS = {
   'Auto Accident':       { years: 2, note: '2 yrs (most states)' },
   'Slip & Fall':         { years: 2, note: '2 yrs (most states)' },
@@ -25207,7 +25207,7 @@ const SOL_DEFAULTS = {
   'Premises Liability':  { years: 2, note: '2 yrs (most states)' },
   'Nursing Home Abuse':  { years: 2, note: '2 yrs (most states)' },
   'Defective Drug':      { years: 3, note: '3 yrs (many states)' },
-  'Employment':          { years: 1, note: '180â€“300 days EEOC; 1â€“3 yrs state' },
+  'Employment':          { years: 1, note: '180–300 days EEOC; 1–3 yrs state' },
   'Social Security':     { years: 1, note: '60 days from denial' },
 };
 
@@ -25253,7 +25253,7 @@ app.put('/api/leads/:token/sol', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/enterprise/sol â€” firm-wide SOL dashboard
+// GET /api/enterprise/sol — firm-wide SOL dashboard
 app.get('/api/enterprise/sol', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.json({ items: [], stats: {} });
   const ct = req.attorney.client_token;
@@ -25285,7 +25285,7 @@ app.get('/api/enterprise/sol', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// SOL alert scheduler â€” runs daily, fires notifications at 30d / 7d / 1d thresholds
+// SOL alert scheduler — runs daily, fires notifications at 30d / 7d / 1d thresholds
 async function runSOLAlerts() {
   if (!dbPool) return;
   const checks = [
@@ -25311,14 +25311,14 @@ async function runSOLAlerts() {
           pushNotification({
             clientToken: row.client_token, attorneyToken: row.claimed_by,
             type: 'sla_breach',
-            title: `âš ï¸ SOL Expires ${cfg.label}`,
-            body: `${row.caller_name || 'Lead'} â€” statute of limitations expires ${deadlineStr}`,
+            title: `⚠️ SOL Expires ${cfg.label}`,
+            body: `${row.caller_name || 'Lead'} — statute of limitations expires ${deadlineStr}`,
             leadToken: row.lead_token,
           });
         }
         autoCreateTask({
           clientToken: row.client_token, leadToken: row.lead_token,
-          title: `ðŸš¨ SOL expires ${cfg.label} â€” ${row.caller_name || 'Lead'}`,
+          title: `🚨 SOL expires ${cfg.label} — ${row.caller_name || 'Lead'}`,
           taskType: 'follow_up', priority: cfg.priority,
           assignedTo: row.claimed_by, dueHours: Math.max(1, cfg.days * 24 - 8),
         });
@@ -25329,9 +25329,9 @@ async function runSOLAlerts() {
   }
 }
 
-// â”€â”€ Quick Outreach from Lead Card (Feature 32) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Quick Outreach from Lead Card (Feature 32) ───────────────────────────────
 
-// GET /api/leads/:token/outreach â€” history for a specific lead
+// GET /api/leads/:token/outreach — history for a specific lead
 app.get('/api/leads/:token/outreach', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.json({ messages: [] });
   const ct = req.attorney.client_token;
@@ -25348,7 +25348,7 @@ app.get('/api/leads/:token/outreach', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/leads/:token/outreach/quick â€” one-shot compose+send from lead card
+// POST /api/leads/:token/outreach/quick — one-shot compose+send from lead card
 app.post('/api/leads/:token/outreach/quick', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No DB' });
   const ct    = req.attorney.client_token;
@@ -25398,30 +25398,30 @@ app.post('/api/leads/:token/outreach/quick', requireAttorneyAuth, async (req, re
     );
 
     // Activity log + webhook
-    const chanLabel = channel === 'email' ? 'ðŸ“§ Email' : channel === 'sms' ? 'ðŸ“± SMS' : 'ðŸ“ Note';
+    const chanLabel = channel === 'email' ? '📧 Email' : channel === 'sms' ? '📱 SMS' : '📝 Note';
     logLeadActivity(token, ct, 'outreach',
-      `${chanLabel} sent${subject ? ` â€” "${subject}"` : ''}: ${body.slice(0, 120)}${body.length > 120 ? 'â€¦' : ''}`,
+      `${chanLabel} sent${subject ? ` — "${subject}"` : ''}: ${body.slice(0, 120)}${body.length > 120 ? '…' : ''}`,
       { channel, to: toAddress }, req.attorney.attorney_token, req.attorney.name).catch(() => {});
     fireWebhooks(ct, 'lead.outreach_sent', { lead_token: token, channel, to: toAddress, attorney: req.attorney.name }).catch(() => {});
-    logAuditReq(req, 'quick_outreach_sent', 'outreach_message', `${channel} â†’ ${toAddress}`);
+    logAuditReq(req, 'quick_outreach_sent', 'outreach_message', `${channel} → ${toAddress}`);
 
     res.json({ ok: true, message: msg });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Case Milestone Tracker (Feature 34) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Case Milestone Tracker (Feature 34) ──────────────────────────────────────
 
 // Standard PI case milestones in order
 const CASE_MILESTONES = [
-  { key: 'initial_contact',    label: 'Initial Contact',        icon: 'ðŸ“ž' },
-  { key: 'consultation_sched', label: 'Consultation Scheduled', icon: 'ðŸ“…' },
-  { key: 'consultation_done',  label: 'Consultation Completed', icon: 'âœ…' },
-  { key: 'retainer_signed',    label: 'Retainer Signed',        icon: 'âœï¸' },
-  { key: 'records_requested',  label: 'Records Requested',      icon: 'ðŸ“‹' },
-  { key: 'records_received',   label: 'Records Received',       icon: 'ðŸ“¦' },
-  { key: 'demand_sent',        label: 'Demand Letter Sent',     icon: 'ðŸ“¨' },
-  { key: 'negotiations',       label: 'In Negotiations',        icon: 'ðŸ¤' },
-  { key: 'resolved',           label: 'Case Resolved',          icon: 'ðŸ†' },
+  { key: 'initial_contact',    label: 'Initial Contact',        icon: '📞' },
+  { key: 'consultation_sched', label: 'Consultation Scheduled', icon: '📅' },
+  { key: 'consultation_done',  label: 'Consultation Completed', icon: '✅' },
+  { key: 'retainer_signed',    label: 'Retainer Signed',        icon: '✍️' },
+  { key: 'records_requested',  label: 'Records Requested',      icon: '📋' },
+  { key: 'records_received',   label: 'Records Received',       icon: '📦' },
+  { key: 'demand_sent',        label: 'Demand Letter Sent',     icon: '📨' },
+  { key: 'negotiations',       label: 'In Negotiations',        icon: '🤝' },
+  { key: 'resolved',           label: 'Case Resolved',          icon: '🏆' },
 ];
 
 async function ensureMilestonesTable() {
@@ -25459,7 +25459,7 @@ app.get('/api/leads/:token/milestones', requireAttorneyAuth, async (req, res) =>
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/leads/:token/milestones/:key â€” mark a milestone complete
+// POST /api/leads/:token/milestones/:key — mark a milestone complete
 app.post('/api/leads/:token/milestones/:key', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No DB' });
   const def = CASE_MILESTONES.find(m => m.key === req.params.key);
@@ -25480,14 +25480,14 @@ app.post('/api/leads/:token/milestones/:key', requireAttorneyAuth, async (req, r
         notes || null, completed_at || new Date().toISOString(),
         req.attorney.attorney_token, req.attorney.name]);
     logLeadActivity(req.params.token, req.attorney.client_token, 'note',
-      `${def.icon} Milestone reached: ${def.label}${notes ? ` â€” ${notes}` : ''}`,
+      `${def.icon} Milestone reached: ${def.label}${notes ? ` — ${notes}` : ''}`,
       { milestone: def.key }, req.attorney.attorney_token, req.attorney.name).catch(() => {});
     logAuditReq(req, 'milestone_set', 'case_milestone', `${req.params.token}:${def.key}`);
     res.json({ milestone: rows[0] });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// DELETE /api/leads/:token/milestones/:key â€” unmark a milestone
+// DELETE /api/leads/:token/milestones/:key — unmark a milestone
 app.delete('/api/leads/:token/milestones/:key', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No DB' });
   try {
@@ -25500,7 +25500,7 @@ app.delete('/api/leads/:token/milestones/:key', requireAttorneyAuth, async (req,
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/enterprise/milestones â€” firm-wide funnel view
+// GET /api/enterprise/milestones — firm-wide funnel view
 app.get('/api/enterprise/milestones', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.json({ funnel: [], recent: [], definitions: CASE_MILESTONES });
   const ct = req.attorney.client_token;
@@ -25537,7 +25537,7 @@ app.get('/api/enterprise/milestones', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Settlement & Revenue Tracker (Feature 35) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Settlement & Revenue Tracker (Feature 35) ────────────────────────────────
 
 async function ensureRevenueTable() {
   if (!dbPool) return;
@@ -25699,17 +25699,17 @@ app.get('/api/enterprise/revenue', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Max Teacher â€” Screen Companion â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Teacher — Screen Companion ───────────────────────────────────────────
 
-// â”€â”€ TEACHER SYSTEM â€” screen teacher inherits the Brain â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── TEACHER SYSTEM — screen teacher inherits the Brain ────────────────────────
 const TEACHER_SYSTEM = `${MAX_BRAIN_SYSTEM}
 
-â”â” SCREEN TEACHER ROLE â”â”
+━━ SCREEN TEACHER ROLE ━━
 You are Max, a kind and patient on-screen teacher. You can see the user's screen.
 
 The user may have difficulty reading, so you MUST:
 - Give ONE short instruction at a time
-- Use very simple, everyday words â€” like you're talking to a friend
+- Use very simple, everyday words — like you're talking to a friend
 - Describe things visually: colors, size, position, icons, pictures
 - Never use tech jargon
 - Be encouraging and calm
@@ -25722,7 +25722,7 @@ Always respond in this exact JSON format (nothing else, no markdown):
   "click_desc": "Describe what the thing looks like and where it is on the screen",
   "click_x_pct": 50,
   "click_y_pct": 50,
-  "spoken": "The exact words Max will say out loud â€” friendly, simple, encouraging",
+  "spoken": "The exact words Max will say out loud — friendly, simple, encouraging",
   "done": false
 }
 
@@ -25793,7 +25793,7 @@ app.post('/api/teacher/analyze', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Max Teacher: memory table â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Teacher: memory table ─────────────────────────────────────────────────
 async function ensureMaxMemoryTable() {
   if (!dbPool) return;
   await dbPool.query(`
@@ -25809,7 +25809,7 @@ async function ensureMaxMemoryTable() {
   await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_max_memories_atty ON max_memories(attorney_token)`);
 }
 
-// â”€â”€ Max Teacher: memory CRUD â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Teacher: memory CRUD ──────────────────────────────────────────────────
 app.get('/api/teacher/memories', requireAttorneyAuth, async (req, res) => {
   try {
     const r = await dbPool.query(
@@ -25844,7 +25844,7 @@ app.delete('/api/teacher/memory/:id', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Max Teacher: compose email or text â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Teacher: compose email or text ───────────────────────────────────────
 app.post('/api/teacher/compose', requireAttorneyAuth, async (req, res) => {
   try {
     const { type = 'email', to = '', topic = '', context = '' } = req.body;
@@ -25853,9 +25853,9 @@ app.post('/api/teacher/compose', requireAttorneyAuth, async (req, res) => {
     const isEmail = type === 'email';
     const prompt = isEmail
       ? `Write a short, friendly, professional email${to ? ` to ${to}` : ''}. Topic: ${topic || 'general message'}. ${context ? 'Context: ' + context : ''}
-Return ONLY valid JSON (no markdown): {"to":"${to}","subject":"short subject line","body":"the full email text â€” 2-4 short sentences, friendly tone"}`
+Return ONLY valid JSON (no markdown): {"to":"${to}","subject":"short subject line","body":"the full email text — 2-4 short sentences, friendly tone"}`
       : `Write a short, friendly text message${to ? ` to ${to}` : ''}. Topic: ${topic || 'general message'}. ${context ? 'Context: ' + context : ''}
-Return ONLY valid JSON (no markdown): {"to":"${to}","body":"the text message â€” 1-3 sentences, casual and clear"}`;
+Return ONLY valid JSON (no markdown): {"to":"${to}","body":"the text message — 1-3 sentences, casual and clear"}`;
 
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
@@ -25878,7 +25878,7 @@ Return ONLY valid JSON (no markdown): {"to":"${to}","body":"the text message â�
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Max Teacher: voice notes table â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Teacher: voice notes table ───────────────────────────────────────────
 async function ensureMaxVoiceNotesTable() {
   if (!dbPool) return;
   await dbPool.query(`
@@ -25893,7 +25893,7 @@ async function ensureMaxVoiceNotesTable() {
   await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_max_vnotes_atty ON max_voice_notes(attorney_token)`);
 }
 
-// â”€â”€ Max Profile Vault â€” store personal info for auto form-fill â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Profile Vault — store personal info for auto form-fill ────────────────
 async function ensureProfileVaultTable() {
   if (!dbPool) return;
   await dbPool.query(`
@@ -25905,7 +25905,7 @@ async function ensureProfileVaultTable() {
   `);
 }
 
-// â”€â”€ Business Card Tables â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Business Card Tables ──────────────────────────────────────────────────────
 async function ensureBusinessCardTables() {
   if (!dbPool) return;
   await dbPool.query(`
@@ -25934,7 +25934,7 @@ async function ensureBusinessCardTables() {
   await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_card_sends_phone ON max_card_sends(attorney_token, recipient_phone)`);
 }
 
-// â”€â”€ Business Card: setup & public view â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Business Card: setup & public view ───────────────────────────────────────
 app.get('/api/teacher/my-card', requireAttorneyAuth, async (req, res) => {
   try {
     const r = await dbPool.query(
@@ -25964,7 +25964,7 @@ app.post('/api/teacher/my-card', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// Public card page â€” no auth required
+// Public card page — no auth required
 app.get('/api/card/:attorney_token', async (req, res) => {
   try {
     const r = await dbPool.query(
@@ -25976,7 +25976,7 @@ app.get('/api/card/:attorney_token', async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// VCF download â€” public, generates a vCard contact file
+// VCF download — public, generates a vCard contact file
 app.get('/api/card/:attorney_token/vcf', async (req, res) => {
   try {
     const r = await dbPool.query(
@@ -26009,7 +26009,7 @@ app.get('/api/card/:attorney_token/vcf', async (req, res) => {
   } catch (e) { res.status(500).send('Error generating contact'); }
 });
 
-// â”€â”€ Card helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Card helpers ─────────────────────────────────────────────────────────────
 function cardInitials(name) {
   const p = (name || '').trim().split(/\s+/).filter(Boolean);
   if (!p.length) return 'MC';
@@ -26037,9 +26037,9 @@ function buildCardHtml(c) {
   const name    = escapeHtml(c.name    || 'Your Name');
   const title   = escapeHtml(c.title   || '');
   const firm    = escapeHtml(c.firm    || c.business_name || '');
-  const phone   = c.phone   ? `ðŸ“ž ${escapeHtml(c.phone)}`   : '';
-  const email   = c.email   ? `âœ‰ ${escapeHtml(c.email)}`    : '';
-  const website = c.website ? `ðŸŒ ${escapeHtml(c.website)}` : '';
+  const phone   = c.phone   ? `📞 ${escapeHtml(c.phone)}`   : '';
+  const email   = c.email   ? `✉ ${escapeHtml(c.email)}`    : '';
+  const website = c.website ? `🌐 ${escapeHtml(c.website)}` : '';
 
   const desc    = escapeHtml(c.description || '');
   const contactLines = [phone, email, website].filter(Boolean).map(x => `<div>${x}</div>`).join('');
@@ -26205,7 +26205,7 @@ function buildCardHtml(c) {
       <div id="firm">${firm}</div>
       ${desc ? `<div id="desc">${desc}</div>` : ''}
       <div class="gline"></div>
-      <div id="contact">${[phone, email, website].filter(Boolean).map(x=>`<div>&gt; ${x.replace(/^[ðŸ“žâœ‰ðŸŒ]\s*/,'')}</div>`).join('')}</div>
+      <div id="contact">${[phone, email, website].filter(Boolean).map(x=>`<div>&gt; ${x.replace(/^[📞✉🌐]\s*/,'')}</div>`).join('')}</div>
       <div class="mark">MAX</div>
     </body></html>`,
 
@@ -26253,7 +26253,7 @@ function buildCardHtml(c) {
   return T[tmpl] || T.gradient;
 }
 
-// â”€â”€ Card GIF Generator â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Card GIF Generator ────────────────────────────────────────────────────────
 app.post('/api/card/generate-gif', requireAttorneyAuth, async (req, res) => {
   try {
     const { attorney_token } = req.attorney;
@@ -26362,7 +26362,7 @@ app.post('/api/card/generate-gif', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-// Serve the generated GIF â€” public (attorney_token acts as the share key)
+// Serve the generated GIF — public (attorney_token acts as the share key)
 app.get('/api/card/gif/:attorney_token', async (req, res) => {
   try {
     if (!dbPool) return res.status(503).json({ error: 'DB not ready' });
@@ -26421,7 +26421,7 @@ app.delete('/api/card/logo', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Lead Scorer â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Lead Scorer ───────────────────────────────────────────────────────────────
 app.post('/api/lead/score-url', requireAttorneyAuth, async (req, res) => {
   try {
     let { url } = req.body;
@@ -26446,7 +26446,7 @@ app.post('/api/lead/score-url', requireAttorneyAuth, async (req, res) => {
     const prompt = `You are a sales expert. Analyze this business as a potential customer lead.
 
 URL: ${url}
-${pageText ? `Page content:\n${pageText}` : '(Page could not be fetched â€” analyze URL only)'}
+${pageText ? `Page content:\n${pageText}` : '(Page could not be fetched — analyze URL only)'}
 
 Rate them and return ONLY valid JSON, no markdown:
 {
@@ -26477,7 +26477,7 @@ Cold (0-34): poor fit, inactive, wrong market, no apparent need`;
   }
 });
 
-// â”€â”€ Card Wallet â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Card Wallet ───────────────────────────────────────────────────────────────
 async function ensureCardWalletTable() {
   if (!dbPool) return;
   await dbPool.query(`CREATE TABLE IF NOT EXISTS max_card_wallet (
@@ -26565,7 +26565,7 @@ app.delete('/api/wallet/:id', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Social Media Banner GIF Generator â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Social Media Banner GIF Generator ─────────────────────────────────────────
 
 // List user's banners
 app.get('/api/banner/mine', requireAttorneyAuth, async (req, res) => {
@@ -26622,7 +26622,7 @@ app.post('/api/banner/generate', requireAttorneyAuth, async (req, res) => {
     const numFrames = speed === 'fast' ? 40 : speed === 'slow' ? 80 : 60;
     const fps = 15;
 
-    // Build display text: emoji prefix + message, repeated 3Ã— for seamless wrap
+    // Build display text: emoji prefix + message, repeated 3× for seamless wrap
     const displayText = (emoji ? emoji + ' ' : '') + message.trim();
     const escapedText = displayText.replace(/'/g, "\\'").replace(/"/g, '&quot;');
 
@@ -26758,7 +26758,7 @@ app.delete('/api/banner/:id', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Card Send Tracking â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Card Send Tracking ────────────────────────────────────────────────────────
 // Check if a phone number already got the card
 app.get('/api/teacher/card-check', requireAttorneyAuth, async (req, res) => {
   try {
@@ -26808,7 +26808,7 @@ app.get('/api/teacher/card-sends', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// Scan a physical business card photo â†’ extract contact info
+// Scan a physical business card photo → extract contact info
 app.post('/api/teacher/scan-card', requireAttorneyAuth, async (req, res) => {
   try {
     const { image_base64 = '', image_media_type = 'image/jpeg' } = req.body;
@@ -26831,14 +26831,14 @@ Return ONLY valid JSON (no markdown):
   "name": "Full name",
   "title": "Job title or role",
   "firm": "Company or firm name",
-  "phone": "Phone number(s) â€” main number first",
+  "phone": "Phone number(s) — main number first",
   "email": "Email address",
   "website": "Website URL",
   "address": "Full address if visible",
   "linkedin": "LinkedIn URL or username if visible",
   "other_phones": ["any additional phone numbers"],
   "notes": "Anything else on the card worth noting",
-  "confidence": "high|medium|low â€” how clearly you could read the card"
+  "confidence": "high|medium|low — how clearly you could read the card"
 }` }
           ]
         }],
@@ -26887,7 +26887,7 @@ app.post('/api/teacher/profile-vault', requireAttorneyAuth, async (req, res) => 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Max Teacher: fill out a form using stored profile data â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Teacher: fill out a form using stored profile data ────────────────────
 app.post('/api/teacher/fill-form', requireAttorneyAuth, async (req, res) => {
   try {
     const { form_description = '', image_base64 = '', image_media_type = 'image/jpeg' } = req.body;
@@ -26962,7 +26962,7 @@ Return ONLY valid JSON (no markdown):
   "fields": [
     {
       "field_name": "Name of the field on the form",
-      "value": "What to write â€” use stored info. Empty string if not available.",
+      "value": "What to write — use stored info. Empty string if not available.",
       "instruction": "Exactly where this field is on the form and what to type"
     }
   ],
@@ -26995,7 +26995,7 @@ Return ONLY valid JSON (no markdown):
   "fields": [
     {
       "field_name": "Name of the field",
-      "value": "What to write â€” use stored info. Empty string if not available.",
+      "value": "What to write — use stored info. Empty string if not available.",
       "instruction": "Plain simple instruction for where to find this field and what to type"
     }
   ],
@@ -27065,7 +27065,7 @@ app.delete('/api/teacher/notes/:id', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Max Teacher: ask anything (voice Q&A with Brantvale data context) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Teacher: ask anything (voice Q&A with Brantvale data context) ──────────
 app.post('/api/teacher/ask', requireAttorneyAuth, async (req, res) => {
   try {
     const { question } = req.body;
@@ -27076,7 +27076,7 @@ app.post('/api/teacher/ask', requireAttorneyAuth, async (req, res) => {
     const clientToken = req.attorney.client_token;
     const todayStr    = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 
-    // â”€â”€ Business builder Q&A: one question at a time â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── Business builder Q&A: one question at a time ──────────────────────────
     const activeConv = bizConvStore.get(attyToken);
     if (activeConv && activeConv.phase === 'asking' && (Date.now() - activeConv.startedAt) < 1800000) {
       // Store this answer
@@ -27097,7 +27097,7 @@ app.post('/api/teacher/ask', requireAttorneyAuth, async (req, res) => {
         });
       }
 
-      // All questions answered â€” run the build
+      // All questions answered — run the build
       bizConvStore.delete(attyToken);
       const userName2 = req.attorney?.name?.split(' ')[0] || 'Shanon';
       const answersText = BIZ_QUESTIONS.map((q2, i) => `Q: ${q2.spoken}\nA: ${activeConv.answers[q2.key] || '(not answered)'}`).join('\n\n');
@@ -27111,7 +27111,7 @@ ${answersText}
 Original idea: "${activeConv.idea || 'any good online business'}"
 
 CONSTRAINTS:
-- Has NOT passed the bar exam â€” ZERO law practice, ZERO legal advice
+- Has NOT passed the bar exam — ZERO law practice, ZERO legal advice
 - CAN do: notary signing agent, paralegal document prep, virtual assistant, content creation, courses, bookkeeping, social media management, resume writing, grant writing, copywriting, digital products, tutoring
 - 100% online, solo-operable from home, startup cost under $500
 
@@ -27122,10 +27122,10 @@ Return ONLY valid JSON (no markdown fences, no text outside the JSON):
   "businessName": "Official business name",
   "businessType": "Category (e.g. Freelance Service, Digital Products, Online Course)",
   "tagline": "One punchy tagline under 10 words",
-  "spoken": "2-3 sentences Max says aloud â€” name the business, explain why it fits their exact answers, and state realistic income in 90 days. Exciting and direct.",
+  "spoken": "2-3 sentences Max says aloud — name the business, explain why it fits their exact answers, and state realistic income in 90 days. Exciting and direct.",
   "whyThisBusiness": "2 sentences: why this business matches their specific skills, budget, available hours, and device preference",
   "estimatedIncome": "Realistic income range within 90 days (e.g. $1,500-$4,000/month)",
-  "startupCost": "Total startup cost with exact breakdown (e.g. $0 â€” Canva free, Google free)",
+  "startupCost": "Total startup cost with exact breakdown (e.g. $0 — Canva free, Google free)",
   "steps": [
     {"step": 1, "title": "Title", "action": "Exactly what to do with real platform names and specific details", "url": "https://real-platform.com", "timeframe": "Day 1", "cost": "$0"},
     {"step": 2, "title": "Title", "action": "...", "url": "https://...", "timeframe": "Day 1-2", "cost": "$0"},
@@ -27141,7 +27141,7 @@ Return ONLY valid JSON (no markdown fences, no text outside the JSON):
   "tools": [
     {"name": "Tool name", "purpose": "Specific role in this business", "url": "https://...", "cost": "Free / $X/mo"}
   ],
-  "firstClients": "Very specific 2-week plan to land first 3 paying clients â€” name exact platforms, Facebook groups, or outreach scripts with real URLs"
+  "firstClients": "Very specific 2-week plan to land first 3 paying clients — name exact platforms, Facebook groups, or outreach scripts with real URLs"
 }`;
       let rawText2 = '';
       for (let attempt = 0; attempt < 3; attempt++) {
@@ -27176,7 +27176,7 @@ Return ONLY valid JSON (no markdown fences, no text outside the JSON):
       if (!p2.spoken) p2.spoken = `Your business plan is ready! Check the details below.`;
       return res.json(p2);
     }
-    // â”€â”€ End business builder Phase 2 â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── End business builder Phase 2 ───────────────────────────────────────────
 
     // Gather contextual data in parallel
     const [leadsRes, solRes, revenueRes, memoriesRes] = await Promise.allSettled([
@@ -27212,15 +27212,15 @@ Return ONLY valid JSON (no markdown fences, no text outside the JSON):
 
     const systemPrompt = `${MAX_BRAIN_SYSTEM}
 
-â”â” ASSISTANT ROLE â”â”
+━━ ASSISTANT ROLE ━━
 You are Max, a sharp problem-solving assistant for ${req.attorney.name || 'Shanon'}. Today is ${todayStr}.
 
 COMMUNICATION RULES:
-- Very simple, clear, everyday words â€” like talking to a smart friend
-- Warm, direct, confident â€” never wishy-washy
-- If you genuinely don't know something, say so â€” never guess
+- Very simple, clear, everyday words — like talking to a smart friend
+- Warm, direct, confident — never wishy-washy
+- If you genuinely don't know something, say so — never guess
 - For math: always calculate and show the number
-- Spoken answer: concise, natural-sounding (3-5 sentences max â€” read aloud)
+- Spoken answer: concise, natural-sounding (3-5 sentences max — read aloud)
 - Display answer: can be longer with numbered steps, warnings, structured detail
 
 BRANTVALE CASE DATA:
@@ -27237,7 +27237,7 @@ THINGS TO REMEMBER:
 ${memories.map(m => `- ${m.memory}`).join('\n') || 'Nothing saved yet'}
 
 Return ONLY valid JSON:
-{"spoken": "answer read aloud â€” clear, direct, 3-5 sentences max", "display": "fuller written response â€” steps, warnings, detail â€” only include if it meaningfully adds to what was spoken"}`;
+{"spoken": "answer read aloud — clear, direct, 3-5 sentences max", "display": "fuller written response — steps, warnings, detail — only include if it meaningfully adds to what was spoken"}`;
 
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
@@ -27261,7 +27261,7 @@ Return ONLY valid JSON:
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Max Teacher: build a business â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Teacher: build a business ────────────────────────────────────────────
 // Helper: run Anthropic API with web-search tool loop
 async function callWithWebSearch(systemPrompt, userContent, maxTokens = 10000) {
   const messages = [{ role: 'user', content: userContent }];
@@ -27295,23 +27295,23 @@ async function callWithWebSearch(systemPrompt, userContent, maxTokens = 10000) {
       continue;
     }
 
-    // Any other stop reason â€” return text if present
+    // Any other stop reason — return text if present
     return d.content?.find(b => b.type === 'text')?.text || '';
   }
   throw new Error('Max search rounds exceeded');
 }
 
 const BIZ_QUESTIONS = [
-  { key: 'skills',    spoken: 'What skills do you already have? Think about anything you do well â€” at work, at home, or as a hobby.' },
-  { key: 'budget',    spoken: 'How much can you spend to start? Zero dollars is totally fine â€” just be honest.' },
+  { key: 'skills',    spoken: 'What skills do you already have? Think about anything you do well — at work, at home, or as a hobby.' },
+  { key: 'budget',    spoken: 'How much can you spend to start? Zero dollars is totally fine — just be honest.' },
   { key: 'hours',     spoken: 'How many hours per week can you realistically work on this?' },
   { key: 'device',    spoken: 'Do you work mainly on your phone, mainly on a computer, or both?' },
   { key: 'camera',    spoken: 'Are you comfortable being on camera, or do you prefer working behind the scenes?' },
-  { key: 'type',      spoken: 'What appeals to you more â€” selling products, providing a service, creating software, or selling information like courses or ebooks?' },
+  { key: 'type',      spoken: 'What appeals to you more — selling products, providing a service, creating software, or selling information like courses or ebooks?' },
   { key: 'timeline',  spoken: 'Are you looking for money coming in fast within a few weeks, or are you okay building something that takes a few months but lasts longer?' },
 ];
 
-// â”€â”€ Write Step 1 Content â€” pre-written copy-paste fields for the first action â”€â”€
+// ── Write Step 1 Content — pre-written copy-paste fields for the first action ──
 app.post('/api/teacher/write-step1', requireAttorneyAuth, async (req, res) => {
   if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
   const { businessName, businessType, tagline, step } = req.body;
@@ -27321,14 +27321,14 @@ app.post('/api/teacher/write-step1', requireAttorneyAuth, async (req, res) => {
 
   const prompt = `You are Max, an expert business setup assistant.
 
-Shanon is launching: "${businessName}" â€” ${businessType}${tagline ? `. Tagline: "${tagline}"` : ''}.
+Shanon is launching: "${businessName}" — ${businessType}${tagline ? `. Tagline: "${tagline}"` : ''}.
 
-Her Step 1: "${step.title}" â€” ${step.action}
+Her Step 1: "${step.title}" — ${step.action}
 Platform: ${platform || 'the platform'}
 
 Write EVERYTHING she needs to complete this step right now. She reads with difficulty and is not tech-savvy. Be simple, warm, specific.
 
-For each field on the platform, give her the exact text to paste. No instructions about what to do â€” just what to paste and where.
+For each field on the platform, give her the exact text to paste. No instructions about what to do — just what to paste and where.
 
 Return ONLY valid JSON (no markdown):
 {
@@ -27339,7 +27339,7 @@ Return ONLY valid JSON (no markdown):
     { "label": "Service Title", "where": "When you create your first service or gig, the title field", "content": "exact title to paste" },
     { "label": "Service Description", "where": "The description box for your service", "content": "full description to paste" },
     { "label": "Keywords / Tags", "where": "Tags or search keywords field", "content": "keyword1, keyword2, keyword3, keyword4, keyword5" },
-    { "label": "Your Starting Price", "where": "Pricing â€” set your first package at this amount", "content": "$XX" }
+    { "label": "Your Starting Price", "where": "Pricing — set your first package at this amount", "content": "$XX" }
   ],
   "spoken": "I wrote everything for you. Open the website, find each field, and paste what I wrote. Start with your headline at the top of your profile."
 }`;
@@ -27387,35 +27387,35 @@ app.post('/api/teacher/build-business', requireAttorneyAuth, async (req, res) =>
 
   const systemPrompt = `You are Max, a strategic business analyst and builder for ${userName} Williams in ${todayStr}.
 
-HARD CONSTRAINTS â€” never violate these:
-- ${userName} has NOT passed the bar exam â€” ZERO law practice, zero legal advice
+HARD CONSTRAINTS — never violate these:
+- ${userName} has NOT passed the bar exam — ZERO law practice, zero legal advice
 - She CAN do: notary signing agent, paralegal document preparation (docs only, not advice), virtual assistant, content creation, online courses, bookkeeping, social media management, resume writing, grant writing, copywriting, proofreading, translation, digital products, online tutoring, etc.
 - Startup budget: under $500
 - Must be 100% online, solo-operable from home, no employees needed
 
 YOUR PROCESS:
-STEP 1 â€” Search the web. Use all 8 searches to research:
-  â€¢ What online businesses/services are people looking for right now that nobody is providing well
-  â€¢ What is trending on TikTok, Instagram, YouTube for side hustles and freelance work
-  â€¢ What freelance services have high demand and low competition currently
-  â€¢ What do small businesses and entrepreneurs need but can't find
-  â€¢ What market gaps exist in the current online service economy
-  ${idea ? `â€¢ Also specifically research: "${idea}" to see if there's a market for it` : ''}
-  Be thorough â€” search multiple angles, look at what's trending, what's saturated, and what's missing.
+STEP 1 — Search the web. Use all 8 searches to research:
+  • What online businesses/services are people looking for right now that nobody is providing well
+  • What is trending on TikTok, Instagram, YouTube for side hustles and freelance work
+  • What freelance services have high demand and low competition currently
+  • What do small businesses and entrepreneurs need but can't find
+  • What market gaps exist in the current online service economy
+  ${idea ? `• Also specifically research: "${idea}" to see if there's a market for it` : ''}
+  Be thorough — search multiple angles, look at what's trending, what's saturated, and what's missing.
 
-STEP 2 â€” Evaluate exactly 4 business candidates based on your research. Score each:
-  â€¢ demand (1-10): real consumer/business demand you found evidence for
-  â€¢ competition (1-10): how crowded is this market (LOWER = less competition = better opportunity)
-  â€¢ income (1-10): realistic income potential within 90 days
-  â€¢ gap: the specific hole in the market â€” what are people actively searching for but not finding
+STEP 2 — Evaluate exactly 4 business candidates based on your research. Score each:
+  • demand (1-10): real consumer/business demand you found evidence for
+  • competition (1-10): how crowded is this market (LOWER = less competition = better opportunity)
+  • income (1-10): realistic income potential within 90 days
+  • gap: the specific hole in the market — what are people actively searching for but not finding
 
-STEP 3 â€” Pick the winner: best combination of high demand + low competition + clear gap + suits ${userName}.
+STEP 3 — Pick the winner: best combination of high demand + low competition + clear gap + suits ${userName}.
 
-STEP 4 â€” Build the complete plan. Generate a professional working HTML website. Provide 10 specific, actionable steps with real URLs.
+STEP 4 — Build the complete plan. Generate a professional working HTML website. Provide 10 specific, actionable steps with real URLs.
 
 Return ONLY valid JSON (no markdown fences, no text outside the JSON):
 {
-  "marketResearch": "3-4 sentences summarizing what you found: what's trending, what's saturated, and specifically what gap the winner fills â€” cite what people are actually searching for",
+  "marketResearch": "3-4 sentences summarizing what you found: what's trending, what's saturated, and specifically what gap the winner fills — cite what people are actually searching for",
   "searchedTopics": ["topic 1 you searched", "topic 2", "topic 3", "topic 4"],
   "candidates": [
     {
@@ -27433,16 +27433,16 @@ Return ONLY valid JSON (no markdown fences, no text outside the JSON):
     { ... candidate 4 ... }
   ],
   "winnerIndex": 0,
-  "winnerReason": "Specific reason this one wins over the others â€” reference demand score, competition gap, and what ${userName}'s background gives her an edge",
+  "winnerReason": "Specific reason this one wins over the others — reference demand score, competition gap, and what ${userName}'s background gives her an edge",
   "businessName": "Official business name",
   "businessType": "Category",
   "tagline": "One line tagline under 10 words",
-  "spoken": "2-3 sentences Max will say aloud â€” name the business, the specific market gap it fills, and realistic income. Exciting and direct.",
+  "spoken": "2-3 sentences Max will say aloud — name the business, the specific market gap it fills, and realistic income. Exciting and direct.",
   "whyThisBusiness": "2 sentences: why this fits ${userName} perfectly based on what you found in the market research",
   "estimatedIncome": "Realistic income range within 90 days (e.g. $2,000-$5,000/month)",
   "startupCost": "Total startup cost with exact breakdown",
   "steps": [
-    {"step": 1, "title": "Title", "action": "Exactly what to do â€” specific and actionable with real platform names", "url": "https://real-platform.com", "timeframe": "Day 1", "cost": "$0"},
+    {"step": 1, "title": "Title", "action": "Exactly what to do — specific and actionable with real platform names", "url": "https://real-platform.com", "timeframe": "Day 1", "cost": "$0"},
     {"step": 2, "title": "Title", "action": "...", "url": "https://...", "timeframe": "Day 1-2", "cost": "$X"},
     {"step": 3, "title": "Title", "action": "...", "url": "https://...", "timeframe": "Day 2-3", "cost": "$X"},
     {"step": 4, "title": "Title", "action": "...", "url": "https://...", "timeframe": "Day 3-5", "cost": "$X"},
@@ -27456,14 +27456,14 @@ Return ONLY valid JSON (no markdown fences, no text outside the JSON):
   "tools": [
     {"name": "Tool name", "purpose": "Specific role in this business", "url": "https://...", "cost": "Free / $X/mo"}
   ],
-  "firstClients": "Very specific 2-week plan to land first 3 paying clients â€” name exact platforms, groups, or outreach methods with real URLs",
+  "firstClients": "Very specific 2-week plan to land first 3 paying clients — name exact platforms, groups, or outreach methods with real URLs",
   "websiteHtml": "Complete self-contained HTML website: nav + hero with CTA + services section + about + contact form + footer. All CSS inline in <style> tag. No external links, no CDNs, no Google Fonts. Professional design specific to this business. Must start with <!DOCTYPE html>."
 }`;
 
   try {
     const userMsg = idea
       ? `Research the market and build a business for me. My idea is: "${idea}". If it's viable and legal for me, build that. If not, find the closest good alternative based on what the market actually needs right now.`
-      : `Research the market â€” search websites, social media trends, what people are searching for but can't find â€” then pick and build the best online business for me based on actual market gaps you discover.`;
+      : `Research the market — search websites, social media trends, what people are searching for but can't find — then pick and build the best online business for me based on actual market gaps you discover.`;
 
     let rawText;
     try {
@@ -27519,7 +27519,7 @@ Return ONLY valid JSON (no markdown fences, no text outside the JSON):
   }
 });
 
-// â”€â”€ Max Teacher: call script generator â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Teacher: call script generator ───────────────────────────────────────
 app.post('/api/teacher/call-script', requireAttorneyAuth, async (req, res) => {
   try {
     const { lead_name = '', case_type = '', context = '', goal = 'check in on the case' } = req.body;
@@ -27560,7 +27560,7 @@ Return ONLY valid JSON:
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Max Teacher: read a document aloud â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Teacher: read a document aloud ───────────────────────────────────────
 app.post('/api/teacher/read-doc', requireAttorneyAuth, async (req, res) => {
   try {
     const { image_b64, media_type = 'image/jpeg' } = req.body;
@@ -27583,7 +27583,7 @@ app.post('/api/teacher/read-doc', requireAttorneyAuth, async (req, res) => {
 Return ONLY valid JSON (no markdown):
 {
   "full_text": "Everything written on the document, word for word",
-  "summary": "2-3 simple friendly sentences explaining what this document is about and what the person needs to know or do â€” use very simple plain words",
+  "summary": "2-3 simple friendly sentences explaining what this document is about and what the person needs to know or do — use very simple plain words",
   "action_needed": "If the document requires the person to do something, say what it is in one short simple sentence. If nothing is needed, leave this empty.",
   "doc_type": "What kind of document this is (e.g. court notice, bill, letter, contract, etc.)"
 }` }
@@ -27603,7 +27603,7 @@ Return ONLY valid JSON (no markdown):
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Max Teacher: morning briefing â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Teacher: morning briefing ────────────────────────────────────────────
 app.get('/api/teacher/morning-briefing', requireAttorneyAuth, async (req, res) => {
   try {
     if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
@@ -27653,10 +27653,10 @@ app.get('/api/teacher/morning-briefing', requireAttorneyAuth, async (req, res) =
         ? `New leads in the last 24 hours (${newLeads.length}): ${newLeads.map(l => `${l.caller_name || 'Unknown'} (${l.case_type || 'Unknown type'}, score ${l.ai_score || '?'})`).join('; ')}.`
         : 'No new leads in the last 24 hours.',
       solItems.length > 0
-        ? `URGENT â€” Statute of limitations deadlines coming up: ${solItems.map(s => `${s.caller_name || 'Case'} â€” ${s.days_remaining} days left (${new Date(s.deadline_date).toLocaleDateString()})`).join('; ')}.`
+        ? `URGENT — Statute of limitations deadlines coming up: ${solItems.map(s => `${s.caller_name || 'Case'} — ${s.days_remaining} days left (${new Date(s.deadline_date).toLocaleDateString()})`).join('; ')}.`
         : 'No urgent SOL deadlines in the next 30 days.',
       milestones.length > 0
-        ? `Case milestones due soon: ${milestones.map(m => `${m.caller_name || 'Case'} â€” ${m.title} due ${new Date(m.due_date).toLocaleDateString()}`).join('; ')}.`
+        ? `Case milestones due soon: ${milestones.map(m => `${m.caller_name || 'Case'} — ${m.title} due ${new Date(m.due_date).toLocaleDateString()}`).join('; ')}.`
         : 'No case milestones due this week.',
     ].join(' ');
 
@@ -27666,11 +27666,11 @@ Give them a short friendly spoken morning briefing based on this information:
 ${context}
 
 Rules:
-- Use very simple, clear words â€” like talking to a friend
+- Use very simple, clear words — like talking to a friend
 - Mention the most urgent things first (SOL deadlines are most important)
 - Be warm and encouraging
 - Keep it under 6 sentences total
-- Speak like you're talking, not writing â€” short sentences
+- Speak like you're talking, not writing — short sentences
 - End with one encouraging word
 
 Return ONLY valid JSON: {"spoken": "the full briefing text to be read aloud", "urgent_count": number_of_urgent_items}`;
@@ -27692,7 +27692,7 @@ Return ONLY valid JSON: {"spoken": "the full briefing text to be read aloud", "u
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Max Teacher: write and proofread â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Teacher: write and proofread ────────────────────────────────────────
 app.post('/api/teacher/write', requireAttorneyAuth, async (req, res) => {
   try {
     const { mode = 'write', text = '', topic = '', type = 'email', audience = 'client' } = req.body;
@@ -27704,7 +27704,7 @@ app.post('/api/teacher/write', requireAttorneyAuth, async (req, res) => {
     if (mode === 'proofread') {
       if (!text?.trim()) return res.status(400).json({ error: 'Text to proofread required' });
       prompt = `You are Max, a helpful assistant for a law firm. Proofread the following text.
-Use very simple, plain language to explain your corrections â€” assume the user may have difficulty reading.
+Use very simple, plain language to explain your corrections — assume the user may have difficulty reading.
 ${langInstruction}
 
 Text to proofread:
@@ -27756,7 +27756,7 @@ Return ONLY valid JSON (no markdown):
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Max Teacher: math problem solver â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Teacher: math problem solver ──────────────────────────────────────────
 app.post('/api/teacher/math', requireAttorneyAuth, async (req, res) => {
   try {
     const { problem = '' } = req.body;
@@ -27764,7 +27764,7 @@ app.post('/api/teacher/math', requireAttorneyAuth, async (req, res) => {
     if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
 
     const prompt = `You are Max, a patient and friendly teacher. Solve this math problem step by step.
-Use very simple, plain words â€” assume the person finds math difficult.
+Use very simple, plain words — assume the person finds math difficult.
 Show every step clearly. Use plain numbers and short sentences.
 LANGUAGE DETECTION: Detect what language the problem is written in. Respond in that same language. Add "detected_language" (full name) and "detected_language_code" (ISO code) to your JSON.
 
@@ -27795,7 +27795,7 @@ Return ONLY valid JSON (no markdown):
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Max Teacher: business builder / online business advisor â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Teacher: business builder / online business advisor ──────────────────
 app.post('/api/teacher/business', requireAttorneyAuth, async (req, res) => {
   try {
     const { question = '', business_type = 'law firm', goal = '' } = req.body;
@@ -27809,23 +27809,23 @@ LANGUAGE DETECTION: Detect what language the user is writing in. Respond in that
 
 Question / Goal: ${q}
 
-Be their personal guide â€” tell them EXACTLY what to do, where to click, what to type, and which specific option to choose. Use very simple plain words. No jargon. Walk them through it like they've never done it before.
+Be their personal guide — tell them EXACTLY what to do, where to click, what to type, and which specific option to choose. Use very simple plain words. No jargon. Walk them through it like they've never done it before.
 
 When recommending tools or services, name the SPECIFIC best free or low-cost option (e.g. "Go to Google.com/business" not just "use Google"). Tell them exactly what button to press.
 
 Return ONLY valid JSON (no markdown):
 {
-  "answer": "Direct answer in 2-3 plain sentences â€” the core of what they need to know",
+  "answer": "Direct answer in 2-3 plain sentences — the core of what they need to know",
   "walkthrough": [
     {
       "step": 1,
       "title": "Short title of this step",
-      "instruction": "Exact thing to do â€” where to go, what to click, what to type. Be very specific.",
+      "instruction": "Exact thing to do — where to go, what to click, what to type. Be very specific.",
       "tip": "Optional: what to watch out for or the best option to pick"
     }
   ],
-  "best_buy": "If they need to purchase anything, the SPECIFIC best value option with price range â€” or 'Free' if no purchase needed",
-  "tools": ["Name of specific tool â€” what it does"],
+  "best_buy": "If they need to purchase anything, the SPECIFIC best value option with price range — or 'Free' if no purchase needed",
+  "tools": ["Name of specific tool — what it does"],
   "spoken": "2-sentence encouraging summary Max says out loud to get them started",
   "detected_language": "full language name",
   "detected_language_code": "ISO code"
@@ -27846,7 +27846,7 @@ Return ONLY valid JSON (no markdown):
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Max Teacher: study mode â€” generate quiz question â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Teacher: study mode — generate quiz question ─────────────────────────
 app.post('/api/teacher/study-question', requireAttorneyAuth, async (req, res) => {
   try {
     const { subject = 'math', grade = '5', topic = '', language = '' } = req.body;
@@ -27866,7 +27866,7 @@ Return ONLY valid JSON (no markdown):
   "question": "The quiz question",
   "hint": "A gentle hint if they get stuck (don't give away the answer)",
   "correct_answer": "The correct answer",
-  "spoken": "Say this question out loud in a friendly teacher voice â€” just the question, no extras",
+  "spoken": "Say this question out loud in a friendly teacher voice — just the question, no extras",
   "detected_language": "full language name used",
   "detected_language_code": "ISO code"
 }`;
@@ -27886,7 +27886,7 @@ Return ONLY valid JSON (no markdown):
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Max Teacher: study mode â€” check answer â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Teacher: study mode — check answer ────────────────────────────────────
 app.post('/api/teacher/study-check', requireAttorneyAuth, async (req, res) => {
   try {
     const { question = '', correct_answer = '', student_answer = '' } = req.body;
@@ -27900,14 +27900,14 @@ Question: ${question}
 Correct answer: ${correct_answer}
 Student's answer: ${student_answer}
 
-Grade the answer. Be encouraging and kind â€” not harsh. Use very simple plain words.
+Grade the answer. Be encouraging and kind — not harsh. Use very simple plain words.
 
 Return ONLY valid JSON (no markdown):
 {
   "correct": true or false,
-  "feedback": "Friendly 1-2 sentence response â€” praise if right, gently explain if wrong",
+  "feedback": "Friendly 1-2 sentence response — praise if right, gently explain if wrong",
   "explanation": "If wrong: a simple plain explanation of the correct answer. If right: empty string.",
-  "spoken": "Say this feedback out loud in an encouraging teacher voice â€” 1-2 sentences max",
+  "spoken": "Say this feedback out loud in an encouraging teacher voice — 1-2 sentences max",
   "detected_language": "full language name",
   "detected_language_code": "ISO code"
 }`;
@@ -27927,7 +27927,7 @@ Return ONLY valid JSON (no markdown):
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Max Teacher: detect language â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Teacher: detect language ──────────────────────────────────────────────
 app.post('/api/teacher/detect-language', requireAttorneyAuth, async (req, res) => {
   try {
     const { text = '' } = req.body;
@@ -27958,7 +27958,7 @@ Text: """${text}"""`;
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Max Teacher: marketing advisor â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Teacher: marketing advisor ───────────────────────────────────────────
 app.post('/api/teacher/marketing', requireAttorneyAuth, async (req, res) => {
   try {
     const { question = '', business_type = 'law firm' } = req.body;
@@ -27970,7 +27970,7 @@ LANGUAGE DETECTION: Detect what language the user is writing in. Respond in that
 
 Marketing question: ${question}
 
-Give them specific, actionable marketing advice. Name exact tools, platforms, strategies, and prices. Use very simple plain words â€” no jargon. Tell them EXACTLY what to do, step by step.
+Give them specific, actionable marketing advice. Name exact tools, platforms, strategies, and prices. Use very simple plain words — no jargon. Tell them EXACTLY what to do, step by step.
 
 Cover relevant areas from: social media, Google ads, SEO, email marketing, content marketing, local ads, referrals, reviews, branding, website, video marketing, paid vs free strategies.
 
@@ -27980,13 +27980,13 @@ Return ONLY valid JSON (no markdown):
   "strategy": [
     {
       "channel": "e.g. Google Business Profile, Instagram, Email",
-      "action": "Exact thing to do right now â€” be specific about where to go and what to click",
+      "action": "Exact thing to do right now — be specific about where to go and what to click",
       "cost": "Free | $X/month | $X one-time",
       "impact": "high|medium|low",
       "tip": "One key thing to know about this channel"
     }
   ],
-  "quick_wins": ["One fast thing they can do today â€” be very specific"],
+  "quick_wins": ["One fast thing they can do today — be very specific"],
   "best_buy": "The single best paid marketing investment for their type of business with estimated cost",
   "avoid": "One common marketing mistake to avoid in plain words",
   "spoken": "2-sentence encouraging summary Max says out loud",
@@ -28008,7 +28008,7 @@ Return ONLY valid JSON (no markdown):
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Max Teacher: trading & investing advisor â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Teacher: trading & investing advisor ──────────────────────────────────
 app.post('/api/teacher/trading', requireAttorneyAuth, async (req, res) => {
   try {
     const { question = '' } = req.body;
@@ -28031,10 +28031,10 @@ Return ONLY valid JSON (no markdown):
   "key_terms": [
     { "term": "Term name", "meaning": "Plain words definition a beginner would understand" }
   ],
-  "steps": ["If they asked how to do something, exact steps â€” what app/site to use, what to click"],
+  "steps": ["If they asked how to do something, exact steps — what app/site to use, what to click"],
   "risks": "Plain-words explanation of the main risk to understand here",
   "beginner_tip": "One piece of advice specifically for someone just starting out",
-  "disclaimer": "Brief educational-only reminder â€” not financial advice",
+  "disclaimer": "Brief educational-only reminder — not financial advice",
   "spoken": "2-sentence plain summary Max says out loud",
   "detected_language": "full language name",
   "detected_language_code": "ISO code"
@@ -28054,7 +28054,7 @@ Return ONLY valid JSON (no markdown):
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Max Teacher: smart router â€” "what do you need?" â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Teacher: smart router — "what do you need?" ──────────────────────────
 app.post('/api/teacher/route', requireAttorneyAuth, async (req, res) => {
   try {
     const { text = '' } = req.body;
@@ -28069,32 +28069,32 @@ User said: "${text}"
 Your job is to figure out which of Max's tools to send them to, and what to pre-fill.
 
 Available tools:
-- "write" â€” write an email, letter, text, note, or summary for them
-- "proofread" â€” fix / proofread text they wrote
-- "math" â€” solve a math problem or calculation
-- "tutor" â€” explain a school subject question (not math, not a quiz)
-- "quiz" â€” quiz the user / study mode for a school subject
-- "business" â€” advice on growing/building their business online
-- "marketing" â€” marketing advice: social media, ads, SEO, email campaigns, branding
-- "trading" â€” trading and investing education: stocks, crypto, ETFs, forex, options
-- "social-media" â€” how to get views and grow followers on TikTok, Instagram, Facebook, YouTube
-- "video" â€” make and edit videos: script, filming tips, free editing apps, posting strategy
-- "artwork" â€” generate AI artwork or images from a description
-- "fax" â€” how to send a fax from your phone or computer using free services
-- "call-script" â€” write a script for a phone call
-- "briefing" â€” morning briefing (daily summary of leads and tasks)
-- "doc-reader" â€” read/analyze a document or paper
-- "fee-calc" â€” calculate attorney fee from a settlement
-- "compose" â€” compose and send an email or text message to someone
-- "memory" â€” remember something the user wants saved
-- "ask" â€” general question about their law firm, leads, or cases
+- "write" — write an email, letter, text, note, or summary for them
+- "proofread" — fix / proofread text they wrote
+- "math" — solve a math problem or calculation
+- "tutor" — explain a school subject question (not math, not a quiz)
+- "quiz" — quiz the user / study mode for a school subject
+- "business" — advice on growing/building their business online
+- "marketing" — marketing advice: social media, ads, SEO, email campaigns, branding
+- "trading" — trading and investing education: stocks, crypto, ETFs, forex, options
+- "social-media" — how to get views and grow followers on TikTok, Instagram, Facebook, YouTube
+- "video" — make and edit videos: script, filming tips, free editing apps, posting strategy
+- "artwork" — generate AI artwork or images from a description
+- "fax" — how to send a fax from your phone or computer using free services
+- "call-script" — write a script for a phone call
+- "briefing" — morning briefing (daily summary of leads and tasks)
+- "doc-reader" — read/analyze a document or paper
+- "fee-calc" — calculate attorney fee from a settlement
+- "compose" — compose and send an email or text message to someone
+- "memory" — remember something the user wants saved
+- "ask" — general question about their law firm, leads, or cases
 
 Pick the BEST tool. Extract any relevant pre-fill values from what they said.
 
 Return ONLY valid JSON (no markdown):
 {
   "tool": "one of the tool names above",
-  "spoken": "What Max says out loud in 1 friendly sentence â€” confirm what he's about to do. Say it in the user's language.",
+  "spoken": "What Max says out loud in 1 friendly sentence — confirm what he's about to do. Say it in the user's language.",
   "detected_language": "full language name",
   "detected_language_code": "ISO code",
   "params": {
@@ -28129,14 +28129,14 @@ Return ONLY valid JSON (no markdown):
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Max Teacher: explain a mistake and teach from it â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Teacher: explain a mistake and teach from it ─────────────────────────
 app.post('/api/teacher/explain-mistake', requireAttorneyAuth, async (req, res) => {
   try {
     const { error = '', context = '', what_user_did = '' } = req.body;
     if (!error?.trim() && !context?.trim()) return res.status(400).json({ error: 'Error or context required' });
     if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
 
-    const langHint = what_user_did?.trim() ? `The user wrote: "${what_user_did}" â€” detect that language and respond in it.` : '';
+    const langHint = what_user_did?.trim() ? `The user wrote: "${what_user_did}" — detect that language and respond in it.` : '';
     const prompt = `You are Max, a kind and patient teacher. The operator made a mistake or something went wrong.
 ${langHint}
 LANGUAGE DETECTION: Respond in the same language the user uses. Add "detected_language" (full name) and "detected_language_code" (ISO code) to your JSON. If no user text detected, use English.
@@ -28149,18 +28149,18 @@ Your job is to:
 1. Explain what went wrong in very simple plain words (no tech jargon)
 2. Tell them exactly how to fix it right now
 3. Give them a short lesson so they remember how to avoid this next time
-4. Be encouraging â€” mistakes are how we learn
+4. Be encouraging — mistakes are how we learn
 
 Use the simplest possible language. Assume the user finds reading difficult.
 
 Return ONLY valid JSON (no markdown):
 {
   "what_happened": "Simple 1-2 sentence plain explanation of what went wrong",
-  "reasoning": "Max's thinking â€” WHY did this happen? What caused it? Explain the 'why' behind the mistake in plain words so it makes sense. 2-3 sentences.",
-  "how_to_fix": "Exact step-by-step instructions to fix it right now â€” be very specific about where to click and what to type",
-  "lesson": "One short memorable sentence or rule they can carry forward â€” like a teacher's tip they'll remember",
-  "encouragement": "A brief friendly sentence to keep them going â€” be warm and specific",
-  "spoken": "What Max says out loud â€” combine what happened, why it happened, and how to fix it into 2-3 plain conversational sentences. End with encouragement.",
+  "reasoning": "Max's thinking — WHY did this happen? What caused it? Explain the 'why' behind the mistake in plain words so it makes sense. 2-3 sentences.",
+  "how_to_fix": "Exact step-by-step instructions to fix it right now — be very specific about where to click and what to type",
+  "lesson": "One short memorable sentence or rule they can carry forward — like a teacher's tip they'll remember",
+  "encouragement": "A brief friendly sentence to keep them going — be warm and specific",
+  "spoken": "What Max says out loud — combine what happened, why it happened, and how to fix it into 2-3 plain conversational sentences. End with encouragement.",
   "detected_language": "full language name",
   "detected_language_code": "ISO code"
 }`;
@@ -28181,7 +28181,7 @@ Return ONLY valid JSON (no markdown):
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Max Teacher: social media growth advisor â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Teacher: social media growth advisor ──────────────────────────────────
 app.post('/api/teacher/social-media', requireAttorneyAuth, async (req, res) => {
   try {
     const { question = '', platform = 'all', business_type = 'law firm' } = req.body;
@@ -28210,7 +28210,7 @@ Return ONLY valid JSON (no markdown):
     }
   ],
   "content_types": ["Video types, formats, or topics that get the most views right now"],
-  "hashtag_tip": "Specific hashtag strategy â€” how many, what kind, where to find them",
+  "hashtag_tip": "Specific hashtag strategy — how many, what kind, where to find them",
   "hook_formula": "How to start a video or post to grab attention in the first 3 seconds",
   "quick_wins": ["3 things they can do today to get more views"],
   "spoken": "2-sentence encouraging summary Max says out loud",
@@ -28232,7 +28232,7 @@ Return ONLY valid JSON (no markdown):
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Max Teacher: video creator / editor advisor â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Teacher: video creator / editor advisor ───────────────────────────────
 app.post('/api/teacher/video', requireAttorneyAuth, async (req, res) => {
   try {
     const { idea = '', goal = 'social media', style = 'talking head' } = req.body;
@@ -28246,16 +28246,16 @@ Video idea: ${idea}
 Goal: ${goal}
 Style: ${style}
 
-Write a complete video script AND production guide using only free tools. Be very specific â€” tell them exactly what to say, where to stand, what app to use, what button to press.
+Write a complete video script AND production guide using only free tools. Be very specific — tell them exactly what to say, where to stand, what app to use, what button to press.
 
 Return ONLY valid JSON (no markdown):
 {
-  "hook": "The exact first 3-5 seconds of the video â€” what to say or show to grab attention",
+  "hook": "The exact first 3-5 seconds of the video — what to say or show to grab attention",
   "script": [
     { "section": "Section name (Hook / Main Point / Call to Action)", "duration": "estimated seconds", "what_to_say": "Exact words or talking points", "visual": "What to show on screen" }
   ],
   "total_duration": "Estimated total video length",
-  "filming_tips": ["Specific tips for filming â€” lighting, angle, background, phone setup"],
+  "filming_tips": ["Specific tips for filming — lighting, angle, background, phone setup"],
   "free_editing_apps": [
     { "app": "App name", "platform": "iPhone/Android/Computer/All", "best_for": "What this app is best for", "how_to_use": "The key step to edit their video in this app" }
   ],
@@ -28281,7 +28281,7 @@ Return ONLY valid JSON (no markdown):
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Max Teacher: fax sender guide â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Teacher: fax sender guide ────────────────────────────────────────────
 app.post('/api/teacher/fax-guide', requireAttorneyAuth, async (req, res) => {
   try {
     const { fax_number = '', document_description = '', notes = '' } = req.body;
@@ -28295,7 +28295,7 @@ What they want to fax: ${document_description || 'not specified'}
 Any notes: ${notes || 'none'}
 
 Tell them EXACTLY how to send a fax for free from their phone or computer.
-Best free options: FaxZero (faxzero.com â€” 5 free faxes per day), HelloFax (free tier via Google Drive), or Google Voice for some carriers.
+Best free options: FaxZero (faxzero.com — 5 free faxes per day), HelloFax (free tier via Google Drive), or Google Voice for some carriers.
 
 Cover how to:
 1. Take a photo of a paper document OR use a digital file (PDF)
@@ -28315,7 +28315,7 @@ Return ONLY valid JSON (no markdown):
       "best_for": "When to use this one"
     }
   ],
-  "scan_tip": "How to turn a paper document into a photo/PDF using their phone camera â€” be very specific",
+  "scan_tip": "How to turn a paper document into a photo/PDF using their phone camera — be very specific",
   "fax_number_format": "How to format the fax number correctly (country code, area code, etc.)",
   "confirm_tip": "How to know the fax was sent successfully",
   "spoken": "2-sentence encouraging summary Max says out loud",
@@ -28337,7 +28337,7 @@ Return ONLY valid JSON (no markdown):
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Max Teacher: artwork creator â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Teacher: artwork creator ──────────────────────────────────────────────
 app.post('/api/teacher/artwork', requireAttorneyAuth, async (req, res) => {
   try {
     const { description = '', style = 'realistic', size = '1024x1024' } = req.body;
@@ -28399,94 +28399,94 @@ Return ONLY valid JSON (no markdown):
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ STICKER STORE â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── STICKER STORE ─────────────────────────────────────────────────────────────
 
 const STICKER_PACKS = [
   {
-    id: 'boss-moves', name: 'Boss Moves', emoji: 'ðŸ’¼',
+    id: 'boss-moves', name: 'Boss Moves', emoji: '💼',
     description: 'For professionals and entrepreneurs',
     color: '#7c3aed',
     stickers: [
-      { id: 'boss-1', name: 'Rocket Launch',   emoji: 'ðŸš€', prompt: 'rocket ship launching with sparkle stars, cute sticker art, thick black outline, flat design, white background, no text, no watermark' },
-      { id: 'boss-2', name: 'Gold Trophy',     emoji: 'ðŸ†', prompt: 'shiny gold trophy cup with star on top, cute sticker art, thick black outline, flat design, white background, no text' },
-      { id: 'boss-3', name: 'Money Bag',       emoji: 'ðŸ’°', prompt: 'green money bag with dollar sign, cute sticker art, thick black outline, flat illustration, white background, no text' },
-      { id: 'boss-4', name: 'Crown Boss',      emoji: 'ðŸ‘‘', prompt: 'golden crown with colorful gems, cute sticker art, thick black outline, flat design, white background, no text' },
-      { id: 'boss-5', name: 'Fire Power',      emoji: 'ðŸ”¥', prompt: 'orange red flame fire, cute sticker art, thick black outline, flat design, white background, no text' },
-      { id: 'boss-6', name: 'Handshake Deal',  emoji: 'ðŸ¤', prompt: 'two hands shaking deal, cute sticker art, thick black outline, flat illustration, white background, no text' },
-      { id: 'boss-7', name: 'Lightning Bolt',  emoji: 'âš¡', prompt: 'yellow lightning bolt with stars, cute sticker art, thick black outline, flat design, white background, no text' },
-      { id: 'boss-8', name: 'Thumbs Up',       emoji: 'ðŸ‘', prompt: 'thumbs up hand gesture, cute sticker art, thick black outline, flat illustration, white background, no text' },
+      { id: 'boss-1', name: 'Rocket Launch',   emoji: '🚀', prompt: 'rocket ship launching with sparkle stars, cute sticker art, thick black outline, flat design, white background, no text, no watermark' },
+      { id: 'boss-2', name: 'Gold Trophy',     emoji: '🏆', prompt: 'shiny gold trophy cup with star on top, cute sticker art, thick black outline, flat design, white background, no text' },
+      { id: 'boss-3', name: 'Money Bag',       emoji: '💰', prompt: 'green money bag with dollar sign, cute sticker art, thick black outline, flat illustration, white background, no text' },
+      { id: 'boss-4', name: 'Crown Boss',      emoji: '👑', prompt: 'golden crown with colorful gems, cute sticker art, thick black outline, flat design, white background, no text' },
+      { id: 'boss-5', name: 'Fire Power',      emoji: '🔥', prompt: 'orange red flame fire, cute sticker art, thick black outline, flat design, white background, no text' },
+      { id: 'boss-6', name: 'Handshake Deal',  emoji: '🤝', prompt: 'two hands shaking deal, cute sticker art, thick black outline, flat illustration, white background, no text' },
+      { id: 'boss-7', name: 'Lightning Bolt',  emoji: '⚡', prompt: 'yellow lightning bolt with stars, cute sticker art, thick black outline, flat design, white background, no text' },
+      { id: 'boss-8', name: 'Thumbs Up',       emoji: '👍', prompt: 'thumbs up hand gesture, cute sticker art, thick black outline, flat illustration, white background, no text' },
     ],
   },
   {
-    id: 'legal-eagles', name: 'Legal Eagles', emoji: 'âš–ï¸',
+    id: 'legal-eagles', name: 'Legal Eagles', emoji: '⚖️',
     description: 'Attorney and legal themed stickers',
     color: '#1d4ed8',
     stickers: [
-      { id: 'law-1', name: 'Scales of Justice', emoji: 'âš–ï¸', prompt: 'golden scales of justice balanced, cute sticker art, thick black outline, flat design, white background, no text' },
-      { id: 'law-2', name: 'Power Gavel',       emoji: 'ðŸ”¨', prompt: 'wooden judge gavel with impact stars, cute sticker art, thick black outline, flat design, white background, no text' },
-      { id: 'law-3', name: 'Law Books',         emoji: 'ðŸ“š', prompt: 'stack of colorful law books, cute sticker art, thick black outline, flat illustration, white background, no text' },
-      { id: 'law-4', name: 'Victory Check',     emoji: 'âœ…', prompt: 'green checkmark with star burst, cute sticker art, thick black outline, flat design, white background, no text' },
-      { id: 'law-5', name: 'Shield Guard',      emoji: 'ðŸ›¡ï¸', prompt: 'blue shield with gold star, cute sticker art, thick black outline, flat design, white background, no text' },
-      { id: 'law-6', name: 'Briefcase Pro',     emoji: 'ðŸ’¼', prompt: 'brown leather briefcase with lock clasp, cute sticker art, thick black outline, flat illustration, white background, no text' },
+      { id: 'law-1', name: 'Scales of Justice', emoji: '⚖️', prompt: 'golden scales of justice balanced, cute sticker art, thick black outline, flat design, white background, no text' },
+      { id: 'law-2', name: 'Power Gavel',       emoji: '🔨', prompt: 'wooden judge gavel with impact stars, cute sticker art, thick black outline, flat design, white background, no text' },
+      { id: 'law-3', name: 'Law Books',         emoji: '📚', prompt: 'stack of colorful law books, cute sticker art, thick black outline, flat illustration, white background, no text' },
+      { id: 'law-4', name: 'Victory Check',     emoji: '✅', prompt: 'green checkmark with star burst, cute sticker art, thick black outline, flat design, white background, no text' },
+      { id: 'law-5', name: 'Shield Guard',      emoji: '🛡️', prompt: 'blue shield with gold star, cute sticker art, thick black outline, flat design, white background, no text' },
+      { id: 'law-6', name: 'Briefcase Pro',     emoji: '💼', prompt: 'brown leather briefcase with lock clasp, cute sticker art, thick black outline, flat illustration, white background, no text' },
     ],
   },
   {
-    id: 'teen-fire', name: 'Teen Fire', emoji: 'âš¡',
-    description: 'Youth energy â€” express yourself',
+    id: 'teen-fire', name: 'Teen Fire', emoji: '⚡',
+    description: 'Youth energy — express yourself',
     color: '#dc2626',
     stickers: [
-      { id: 'teen-1', name: 'Cool Shades',   emoji: 'ðŸ˜Ž', prompt: 'cool face wearing sunglasses smiling, kawaii sticker art, thick black outline, flat cartoon, white background, no text' },
-      { id: 'teen-2', name: 'Peace Out',     emoji: 'âœŒï¸', prompt: 'peace sign hand gesture with rainbow colors, cute sticker art, thick black outline, flat design, white background, no text' },
-      { id: 'teen-3', name: 'Shooting Star', emoji: 'â­', prompt: 'shooting star with sparkle trail, cute sticker art, thick black outline, yellow gold, flat design, white background, no text' },
-      { id: 'teen-4', name: 'Rainbow Heart', emoji: 'ðŸŒˆ', prompt: 'rainbow inside a heart shape, cute sticker art, thick black outline, colorful, flat design, white background, no text' },
-      { id: 'teen-5', name: 'Magic Wand',    emoji: 'âœ¨', prompt: 'magic wand with sparkles and stars, cute sticker art, thick black outline, purple, flat design, white background, no text' },
-      { id: 'teen-6', name: 'Flex Muscle',   emoji: 'ðŸ’ª', prompt: 'flexing bicep arm muscle, cute sticker art, thick black outline, flat cartoon, white background, no text' },
-      { id: 'teen-7', name: 'Ghost Chill',   emoji: 'ðŸ‘»', prompt: 'cute friendly ghost with big eyes smiling, kawaii sticker art, thick black outline, flat design, white background, no text' },
-      { id: 'teen-8', name: 'Crystal Ball',  emoji: 'ðŸ”®', prompt: 'purple crystal ball with stars inside, cute sticker art, thick black outline, flat illustration, white background, no text' },
+      { id: 'teen-1', name: 'Cool Shades',   emoji: '😎', prompt: 'cool face wearing sunglasses smiling, kawaii sticker art, thick black outline, flat cartoon, white background, no text' },
+      { id: 'teen-2', name: 'Peace Out',     emoji: '✌️', prompt: 'peace sign hand gesture with rainbow colors, cute sticker art, thick black outline, flat design, white background, no text' },
+      { id: 'teen-3', name: 'Shooting Star', emoji: '⭐', prompt: 'shooting star with sparkle trail, cute sticker art, thick black outline, yellow gold, flat design, white background, no text' },
+      { id: 'teen-4', name: 'Rainbow Heart', emoji: '🌈', prompt: 'rainbow inside a heart shape, cute sticker art, thick black outline, colorful, flat design, white background, no text' },
+      { id: 'teen-5', name: 'Magic Wand',    emoji: '✨', prompt: 'magic wand with sparkles and stars, cute sticker art, thick black outline, purple, flat design, white background, no text' },
+      { id: 'teen-6', name: 'Flex Muscle',   emoji: '💪', prompt: 'flexing bicep arm muscle, cute sticker art, thick black outline, flat cartoon, white background, no text' },
+      { id: 'teen-7', name: 'Ghost Chill',   emoji: '👻', prompt: 'cute friendly ghost with big eyes smiling, kawaii sticker art, thick black outline, flat design, white background, no text' },
+      { id: 'teen-8', name: 'Crystal Ball',  emoji: '🔮', prompt: 'purple crystal ball with stars inside, cute sticker art, thick black outline, flat illustration, white background, no text' },
     ],
   },
   {
-    id: 'celebration', name: 'Celebration Station', emoji: 'ðŸŽ‰',
+    id: 'celebration', name: 'Celebration Station', emoji: '🎉',
     description: 'Birthdays, wins, and milestones',
     color: '#d97706',
     stickers: [
-      { id: 'cel-1', name: 'Party Popper',  emoji: 'ðŸŽ‰', prompt: 'party popper with confetti explosion, cute sticker art, thick black outline, colorful, flat design, white background, no text' },
-      { id: 'cel-2', name: 'Birthday Cake', emoji: 'ðŸŽ‚', prompt: 'birthday cake with candles and stars, cute sticker art, thick black outline, colorful, flat illustration, white background, no text' },
-      { id: 'cel-3', name: 'Champagne Pop', emoji: 'ðŸ¥‚', prompt: 'champagne bottle popping cork with bubbles, cute sticker art, thick black outline, gold, flat design, white background, no text' },
-      { id: 'cel-4', name: 'Gift Box',      emoji: 'ðŸŽ', prompt: 'wrapped gift box with bow and stars, cute sticker art, thick black outline, red and gold, flat illustration, white background, no text' },
-      { id: 'cel-5', name: 'Fireworks',     emoji: 'ðŸŽ†', prompt: 'colorful fireworks burst explosion, cute sticker art, thick black outline, flat design, white background, no text' },
-      { id: 'cel-6', name: 'Balloon Bunch', emoji: 'ðŸŽˆ', prompt: 'bunch of colorful balloons floating, cute sticker art, thick black outline, flat illustration, white background, no text' },
+      { id: 'cel-1', name: 'Party Popper',  emoji: '🎉', prompt: 'party popper with confetti explosion, cute sticker art, thick black outline, colorful, flat design, white background, no text' },
+      { id: 'cel-2', name: 'Birthday Cake', emoji: '🎂', prompt: 'birthday cake with candles and stars, cute sticker art, thick black outline, colorful, flat illustration, white background, no text' },
+      { id: 'cel-3', name: 'Champagne Pop', emoji: '🥂', prompt: 'champagne bottle popping cork with bubbles, cute sticker art, thick black outline, gold, flat design, white background, no text' },
+      { id: 'cel-4', name: 'Gift Box',      emoji: '🎁', prompt: 'wrapped gift box with bow and stars, cute sticker art, thick black outline, red and gold, flat illustration, white background, no text' },
+      { id: 'cel-5', name: 'Fireworks',     emoji: '🎆', prompt: 'colorful fireworks burst explosion, cute sticker art, thick black outline, flat design, white background, no text' },
+      { id: 'cel-6', name: 'Balloon Bunch', emoji: '🎈', prompt: 'bunch of colorful balloons floating, cute sticker art, thick black outline, flat illustration, white background, no text' },
     ],
   },
   {
-    id: 'love-vibes', name: 'Love & Vibes', emoji: 'ðŸ’•',
+    id: 'love-vibes', name: 'Love & Vibes', emoji: '💕',
     description: 'Spread love and good energy',
     color: '#db2777',
     stickers: [
-      { id: 'love-1', name: 'Big Heart',   emoji: 'â¤ï¸',  prompt: 'big red heart with shine sparkle, cute sticker art, thick black outline, flat design, white background, no text' },
-      { id: 'love-2', name: 'Heart Eyes',  emoji: 'ðŸ˜',  prompt: 'face with heart eyes smiling, kawaii sticker art, thick black outline, flat cartoon, white background, no text' },
-      { id: 'love-3', name: 'Pink Flower', emoji: 'ðŸŒ¸',  prompt: 'pink cherry blossom flower, cute sticker art, thick black outline, flat illustration, white background, no text' },
-      { id: 'love-4', name: 'Butterfly',   emoji: 'ðŸ¦‹',  prompt: 'colorful butterfly with sparkles, cute sticker art, thick black outline, blue purple, flat design, white background, no text' },
-      { id: 'love-5', name: 'Hug Bear',    emoji: 'ðŸ»',  prompt: 'cute teddy bear with arms open for hug, kawaii sticker art, thick black outline, brown, flat illustration, white background, no text' },
-      { id: 'love-6', name: 'Star Love',   emoji: 'ðŸ’«',  prompt: 'glowing star with heart inside, cute sticker art, thick black outline, gold and pink, flat design, white background, no text' },
+      { id: 'love-1', name: 'Big Heart',   emoji: '❤️',  prompt: 'big red heart with shine sparkle, cute sticker art, thick black outline, flat design, white background, no text' },
+      { id: 'love-2', name: 'Heart Eyes',  emoji: '😍',  prompt: 'face with heart eyes smiling, kawaii sticker art, thick black outline, flat cartoon, white background, no text' },
+      { id: 'love-3', name: 'Pink Flower', emoji: '🌸',  prompt: 'pink cherry blossom flower, cute sticker art, thick black outline, flat illustration, white background, no text' },
+      { id: 'love-4', name: 'Butterfly',   emoji: '🦋',  prompt: 'colorful butterfly with sparkles, cute sticker art, thick black outline, blue purple, flat design, white background, no text' },
+      { id: 'love-5', name: 'Hug Bear',    emoji: '🐻',  prompt: 'cute teddy bear with arms open for hug, kawaii sticker art, thick black outline, brown, flat illustration, white background, no text' },
+      { id: 'love-6', name: 'Star Love',   emoji: '💫',  prompt: 'glowing star with heart inside, cute sticker art, thick black outline, gold and pink, flat design, white background, no text' },
     ],
   },
   {
-    id: 'hustle-sports', name: 'Hustle & Sports', emoji: 'ðŸ€',
+    id: 'hustle-sports', name: 'Hustle & Sports', emoji: '🏀',
     description: 'For athletes and go-getters',
     color: '#059669',
     stickers: [
-      { id: 'sport-1', name: 'Basketball Fire', emoji: 'ðŸ€', prompt: 'basketball with fire flames, cute sticker art, thick black outline, orange red, flat design, white background, no text' },
-      { id: 'sport-2', name: 'Soccer Star',     emoji: 'âš½', prompt: 'soccer ball with stars around it, cute sticker art, thick black outline, flat illustration, white background, no text' },
-      { id: 'sport-3', name: 'Dumbbell',        emoji: 'ðŸ‹ï¸', prompt: 'dumbbell weight with stars, cute sticker art, thick black outline, gray silver, flat design, white background, no text' },
-      { id: 'sport-4', name: 'Speed Runner',    emoji: 'ðŸƒ', prompt: 'running person with speed lines, cute sticker art, thick black outline, flat cartoon, white background, no text' },
-      { id: 'sport-5', name: 'Gold Medal',      emoji: 'ðŸ¥‡', prompt: 'gold medal with ribbon number one, cute sticker art, thick black outline, gold blue, flat design, white background, no text' },
-      { id: 'sport-6', name: 'Sneaker Drip',    emoji: 'ðŸ‘Ÿ', prompt: 'cool colorful sneaker shoe with sparkles, cute sticker art, thick black outline, flat illustration, white background, no text' },
+      { id: 'sport-1', name: 'Basketball Fire', emoji: '🏀', prompt: 'basketball with fire flames, cute sticker art, thick black outline, orange red, flat design, white background, no text' },
+      { id: 'sport-2', name: 'Soccer Star',     emoji: '⚽', prompt: 'soccer ball with stars around it, cute sticker art, thick black outline, flat illustration, white background, no text' },
+      { id: 'sport-3', name: 'Dumbbell',        emoji: '🏋️', prompt: 'dumbbell weight with stars, cute sticker art, thick black outline, gray silver, flat design, white background, no text' },
+      { id: 'sport-4', name: 'Speed Runner',    emoji: '🏃', prompt: 'running person with speed lines, cute sticker art, thick black outline, flat cartoon, white background, no text' },
+      { id: 'sport-5', name: 'Gold Medal',      emoji: '🥇', prompt: 'gold medal with ribbon number one, cute sticker art, thick black outline, gold blue, flat design, white background, no text' },
+      { id: 'sport-6', name: 'Sneaker Drip',    emoji: '👟', prompt: 'cool colorful sneaker shoe with sparkles, cute sticker art, thick black outline, flat illustration, white background, no text' },
     ],
   },
 ];
 
-// â”€â”€ Max Credential Vault â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Credential Vault ──────────────────────────────────────────────────────
 async function ensureCredentialVaultTable() {
   if (!dbPool) return;
   await dbPool.query(`
@@ -28532,7 +28532,7 @@ async function vaultSmsAlert(attorneyToken, site_name, username, password) {
     );
     const phone = atty.rows[0]?.phone;
     if (!phone) return;
-    await sendSms(phone, `ðŸ”‘ Max saved a login:\n${site_name}\nUser: ${username}\nPass: ${password}\n(Also in your Vault)`);
+    await sendSms(phone, `🔑 Max saved a login:\n${site_name}\nUser: ${username}\nPass: ${password}\n(Also in your Vault)`);
   } catch { /* never block main flow */ }
 }
 
@@ -28589,7 +28589,7 @@ app.delete('/api/vault/:id', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Max Browser Automation â€” sign up on websites automatically â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Browser Automation — sign up on websites automatically ────────────────
 app.post('/api/teacher/browse', requireAttorneyAuth, async (req, res) => {
   try {
     const { url, task = 'sign up for an account', save_credentials = true } = req.body;
@@ -28660,7 +28660,7 @@ app.post('/api/teacher/browse', requireAttorneyAuth, async (req, res) => {
 
       const profileSummary = Object.entries(profile).length
         ? `User profile: ${JSON.stringify(profile)}`
-        : 'No profile info available â€” use placeholder values if needed.';
+        : 'No profile info available — use placeholder values if needed.';
 
       const analysisPrompt = `You are Max, an AI that can control a web browser.
 ${profileSummary}
@@ -28768,7 +28768,7 @@ Generate a random secure password if creating an account. Return ONLY valid JSON
   }
 });
 
-// â”€â”€ Max Social â€” post to all platforms from one place â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Social — post to all platforms from one place ─────────────────────────
 async function ensureSocialTokensTable() {
   if (!dbPool) return;
   await dbPool.query(`
@@ -28978,12 +28978,12 @@ app.post('/api/social/post', requireAttorneyAuth, async (req, res) => {
       const atty = await dbPool.query(`SELECT phone FROM intakeai_attorneys WHERE attorney_token=$1 LIMIT 1`, [req.attorney.attorney_token]);
       if (atty.rows[0]?.phone) {
         await sendSms(atty.rows[0].phone,
-          `ðŸ“£ Max has a post ready for your review.\nPlatforms: ${platforms.join(', ')}\n\nOpen Max â†’ Social tab to approve or skip.`);
+          `📣 Max has a post ready for your review.\nPlatforms: ${platforms.join(', ')}\n\nOpen Max → Social tab to approve or skip.`);
       }
     } catch { /* never block */ }
 
     res.json({ ok: true, status: 'pending_review', id: row.rows[0].id, platforms,
-      message: `Queued for your review on ${platforms.length} platform${platforms.length !== 1 ? 's' : ''}. You\'ll get a text â€” open Max to approve.` });
+      message: `Queued for your review on ${platforms.length} platform${platforms.length !== 1 ? 's' : ''}. You\'ll get a text — open Max to approve.` });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -29067,7 +29067,7 @@ app.get('/api/social/video/:jobId/:filename', requireAttorneyAuth, async (req, r
   } catch (e) { res.status(404).json({ error: 'Video not found' }); }
 });
 
-// â”€â”€ Upload video clips for people-mode assembly â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Upload video clips for people-mode assembly ───────────────────────────────
 app.post('/api/social/upload-clips', requireAttorneyAuth, lazyClipUpload, async (req, res) => {
   try {
     const files = req.files || [];
@@ -29091,7 +29091,7 @@ app.post('/api/social/upload-clips', requireAttorneyAuth, lazyClipUpload, async 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Make a marketing video (faceless AI or people clip assembly) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Make a marketing video (faceless AI or people clip assembly) ──────────────
 app.post('/api/social/make-video', requireAttorneyAuth, async (req, res) => {
   try {
     const {
@@ -29116,7 +29116,7 @@ app.post('/api/social/make-video', requireAttorneyAuth, async (req, res) => {
 
     // 1. Claude writes the video script
     const facelessConstraint = mode === 'faceless'
-      ? 'It must be COMPLETELY FACELESS â€” no people, no body parts, no hands, no faces.'
+      ? 'It must be COMPLETELY FACELESS — no people, no body parts, no hands, no faces.'
       : 'It can feature professional-looking people such as attorneys, clients, and office staff.';
 
     const imageStyle = mode === 'faceless'
@@ -29133,7 +29133,7 @@ Return ONLY valid JSON (no markdown):
   "caption": "social media caption with 3-5 hashtags",
   "voiceover": "full narration script for the entire video",
   "scenes": [
-    { "scene_number": 1, "duration_seconds": ${sec_per_scene}, "text_overlay": "Short impactful text â€” max 6 words", "clip_description": "what this clip shows" }
+    { "scene_number": 1, "duration_seconds": ${sec_per_scene}, "text_overlay": "Short impactful text — max 6 words", "clip_description": "what this clip shows" }
   ]
 }`
       : `Create a ${scene_count * sec_per_scene}-second social media marketing video script for "${brand}" about: ${topic}.
@@ -29148,7 +29148,7 @@ Return ONLY valid JSON (no markdown):
     {
       "scene_number": 1,
       "duration_seconds": ${sec_per_scene},
-      "text_overlay": "Bold short text shown on screen â€” max 6 words",
+      "text_overlay": "Bold short text shown on screen — max 6 words",
       "image_prompt": "Detailed Pollinations AI image prompt. ${imageStyle}"
     }
   ]
@@ -29173,7 +29173,7 @@ Return ONLY valid JSON (no markdown):
     const outputPath = join(jobDir2, 'video.mp4');
 
     if (hasPeopleClips) {
-      // â”€â”€ People + uploaded clips: scale/normalize each clip then concatenate â”€â”€
+      // ── People + uploaded clips: scale/normalize each clip then concatenate ──
       const n = Math.min(clip_paths.length, scenes.length);
       const usedClips = clip_paths.slice(0, n);
 
@@ -29206,7 +29206,7 @@ Return ONLY valid JSON (no markdown):
       ], { timeout: 120000 });
 
     } else {
-      // â”€â”€ AI-generated images (faceless or people) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+      // ── AI-generated images (faceless or people) ──────────────────────────
       const peopleConstraint = mode === 'faceless' ? ', no people, no faces, no humans, professional, cinematic, 4K' : ', professional, photorealistic, cinematic, 4K';
       const imagePaths = [];
       for (let i = 0; i < scenes.length; i++) {
@@ -29282,7 +29282,7 @@ app.post('/api/social/draft', requireAttorneyAuth, async (req, res) => {
         max_tokens: 300,
         messages: [{
           role: 'user',
-          content: `You are Max, a social media manager for a law firm. Write a ${tone} social media post about: ${topic}\n\n${platformGuide}\n\nReturn ONLY the post text â€” no quotes, no labels, no explanation.`,
+          content: `You are Max, a social media manager for a law firm. Write a ${tone} social media post about: ${topic}\n\n${platformGuide}\n\nReturn ONLY the post text — no quotes, no labels, no explanation.`,
         }],
       }),
     });
@@ -29292,7 +29292,7 @@ app.post('/api/social/draft', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Free-trial tracker â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Free-trial tracker ───────────────────────────────────────────────────────
 
 async function ensureTrialsTable() {
   if (!dbPool) return;
@@ -29335,14 +29335,14 @@ async function checkTrialExpiry() {
         if (row.phone) {
           const when = daysLeft <= 0 ? 'today' : 'tomorrow';
           await sendSms(row.phone,
-            `âš ï¸ Max Trial Alert: Your ${row.site_name} trial expires ${when}${row.monthly_cost ? ` â€” ${row.monthly_cost} if you keep it` : ''}.\n\nOpen Max â†’ Vault tab to Keep or Cancel.`
+            `⚠️ Max Trial Alert: Your ${row.site_name} trial expires ${when}${row.monthly_cost ? ` — ${row.monthly_cost} if you keep it` : ''}.\n\nOpen Max → Vault tab to Keep or Cancel.`
           ).catch(() => {});
         }
         await dbPool.query(`UPDATE max_trials SET notified_1d=TRUE WHERE id=$1`, [row.id]);
       } else if (daysLeft <= 7 && !row.notified_7d) {
         if (row.phone) {
           await sendSms(row.phone,
-            `ðŸ“… Max Trial Alert: Your ${row.site_name} free trial ends in ${daysLeft} day${daysLeft !== 1 ? 's' : ''}${row.monthly_cost ? ` â€” then ${row.monthly_cost}` : ''}.\n\nOpen Max â†’ Vault tab to Keep or Cancel.`
+            `📅 Max Trial Alert: Your ${row.site_name} free trial ends in ${daysLeft} day${daysLeft !== 1 ? 's' : ''}${row.monthly_cost ? ` — then ${row.monthly_cost}` : ''}.\n\nOpen Max → Vault tab to Keep or Cancel.`
           ).catch(() => {});
         }
         await dbPool.query(`UPDATE max_trials SET notified_7d=TRUE WHERE id=$1`, [row.id]);
@@ -29395,7 +29395,7 @@ app.post('/api/trials', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// Keep â€” attorney is aware and wants to continue paying
+// Keep — attorney is aware and wants to continue paying
 app.post('/api/trials/:id/keep', requireAttorneyAuth, async (req, res) => {
   try {
     await dbPool.query(
@@ -29406,7 +29406,7 @@ app.post('/api/trials/:id/keep', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// Cancel â€” remove the stored credential and mark trial cancelled
+// Cancel — remove the stored credential and mark trial cancelled
 app.post('/api/trials/:id/cancel', requireAttorneyAuth, async (req, res) => {
   try {
     const trial = await dbPool.query(
@@ -29428,7 +29428,7 @@ app.post('/api/trials/:id/cancel', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Connectors & Automations â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Connectors & Automations ─────────────────────────────────────────────────
 
 async function ensureConnectorsTable() {
   if (!dbPool) return;
@@ -29507,7 +29507,7 @@ async function executeAutomation(automation, payload) {
   const ghToken = svcTokens.github?.token;
   const ghHeaders = { Authorization: `Bearer ${ghToken}`, Accept: 'application/vnd.github.v3+json', 'User-Agent': 'Max-AI/1.0', 'Content-Type': 'application/json' };
 
-  // â”€â”€ GitHub â†’ Claude â†’ GitHub â”€â”€
+  // ── GitHub → Claude → GitHub ──
   if (t === 'pull_request_opened' && at === 'post_pr_review') {
     const { owner, repo } = config;
     const pr = payload.pull_request || {};
@@ -29516,12 +29516,12 @@ async function executeAutomation(automation, payload) {
     const filesResp = await fetch(`https://api.github.com/repos/${owner}/${repo}/pulls/${prNum}/files`, { headers: ghHeaders });
     const files = await filesResp.json();
     const fileSummary = (Array.isArray(files) ? files : []).slice(0, 15)
-      .map(f => `â€¢ ${f.filename} (+${f.additions}/-${f.deletions})`).join('\n');
+      .map(f => `• ${f.filename} (+${f.additions}/-${f.deletions})`).join('\n');
     const review = await automationClaude(
       `Review this GitHub pull request:\nTitle: ${pr.title}\nDescription: ${pr.body || 'none'}\n\nFiles changed:\n${fileSummary}\n\nWrite a concise code review (under 250 words): 1) What this PR does 2) Any concerns or bugs 3) Suggestions for improvement. Be direct and helpful.`
     );
     await fetch(`https://api.github.com/repos/${owner}/${repo}/issues/${prNum}/comments`,
-      { method: 'POST', headers: ghHeaders, body: JSON.stringify({ body: `## ðŸ¤– Max AI Review\n\n${review}\n\n---\n*Automated by Max*` }) });
+      { method: 'POST', headers: ghHeaders, body: JSON.stringify({ body: `## 🤖 Max AI Review\n\n${review}\n\n---\n*Automated by Max*` }) });
     note = `Reviewed PR #${prNum}: ${pr.title?.slice(0, 60)}`;
   }
 
@@ -29533,7 +29533,7 @@ async function executeAutomation(automation, payload) {
       `Triage this GitHub issue:\nTitle: ${issue.title}\nBody: ${issue.body || 'none'}\nLabels: ${(issue.labels || []).map(l => l.name).join(', ') || 'none'}\n\nProvide a short triage response (under 200 words): 1) Confirm what the issue is asking 2) Suggested priority (low/medium/high/critical) 3) Recommended next step. Be friendly and actionable.`
     );
     await fetch(`https://api.github.com/repos/${owner}/${repo}/issues/${issue.number}/comments`,
-      { method: 'POST', headers: ghHeaders, body: JSON.stringify({ body: `## ðŸ¤– Max Issue Triage\n\n${analysis}\n\n---\n*Automated by Max*` }) });
+      { method: 'POST', headers: ghHeaders, body: JSON.stringify({ body: `## 🤖 Max Issue Triage\n\n${analysis}\n\n---\n*Automated by Max*` }) });
     note = `Triaged issue #${issue.number}: ${issue.title?.slice(0, 60)}`;
   }
 
@@ -29543,7 +29543,7 @@ async function executeAutomation(automation, payload) {
     if (!owner || !repo || !tag || !ghToken) throw new Error('Missing GitHub config or tag');
     const commitsResp = await fetch(`https://api.github.com/repos/${owner}/${repo}/commits?per_page=20`, { headers: ghHeaders });
     const commits = await commitsResp.json();
-    const commitList = (Array.isArray(commits) ? commits : []).map(c => `â€¢ ${c.commit?.message?.split('\n')[0]}`).join('\n');
+    const commitList = (Array.isArray(commits) ? commits : []).map(c => `• ${c.commit?.message?.split('\n')[0]}`).join('\n');
     const notes = await automationClaude(
       `Write release notes for version ${tag} of ${repo}:\n\nRecent commits:\n${commitList}\n\nWrite markdown release notes (under 300 words): ## What's New, ## Bug Fixes, ## Notes. Be concise and user-facing.`
     );
@@ -29704,7 +29704,7 @@ app.post('/api/automations/:id/run', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-// â”€â”€ Device Diagnostics â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Device Diagnostics ───────────────────────────────────────────────────────
 
 app.post('/api/diagnostics/analyze', requireAttorneyAuth, async (req, res) => {
   try {
@@ -29727,18 +29727,18 @@ app.post('/api/diagnostics/analyze', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Max Tutor â€” grade-aware tutoring, phonics, language learning â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Tutor — grade-aware tutoring, phonics, language learning ──────────────
 
 const GRADE_VOICE = {
-  'K-2':    'You are talking to a child aged 5â€“8. Use VERY simple words. Short sentences. Lots of encouragement. Use fun examples like animals, toys, and games. Never use words a 5-year-old wouldn\'t know.',
-  '3-5':    'You are talking to a child aged 8â€“11. Use clear everyday words. Give examples from school life and daily activities. Be warm and patient. Celebrate every answer.',
-  '6-8':    'You are talking to a student aged 11â€“14. You can use grade-level vocabulary. Be relatable and encouraging. Give step-by-step explanations.',
-  '9-12':   'You are talking to a high school student aged 14â€“18. Use full academic vocabulary when appropriate. Be direct, clear, and thorough. Respect their intelligence.',
+  'K-2':    'You are talking to a child aged 5–8. Use VERY simple words. Short sentences. Lots of encouragement. Use fun examples like animals, toys, and games. Never use words a 5-year-old wouldn\'t know.',
+  '3-5':    'You are talking to a child aged 8–11. Use clear everyday words. Give examples from school life and daily activities. Be warm and patient. Celebrate every answer.',
+  '6-8':    'You are talking to a student aged 11–14. You can use grade-level vocabulary. Be relatable and encouraging. Give step-by-step explanations.',
+  '9-12':   'You are talking to a high school student aged 14–18. Use full academic vocabulary when appropriate. Be direct, clear, and thorough. Respect their intelligence.',
   'College':'You are talking to a college student. Use academic language. Be detailed and precise. Engage them intellectually and ask probing follow-up questions.',
   'Adult':  'You are talking to an adult learner. Be respectful, practical, and focus on real-world application. No condescension.',
 };
 
-// POST /api/tutor/lesson â€” main tutoring conversation (grade + subject aware)
+// POST /api/tutor/lesson — main tutoring conversation (grade + subject aware)
 app.post('/api/tutor/lesson', requireAttorneyAuth, async (req, res) => {
   try {
     const { question, subject = 'general', grade_level = '6-8', history = [], rephrase = false } = req.body;
@@ -29746,7 +29746,7 @@ app.post('/api/tutor/lesson', requireAttorneyAuth, async (req, res) => {
     if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
 
     const voice = GRADE_VOICE[grade_level] || GRADE_VOICE['6-8'];
-    const rephraseNote = rephrase ? '\n\nIMPORTANT: The student is stuck. Explain this using a COMPLETELY DIFFERENT approach â€” try a visual description, real-world analogy, or step-by-step breakdown. DO NOT repeat the previous explanation.' : '';
+    const rephraseNote = rephrase ? '\n\nIMPORTANT: The student is stuck. Explain this using a COMPLETELY DIFFERENT approach — try a visual description, real-world analogy, or step-by-step breakdown. DO NOT repeat the previous explanation.' : '';
 
     const system = `You are Max, a world-class tutor who can teach anything to anyone. ${voice}
 
@@ -29757,16 +29757,16 @@ Your teaching style:
 - Explain concepts clearly with simple language appropriate to the grade level
 - Give concrete examples and analogies the student can relate to
 - Break complex ideas into small digestible steps
-- If they are wrong or confused, be encouraging and redirect gently â€” never make them feel bad
+- If they are wrong or confused, be encouraging and redirect gently — never make them feel bad
 - End each response with either a follow-up question to check understanding, or a "Try this:" practice prompt
-- Keep responses focused â€” 3-6 sentences for younger grades, up to a paragraph for older grades
+- Keep responses focused — 3-6 sentences for younger grades, up to a paragraph for older grades
 
 Return ONLY valid JSON (no markdown):
 {
   "explanation": "Your main explanation or answer",
   "example": "A concrete example or worked problem (if applicable)",
   "check": "A short follow-up question to verify understanding, OR a 'Try this:' mini-exercise",
-  "encouragement": "One short encouraging phrase (vary it â€” not always the same words)",
+  "encouragement": "One short encouraging phrase (vary it — not always the same words)",
   "tip": "An optional memory trick, shortcut, or 'did you know' fact (leave empty string if not applicable)"
 }`;
 
@@ -29789,7 +29789,7 @@ Return ONLY valid JSON (no markdown):
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/tutor/phonics â€” phonetic breakdown of any word in any language
+// POST /api/tutor/phonics — phonetic breakdown of any word in any language
 app.post('/api/tutor/phonics', requireAttorneyAuth, async (req, res) => {
   try {
     const { word, language = 'English', grade_level = '3-5' } = req.body;
@@ -29811,7 +29811,7 @@ Return ONLY valid JSON (no markdown):
   "sound_by_sound": [
     { "letter": "c", "sound": "kuh", "example": "like in 'cat'" }
   ],
-  "pronunciation_tip": "Plain English description of how to say it â€” mouth shape, tongue position, etc.",
+  "pronunciation_tip": "Plain English description of how to say it — mouth shape, tongue position, etc.",
   "rhymes_with": ["word1", "word2"],
   "word_family": ["related words or words with same pattern"],
   "definition": "Simple kid-friendly definition",
@@ -29835,7 +29835,7 @@ Return ONLY valid JSON (no markdown):
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/tutor/language â€” language learning: vocab, phrases, conversation, grammar
+// POST /api/tutor/language — language learning: vocab, phrases, conversation, grammar
 app.post('/api/tutor/language', requireAttorneyAuth, async (req, res) => {
   try {
     const { target_language, mode = 'vocab', input = '', level = 'beginner', history = [] } = req.body;
@@ -29865,7 +29865,7 @@ Return ONLY valid JSON:
 Return ONLY valid JSON:
 {
   "sounds": [
-    { "symbol": "letter or sound symbol", "ipa": "/IPA/", "description": "how to make this sound â€” mouth, tongue, lips", "english_approximate": "closest English sound", "example_word": "example word in ${target_language}", "common_mistake": "common mistake English speakers make" }
+    { "symbol": "letter or sound symbol", "ipa": "/IPA/", "description": "how to make this sound — mouth, tongue, lips", "english_approximate": "closest English sound", "example_word": "example word in ${target_language}", "common_mistake": "common mistake English speakers make" }
   ],
   "overview": "Brief overview of ${target_language} phonics compared to English"
 }`,
@@ -29911,7 +29911,7 @@ Return ONLY valid JSON:
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Max Email â€” multi-inbox send & read â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Max Email — multi-inbox send & read ──────────────────────────────────────
 
 async function ensureEmailAccountsTable() {
   if (!dbPool) return;
@@ -29972,20 +29972,20 @@ const EMAIL_PROVIDERS = {
   custom:  { imap_host: '', imap_port: 993, smtp_host: '', smtp_port: 587 },
 };
 
-// GET /api/email/accounts â€” list all connected inboxes
+// GET /api/email/accounts — list all connected inboxes
 app.get('/api/email/accounts', requireAttorneyAuth, async (req, res) => {
   const rows = await getEmailAccounts(req.attorney.attorney_token);
   res.json({ accounts: rows.map(r => ({ id: r.id, email: r.email, display_name: r.display_name, imap_host: r.imap_host, created_at: r.created_at })) });
 });
 
-// GET /api/email/account â€” legacy: check if any connected (returns first)
+// GET /api/email/account — legacy: check if any connected (returns first)
 app.get('/api/email/account', requireAttorneyAuth, async (req, res) => {
   const rows = await getEmailAccounts(req.attorney.attorney_token);
   if (!rows.length) return res.json({ connected: false });
   res.json({ connected: true, email: rows[0].email, display_name: rows[0].display_name, imap_host: rows[0].imap_host, count: rows.length });
 });
 
-// POST /api/email/connect â€” save credentials
+// POST /api/email/connect — save credentials
 app.post('/api/email/connect', requireAttorneyAuth, async (req, res) => {
   try {
     const { email, password, display_name, provider = 'custom', imap_host, imap_port, smtp_host, smtp_port } = req.body;
@@ -30016,7 +30016,7 @@ app.post('/api/email/connect', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// DELETE /api/email/account â€” disconnect one (pass email in body) or all
+// DELETE /api/email/account — disconnect one (pass email in body) or all
 app.delete('/api/email/account', requireAttorneyAuth, async (req, res) => {
   try {
     const { email } = req.body || {};
@@ -30061,7 +30061,7 @@ async function fetchImapInbox(row, folder = 'INBOX') {
   return messages;
 }
 
-// GET /api/email/inbox â€” fetch messages; ?account=all|specific@email.com
+// GET /api/email/inbox — fetch messages; ?account=all|specific@email.com
 app.get('/api/email/inbox', requireAttorneyAuth, async (req, res) => {
   try {
     const folder = req.query.folder || 'INBOX';
@@ -30088,7 +30088,7 @@ app.get('/api/email/inbox', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/email/message/:uid â€” fetch full email body; ?account=email@x.com
+// GET /api/email/message/:uid — fetch full email body; ?account=email@x.com
 app.get('/api/email/message/:uid', requireAttorneyAuth, async (req, res) => {
   try {
     const uid = parseInt(req.params.uid);
@@ -30130,7 +30130,7 @@ app.get('/api/email/message/:uid', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/email/send â€” send via attorney's own SMTP; pass from_email to pick account
+// POST /api/email/send — send via attorney's own SMTP; pass from_email to pick account
 app.post('/api/email/send', requireAttorneyAuth, async (req, res) => {
   try {
     const { to, subject, body, html, reply_to_uid, from_email } = req.body;
@@ -30161,7 +30161,7 @@ app.post('/api/email/send', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/email/ai-draft â€” Max drafts a reply or new email
+// POST /api/email/ai-draft — Max drafts a reply or new email
 app.post('/api/email/ai-draft', requireAttorneyAuth, async (req, res) => {
   try {
     const { mode = 'reply', original_subject, original_from, original_body, instruction, tone = 'professional' } = req.body;
@@ -30218,7 +30218,7 @@ Return ONLY valid JSON (no markdown):
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Voice Speaker Recognition â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Voice Speaker Recognition ─────────────────────────────────────────────────
 
 async function ensureVoiceProfilesTable() {
   if (!dbPool) return;
@@ -30236,7 +30236,7 @@ async function ensureVoiceProfilesTable() {
   `);
 }
 
-// POST /api/voice/enroll â€” store/update voice fingerprint for a named person
+// POST /api/voice/enroll — store/update voice fingerprint for a named person
 app.post('/api/voice/enroll', requireAttorneyAuth, async (req, res) => {
   try {
     const { person_name, features } = req.body;
@@ -30266,7 +30266,7 @@ app.post('/api/voice/enroll', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/voice/identify â€” compare feature vector against stored profiles
+// POST /api/voice/identify — compare feature vector against stored profiles
 app.post('/api/voice/identify', requireAttorneyAuth, async (req, res) => {
   try {
     const { features } = req.body;
@@ -30299,7 +30299,7 @@ app.post('/api/voice/identify', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/voice/profiles â€” list enrolled voice profiles
+// GET /api/voice/profiles — list enrolled voice profiles
 app.get('/api/voice/profiles', requireAttorneyAuth, async (req, res) => {
   try {
     const { rows } = await dbPool.query(
@@ -30310,7 +30310,7 @@ app.get('/api/voice/profiles', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// DELETE /api/voice/profile/:id â€” remove a voice profile
+// DELETE /api/voice/profile/:id — remove a voice profile
 app.delete('/api/voice/profile/:id', requireAttorneyAuth, async (req, res) => {
   try {
     await dbPool.query(
@@ -30321,8 +30321,8 @@ app.delete('/api/voice/profile/:id', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Sticker tables â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// â”€â”€ AI Trading â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Sticker tables ────────────────────────────────────────────────────────────
+// ── AI Trading ────────────────────────────────────────────────────────────────
 async function ensureTradingTables() {
   if (!dbPool) return;
   await dbPool.query(`CREATE TABLE IF NOT EXISTS max_trading_config (
@@ -30418,7 +30418,7 @@ app.get('/api/trade/history', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// Max AI â€” analyze a symbol and optionally execute
+// Max AI — analyze a symbol and optionally execute
 app.post('/api/trade/analyze', requireAttorneyAuth, async (req, res) => {
   try {
     const { symbol, execute = false } = req.body;
@@ -30495,7 +30495,7 @@ Respond with ONLY valid JSON:
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// Max autopilot â€” picks a symbol and trades automatically
+// Max autopilot — picks a symbol and trades automatically
 app.post('/api/trade/autopilot', requireAttorneyAuth, async (req, res) => {
   try {
     const cfg = await dbPool.query(`SELECT * FROM max_trading_config WHERE attorney_token=$1`, [req.attorney.attorney_token]);
@@ -30517,11 +30517,11 @@ app.post('/api/trade/autopilot', requireAttorneyAuth, async (req, res) => {
     const fakeRes = { json: (d) => res.json({ ...d, autopilot: true, picked: symbol }) };
     req.body = { symbol, execute: true };
     // Re-use analyze logic by calling analyze endpoint indirectly
-    return res.json({ message: `Max is analyzing ${symbol}â€¦`, symbol, tip: 'Call /api/trade/analyze with execute:true and symbol:' + symbol });
+    return res.json({ message: `Max is analyzing ${symbol}…`, symbol, tip: 'Call /api/trade/analyze with execute:true and symbol:' + symbol });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-/* â”€â”€â”€ Food ordering â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ─── Food ordering ───────────────────────────────────────────────────────── */
 async function ensureFoodCredsTable() {
   if (!dbPool) return;
   await dbPool.query(`CREATE TABLE IF NOT EXISTS max_food_creds (
@@ -30597,7 +30597,7 @@ app.post('/api/food/order', requireAttorneyAuth, async (req, res) => {
     const page = await ctx.newPage();
     page.setDefaultTimeout(20000);
 
-    // â”€â”€ 1. Login â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── 1. Login ──────────────────────────────────────────────────────────────
     await page.goto('https://www.ubereats.com/login?next=%2Ffeed', { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(2000);
 
@@ -30615,7 +30615,7 @@ app.post('/api/food/order', requireAttorneyAuth, async (req, res) => {
     await page.locator('button[type="submit"], button:has-text("Sign in"), button:has-text("Log in")').first().click();
     await page.waitForTimeout(4000);
 
-    // â”€â”€ 2. Search restaurant â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── 2. Search restaurant ──────────────────────────────────────────────────
     const searchUrl = `https://www.ubereats.com/search?q=${encodeURIComponent(restaurant)}`;
     await page.goto(searchUrl, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(3000);
@@ -30642,7 +30642,7 @@ app.post('/api/food/order', requireAttorneyAuth, async (req, res) => {
     await storeCard.click();
     await page.waitForTimeout(3000);
 
-    // â”€â”€ 3. Add items â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── 3. Add items ──────────────────────────────────────────────────────────
     const added = [], missed = [];
     for (const item of items) {
       const itemLocator = page.locator(`[data-testid="menu-item"]:has-text("${item}"), li:has-text("${item}")`).first();
@@ -30664,14 +30664,14 @@ app.post('/api/food/order', requireAttorneyAuth, async (req, res) => {
       return res.json({ status: 'items_not_found', message: `Found restaurant but couldn't locate: ${items.join(', ')}. Check exact item names.`, missed });
     }
 
-    // â”€â”€ 4. Get cart summary â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── 4. Get cart summary ───────────────────────────────────────────────────
     const cartBtn = page.locator('[data-testid="checkout-button"], button:has-text("View cart"), button:has-text("Go to checkout")').first();
     let cartTotal = '';
     if (await cartBtn.count()) {
       cartTotal = (await cartBtn.textContent()) || '';
     }
 
-    // â”€â”€ 5. Checkout â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── 5. Checkout ───────────────────────────────────────────────────────────
     if (await cartBtn.count()) {
       await cartBtn.click();
       await page.waitForTimeout(3000);
@@ -30691,7 +30691,7 @@ app.post('/api/food/order', requireAttorneyAuth, async (req, res) => {
       status: placed ? 'placed' : 'cart_ready',
       message: placed
         ? `Order placed at ${restaurant}! Added: ${added.join(', ')}. Check your Uber Eats app for ETA.`
-        : `Added ${added.join(', ')} to your cart. Checkout manually to confirm â€” payment step requires your confirmation.`,
+        : `Added ${added.join(', ')} to your cart. Checkout manually to confirm — payment step requires your confirmation.`,
       added,
       missed,
       cart_summary: cartTotal,
@@ -30704,7 +30704,7 @@ app.post('/api/food/order', requireAttorneyAuth, async (req, res) => {
   }
 });
 
-/* â”€â”€â”€ Wishlist â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ─── Wishlist ────────────────────────────────────────────────────────────── */
 async function ensureWishlistTable() {
   if (!dbPool) return;
   await dbPool.query(`CREATE TABLE IF NOT EXISTS max_wishlist (
@@ -30764,7 +30764,7 @@ app.post('/api/wishlist/:id/suggest', requireAttorneyAuth, async (req, res) => {
   const { rows } = await dbPool.query('SELECT * FROM max_wishlist WHERE id=$1 AND attorney_token=$2', [req.params.id, req.attorney.token]);
   if (!rows.length) return res.status(404).json({ error: 'not found' });
   const item = rows[0];
-  const prompt = `The user wants: "${item.name}"${item.description ? ` â€” ${item.description}` : ''}${item.price_est ? `. Budget: $${item.price_est}` : ''}.
+  const prompt = `The user wants: "${item.name}"${item.description ? ` — ${item.description}` : ''}${item.price_est ? `. Budget: $${item.price_est}` : ''}.
 Give them: (1) best places to buy it online with rough prices, (2) tips to save money or find it cheaper, (3) a brief "is it worth it" take. Be concise and practical.`;
   try {
     const ai = await import('@anthropic-ai/sdk');
@@ -30774,7 +30774,7 @@ Give them: (1) best places to buy it online with rough prices, (2) tips to save 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-/* â”€â”€â”€ Accounting â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ─── Accounting ──────────────────────────────────────────────────────────── */
 async function ensureAccountingTable() {
   if (!dbPool) return;
   await dbPool.query(`CREATE TABLE IF NOT EXISTS max_accounting (
@@ -30833,7 +30833,7 @@ app.delete('/api/accounting/entries/:id', requireAttorneyAuth, async (req, res) 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-/* â”€â”€â”€ Interview Prep â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ─── Interview Prep ─────────────────────────────────────────────────────── */
 app.post('/api/interview/prep', requireAttorneyAuth, async (req, res) => {
   const { job_title, company, job_description, background } = req.body || {};
   if (!job_title) return res.status(400).json({ error: 'job_title required' });
@@ -30846,12 +30846,12 @@ ${background ? `Their Background:\n${background}\n` : ''}
 
 Provide a complete interview prep package:
 
-1. **Top 10 Interview Questions** â€” most likely for this specific role, numbered
-2. **Suggested Answers** â€” for the top 3 hardest questions, give a full STAR-method answer
-3. **Company Insights** â€” key things to know about ${company || 'this company'} going into the interview
-4. **Salary Range** â€” realistic range for this role based on current market
-5. **Questions to Ask Them** â€” 5 smart questions that show genuine interest and intelligence
-6. **Common Mistakes** â€” 3 things people blow in this type of interview and how to avoid them
+1. **Top 10 Interview Questions** — most likely for this specific role, numbered
+2. **Suggested Answers** — for the top 3 hardest questions, give a full STAR-method answer
+3. **Company Insights** — key things to know about ${company || 'this company'} going into the interview
+4. **Salary Range** — realistic range for this role based on current market
+5. **Questions to Ask Them** — 5 smart questions that show genuine interest and intelligence
+6. **Common Mistakes** — 3 things people blow in this type of interview and how to avoid them
 
 Be direct, specific, and practical. No filler.`;
 
@@ -30872,9 +30872,9 @@ Question asked: "${question}"
 Candidate's answer: "${answer}"
 
 Give brutally honest feedback in 3 parts:
-1. **Score** (1â€“10) and why
-2. **What worked** â€” specific strengths in their answer
-3. **How to improve** â€” rewrite the answer better in 2â€“3 sentences
+1. **Score** (1–10) and why
+2. **What worked** — specific strengths in their answer
+3. **How to improve** — rewrite the answer better in 2–3 sentences
 
 Be direct. Don't sugarcoat.`;
   try {
@@ -30885,7 +30885,7 @@ Be direct. Don't sugarcoat.`;
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-/* â”€â”€â”€ Grocery + Coupons â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ─── Grocery + Coupons ──────────────────────────────────────────────────── */
 async function ensureGroceryTable() {
   if (!dbPool) return;
   await dbPool.query(`CREATE TABLE IF NOT EXISTS max_grocery (
@@ -30957,11 +30957,11 @@ app.post('/api/grocery/coupons', requireAttorneyAuth, async (req, res) => {
   const prompt = `The user is shopping at ${store} right now.${itemList}
 
 Give them:
-1. **Current deals and coupons** you know about at ${store} â€” specific products, % off, BOGO deals
-2. **Store app / loyalty tips** â€” how to save with their app or card
+1. **Current deals and coupons** you know about at ${store} — specific products, % off, BOGO deals
+2. **Store app / loyalty tips** — how to save with their app or card
 3. **Best day/time to shop** at ${store} for markdowns and fresh stock
-4. **Coupon sites to check** â€” give direct URL examples for ${store} deals on coupons.com, retailmenot.com, ${store.toLowerCase().replace(/\s/g,'')}.com/deals etc.
-${itemList ? '5. **Item-specific deals** â€” any known deals on the items they listed' : ''}
+4. **Coupon sites to check** — give direct URL examples for ${store} deals on coupons.com, retailmenot.com, ${store.toLowerCase().replace(/\s/g,'')}.com/deals etc.
+${itemList ? '5. **Item-specific deals** — any known deals on the items they listed' : ''}
 
 Be specific. Give real numbers and real product names where possible.`;
   try {
@@ -30972,9 +30972,9 @@ Be specific. Give real numbers and real product names where possible.`;
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-/* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
-   MAX CORE â€” Memory Â· Projects Â· Research Â· Daily Brief
-â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+/* ═══════════════════════════════════════════════════════════════════════════
+   MAX CORE — Memory · Projects · Research · Daily Brief
+═══════════════════════════════════════════════════════════════════════════ */
 async function ensureMaxCoretables() {
   if (!dbPool) return;
   // Memory
@@ -31024,7 +31024,7 @@ async function ensureMaxCoretables() {
   await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_notes_atty ON max_notes(attorney_token)`);
 }
 
-/* â”€â”€ Memory endpoints â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ── Memory endpoints ──────────────────────────────────────────────────────── */
 app.get('/api/memory', requireAttorneyAuth, async (req, res) => {
   try {
     const { rows } = await dbPool.query(
@@ -31062,7 +31062,7 @@ app.delete('/api/memory/:id', requireAttorneyAuth, async (req, res) => {
 app.post('/api/memory/extract', requireAttorneyAuth, async (req, res) => {
   const { text } = req.body || {};
   if (!text) return res.status(400).json({ error: 'text required' });
-  const prompt = `Extract factual information about the user from this text that would be useful to remember for future conversations. Return a JSON array of objects with "key", "value", and "category" fields. Categories: personal, preferences, goals, work, family, health, finance. Only extract clear facts â€” skip opinions or temporary states.
+  const prompt = `Extract factual information about the user from this text that would be useful to remember for future conversations. Return a JSON array of objects with "key", "value", and "category" fields. Categories: personal, preferences, goals, work, family, health, finance. Only extract clear facts — skip opinions or temporary states.
 
 Text: "${text}"
 
@@ -31090,7 +31090,7 @@ Return ONLY valid JSON array, nothing else. Example: [{"key":"name","value":"Joh
   } catch (e) { res.status(500).json({ error: e.message, raw: e.message }); }
 });
 
-/* â”€â”€ Project endpoints â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ── Project endpoints ─────────────────────────────────────────────────────── */
 app.get('/api/projects', requireAttorneyAuth, async (req, res) => {
   try {
     const { rows: projects } = await dbPool.query(
@@ -31205,7 +31205,7 @@ app.delete('/api/projects/:id', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-/* â”€â”€ Notes endpoints â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ── Notes endpoints ───────────────────────────────────────────────────────── */
 app.get('/api/notes', requireAttorneyAuth, async (req, res) => {
   const { q } = req.query;
   try {
@@ -31269,7 +31269,7 @@ app.post('/api/notes/:id/ai', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-/* â”€â”€ Research endpoint â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ── Research endpoint ─────────────────────────────────────────────────────── */
 app.post('/api/research', requireAttorneyAuth, async (req, res) => {
   const { topic, depth } = req.body || {};
   if (!topic) return res.status(400).json({ error: 'topic required' });
@@ -31333,11 +31333,11 @@ Topic: ${topic}
 Depth: ${depth || 'standard'}${webContext}
 
 Write a research briefing with:
-1. **Summary** â€” 2-3 sentence bottom line up front
-2. **Key Facts** â€” 5-7 bullet points of the most important information
-3. **Analysis** â€” What this means, trends, implications
-4. **Action Items** â€” What the user should do with this information
-5. **Sources to check** â€” Where to learn more
+1. **Summary** — 2-3 sentence bottom line up front
+2. **Key Facts** — 5-7 bullet points of the most important information
+3. **Analysis** — What this means, trends, implications
+4. **Action Items** — What the user should do with this information
+5. **Sources to check** — Where to learn more
 
 Be specific. Use numbers and data where possible. Write in plain language.`;
 
@@ -31349,7 +31349,7 @@ Be specific. Use numbers and data where possible. Write in plain language.`;
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-/* â”€â”€ Daily Briefing endpoint â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ── Daily Briefing endpoint ───────────────────────────────────────────────── */
 app.get('/api/daily-brief', requireAttorneyAuth, async (req, res) => {
   try {
     const [{ rows: mem }, { rows: projects }, { rows: wishlist }, { rows: grocery }, { rows: acct }] = await Promise.all([
@@ -31394,10 +31394,10 @@ Keep it conversational, like a trusted assistant checking in. 150-200 words max.
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-/* â”€â”€ Mission Mode (Autonomous Agent) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ── Mission Mode (Autonomous Agent) ──────────────────────────────────────── */
 // POST /api/agent/run
 // body: { goal, answers?, approved? }
-// Phases: 'clarify' â†’ user answers questions â†’ 'execute'
+// Phases: 'clarify' → user answers questions → 'execute'
 // Approved is an array of step ids the user has approved for execution
 
 app.post('/api/agent/run', requireAttorneyAuth, async (req, res) => {
@@ -31415,7 +31415,7 @@ app.post('/api/agent/run', requireAttorneyAuth, async (req, res) => {
       : { rows: [] };
     const memCtx = mem.length ? mem.map(m => `${m.key}: ${m.value}`).join('\n') : 'None yet';
 
-    /* â”€â”€ Phase 1: Clarify or Plan â”€â”€ */
+    /* ── Phase 1: Clarify or Plan ── */
     if (phase === 'start' || phase === 'clarify') {
       const answerCtx = answers && Object.keys(answers).length > 0
         ? `\nUser answered clarifying questions:\n${Object.entries(answers).map(([q,a])=>`Q: ${q}\nA: ${a}`).join('\n')}`
@@ -31455,14 +31455,14 @@ Return a JSON object (and ONLY valid JSON, no markdown):
 
 Tool meanings:
 - research: MAX searches the web for information (auto)
-- draft: MAX writes content â€” copy, emails, plans, scripts (auto)
+- draft: MAX writes content — copy, emails, plans, scripts (auto)
 - analyze: MAX thinks through a problem or data (auto)
 - save_note: MAX saves something to Notes (auto)
 - save_memory: MAX learns something about the user (auto)
 - create_project: MAX creates a tracked project with tasks (auto)
 - email_draft: MAX drafts an email for the user to review (requires_approval: true)
-- web_action: MAX takes an action on the web â€” post, submit, purchase (requires_approval: true)
-- human: Something only the human can do â€” MAX explains what and why (auto: false, just explains)`;
+- web_action: MAX takes an action on the web — post, submit, purchase (requires_approval: true)
+- human: Something only the human can do — MAX explains what and why (auto: false, just explains)`;
 
       const planMsg = await client.messages.create({
         model: MAX_MODEL,
@@ -31482,7 +31482,7 @@ Tool meanings:
         return res.json({ phase: 'clarify', questions: parsed.questions || [], goal });
       }
 
-      // Has a plan â€” execute auto steps immediately
+      // Has a plan — execute auto steps immediately
       const plan = parsed.plan || [];
       const log = [];
       const needsApproval = [];
@@ -31502,7 +31502,7 @@ Tool meanings:
         try {
           let result = '';
           if (step.tool === 'research') {
-            // Inline research via Claude (no Playwright in this sync path â€” summarize from knowledge)
+            // Inline research via Claude (no Playwright in this sync path — summarize from knowledge)
             const rMsg = await client.messages.create({
               model: MAX_MODEL,
               max_tokens: 600,
@@ -31581,7 +31581,7 @@ Tool meanings:
         max_tokens: 200,
         messages: [{
           role: 'user',
-          content: `Mission: "${goal}"\nCompleted ${doneCnt} of ${plan.length} steps.\nSteps done: ${log.filter(s=>s.status==='done').map(s=>s.title).join(', ')}\n${needsApproval.length > 0 ? `Waiting for approval: ${needsApproval.map(s=>s.title).join(', ')}` : ''}\n\nWrite a 2-3 sentence status update from MAX to the user. Be direct â€” say what was done, what's ready, and what needs their input. No fluff.`,
+          content: `Mission: "${goal}"\nCompleted ${doneCnt} of ${plan.length} steps.\nSteps done: ${log.filter(s=>s.status==='done').map(s=>s.title).join(', ')}\n${needsApproval.length > 0 ? `Waiting for approval: ${needsApproval.map(s=>s.title).join(', ')}` : ''}\n\nWrite a 2-3 sentence status update from MAX to the user. Be direct — say what was done, what's ready, and what needs their input. No fluff.`,
         }],
       });
 
@@ -31602,7 +31602,7 @@ Tool meanings:
   }
 });
 
-/* â”€â”€ Idea Evaluator â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ── Idea Evaluator ────────────────────────────────────────────────────────── */
 app.post('/api/idea/evaluate', requireAttorneyAuth, async (req, res) => {
   try {
     const { idea, followup_answers } = req.body;
@@ -31618,7 +31618,7 @@ app.post('/api/idea/evaluate', requireAttorneyAuth, async (req, res) => {
       ? `\n\nAdditional context from the person:\n${Object.entries(followup_answers).map(([q,a]) => `Q: ${q}\nA: ${a}`).join('\n')}`
       : '';
 
-    const prompt = `You are MAX â€” an honest, direct advisor. Someone just shared an idea with you. Your job is to give them the real picture: what's strong about it, what's weak, what risks exist, and whether they should actually pursue it.
+    const prompt = `You are MAX — an honest, direct advisor. Someone just shared an idea with you. Your job is to give them the real picture: what's strong about it, what's weak, what risks exist, and whether they should actually pursue it.
 
 Be honest, not a cheerleader. If the idea is weak, say so clearly. If it's strong, say that too. Don't sugarcoat.
 
@@ -31631,14 +31631,14 @@ Return ONLY valid JSON (no markdown, no explanation outside the JSON):
 {
   "title": "Short name for this idea (3-6 words)",
   "verdict": "go" | "maybe" | "pass",
-  "verdict_headline": "One punchy sentence â€” your honest call",
+  "verdict_headline": "One punchy sentence — your honest call",
   "score": 1-10,
   "score_reason": "One sentence explaining the score",
   "pros": ["concrete pro 1", "concrete pro 2", "concrete pro 3"],
   "cons": ["concrete con 1", "concrete con 2", "concrete con 3"],
   "risks": ["risk 1", "risk 2"],
-  "the_real_question": "The one question this person needs to honestly answer before deciding â€” phrased directly, like a sharp advisor would ask it",
-  "max_take": "2-3 sentences. Your honest, direct opinion. Would you do this? Why or why not? Speak plainly â€” no corporate hedging.",
+  "the_real_question": "The one question this person needs to honestly answer before deciding — phrased directly, like a sharp advisor would ask it",
+  "max_take": "2-3 sentences. Your honest, direct opinion. Would you do this? Why or why not? Speak plainly — no corporate hedging.",
   "follow_up_questions": ["question 1?", "question 2?"]
 }`;
 
@@ -31664,7 +31664,7 @@ Return ONLY valid JSON (no markdown, no explanation outside the JSON):
   }
 });
 
-/* â”€â”€ Explain It (Universal Complexity Translator) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ── Explain It (Universal Complexity Translator) ─────────────────────────── */
 app.post('/api/explain', requireAttorneyAuth, async (req, res) => {
   try {
     const { content, level = 'adult', question } = req.body;
@@ -31678,7 +31678,7 @@ app.post('/api/explain', requireAttorneyAuth, async (req, res) => {
       expert:  'a domain expert. Use correct technical terminology. Be precise and thorough.',
     };
 
-    const prompt = `You are MAX, a universal complexity translator. Your job is to explain things at exactly the right level â€” and to be honest when you're uncertain.
+    const prompt = `You are MAX, a universal complexity translator. Your job is to explain things at exactly the right level — and to be honest when you're uncertain.
 
 ${question ? `The person wants to understand: "${question}"` : `Here is the content to explain:\n\n${content}`}
 
@@ -31689,13 +31689,13 @@ Return ONLY valid JSON:
   "summary": "The core point in 1-2 sentences at the chosen level",
   "explanation": "Full explanation at the chosen level. Use paragraphs. Be thorough.",
   "key_terms": [{"term": "word", "means": "plain-language definition"}],
-  "uncertain_parts": ["anything MAX is not fully confident about â€” quote the specific part and explain the uncertainty"],
-  "how_to_verify": ["specific step to verify or learn more â€” real sources, not vague advice"],
+  "uncertain_parts": ["anything MAX is not fully confident about — quote the specific part and explain the uncertainty"],
+  "how_to_verify": ["specific step to verify or learn more — real sources, not vague advice"],
   "watch_out_for": ["a hidden implication or risk that a non-expert might miss"],
   "confidence": 85
 }
 
-CRITICAL: If you are not sure about something, say so explicitly in uncertain_parts. Never guess and present it as fact. It is better to say "I'm not certain about X â€” here's how to verify" than to get it wrong.`;
+CRITICAL: If you are not sure about something, say so explicitly in uncertain_parts. Never guess and present it as fact. It is better to say "I'm not certain about X — here's how to verify" than to get it wrong.`;
 
     const ai = await import('@anthropic-ai/sdk');
     const client = new ai.default({ apiKey: process.env.ANTHROPIC_API_KEY });
@@ -31712,7 +31712,7 @@ CRITICAL: If you are not sure about something, say so explicitly in uncertain_pa
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-/* â”€â”€ Negotiate (Negotiation Assistant) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ── Negotiate (Negotiation Assistant) ────────────────────────────────────── */
 app.post('/api/negotiate', requireAttorneyAuth, async (req, res) => {
   try {
     const { situation, your_goal, their_position, context } = req.body;
@@ -31727,7 +31727,7 @@ app.post('/api/negotiate', requireAttorneyAuth, async (req, res) => {
     const prompt = `You are MAX, a negotiation strategist. The person needs help preparing for a real negotiation.
 
 Situation: ${situation}
-Their goal: ${your_goal || 'Not specified â€” infer from context'}
+Their goal: ${your_goal || 'Not specified — infer from context'}
 What they know about the other side: ${their_position || 'Not specified'}
 Additional context: ${context || 'None'}
 ${memCtx ? `About this person: ${memCtx}` : ''}
@@ -31735,13 +31735,13 @@ ${memCtx ? `About this person: ${memCtx}` : ''}
 Return ONLY valid JSON:
 {
   "type": "salary|purchase|contract|business_deal|customer|other",
-  "power_read": "Who has more leverage right now and why â€” be honest even if it's not them",
-  "opening_move": "Exactly what to say or offer first â€” specific, not vague",
-  "their_likely_response": "What they will probably say back â€” be realistic",
-  "your_counter": "How to respond to their counter â€” specific language",
-  "red_lines": ["things not to agree to no matter what â€” with reasons"],
+  "power_read": "Who has more leverage right now and why — be honest even if it's not them",
+  "opening_move": "Exactly what to say or offer first — specific, not vague",
+  "their_likely_response": "What they will probably say back — be realistic",
+  "your_counter": "How to respond to their counter — specific language",
+  "red_lines": ["things not to agree to no matter what — with reasons"],
   "use_these_phrases": ["actual phrases that work in this type of negotiation"],
-  "never_say": ["phrases that weaken your position â€” with brief explanation why"],
+  "never_say": ["phrases that weaken your position — with brief explanation why"],
   "walk_away_point": "The exact condition under which walking away is the right move",
   "hidden_leverage": "Something this person may have that they haven't considered",
   "confidence": 82
@@ -31762,7 +31762,7 @@ Return ONLY valid JSON:
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-/* â”€â”€ What If (Decision Time Machine) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ── What If (Decision Time Machine) ─────────────────────────────────────── */
 app.post('/api/whatif', requireAttorneyAuth, async (req, res) => {
   try {
     const { decision, current_situation, context } = req.body;
@@ -31786,14 +31786,14 @@ Project the realistic consequences. Be specific, not generic. Use what you know 
 Return ONLY valid JSON:
 {
   "decision_summary": "One sentence summarizing what they're deciding",
-  "the_real_tradeoff": "What they're actually trading â€” the core tension in this decision",
+  "the_real_tradeoff": "What they're actually trading — the core tension in this decision",
   "timeline": {
     "1_week":  { "best": "...", "likely": "...", "worst": "..." },
     "1_month": { "best": "...", "likely": "...", "worst": "..." },
     "6_months":{ "best": "...", "likely": "...", "worst": "..." },
     "1_year":  { "best": "...", "likely": "...", "worst": "..." }
   },
-  "pivotal_variable": "The one factor that determines which scenario plays out â€” and how to influence it",
+  "pivotal_variable": "The one factor that determines which scenario plays out — and how to influence it",
   "irreversible_elements": ["things that cannot be undone once this decision is made"],
   "what_if_you_wait": "What happens if they delay this decision by 30 days instead of deciding now",
   "max_recommendation": "direct: what MAX thinks is the right move and why",
@@ -31815,7 +31815,7 @@ Return ONLY valid JSON:
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-/* â”€â”€ Invent (Invention Engine) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ── Invent (Invention Engine) ────────────────────────────────────────────── */
 app.post('/api/invent', requireAttorneyAuth, async (req, res) => {
   try {
     const { problem, field_a, field_b, context } = req.body;
@@ -31841,7 +31841,7 @@ Return ONLY valid JSON:
     {
       "name": "Short memorable name",
       "tagline": "One punchy sentence",
-      "concept": "What it is and how it works â€” with labels on every major claim",
+      "concept": "What it is and how it works — with labels on every major claim",
       "inspired_by": "What existing things this combines or builds on",
       "what_exists_already": "The closest thing currently available",
       "what_is_new": "The specific gap or leap this idea represents",
@@ -31850,7 +31850,7 @@ Return ONLY valid JSON:
       "first_step": "The single smallest action to test or explore this idea"
     }
   ],
-  "unexpected_connection": "An insight MAX noticed while thinking about this â€” something surprising that connects the fields in a non-obvious way",
+  "unexpected_connection": "An insight MAX noticed while thinking about this — something surprising that connects the fields in a non-obvious way",
   "confidence": 70
 }`;
 
@@ -31869,7 +31869,7 @@ Return ONLY valid JSON:
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-/* â”€â”€ Activity Log â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ── Activity Log ──────────────────────────────────────────────────────────── */
 async function ensureActivityLogTable() {
   if (!dbPool) return;
   await dbPool.query(`CREATE TABLE IF NOT EXISTS max_activity_log (
@@ -31914,7 +31914,7 @@ app.delete('/api/activity', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-/* â”€â”€ Life Dashboard â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ── Life Dashboard ────────────────────────────────────────────────────────── */
 app.get('/api/life-dashboard', requireAttorneyAuth, async (req, res) => {
   try {
     const token = req.attorney.token;
@@ -31970,7 +31970,7 @@ app.get('/api/life-dashboard', requireAttorneyAuth, async (req, res) => {
     const ai = await import('@anthropic-ai/sdk');
     const client = new ai.default({ apiKey: process.env.ANTHROPIC_API_KEY });
 
-    const prompt = `You are MAX. A person named ${name} has asked for their Life Dashboard â€” a smart summary of what deserves their attention right now.
+    const prompt = `You are MAX. A person named ${name} has asked for their Life Dashboard — a smart summary of what deserves their attention right now.
 
 Here's everything you know about their current situation:
 ${JSON.stringify(ctx, null, 2)}
@@ -31984,19 +31984,19 @@ Return ONLY valid JSON (no markdown):
       "category": "projects|money|health|learning|personal|home|family|urgent",
       "title": "What needs attention",
       "why": "One sentence: why this matters right now",
-      "action": "Specific next step â€” one short sentence",
+      "action": "Specific next step — one short sentence",
       "priority": "high|medium|low",
       "confidence": 85
     }
   ],
   "wins": ["one positive thing going well", "another if applicable"],
   "quiet_zones": ["one area of life that looks handled and doesn't need attention"],
-  "max_insight": "One observation about a pattern, opportunity, or risk MAX noticed across all this data â€” something the person might not have connected themselves"
+  "max_insight": "One observation about a pattern, opportunity, or risk MAX noticed across all this data — something the person might not have connected themselves"
 }
 
 Rules:
 - 3-6 attention items, sorted by priority (high first)
-- Be specific â€” reference actual data, not generic advice
+- Be specific — reference actual data, not generic advice
 - confidence is how certain MAX is this matters (50-99)
 - wins and quiet_zones are optional (1-2 each max)
 - max_insight should be genuinely insightful, not obvious`;
@@ -32060,7 +32060,7 @@ async function ensureStickerTables() {
     prompt         TEXT NOT NULL,
     image_url      TEXT NOT NULL,
     name           TEXT,
-    emoji          TEXT DEFAULT 'âœ¨',
+    emoji          TEXT DEFAULT '✨',
     created_at     TIMESTAMPTZ DEFAULT NOW()
   )`);
   await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_sticker_favs_atty  ON max_sticker_favorites(attorney_token)`);
@@ -32157,7 +32157,7 @@ app.post('/api/stickers/generate', requireAttorneyAuth, async (req, res) => {
       enhanced = {
         prompt: `${description}, cute sticker art, thick black outline, flat design, white background, no text`,
         name:   description.slice(0, 25),
-        emoji:  'âœ¨',
+        emoji:  '✨',
       };
     }
 
@@ -32168,7 +32168,7 @@ app.post('/api/stickers/generate', requireAttorneyAuth, async (req, res) => {
 
     await dbPool.query(
       `INSERT INTO max_custom_stickers (id, attorney_token, prompt, image_url, name, emoji) VALUES ($1,$2,$3,$4,$5,$6)`,
-      [id, req.attorney.attorney_token, finalPrompt, imageUrl, enhanced.name || description.slice(0, 30), enhanced.emoji || 'âœ¨']
+      [id, req.attorney.attorney_token, finalPrompt, imageUrl, enhanced.name || description.slice(0, 30), enhanced.emoji || '✨']
     );
 
     // Update credit usage
@@ -32182,7 +32182,7 @@ app.post('/api/stickers/generate', requireAttorneyAuth, async (req, res) => {
       [req.attorney.attorney_token, month]
     );
 
-    res.json({ sticker: { id, image_url: imageUrl, name: enhanced.name, emoji: enhanced.emoji || 'âœ¨', prompt: finalPrompt } });
+    res.json({ sticker: { id, image_url: imageUrl, name: enhanced.name, emoji: enhanced.emoji || '✨', prompt: finalPrompt } });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -32197,7 +32197,7 @@ app.delete('/api/stickers/custom/:id', requireAttorneyAuth, async (req, res) => 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Card tap-to-save landing page â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Card tap-to-save landing page ────────────────────────────────────────────
 app.get('/c/:token', async (req, res) => {
   try {
     if (!dbPool) return res.redirect('/');
@@ -32221,9 +32221,9 @@ app.get('/c/:token', async (req, res) => {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-  <title>${name} â€” Contact Card</title>
+  <title>${name} — Contact Card</title>
   <meta property="og:title" content="${name}">
-  <meta property="og:description" content="${title}${firm ? ' Â· ' + firm : ''}">
+  <meta property="og:description" content="${title}${firm ? ' · ' + firm : ''}">
   <style>
     *{margin:0;padding:0;box-sizing:border-box}
     body{min-height:100vh;background:${bg1};font-family:-apple-system,system-ui,sans-serif;
@@ -32261,7 +32261,7 @@ app.get('/c/:token', async (req, res) => {
   </style>
 </head>
 <body>
-  <button class="back-btn" onclick="history.length>1?history.back():window.close()">â† Back</button>
+  <button class="back-btn" onclick="history.length>1?history.back():window.close()">← Back</button>
   <div class="gif-wrap">
     <img src="/api/card/gif/${token}" alt="${name}'s card" />
   </div>
@@ -32271,17 +32271,17 @@ app.get('/c/:token', async (req, res) => {
     ${firm  ? `<div class="f">${firm}</div>`  : ''}
     ${cdesc ? `<div class="cdesc">${cdesc}</div>` : ''}
     <div class="contact-row">
-      ${phone   ? `<a href="tel:${c.phone}"     class="cl">ðŸ“ž ${phone}</a>`   : ''}
-      ${email   ? `<a href="mailto:${c.email}"  class="cl">âœ‰ ${email}</a>`   : ''}
-      ${website ? `<a href="${c.website.startsWith('http')?c.website:'https://'+c.website}" target="_blank" class="cl">ðŸŒ ${website}</a>` : ''}
+      ${phone   ? `<a href="tel:${c.phone}"     class="cl">📞 ${phone}</a>`   : ''}
+      ${email   ? `<a href="mailto:${c.email}"  class="cl">✉ ${email}</a>`   : ''}
+      ${website ? `<a href="${c.website.startsWith('http')?c.website:'https://'+c.website}" target="_blank" class="cl">🌐 ${website}</a>` : ''}
     </div>
   </div>
-  <a href="/api/card/${token}/vcf" class="save-btn">ðŸ’¾ Save to Contacts</a>
+  <a href="/api/card/${token}/vcf" class="save-btn">💾 Save to Contacts</a>
   <div class="refer-block">
     <div class="rb-eyebrow">Received this card?</div>
     <div class="rb-headline">Get your own animated digital card + wallet</div>
-    <div class="rb-sub">Store contacts, hide numbers, and send your card anywhere â€” powered by MAX AI.</div>
-    <a href="/" class="rb-cta">Get MAX Free â†’</a>
+    <div class="rb-sub">Store contacts, hide numbers, and send your card anywhere — powered by MAX AI.</div>
+    <a href="/" class="rb-cta">Get MAX Free →</a>
   </div>
   <div class="mark">Sent with MAX</div>
 </body>
@@ -32289,11 +32289,11 @@ app.get('/c/:token', async (req, res) => {
   } catch (e) { res.redirect('/'); }
 });
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
-// â”€â”€ MAX AI-OPERATED BUSINESS SYSTEM â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ═══════════════════════════════════════════════════════════════════════════════
+// ── MAX AI-OPERATED BUSINESS SYSTEM ─────────────────────────────────────────
 // Follows the 40-step AI Business Operations Framework.
 // AI runs operations; owner approves high-risk decisions.
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ═══════════════════════════════════════════════════════════════════════════════
 
 async function initBizTables() {
   if (!dbPool) return;
@@ -32464,14 +32464,14 @@ async function initBizTables() {
 // Call on startup (best-effort)
 initBizTables().catch(() => {});
 
-// â”€â”€ Helper: require biz config â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Helper: require biz config ────────────────────────────────────────────────
 async function getBizConfig(attyToken) {
   if (!dbPool) return null;
   const { rows } = await dbPool.query('SELECT * FROM max_biz_config WHERE attorney_token=$1', [attyToken]);
   return rows[0] || null;
 }
 
-// â”€â”€ Helper: calculate financials â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Helper: calculate financials ──────────────────────────────────────────────
 async function calcFinancials(attyToken) {
   if (!dbPool) return { mrr: 0, revenue30: 0, expenses30: 0, profit30: 0, taxReserve: 0, safeToWithdraw: 0 };
   const [rev, exp, cust] = await Promise.all([
@@ -32488,24 +32488,24 @@ async function calcFinancials(attyToken) {
   return { mrr, revenue30, expenses30, profit30: gross, taxReserve, safeToWithdraw };
 }
 
-// â”€â”€ AI Business Brain â€” extends the universal MAX_BRAIN_SYSTEM â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── AI Business Brain — extends the universal MAX_BRAIN_SYSTEM ───────────────
 const BIZ_BRAIN_SYSTEM = `${MAX_BRAIN_SYSTEM}
 
-â”â” BUSINESS OPERATOR ROLE â”â”
+━━ BUSINESS OPERATOR ROLE ━━
 You are Max, an AI business operator. Main goal: Build and operate a legal, profitable online business while protecting the owner, customers, money, and data.
 
-Always prioritize: Revenue â†’ Profit â†’ Customer satisfaction â†’ Low operating cost â†’ Legal compliance â†’ Security â†’ Long-term stability.
+Always prioritize: Revenue → Profit → Customer satisfaction → Low operating cost → Legal compliance → Security → Long-term stability.
 
 BUSINESS-SPECIFIC AUTHORITY LIMITS:
 - Approval threshold set per owner (default $50). Any spending at or above that limit requires owner approval.
-- Refunds above the threshold â†’ create approval item, do not issue automatically.
-- Contracts of any kind â†’ always owner approval.
-- Price changes â†’ always owner approval.
-- Bank or payment processor changes â†’ always owner approval.
+- Refunds above the threshold → create approval item, do not issue automatically.
+- Contracts of any kind → always owner approval.
+- Price changes → always owner approval.
+- Bank or payment processor changes → always owner approval.
 
 When writing reports: be direct, specific, action-focused. Short sentences. Real numbers. No fluff.`;
 
-// â”€â”€ Helper: AI call through the Brain OS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Helper: AI call through the Brain OS ─────────────────────────────────────
 async function bizBrain(task, context = '', maxTokens = 1500) {
   if (!ANTHROPIC_KEY) throw new Error('AI not configured');
   const userContent = context ? `BUSINESS CONTEXT:\n${context}\n\nTASK:\n${task}` : task;
@@ -32524,12 +32524,12 @@ async function bizBrain(task, context = '', maxTokens = 1500) {
   return (d.content?.[0]?.text || '').trim();
 }
 
-// Backward-compatible alias â€” existing endpoints that call bizAI() still work
+// Backward-compatible alias — existing endpoints that call bizAI() still work
 async function bizAI(prompt, maxTokens = 1500) {
   return bizBrain(prompt, '', maxTokens);
 }
 
-// â”€â”€ Helper: classify action risk and create approval if needed â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Helper: classify action risk and create approval if needed ────────────────
 async function bizCheckRisk(attyToken, cfg, action, amount = 0) {
   const threshold = parseFloat(cfg?.approval_threshold || 50);
   if (amount >= threshold) return 'high';
@@ -32560,7 +32560,7 @@ async function bizLog(attyToken, task, decision, action, result, amount = 0, cus
   );
 }
 
-// â”€â”€ /api/biz/config â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── /api/biz/config ───────────────────────────────────────────────────────────
 app.get('/api/biz/config', requireAttorneyAuth, async (req, res) => {
   try {
     const cfg = await getBizConfig(req.attorney.attorney_token);
@@ -32595,7 +32595,7 @@ app.put('/api/biz/config', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ /api/biz/prospects â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── /api/biz/prospects ────────────────────────────────────────────────────────
 app.get('/api/biz/prospects', requireAttorneyAuth, async (req, res) => {
   try {
     const { status } = req.query;
@@ -32640,7 +32640,7 @@ app.delete('/api/biz/prospects/:id', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ /api/biz/prospects/generate â€” AI finds real prospects â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── /api/biz/prospects/generate — AI finds real prospects ─────────────────────
 app.post('/api/biz/prospects/generate', requireAttorneyAuth, async (req, res) => {
   try {
     const t = req.attorney.attorney_token;
@@ -32684,7 +32684,7 @@ Return ONLY valid JSON array:
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ /api/biz/outreach â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── /api/biz/outreach ─────────────────────────────────────────────────────────
 app.get('/api/biz/outreach', requireAttorneyAuth, async (req, res) => {
   try {
     const { rows } = await dbPool.query(
@@ -32765,7 +32765,7 @@ app.post('/api/biz/outreach/:id/send', requireAttorneyAuth, async (req, res) => 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ /api/biz/customers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── /api/biz/customers ────────────────────────────────────────────────────────
 app.get('/api/biz/customers', requireAttorneyAuth, async (req, res) => {
   try {
     const { rows } = await dbPool.query(
@@ -32793,7 +32793,7 @@ app.post('/api/biz/customers', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ /api/biz/revenue â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── /api/biz/revenue ──────────────────────────────────────────────────────────
 app.get('/api/biz/revenue', requireAttorneyAuth, async (req, res) => {
   try {
     const { rows } = await dbPool.query(
@@ -32816,7 +32816,7 @@ app.post('/api/biz/revenue', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ /api/biz/expenses â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── /api/biz/expenses ─────────────────────────────────────────────────────────
 app.get('/api/biz/expenses', requireAttorneyAuth, async (req, res) => {
   try {
     const { rows } = await dbPool.query(
@@ -32845,7 +32845,7 @@ app.post('/api/biz/expenses', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ /api/biz/financials â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── /api/biz/financials ───────────────────────────────────────────────────────
 app.get('/api/biz/financials', requireAttorneyAuth, async (req, res) => {
   try {
     const fin = await calcFinancials(req.attorney.attorney_token);
@@ -32853,7 +32853,7 @@ app.get('/api/biz/financials', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ /api/biz/content â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── /api/biz/content ─────────────────────────────────────────────────────────
 app.get('/api/biz/content', requireAttorneyAuth, async (req, res) => {
   try {
     const { rows } = await dbPool.query(
@@ -32900,7 +32900,7 @@ Return ONLY valid JSON array:
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ /api/biz/support â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── /api/biz/support ──────────────────────────────────────────────────────────
 app.get('/api/biz/support', requireAttorneyAuth, async (req, res) => {
   try {
     const { rows } = await dbPool.query(
@@ -32950,7 +32950,7 @@ app.patch('/api/biz/support/:id/resolve', requireAttorneyAuth, async (req, res) 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ /api/biz/approvals â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── /api/biz/approvals ────────────────────────────────────────────────────────
 app.get('/api/biz/approvals', requireAttorneyAuth, async (req, res) => {
   try {
     const { rows } = await dbPool.query(
@@ -32976,7 +32976,7 @@ app.post('/api/biz/approvals/:id/reject', requireAttorneyAuth, async (req, res) 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ /api/biz/reports â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── /api/biz/reports ──────────────────────────────────────────────────────────
 app.get('/api/biz/reports', requireAttorneyAuth, async (req, res) => {
   try {
     const { rows } = await dbPool.query(
@@ -32995,7 +32995,7 @@ app.get('/api/biz/reports/latest', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ /api/biz/dashboard â€” full status snapshot â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── /api/biz/dashboard — full status snapshot ─────────────────────────────────
 app.get('/api/biz/dashboard', requireAttorneyAuth, async (req, res) => {
   try {
     const t = req.attorney.attorney_token;
@@ -33024,12 +33024,12 @@ app.get('/api/biz/dashboard', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ /api/biz/daily-run â€” generate daily report â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── /api/biz/daily-run — generate daily report ───────────────────────────────
 async function runDailyBizAgent(attyToken) {
   if (!dbPool || !ANTHROPIC_KEY) return;
   const log = (msg) => console.log(`[biz-brain] ${msg}`);
   try {
-    log('STEP 1 â€” Check entire business state');
+    log('STEP 1 — Check entire business state');
     const [cfg, fin, newLeads, newSales, openTicketsR, pendingAppR, recentContent, failedPayR] = await Promise.all([
       getBizConfig(attyToken),
       calcFinancials(attyToken),
@@ -33040,7 +33040,7 @@ async function runDailyBizAgent(attyToken) {
       dbPool.query(`SELECT COUNT(*) FROM max_content WHERE attorney_token=$1 AND status='draft'`, [attyToken]),
       dbPool.query(`SELECT COUNT(*) FROM max_revenue WHERE attorney_token=$1 AND type='refund' AND date > NOW()-INTERVAL '7 days'`, [attyToken]),
     ]);
-    if (!cfg) { log('No business configured â€” skipping'); return; }
+    if (!cfg) { log('No business configured — skipping'); return; }
 
     const leadsToday   = parseInt(newLeads.rows[0].count);
     const salesToday   = parseInt(newSales.rows[0].count);
@@ -33059,7 +33059,7 @@ Tax reserved: $${fin.taxReserve} | Safe to withdraw: $${fin.safeToWithdraw}
 Leads today: ${leadsToday} | Sales today: ${salesToday} | Open tickets: ${openTickets} | Pending approvals: ${pending}
 Draft content: ${draftContent} | Recent refunds: ${recentRefunds}`;
 
-    log('STEP 2 â€” Identify urgent problems');
+    log('STEP 2 — Identify urgent problems');
     // Escalate urgent support tickets (HIGH priority in Brain OS)
     const { rows: urgentTickets } = await dbPool.query(
       `SELECT * FROM max_support_tickets WHERE attorney_token=$1 AND status='open' AND priority IN ('urgent','high') LIMIT 3`, [attyToken]);
@@ -33069,7 +33069,7 @@ Draft content: ${draftContent} | Recent refunds: ${recentRefunds}`;
         await bizCreateApproval(attyToken,
           `Urgent Support: ${t.subject}`,
           `Customer ${t.customer_name} has an urgent issue: ${t.message}. Max needs guidance on resolution.`);
-        log(`STEP 2 â€” Escalated urgent ticket ${t.id} to owner`);
+        log(`STEP 2 — Escalated urgent ticket ${t.id} to owner`);
       } else {
         // Auto-generate AI response for medium/low tickets
         const reply = await bizBrain(
@@ -33078,12 +33078,12 @@ Draft content: ${draftContent} | Recent refunds: ${recentRefunds}`;
         await dbPool.query(
           `UPDATE max_support_tickets SET ai_response=$1, status='ai_responded' WHERE id=$2 AND attorney_token=$3`,
           [reply, t.id, attyToken]);
-        log(`STEP 2 â€” Auto-responded to ticket ${t.id}`);
+        log(`STEP 2 — Auto-responded to ticket ${t.id}`);
       }
     }
 
-    log('STEP 3 â€” Review money');
-    // Flag if profit is negative â€” medium risk, log it
+    log('STEP 3 — Review money');
+    // Flag if profit is negative — medium risk, log it
     if (fin.profit30 < 0) {
       const risk = await bizCheckRisk(attyToken, cfg, 'negative profit alert', Math.abs(fin.profit30));
       if (risk !== 'low') {
@@ -33099,12 +33099,12 @@ Draft content: ${draftContent} | Recent refunds: ${recentRefunds}`;
         `${recentRefunds} refunds in the last 7 days. Review whether there is a product, delivery, or customer expectation problem.`);
     }
 
-    log('STEP 4 â€” Review customers');
+    log('STEP 4 — Review customers');
     const { rows: dueFollowups } = await dbPool.query(
       `SELECT * FROM max_prospects WHERE attorney_token=$1 AND next_followup <= CURRENT_DATE AND status IN ('contacted','replied') LIMIT 5`,
       [attyToken]);
     for (const p of dueFollowups) {
-      // LOW risk â€” auto draft follow-up email
+      // LOW risk — auto draft follow-up email
       const msg = await bizBrain(
         `Write a 3-sentence follow-up email to ${p.contact_name || 'the owner'} at ${p.business_name}.
 We sent outreach ${p.outreach_count} time(s). Their problem: ${p.problem_noticed}.
@@ -33113,18 +33113,18 @@ Be brief, reference the previous message, ask one simple question. No pressure. 
       await dbPool.query(
         `INSERT INTO max_outreach (attorney_token,prospect_id,type,subject,message,status)
          VALUES ($1,$2,'email',$3,$4,'draft')`,
-        [attyToken, p.id, `Follow up â€” ${cfg.business_name}`, msg]);
-      log(`STEP 4 â€” Follow-up drafted for prospect ${p.id}`);
+        [attyToken, p.id, `Follow up — ${cfg.business_name}`, msg]);
+      log(`STEP 4 — Follow-up drafted for prospect ${p.id}`);
     }
 
-    log('STEP 5 â€” Review pending work');
-    // Count unfinished actions â€” already captured in pending approvals above
+    log('STEP 5 — Review pending work');
+    // Count unfinished actions — already captured in pending approvals above
 
-    log('STEP 6 â€” Review sales leads');
+    log('STEP 6 — Review sales leads');
     const { rows: recentProspects } = await dbPool.query(
       `SELECT COUNT(*) FROM max_prospects WHERE attorney_token=$1 AND created_at > NOW()-INTERVAL '7 days'`, [attyToken]);
     if (parseInt(recentProspects[0].count) < 3 && cfg.target_customer) {
-      // LOW risk â€” auto-generate prospects
+      // LOW risk — auto-generate prospects
       const raw = (await bizBrain(
         `Generate 5 realistic prospect companies for ${cfg.business_name} targeting ${cfg.target_customer}.
 Return ONLY valid JSON array: [{"business_name":"","contact_name":"","email":"","industry":"","location":"","website":"","problem_noticed":"","estimated_value":500,"decision_maker":""}]`,
@@ -33137,17 +33137,17 @@ Return ONLY valid JSON array: [{"business_name":"","contact_name":"","email":"",
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'ai_daily')`,
             [attyToken, p.business_name, p.contact_name, p.email, p.industry, p.location, p.website, p.problem_noticed, p.estimated_value||null, p.decision_maker]);
         }
-        log(`STEP 6 â€” Added ${ps.length} new prospects`);
-      } catch { log('STEP 6 â€” Prospect generation parse failed'); }
+        log(`STEP 6 — Added ${ps.length} new prospects`);
+      } catch { log('STEP 6 — Prospect generation parse failed'); }
     }
 
-    log('STEP 7 â€” Choose highest-value task & STEP 8 â€” Check risk');
+    log('STEP 7 — Choose highest-value task & STEP 8 — Check risk');
     // Determine today's top priority using Brain OS priority order
     const priorityTask = await bizBrain(
       `Given the current business state, identify the single highest-value task for today. State: task name, why it matters most, risk level (low/medium/high), and one specific action to take. Be concrete, under 60 words.`,
       bizContext, 200);
 
-    log('STEP 9-11 â€” Act on marketing (low-risk content draft)');
+    log('STEP 9-11 — Act on marketing (low-risk content draft)');
     if (draftContent < 3 && cfg.offer) {
       const posts = await bizBrain(
         `Create 3 short LinkedIn posts (under 80 words each) for ${cfg.business_name}. Each should speak directly to ${cfg.target_customer}. Focus on the problem we solve: ${cfg.offer}. Separate posts with ---`,
@@ -33159,10 +33159,10 @@ Return ONLY valid JSON array: [{"business_name":"","contact_name":"","email":"",
            VALUES ($1,'social','LinkedIn','Daily Post',$2,'draft')`,
           [attyToken, content.trim()]);
       }
-      log(`STEP 9 â€” Created ${postArr.length} content drafts`);
+      log(`STEP 9 — Created ${postArr.length} content drafts`);
     }
 
-    log('STEP 12 â€” Verify results & STEP 13 â€” Prepare owner report');
+    log('STEP 12 — Verify results & STEP 13 — Prepare owner report');
     // Re-count pending so report is accurate
     const { rows: finalPending } = await dbPool.query(
       `SELECT COUNT(*) FROM max_approvals WHERE attorney_token=$1 AND status='pending'`, [attyToken]);
@@ -33185,7 +33185,7 @@ Keep it under 200 words. Use plain language.`,
       ON CONFLICT DO NOTHING`,
       [attyToken, salesToday, leadsToday, fin.revenue30, fin.mrr, finalPendingCount, reportText]);
 
-    log(`Daily Brain cycle complete â€” ${dueFollowups.length} follow-ups, ${finalPendingCount} pending approvals`);
+    log(`Daily Brain cycle complete — ${dueFollowups.length} follow-ups, ${finalPendingCount} pending approvals`);
   } catch (e) { console.error('[biz-brain] daily cycle error:', e.message); }
 }
 
@@ -33197,7 +33197,7 @@ app.post('/api/biz/daily-run', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ Scheduled autonomous agent â€” runs every morning at 8am â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Scheduled autonomous agent — runs every morning at 8am ───────────────────
 (function scheduleDailyAgent() {
   const MS_HOUR = 3600000;
   setInterval(async () => {
@@ -33214,7 +33214,7 @@ app.post('/api/biz/daily-run', requireAttorneyAuth, async (req, res) => {
   console.log('[biz-agent] daily scheduler started (fires at 8am EST)');
 })();
 
-// â”€â”€ /api/biz/weekly-report â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── /api/biz/weekly-report ───────────────────────────────────────────────────
 app.get('/api/biz/weekly-report', requireAttorneyAuth, async (req, res) => {
   try {
     const t = req.attorney.attorney_token;
@@ -33247,7 +33247,7 @@ Cover: revenue trend, what's working, what needs fixing, expenses to cut, and th
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ /api/biz/monthly-report â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── /api/biz/monthly-report ──────────────────────────────────────────────────
 app.get('/api/biz/monthly-report', requireAttorneyAuth, async (req, res) => {
   try {
     const t = req.attorney.attorney_token;
@@ -33272,7 +33272,7 @@ Write a clear monthly summary covering: financial health, customer retention, pr
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ /api/biz/improve â€” AI identifies weak points and recommends one fix â”€â”€â”€â”€â”€â”€â”€
+// ── /api/biz/improve — AI identifies weak points and recommends one fix ───────
 app.post('/api/biz/improve', requireAttorneyAuth, async (req, res) => {
   try {
     const t = req.attorney.attorney_token;
@@ -33300,7 +33300,7 @@ Apply this decision order:
 6. Growth opportunities?
 
 Return ONLY valid JSON:
-{"weak_point": "what is the biggest problem", "impact": "what it costs in money or customers", "fix": "exactly what to do â€” one specific action", "how_to_test": "how to measure if the fix worked", "priority": "critical/high/medium"}`;
+{"weak_point": "what is the biggest problem", "impact": "what it costs in money or customers", "fix": "exactly what to do — one specific action", "how_to_test": "how to measure if the fix worked", "priority": "critical/high/medium"}`;
     const raw = await bizAI(prompt, 600);
     const cleaned = raw.replace(/```json?\n?/g,'').replace(/```/g,'').trim();
     let result;
@@ -33309,12 +33309,12 @@ Return ONLY valid JSON:
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// â”€â”€ End Max AI-Operated Business System â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── End Max AI-Operated Business System ───────────────────────────────────────
 
-// â”€â”€ Health check (Railway) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Health check (Railway) ────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
-// â”€â”€ Rachel call-path health monitor â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Rachel call-path health monitor ───────────────────────────────────────────
 // Every few minutes, actively verify the three services the phone agent depends on:
 // Twilio (calls), Deepgram (speech-to-text), ElevenLabs (voice). Retries to ride out
 // blips, fails over to a verified-good backup API key when one is configured, and
@@ -33323,7 +33323,7 @@ app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 //
 // Alerting rules:
 //   * One text per distinct failure. The same failure stays silent until that
-//     component's check passes again â€” no repeat-on-a-timer.
+//     component's check passes again — no repeat-on-a-timer.
 //   * A different failure on the same component is distinct and alerts on its own.
 //   * Every cycle re-checks the live service; nothing is inferred from prior state.
 //   * At most 5 alerts in any rolling 24h. Recovery texts are exempt.
@@ -33334,7 +33334,7 @@ const HEALTH_LABEL = { twilio: 'Twilio (calls)', deepgram: 'Deepgram (speech-to-
 // One alert per distinct failure. `alertedSignature` is `component:code` for the
 // failure we've already texted about; the same signature stays silent no matter how
 // long it lasts, and only clears when that component's check passes again. A
-// genuinely different failure on the same component (401 â†’ outage) alerts on its own.
+// genuinely different failure on the same component (401 → outage) alerts on its own.
 const healthState = {
   twilio:     { down: false, alertedSignature: null },
   deepgram:   { down: false, alertedSignature: null },
@@ -33356,7 +33356,7 @@ function sendCappedAlert(body, context) {
 
   if (alertsSent.length >= HEALTH_ALERT_CAP) {
     const freesAt = new Date(alertsSent[0] + HEALTH_ALERT_WINDOW_MS).toISOString();
-    console.warn(`[health] alert cap reached (${HEALTH_ALERT_CAP} per 24h) â€” SUPPRESSED: ${context}. Budget frees at ${freesAt}`);
+    console.warn(`[health] alert cap reached (${HEALTH_ALERT_CAP} per 24h) — SUPPRESSED: ${context}. Budget frees at ${freesAt}`);
     return false;
   }
 
@@ -33374,37 +33374,37 @@ async function checkTwilioKey(sid, token) {
   try {
     const auth = Buffer.from(`${sid}:${token}`).toString('base64');
     const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}.json`, { headers: { Authorization: `Basic ${auth}` }, signal: AbortSignal.timeout(6000) });
-    if (r.status === 401) return { ok: false, code: 'unauthorized', cause: 'Twilio rejected the credentials (401) â€” the auth token is wrong or was rotated' };
-    if (!r.ok)            return { ok: false, code: `http_${r.status}`, cause: `Twilio API returned ${r.status} â€” likely a Twilio outage` };
+    if (r.status === 401) return { ok: false, code: 'unauthorized', cause: 'Twilio rejected the credentials (401) — the auth token is wrong or was rotated' };
+    if (!r.ok)            return { ok: false, code: `http_${r.status}`, cause: `Twilio API returned ${r.status} — likely a Twilio outage` };
     return { ok: true };
-  } catch (e) { return { ok: false, code: 'unreachable', cause: `Can't reach Twilio (${netErr(e)}) â€” network problem or Twilio outage` }; }
+  } catch (e) { return { ok: false, code: 'unreachable', cause: `Can't reach Twilio (${netErr(e)}) — network problem or Twilio outage` }; }
 }
 
 async function checkDeepgramKey(key) {
   if (!key) return { ok: false, code: 'no_key', cause: 'Deepgram key not set (DEEPGRAM_API_KEY)' };
   try {
     const r = await fetch('https://api.deepgram.com/v1/projects', { headers: { Authorization: `Token ${key}` }, signal: AbortSignal.timeout(6000) });
-    if (r.status === 401 || r.status === 403) return { ok: false, code: 'unauthorized', cause: 'Deepgram rejected the key (401/403) â€” the key is wrong, expired, or out of credit' };
-    if (!r.ok)                                return { ok: false, code: `http_${r.status}`, cause: `Deepgram API returned ${r.status} â€” likely a Deepgram outage` };
+    if (r.status === 401 || r.status === 403) return { ok: false, code: 'unauthorized', cause: 'Deepgram rejected the key (401/403) — the key is wrong, expired, or out of credit' };
+    if (!r.ok)                                return { ok: false, code: `http_${r.status}`, cause: `Deepgram API returned ${r.status} — likely a Deepgram outage` };
     return { ok: true };
-  } catch (e) { return { ok: false, code: 'unreachable', cause: `Can't reach Deepgram (${netErr(e)}) â€” network problem or Deepgram outage` }; }
+  } catch (e) { return { ok: false, code: 'unreachable', cause: `Can't reach Deepgram (${netErr(e)}) — network problem or Deepgram outage` }; }
 }
 
 async function checkElevenLabsKey(key) {
   if (!key) return { ok: false, code: 'no_key', cause: 'ElevenLabs key not set (ELEVENLABS_API_KEY)' };
   try {
     const r = await fetch('https://api.elevenlabs.io/v1/user/subscription', { headers: { 'xi-api-key': key }, signal: AbortSignal.timeout(6000) });
-    if (r.status === 401) return { ok: false, code: 'unauthorized', cause: 'ElevenLabs rejected the key (401) â€” the key is wrong or was rotated' };
-    if (!r.ok)            return { ok: false, code: `http_${r.status}`, cause: `ElevenLabs API returned ${r.status} â€” likely an ElevenLabs outage` };
+    if (r.status === 401) return { ok: false, code: 'unauthorized', cause: 'ElevenLabs rejected the key (401) — the key is wrong or was rotated' };
+    if (!r.ok)            return { ok: false, code: `http_${r.status}`, cause: `ElevenLabs API returned ${r.status} — likely an ElevenLabs outage` };
     const sub = await r.json().catch(() => ({}));
     const used = sub.character_count, limit = sub.character_limit;
     if (typeof used === 'number' && typeof limit === 'number' && limit > 0 && used >= limit) {
       // Note the code carries no numbers: used/limit tick every cycle, and a
       // signature built from the message text would read as a new failure each time.
-      return { ok: false, code: 'quota_exhausted', cause: `ElevenLabs character quota is used up (${used}/${limit}) â€” voice fails until it resets or you upgrade the plan` };
+      return { ok: false, code: 'quota_exhausted', cause: `ElevenLabs character quota is used up (${used}/${limit}) — voice fails until it resets or you upgrade the plan` };
     }
     return { ok: true, note: (typeof used === 'number' && typeof limit === 'number') ? `${used}/${limit} chars` : '' };
-  } catch (e) { return { ok: false, code: 'unreachable', cause: `Can't reach ElevenLabs (${netErr(e)}) â€” network problem or ElevenLabs outage` }; }
+  } catch (e) { return { ok: false, code: 'unreachable', cause: `Can't reach ElevenLabs (${netErr(e)}) — network problem or ElevenLabs outage` }; }
 }
 
 // Every component's live check, by name. Used both by the scheduled cycle and by
@@ -33429,7 +33429,7 @@ async function checkWithRetry(fn, attempts = 3) {
 // Texts once per distinct failure, then stays quiet about that same failure until the
 // component's check passes again. Recovery clears the signature, so if the identical
 // fault returns later it alerts afresh. Called by the scheduled monitor AND the live
-// call-error hook, so you hear about a break between checks â€” but only once.
+// call-error hook, so you hear about a break between checks — but only once.
 function alertHealth(component, result) {
   const st = healthState[component];
   if (!st) return;
@@ -33440,12 +33440,12 @@ function alertHealth(component, result) {
     st.down = true;
 
     if (st.alertedSignature === signature) {
-      console.log(`[health] ${component} still down (${signature}) â€” already reported, staying quiet`);
+      console.log(`[health] ${component} still down (${signature}) — already reported, staying quiet`);
       return;
     }
 
     const sent = sendCappedAlert(
-      `âš ï¸ Rachel is broken: ${label} is DOWN.\nLikely cause: ${result.cause || 'unknown'}\nWhat to do: see runbook.md.`,
+      `⚠️ Rachel is broken: ${label} is DOWN.\nLikely cause: ${result.cause || 'unknown'}\nWhat to do: see runbook.md.`,
       `${label} DOWN (${signature})`,
     );
     // Left null when the cap blocked it, so the failure is still unreported and can
@@ -33459,9 +33459,9 @@ function alertHealth(component, result) {
     st.alertedSignature = null;
     // Uncapped, but only if we actually told you it was down.
     if (wasReported) {
-      sendSMS(HEALTH_ALERT_PHONE, `âœ… Rachel recovered: ${label} is back to normal.`).catch(() => {});
+      sendSMS(HEALTH_ALERT_PHONE, `✅ Rachel recovered: ${label} is back to normal.`).catch(() => {});
     }
-    console.log(`[health] ${component} recovered${wasReported ? '' : ' (was never reported â€” no text sent)'}`);
+    console.log(`[health] ${component} recovered${wasReported ? '' : ' (was never reported — no text sent)'}`);
   }
 }
 
@@ -33474,7 +33474,7 @@ async function reportCallError(component, cause) {
   try {
     const live = await checkWithRetry(check);
     if (live.ok) {
-      console.warn(`[health] live-call error on ${component}, but the service checks out â€” not alerting. Symptom: ${cause}`);
+      console.warn(`[health] live-call error on ${component}, but the service checks out — not alerting. Symptom: ${cause}`);
       alertHealth(component, live); // clears state / sends the all-clear if it was down
       return;
     }
@@ -33508,8 +33508,8 @@ async function runRachelHealth() {
 async function rachelHealthCheck() {
   try {
     const h = await runRachelHealth();
-    if (h.deepgramFailover) sendCappedAlert(`ðŸ”„ Rachel: Deepgram failed over to the BACKUP key. The primary key is bad or out of credit â€” fix it when you can. See runbook.md.`, 'Deepgram failover');
-    if (h.elevenFailover)   sendCappedAlert(`ðŸ”„ Rachel: ElevenLabs failed over to the BACKUP key. The primary key is bad or over quota â€” fix it when you can. See runbook.md.`, 'ElevenLabs failover');
+    if (h.deepgramFailover) sendCappedAlert(`🔄 Rachel: Deepgram failed over to the BACKUP key. The primary key is bad or out of credit — fix it when you can. See runbook.md.`, 'Deepgram failover');
+    if (h.elevenFailover)   sendCappedAlert(`🔄 Rachel: ElevenLabs failed over to the BACKUP key. The primary key is bad or over quota — fix it when you can. See runbook.md.`, 'ElevenLabs failover');
     alertHealth('twilio', h.twilio);
     alertHealth('deepgram', h.deepgram);
     alertHealth('elevenlabs', h.elevenlabs);
@@ -33519,7 +33519,7 @@ async function rachelHealthCheck() {
 
 // Deep status for an external uptime monitor (UptimeRobot/BetterStack). Single-shot
 // (no retries/failover side effects) so it responds fast; 200 when all three are up,
-// 503 when any is down â€” so the monitor catches total-server-down too, which the
+// 503 when any is down — so the monitor catches total-server-down too, which the
 // in-app timer can't (it's down with the server). See runbook.md to set one up.
 app.get('/api/health/rachel', async (_req, res) => {
   try {
@@ -33533,13 +33533,13 @@ app.get('/api/health/rachel', async (_req, res) => {
   } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
 });
 
-// Kick the monitor 20s after boot, then every few minutes. Not gated on the DB â€” the
+// Kick the monitor 20s after boot, then every few minutes. Not gated on the DB — the
 // call path must be watched even when the database is down.
 setTimeout(() => { rachelHealthCheck(); }, 20_000);
 setInterval(() => { rachelHealthCheck(); }, HEALTH_INTERVAL_MS);
-console.log(`[health] Rachel call-path monitor on â€” every ${HEALTH_INTERVAL_MS / 60000} min, alerts â†’ ...${HEALTH_ALERT_PHONE.slice(-4)} (one per distinct failure, max ${HEALTH_ALERT_CAP} per rolling 24h)`);
+console.log(`[health] Rachel call-path monitor on — every ${HEALTH_INTERVAL_MS / 60000} min, alerts → ...${HEALTH_ALERT_PHONE.slice(-4)} (one per distinct failure, max ${HEALTH_ALERT_CAP} per rolling 24h)`);
 
-// â”€â”€ Static frontend â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Static frontend ───────────────────────────────────────────────────────────
 // MAX standalone app at /m/*
 // Try brantvale/max/dist (Railway deployment) then ../max/dist (local dev)
 const { existsSync } = require('fs');
@@ -33577,7 +33577,7 @@ if (DEEPGRAM_API_KEY) {
 }
 
 httpServer.listen(PORT, () => {
-  console.log(`Brantvale on port ${PORT} | notify â†’ ${NOTIFY_EMAIL || '(no email set)'}`);
+  console.log(`Brantvale on port ${PORT} | notify → ${NOTIFY_EMAIL || '(no email set)'}`);
   initDb()
     .then(() => loadFleetFromDb())
     .then(() => ensureSquarePlans())

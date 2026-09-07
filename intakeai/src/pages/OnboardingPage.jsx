@@ -9,7 +9,7 @@ const PRACTICES = [
 ];
 
 const ROLES = [
-  { value: 'managing_partner', label: 'Managing Partner', badge: '#92400e', bg: '#fffbeb', desc: 'Dashboard access only â€” not in lead rotation' },
+  { value: 'managing_partner', label: 'Managing Partner', badge: '#92400e', bg: '#fffbeb', desc: 'Dashboard access only — not in lead rotation' },
   { value: 'partner',          label: 'Partner',          badge: '#b45309', bg: '#fef3c7', desc: 'Notified on urgent leads only (score 80+)' },
   { value: 'senior_associate', label: 'Senior Associate', badge: '#1d4ed8', bg: '#eff6ff', desc: 'Full lead rotation and all alerts' },
   { value: 'associate',        label: 'Associate',        badge: '#15803d', bg: '#f0fdf4', desc: 'Full lead rotation and all alerts' },
@@ -27,9 +27,9 @@ const TIMEZONES = [
   { value: 'Pacific/Honolulu',    label: 'Hawaii (HST)' },
 ];
 
-// â”€â”€ Which plans get each step â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// starter: 2 steps â€” Firm Info + Your Account (no phone step, 1 attorney only)
-// all others: 3 steps â€” Firm Info + Attorneys + Phone
+// ── Which plans get each step ─────────────────────────────────────────────────
+// starter: 2 steps — Firm Info + Your Account (no phone step, 1 attorney only)
+// all others: 3 steps — Firm Info + Attorneys + Phone
 const isStarter = (plan) => plan === 'starter';
 
 function Field({ label, hint, children }) {
@@ -76,7 +76,7 @@ function CopyBox({ value }) {
   );
 }
 
-// â”€â”€ Step 1: Firm Info (shared by all plans) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Step 1: Firm Info (shared by all plans) ───────────────────────────────────
 function StepFirmInfo({ data, update, togglePractice, plan }) {
   const starter = isStarter(plan);
   const count = parseInt(data.attorneyCount) || 0;
@@ -90,11 +90,11 @@ function StepFirmInfo({ data, update, togglePractice, plan }) {
 
       {starter && (
         <div className="flex items-start gap-3 bg-violet-50 border border-violet-200 rounded-xl p-4">
-          <span className="text-violet-500 text-lg flex-shrink-0">ðŸ“‹</span>
+          <span className="text-violet-500 text-lg flex-shrink-0">📋</span>
           <div>
-            <p className="text-sm font-semibold text-violet-800">Starter Plan â€” Self-Serve</p>
+            <p className="text-sm font-semibold text-violet-800">Starter Plan — Self-Serve</p>
             <p className="text-sm text-violet-700 mt-0.5">
-              You'll manage your own intake through the dashboard. We'll give you an embeddable lead form to put on your website â€” new submissions land directly in your dashboard and trigger an email alert.
+              You'll manage your own intake through the dashboard. We'll give you an embeddable lead form to put on your website — new submissions land directly in your dashboard and trigger an email alert.
             </p>
           </div>
         </div>
@@ -104,7 +104,7 @@ function StepFirmInfo({ data, update, togglePractice, plan }) {
         <Input value={data.firmName} onChange={v => update('firmName', v)} placeholder="Smith & Associates Law" required />
       </Field>
 
-      <Field label="Firm Website" hint="Optional â€” we'll reference it in your embed code">
+      <Field label="Firm Website" hint="Optional — we'll reference it in your embed code">
         <Input value={data.website} onChange={v => update('website', v)} placeholder="https://smithlaw.com" />
       </Field>
 
@@ -116,11 +116,11 @@ function StepFirmInfo({ data, update, togglePractice, plan }) {
 
       {!starter && count >= 6 && (
         <div className="flex items-start gap-3 bg-amber-50 border border-amber-200 rounded-xl p-4">
-          <span className="text-amber-500 text-lg flex-shrink-0">âš ï¸</span>
+          <span className="text-amber-500 text-lg flex-shrink-0">⚠️</span>
           <div>
             <p className="text-sm font-semibold text-amber-800">You qualify for the Enterprise plan</p>
             <p className="text-sm text-amber-700 mt-0.5">
-              With {count}+ attorneys, Enterprise gives you per-seat AI bots, smart routing, returning client recognition, and a dedicated account manager. Pricing is custom â€” our team will reach out.
+              With {count}+ attorneys, Enterprise gives you per-seat AI bots, smart routing, returning client recognition, and a dedicated account manager. Pricing is custom — our team will reach out.
             </p>
           </div>
         </div>
@@ -128,7 +128,7 @@ function StepFirmInfo({ data, update, togglePractice, plan }) {
 
       {!starter && count >= 2 && count <= 5 && (
         <div className="flex items-start gap-3 bg-indigo-50 border border-indigo-200 rounded-xl p-4">
-          <span className="text-indigo-500 text-lg flex-shrink-0">â„¹ï¸</span>
+          <span className="text-indigo-500 text-lg flex-shrink-0">ℹ️</span>
           <div>
             <p className="text-sm font-semibold text-indigo-800">Elite plan recommended</p>
             <p className="text-sm text-indigo-700 mt-0.5">
@@ -159,12 +159,12 @@ function StepFirmInfo({ data, update, togglePractice, plan }) {
   );
 }
 
-// â”€â”€ Calendar guide â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Calendar guide ────────────────────────────────────────────────────────────
 const CALENDAR_GUIDES = [
-  { name: 'Google Calendar', steps: ['Open Google Calendar on desktop', 'Hover your calendar name â†’ click â‹® â†’ Settings', 'Scroll to "Integrate calendar"', 'Copy the "Secret address in iCal format" (.ics link)'] },
-  { name: 'Outlook / Microsoft 365', steps: ['Go to outlook.com â†’ Settings â†’ Calendar â†’ Shared calendars', 'Publish a calendar â†’ Can view all details', 'Click Publish â†’ copy the ICS link'] },
-  { name: 'Apple iCloud', steps: ['Open Calendar â†’ hover calendar â†’ share icon', 'Check "Public Calendar" â†’ copy the link', 'Change webcal:// to https://'] },
-  { name: 'Calendly', steps: ['Log in â†’ avatar â†’ Profile â†’ Calendar Sync', 'Copy your personal iCal feed URL (.ics)'] },
+  { name: 'Google Calendar', steps: ['Open Google Calendar on desktop', 'Hover your calendar name → click ⋮ → Settings', 'Scroll to "Integrate calendar"', 'Copy the "Secret address in iCal format" (.ics link)'] },
+  { name: 'Outlook / Microsoft 365', steps: ['Go to outlook.com → Settings → Calendar → Shared calendars', 'Publish a calendar → Can view all details', 'Click Publish → copy the ICS link'] },
+  { name: 'Apple iCloud', steps: ['Open Calendar → hover calendar → share icon', 'Check "Public Calendar" → copy the link', 'Change webcal:// to https://'] },
+  { name: 'Calendly', steps: ['Log in → avatar → Profile → Calendar Sync', 'Copy your personal iCal feed URL (.ics)'] },
 ];
 
 function CalendarGuide() {
@@ -204,7 +204,7 @@ function CalendarGuide() {
   );
 }
 
-// â”€â”€ Attorney card â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Attorney card ─────────────────────────────────────────────────────────────
 function AttorneyCard({ atty, index, onChange, onRemove, canRemove, showRole = true }) {
   const [showCal, setShowCal] = useState(false);
   const role = ROLES.find(r => r.value === atty.role) || ROLES[3];
@@ -269,13 +269,13 @@ function AttorneyCard({ atty, index, onChange, onRemove, canRemove, showRole = t
         <button type="button" onClick={() => setShowCal(s => !s)}
           className="flex items-center gap-1.5 text-xs text-violet-600 hover:text-violet-700 font-medium">
           <Calendar size={12} />
-          {atty.calendarUrl ? 'Calendar connected âœ“' : 'Connect calendar (optional)'}
+          {atty.calendarUrl ? 'Calendar connected ✓' : 'Connect calendar (optional)'}
           {showCal ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
         </button>
         {showCal && (
           <div className="mt-2 space-y-2">
             <p className="text-xs text-gray-400">
-              Paste an iCal URL â€” Brantvale reads your calendar live to check availability and set status automatically.
+              Paste an iCal URL — Brantvale reads your calendar live to check availability and set status automatically.
             </p>
             <Input value={atty.calendarUrl} onChange={v => onChange('calendarUrl', v)}
               placeholder="https://calendar.google.com/calendar/ical/.../basic.ics" />
@@ -287,7 +287,7 @@ function AttorneyCard({ atty, index, onChange, onRemove, canRemove, showRole = t
   );
 }
 
-// â”€â”€ Step 2a: Starter account (1 attorney, no role picker) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Step 2a: Starter account (1 attorney, no role picker) ────────────────────
 function StepStarterAccount({ data, updateAttorney }) {
   const atty = data.attorneys[0];
   return (
@@ -307,7 +307,7 @@ function StepStarterAccount({ data, updateAttorney }) {
           <Input type="email" value={atty.email} onChange={v => updateAttorney(0, 'email', v)}
             placeholder="jane@smithlaw.com" required />
         </Field>
-        <Field label="Mobile Number" hint="Optional â€” receive SMS alerts for new leads">
+        <Field label="Mobile Number" hint="Optional — receive SMS alerts for new leads">
           <Input type="tel" value={atty.phone} onChange={v => updateAttorney(0, 'phone', v)}
             placeholder="+1 555 000 0000" />
         </Field>
@@ -315,16 +315,16 @@ function StepStarterAccount({ data, updateAttorney }) {
 
       <div className="bg-gray-50 border border-gray-200 rounded-xl p-4 text-sm text-gray-600 space-y-1">
         <p className="font-semibold text-gray-700">What happens next:</p>
-        <p>âœ“ We create your dashboard and send a login link to your email.</p>
-        <p>âœ“ You get an embeddable lead form to copy onto your website.</p>
-        <p>âœ“ Every new submission sends you an email (and optional SMS) alert.</p>
-        <p>âœ“ You manage all leads directly from your dashboard.</p>
+        <p>✓ We create your dashboard and send a login link to your email.</p>
+        <p>✓ You get an embeddable lead form to copy onto your website.</p>
+        <p>✓ Every new submission sends you an email (and optional SMS) alert.</p>
+        <p>✓ You manage all leads directly from your dashboard.</p>
       </div>
     </div>
   );
 }
 
-// â”€â”€ Step 2b: Multi-attorney alerts (Pro / Elite / Enterprise) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Step 2b: Multi-attorney alerts (Pro / Elite / Enterprise) ─────────────────
 function StepAlerts({ data, updateAttorney, addAttorney, removeAttorney, plan }) {
   const maxSeats = plan === 'pro' ? 1 : plan === 'elite' ? 5 : null;
   const atLimit  = maxSeats !== null && data.attorneys.length >= maxSeats;
@@ -369,7 +369,7 @@ function StepAlerts({ data, updateAttorney, addAttorney, removeAttorney, plan })
 
       {atLimit && (
         <div className="flex items-center gap-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-          <span>âš ï¸</span>
+          <span>⚠️</span>
           <span>Seat limit reached for {plan} plan ({maxSeats} max). <a href="/onboarding?plan=elite" className="underline">Upgrade to Elite</a> for more seats.</span>
         </div>
       )}
@@ -381,22 +381,22 @@ function StepAlerts({ data, updateAttorney, addAttorney, removeAttorney, plan })
   );
 }
 
-// â”€â”€ Step 3: Phone setup â€” Starter (simplified) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Step 3: Phone setup — Starter (simplified) ───────────────────────────────
 function StepStarterPhone({ data, update }) {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-bold text-gray-900">Phone â€” Rachel</h2>
+        <h2 className="text-xl font-bold text-gray-900">Phone — Rachel</h2>
         <p className="text-sm text-gray-500 mt-1">
-          Rachel answers every missed or after-hours call for you, collects the caller's name, case details, and contact info â€” then alerts you instantly.
+          Rachel answers every missed or after-hours call for you, collects the caller's name, case details, and contact info — then alerts you instantly.
         </p>
       </div>
 
       <div className="bg-violet-50 border border-violet-100 rounded-xl p-4 space-y-1.5">
         <p className="text-sm font-semibold text-violet-800">How Rachel works on Starter</p>
-        <p className="text-sm text-violet-700">â€¢ <strong>You're available during hours</strong> â€” call rings your phone directly</p>
-        <p className="text-sm text-violet-700">â€¢ <strong>You're busy or after hours</strong> â€” Rachel answers in English or Spanish, does full intake, and books appointments</p>
-        <p className="text-sm text-violet-700">â€¢ Every lead is emailed and texted to you the moment the call ends</p>
+        <p className="text-sm text-violet-700">• <strong>You're available during hours</strong> — call rings your phone directly</p>
+        <p className="text-sm text-violet-700">• <strong>You're busy or after hours</strong> — Rachel answers in English or Spanish, does full intake, and books appointments</p>
+        <p className="text-sm text-violet-700">• Every lead is emailed and texted to you the moment the call ends</p>
       </div>
 
       <Field label="Your timezone" hint="Used to know when business hours start and end.">
@@ -431,14 +431,14 @@ function StepStarterPhone({ data, update }) {
   );
 }
 
-// â”€â”€ Step 3: Phone setup (Pro / Elite / Enterprise only) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Step 3: Phone setup (Pro / Elite / Enterprise only) ───────────────────────
 function StepPhone({ data, update }) {
   return (
     <div className="space-y-6">
       <div>
         <h2 className="text-xl font-bold text-gray-900">Phone intake setup</h2>
         <p className="text-sm text-gray-500 mt-1">
-          Give Brantvale a phone number to answer. Rachel handles every call 24/7 â€” in English or Spanish.
+          Give Brantvale a phone number to answer. Rachel handles every call 24/7 — in English or Spanish.
         </p>
       </div>
 
@@ -475,8 +475,8 @@ function StepPhone({ data, update }) {
       <Field label="Rachel's Voice">
         <div className="grid grid-cols-2 gap-3">
           {[
-            { value: 'Polly.Joanna', label: 'Female', desc: 'Professional American woman', icon: 'ðŸ‘©' },
-            { value: 'Polly.Matthew', label: 'Male',   desc: 'Professional American man',   icon: 'ðŸ‘¨' },
+            { value: 'Polly.Joanna', label: 'Female', desc: 'Professional American woman', icon: '👩' },
+            { value: 'Polly.Matthew', label: 'Male',   desc: 'Professional American man',   icon: '👨' },
           ].map(opt => (
             <label key={opt.value}
               className={`flex items-center gap-3 p-3 rounded-xl border-2 cursor-pointer transition-colors
@@ -500,7 +500,7 @@ function StepPhone({ data, update }) {
         <div className="space-y-2">
           {[
             { value: 'afterhours', label: 'After hours only',              desc: 'AI answers when your office is closed. Calls during hours ring your number.' },
-            { value: 'always',     label: 'Always on (full receptionist)', desc: 'AI answers every call 24/7 â€” replaces your receptionist completely.' },
+            { value: 'always',     label: 'Always on (full receptionist)', desc: 'AI answers every call 24/7 — replaces your receptionist completely.' },
           ].map(opt => (
             <label key={opt.value}
               className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors
@@ -521,7 +521,7 @@ function StepPhone({ data, update }) {
   );
 }
 
-// â”€â”€ Done screen â€” Starter â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Done screen — Starter ─────────────────────────────────────────────────────
 function DoneScreenStarter({ data, token, formUrl, webhookUrl }) {
   const iframeCode = `<iframe\n  src="${formUrl}"\n  width="100%"\n  height="560"\n  frameborder="0"\n  style="border-radius:16px;box-shadow:0 4px 24px rgba(0,0,0,.08)"\n  title="Contact ${data.firmName || 'Our Firm'}">\n</iframe>`;
 
@@ -550,7 +550,7 @@ function DoneScreenStarter({ data, token, formUrl, webhookUrl }) {
           <div className="bg-white border border-gray-200 rounded-xl p-6">
             <h3 className="font-semibold text-gray-900 mb-1">Dashboard login sent</h3>
             <p className="text-sm text-gray-500">
-              We emailed a login link to <strong>{data.attorneys[0]?.email}</strong>. Check your inbox â€” it includes your password setup link and full account details.
+              We emailed a login link to <strong>{data.attorneys[0]?.email}</strong>. Check your inbox — it includes your password setup link and full account details.
             </p>
           </div>
 
@@ -569,20 +569,20 @@ function DoneScreenStarter({ data, token, formUrl, webhookUrl }) {
           {/* Rachel phone webhook */}
           {webhookUrl && (
             <div className="bg-white border border-gray-200 rounded-xl p-6">
-              <h3 className="font-semibold text-gray-900 mb-1">Rachel â€” your phone webhook URL</h3>
+              <h3 className="font-semibold text-gray-900 mb-1">Rachel — your phone webhook URL</h3>
               <p className="text-sm text-gray-500 mb-3">
                 Point any Twilio number at this URL and Rachel answers every missed or after-hours call, takes intake, and alerts you.
               </p>
               <CopyBox value={webhookUrl} />
               <div className="mt-4 space-y-1.5 text-sm text-gray-500">
-                <p className="font-semibold text-gray-700">Twilio setup â€” 3 steps:</p>
+                <p className="font-semibold text-gray-700">Twilio setup — 3 steps:</p>
                 <p>1. Sign up at <strong>twilio.com</strong> and buy a local phone number.</p>
-                <p>2. Go to <strong>Phone Numbers â†’ Active Numbers</strong> â†’ click your number.</p>
+                <p>2. Go to <strong>Phone Numbers → Active Numbers</strong> → click your number.</p>
                 <p>3. Under <strong>Voice Configuration</strong>, paste the URL above (POST method) and save.</p>
               </div>
               <p className="text-xs text-gray-400 mt-3">
-                Hours: <strong>{data.businessOpen}â€“{data.businessClose}</strong>
-                {' Â· '}{TIMEZONES.find(t => t.value === data.timezone)?.label}
+                Hours: <strong>{data.businessOpen}–{data.businessClose}</strong>
+                {' · '}{TIMEZONES.find(t => t.value === data.timezone)?.label}
               </p>
             </div>
           )}
@@ -591,11 +591,11 @@ function DoneScreenStarter({ data, token, formUrl, webhookUrl }) {
           <div className="bg-white border border-gray-200 rounded-xl p-6">
             <h3 className="font-semibold text-gray-900 mb-3">Your Lead Capture Widget includes</h3>
             <div className="space-y-2 text-sm text-gray-600">
-              <p>âœ“ Lead capture form â€” embed on any website</p>
-              <p>âœ“ Optional appointment scheduling built in</p>
-              <p>âœ“ Instant email + SMS alert on every submission</p>
-              <p>âœ“ Full lead management dashboard</p>
-              <p>âœ“ <strong>$99 setup paid</strong> â€” $19.99/month billed monthly, cancel anytime</p>
+              <p>✓ Lead capture form — embed on any website</p>
+              <p>✓ Optional appointment scheduling built in</p>
+              <p>✓ Instant email + SMS alert on every submission</p>
+              <p>✓ Full lead management dashboard</p>
+              <p>✓ <strong>$99 setup paid</strong> — $19.99/month billed monthly, cancel anytime</p>
             </div>
           </div>
 
@@ -603,7 +603,7 @@ function DoneScreenStarter({ data, token, formUrl, webhookUrl }) {
           <div className="bg-violet-50 border border-violet-200 rounded-xl p-5 text-center">
             <p className="text-sm font-semibold text-violet-800 mb-1">Ready for more?</p>
             <p className="text-sm text-violet-700 mb-3">
-              Upgrade to <strong>Pro</strong> to get Rachel â€” our AI receptionist â€” managing your intake 24/7 by phone and chat, fully handled by Brantvale â€” no extra setup on your end.
+              Upgrade to <strong>Pro</strong> to get Rachel — our AI receptionist — managing your intake 24/7 by phone and chat, fully handled by Brantvale — no extra setup on your end.
             </p>
             <a href="/onboarding?plan=pro"
               className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-violet-600 hover:bg-violet-700
@@ -614,7 +614,7 @@ function DoneScreenStarter({ data, token, formUrl, webhookUrl }) {
 
           <div className="text-center">
             <a href="/" className="text-sm text-violet-600 hover:text-violet-700 font-medium">
-              â† Back to Brantvale
+              ← Back to Brantvale
             </a>
           </div>
         </div>
@@ -623,7 +623,7 @@ function DoneScreenStarter({ data, token, formUrl, webhookUrl }) {
   );
 }
 
-// â”€â”€ Done screen â€” Pro / Elite / Enterprise â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Done screen — Pro / Elite / Enterprise ────────────────────────────────────
 function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl, provisionedNumber, activating, activateError }) {
   const planLabel = { pro: 'Pro', elite: 'Elite', enterprise: 'Enterprise' }[plan] || plan;
   const isEnterprise = plan === 'enterprise';
@@ -653,7 +653,7 @@ function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl, provisionedN
           {activating && !activateError && (
             <div className="flex items-center gap-3 bg-violet-50 border border-violet-200 rounded-xl p-4">
               <div className="w-4 h-4 border-2 border-violet-400 border-t-transparent rounded-full animate-spin flex-shrink-0" />
-              <p className="text-sm text-violet-800 font-medium">Confirming your payment with Squareâ€¦</p>
+              <p className="text-sm text-violet-800 font-medium">Confirming your payment with Square…</p>
             </div>
           )}
           {activateError && (
@@ -666,11 +666,11 @@ function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl, provisionedN
           <div className="bg-white border border-gray-200 rounded-xl p-6">
             <h3 className="font-semibold text-gray-900 mb-1">Confirmation sent</h3>
             <p className="text-sm text-gray-500">
-              We've emailed your full setup details to <strong>{data.attorneys[0]?.email}</strong>. Check that inbox â€” it includes password setup links for all attorneys.
+              We've emailed your full setup details to <strong>{data.attorneys[0]?.email}</strong>. Check that inbox — it includes password setup links for all attorneys.
             </p>
           </div>
 
-          {/* â”€â”€ Provisioned phone number â€” shown if auto-provisioning succeeded â”€â”€ */}
+          {/* ── Provisioned phone number — shown if auto-provisioning succeeded ── */}
           {provisionedNumber && !isEnterprise && (
             <div className="bg-green-50 border border-green-200 rounded-xl p-6">
               <div className="flex items-center gap-2 mb-2">
@@ -687,13 +687,13 @@ function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl, provisionedN
                 <p className="font-semibold">One step to go live:</p>
                 <p>1. Log into your phone carrier or Twilio account.</p>
                 <p>2. Set your office number to <strong>forward unanswered calls</strong> to <strong>{provisionedNumber}</strong>.</p>
-                <p>3. Done â€” Rachel takes every overflow call from there.</p>
+                <p>3. Done — Rachel takes every overflow call from there.</p>
               </div>
               <p className="text-xs text-green-700 mt-3">
                 Mode: <strong>{data.callMode === 'always' ? 'Always-on' : 'After hours only'}</strong>
-                {data.forwardNumber && <> Â· Fall-through to: <strong>{data.forwardNumber}</strong></>}
-                {' Â· '}{TIMEZONES.find(t => t.value === data.timezone)?.label}
-                {' Â· '}{data.businessOpen}â€“{data.businessClose}
+                {data.forwardNumber && <> · Fall-through to: <strong>{data.forwardNumber}</strong></>}
+                {' · '}{TIMEZONES.find(t => t.value === data.timezone)?.label}
+                {' · '}{data.businessOpen}–{data.businessClose}
               </p>
             </div>
           )}
@@ -703,14 +703,14 @@ function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl, provisionedN
             <div className="bg-white border border-gray-200 rounded-xl p-6">
               <h3 className="font-semibold text-gray-900 mb-2">Your dedicated phone number</h3>
               <div className="space-y-1.5 text-sm text-gray-600">
-                <p>âœ“ Our team will provision your dedicated Brantvale phone number and email it to you within <strong>one business day</strong>.</p>
-                <p>âœ“ You'll then forward your office line to that number â€” Rachel handles every call from there.</p>
-                <p>âœ“ No technical configuration required on your end.</p>
+                <p>✓ Our team will provision your dedicated Brantvale phone number and email it to you within <strong>one business day</strong>.</p>
+                <p>✓ You'll then forward your office line to that number — Rachel handles every call from there.</p>
+                <p>✓ No technical configuration required on your end.</p>
               </div>
             </div>
           )}
 
-          {/* Webhook URL â€” useful if they have their own Twilio number */}
+          {/* Webhook URL — useful if they have their own Twilio number */}
           {webhookUrl && !isEnterprise && (
             <div className="bg-white border border-gray-200 rounded-xl p-6">
               <h3 className="font-semibold text-gray-900 mb-1">Rachel's Webhook URL</h3>
@@ -730,7 +730,7 @@ function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl, provisionedN
               </p>
               <CopyBox value={statusPageUrl} />
               <p className="text-xs text-gray-400 mt-2">
-                Open on your phone â†’ tap "Add to Home Screen" for one-tap access.
+                Open on your phone → tap "Add to Home Screen" for one-tap access.
               </p>
             </div>
           )}
@@ -740,10 +740,10 @@ function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl, provisionedN
             <div className="bg-white border border-gray-200 rounded-xl p-6">
               <h3 className="font-semibold text-gray-900 mb-3">What happens next</h3>
               <div className="space-y-2 text-sm text-gray-600">
-                <p>âœ“ Confirmation email sent to <strong>{data.attorneys[0]?.email}</strong>.</p>
-                <p>âœ“ A member of our team will reach out within <strong>2 business days</strong> to schedule your custom onboarding call.</p>
-                <p>âœ“ We'll build your intake flow, configure per-seat bots for each attorney, and test end-to-end before go-live.</p>
-                <p className="text-xs text-gray-400 mt-2">Questions? <a href="mailto:sales@brantvale.com" className="text-violet-600">sales@brantvale.com</a> â€” we're here.</p>
+                <p>✓ Confirmation email sent to <strong>{data.attorneys[0]?.email}</strong>.</p>
+                <p>✓ A member of our team will reach out within <strong>2 business days</strong> to schedule your custom onboarding call.</p>
+                <p>✓ We'll build your intake flow, configure per-seat bots for each attorney, and test end-to-end before go-live.</p>
+                <p className="text-xs text-gray-400 mt-2">Questions? <a href="mailto:sales@brantvale.com" className="text-violet-600">sales@brantvale.com</a> — we're here.</p>
               </div>
             </div>
           )}
@@ -753,7 +753,7 @@ function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl, provisionedN
               Go to your dashboard <ChevronRight size={15} />
             </a>
             <p className="text-xs text-gray-400 mt-3">
-              Questions? <a href="mailto:support@brantvale.com" className="text-violet-600">support@brantvale.com</a> Â· We reply same day.
+              Questions? <a href="mailto:support@brantvale.com" className="text-violet-600">support@brantvale.com</a> · We reply same day.
             </p>
           </div>
         </div>
@@ -762,11 +762,11 @@ function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl, provisionedN
   );
 }
 
-// â”€â”€ Step 4: Payment â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Step 4: Payment ───────────────────────────────────────────────────────────
 const PLAN_DISPLAY = {
-  starter: { name: 'Lead Capture Widget', price: '$99 setup', trial: '$19.99/month after setup â€” cancel anytime' },
-  pro:     { name: 'Pro',                 price: '$299/mo', trial: 'First month free â€” no charge today' },
-  elite:   { name: 'Elite',               price: '$499/mo', trial: 'First month free â€” no charge today' },
+  starter: { name: 'Lead Capture Widget', price: '$99 setup', trial: '$19.99/month after setup — cancel anytime' },
+  pro:     { name: 'Pro',                 price: '$299/mo', trial: 'First month free — no charge today' },
+  elite:   { name: 'Elite',               price: '$499/mo', trial: 'First month free — no charge today' },
 };
 
 function StepPayment({ plan }) {
@@ -797,10 +797,10 @@ function StepPayment({ plan }) {
       <div className="bg-gray-50 border border-gray-200 rounded-xl p-4 space-y-2">
         <p className="text-sm text-gray-700 font-medium">What happens next:</p>
         <ul className="text-sm text-gray-500 space-y-1">
-          <li>âœ“ Your account is created</li>
-          <li>âœ“ You're redirected to Square's secure checkout</li>
-          <li>âœ“ Enter your card â€” no charge for 30 days</li>
-          <li>âœ“ You're brought back to your dashboard, fully active</li>
+          <li>✓ Your account is created</li>
+          <li>✓ You're redirected to Square's secure checkout</li>
+          <li>✓ Enter your card — no charge for 30 days</li>
+          <li>✓ You're brought back to your dashboard, fully active</li>
         </ul>
       </div>
 
@@ -812,15 +812,15 @@ function StepPayment({ plan }) {
   );
 }
 
-// â”€â”€ Main onboarding page â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Main onboarding page ──────────────────────────────────────────────────────
 export default function OnboardingPage() {
   const [params] = useSearchParams();
   const plan = params.get('plan') || 'starter';
   const starter = isStarter(plan);
 
   // Step definitions differ by plan
-  // Enterprise: 3 steps (no payment â€” custom billing handled manually)
-  // All others: 4 steps â€” last step is Payment
+  // Enterprise: 3 steps (no payment — custom billing handled manually)
+  // All others: 4 steps — last step is Payment
   const showPayment = plan !== 'enterprise';
   const steps = starter
     ? [{ n: 1, label: 'Firm Info' }, { n: 2, label: 'Your Account' }, { n: 3, label: 'Phone Setup' }, ...(showPayment ? [{ n: 4, label: 'Payment' }] : [])]
@@ -893,11 +893,11 @@ export default function OnboardingPage() {
         body: JSON.stringify({ client_token: clientToken, plan: planKey }),
       });
       if (res.status === 402) {
-        // Payment still processing â€” retry up to 4 times with backoff
+        // Payment still processing — retry up to 4 times with backoff
         if (attempt < 5) {
           setTimeout(() => fireProActivate(clientToken, planKey, attempt + 1), attempt * 2000);
         } else {
-          setActivateError('Payment verification is taking longer than expected. Your account will be activated automatically â€” check your email shortly or contact support.');
+          setActivateError('Payment verification is taking longer than expected. Your account will be activated automatically — check your email shortly or contact support.');
           setActivating(false);
         }
       } else {
@@ -953,7 +953,7 @@ export default function OnboardingPage() {
   const handleSubmit = async () => {
     setLoading(true);
     try {
-      // Save the account first (no card token â€” payment handled by Square hosted checkout)
+      // Save the account first (no card token — payment handled by Square hosted checkout)
       const res = await fetch('/api/onboarding/save', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1001,7 +1001,7 @@ export default function OnboardingPage() {
   };
 
   const canContinue = step === 1 ? data.firmName.trim().length > 0 : true;
-  // Payment step: always submittable â€” card form validates itself; no-Square case also allowed
+  // Payment step: always submittable — card form validates itself; no-Square case also allowed
   const canSubmit   = data.attorneys[0]?.email?.trim().length > 0;
 
   // Done screens
@@ -1013,10 +1013,10 @@ export default function OnboardingPage() {
   }
 
   const planBadge = {
-    starter:    { label: 'Lead Capture Widget â€” $99 setup + $19.99/mo', color: 'text-gray-500' },
-    pro:        { label: 'Pro â€” Managed by Brantvale', color: 'text-yellow-600' },
-    elite:      { label: 'Elite â€” Managed by Brantvale', color: 'text-indigo-600' },
-    enterprise: { label: 'Enterprise â€” Managed by Brantvale', color: 'text-violet-700' },
+    starter:    { label: 'Lead Capture Widget — $99 setup + $19.99/mo', color: 'text-gray-500' },
+    pro:        { label: 'Pro — Managed by Brantvale', color: 'text-yellow-600' },
+    elite:      { label: 'Elite — Managed by Brantvale', color: 'text-indigo-600' },
+    enterprise: { label: 'Enterprise — Managed by Brantvale', color: 'text-violet-700' },
   }[plan] || { label: plan, color: 'text-gray-500' };
 
   return (
@@ -1103,7 +1103,7 @@ export default function OnboardingPage() {
                   className="flex items-center gap-1.5 px-6 py-2.5 bg-violet-600 hover:bg-violet-700
                              text-white text-sm font-semibold rounded-lg transition-colors
                              disabled:opacity-40 disabled:cursor-not-allowed">
-                  {loading ? 'Setting upâ€¦' : 'Complete Setup'} <ChevronRight size={16} />
+                  {loading ? 'Setting up…' : 'Complete Setup'} <ChevronRight size={16} />
                 </button>
             }
           </div>

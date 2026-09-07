@@ -31,12 +31,12 @@ export default function MaxPage() {
   const firstName = attorney?.name?.split(' ')[0] || 'there';
 
   const tiles = [
-    { tab: 'teacher',      icon: 'ðŸ‘¨â€ðŸ«', label: 'Max Teacher',    desc: 'Chat, voice notes, memories' },
-    { tab: 'home',         icon: 'ðŸ“‹', label: 'Daily Briefing',  desc: 'Stats, tasks, AI summary'    },
-    { tab: 'fleet',        icon: 'ðŸ¤–', label: 'Bot Fleet',       desc: 'Manage & roam your bots'     },
-    { tab: 'intelligence', icon: 'âš¡', label: 'Intelligence',    desc: 'Rules, queue, decisions'     },
-    { tab: 'new',          icon: 'ðŸ“¥', label: 'New Leads',       desc: 'Incoming client intake'      },
-    { tab: 'phone',        icon: 'ðŸ“ž', label: 'Rachel',          desc: 'AI phone intake settings'    },
+    { tab: 'teacher',      icon: '👨‍🏫', label: 'Max Teacher',    desc: 'Chat, voice notes, memories' },
+    { tab: 'home',         icon: '📋', label: 'Daily Briefing',  desc: 'Stats, tasks, AI summary'    },
+    { tab: 'fleet',        icon: '🤖', label: 'Bot Fleet',       desc: 'Manage & roam your bots'     },
+    { tab: 'intelligence', icon: '⚡', label: 'Intelligence',    desc: 'Rules, queue, decisions'     },
+    { tab: 'new',          icon: '📥', label: 'New Leads',       desc: 'Incoming client intake'      },
+    { tab: 'phone',        icon: '📞', label: 'Rachel',          desc: 'AI phone intake settings'    },
   ];
 
   return (
@@ -50,10 +50,10 @@ export default function MaxPage() {
 
       {/* Header */}
       <div style={{ textAlign: 'center', marginBottom: 32, marginTop: 16 }}>
-        <div style={{ fontSize: 56, marginBottom: 8 }}>ðŸ¤–</div>
+        <div style={{ fontSize: 56, marginBottom: 8 }}>🤖</div>
         <h1 style={{ color: '#fff', fontSize: 28, fontWeight: 700, margin: 0 }}>Max</h1>
         <p style={{ color: '#c4b5fd', fontSize: 15, margin: '6px 0 0' }}>
-          {attorney ? `Hello, ${firstName}` : 'Loadingâ€¦'}
+          {attorney ? `Hello, ${firstName}` : 'Loading…'}
         </p>
       </div>
 
@@ -89,7 +89,7 @@ export default function MaxPage() {
         </button>
       )}
       {installed && (
-        <p style={{ color: '#86efac', fontSize: 13, marginBottom: 16 }}>Max is installed on this device âœ“</p>
+        <p style={{ color: '#86efac', fontSize: 13, marginBottom: 16 }}>Max is installed on this device ✓</p>
       )}
 
       {/* Full dashboard link */}
@@ -98,11 +98,11 @@ export default function MaxPage() {
         borderRadius: 10, padding: '10px 24px', fontSize: 13, cursor: 'pointer',
         maxWidth: 420, width: '100%',
       }}>
-        Open Full Dashboard â†’
+        Open Full Dashboard →
       </button>
 
       <p style={{ color: 'rgba(255,255,255,0.25)', fontSize: 11, marginTop: 32 }}>
-        brantvale.com Â· Max v1
+        brantvale.com · Max v1
       </p>
     </div>
   );

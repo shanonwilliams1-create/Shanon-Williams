@@ -6,23 +6,23 @@ import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
 const FAQS = [
   {
     q: 'How much does Brantvale automation cost?',
-    a: 'Every business is different â€” the cost depends on what we automate, how many workflows, which tools we connect, and the size of your operation. That\'s why we start with a free consultation. We\'ll scope your needs and give you a custom quote with no surprises.',
+    a: 'Every business is different — the cost depends on what we automate, how many workflows, which tools we connect, and the size of your operation. That\'s why we start with a free consultation. We\'ll scope your needs and give you a custom quote with no surprises.',
   },
   {
     q: 'Is there a setup fee?',
-    a: 'Sometimes, sometimes not â€” it depends on the complexity of what we\'re building. Simple automations can go live quickly with no upfront cost. Custom integrations or complex multi-step workflows may have a one-time setup fee. We\'ll tell you exactly what to expect before you commit to anything.',
+    a: 'Sometimes, sometimes not — it depends on the complexity of what we\'re building. Simple automations can go live quickly with no upfront cost. Custom integrations or complex multi-step workflows may have a one-time setup fee. We\'ll tell you exactly what to expect before you commit to anything.',
   },
   {
     q: 'Do I have to sign a long contract?',
-    a: 'No long-term contracts required. We prefer to earn your business every month. Most clients stay because the automations save them real time and money â€” not because they\'re locked in.',
+    a: 'No long-term contracts required. We prefer to earn your business every month. Most clients stay because the automations save them real time and money — not because they\'re locked in.',
   },
   {
     q: 'What if I\'m not sure what I need automated?',
-    a: "That's exactly what the free consultation is for. Tell us how your business runs â€” what takes too long, where you're losing leads, what you wish happened automatically. We'll identify the highest-value automations for your specific situation and show you a clear plan.",
+    a: "That's exactly what the free consultation is for. Tell us how your business runs — what takes too long, where you're losing leads, what you wish happened automatically. We'll identify the highest-value automations for your specific situation and show you a clear plan.",
   },
   {
     q: 'How fast can you get it running?',
-    a: 'Simple automations â€” like missed-call follow-up or appointment reminders â€” can go live in one to two business days. More complex builds, like full CRM integrations or multi-step workflows, are scoped with you so you know the timeline before we start.',
+    a: 'Simple automations — like missed-call follow-up or appointment reminders — can go live in one to two business days. More complex builds, like full CRM integrations or multi-step workflows, are scoped with you so you know the timeline before we start.',
   },
   {
     q: 'Will it work with the software I already use?',
@@ -59,11 +59,11 @@ export default function PricingPage() {
             Custom Pricing.<br />No Guesswork.
           </h1>
           <p className="text-gray-400 text-lg mb-8 leading-relaxed">
-            Every automation we build is tailored to your business. We don't sell packages â€” we scope your exact needs and give you a quote that reflects what you actually get.
+            Every automation we build is tailored to your business. We don't sell packages — we scope your exact needs and give you a quote that reflects what you actually get.
           </p>
           <a href="mailto:sales@brantvale.com"
              className="inline-flex items-center gap-2 px-8 py-4 text-base font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl transition-colors shadow-lg shadow-cyan-900/20">
-            Book Your Free Consultation â†’
+            Book Your Free Consultation →
           </a>
           <p className="mt-4 text-sm text-gray-600">
             Or call us: <a href="tel:+15126768893" className="text-gray-400 hover:text-white transition-colors">(512) 676-8893</a>
@@ -78,12 +78,12 @@ export default function PricingPage() {
           <h2 className="text-3xl font-black text-center mb-10">Every client gets all of this</h2>
           <div className="grid sm:grid-cols-2 gap-4">
             {[
-              { icon: 'ðŸ“ž', title: 'Free Consultation', body: 'We talk through your business, your pain points, and exactly what we\'d automate. No pitch â€” just a clear plan.' },
-              { icon: 'ðŸ”§', title: 'Custom Build', body: 'We build automations designed around your exact workflows, tools, and customers. Nothing off-the-shelf.' },
-              { icon: 'ðŸ”Œ', title: 'Full Integration', body: 'We connect your existing software â€” CRM, calendar, phone, email, billing â€” so everything works together.' },
-              { icon: 'ðŸ“Š', title: 'Ongoing Support', body: 'We monitor your automations, fix anything that breaks, and keep improving them. You\'re never left on your own.' },
-              { icon: 'âš¡', title: 'Fast Launch', body: 'Most automations go live within 1â€“2 business days. Complex builds are scoped with a clear timeline before we start.' },
-              { icon: 'ðŸ”„', title: 'No Lock-In', body: 'Month-to-month. No long-term contracts. We earn your business every month by delivering real results.' },
+              { icon: '📞', title: 'Free Consultation', body: 'We talk through your business, your pain points, and exactly what we\'d automate. No pitch — just a clear plan.' },
+              { icon: '🔧', title: 'Custom Build', body: 'We build automations designed around your exact workflows, tools, and customers. Nothing off-the-shelf.' },
+              { icon: '🔌', title: 'Full Integration', body: 'We connect your existing software — CRM, calendar, phone, email, billing — so everything works together.' },
+              { icon: '📊', title: 'Ongoing Support', body: 'We monitor your automations, fix anything that breaks, and keep improving them. You\'re never left on your own.' },
+              { icon: '⚡', title: 'Fast Launch', body: 'Most automations go live within 1–2 business days. Complex builds are scoped with a clear timeline before we start.' },
+              { icon: '🔄', title: 'No Lock-In', body: 'Month-to-month. No long-term contracts. We earn your business every month by delivering real results.' },
             ].map(({ icon, title, body }) => (
               <div key={title} className="bg-gray-950 border border-white/5 rounded-2xl p-6 flex gap-4">
                 <div className="text-2xl flex-shrink-0 mt-0.5">{icon}</div>
@@ -105,7 +105,7 @@ export default function PricingPage() {
           <div className="grid sm:grid-cols-3 gap-6 text-left">
             {[
               { n: '1', title: 'Tell Us About Your Business', body: "Book a free call or send us an email. Tell us what you do, how many people you have, what's taking too long, and where you're losing money." },
-              { n: '2', title: 'We Scope Your Automations', body: "We map out exactly what we'd automate, what tools we'd connect, and how long it would take. You get a clear proposal â€” no hidden costs." },
+              { n: '2', title: 'We Scope Your Automations', body: "We map out exactly what we'd automate, what tools we'd connect, and how long it would take. You get a clear proposal — no hidden costs." },
               { n: '3', title: 'We Build and Launch', body: "Once you say go, we build, test, and launch. Most clients see the automation running within days, not weeks." },
             ].map(({ n, title, body }) => (
               <div key={n} className="bg-gray-900 border border-white/5 rounded-2xl p-6">
@@ -125,13 +125,13 @@ export default function PricingPage() {
           <h2 className="text-3xl font-black text-center mb-10">Honest factors that shape your quote</h2>
           <div className="space-y-3">
             {[
-              { label: 'Number of automations', detail: 'One missed-call follow-up is simple. A full intake + CRM + calendar + billing system is more involved â€” and worth more.' },
+              { label: 'Number of automations', detail: 'One missed-call follow-up is simple. A full intake + CRM + calendar + billing system is more involved — and worth more.' },
               { label: 'Integrations required', detail: 'Connecting to tools you already use takes work. More connections = more setup time, but also more value.' },
               { label: 'Volume of activity', detail: 'A solo shop with 10 calls a week has different needs than a 20-person team handling 200 leads a month.' },
               { label: 'Ongoing management', detail: 'Some clients want us to monitor and improve automations every month. Others just need a one-time build. Both work.' },
             ].map(({ label, detail }) => (
               <div key={label} className="bg-gray-950 border border-white/5 rounded-xl p-5 flex gap-4">
-                <div className="text-cyan-400 font-black mt-0.5 flex-shrink-0">âœ“</div>
+                <div className="text-cyan-400 font-black mt-0.5 flex-shrink-0">✓</div>
                 <div>
                   <p className="font-bold text-white text-sm">{label}</p>
                   <p className="text-sm text-gray-400 mt-1 leading-relaxed">{detail}</p>
@@ -160,7 +160,7 @@ export default function PricingPage() {
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
             <a href="mailto:sales@brantvale.com"
                className="px-8 py-4 font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl transition-colors">
-              Email Us â†’
+              Email Us →
             </a>
             <a href="tel:+15126768893"
                className="px-8 py-4 font-semibold text-gray-300 border border-gray-700 hover:border-gray-500 hover:text-white rounded-xl transition-colors">
@@ -173,7 +173,7 @@ export default function PricingPage() {
       <footer className="border-t border-white/5 py-6">
         <div className="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
           <span className="font-bold text-white text-sm">Brantvale</span>
-          <p className="text-xs text-gray-600">Â© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
+          <p className="text-xs text-gray-600">© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
             <a href="tel:+18445265845" className="hover:text-white transition-colors">(844) 526-5845</a>

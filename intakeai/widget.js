@@ -7,7 +7,7 @@
   const TOKEN      = (script.dataset.token     || '').trim();
   const CLIENT_ID  = (script.dataset.clientId  || '').trim(); // unique ID you make up per install
   const BOT_TYPE   = (script.dataset.type      || 'custom').trim();
-  const AVATAR_URL = (script.dataset.avatar    || '').trim(); // owner photo â€” overridden by fleet config
+  const AVATAR_URL = (script.dataset.avatar    || '').trim(); // owner photo — overridden by fleet config
   const OWNER_NAME = (script.dataset.ownerName || '').trim();
 
   if (window.__intakeai) return;
@@ -25,13 +25,13 @@
   const SID_KEY  = 'iai_sid_'  + TOKEN;
   const DONE_KEY = 'iai_done_' + TOKEN;
 
-  // â”€â”€ Shadow DOM host â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Shadow DOM host ────────────────────────────────────────────────────────
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;bottom:0;right:0;z-index:2147483647;pointer-events:none';
   document.body.appendChild(host);
   const root = host.attachShadow({ mode: 'open' });
 
-  // â”€â”€ Styles â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Styles ─────────────────────────────────────────────────────────────────
   const style = document.createElement('style');
   style.textContent = `
     *{box-sizing:border-box;margin:0;padding:0}
@@ -192,13 +192,13 @@
     .pw{text-align:center;padding:5px;font-size:10px;color:#d1d5db;flex-shrink:0}
     .pw a{color:#a78bfa;text-decoration:none}
 
-    /* â”€â”€ Responsive: tablet â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+    /* ── Responsive: tablet ─────────────────────────────── */
     @media(max-width:768px){
       .panel{width:calc(100vw - 48px);right:24px}
       .panel.open{max-height:75vh}
     }
 
-    /* â”€â”€ Responsive: phone â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+    /* ── Responsive: phone ──────────────────────────────── */
     @media(max-width:480px){
       .panel{
         width:calc(100vw - 16px);right:8px;
@@ -214,14 +214,14 @@
       .hdr{border-radius:0}
     }
 
-    /* â”€â”€ Touch: larger tap targets on small screens â”€â”€â”€â”€â”€â”€â”€ */
+    /* ── Touch: larger tap targets on small screens ─────── */
     @media(pointer:coarse){
       .xbtn,.spkbtn{padding:8px}
       .irow input{padding:10px 16px;font-size:16px}  /* prevent iOS zoom */
       .sbtn,.mbtn{width:42px;height:42px}
     }
 
-    /* â”€â”€ Background check-in bubble â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+    /* ── Background check-in bubble ────────────────────── */
     .chk{
       position:fixed;bottom:calc(92px + env(safe-area-inset-bottom,0px));right:24px;
       background:#fff;border:1px solid #e5e7eb;border-radius:14px;
@@ -252,7 +252,7 @@
   `;
   root.appendChild(style);
 
-  // â”€â”€ Markup â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Markup ─────────────────────────────────────────────────────────────────
   const wrap = document.createElement('div');
   wrap.innerHTML = `
     <div class="panel" id="P">
@@ -289,13 +289,13 @@
             <line x1="8" y1="23" x2="16" y2="23"/>
           </svg>
         </button>
-        <input id="I" type="text" placeholder="Type or speakâ€¦" autocomplete="off" />
+        <input id="I" type="text" placeholder="Type or speak…" autocomplete="off" />
         <button class="sbtn" id="S" disabled>
           <svg viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4 20-7z"/></svg>
         </button>
       </div>
       <div class="pw">
-        ${CLIENT_ID ? `<a href="${BASE}/car?id=${CLIENT_ID}" target="_blank" rel="noopener" style="margin-right:10px;color:#7c3aed;font-weight:700;text-decoration:none;font-size:11px">ðŸš— Car Mode</a>` : ''}
+        ${CLIENT_ID ? `<a href="${BASE}/car?id=${CLIENT_ID}" target="_blank" rel="noopener" style="margin-right:10px;color:#7c3aed;font-weight:700;text-decoration:none;font-size:11px">🚗 Car Mode</a>` : ''}
         <a href="https://www.brantvale.com" target="_blank" rel="noopener">Powered by Brantvale</a>
       </div>
     </div>
@@ -315,7 +315,7 @@
   `;
   root.appendChild(wrap);
 
-  // â”€â”€ Refs â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Refs ───────────────────────────────────────────────────────────────────
   const panel   = root.getElementById('P');
   const btn     = root.getElementById('B');
   const badge   = root.getElementById('BD');
@@ -335,7 +335,7 @@
   let ttsOn    = true;
   let listening = false;
 
-  // â”€â”€ Owner avatar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Owner avatar ───────────────────────────────────────────────────────────
   function applyAvatar(url, name) {
     if (url) {
       const avEl = root.getElementById('AV');
@@ -378,7 +378,7 @@
       .catch(() => {});
   }
 
-  // â”€â”€ Background check-in â€” pays attention silently, checks in at random moments
+  // ── Background check-in — pays attention silently, checks in at random moments
   const PAGE_START = Date.now();
   const chkEl  = root.getElementById('CHK');
   const chkTxt = root.getElementById('CHK_TXT');
@@ -392,36 +392,36 @@
     const isBuddy = BOT_TYPE === 'buddy';
 
     const early = isBuddy ? [
-      "Psst â€” hey! ðŸ‘‹ Just wanted you to know I'm right here.",
-      "Hey! Don't be shy â€” I literally exist to help you. ðŸ˜„",
+      "Psst — hey! 👋 Just wanted you to know I'm right here.",
+      "Hey! Don't be shy — I literally exist to help you. 😄",
       "Oh hey, you're here! Need anything at all? I got you.",
-      "Just hanging outâ€¦ ready whenever you are. ðŸ˜Š",
+      "Just hanging out… ready whenever you are. 😊",
     ] : [
-      "Hey â€” need anything? I'm right here. ðŸ˜Š",
+      "Hey — need anything? I'm right here. 😊",
       "Just checking in! Anything I can help with?",
-      "Hey! ðŸ‘‹ Let me know if you need a hand.",
+      "Hey! 👋 Let me know if you need a hand.",
     ];
 
     const mid = isBuddy ? [
-      "Still browsing? No judgment â€” take your time. I'm right here if you need me. ðŸ˜„",
-      "You know I can actually help with likeâ€¦ a LOT of things, right? Try me. ðŸ˜",
-      "Hey, just checking â€” everything good? I've been paying attention. ðŸ‘€",
-      "Okay I wasn't going to say anything but â€” you've been here a while. What's up? ðŸ˜„",
+      "Still browsing? No judgment — take your time. I'm right here if you need me. 😄",
+      "You know I can actually help with like… a LOT of things, right? Try me. 😏",
+      "Hey, just checking — everything good? I've been paying attention. 👀",
+      "Okay I wasn't going to say anything but — you've been here a while. What's up? 😄",
     ] : [
-      "You've been here a little while â€” everything going okay? ðŸ˜Š",
-      "Still thinking? No rush â€” I'm right here whenever. ðŸ‘‹",
+      "You've been here a little while — everything going okay? 😊",
+      "Still thinking? No rush — I'm right here whenever. 👋",
       "Hey, anything I can help you sort out?",
     ];
 
     const late = isBuddy ? [
-      "Okay we're basically friends at this point. What's on your mind? ðŸ˜„",
+      "Okay we're basically friends at this point. What's on your mind? 😄",
       "Still here? Same. I'm honestly not going anywhere. What do you need?",
-      "I've been quietly rooting for you this whole time ðŸ˜„ â€” ask me anything.",
-      "Hey â€” seriously. Whatever it is, just ask. That's literally what I'm here for. ðŸ’ª",
+      "I've been quietly rooting for you this whole time 😄 — ask me anything.",
+      "Hey — seriously. Whatever it is, just ask. That's literally what I'm here for. 💪",
     ] : [
-      "Still here? Me too. ðŸ˜„ I'm ready when you are.",
-      "I've been quietly paying attention ðŸ‘€ â€” need anything?",
-      "Take all the time you need â€” I'm not going anywhere. ðŸ˜Š",
+      "Still here? Me too. 😄 I'm ready when you are.",
+      "I've been quietly paying attention 👀 — need anything?",
+      "Take all the time you need — I'm not going anywhere. 😊",
     ];
 
     const pool = mins < 1.5 ? early : mins < 4 ? mid : late;
@@ -433,24 +433,24 @@
     chkCount++;
     badge.classList.add('on');
 
-    // Show typing dots first â€” feels like the bot is composing
+    // Show typing dots first — feels like the bot is composing
     chkTxt.innerHTML = '<span class="chk-dots"><span></span><span></span><span></span></span>';
     chkEl.classList.add('show');
 
-    const typingMs = 900 + Math.random() * 700; // 0.9â€“1.6s typing feel
+    const typingMs = 900 + Math.random() * 700; // 0.9–1.6s typing feel
     setTimeout(() => {
       chkTxt.textContent = pickCheckInMsg();
       // Auto-dismiss after 10 seconds
       setTimeout(() => { chkEl.classList.remove('show'); }, 10000);
     }, typingMs);
 
-    // Schedule next check-in â€” random 80â€“160 seconds apart
+    // Schedule next check-in — random 80–160 seconds apart
     if (chkCount < 3) {
       chkTimer = setTimeout(showCheckIn, (80 + Math.random() * 80) * 1000);
     }
   }
 
-  // Click check-in bubble â†’ open chat
+  // Click check-in bubble → open chat
   if (chkEl) {
     chkEl.addEventListener('click', () => {
       chkEl.classList.remove('show');
@@ -460,12 +460,12 @@
     });
   }
 
-  // First check-in fires after a random 40â€“75 seconds (fleet bots only)
+  // First check-in fires after a random 40–75 seconds (fleet bots only)
   if (CLIENT_ID && !isDone) {
     chkTimer = setTimeout(showCheckIn, (40 + Math.random() * 35) * 1000);
   }
 
-  // â”€â”€ Voice: Speech Recognition â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Voice: Speech Recognition ──────────────────────────────────────────────
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   let recognition = null;
 
@@ -510,7 +510,7 @@
     try { recognition.start(); } catch (_) { /* already started */ }
   }
 
-  // â”€â”€ Voice: Text-to-Speech â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Voice: Text-to-Speech ──────────────────────────────────────────────────
   function speak(text) {
     if (!ttsOn || !window.speechSynthesis) return;
     window.speechSynthesis.cancel();
@@ -538,7 +538,7 @@
     }
   }
 
-  // â”€â”€ Message helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Message helpers ────────────────────────────────────────────────────────
   function addMsg(text, role) {
     const el = document.createElement('div');
     el.className = 'msg ' + role;
@@ -586,7 +586,7 @@
     isDone = true;
   }
 
-  // â”€â”€ API â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── API ────────────────────────────────────────────────────────────────────
   async function startChat() {
     setBusy(true);
     showTyping();
@@ -649,7 +649,7 @@
     }
   }
 
-  // â”€â”€ Open / close â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Open / close ───────────────────────────────────────────────────────────
   async function open() {
     if (isOpen) return;
     isOpen = true;
@@ -679,7 +679,7 @@
     window.speechSynthesis && window.speechSynthesis.cancel();
   }
 
-  // â”€â”€ Events â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Events ─────────────────────────────────────────────────────────────────
   btn.addEventListener('click', () => { host.style.pointerEvents = 'all'; isOpen ? close() : open(); });
   root.getElementById('X').addEventListener('click', close);
   spkBtn.addEventListener('click', toggleTts);
@@ -694,7 +694,7 @@
   });
   sbtn.addEventListener('click', () => send(inp.value.trim()));
 
-  // â”€â”€ Instant engagement â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Instant engagement ─────────────────────────────────────────────────────
   // Open the moment the visitor touches or interacts with the page.
   if (!isDone) {
     badge.classList.add('on'); // badge visible immediately

@@ -17,7 +17,7 @@ export default function EvidencePage() {
               Upload a Photo.<br />Get a Forensic Report.
             </h1>
             <p className="text-gray-300 leading-relaxed mb-6 text-sm md:text-base">
-              Attorneys upload photos or video frames directly to a lead â€” a dashcam image, accident scene
+              Attorneys upload photos or video frames directly to a lead — a dashcam image, accident scene
               photo, security screenshot, or property damage shot.
               The AI produces a structured forensic report in seconds.
             </p>
@@ -32,7 +32,7 @@ export default function EvidencePage() {
                   <div className="w-2 h-2 rounded-full flex-shrink-0 mt-1.5" style={{ background: color }} />
                   <div>
                     <span className="text-sm font-bold" style={{ color }}>{label}</span>
-                    <span className="text-xs text-gray-400"> â€” {desc}</span>
+                    <span className="text-xs text-gray-400"> — {desc}</span>
                   </div>
                 </div>
               ))}
@@ -58,7 +58,7 @@ export default function EvidencePage() {
             </div>
             <div className="p-4 space-y-4 text-xs">
               <p className="text-gray-300 leading-relaxed italic">
-                "Vehicle impact at approximately 40â€“50 mph. Primary damage concentrated on driver-side front quarter panel. Tire marks consistent with emergency braking visible on asphalt."
+                "Vehicle impact at approximately 40–50 mph. Primary damage concentrated on driver-side front quarter panel. Tire marks consistent with emergency braking visible on asphalt."
               </p>
               <div>
                 <p className="text-[10px] font-black text-green-500 uppercase tracking-wide mb-1.5">Found</p>
@@ -66,11 +66,11 @@ export default function EvidencePage() {
                   {[
                     'Front-end collision damage, driver side',
                     'Deployed airbag visible through windshield',
-                    'License plate: partial TX 7Kâ€¢-â€¢â€¢â€¢',
+                    'License plate: partial TX 7K•-•••',
                     'Skid marks: ~38 ft measured against lane markings',
                     'Timestamp: 2026-03-14 23:17 (security cam overlay)',
                   ].map(f => (
-                    <li key={f} className="flex gap-1.5 text-gray-300"><span className="text-green-500 flex-shrink-0">âœ“</span>{f}</li>
+                    <li key={f} className="flex gap-1.5 text-gray-300"><span className="text-green-500 flex-shrink-0">✓</span>{f}</li>
                   ))}
                 </ul>
               </div>
@@ -82,7 +82,7 @@ export default function EvidencePage() {
                     'Point of impact on roadway not captured',
                     'Traffic signal state at time of collision',
                   ].map(m => (
-                    <li key={m} className="flex gap-1.5 text-amber-200/70"><span className="flex-shrink-0">âš </span>{m}</li>
+                    <li key={m} className="flex gap-1.5 text-amber-200/70"><span className="flex-shrink-0">⚠</span>{m}</li>
                   ))}
                 </ul>
               </div>
@@ -90,10 +90,10 @@ export default function EvidencePage() {
                 <p className="text-[10px] font-black text-red-500 uppercase tracking-wide mb-1.5">Flagged</p>
                 <ul className="space-y-1">
                   {[
-                    'Airbag deployed suggests 25+ mph impact â€” inconsistent with reported "slow-speed accident"',
+                    'Airbag deployed suggests 25+ mph impact — inconsistent with reported "slow-speed accident"',
                     "Fresh paint transfer on bumper doesn't match reported vehicle color",
                   ].map(f => (
-                    <li key={f} className="flex gap-1.5 text-red-300"><span className="flex-shrink-0">ðŸš©</span>{f}</li>
+                    <li key={f} className="flex gap-1.5 text-red-300"><span className="flex-shrink-0">🚩</span>{f}</li>
                   ))}
                 </ul>
               </div>
@@ -104,7 +104,7 @@ export default function EvidencePage() {
 
       <footer className="border-t border-white/5 py-4 mb-16 md:mb-0 flex-shrink-0">
         <div className="max-w-7xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <p className="text-xs text-gray-600">Â© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
+          <p className="text-xs text-gray-600">© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white">(512) 676-8893</a>
             <a href="tel:+18445265845" className="hover:text-white">(844) 526-5845</a>

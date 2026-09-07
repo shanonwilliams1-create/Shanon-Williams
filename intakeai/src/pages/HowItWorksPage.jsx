@@ -5,28 +5,28 @@ const STEPS = [
   {
     n: '01',
     title: 'Free Consultation',
-    desc: 'We start with a conversation â€” no pitch, no pressure. Tell us how your business runs, what\'s taking too long, and where you\'re losing leads or revenue.',
+    desc: 'We start with a conversation — no pitch, no pressure. Tell us how your business runs, what\'s taking too long, and where you\'re losing leads or revenue.',
     detail: 'Most consultations are 30 minutes. By the end, you\'ll have a clear picture of what we\'d automate and what it would save you.',
     color: '#06b6d4',
   },
   {
     n: '02',
     title: 'We Map Your Automations',
-    desc: 'We identify the highest-value automations for your specific business â€” the ones that save the most time and capture the most revenue.',
+    desc: 'We identify the highest-value automations for your specific business — the ones that save the most time and capture the most revenue.',
     detail: 'You get a written proposal with every automation, every integration, the timeline, and the cost. No surprises.',
     color: '#7c3aed',
   },
   {
     n: '03',
     title: 'We Build and Connect',
-    desc: 'Our team builds your automations and connects them to the tools you already use â€” your phone system, CRM, calendar, email, and billing software.',
-    detail: 'You don\'t touch any code or configure anything. We handle all of it. Most builds go live within 1â€“2 business days.',
+    desc: 'Our team builds your automations and connects them to the tools you already use — your phone system, CRM, calendar, email, and billing software.',
+    detail: 'You don\'t touch any code or configure anything. We handle all of it. Most builds go live within 1–2 business days.',
     color: '#059669',
   },
   {
     n: '04',
     title: 'We Test Everything',
-    desc: 'Before we hand anything over, we run through every scenario â€” calls, missed calls, form submissions, appointments, follow-ups â€” and make sure every piece works.',
+    desc: 'Before we hand anything over, we run through every scenario — calls, missed calls, form submissions, appointments, follow-ups — and make sure every piece works.',
     detail: 'You get a walkthrough of everything that\'s running before we go live. You see it working before it goes to your customers.',
     color: '#d97706',
   },
@@ -40,7 +40,7 @@ const STEPS = [
   {
     n: '06',
     title: 'We Monitor and Improve',
-    desc: 'We watch your automations run, fix anything that breaks, and keep looking for ways to make them better. This isn\'t a one-time setup â€” it\'s an ongoing service.',
+    desc: 'We watch your automations run, fix anything that breaks, and keep looking for ways to make them better. This isn\'t a one-time setup — it\'s an ongoing service.',
     detail: 'Most clients find new automations to add after the first month once they see how much time the first ones save.',
     color: '#06b6d4',
   },
@@ -48,22 +48,22 @@ const STEPS = [
 
 const EXAMPLES = [
   {
-    industry: 'ðŸ”¨ Contractor',
+    industry: '🔨 Contractor',
     before: 'Misses calls during jobs. Leads go to voicemail. Half never call back.',
     after: 'Every missed call gets an instant text. Lead is captured. Estimate request is scheduled automatically.',
   },
   {
-    industry: 'ðŸ¥ Medical Office',
+    industry: '🏥 Medical Office',
     before: 'Front desk spends 3 hours a day on reminder calls and rescheduling.',
     after: 'Automated reminders go out 48 hours before every appointment. Cancellations auto-fill from a waitlist.',
   },
   {
-    industry: 'ðŸ½ï¸ Restaurant',
+    industry: '🍽️ Restaurant',
     before: 'No system for following up after a reservation. Zero repeat customers being tracked.',
     after: 'Every guest gets a thank-you text. Loyalty offers go out automatically. Reviews are requested after every visit.',
   },
   {
-    industry: 'âš–ï¸ Law Firm',
+    industry: '⚖️ Law Firm',
     before: 'Intake calls go to a generic answering service. Attorney gets a message with no context.',
     after: 'AI answers every call, qualifies the client, books a consult, and alerts the attorney with a full summary.',
   },
@@ -146,7 +146,7 @@ export default function HowItWorksPage() {
           <p className="text-gray-400 mb-8">The consultation is free. The conversation takes 30 minutes. The results last.</p>
           <a href="/pricing"
              className="inline-flex items-center gap-2 px-8 py-4 font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl transition-colors">
-            Book Your Free Consultation â†’
+            Book Your Free Consultation →
           </a>
         </div>
         <div className="max-w-6xl mx-auto px-5">
@@ -157,7 +157,7 @@ export default function HowItWorksPage() {
       <footer className="border-t border-white/5 py-6">
         <div className="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
           <span className="font-bold text-white text-sm">Brantvale</span>
-          <p className="text-xs text-gray-600">Â© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
+          <p className="text-xs text-gray-600">© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
             <a href="tel:+18445265845" className="hover:text-white transition-colors">(844) 526-5845</a>

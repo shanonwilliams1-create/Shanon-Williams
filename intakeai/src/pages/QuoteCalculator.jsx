@@ -96,7 +96,7 @@ export default function QuoteCalculator() {
           </div>
           <span className="font-black text-white text-lg tracking-tight">Brantvale</span>
         </a>
-        <a href="/#pricing" className="text-sm text-gray-400 hover:text-white transition-colors">â† Back to Pricing</a>
+        <a href="/#pricing" className="text-sm text-gray-400 hover:text-white transition-colors">← Back to Pricing</a>
       </nav>
 
       <div className="max-w-6xl mx-auto px-4 py-12 md:py-20">
@@ -111,16 +111,16 @@ export default function QuoteCalculator() {
           </p>
           {/* Redirect banner for smaller firms */}
           <div className="inline-flex items-center gap-3 bg-gray-900 border border-gray-700 rounded-xl px-5 py-3 text-sm">
-            <span className="text-gray-400">1â€“5 attorneys?</span>
+            <span className="text-gray-400">1–5 attorneys?</span>
             <a href="/#pricing" className="text-violet-400 font-bold hover:text-violet-300 transition-colors">
-              Our Starter, Pro &amp; Elite plans cover you â†’
+              Our Starter, Pro &amp; Elite plans cover you →
             </a>
           </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
 
-          {/* â”€â”€ LEFT: Configurator â”€â”€ */}
+          {/* ── LEFT: Configurator ── */}
           <div className="space-y-6">
 
             {/* Seat slider */}
@@ -132,7 +132,7 @@ export default function QuoteCalculator() {
                 <button
                   onClick={() => setSeats(s => Math.max(MIN_SEATS, s - 1))}
                   className="w-10 h-10 rounded-xl bg-gray-800 hover:bg-gray-700 text-white font-black text-xl flex items-center justify-center transition-colors"
-                >âˆ’</button>
+                >−</button>
                 <div className="flex-1 text-center">
                   <span className="text-5xl font-black text-white">{seats}</span>
                   <span className="text-gray-400 ml-2 text-lg">attorney{seats !== 1 ? 's' : ''}</span>
@@ -167,10 +167,10 @@ export default function QuoteCalculator() {
 
               <div className="mt-3 bg-gray-800/50 rounded-xl p-3 space-y-1">
                 <p className="text-xs text-gray-500 text-center">
-                  Elite base $499/mo + {seats - ELITE_SEATS} seat{seats - ELITE_SEATS !== 1 ? 's' : ''} Ã— $150 = <span className="text-white font-bold">${monthly.toLocaleString()}/mo</span>
+                  Elite base $499/mo + {seats - ELITE_SEATS} seat{seats - ELITE_SEATS !== 1 ? 's' : ''} × $150 = <span className="text-white font-bold">${monthly.toLocaleString()}/mo</span>
                 </p>
                 <p className="text-xs text-gray-600 text-center">
-                  Retainer: $1,500 base + {seats - ELITE_SEATS} Ã— $250 = <span className="text-violet-400 font-bold">${retainer.toLocaleString()} one-time</span>
+                  Retainer: $1,500 base + {seats - ELITE_SEATS} × $250 = <span className="text-violet-400 font-bold">${retainer.toLocaleString()} one-time</span>
                 </p>
               </div>
             </div>
@@ -191,7 +191,7 @@ export default function QuoteCalculator() {
                         : 'bg-gray-800 border-gray-700 text-gray-400 hover:border-gray-600'
                     }`}
                   >
-                    {areas.includes(a) && <span className="mr-1">âœ“</span>}{a}
+                    {areas.includes(a) && <span className="mr-1">✓</span>}{a}
                   </button>
                 ))}
               </div>
@@ -246,13 +246,13 @@ export default function QuoteCalculator() {
                   type="submit" disabled={sending}
                   className="w-full py-4 rounded-xl font-black text-sm bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white flex items-center justify-center gap-2 transition-colors"
                 >
-                  {sending ? 'Sendingâ€¦' : <>Send My Custom Quote <ArrowRight size={16} /></>}
+                  {sending ? 'Sending…' : <>Send My Custom Quote <ArrowRight size={16} /></>}
                 </button>
                 <p className="text-xs text-gray-600 text-center">No obligation. We'll follow up within one business day.</p>
               </form>
             ) : (
               <div className="bg-green-900/30 border border-green-700/40 rounded-2xl p-8 text-center">
-                <div className="text-4xl mb-3">âœ“</div>
+                <div className="text-4xl mb-3">✓</div>
                 <h3 className="text-lg font-black text-white mb-2">Quote sent to {email}</h3>
                 <p className="text-gray-400 text-sm">Our team will follow up within one business day to walk through it with you.</p>
                 <p className="text-gray-500 text-xs mt-4">Questions in the meantime? <a href="mailto:sales@brantvale.com" className="text-violet-400 hover:text-violet-300">sales@brantvale.com</a></p>
@@ -260,7 +260,7 @@ export default function QuoteCalculator() {
             )}
           </div>
 
-          {/* â”€â”€ RIGHT: What's Included â”€â”€ */}
+          {/* ── RIGHT: What's Included ── */}
           <div className="space-y-6 lg:sticky lg:top-8">
 
             {/* Price summary card */}
@@ -290,7 +290,7 @@ export default function QuoteCalculator() {
 
               {seats >= 5 && (
                 <div className="mt-4 bg-amber-400/10 border border-amber-400/20 rounded-xl px-4 py-3">
-                  <p className="text-xs text-amber-300 font-bold">ðŸ† Multi-attorney firm â€” dedicated account manager included</p>
+                  <p className="text-xs text-amber-300 font-bold">🏆 Multi-attorney firm — dedicated account manager included</p>
                 </div>
               )}
             </div>
@@ -312,7 +312,7 @@ export default function QuoteCalculator() {
                 {/* Base setup */}
                 <div>
                   <div className="flex items-center gap-2 mb-3">
-                    <span className="text-xs font-black px-2 py-0.5 rounded bg-violet-900/60 text-violet-300 uppercase tracking-wide">Base â€” $1,500</span>
+                    <span className="text-xs font-black px-2 py-0.5 rounded bg-violet-900/60 text-violet-300 uppercase tracking-wide">Base — $1,500</span>
                     <span className="text-xs text-gray-500">full platform setup for up to 5 attorneys</span>
                   </div>
                   <ul className="space-y-2">
@@ -328,14 +328,14 @@ export default function QuoteCalculator() {
                 {seats > ELITE_SEATS && (
                   <div>
                     <div className="flex items-center gap-2 mb-3">
-                      <span className="text-xs font-black px-2 py-0.5 rounded bg-indigo-900/60 text-indigo-300 uppercase tracking-wide">Seats over 5 â€” $250 Ã— {seats - ELITE_SEATS}</span>
+                      <span className="text-xs font-black px-2 py-0.5 rounded bg-indigo-900/60 text-indigo-300 uppercase tracking-wide">Seats over 5 — $250 × {seats - ELITE_SEATS}</span>
                       <span className="text-xs text-gray-500">= ${((seats - ELITE_SEATS) * 250).toLocaleString()} additional</span>
                     </div>
                     <ul className="space-y-2">
                       {PER_SEAT_DELIVERABLES.map(({ icon: Icon, label }) => (
                         <li key={label} className="flex items-start gap-2 text-xs text-gray-300">
                           <Icon size={13} className="text-indigo-400 mt-0.5 flex-shrink-0" />
-                          <span>{label} <span className="text-gray-600">Ã— {seats - ELITE_SEATS} attorney{seats - ELITE_SEATS > 1 ? 's' : ''}</span></span>
+                          <span>{label} <span className="text-gray-600">× {seats - ELITE_SEATS} attorney{seats - ELITE_SEATS > 1 ? 's' : ''}</span></span>
                         </li>
                       ))}
                     </ul>
