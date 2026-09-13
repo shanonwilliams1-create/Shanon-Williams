@@ -3005,9 +3005,15 @@ async function fetchUlawTts(text) {
   // output_format is a QUERY param on this endpoint — sent in the body it is
   // silently ignored and ElevenLabs falls back to its mp3_44100_128 default.
   const tryFetch = async (fmt) => {
+    // Without a timeout, a request that hangs instead of erroring (a stalled
+    // connection, a slow backend) never rejects — the catch blocks below never
+    // fire, the retry/silence fallback never kicks in, and speak() just waits on
+    // this Promise.all forever. Rachel goes silent for the rest of the call with
+    // no error logged. 10s is generous for TTS generation but still bounded.
     const r = await fetch(`${base}?output_format=${encodeURIComponent(fmt)}`, {
       method: 'POST', headers,
       body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings }),
+      signal: AbortSignal.timeout(10000),
     });
     if (!r.ok) { console.warn(`[ulaw-tts] ${fmt} HTTP ${r.status}`); return null; }
     const ct  = r.headers.get('content-type') || '';
@@ -3785,7 +3791,17 @@ function setupStreamWss(wss) {
 
             // Only accumulate FINAL segments. Interims are provisional and would
             // otherwise pile duplicate words into the transcript.
-            if (t && msg.is_final) pendingTranscript += (pendingTranscript ? ' ' : '') + t;
+            // Filter pure filler/noise transcripts ("uh", "um", "hm") — Deepgram
+            // still commits a short final segment for a breath, a line click, or
+            // ambient noise picked up while Rachel is talking, and that's real
+            // content as far as this state machine is concerned: it clears the
+            // silence guard (>= 2 chars) and gets judged against whatever question
+            // is active. During sms_consent that reads as an unclear answer, which
+            // — correctly, now that speak() can't run two lines at once — cuts the
+            // still-playing greeting short to ask "yes or no?" again. That's the
+            // greeting appearing to skip straight to the consent question.
+            const isFiller = /^(uh+|um+|hm+|erm+|ah+|oh+|mm+)\.?$/i.test(t);
+            if (t && msg.is_final && !isFiller) pendingTranscript += (pendingTranscript ? ' ' : '') + t;
           }
 
           if (msg.speech_final && pendingTranscript.trim() && !processing) {
