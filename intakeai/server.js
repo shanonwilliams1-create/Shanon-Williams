@@ -207,6 +207,29 @@ async function tryUpgradeClaudeModel() {
   }
 }
 
+// ── DISCLOSURES — ALWAYS ON, NOT A FIRM SETTING ──────────────────────────────
+// 1. Role. Near the start of EVERY call and EVERY chat, right after the assistant
+//    names herself: she is intake, not counsel. See intakeai-call-script.md.
+// 2. Emergency. Said ONLY when the caller mentions being hurt, in danger, or an
+//    emergency. Rachel and Alex NEVER dial, transfer to, or contact emergency
+//    services — the caller does it themselves.
+// Voice uses "9-1-1" so the TTS reads it as digits; chat uses "911" on the page.
+const ROLE_DISCLOSURE_EN = `I'm an intake assistant, not an attorney, and I can't give legal advice or discuss your case — I'm here to take your information.`;
+const ROLE_DISCLOSURE_ES = `Soy una asistente de admisión, no soy abogada, y no puedo dar consejos legales ni hablar de su caso — estoy aquí para tomar su información.`;
+// Alex (chat) is not gendered female — Spanish agreement differs from Rachel's.
+const ROLE_DISCLOSURE_CHAT_EN = ROLE_DISCLOSURE_EN;
+const ROLE_DISCLOSURE_CHAT_ES = `Soy un asistente de admisión, no soy abogado, y no puedo dar consejos legales ni hablar de su caso — estoy aquí para tomar su información.`;
+
+const EMERGENCY_DISCLOSURE_EN = `If this is an emergency, please hang up and dial 9-1-1.`;
+const EMERGENCY_DISCLOSURE_ES = `Si esto es una emergencia, por favor cuelgue y marque el 9-1-1.`;
+const EMERGENCY_DISCLOSURE_CHAT_EN = `If this is an emergency, please call 911 right now.`;
+const EMERGENCY_DISCLOSURE_CHAT_ES = `Si esto es una emergencia, por favor llame al 911 ahora mismo.`;
+
+// Hurt / in danger / emergency — the trigger for disclosure 2. Deliberately wider
+// than detectDistress().emergency, which gates the hang-up flow: this only decides
+// whether the 9-1-1 line gets SAID, so it can afford to be sensitive.
+const HARM_RE = /\b(hurt|injur\w*|bleeding|unconscious|not breathing|can'?t breathe|in danger|unsafe|not safe|being threatened|threatening me|emergency|911|ambulance)\b|herid\w*|lastimad\w*|sangr\w*|en peligro|no estoy segur\w*|me amenaz\w*|emergencia/i;
+
 const ttsCache = new Map(); // phrase → Buffer, avoids re-generating identical prompts
 const bizConvStore = new Map(); // attyToken → { messages, phase, startedAt } — business-building conversations
 setInterval(() => { const cutoff = Date.now() - 3600000; for (const [k,v] of bizConvStore) if (v.startedAt < cutoff) bizConvStore.delete(k); }, 3600000);
@@ -215,9 +238,9 @@ async function warmTtsCache() {
   if (!ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) return;
   const phrases = [
     // Rachel's opening greeting (no firm name — generic version used for demo / missing config)
-    `Hello, thank you for calling. This call may be monitored or recorded for quality assurance purposes. I'm Rachel, your AI intake assistant. Briefly, what can I help you with today?`,
+    `Hello, thank you for calling. This call may be monitored or recorded for quality assurance purposes. I'm Rachel, an AI assistant. ${ROLE_DISCLOSURE_EN} Briefly, what can I help you with today?`,
     // Spanish opening greeting
-    `Hola, gracias por llamar. Esta llamada puede ser monitoreada o grabada con fines de control de calidad. Soy Rachel, su asistente virtual. En pocas palabras, ¿en qué le puedo ayudar hoy?`,
+    `Hola, gracias por llamar. Esta llamada puede ser monitoreada o grabada con fines de control de calidad. Soy Rachel, su asistente virtual. ${ROLE_DISCLOSURE_ES} En pocas palabras, ¿en qué le puedo ayudar hoy?`,
     // Routing prompt
     `Hi there! How can we help you today? You can speak with an attorney right now, schedule a phone consultation, or schedule an in-person visit. Just let me know which works best for you.`,
     // Intake step 0 — case type
@@ -1442,7 +1465,7 @@ const BRAND_PS_ES = `*(P.D. — También me puede tener en su propia computadora
 // ─────────────────────────────────────────────────────────────────────────────
 
 const INTAKE_STEPS = [
-  (s) => `Hey — I'm Alex. 👋\n\nAre you dealing with something right now, or trying to understand your options before something gets worse?\n\nEither way I can help — what's going on?`,
+  (s) => `Hey — I'm Alex. 👋\n\n${ROLE_DISCLOSURE_CHAT_EN}\n\nAre you dealing with something right now, or trying to understand your options before something gets worse?\n\nEither way I can help — what's going on?`,
 
   (s) => `Got it. Before I connect you with the right attorney — who am I talking to? What's your name?`,
 
@@ -1482,7 +1505,7 @@ const INTAKE_STEPS = [
 
 // ── Spanish translations ──────────────────────────────────────────────────────
 const INTAKE_STEPS_ES = [
-  (s) => `Hola — soy Alex. 👋\n\n¿Está enfrentando algo ahora mismo, o quiere entender sus opciones antes de que las cosas empeoren?\n\nDe cualquier manera puedo ayudar — ¿qué está pasando?`,
+  (s) => `Hola — soy Alex. 👋\n\n${ROLE_DISCLOSURE_CHAT_ES}\n\n¿Está enfrentando algo ahora mismo, o quiere entender sus opciones antes de que las cosas empeoren?\n\nDe cualquier manera puedo ayudar — ¿qué está pasando?`,
   (s) => `Entendido. Antes de conectarle con el abogado correcto — ¿con quién estoy hablando? ¿Cómo se llama?`,
   (s) => {
     const caseType = (s.caseType || '').toLowerCase();
@@ -1629,6 +1652,18 @@ function detectDistress(speech) {
   const emotional = /crying|sobbing|terrified|desperate|overwhelmed|shaking|lost|confused|i don't know|don't know where|can't stop/.test(lower);
   const fragmented = speech.trim().length < 12;
   return { emergency, crisis, emotional, distressed: crisis || emotional || fragmented };
+}
+
+// Disclosure 2 gate. An explicit emergency always re-arms the check. The softer
+// harm words (hurt, in danger) arm it once per call — an accident caller listing
+// their injuries should hear the 9-1-1 line, but not be interrupted by it on
+// every turn for the rest of the call.
+function shouldAskEmergency(session, speech) {
+  if (detectDistress(speech).emergency) return true;
+  if (!HARM_RE.test(speech || '')) return false;
+  if (session.harmPrompted) return false;
+  session.harmPrompted = true;
+  return true;
 }
 
 // ── Email spelling helpers ────────────────────────────────────────────────────
@@ -2587,11 +2622,20 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
     }
   }
 
+  // ── Disclosure 2 — the visitor mentioned being hurt, in danger, or an emergency.
+  // Alex NEVER contacts emergency services. Said once per chat, ahead of whatever
+  // Alex was going to say next; intake then continues normally.
+  let emergencyPrefix = '';
+  if (!session.harmPrompted && HARM_RE.test(message || '')) {
+    session.harmPrompted = true;
+    emergencyPrefix = (session.lang === 'es' ? EMERGENCY_DISCLOSURE_CHAT_ES : EMERGENCY_DISCLOSURE_CHAT_EN) + '\n\n';
+  }
+
   // Redirect legal advice questions without advancing the step
   if (isLegalAdviceQuestion(message || '')) {
     const steps = getIntakeSteps(session);
     const currentQuestion = steps[session.step](session);
-    const reply = getLegalDeflection(session.lang, currentQuestion);
+    const reply = emergencyPrefix + getLegalDeflection(session.lang, currentQuestion);
     const activeLang = session.detectedLang || session.lang || 'en';
     return res.json({ message: reply, done: false, lang: activeLang });
   }
@@ -2601,7 +2645,7 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
 
   const steps = getIntakeSteps(session);
   const done = session.step >= steps.length - 1;
-  let reply = steps[Math.min(session.step, steps.length - 1)](session);
+  let reply = emergencyPrefix + steps[Math.min(session.step, steps.length - 1)](session);
 
   if (done) {
     session.done = true;
@@ -3091,13 +3135,15 @@ function shellGreeting(session) {
   return P(session,
     `You've reached the office of ${firm}. `
       + `${session.officeOpen ? 'Our office is open.' : 'Our office is currently closed.'} `
-      + `I'm Rachel, an AI intake assistant. `
+      + `I'm Rachel, an AI assistant. `
+      + `${ROLE_DISCLOSURE_EN} `
       + `This call may be monitored or recorded for quality assurance purposes. `
       + bypass
       + `Our intake system can also send you a text to confirm your details. Message and data rates may apply. Is that okay — yes or no?`,
     `Ha llamado a la oficina de ${firm}. `
       + `${session.officeOpen ? 'Nuestra oficina está abierta.' : 'Nuestra oficina está cerrada en este momento.'} `
-      + `Soy Rachel, una asistente de admisión con inteligencia artificial. `
+      + `Soy Rachel, una asistente con inteligencia artificial. `
+      + `${ROLE_DISCLOSURE_ES} `
       + `Esta llamada puede ser monitoreada o grabada con fines de control de calidad. `
       + bypass
       + `Nuestro sistema de admisión también puede enviarle un mensaje de texto para confirmar sus datos. Pueden aplicarse tarifas de mensajes y datos. ¿Está bien — sí o no?`
@@ -3384,12 +3430,12 @@ async function processStreamIntake(session, speech, callSid) {
   // ── Emergency intercept — fires from any phase ──────────────────────────────
   // Rachel NEVER contacts emergency services. She tells the caller to hang up and
   // dial 911 themselves, then ends the call. Nothing else. See the script.
-  if (session.phase !== 'emergency_check' && detectDistress(speech).emergency) {
+  if (session.phase !== 'emergency_check' && shouldAskEmergency(session, speech)) {
     session.preEmergencyPhase = session.phase;
     session.phase = 'emergency_check';
     return { text: P(session,
-      'Before we continue — do you or anyone with you need emergency services right now?',
-      'Antes de continuar — ¿usted o alguien con usted necesita servicios de emergencia ahora mismo?'
+      `${EMERGENCY_DISCLOSURE_EN} Do you or anyone with you need emergency services right now?`,
+      `${EMERGENCY_DISCLOSURE_ES} ¿Usted o alguien con usted necesita servicios de emergencia ahora mismo?`
     )};
   }
 
@@ -4265,7 +4311,8 @@ const BYPASS_LINE_ES = `Si usted es cliente actual o familiar, oprima el uno aho
 const phoneGreeting = (firmName, bypass = false) =>
   `Hello, thank you for calling${firmName ? ` ${firmName}` : ''}. `
   + `This call may be monitored or recorded for quality assurance purposes. `
-  + `I'm Rachel, your AI intake assistant. `
+  + `I'm Rachel, an AI assistant. `
+  + `${ROLE_DISCLOSURE_EN} `
   + (bypass ? BYPASS_LINE_EN : '')
   + `Briefly, what can I help you with today?`;
 
@@ -4273,6 +4320,7 @@ const phoneGreetingEs = (firmName, bypass = false) =>
   `Hola, gracias por llamar${firmName ? ` a ${firmName}` : ''}. `
   + `Esta llamada puede ser monitoreada o grabada con fines de control de calidad. `
   + `Soy Rachel, su asistente virtual. `
+  + `${ROLE_DISCLOSURE_ES} `
   + (bypass ? BYPASS_LINE_ES : '')
   + `En pocas palabras, ¿en qué le puedo ayudar hoy?`;
 
@@ -6052,8 +6100,8 @@ app.post('/api/phone/inbound', async (req, res) => {
   if (!clientToken) {
     const gSid = `/api/phone/gather?sid=${encodeURIComponent(callSid)}`;
     const greeting = lang === 'es'
-      ? 'Hola, gracias por llamar. Esta llamada puede ser monitoreada o grabada con fines de control de calidad. Soy Rachel. ¿Me puede dar su nombre y apellido, por favor?'
-      : "Hello, thank you for calling. This call may be monitored or recorded for quality assurance purposes. I'm Rachel. May I have your first and last name?";
+      ? `Hola, gracias por llamar. Esta llamada puede ser monitoreada o grabada con fines de control de calidad. Soy Rachel. ${ROLE_DISCLOSURE_ES} ¿Me puede dar su nombre y apellido, por favor?`
+      : `Hello, thank you for calling. This call may be monitored or recorded for quality assurance purposes. I'm Rachel. ${ROLE_DISCLOSURE_EN} May I have your first and last name?`;
     phoneSessions.set(callSid, { phase: 'intro', step: 0, phone: from, name: '', caseType: '', description: '', urgency: '', apptDay: '', apptTime: '', apptMatter: '', email: '', source: 'phone', lang, duringHours, firmName: 'Brantvale', attorneys: [{ attorney_token: 'owner', name: OWNER_NAME, phone: OWNER_PHONE, email: NOTIFY_EMAIL, role: 'associate', rotation_order: 0 }], firmTz: 'America/Chicago', firmOpen: '09:00', firmClose: '17:00', voice: VOICE_FEMALE });
     console.log(`Phone: intro flow from ...${from.slice(-4)} [lang=${lang}]`);
     return res.type('text/xml').send(twiml(gatherF({ lang }, gSid, greeting)));
@@ -6943,17 +6991,14 @@ app.post('/api/phone/gather', async (req, res) => {
   }
 
   // ── Universal emergency intercept — catches "emergency" in ANY phase ──────
-  if (session.phase !== 'emergency_check') {
-    const universalDistress = detectDistress(speech);
-    if (universalDistress.emergency) {
-      session.phase = 'emergency_check';
-      return res.type('text/xml').send(twiml(
-        gatherF(session, gatherUrl, P(session,
-          `Before we go any further — do you or anyone with you need emergency services right now?`,
-          `Antes de continuar — ¿usted o alguien con usted necesita servicios de emergencia ahora mismo?`
-        ))
-      ));
-    }
+  if (session.phase !== 'emergency_check' && shouldAskEmergency(session, speech)) {
+    session.phase = 'emergency_check';
+    return res.type('text/xml').send(twiml(
+      gatherF(session, gatherUrl, P(session,
+        `${EMERGENCY_DISCLOSURE_EN} Do you or anyone with you need emergency services right now?`,
+        `${EMERGENCY_DISCLOSURE_ES} ¿Usted o alguien con usted necesita servicios de emergencia ahora mismo?`
+      ))
+    ));
   }
 
   // ── Pre-routing: caller told us their legal matter — classify, validate, dial best match ──
