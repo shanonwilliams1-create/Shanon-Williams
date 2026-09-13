@@ -3451,6 +3451,43 @@ function comfortLine(session) {
     `Gracias por compartir eso — entiendo que esto es importante.`);
 }
 
+// Real-time intent check for one caller turn: does this utterance ANSWER the
+// question Rachel just asked, or is it OFFSCRIPT (a question of the caller's
+// own, "wait"/"hold on", a request to repeat, small talk — anything that isn't
+// actually answering)? Pattern-matching on punctuation or a phrase list misses
+// common real phrasing ("I have a question" isn't an interrogative sentence, so
+// it never trips a trailing-"?" check) — a short Claude call reads the intent
+// instead of guessing from surface form.
+//
+// Fails OPEN: on a missing key, a non-OK response, or a timeout, this returns
+// 'answer' and lets the existing phase logic handle the speech as before. A
+// live call can never be blocked on this classifier being reachable — a missed
+// interjection (the old failure mode) is far better than a caller stuck in
+// silence because an API call hung.
+async function classifyTurnIntent(question, speech) {
+  if (!ANTHROPIC_KEY) return 'answer';
+  try {
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: CLAUDE_MODEL,
+        max_tokens: 5,
+        system: `You are a real-time intent classifier for a live phone intake call. Rachel (an AI intake assistant) just asked the caller a question. Decide whether the caller's reply DIRECTLY ANSWERS that specific question, or is OFFSCRIPT — a question of their own, "wait"/"hold on"/"one second", a request to repeat or clarify, small talk, or anything else that isn't actually answering. Reply with exactly one word, no punctuation: ANSWER or OFFSCRIPT.`,
+        messages: [{ role: 'user', content: `Rachel asked: "${question}"\nCaller said: "${speech}"` }],
+      }),
+      signal: AbortSignal.timeout(1500),
+    });
+    if (!r.ok) return 'answer';
+    const data = await r.json();
+    const out = (data?.content?.[0]?.text || '').trim().toUpperCase();
+    return out.startsWith('OFFSCRIPT') ? 'offscript' : 'answer';
+  } catch (e) {
+    console.warn(`[intent] classify failed (${e.message}) — defaulting to 'answer'`);
+    return 'answer';
+  }
+}
+
 async function processStreamIntake(session, speech, callSid) {
   // Silence guard
   if (!speech || speech.length < 2) {
@@ -3496,18 +3533,23 @@ async function processStreamIntake(session, speech, callSid) {
 
   // ── Caller asked a question instead of answering ────────────────────────────
   // This is a scripted intake shell (see intakeai-call-script.md) with no general
-  // question-answering ability. Left unguarded, a caller's own question feeds
-  // straight into whatever field the current phase collects — "what information
-  // do you need?" becomes the caller's NAME; "is that the right number?" trips
-  // saidYes() in phone_confirm and ends the call right there. Deepgram's
-  // smart_format inserts real punctuation, so a trailing "?" is an already-
-  // available, reliable signal this wasn't meant as an answer — use it instead
-  // of letting the phase switch below guess.
-  if (speech.trim().endsWith('?')) {
+  // question-answering ability. Left unguarded, a caller's own question (or even
+  // an ANNOUNCEMENT that they have one — "I have a question" is a statement, not
+  // an interrogative) feeds straight into whatever field the current phase
+  // collects — it becomes the caller's NAME in the name phase, or the "reason
+  // for calling" in the reason phase, silently. A trailing "?" is an instant,
+  // free signal (Deepgram's smart_format punctuates a real question) — anything
+  // else goes through classifyTurnIntent(), a real per-turn intent check, rather
+  // than an ever-growing phrase list trying to guess from surface wording.
+  const currentQuestion = currentShellPrompt(session);
+  const offScript = speech.trim().endsWith('?')
+    ? true
+    : (await classifyTurnIntent(currentQuestion, speech)) === 'offscript';
+  if (offScript) {
     return { text: P(session,
       `I'm not able to answer questions right now — I just need to finish taking your information. `,
       `No puedo responder preguntas en este momento — solo necesito terminar de tomar su información. `
-    ) + currentShellPrompt(session) };
+    ) + currentQuestion };
   }
 
   switch (session.phase) {
