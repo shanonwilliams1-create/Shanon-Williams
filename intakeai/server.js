@@ -3854,9 +3854,12 @@ function setupStreamWss(wss) {
           if (msg.type !== 'Results') return;
           const t = (msg.channel?.alternatives?.[0]?.transcript || '').trim();
           const words = t ? t.split(/\s+/).filter(Boolean) : [];
+          const confidence = msg.channel?.alternatives?.[0]?.confidence;
+          const lowConfidence = msg.is_final && typeof confidence === 'number' && confidence < MIN_CONFIDENCE;
           // Any real content at all means the caller is actively talking —
           // defer the silence watchdog so it can't fire mid-sentence on a
-          // longer answer, interim or final.
+          // longer answer, interim or final. Deliberately NOT gated on
+          // confidence — even uncertain audio is activity, not silence.
           if (t) resetSilenceWatchdog();
 
           // ── Self-echo rejection ─────────────────────────────────────────────
@@ -3885,7 +3888,9 @@ function setupStreamWss(wss) {
           // yes/no is swallowed and they have to repeat themselves.
           const selfEcho = speaking && allHers && (words.length >= 2 || !msg.is_final);
 
-          if (!selfEcho) {
+          if (lowConfidence) log(`ignoring low-confidence transcript (${confidence.toFixed(2)}): "${t.slice(0, 40)}"`);
+
+          if (!selfEcho && !lowConfidence) {
             // ── Barge-in ──────────────────────────────────────────────────────
             // Fire on a CONFIDENT, finalized segment (is_final) of at least two
             // words past a short onset guard. This used to also fire on bare
@@ -3951,6 +3956,16 @@ function setupStreamWss(wss) {
     // Barge-in tuning.
     const BARGE_MIN_WORDS = 2;   // a confident 2+ word segment, not a blip
     const BARGE_GUARD_MS  = 350; // don't let the first ~third of a second self-trigger
+
+    // Deepgram's per-word confidence, 0-1, on the FINAL alternative — how sure it
+    // is about the transcription, not who's talking. A phone mic picking up a TV
+    // or people talking nearby produces genuinely transcribable speech (that's
+    // what triggered "He's drinking in." and "Yeah. I've done them yesterday. At
+    // the Dollar Store." — both real, unrelated conversation, confirmed from a
+    // live call), so this alone won't catch loud/clear background speech — only
+    // mumbled or distant audio the model itself is uncertain about. It's a first
+    // layer, not a complete fix; see the diarization note where this is used.
+    const MIN_CONFIDENCE = 0.6;
 
     // Direct-connect code tuning — see the `dtmf` handler below.
     const DTMF_CODE_LEN         = 2;
