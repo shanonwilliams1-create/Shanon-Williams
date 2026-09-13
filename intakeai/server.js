@@ -592,10 +592,56 @@ async function sendSMS(to, body) {
   }
 }
 
+// A sibling of sendSMS, not a replacement — sendSMS is used at 15 call sites
+// that all treat its return value as a plain boolean, so changing that return
+// shape would break every one of them. This one is deliberately separate: it
+// returns the Twilio MessageSid too, and accepts an optional StatusCallback URL
+// so Twilio reports back real delivery status. Used specifically for the
+// attorney lead-alert SMS, where "sent" vs "actually delivered" is the whole
+// point of the call log.
+async function sendSMSTracked(to, body, statusCallbackUrl) {
+  if (!TWILIO_SID || !TWILIO_TOKEN || !TWILIO_FROM || !to) return { ok: false, sid: null };
+  const normalized = toE164(to);
+  try {
+    const auth   = Buffer.from(`${TWILIO_SID}:${TWILIO_TOKEN}`).toString('base64');
+    const params = new URLSearchParams({ To: normalized, From: TWILIO_FROM, Body: body });
+    if (statusCallbackUrl) params.set('StatusCallback', statusCallbackUrl);
+    const r    = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Messages.json`, {
+      method: 'POST',
+      headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: params.toString(),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) console.error(`SMS: Twilio ${r.status} to ${normalized} — ${JSON.stringify(data).slice(0, 200)}`);
+    return { ok: r.ok, sid: data.sid || null };
+  } catch (e) {
+    console.error('SMS (tracked) error:', e.message);
+    return { ok: false, sid: null };
+  }
+}
+
+// Best-effort write to the call log — never blocks or throws into the caller.
+// Every field it's ever called with is a WHERE-clause-safe identifier from this
+// file, never user input, so plain string interpolation into the column list is
+// safe; values themselves are always parameterized.
+async function updateCallLog(callSid, fields) {
+  if (!dbPool || !callSid) return;
+  const cols = Object.keys(fields || {});
+  if (!cols.length) return;
+  const setClause = cols.map((c, i) => `${c}=$${i + 2}`).join(', ');
+  try {
+    await dbPool.query(`UPDATE intakeai_call_log SET ${setClause} WHERE call_sid=$1`, [callSid, ...cols.map(c => fields[c])]);
+  } catch (e) { console.error('[call-log] update error:', e.message); }
+}
+
+// Returns true/false for whether a send actually went out. Nothing else in the
+// codebase reads this return value (every existing call site is fire-and-forget
+// `await`/`.catch()`), so adding it here is safe — the call log is the first
+// caller that actually needs to know.
 async function sendHtmlEmail(to, subject, html, text, attachments = []) {
-  if (!to) return;
+  if (!to) return false;
   if (RESEND_KEY) {
-    try { await sendViaResend(to, subject, html, text, attachments); return; } catch (e) { console.error('Resend HTML error:', e.message); }
+    try { await sendViaResend(to, subject, html, text, attachments); return true; } catch (e) { console.error('Resend HTML error:', e.message); }
   }
   const transport = getSmtpTransport();
   if (transport) {
@@ -608,10 +654,10 @@ async function sendHtmlEmail(to, subject, html, text, attachments = []) {
       }
       await transport.sendMail(mailOpts);
       console.log(`HTML email sent via SMTP to ${to}`);
-      return;
+      return true;
     } catch (e) { console.error('SMTP HTML error:', e.message); }
   }
-  if (!SENDGRID_KEY) { console.error('Email: no provider configured'); return; }
+  if (!SENDGRID_KEY) { console.error('Email: no provider configured'); return false; }
   try {
     const payload = {
       personalizations: [{ to: [{ email: to }] }],
@@ -620,12 +666,13 @@ async function sendHtmlEmail(to, subject, html, text, attachments = []) {
       content: [{ type: 'text/plain', value: text || subject }, { type: 'text/html', value: html }],
     };
     if (attachments.length) payload.attachments = attachments;
-    await fetch('https://api.sendgrid.com/v3/mail/send', {
+    const sgRes = await fetch('https://api.sendgrid.com/v3/mail/send', {
       method: 'POST',
       headers: { Authorization: `Bearer ${SENDGRID_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-  } catch (e) { console.error('SendGrid HTML error:', e.message); }
+    return sgRes.ok;
+  } catch (e) { console.error('SendGrid HTML error:', e.message); return false; }
 }
 
 function escapeHtml(s) {
@@ -6275,6 +6322,19 @@ app.post('/api/phone/inbound', async (req, res) => {
   const duringHours = mode !== 'always' && isBusinessHours(tz, open, close);
   const lang        = (req.query.lang || 'en') === 'es' ? 'es' : 'en';
 
+  // Call-log: stamp the moment the call arrived, before anything else runs.
+  // This webhook is the earliest point this server ever sees the call, so it's
+  // the most accurate "received" timestamp available — everything downstream
+  // (lead capture, alerts) gets measured against this. ON CONFLICT DO NOTHING
+  // because Twilio can retry this webhook for the same CallSid.
+  if (dbPool) {
+    dbPool.query(
+      `INSERT INTO intakeai_call_log (call_sid, client_token, caller_phone) VALUES ($1,$2,$3)
+       ON CONFLICT (call_sid) DO NOTHING`,
+      [callSid, clientToken || null, from || null]
+    ).catch(e => console.error('[call-log] insert error:', e.message));
+  }
+
   // Register caller for post-call SMS (fire and forget)
   const callerState = req.body?.FromState || req.body?.CallerState || '';
   if (from && !isRestrictedLine(from)) {
@@ -6551,6 +6611,29 @@ app.post('/api/phone/call-status', async (req, res) => {
   // Clean up
   callerRegistry.delete(callSid);
   phoneSessions.delete(callSid);
+});
+
+// Twilio's delivery-status callback for the attorney lead-alert SMS — set as
+// StatusCallback in sendSMSTracked(). This is the ONLY source of a true
+// "delivered" timestamp; the API call succeeding only confirms Twilio ACCEPTED
+// the message, not that the carrier delivered it. Matched back to a call_log
+// row by MessageSid, which was recorded at send time.
+app.post('/api/sms-status', async (req, res) => {
+  res.sendStatus(204); // Twilio doesn't wait on this
+  if (!dbPool) return;
+  const sid    = req.body?.MessageSid    || '';
+  const status = req.body?.MessageStatus || '';
+  if (!sid || !status) return;
+  try {
+    if (status === 'delivered') {
+      await dbPool.query(
+        `UPDATE intakeai_call_log SET sms_delivered_at=NOW(), sms_status=$1 WHERE sms_message_sid=$2`,
+        [status, sid]
+      );
+    } else if (['failed', 'undelivered'].includes(status)) {
+      await dbPool.query(`UPDATE intakeai_call_log SET sms_status=$1 WHERE sms_message_sid=$2`, [status, sid]);
+    }
+  } catch (e) { console.error('[sms-status] error:', e.message); }
 });
 
 // Screens the attorney before bridging — they must press 1 to accept.
@@ -8512,6 +8595,11 @@ async function saveLead(leadData) {
          leadData.preferred_contact||null, leadData.caller_phone||null,
          leadData.caller_state||null, resolvedOfficeId, leadData.call_sid||null]
       );
+      // Link this lead back to its call-log row, if the call went through the
+      // phone path (chat/widget leads have no call_sid, so this is a no-op then).
+      if (leadData.call_sid) {
+        updateCallLog(leadData.call_sid, { lead_token: leadToken, lead_captured_at: new Date() });
+      }
       // Log lead creation to activity timeline
       logLeadActivity(leadToken, leadData.client_token, 'created',
         `Lead received via ${leadData.source || 'phone'}${leadData.case_type ? ` · ${leadData.case_type}` : ''}`,
@@ -8640,6 +8728,11 @@ async function saveLead(leadData) {
       : eligible;
     const alertList = targets.length > 0 ? targets : eligible.slice(0, 1);
 
+    // Call log only tracks the FIRST successful alert of each kind — that's the
+    // number that matters for "how fast did someone get notified," and it keeps
+    // one row meaning one call rather than needing a per-attorney trail.
+    let emailLogged = false, smsLogged = false;
+
     for (const [i, atty] of alertList.entries()) {
       if (!atty.email) continue;
       const { html, text } = buildLeadAlertEmail({ lead, attorney: atty, APP });
@@ -8650,7 +8743,11 @@ async function saveLead(leadData) {
           ? `🚨 URGENT — ${lead.name} needs help now (${lead.case_type || lead.appt_matter || 'appointment'})`
           : `New ${lead.source === 'appointment' ? 'Appointment Request' : 'Lead'} — ${lead.name}`;
       // Attach .ics to attorney email too so they can add it to their calendar
-      await sendHtmlEmail(atty.email, subj, html, text, icsAttachment || []);
+      const emailSent = await sendHtmlEmail(atty.email, subj, html, text, icsAttachment || []);
+      if (leadData.call_sid && !emailLogged) {
+        emailLogged = true;
+        updateCallLog(leadData.call_sid, { email_sent_at: new Date(), email_status: emailSent ? 'sent' : 'failed' });
+      }
 
       // Track for escalation
       if (dbPool) {
@@ -8669,18 +8766,33 @@ async function saveLead(leadData) {
           : urgent
             ? `🚨 URGENT Brantvale lead — ${lead.name} (${lead.case_type}). ${claim}`
             : `New lead — ${lead.name}. Call: ${lead.phone || 'no phone'}. ${claim}`;
-        await sendSMS(atty.phone, smsText);
+        if (leadData.call_sid && !smsLogged) {
+          smsLogged = true;
+          const statusCallback = `${APP}/api/sms-status`;
+          const { ok, sid } = await sendSMSTracked(atty.phone, smsText, statusCallback);
+          updateCallLog(leadData.call_sid, { sms_sent_at: new Date(), sms_status: ok ? 'sent' : 'failed', sms_message_sid: sid });
+        } else {
+          await sendSMS(atty.phone, smsText);
+        }
       }
     }
   } else if (NOTIFY_EMAIL) {
     // Fallback: no attorney list, notify owner
     const fallbackAtty = { attorney_token: 'owner', name: 'Owner', email: NOTIFY_EMAIL };
     const { html, text } = buildLeadAlertEmail({ lead, attorney: fallbackAtty, APP });
-    await sendHtmlEmail(NOTIFY_EMAIL, `New Brantvale Lead — ${lead.name}`, html, text);
+    const emailSent = await sendHtmlEmail(NOTIFY_EMAIL, `New Brantvale Lead — ${lead.name}`, html, text);
+    if (leadData.call_sid) {
+      updateCallLog(leadData.call_sid, { email_sent_at: new Date(), email_status: emailSent ? 'sent' : 'failed' });
+    }
     const ownerSms = lead.urgency === 'urgent' || lead.urgency === 'time_sensitive'
       ? `🚨 URGENT Brantvale lead — ${lead.name} (${lead.case_type || 'unknown'}). Phone: ${lead.phone || 'none'}.`
       : `📋 New Brantvale lead — ${lead.name} (${lead.case_type || 'unknown'}). Phone: ${lead.phone || 'none'}.`;
-    await sendSMS(OWNER_PHONE, ownerSms);
+    if (leadData.call_sid) {
+      const { ok, sid } = await sendSMSTracked(OWNER_PHONE, ownerSms, `${APP}/api/sms-status`);
+      updateCallLog(leadData.call_sid, { sms_sent_at: new Date(), sms_status: ok ? 'sent' : 'failed', sms_message_sid: sid });
+    } else {
+      await sendSMS(OWNER_PHONE, ownerSms);
+    }
   }
 
   // Non-blocking: score this lead against firm rules and log the decision
@@ -10190,6 +10302,36 @@ app.patch('/api/attorney/leads/:token', requireAttorneyAuth, async (req, res) =>
 });
 
 // GET /api/attorney/stats — dashboard overview metrics
+// GET /api/attorney/call-log — the timestamped call-to-alert trail for this
+// firm: exactly when each call came in and exactly when the attorney alert
+// actually went out (and, for SMS, when Twilio confirmed real delivery — not
+// just that the API call succeeded). This is the record meant to be shown to
+// a trial client as proof of response time.
+app.get('/api/attorney/call-log', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.json({ calls: [] });
+  const ct    = req.attorney.client_token;
+  const limit = Math.min(parseInt(req.query.limit, 10) || 200, 1000);
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT
+         call_sid, caller_phone, received_at, lead_token, lead_captured_at,
+         email_sent_at, email_status, sms_sent_at, sms_status, sms_delivered_at,
+         EXTRACT(EPOCH FROM (lead_captured_at - received_at))::INT AS call_duration_seconds,
+         EXTRACT(EPOCH FROM (email_sent_at   - received_at))::INT AS email_latency_seconds,
+         EXTRACT(EPOCH FROM (sms_sent_at     - received_at))::INT AS sms_latency_seconds,
+         EXTRACT(EPOCH FROM (sms_delivered_at - received_at))::INT AS sms_delivered_latency_seconds
+       FROM intakeai_call_log
+       WHERE client_token=$1
+       ORDER BY received_at DESC
+       LIMIT $2`,
+      [ct, limit]
+    );
+    res.json({ calls: rows });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 app.get('/api/attorney/stats', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.json({ total: 0, this_week: 0, pipeline: {}, upcoming_appts: 0 });
   try {
@@ -12220,6 +12362,30 @@ async function initDb() {
     await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS appt_slot TIMESTAMPTZ`);
     await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS preferred_contact TEXT`);
     await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS caller_phone TEXT`);
+    // Timestamped call-to-alert trail — the record a trial client gets shown as
+    // proof: exactly when a call came in and exactly when the attorney was
+    // actually notified. One row per Twilio CallSid, written at the earliest
+    // possible point (the inbound webhook) and updated as the lead is captured
+    // and each alert is dispatched. See updateCallLog() and /api/sms-status.
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS intakeai_call_log (
+        id               SERIAL PRIMARY KEY,
+        call_sid         TEXT UNIQUE NOT NULL,
+        client_token     TEXT,
+        caller_phone     TEXT,
+        received_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        lead_token       TEXT,
+        lead_captured_at TIMESTAMPTZ,
+        email_sent_at    TIMESTAMPTZ,
+        email_status     TEXT,
+        sms_sent_at      TIMESTAMPTZ,
+        sms_status       TEXT,
+        sms_message_sid  TEXT,
+        sms_delivered_at TIMESTAMPTZ,
+        created_at       TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_call_log_client_token ON intakeai_call_log(client_token, received_at DESC)`);
     await dbPool.query(`
       CREATE TABLE IF NOT EXISTS intakeai_lead_alerts (
         id              SERIAL PRIMARY KEY,

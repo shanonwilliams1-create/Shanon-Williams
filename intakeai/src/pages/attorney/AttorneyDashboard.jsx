@@ -391,6 +391,9 @@ export default function AttorneyDashboard() {
   const [bypassCodeSaved, setBypassCodeSaved]     = useState(false);
   const [bypassCodeError, setBypassCodeError]     = useState('');
   const [editingBypassCode, setEditingBypassCode] = useState(false);
+  const [callLog, setCallLog]                 = useState([]);
+  const [callLogFetched, setCallLogFetched]   = useState(false);
+  const [callLogLoading, setCallLogLoading]   = useState(false);
   const [loading, setLoading]           = useState(true);
   const [claiming, setClaiming]         = useState(null);
   const [error, setError]               = useState('');
@@ -1376,6 +1379,32 @@ export default function AttorneyDashboard() {
     } catch {
       setBypassCodeError('Network error — try again.');
     } finally { setBypassCodeSaving(false); }
+  };
+
+  const fetchCallLog = useCallback(async () => {
+    setCallLogLoading(true);
+    try {
+      const res = await fetch('/api/attorney/call-log', { credentials: 'include' });
+      if (res.ok) { setCallLog((await res.json()).calls || []); setCallLogFetched(true); }
+    } catch {} finally { setCallLogLoading(false); }
+  }, []);
+
+  const exportCallLogCsv = () => {
+    const fmt = iso => iso ? new Date(iso).toLocaleString() : '';
+    const header = ['Call Received', 'Caller', 'Lead Captured', 'Lead Capture (sec)', 'Email Sent', 'Email Latency (sec)', 'Email Status', 'SMS Sent', 'SMS Latency (sec)', 'SMS Delivered', 'SMS Delivered Latency (sec)', 'SMS Status'];
+    const rows = callLog.map(c => [
+      fmt(c.received_at), c.caller_phone || '', fmt(c.lead_captured_at), c.call_duration_seconds ?? '',
+      fmt(c.email_sent_at), c.email_latency_seconds ?? '', c.email_status || '',
+      fmt(c.sms_sent_at), c.sms_latency_seconds ?? '',
+      fmt(c.sms_delivered_at), c.sms_delivered_latency_seconds ?? '', c.sms_status || '',
+    ]);
+    const csv = [header, ...rows].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href = url; a.download = `call-log-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   };
 
   const fetchWidgetSettings = useCallback(async () => {
@@ -4922,6 +4951,7 @@ export default function AttorneyDashboard() {
   useEffect(() => {
     if (tab === 'phone'      && !phoneFetched)      fetchPhoneSettings();
     if (tab === 'phone'      && !bypassCodeFetched) fetchBypassCode();
+    if (tab === 'calllog'    && !callLogFetched)    fetchCallLog();
     if (tab === 'recordings' && !recordingsFetched) fetchRecordings();
     if (tab === 'billing'    && !billingFetched)    fetchBillingStatus();
     if (tab === 'fleet'    && !fleetFetched)         fetchFleet();
@@ -5277,6 +5307,7 @@ export default function AttorneyDashboard() {
                 { id: 'voicemail',   label: 'Voicemail', badge: unheardCount },
                 { id: 'recordings',  label: '🎙️ Recordings' },
                 { id: 'phone',       label: '📞 Rachel' },
+                { id: 'calllog',     label: '📊 Call Log' },
                 { id: 'widget',     label: '🟣 Widget' },
                 { id: 'vip',        label: 'VIP' },
                 { id: 'connectors', label: 'Connectors' },
@@ -5664,6 +5695,96 @@ export default function AttorneyDashboard() {
                   {phoneSaved && <span className="text-sm text-green-600 font-medium">✓ Saved — your webhook URL has been updated</span>}
                 </div>
               </>
+            )}
+          </div>
+        )}
+
+        {/* Call log tab — timestamped call-to-alert trail, proof of response time */}
+        {tab === 'calllog' && (
+          <div className="space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-gray-900">Call Log</h2>
+                <p className="text-sm text-gray-500 mt-1">Every call Rachel handled, with the exact time it came in and the exact time the attorney alert was sent — email and SMS separately, with real delivery confirmation for SMS.</p>
+              </div>
+              <div className="flex gap-2 flex-shrink-0">
+                <button onClick={fetchCallLog} disabled={callLogLoading}
+                  className="px-3 py-2 text-sm font-semibold rounded-lg border border-gray-200 text-gray-700 hover:border-violet-300 disabled:opacity-50 transition-colors">
+                  {callLogLoading ? 'Refreshing…' : 'Refresh'}
+                </button>
+                <button onClick={exportCallLogCsv} disabled={!callLog.length}
+                  className="px-3 py-2 text-sm font-semibold rounded-lg bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white transition-colors">
+                  Download CSV
+                </button>
+              </div>
+            </div>
+
+            {!callLogFetched ? (
+              <p className="text-sm text-gray-400">Loading…</p>
+            ) : !callLog.length ? (
+              <div className="bg-white border border-gray-200 rounded-xl p-8 text-center text-sm text-gray-400">
+                No calls logged yet. This fills in as Rachel takes calls.
+              </div>
+            ) : (
+              <div className="bg-white border border-gray-200 rounded-xl overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-gray-200 text-left text-xs font-bold text-gray-500 uppercase tracking-wide">
+                      <th className="px-4 py-3">Call Received</th>
+                      <th className="px-4 py-3">Caller</th>
+                      <th className="px-4 py-3">Lead Captured</th>
+                      <th className="px-4 py-3">Email Alert</th>
+                      <th className="px-4 py-3">SMS Alert</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {callLog.map(c => {
+                      const fmtSec = s => {
+                        if (s == null) return null;
+                        if (s < 0) return '0s';
+                        return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
+                      };
+                      const fmtTime = iso => iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' }) : null;
+                      const latencyColor = s => s == null ? 'text-gray-400' : s <= 60 ? 'text-green-600' : s <= 300 ? 'text-amber-600' : 'text-red-600';
+                      return (
+                        <tr key={c.call_sid} className="border-b border-gray-100 last:border-0 align-top">
+                          <td className="px-4 py-3 whitespace-nowrap font-medium text-gray-900">{fmtTime(c.received_at)}</td>
+                          <td className="px-4 py-3 whitespace-nowrap text-gray-600">{c.caller_phone || '—'}</td>
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            {c.lead_captured_at ? (
+                              <>
+                                <div className="text-gray-900">{fmtTime(c.lead_captured_at)}</div>
+                                <div className={`text-xs font-semibold ${latencyColor(c.call_duration_seconds)}`}>+{fmtSec(c.call_duration_seconds)}</div>
+                              </>
+                            ) : <span className="text-gray-400">not captured</span>}
+                          </td>
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            {c.email_sent_at ? (
+                              <>
+                                <div className={c.email_status === 'failed' ? 'text-red-600' : 'text-gray-900'}>{fmtTime(c.email_sent_at)}</div>
+                                <div className={`text-xs font-semibold ${latencyColor(c.email_latency_seconds)}`}>+{fmtSec(c.email_latency_seconds)} {c.email_status === 'failed' ? '· failed' : ''}</div>
+                              </>
+                            ) : <span className="text-gray-400">—</span>}
+                          </td>
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            {c.sms_delivered_at ? (
+                              <>
+                                <div className="text-gray-900">{fmtTime(c.sms_delivered_at)}</div>
+                                <div className={`text-xs font-semibold ${latencyColor(c.sms_delivered_latency_seconds)}`}>+{fmtSec(c.sms_delivered_latency_seconds)} · delivered</div>
+                              </>
+                            ) : c.sms_sent_at ? (
+                              <>
+                                <div className="text-gray-900">{fmtTime(c.sms_sent_at)}</div>
+                                <div className="text-xs font-semibold text-gray-400">+{fmtSec(c.sms_latency_seconds)} · sent, awaiting delivery</div>
+                              </>
+                            ) : <span className="text-gray-400">—</span>}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
         )}
