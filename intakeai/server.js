@@ -3887,17 +3887,21 @@ function setupStreamWss(wss) {
 
           if (!selfEcho) {
             // ── Barge-in ──────────────────────────────────────────────────────
-            // Fire on a segment of at least two words past a short onset guard —
-            // INTERIM included. interim_results was turned on specifically so we'd
-            // hear the caller's first words while Rachel is still talking (see the
-            // param comment above); gating this on is_final defeated that, since
-            // is_final lags real speech by however long Deepgram's segmenter takes
-            // to commit a chunk — often the better part of a second, which reads
-            // as "doesn't stop when I talk." Two words already filters most blips;
-            // the self-echo check above and BARGE_GUARD_MS cover the rest. `clear`
-            // flushes the audio Twilio has buffered but not yet played; the send
-            // loop halts on the same flag.
-            if (speaking && !bargeRequested
+            // Fire on a CONFIDENT, finalized segment (is_final) of at least two
+            // words past a short onset guard. This used to also fire on bare
+            // interim results, for responsiveness — but a live call showed that
+            // backfiring: interim hypotheses are exactly what's unstable enough
+            // to pick up a fragment of BACKGROUND conversation (someone talking
+            // nearby, not to Rachel at all — confirmed from a log where the
+            // finalized text was completely unrelated to anything she'd asked)
+            // and react to it as a real interruption. The responsiveness problem
+            // this was chasing ("she doesn't answer my question") turned out to
+            // be the speak() concurrency bug, fixed separately — so is_final is
+            // the safer default here: it costs a bit of latency, not correctness.
+            // The self-echo check above and BARGE_GUARD_MS still cover the rest.
+            // `clear` flushes the audio Twilio has buffered but not yet played;
+            // the send loop halts on the same flag.
+            if (speaking && !bargeRequested && msg.is_final
                 && words.length >= BARGE_MIN_WORDS
                 && (Date.now() - speakStartAt) > BARGE_GUARD_MS) {
               bargeRequested = true;
