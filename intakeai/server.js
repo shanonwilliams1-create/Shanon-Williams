@@ -3162,37 +3162,33 @@ function saidNo(speech) {
 // `attorney_now` phase: first active attorney with a number, already ordered by
 // caller-state then rotation by the query that fills session.attorneys.
 // Returns null when there is nobody to ring — in that case the bypass is never
-// OFFERED at all. Never announce a transfer we cannot place.
+// PLACED at all (see the dtmf handler). Never attempt a transfer we cannot place.
 function bypassAttorney(session) {
   return (session?.attorneys || []).find(a => a.phone) || null;
 }
 
 // §1 + §2, spoken as one turn: firm, open/closed, who Rachel is, why they called.
 // The recording disclosure is ALWAYS spoken — it is not a firm setting.
-// The press-1 bypass sits second-to-last, ahead of the SMS consent question, so
-// consent stays the last thing asked and the caller isn't left holding two
-// questions at once.
+//
+// The press-1 bypass is DELIBERATELY NEVER ANNOUNCED here. It's a private
+// shortcut the attorney or staff hand out directly to existing clients and
+// family — not a menu option offered to every caller. The keypress itself
+// still works exactly as before (see the `dtmf` handler and bypassAttorney()
+// above); only the spoken invitation is gone.
 function shellGreeting(session) {
   const firm = session.firmName || 'this law office';
-  const bypass = bypassAttorney(session)
-    ? P(session,
-        `If you're an existing client or a family member, press one now and I'll connect you directly. `,
-        `Si usted es cliente actual o familiar, oprima el uno ahora y le conecto directamente. `)
-    : '';
   return P(session,
     `You've reached the office of ${firm}. `
       + `${session.officeOpen ? 'Our office is open.' : 'Our office is currently closed.'} `
       + `I'm Rachel, an AI intake assistant `
       + `${ROLE_DISCLOSURE_TAIL_EN} `
       + `This call may be monitored or recorded for quality assurance purposes. `
-      + bypass
       + `Our intake system can also send you a text to confirm your details. Message and data rates may apply. Is that okay — yes or no?`,
     `Ha llamado a la oficina de ${firm}. `
       + `${session.officeOpen ? 'Nuestra oficina está abierta.' : 'Nuestra oficina está cerrada en este momento.'} `
       + `Soy Rachel, una asistente de admisión con inteligencia artificial `
       + `${ROLE_DISCLOSURE_TAIL_ES} `
       + `Esta llamada puede ser monitoreada o grabada con fines de control de calidad. `
-      + bypass
       + `Nuestro sistema de admisión también puede enviarle un mensaje de texto para confirmar sus datos. Pueden aplicarse tarifas de mensajes y datos. ¿Está bien — sí o no?`
   );
 }
@@ -4468,20 +4464,18 @@ function getCurrentPhasePrompt(session) {
   }
 }
 
-// `bypass` adds the press-1 line — pass it only where an attorney with a number
-// is actually on file AND the gather accepts digits (allowDtmf). It sits ahead
-// of "what can I help you with", so the open question is still the last thing
-// asked. Re-prompts and post-transfer fallbacks leave it off: by then the
-// attorney has already been tried, and re-offering it would just confuse.
-const BYPASS_LINE_EN = `If you're an existing client or a family member, press one now and I'll connect you directly. `;
-const BYPASS_LINE_ES = `Si usted es cliente actual o familiar, oprima el uno ahora y le conecto directamente. `;
-
+// `bypass` used to add a spoken "press one" line here. It's now a private
+// shortcut the attorney or staff hand out directly to existing clients and
+// family, never announced on the call — so this parameter no longer affects
+// the greeting text. It's kept in the signature because callers still pass it
+// through separately to gatherF() as allowDtmf, which is what keeps the
+// keypress itself working; only the spoken invitation is gone. See
+// bypassAttorney() and the digit '1' handling in /api/phone/gather.
 const phoneGreeting = (firmName, bypass = false) =>
   `Hello, thank you for calling${firmName ? ` ${firmName}` : ''}. `
   + `This call may be monitored or recorded for quality assurance purposes. `
   + `I'm Rachel, an AI intake assistant `
   + `${ROLE_DISCLOSURE_TAIL_EN} `
-  + (bypass ? BYPASS_LINE_EN : '')
   + `Briefly, what can I help you with today?`;
 
 const phoneGreetingEs = (firmName, bypass = false) =>
@@ -4489,7 +4483,6 @@ const phoneGreetingEs = (firmName, bypass = false) =>
   + `Esta llamada puede ser monitoreada o grabada con fines de control de calidad. `
   + `Soy Rachel, su asistente virtual de admisión con inteligencia artificial `
   + `${ROLE_DISCLOSURE_TAIL_ES} `
-  + (bypass ? BYPASS_LINE_ES : '')
   + `En pocas palabras, ¿en qué le puedo ayudar hoy?`;
 
 const phoneIntroPrompt = phoneGreeting;
@@ -6508,16 +6501,32 @@ app.post('/api/phone/screen-accept', (req, res) => {
 // didn't pick up (or the call failed) — put Rachel back on the line with the
 // caller's session intact. THE CALL NEVER JUST DIES.
 app.post('/api/phone/stream-dial-fallback', (req, res) => {
-  const status  = req.body?.DialCallStatus || '';
-  const callSid = req.query.sid || '';
-  console.log(`[stream] dial-fallback sid=...${callSid.slice(-6)} status=${status || '(none)'}`);
+  const status   = req.body?.DialCallStatus   || '';
+  const duration = parseInt(req.body?.DialCallDuration || '0', 10);
+  const callSid  = req.query.sid || '';
+  console.log(`[stream] dial-fallback sid=...${callSid.slice(-6)} status=${status || '(none)'} duration=${duration}s`);
 
-  // The attorney answered and the call has run its course — nothing to come back to.
-  if (status === 'completed') {
+  // 'completed' is ambiguous: it also fires when the attorney's carrier
+  // VOICEMAIL picks up — Twilio counts that as the dialed leg being answered,
+  // even though no human ever spoke to the caller. The script's intent is "if
+  // the attorney doesn't personally pick up, Rachel comes back" (see
+  // intakeai-call-script.md §6) — voicemail is exactly that case, not a
+  // successful transfer, but the code was hanging up on it regardless, which
+  // is what silently ended the call instead of returning to Rachel.
+  //
+  // DialCallDuration is a heuristic, not a certain signal (the classic
+  // /api/phone/dial-fallback route next to this one hits the same ambiguity
+  // and resolves it a different way, via session state) — a caller who sits
+  // through a long voicemail greeting before hanging up could still register
+  // as "genuinely answered." That's an acceptable trade-off against the
+  // current behavior, which silently drops EVERY voicemail pickup.
+  const VOICEMAIL_DURATION_THRESHOLD_S = 25;
+  const reallyAnswered = status === 'completed' && duration > VOICEMAIL_DURATION_THRESHOLD_S;
+  if (reallyAnswered) {
     return res.type('text/xml').send('<Response><Hangup/></Response>');
   }
 
-  // no-answer | busy | failed | canceled → Rachel resumes.
+  // no-answer | busy | failed | canceled | voicemail (short 'completed') → Rachel resumes.
   const wsBase = APP_URL.startsWith('https://')
     ? APP_URL.replace('https://', 'wss://')
     : APP_URL.replace('http://', 'ws://');
