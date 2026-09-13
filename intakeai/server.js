@@ -3158,23 +3158,26 @@ function saidNo(speech) {
   return /\b(no|nope|nah|wrong|incorrect|different|another|incorrecto|otro)\b/i.test(s);
 }
 
-// The attorney a press-1 bypass would ring. Same selection rule as the
-// `attorney_now` phase: first active attorney with a number, already ordered by
-// caller-state then rotation by the query that fills session.attorneys.
-// Returns null when there is nobody to ring — in that case the bypass is never
-// PLACED at all (see the dtmf handler). Never attempt a transfer we cannot place.
-function bypassAttorney(session) {
-  return (session?.attorneys || []).find(a => a.phone) || null;
+// The attorney a private direct-connect code rings, if any. Each attorney's
+// code is a 2-digit string they pick (or we assign) in onboarding/dashboard —
+// see /api/attorney/bypass-code — and it's never spoken on the call, only
+// handed out privately to existing clients and family. Matching is exact and
+// silent: a code that doesn't match any attorney returns null exactly the same
+// way an attorney with no phone on file does, so there's no way to tell "wrong
+// code" from "no code entered" by listening to the call.
+function attorneyByBypassCode(session, code) {
+  if (!code) return null;
+  return (session?.attorneys || []).find(a => a.phone && a.bypass_code === code) || null;
 }
 
 // §1 + §2, spoken as one turn: firm, open/closed, who Rachel is, why they called.
 // The recording disclosure is ALWAYS spoken — it is not a firm setting.
 //
-// The press-1 bypass is DELIBERATELY NEVER ANNOUNCED here. It's a private
-// shortcut the attorney or staff hand out directly to existing clients and
-// family — not a menu option offered to every caller. The keypress itself
-// still works exactly as before (see the `dtmf` handler and bypassAttorney()
-// above); only the spoken invitation is gone.
+// The direct-connect code is DELIBERATELY NEVER ANNOUNCED here. It's a private
+// 2-digit code the attorney or staff hand out directly to existing clients and
+// family — not a menu option offered to every caller. Entering it still works
+// (see the `dtmf` handler and attorneyByBypassCode() above); only the spoken
+// invitation is gone.
 function shellGreeting(session) {
   const firm = session.firmName || 'this law office';
   return P(session,
@@ -3908,6 +3911,10 @@ function setupStreamWss(wss) {
     const BARGE_MIN_WORDS = 2;   // a confident 2+ word segment, not a blip
     const BARGE_GUARD_MS  = 350; // don't let the first ~third of a second self-trigger
 
+    // Direct-connect code tuning — see the `dtmf` handler below.
+    const DTMF_CODE_LEN         = 2;
+    const DTMF_CODE_TIMEOUT_MS  = 4000; // gap between digits before the buffer resets
+
     const speak = async (text) => {
       if (!streamSid || !text || ws.readyState !== 1) return;
 
@@ -4093,7 +4100,7 @@ function setupStreamWss(wss) {
             firmName: '', clientToken: token,
             // No client token (Brantvale's own line, or a number whose webhook is
             // missing ?token=) means the DB lookup below never runs, so attorneys
-            // stayed [] forever — bypassAttorney() always returned null, the "press
+            // stayed [] forever — attorneyByBypassCode() always returned null, the "press
             // 1" line was never even offered, and a keypress was a silent no-op.
             // The sibling classic-<Gather> flow (further down this file) already
             // falls back to OWNER_PHONE for exactly this case; this path never did.
@@ -4152,19 +4159,37 @@ function setupStreamWss(wss) {
           }
         }
 
-        // Press-1 bypass — an existing client or family member skipping intake.
-        // Twilio only emits `dtmf` on bidirectional streams, which is what
-        // <Connect><Stream> opens. Shape per Twilio's WebSocket Messages docs:
+        // Direct-connect code — a private 2-digit code an existing client or
+        // family member was given, dialing straight past intake to a specific
+        // attorney. Twilio only emits `dtmf` on bidirectional streams, which is
+        // what <Connect><Stream> opens, and delivers ONE digit per event — Shape
+        // per Twilio's WebSocket Messages docs:
         //   { event:'dtmf', streamSid, sequenceNumber, dtmf:{ track:'inbound_track', digit:'1' } }
+        // so digits are buffered here until 2 have arrived. A gap of more than
+        // DTMF_CODE_TIMEOUT_MS between digits resets the buffer, so someone who
+        // presses 1 for an unrelated reason and then, much later, another digit
+        // for something else can't accidentally form a real code.
         if (msg.event === 'dtmf') {
           const digit = msg.dtmf?.digit || '';
           log(`keypress: "${digit}"`);
-          if (digit !== '1' || !session || session.bypassPlaced) return;
+          if (!session || session.bypassPlaced || !/^\d$/.test(digit)) return;
 
-          const atty = bypassAttorney(session);
-          if (!atty) { log('keypress 1 ignored — no attorney phone on file'); return; }
+          const now = Date.now();
+          if (!session.dtmfBuffer || (now - (session.dtmfBufferAt || 0)) > DTMF_CODE_TIMEOUT_MS) {
+            session.dtmfBuffer = '';
+          }
+          session.dtmfBuffer += digit;
+          session.dtmfBufferAt = now;
+          if (session.dtmfBuffer.length < DTMF_CODE_LEN) return; // wait for the next digit
+
+          const code = session.dtmfBuffer.slice(-DTMF_CODE_LEN);
+          session.dtmfBuffer = '';
+          const atty = attorneyByBypassCode(session, code);
+          // No feedback either way — a wrong or unrecognized code must sound
+          // identical to no code at all. Only log server-side.
+          if (!atty) { log(`keypress code "${code}" did not match any attorney`); return; }
           session.bypassPlaced = true;
-          log(`keypress 1 → bypassing intake, transferring to ${atty.name} (${atty.phone})`);
+          log(`keypress code "${code}" → bypassing intake, transferring to ${atty.name} (${atty.phone})`);
 
           // Cut the greeting off the way a barge-in would, then wait for the
           // in-flight speak() to unwind before starting our own. speak() resets
@@ -4187,7 +4212,7 @@ function setupStreamWss(wss) {
             // recovery as the spoken transfer path.
             session.bypassPlaced = false;
             session.phase = 'appt_pref';
-            log('keypress 1 transfer could not be placed — continuing intake');
+            log('direct-connect transfer could not be placed — continuing intake');
             await speak(attorneyUnavailableLine(session));
           }
           return; // Twilio tears this stream down as the <Dial> takes over
@@ -4311,12 +4336,13 @@ function say(text, voice = VOICE_FEMALE) {
 // When ElevenLabs is active, <Play> must go BEFORE <Gather> — barge-in inside
 // <Gather> causes Twilio to cut off the audio on any background noise.
 // Polly <Say> can safely stay inside <Gather> (Twilio handles it natively).
-// allowDtmf is opt-in per prompt, NOT global. Only the opening greeting offers
-// the press-1 bypass; turning digits on everywhere would have the email-spelling
-// and callback-number prompts swallowing keypresses as menu choices.
+// allowDtmf is opt-in per prompt, NOT global. Only the opening greeting accepts
+// the direct-connect code; turning digits on everywhere would have the
+// email-spelling and callback-number prompts swallowing keypresses as menu
+// choices. numDigits="2" — the code is always exactly 2 digits.
 function _buildGather(audio, action, lang, speechTimeout = '5', allowDtmf = false) {
   const attrs = `input="${allowDtmf ? 'speech dtmf' : 'speech'}" ` +
-    (allowDtmf ? `numDigits="1" ` : '') +
+    (allowDtmf ? `numDigits="2" ` : '') +
     `action="${action}" method="POST" ` +
     `speechTimeout="${speechTimeout}" timeout="20" language="${lang}" ` +
     `speechModel="phone_call" enhanced="true" actionOnEmptyResult="true"`;
@@ -4470,7 +4496,7 @@ function getCurrentPhasePrompt(session) {
 // the greeting text. It's kept in the signature because callers still pass it
 // through separately to gatherF() as allowDtmf, which is what keeps the
 // keypress itself working; only the spoken invitation is gone. See
-// bypassAttorney() and the digit '1' handling in /api/phone/gather.
+// attorneyByBypassCode() and the direct-connect code handling in /api/phone/gather.
 const phoneGreeting = (firmName, bypass = false) =>
   `Hello, thank you for calling${firmName ? ` ${firmName}` : ''}. `
   + `This call may be monitored or recorded for quality assurance purposes. `
@@ -7088,26 +7114,26 @@ app.post('/api/phone/gather', async (req, res) => {
 
   const v = session.voice || VOICE_FEMALE; // firm's chosen voice
 
-  // ── Press-1 bypass — existing client / family, straight to the attorney ────
-  // Only the opening greeting's gather sends digits (allowDtmf), so this can't
-  // hijack a later prompt. <Dial action> is the same fallback the routed calls
-  // use: nobody answers → dial-fallback drops the caller back into intake.
+  // ── Direct-connect code — private, never announced, straight to an attorney ─
+  // Only the opening greeting's gather sends digits (allowDtmf/numDigits="2"),
+  // so this can't hijack a later prompt. <Dial action> is the same fallback the
+  // routed calls use: nobody answers → dial-fallback drops the caller back into
+  // intake. No feedback on a wrong code — it must sound identical to entering
+  // nothing at all, so only the no-match case is logged, never spoken.
   if (digit) console.log(`Phone: keypress "${digit}" sid=...${String(callSid).slice(-6)} phase=${session.phase}`);
-  if (digit === '1') {
-    const atty = bypassAttorney(session);
+  if (digit.length === 2) {
+    const atty = attorneyByBypassCode(session, digit);
     if (atty) {
       session.bypassPlaced = true;
       session.attorneys = [atty]; // dial-fallback treats this as the only one tried
-      console.log(`Phone: keypress 1 → bypassing intake, transferring to ${atty.name} (${atty.phone})`);
+      console.log(`Phone: keypress code "${digit}" → bypassing intake, transferring to ${atty.name} (${atty.phone})`);
       return res.type('text/xml').send(twiml(
         say(P(session, 'Of course — please hold while I connect you.', 'Por supuesto — por favor espere mientras le conecto.'),
             session.lang === 'es' ? VOICE_FEMALE_ES : v) +
         `<Dial timeout="24" action="/api/phone/dial-fallback?sid=${encodeURIComponent(callSid)}" method="POST">${atty.phone}</Dial>`
       ));
     }
-    // Offered but unplaceable — should not happen, since the line is only spoken
-    // when an attorney has a number. Fall through to intake rather than dead-end.
-    console.warn(`Phone: keypress 1 but no attorney phone on file for "${session.firmName || '?'}"`);
+    console.log(`Phone: keypress code "${digit}" did not match any attorney for "${session.firmName || '?'}"`);
   }
 
   // Auto-detect Spanish from first caller utterance even if they skipped the language menu
@@ -9635,6 +9661,67 @@ app.put('/api/attorney/phone-settings', requireAttorneyAuth, async (req, res) =>
   res.json({ ok: true, webhook_url: `${base}/api/phone/inbound?${qs}`, status_url: `${base}/api/phone/call-status` });
 });
 
+// GET /api/attorney/bypass-code — this attorney's private direct-connect code.
+// Never spoken on the call (see attorneyByBypassCode / shellGreeting) — an
+// existing client or family member who's been given this code privately can
+// press it during the greeting to skip straight past intake to this attorney.
+app.get('/api/attorney/bypass-code', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const { rows } = await dbPool.query(
+    `SELECT bypass_code FROM intakeai_attorneys WHERE attorney_token=$1`,
+    [req.attorney.attorney_token]
+  );
+  res.json({ bypass_code: rows[0]?.bypass_code || null });
+});
+
+// PUT /api/attorney/bypass-code — set your own 2-digit code, clear it, or have
+// one assigned automatically ({ auto: true }). Codes only need to be unique
+// within your own firm — two different firms can use the same code, since
+// each firm's calls only ever check that firm's attorneys.
+app.put('/api/attorney/bypass-code', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const clientToken   = req.attorney.client_token;
+  const attorneyToken = req.attorney.attorney_token;
+  let { bypass_code, auto } = req.body || {};
+
+  // Explicit clear — an empty string is a deliberate "remove my code", distinct
+  // from the field being omitted.
+  if (bypass_code === '') {
+    await dbPool.query(`UPDATE intakeai_attorneys SET bypass_code=NULL WHERE attorney_token=$1`, [attorneyToken]);
+    logAuditReq(req, 'bypass_code_cleared', 'attorney');
+    return res.json({ ok: true, bypass_code: null });
+  }
+
+  const { rows: taken } = await dbPool.query(
+    `SELECT bypass_code, name FROM intakeai_attorneys
+     WHERE client_token=$1 AND bypass_code IS NOT NULL AND attorney_token != $2`,
+    [clientToken, attorneyToken]
+  );
+
+  if (auto) {
+    const takenSet = new Set(taken.map(r => r.bypass_code));
+    const available = [];
+    for (let i = 0; i <= 99; i++) {
+      const code = String(i).padStart(2, '0');
+      if (!takenSet.has(code)) available.push(code);
+    }
+    if (!available.length) return res.status(409).json({ error: 'Every 2-digit code is already in use at your firm — free one up first.' });
+    bypass_code = available[Math.floor(Math.random() * available.length)];
+  } else {
+    if (!/^\d{2}$/.test(bypass_code || '')) {
+      return res.status(400).json({ error: 'Code must be exactly 2 digits (00-99).' });
+    }
+    const conflict = taken.find(r => r.bypass_code === bypass_code);
+    if (conflict) {
+      return res.status(409).json({ error: `${bypass_code} is already used by ${conflict.name || 'another attorney'} at your firm — pick a different code.` });
+    }
+  }
+
+  await dbPool.query(`UPDATE intakeai_attorneys SET bypass_code=$1 WHERE attorney_token=$2`, [bypass_code, attorneyToken]);
+  logAuditReq(req, auto ? 'bypass_code_assigned' : 'bypass_code_set', 'attorney', bypass_code);
+  res.json({ ok: true, bypass_code });
+});
+
 // GET /api/attorney/dnd — Do Not Disturb status for this firm (resets daily)
 app.get('/api/attorney/dnd', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.json({ dnd: false, date: null });
@@ -11930,6 +12017,11 @@ async function initDb() {
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS court_admissions TEXT DEFAULT '[]'`);
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS import_meta JSONB DEFAULT '{}'`);
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS active BOOLEAN DEFAULT TRUE`);
+    // Private direct-connect code — 2 digits, chosen by the attorney or assigned
+    // by us during onboarding. Never announced on the call; see attorneyByBypassCode
+    // and /api/attorney/bypass-code. Uniqueness is enforced per firm (client_token)
+    // at the application level, not here — two different firms can share a code.
+    await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS bypass_code TEXT`);
 
     await dbPool.query(`
       CREATE TABLE IF NOT EXISTS intakeai_attorney_cases (

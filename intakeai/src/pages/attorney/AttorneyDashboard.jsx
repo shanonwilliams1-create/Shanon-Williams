@@ -384,10 +384,17 @@ export default function AttorneyDashboard() {
   const [phoneSaving, setPhoneSaving]   = useState(false);
   const [phoneSaved, setPhoneSaved]     = useState(false);
   const [phoneFetched, setPhoneFetched] = useState(false);
+  const [bypassCode, setBypassCode]           = useState(null);
+  const [bypassCodeInput, setBypassCodeInput] = useState('');
+  const [bypassCodeFetched, setBypassCodeFetched] = useState(false);
+  const [bypassCodeSaving, setBypassCodeSaving]   = useState(false);
+  const [bypassCodeSaved, setBypassCodeSaved]     = useState(false);
+  const [bypassCodeError, setBypassCodeError]     = useState('');
   const [loading, setLoading]           = useState(true);
   const [claiming, setClaiming]         = useState(null);
   const [error, setError]               = useState('');
   const [tab, setTab]                   = useState(() => new URLSearchParams(window.location.search).get('tab') || 'home');
+  const [firstTimeSetup, setFirstTimeSetup] = useState(() => new URLSearchParams(window.location.search).get('setup') === '1');
   const [connectors, setConnectors]     = useState([]);
   const [inboundUrl, setInboundUrl]     = useState('');
   const [newConn, setNewConn]           = useState({ label:'', platform:'webhook', url:'', secret:'' });
@@ -1333,6 +1340,41 @@ export default function AttorneyDashboard() {
         setTimeout(() => setPhoneSaved(false), 3000);
       }
     } finally { setPhoneSaving(false); }
+  };
+
+  const fetchBypassCode = useCallback(async () => {
+    try {
+      const res = await fetch('/api/attorney/bypass-code', { credentials: 'include' });
+      if (res.ok) {
+        const data = await res.json();
+        setBypassCode(data.bypass_code);
+        setBypassCodeInput(data.bypass_code || '');
+        setBypassCodeFetched(true);
+      }
+    } catch {}
+  }, []);
+
+  const saveBypassCode = async (body) => {
+    setBypassCodeSaving(true);
+    setBypassCodeError('');
+    try {
+      const res = await fetch('/api/attorney/bypass-code', {
+        method: 'PUT', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setBypassCode(data.bypass_code);
+        setBypassCodeInput(data.bypass_code || '');
+        setBypassCodeSaved(true);
+        setTimeout(() => setBypassCodeSaved(false), 3000);
+      } else {
+        setBypassCodeError(data.error || 'Something went wrong.');
+      }
+    } catch {
+      setBypassCodeError('Network error — try again.');
+    } finally { setBypassCodeSaving(false); }
   };
 
   const fetchWidgetSettings = useCallback(async () => {
@@ -4878,6 +4920,7 @@ export default function AttorneyDashboard() {
 
   useEffect(() => {
     if (tab === 'phone'      && !phoneFetched)      fetchPhoneSettings();
+    if (tab === 'phone'      && !bypassCodeFetched) fetchBypassCode();
     if (tab === 'recordings' && !recordingsFetched) fetchRecordings();
     if (tab === 'billing'    && !billingFetched)    fetchBillingStatus();
     if (tab === 'fleet'    && !fleetFetched)         fetchFleet();
@@ -5520,6 +5563,72 @@ export default function AttorneyDashboard() {
                       </label>
                     ))}
                   </div>
+                </div>
+
+                {/* Welcome-to-setup callout — only right after first-time password setup */}
+                {firstTimeSetup && (
+                  <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-bold text-amber-900">One more thing before you go — set your Direct-Connect Code below</p>
+                      <p className="text-xs text-amber-800 mt-1">It's the one setting that's easy to miss, since Rachel never mentions it on a call. Takes 10 seconds — pick your own or have one assigned.</p>
+                    </div>
+                    <button onClick={() => setFirstTimeSetup(false)} className="text-xs text-amber-700 hover:text-amber-900 font-medium flex-shrink-0">Dismiss</button>
+                  </div>
+                )}
+
+                {/* Direct-connect code */}
+                <div className={`bg-white border rounded-xl p-5 space-y-4 ${firstTimeSetup ? 'border-amber-300 ring-2 ring-amber-200' : 'border-gray-200'}`}>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <label className="block text-sm font-semibold text-gray-700">Direct-Connect Code</label>
+                      <span className="text-[10px] font-bold uppercase tracking-wide bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded">Private — never announced</span>
+                    </div>
+                    <p className="text-xs text-gray-500 mt-1.5 leading-relaxed">
+                      A private 2-digit code just for you. Rachel <strong>never mentions it on the call</strong> —
+                      it only works if you've already given it to someone yourself. Share it privately
+                      with an existing client or a family member. When they enter it during the
+                      greeting, Rachel skips intake entirely and rings your phone directly. If you
+                      don't pick up, she comes back on the line and finishes taking their information
+                      as normal — the call is never dropped.
+                    </p>
+                  </div>
+
+                  {bypassCodeError && <p className="text-xs text-red-600 font-medium">{bypassCodeError}</p>}
+                  {bypassCodeSaved  && <p className="text-xs text-green-600 font-medium">✓ Saved</p>}
+
+                  {!bypassCodeFetched ? (
+                    <p className="text-sm text-gray-400">Loading…</p>
+                  ) : bypassCode ? (
+                    <div className="flex items-center gap-3">
+                      <div className="text-2xl font-black tracking-[0.3em] text-violet-700 bg-violet-50 border border-violet-200 rounded-lg pl-4 pr-3 py-2">{bypassCode}</div>
+                      <button
+                        onClick={() => saveBypassCode({ bypass_code: '' })}
+                        disabled={bypassCodeSaving}
+                        className="text-xs px-3 py-2 rounded-lg border border-gray-200 text-gray-600 hover:border-red-300 hover:text-red-600 disabled:opacity-50 transition-colors">
+                        Remove code
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text" inputMode="numeric" maxLength={2} placeholder="e.g. 42"
+                        value={bypassCodeInput}
+                        onChange={e => setBypassCodeInput(e.target.value.replace(/\D/g, '').slice(0, 2))}
+                        className="w-24 px-3 py-2 border border-gray-200 rounded-lg text-sm text-center font-mono tracking-widest focus:outline-none focus:border-violet-400" />
+                      <button
+                        onClick={() => saveBypassCode({ bypass_code: bypassCodeInput })}
+                        disabled={bypassCodeSaving || bypassCodeInput.length !== 2}
+                        className="px-4 py-2 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-sm font-semibold rounded-lg transition-colors">
+                        {bypassCodeSaving ? 'Saving…' : 'Set My Code'}
+                      </button>
+                      <button
+                        onClick={() => saveBypassCode({ auto: true })}
+                        disabled={bypassCodeSaving}
+                        className="px-4 py-2 border border-gray-200 hover:border-violet-300 disabled:opacity-50 text-gray-700 text-sm font-semibold rounded-lg transition-colors">
+                        Assign One For Me
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {/* Save button */}

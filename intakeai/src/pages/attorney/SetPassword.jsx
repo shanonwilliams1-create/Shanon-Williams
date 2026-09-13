@@ -35,7 +35,10 @@ export default function SetPassword() {
       if (!res.ok) { setError(data.error || 'Failed to set password'); return; }
       setAutoLogin(!!data.sessionCreated);
       setDone(true);
-      setTimeout(() => nav(data.sessionCreated ? '/attorney/dashboard' : '/attorney/login'), 1500);
+      // First-time setup (sessionCreated) lands on the phone tab with setup=1 so
+      // the dashboard can point out the direct-connect code — it's the one thing
+      // in onboarding that's easy to miss since it's never announced on a call.
+      setTimeout(() => nav(data.sessionCreated ? '/attorney/dashboard?tab=phone&setup=1' : '/attorney/login'), 1500);
     } catch {
       setError('Network error — please try again.');
     } finally {
