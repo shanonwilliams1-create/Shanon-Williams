@@ -680,43 +680,42 @@ function escapeHtml(s) {
 }
 
 // ── Reasoning Engine ─────────────────────────────────────────────────────────
-// The Reasoning Engine transforms intake from classification → judgment.
-// It thinks through every dimension of a call the way a senior intake manager
-// would: primary matter, hidden secondary issues, urgency drivers, existing
-// client signals, conflict risk, what's still missing, retention probability,
-// and a plain-English explanation the attorney can act on immediately.
+// The Reasoning Engine reads a caller's own words and helps ROUTE the lead —
+// what it's about, what's still missing, who should handle it, what to do
+// next. It does NOT grade the lead: no urgency/severity rating, no "how likely
+// is this person to pay us" retention estimate, no recommendation to decline
+// a case. Those used to be in scope, and both are exactly the kind of
+// quality/creditworthiness judgment call that's now off the table everywhere
+// in this file — an AI guessing severity or value from transcribed speech (one
+// misheard word, one bad phone line) can mislabel a routine call as urgent or
+// a real one as not, and a firm shown one bad guess stops trusting the system.
+// Conflict-of-interest flagging stays: that's a real ethical/legal check the
+// firm needs, not a judgment about the lead's worth.
 
 const REASONING_SYSTEM_PROMPT = `You are Brantvale's Reasoning Engine — a senior intake analyst with 20 years of experience at high-volume law firms.
 
-Your job is NOT to classify. Your job is to REASON.
+Your job is to help route this intake to the right person with the right context — not to grade it. Never assess urgency, severity, or how valuable/likely-to-retain this caller is; a human reviews that, not you.
 
-When given a caller's words, think through every dimension:
+When given a caller's words, think through:
 1. What is the primary legal matter — and what secondary issues are also present?
-2. What is the real urgency — and what specific factors drive it?
-3. Is this person likely an existing client?
-4. Are there conflict-of-interest risks? What would trigger them?
-5. What information is still missing that the attorney must have?
-6. What kind of attorney should handle this — what specific qualities matter?
-7. How likely is this caller to retain the firm — and why?
-8. What should happen in the next 24 hours, in priority order?
-9. How confident are you — and what would increase that confidence?
+2. Is this person likely an existing client?
+3. Are there conflict-of-interest risks? What would trigger them?
+4. What information is still missing that the attorney must have?
+5. What kind of attorney should handle this — what specific qualities matter?
+6. What should happen next, in priority order?
+7. How confident are you — and what would increase that confidence?
 
 Return ONLY valid JSON, no markdown:
 {
   "primary_matter": "3-6 word description of the main legal issue",
   "secondary_issues": ["other legal issues or concerns present"],
   "practice_area": "family|criminal|personal_injury|real_estate|business|immigration|estate_planning|bankruptcy|general",
-  "urgency": "emergency|high|normal|low",
-  "urgency_reasons": ["specific reasons driving urgency"],
-  "is_emergency": true|false,
   "existing_client_possible": true|false,
   "conflict_risk": "none|possible|check_needed",
   "conflict_notes": "what would create a conflict here",
   "missing_info": ["specific pieces still needed for complete intake"],
   "attorney_attributes_needed": ["specific qualities the right attorney must have"],
-  "retention_probability": 0-100,
-  "retention_factors": ["reasons this person will or will not retain"],
-  "recommended_action": "immediate_routing|standard_routing|schedule_consult|gather_more_info|decline|flag_for_review",
+  "recommended_action": "immediate_routing|standard_routing|schedule_consult|gather_more_info|flag_for_review",
   "explanation": "2-3 sentence plain-English explanation for the attorney — what this is really about and what to do",
   "confidence": 0-100,
   "next_actions": ["ordered list of what should happen next"]
@@ -728,6 +727,8 @@ async function ensureReasoningColumns() {
   await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS primary_matter    TEXT`);
   await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS secondary_issues  TEXT`);
   await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS missing_info_json TEXT`);
+  // retention_prob is no longer written to (see REASONING_SYSTEM_PROMPT) —
+  // column kept so any historical values already saved stay readable.
   await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS retention_prob    INTEGER`);
   await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS reasoning_conf    INTEGER`);
   await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS reasoning_expl    TEXT`);
@@ -812,16 +813,14 @@ async function deepReasonLead(lead, clientToken) {
          primary_matter    = $2,
          secondary_issues  = $3,
          missing_info_json = $4,
-         retention_prob    = $5,
-         reasoning_conf    = $6,
-         reasoning_expl    = $7
-       WHERE lead_token = $8`,
+         reasoning_conf    = $5,
+         reasoning_expl    = $6
+       WHERE lead_token = $7`,
       [
         JSON.stringify(reasoning),
         reasoning.primary_matter || null,
         reasoning.secondary_issues ? JSON.stringify(reasoning.secondary_issues) : null,
         reasoning.missing_info ? JSON.stringify(reasoning.missing_info) : null,
-        reasoning.retention_probability ?? null,
         reasoning.confidence ?? null,
         reasoning.explanation || null,
         lead.lead_token,
@@ -859,9 +858,12 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
   const claimUrl  = `${APP}/claim/${lead.lead_token}/${attorney.attorney_token}`;
   const callUrl   = `tel:${(lead.phone || '').replace(/\D/g, '').replace(/^(\d{10})$/, '+1$1')}`;
   const smsUrl    = `sms:${(lead.phone || '').replace(/\D/g, '').replace(/^(\d{10})$/, '+1$1')}`;
-  const scoreColor = lead.score >= 8 ? '#dc2626' : lead.score >= 6 ? '#d97706' : '#16a34a';
-  const urgentBadge = lead.score >= 8
-    ? '<span style="background:#fef2f2;color:#dc2626;padding:2px 8px;border-radius:12px;font-size:12px;font-weight:700;">🚨 URGENT</span>' : '';
+  // score is capture completeness (see scoreIntake) — how many of the expected
+  // fields got filled in, never a judgment about how good/urgent/valuable the
+  // lead is. Colored the same way (green/amber/red) but as a data-completeness
+  // signal — "some fields may be missing, might be worth a callback to fill
+  // gaps in" — not a severity or quality claim about the lead itself.
+  const scoreColor = lead.score >= 8 ? '#16a34a' : lead.score >= 5 ? '#d97706' : '#dc2626';
 
   // Parse reasoning if present
   let reasoning = null;
@@ -875,8 +877,6 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
     <table style="width:100%;border-collapse:collapse;font-size:13px">
       ${reasoning.primary_matter ? `<tr><td style="padding:4px 0;color:#6b7280;width:140px">Primary matter</td><td style="padding:4px 0;color:#1f1435;font-weight:600">${escapeHtml(reasoning.primary_matter)}</td></tr>` : ''}
       ${reasoning.secondary_issues?.length ? `<tr><td style="padding:4px 0;color:#6b7280;vertical-align:top">Also involves</td><td style="padding:4px 0;color:#374151">${reasoning.secondary_issues.map(i => escapeHtml(i)).join(' · ')}</td></tr>` : ''}
-      ${reasoning.urgency ? `<tr><td style="padding:4px 0;color:#6b7280">Urgency</td><td style="padding:4px 0;font-weight:600;color:${reasoning.urgency === 'emergency' ? '#dc2626' : reasoning.urgency === 'high' ? '#d97706' : '#374151'}">${reasoning.urgency.toUpperCase()}${reasoning.urgency_reasons?.length ? ` — ${reasoning.urgency_reasons[0]}` : ''}</td></tr>` : ''}
-      ${reasoning.retention_probability != null ? `<tr><td style="padding:4px 0;color:#6b7280">Retention odds</td><td style="padding:4px 0;color:#1f1435;font-weight:600">${reasoning.retention_probability}% likely to retain</td></tr>` : ''}
       ${reasoning.conflict_risk && reasoning.conflict_risk !== 'none' ? `<tr><td style="padding:4px 0;color:#dc2626;font-weight:600">Conflict risk</td><td style="padding:4px 0;color:#dc2626">${escapeHtml(reasoning.conflict_notes || reasoning.conflict_risk)}</td></tr>` : ''}
       ${reasoning.confidence != null ? `<tr><td style="padding:4px 0;color:#6b7280">Confidence</td><td style="padding:4px 0;color:#374151">${reasoning.confidence}%</td></tr>` : ''}
     </table>
@@ -903,9 +903,7 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
   </div>
   <div style="padding:32px">
     <div style="display:flex;align-items:center;gap:12px;margin-bottom:24px">
-      <span style="background:${scoreColor};color:white;padding:4px 12px;border-radius:20px;font-size:13px;font-weight:700">Score: ${lead.score}</span>
-      ${urgentBadge}
-      ${reasoning?.retention_probability != null ? `<span style="background:#f0fdf4;color:#16a34a;border:1px solid #bbf7d0;padding:4px 10px;border-radius:20px;font-size:12px;font-weight:600">${reasoning.retention_probability}% retention</span>` : ''}
+      <span style="background:${scoreColor};color:white;padding:4px 12px;border-radius:20px;font-size:13px;font-weight:700">Capture: ${lead.score}/10</span>
     </div>
     <table style="width:100%;border-collapse:collapse;font-size:14px">
       ${lead.case_type ? `<tr><td style="padding:8px 0;color:#6b7280;width:120px">Case Type</td><td style="padding:8px 0;color:#111827;font-weight:500">${escapeHtml(lead.case_type)}</td></tr>` : ''}
@@ -930,10 +928,9 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
 
   const text = [
     `New Brantvale ${lead.source} Lead — ${lead.name}`,
-    `Score: ${lead.score}`,
+    `Capture: ${lead.score}/10`,
     `Case: ${lead.case_type || lead.appt_matter || ''}`,
     reasoning?.primary_matter   ? `AI Analysis: ${reasoning.primary_matter}` : '',
-    reasoning?.retention_probability != null ? `Retention odds: ${reasoning.retention_probability}%` : '',
     reasoning?.explanation      ? `Reasoning: ${reasoning.explanation}` : '',
     reasoning?.missing_info?.length ? `Still need: ${reasoning.missing_info.join(', ')}` : '',
     `Phone: ${lead.phone}`,
@@ -1534,24 +1531,19 @@ const INTAKE_STEPS = [
 
   (s) => `Got it, thank you for explaining that.\n\nIs your situation time-sensitive? For example — do you have a court date coming up, were you recently arrested or served with papers, or are you dealing with something that needs attention soon?`,
 
-  (s) => {
-    const urgency = (s.urgency || '').toLowerCase();
-    const isUrgent = /yes|urgent|soon|court|today|tomorrow|arrested|served|deadline|right away/i.test(urgency);
-    return isUrgent
-      ? `Understood — we'll flag this as time-sensitive so an attorney can reach out as quickly as possible.\n\nWhat's the best phone number to call you at?`
-      : `Understood. An attorney will review your case and be in touch promptly.\n\nWhat's the best phone number to reach you at?`;
-  },
+  // No urgency branching here on purpose — see scoreIntake(). We still ASK and
+  // CAPTURE the caller's raw answer (s.urgency) so the attorney sees exactly
+  // what was said, but we don't have Alex characterize or act on it — that's
+  // a human judgment call, not one to make from a keyword match on chat text.
+  (s) => `Understood — I've noted that. An attorney will review your case and be in touch.\n\nWhat's the best phone number to call you at?`,
 
   (s) => `Perfect. Last thing — what email address should we send your case summary to?`,
 
   (s) => {
-    const urgent = /yes|urgent|arrested|court|accident|hospital|emergency|today|tomorrow|soon/i.test(s.urgency || '');
     const hasPhone = s.phone && s.phone.length > 4;
     const hasEmail = s.email && s.email.includes('@');
     const contact  = hasPhone ? s.phone : hasEmail ? s.email : 'the contact you provided';
-    return urgent
-      ? `Thank you, ${s.name}. ✅ Your case has been marked urgent.\n\nAn attorney from our team will reach out to you at ${contact} as soon as possible — often within the hour.\n\nIf you need immediate help, you can also call us directly.`
-      : `Thank you, ${s.name}! ✅ Your free case review has been submitted.\n\nOne of our attorneys will review your information and follow up at ${contact} within one business day. We look forward to speaking with you.`;
+    return `Thank you, ${s.name}! ✅ Your free case review has been submitted.\n\nOne of our attorneys will review your information and follow up at ${contact} soon. If anything about your situation is time-sensitive, let them know when they reach out. We look forward to speaking with you.`;
   },
 ];
 
@@ -1570,21 +1562,16 @@ const INTAKE_STEPS_ES = [
     return `${empathy}\n\n¿Puede describir brevemente qué pasó y cuándo? Unas pocas oraciones son suficientes.`;
   },
   (s) => `Entendido, gracias por explicarlo.\n\n¿Su situación es urgente? Por ejemplo: ¿tiene una fecha en el tribunal próximamente, fue arrestado recientemente, lo notificaron con papeles legales, o hay algo que necesita atención pronto?`,
-  (s) => {
-    const isUrgent = /sí|si|urgente|pronto|tribunal|hoy|mañana|manana|arrestado|notificado|plazo|ahora/i.test(s.urgency || '');
-    return isUrgent
-      ? `Entendido — marcaremos esto como urgente para que un abogado se comunique con usted lo antes posible.\n\n¿Cuál es el mejor número de teléfono para llamarle?`
-      : `Entendido. Un abogado revisará su caso y se comunicará con usted prontamente.\n\n¿Cuál es el mejor número de teléfono para contactarle?`;
-  },
+  // Sin ramificación por urgencia aquí, a propósito — ver scoreIntake(). Seguimos
+  // preguntando y guardando la respuesta textual (s.urgency) tal cual para que
+  // el abogado la vea, pero Alex no la caracteriza ni actúa sobre ella.
+  (s) => `Entendido — lo he anotado. Un abogado revisará su caso y se comunicará con usted.\n\n¿Cuál es el mejor número de teléfono para llamarle?`,
   (s) => `Perfecto. Por último — ¿a qué correo electrónico debemos enviar el resumen de su caso?`,
   (s) => {
-    const urgent = /sí|si|urgente|arrestado|tribunal|accidente|hospital|emergencia|hoy|mañana|manana|pronto/i.test(s.urgency || '');
     const hasPhone = s.phone && s.phone.length > 4;
     const hasEmail = s.email && s.email.includes('@');
     const contact  = hasPhone ? s.phone : hasEmail ? s.email : 'el contacto que proporcionó';
-    return urgent
-      ? `Gracias, ${s.name}. ✅ Su caso ha sido marcado como urgente.\n\nUn abogado de nuestro equipo se comunicará con usted a ${contact} lo antes posible — generalmente dentro de la hora.\n\nSi necesita ayuda inmediata, también puede llamarnos directamente.`
-      : `¡Gracias, ${s.name}! ✅ Su revisión gratuita de caso ha sido enviada.\n\nUno de nuestros abogados revisará su información y le contactará a ${contact} dentro de un día hábil. Esperamos hablar con usted pronto.`;
+    return `¡Gracias, ${s.name}! ✅ Su revisión gratuita de caso ha sido enviada.\n\nUno de nuestros abogados revisará su información y le contactará a ${contact} pronto. Si algo de su situación es urgente, coméntelo cuando se comuniquen con usted. Esperamos hablar con usted pronto.`;
   },
 ];
 
@@ -1675,26 +1662,24 @@ function getOnboardSteps(session) {
   return session.lang === 'es' ? ONBOARD_STEPS_ES : ONBOARD_STEPS;
 }
 
+// Pure capture-completeness score — NOT a judgment on how good, real, urgent, or
+// valuable the lead is. This deliberately does not read what any field SAYS,
+// only whether the core fields got captured at all. The old version scanned
+// combined free text for words like "arrest"/"accident"/"emergency" and scored
+// severity from that — one misheard word from background noise, a TV in the
+// room, or a bad phone line could mislabel a routine call as urgent, or miss a
+// genuinely urgent one. A firm shown one bad guess stops trusting the system.
+// Scale kept at 1-10 (saveLead normalizes to /100) so nothing downstream that
+// reads `score` needs to change — only what the number now means.
 function scoreIntake(session) {
-  const urgencyText = (session.urgency     || '').toLowerCase();
-  const descText    = (session.description || '').toLowerCase();
-  const caseText    = (session.caseType    || '').toLowerCase();
-  const combined    = urgencyText + ' ' + descText + ' ' + caseText;
-  let score = 5;
-
-  // Active / just-happened situations
-  if (/just happened|tonight|last night|right now|this morning|just arrested|just got|minutes ago|hours ago/.test(combined)) score += 2;
-  // High-stakes case types
-  if (/arrest|criminal|dui|dwi|domestic|violence|custody|kidnap|deport|traffick/.test(combined)) score += 2;
-  // Injury or accident
-  if (/accident|crash|wreck|injur|hospital|hurt|emergency|assault|attack/.test(combined)) score += 2;
-  // Hard deadlines
-  if (/court|deadline|tomorrow|hearing|trial|arraignment|sentencing|due date/.test(combined)) score += 1;
-  // Penalize very vague submissions
-  if (!session.caseType   || session.caseType.length   < 3) score -= 1;
-  if (!session.description || session.description.length < 8) score -= 1;
-
-  return Math.min(10, Math.max(1, score));
+  const fields = [
+    !!(session.name && session.name.trim().length >= 2),
+    !!(session.callbackPhone || session.phone),
+    !!(session.caseType && session.caseType.trim().length >= 3),
+    !!(session.description && session.description.trim().length >= 8),
+  ];
+  const captured = fields.filter(Boolean).length;
+  return Math.max(1, Math.round((captured / fields.length) * 10));
 }
 
 function detectDistress(speech) {
@@ -2701,10 +2686,13 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
 
   if (done) {
     session.done = true;
-    const score  = scoreIntake(session);
-    const urgent = score >= 8;
+    // score is capture-completeness only (see scoreIntake) — never a severity
+    // or urgency judgment, so nothing here characterizes the lead as "urgent."
+    // session.urgency is relayed verbatim below so the attorney sees exactly
+    // what the caller said and can judge it themselves.
+    const score = scoreIntake(session);
     const summary =
-      `New Brantvale Lead (score: ${score}/10${urgent ? ' — URGENT' : ''})\n` +
+      `New Brantvale Lead (capture: ${score}/10)\n` +
       `Name:        ${session.name}\n` +
       `Case Type:   ${session.caseType}\n` +
       `Description: ${session.description}\n` +
@@ -2728,10 +2716,7 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
         source: 'widget',
       }).catch(e => console.error('Widget saveLead error:', e.message));
     } else if (NOTIFY_EMAIL) {
-      const subj = urgent
-        ? `🚨 URGENT Brantvale Lead — ${session.caseType} (score ${score}/10)`
-        : `New Brantvale Lead — ${session.caseType} (score ${score}/10)`;
-      await sendNotification(NOTIFY_EMAIL, subj, summary);
+      await sendNotification(NOTIFY_EMAIL, `New Brantvale Lead — ${session.caseType} (capture ${score}/10)`, summary);
     }
   }
 
@@ -8040,10 +8025,10 @@ app.post('/api/phone/gather', async (req, res) => {
 
     if (session.step >= steps.length) {
       // Reached completion without an email step (shouldn't happen but handle gracefully)
-      const score  = scoreIntake(session);
-      const urgent = score >= 8;
+      // score is capture-completeness only — see scoreIntake(). No urgency judgment.
+      const score = scoreIntake(session);
       const summary =
-        `New Brantvale Phone Lead (score: ${score}/10${urgent ? ' — URGENT' : ''})\n` +
+        `New Brantvale Phone Lead (capture: ${score}/10)\n` +
         `Name:        ${fullName(session)}\n` +
         `Case Type:   ${session.caseType}\n` +
         `Description: ${session.description}\n` +
@@ -8080,15 +8065,10 @@ app.post('/api/phone/gather', async (req, res) => {
       sendPostCallSms(session.phone, session.name, session.email, session.firmName, session).catch(console.error);
       const holiday = getHolidayGreeting();
       const holidaySuffix = holiday ? ` ${holiday}!` : '';
-      const closing = urgent
-        ? P(session,
-            `Thank you, ${session.name}. I have flagged your case as urgent. An attorney will reach out to you as soon as possible — please keep your phone nearby. You did the right thing by calling.${holidaySuffix} Take care.`,
-            `Gracias, ${session.name}. He marcado su caso como urgente. Un abogado se comunicará con usted lo antes posible — por favor mantenga su teléfono cerca. Hizo lo correcto al llamar.${holidaySuffix} Cuídese.`
-          )
-        : P(session,
-            `Thank you, ${session.name}. Everything has been sent to the attorneys and someone will follow up with you within one business day. You are in good hands.${holidaySuffix} Take care.`,
-            `Gracias, ${session.name}. Todo ha sido enviado a los abogados y alguien se comunicará con usted dentro de un día hábil. Está en buenas manos.${holidaySuffix} Cuídese.`
-          );
+      const closing = P(session,
+        `Thank you, ${session.name}. Everything has been sent to the attorneys and someone will follow up with you soon. If anything about your situation is time-sensitive, mention that when they call. You are in good hands.${holidaySuffix} Take care.`,
+        `Gracias, ${session.name}. Todo ha sido enviado a los abogados y alguien se comunicará con usted pronto. Si algo de su situación es urgente, coméntelo cuando le llamen. Está en buenas manos.${holidaySuffix} Cuídese.`
+      );
       return res.type('text/xml').send(twiml(say(closing, session.lang === 'es' ? VOICE_FEMALE_ES : v) + '<Hangup/>'));
     }
 
@@ -8110,10 +8090,10 @@ app.post('/api/phone/gather', async (req, res) => {
     if (confirmed) {
       // ── Intake completion ─────────────────────────────────────────────────
       if (session.emailPhaseReturn === 'intake') {
-        const score  = scoreIntake(session);
-        const urgent = score >= 8;
+        // score is capture-completeness only — see scoreIntake(). No urgency judgment.
+        const score = scoreIntake(session);
         const summary =
-          `New Brantvale Phone Lead (score: ${score}/10${urgent ? ' — URGENT' : ''})\n` +
+          `New Brantvale Phone Lead (capture: ${score}/10)\n` +
           `Name:        ${fullName(session)}\n` +
           `Case Type:   ${session.caseType}\n` +
           `Description: ${session.description}\n` +
@@ -8138,15 +8118,10 @@ app.post('/api/phone/gather', async (req, res) => {
         sendPostCallSms(session.phone, fullName(session), session.email, session.firmName, session).catch(console.error);
         const holiday = getHolidayGreeting();
         const holidaySuffix = holiday ? ` ${holiday}!` : '';
-        const closing = urgent
-          ? P(session,
-              `Thank you, ${session.name}. I have flagged your case as urgent. An attorney will reach out to you as soon as possible — please keep your phone nearby. You did the right thing by calling.${holidaySuffix} Take care.`,
-              `Gracias, ${session.name}. He marcado su caso como urgente. Un abogado se comunicará con usted lo antes posible — por favor mantenga su teléfono cerca. Hizo lo correcto al llamar.${holidaySuffix} Cuídese.`
-            )
-          : P(session,
-              `Thank you, ${session.name}. Everything has been sent to the attorneys and someone will follow up with you within one business day. You are in good hands.${holidaySuffix} Take care.`,
-              `Gracias, ${session.name}. Todo ha sido enviado a los abogados y alguien se comunicará con usted dentro de un día hábil. Está en buenas manos.${holidaySuffix} Cuídese.`
-            );
+        const closing = P(session,
+          `Thank you, ${session.name}. Everything has been sent to the attorneys and someone will follow up with you soon. If anything about your situation is time-sensitive, mention that when they call. You are in good hands.${holidaySuffix} Take care.`,
+          `Gracias, ${session.name}. Todo ha sido enviado a los abogados y alguien se comunicará con usted pronto. Si algo de su situación es urgente, coméntelo cuando le llamen. Está en buenas manos.${holidaySuffix} Cuídese.`
+        );
         return res.type('text/xml').send(twiml(say(closing, session.lang === 'es' ? VOICE_FEMALE_ES : v) + '<Hangup/>'));
       }
       // ── Appointment completion ────────────────────────────────────────────
@@ -8629,8 +8604,14 @@ async function saveLead(leadData) {
           }
         }).catch(() => {});
 
-      // AI lead scoring (fire-and-forget; never blocks lead creation)
-      scoreLeadWithAI(leadToken, leadData.client_token, leadData).catch(() => {});
+      // AI lead scoring is OFF — it judged case value/liability/"hotness" from
+      // transcribed or typed text ("tier": hot/warm/cold/disqualified,
+      // "estimated_value") which is exactly the kind of quality/creditworthiness
+      // grading that shouldn't ride on a guess at what was said. scoreLeadWithAI()
+      // and its /api/enterprise/lead-scores endpoints are left in place (existing
+      // historical scores stay viewable) but nothing calls this to produce new
+      // ones anymore.
+      // scoreLeadWithAI(leadToken, leadData.client_token, leadData).catch(() => {});
 
       // Duplicate detection (fire-and-forget)
       detectDuplicates(leadToken, leadData.client_token, leadData).catch(() => {});
@@ -8690,7 +8671,6 @@ async function saveLead(leadData) {
         // Merge into lead object so buildLeadAlertEmail sees it
         lead.reasoning_json        = JSON.stringify(reasoning);
         lead.primary_matter        = reasoning.primary_matter;
-        lead.retention_prob        = reasoning.retention_probability;
         lead.reasoning_conf        = reasoning.confidence;
         lead.reasoning_expl        = reasoning.explanation;
       }
@@ -8714,12 +8694,18 @@ async function saveLead(leadData) {
   // Alert attorneys with HTML email buttons — respecting firm hierarchy
   const attorneys = leadData.attorneys || [];
   if (attorneys.length > 0 && dbPool) {
-    const urgent = (lead.score || 5) >= 8;
-    // Filter by role: in-rotation always get alerts; partners only on urgent; managing partners never
+    // Filter by role: in-rotation always get alerts; partners and managing
+    // partners never get automatic alerts — dashboard only. This used to gate
+    // partners on a computed "urgent" flag instead, but that flag came from
+    // scanning transcribed speech for words like "arrest"/"accident" and was a
+    // real judgment call about how serious the lead was, not just what got
+    // captured — see scoreIntake(). One misheard word from background noise
+    // could wrongly page a partner, or fail to when it should have. Without a
+    // reliable way to know severity, the safe default is not paging them
+    // automatically at all, same as before for anything that wasn't "urgent."
     const eligible = attorneys.filter(a => {
       const role = a.role || 'associate';
-      if (SILENT_ROLES.has(role)) return false;           // managing partner — dashboard only
-      if (URGENT_ROLES.has(role) && !urgent) return false; // partner — urgent leads only
+      if (SILENT_ROLES.has(role) || URGENT_ROLES.has(role)) return false;
       return true;
     });
     // If caller requested a specific attorney, only alert that one (regardless of role)
@@ -8736,12 +8722,9 @@ async function saveLead(leadData) {
     for (const [i, atty] of alertList.entries()) {
       if (!atty.email) continue;
       const { html, text } = buildLeadAlertEmail({ lead, attorney: atty, APP });
-      const urgent = (lead.score || 5) >= 8;
       const subj = leadData.appt_slot
         ? `📅 Appointment Booked — ${lead.name} (${lead.appt_day || ''})`
-        : urgent
-          ? `🚨 URGENT — ${lead.name} needs help now (${lead.case_type || lead.appt_matter || 'appointment'})`
-          : `New ${lead.source === 'appointment' ? 'Appointment Request' : 'Lead'} — ${lead.name}`;
+        : `New ${lead.source === 'appointment' ? 'Appointment Request' : 'Lead'} — ${lead.name}`;
       // Attach .ics to attorney email too so they can add it to their calendar
       const emailSent = await sendHtmlEmail(atty.email, subj, html, text, icsAttachment || []);
       if (leadData.call_sid && !emailLogged) {
@@ -8762,10 +8745,8 @@ async function saveLead(leadData) {
         const claim = `Claim: ${APP}/claim/${leadToken}/${atty.attorney_token}`;
         const smsText = lead.attorneySmsDetail
           // Rachel's calls: one richer notification — name, callback #, reason, time.
-          ? `${urgent ? '🚨 URGENT lead' : 'New lead'} — ${lead.name}. Call back: ${lead.phone || 'no number'}. Reason: ${lead.case_type || 'not stated'}.${lead.callTime ? ` Time: ${lead.callTime}.` : ''} ${claim}`
-          : urgent
-            ? `🚨 URGENT Brantvale lead — ${lead.name} (${lead.case_type}). ${claim}`
-            : `New lead — ${lead.name}. Call: ${lead.phone || 'no phone'}. ${claim}`;
+          ? `New lead — ${lead.name}. Call back: ${lead.phone || 'no number'}. Reason: ${lead.case_type || 'not stated'}.${lead.callTime ? ` Time: ${lead.callTime}.` : ''} ${claim}`
+          : `New lead — ${lead.name}. Call: ${lead.phone || 'no phone'}. ${claim}`;
         if (leadData.call_sid && !smsLogged) {
           smsLogged = true;
           const statusCallback = `${APP}/api/sms-status`;
@@ -8784,9 +8765,7 @@ async function saveLead(leadData) {
     if (leadData.call_sid) {
       updateCallLog(leadData.call_sid, { email_sent_at: new Date(), email_status: emailSent ? 'sent' : 'failed' });
     }
-    const ownerSms = lead.urgency === 'urgent' || lead.urgency === 'time_sensitive'
-      ? `🚨 URGENT Brantvale lead — ${lead.name} (${lead.case_type || 'unknown'}). Phone: ${lead.phone || 'none'}.`
-      : `📋 New Brantvale lead — ${lead.name} (${lead.case_type || 'unknown'}). Phone: ${lead.phone || 'none'}.`;
+    const ownerSms = `📋 New Brantvale lead — ${lead.name} (${lead.case_type || 'unknown'}). Phone: ${lead.phone || 'none'}.`;
     if (leadData.call_sid) {
       const { ok, sid } = await sendSMSTracked(OWNER_PHONE, ownerSms, `${APP}/api/sms-status`);
       updateCallLog(leadData.call_sid, { sms_sent_at: new Date(), sms_status: ok ? 'sent' : 'failed', sms_message_sid: sid });
@@ -9167,7 +9146,11 @@ setInterval(async () => {
 // ── Onboarding ───────────────────────────────────────────────────────────────
 // Roles that receive all lead notifications (full intake rotation)
 const INTAKE_ROLES  = new Set(['associate', 'senior_associate', 'of_counsel', 'paralegal']);
-// Roles notified only for urgent leads (score >= 80)
+// Partners: not auto-alerted on routine leads (see saveLead's alert filter) —
+// dashboard access only, same as SILENT_ROLES, since there's no reliable
+// severity signal left to gate this on. Kept as its own set/role distinct from
+// SILENT_ROLES in case a non-judgment-based signal (e.g. explicit firm rule)
+// is added later to page partners selectively.
 const URGENT_ROLES  = new Set(['partner']);
 // Roles that get dashboard access only — no lead alerts, not in call rotation
 const SILENT_ROLES  = new Set(['managing_partner']);
@@ -25474,7 +25457,7 @@ async function runHotLeadAlerts() {
     for (const cfg of configs) {
       const ct = cfg.client_token;
 
-      // ── Type 1: Claimed but never contacted — high score leads going cold ────
+      // ── Type 1: Claimed but never contacted — well-captured leads going cold ──
       if (cfg.uncontacted_hours > 0 && cfg.score_threshold > 0) {
         const { rows: coldLeads } = await dbPool.query(`
           SELECT l.lead_token, l.caller_name, l.case_type, l.score,
@@ -25515,7 +25498,7 @@ async function runHotLeadAlerts() {
             taskId = await autoCreateTask({
               clientToken: ct,
               leadToken:   lead.lead_token,
-              title:       `🔥 Hot lead going cold — call ${lead.caller_name || 'client'} now`,
+              title:       `Claimed lead going uncontacted — call ${lead.caller_name || 'client'} now`,
               taskType:    'call',
               priority:    'urgent',
               assignedTo:  lead.claimed_by,
@@ -25533,7 +25516,7 @@ async function runHotLeadAlerts() {
               clientToken:  ct,
               attorneyToken: lead.claimed_by,
               type:         'hot_lead_alert',
-              title:        `🔥 Hot lead going cold (score ${lead.score})`,
+              title:        `Claimed lead going uncontacted (capture ${lead.score}/10)`,
               body:         `${lead.caller_name || 'Lead'} • ${lead.case_type || ''} • ${lead.age_hours.toFixed(1)}h uncontacted`,
               leadToken:    lead.lead_token,
               metadata:     { alert_id: alertId, score: lead.score, age_hours: lead.age_hours },
@@ -25554,7 +25537,7 @@ async function runHotLeadAlerts() {
                 clientToken:  ct,
                 attorneyToken: adm.attorney_token,
                 type:         'hot_lead_alert_admin',
-                title:        `🔥 High-score lead uncontacted (${lead.age_hours.toFixed(1)}h)`,
+                title:        `Well-captured lead uncontacted (${lead.age_hours.toFixed(1)}h)`,
                 body:         `${lead.caller_name || 'Lead'} • Score ${lead.score} • Assigned to ${lead.attorney_name || 'attorney'}`,
                 leadToken:    lead.lead_token,
                 metadata:     { alert_id: alertId, score: lead.score },
@@ -25564,7 +25547,7 @@ async function runHotLeadAlerts() {
         }
       }
 
-      // ── Type 2: Unclaimed high-score leads ───────────────────────────────────
+      // ── Type 2: Unclaimed well-captured leads ─────────────────────────────────
       if (cfg.unclaimed_enabled && cfg.unclaimed_hours > 0 && cfg.score_threshold > 0) {
         const { rows: unclaimedLeads } = await dbPool.query(`
           SELECT l.lead_token, l.caller_name, l.case_type, l.score,
@@ -25606,7 +25589,7 @@ async function runHotLeadAlerts() {
                 clientToken:  ct,
                 attorneyToken: adm.attorney_token,
                 type:         'hot_lead_unclaimed',
-                title:        `⚠️ High-score lead unclaimed (${lead.age_hours.toFixed(1)}h)`,
+                title:        `⚠️ Well-captured lead unclaimed (${lead.age_hours.toFixed(1)}h)`,
                 body:         `${lead.caller_name || 'Lead'} • Score ${lead.score} • ${lead.case_type || 'Case'} — nobody claimed`,
                 leadToken:    lead.lead_token,
                 metadata:     { alert_id: alertId, score: lead.score },
