@@ -4094,7 +4094,15 @@ function setupStreamWss(wss) {
             phase: 'sms_consent', step: 0, phone: callerPhone, name: '', lastName: '',
             caseType: '', description: '', urgency: '', email: '',
             source: 'phone', lang: langHint === 'es' ? 'es' : 'en',
-            firmName: '', clientToken: token, attorneys: [], callSid,
+            firmName: '', clientToken: token,
+            // No client token (Brantvale's own line, or a number whose webhook is
+            // missing ?token=) means the DB lookup below never runs, so attorneys
+            // stayed [] forever — bypassAttorney() always returned null, the "press
+            // 1" line was never even offered, and a keypress was a silent no-op.
+            // The sibling classic-<Gather> flow (further down this file) already
+            // falls back to OWNER_PHONE for exactly this case; this path never did.
+            attorneys: token ? [] : [{ attorney_token: 'owner', name: OWNER_NAME, phone: OWNER_PHONE, email: NOTIFY_EMAIL, role: 'associate', rotation_order: 0 }],
+            callSid,
             firmTz: tz, firmOpen: openT, firmClose: closeT, hasSms: true,
             officeOpen: isBusinessHours(tz, openT, closeT),
           };
