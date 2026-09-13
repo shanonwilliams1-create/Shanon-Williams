@@ -3690,7 +3690,7 @@ function setupStreamWss(wss) {
     let speaking = false;            // true while TTS frames are being streamed out
     let bargeRequested = false;      // set the moment caller speech is detected mid-speak
     let speakStartAt = 0;            // ms; a short guard so her own onset can't self-trigger
-    let currentWords = new Set();    // words in Rachel's current line — to reject her own echo
+    let currentPhrase = '';          // Rachel's current line, normalized, space-padded — to reject her own echo
 
     const log = (msg) => console.log(`[stream:${(callSid || '??????').slice(-6)}] ${msg}`);
 
@@ -3731,7 +3731,16 @@ function setupStreamWss(wss) {
           // she barges herself, `clear`s mid-word, and the stray final drives a
           // new prompt — a self-chopping loop that sounds like badly broken audio.
           const norm = (w) => w.toLowerCase().replace(/[^a-z]/g, '');
-          const allHers = words.length > 0 && words.every(w => currentWords.has(norm(w)));
+          // Contiguous phrase match, not bag-of-words: real echo reproduces a run of
+          // her ACTUAL audio verbatim and in order, so it always shows up as a literal
+          // substring of her current line. Checking "every word appears somewhere in
+          // her script" instead (the old approach) false-positives on any caller
+          // utterance built from common words her line also happens to use — and a
+          // longer greeting (more vocabulary) makes that more likely, not less. That
+          // silently dropped real speech: selfEcho suppresses both the barge and the
+          // transcript, so the caller's words vanish with no barge and no response.
+          const normTranscript = words.map(norm).filter(Boolean).join(' ');
+          const allHers = normTranscript.length > 0 && currentPhrase.includes(` ${normTranscript} `);
           // Real self-echo comes back as CONTINUOUS speech — a multi-word run of her
           // own line, or an interim blip. A lone, FINAL word that also appears in her
           // prompt ("yes", "no", "okay") is almost always the caller answering the
@@ -3794,9 +3803,10 @@ function setupStreamWss(wss) {
       speaking = true;
       bargeRequested = false;
       speakStartAt = Date.now();
-      // Remember every word (and spelled letter) she is about to say, so the
-      // Deepgram handler can recognise her own echo and refuse to barge on it.
-      currentWords = new Set(String(text).replace(PAUSE_SPLIT_RE, ' ').toLowerCase().match(/[a-z]+/g) || []);
+      // Remember the line she is about to say, so the Deepgram handler can
+      // recognise her own echo (a contiguous, in-order match) and refuse to barge
+      // on it. Space-padded so `.includes()` only matches whole words.
+      currentPhrase = ' ' + (String(text).replace(PAUSE_SPLIT_RE, ' ').toLowerCase().match(/[a-z]+/g) || []).join(' ') + ' ';
       startDgKa();
       try {
         const CHUNK    = 160; // 20ms @ 8kHz
