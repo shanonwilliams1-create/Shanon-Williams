@@ -3962,7 +3962,15 @@ function setupStreamWss(wss) {
     // trigger for the exact same escalation path (session.emptyCount), so a
     // silent caller still gets re-prompted and, after repeated silence, the
     // same graceful hangup-with-SMS everyone else gets.
-    const SILENCE_TIMEOUT_MS = 10000;
+    //
+    // 10s was too tight in practice — a live call showed a caller pausing to
+    // compose an answer to "why are you calling" (a question that takes a
+    // moment to put into words) getting cut in on with "I didn't catch that"
+    // twice before they gave up. 20s still bounds a truly abandoned call to
+    // about the same total dead-air time the original bug had (~80s across 4
+    // rounds, vs. 85s of silence with no re-prompt at all), but gives a real
+    // caller room to think before treating their pause as a non-answer.
+    const SILENCE_TIMEOUT_MS = 20000;
 
     const speak = async (text) => {
       if (!streamSid || !text || ws.readyState !== 1) return;
