@@ -3024,6 +3024,18 @@ async function fetchUlawTts(text) {
       console.warn(`[ulaw-tts] ${fmt} returned MP3 (ct="${ct}")`);
       return null;
     }
+    // Confirm this is actually decodable BEFORE accepting the attempt. When the
+    // bytes parse as a genuine RIFF/WAVE container but carry a format tag
+    // wavToInt16Mono doesn't handle, toMulaw8k's only option is to blindly treat
+    // the data as the REQUESTED format — that's a guess, and streaming a
+    // misinterpreted WAV as raw mulaw is exactly what produces audible
+    // distortion. Reject it here so the next attempt runs instead of garbled
+    // audio going out over the call.
+    const w = parseWav(raw);
+    if (w && !(w.audioFormat === 7 && w.sampleRate === 8000 && w.channels === 1) && !wavToInt16Mono(w)) {
+      console.warn(`[ulaw-tts] ${fmt} returned undecodable WAV fmt=${w.audioFormat} bits=${w.bitsPerSample} rate=${w.sampleRate} — retrying instead of streaming raw bytes`);
+      return null;
+    }
     return { raw, fmt };
   };
 
@@ -3480,6 +3492,22 @@ async function processStreamIntake(session, speech, callSid) {
     session.phase = session.preEmergencyPhase || 'reason';
     return { text: P(session, "I'm glad you're safe. Let's continue. ", "Me alegra que esté bien. Continuemos. ")
                  + currentShellPrompt(session) };
+  }
+
+  // ── Caller asked a question instead of answering ────────────────────────────
+  // This is a scripted intake shell (see intakeai-call-script.md) with no general
+  // question-answering ability. Left unguarded, a caller's own question feeds
+  // straight into whatever field the current phase collects — "what information
+  // do you need?" becomes the caller's NAME; "is that the right number?" trips
+  // saidYes() in phone_confirm and ends the call right there. Deepgram's
+  // smart_format inserts real punctuation, so a trailing "?" is an already-
+  // available, reliable signal this wasn't meant as an answer — use it instead
+  // of letting the phase switch below guess.
+  if (speech.trim().endsWith('?')) {
+    return { text: P(session,
+      `I'm not able to answer questions right now — I just need to finish taking your information. `,
+      `No puedo responder preguntas en este momento — solo necesito terminar de tomar su información. `
+    ) + currentShellPrompt(session) };
   }
 
   switch (session.phase) {
