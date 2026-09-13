@@ -3009,11 +3009,16 @@ async function fetchUlawTts(text) {
     // connection, a slow backend) never rejects — the catch blocks below never
     // fire, the retry/silence fallback never kicks in, and speak() just waits on
     // this Promise.all forever. Rachel goes silent for the rest of the call with
-    // no error logged. 10s is generous for TTS generation but still bounded.
+    // no error logged. This runs up to 3 times (see below) — on a LIVE call,
+    // even a bounded timeout compounds: 3 attempts at 10s each is a ~30s worst
+    // case of dead air before the silence fallback, long enough that a caller
+    // reasonably assumes the call died and hangs up. 5s is still generous for
+    // TTS generation (which normally completes in well under a second) while
+    // keeping the worst case survivable.
     const r = await fetch(`${base}?output_format=${encodeURIComponent(fmt)}`, {
       method: 'POST', headers,
       body: JSON.stringify({ text, model_id: 'eleven_turbo_v2', voice_settings }),
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(5000),
     });
     if (!r.ok) { console.warn(`[ulaw-tts] ${fmt} HTTP ${r.status}`); return null; }
     const ct  = r.headers.get('content-type') || '';
@@ -3537,14 +3542,25 @@ async function processStreamIntake(session, speech, callSid) {
   // an ANNOUNCEMENT that they have one — "I have a question" is a statement, not
   // an interrogative) feeds straight into whatever field the current phase
   // collects — it becomes the caller's NAME in the name phase, or the "reason
-  // for calling" in the reason phase, silently. A trailing "?" is an instant,
-  // free signal (Deepgram's smart_format punctuates a real question) — anything
-  // else goes through classifyTurnIntent(), a real per-turn intent check, rather
-  // than an ever-growing phrase list trying to guess from surface wording.
+  // for calling" in the reason phase, silently.
+  //
+  // Three tiers, cheapest first. classifyTurnIntent() is a real API call — on
+  // the MOST common turns (a bare "yes", "no", or a menu number) it adds real
+  // latency and an API round trip for a case that was never actually ambiguous.
+  // Answering "yes" to a yes/no question should never have to wait on a network
+  // call to know it's an answer.
+  const trimmed = speech.trim();
+  const OFFSCRIPT_FAST = /^(wait|hold on|excuse me|sorry|actually|espere|un momento|perdón|perdon|disculpe)\b|\b(i have a|i('ve| have) got a|one|quick|another) question\b|\bcan i ask\b|\bcould i ask\b|\bmay i ask\b|\bask you (something|a question)\b|\btengo una pregunta\b|\bpuedo preguntar\b|\buna pregunta (rápida|rapida)\b/i;
+  const ANSWER_FAST    = /^(yes|yeah|yep|yup|no|nope|nah|ok|okay|sure|correct|right|wrong|si|sí|claro|correcto|incorrecto|one|two|three|four|uno|dos|tres|cuatro|\d{1,10})\.?$/i;
   const currentQuestion = currentShellPrompt(session);
-  const offScript = speech.trim().endsWith('?')
-    ? true
-    : (await classifyTurnIntent(currentQuestion, speech)) === 'offscript';
+  let offScript;
+  if (trimmed.endsWith('?') || OFFSCRIPT_FAST.test(trimmed)) {
+    offScript = true; // instant — no API call
+  } else if (ANSWER_FAST.test(trimmed)) {
+    offScript = false; // instant — no API call
+  } else {
+    offScript = (await classifyTurnIntent(currentQuestion, speech)) === 'offscript';
+  }
   if (offScript) {
     return { text: P(session,
       `I'm not able to answer questions right now — I just need to finish taking your information. `,
