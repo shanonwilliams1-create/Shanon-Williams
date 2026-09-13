@@ -3798,6 +3798,25 @@ function setupStreamWss(wss) {
 
     const speak = async (text) => {
       if (!streamSid || !text || ws.readyState !== 1) return;
+
+      // Never let two utterances stream concurrently. handleSpeech() fires as soon
+      // as Deepgram calls speech_final, independent of whether the barge-in word
+      // count was met — so a short reply (e.g. "yes") that didn't cross
+      // BARGE_MIN_WORDS still ends the turn and queues a new speak() call while
+      // the PREVIOUS one (this function, still awaiting its own mark/timeout on a
+      // separate in-flight call) is running. Two concurrent speak() calls share
+      // `speaking`/`bargeRequested`/`markResolver`/`streamSid`'s mark echo and send
+      // 'media' frames on the same socket at once — that's the interleaved/garbled
+      // audio, the "she skipped my answer" feel, and the mid-sentence cutout. If a
+      // previous line is still playing, stop it the same way a barge-in would and
+      // wait for it to actually unwind before this one starts.
+      if (speaking) {
+        bargeRequested = true;
+        try { ws.send(JSON.stringify({ event: 'clear', streamSid })); } catch {}
+        if (markResolver) { markResolver(); markResolver = null; }
+        for (let i = 0; i < 80 && speaking; i++) await new Promise(r => setTimeout(r, 25));
+      }
+
       log(`speak: ${text.slice(0, 70)}`);
       listening = false;
       speaking = true;
