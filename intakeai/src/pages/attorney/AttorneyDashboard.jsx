@@ -1372,6 +1372,7 @@ export default function AttorneyDashboard() {
         setBypassCode(data.bypass_code);
         setBypassCodeInput(data.bypass_code || '');
         setBypassCodeSaved(true);
+        setEditingBypassCode(false); // only leave edit mode once the save is CONFIRMED
         setTimeout(() => setBypassCodeSaved(false), 3000);
       } else {
         setBypassCodeError(data.error || 'Something went wrong.');
@@ -5654,13 +5655,13 @@ export default function AttorneyDashboard() {
                           onChange={e => setBypassCodeInput(e.target.value.replace(/\D/g, '').slice(0, 2))}
                           className="w-24 px-3 py-2 border border-gray-200 rounded-lg text-sm text-center font-mono tracking-widest focus:outline-none focus:border-violet-400" />
                         <button
-                          onClick={() => { saveBypassCode({ bypass_code: bypassCodeInput }); setEditingBypassCode(false); }}
+                          onClick={() => saveBypassCode({ bypass_code: bypassCodeInput })}
                           disabled={bypassCodeSaving || bypassCodeInput.length !== 2}
                           className="px-4 py-2 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-sm font-semibold rounded-lg transition-colors">
                           {bypassCodeSaving ? 'Saving…' : 'Set My Code'}
                         </button>
                         <button
-                          onClick={() => { saveBypassCode({ auto: true }); setEditingBypassCode(false); }}
+                          onClick={() => saveBypassCode({ auto: true })}
                           disabled={bypassCodeSaving}
                           className="px-4 py-2 border border-gray-200 hover:border-violet-300 disabled:opacity-50 text-gray-700 text-sm font-semibold rounded-lg transition-colors">
                           Assign One For Me
