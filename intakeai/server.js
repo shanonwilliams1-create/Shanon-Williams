@@ -3888,7 +3888,11 @@ function setupStreamWss(wss) {
           // yes/no is swallowed and they have to repeat themselves.
           const selfEcho = speaking && allHers && (words.length >= 2 || !msg.is_final);
 
-          if (lowConfidence) log(`ignoring low-confidence transcript (${confidence.toFixed(2)}): "${t.slice(0, 40)}"`);
+          // Only worth logging when there's actual content being thrown away —
+          // Deepgram reports plenty of zero-confidence EMPTY results for
+          // ordinary background silence, and logging every one of those drowns
+          // out the cases that actually matter for debugging.
+          if (lowConfidence && t) log(`ignoring low-confidence transcript (${confidence.toFixed(2)}): "${t.slice(0, 40)}"`);
 
           if (!selfEcho && !lowConfidence) {
             // ── Barge-in ──────────────────────────────────────────────────────
@@ -8759,18 +8763,18 @@ async function saveLead(leadData) {
   // Alert attorneys with HTML email buttons — respecting firm hierarchy
   const attorneys = leadData.attorneys || [];
   if (attorneys.length > 0 && dbPool) {
-    // Filter by role: in-rotation always get alerts; partners and managing
-    // partners never get automatic alerts — dashboard only. This used to gate
-    // partners on a computed "urgent" flag instead, but that flag came from
-    // scanning transcribed speech for words like "arrest"/"accident" and was a
-    // real judgment call about how serious the lead was, not just what got
-    // captured — see scoreIntake(). One misheard word from background noise
-    // could wrongly page a partner, or fail to when it should have. Without a
-    // reliable way to know severity, the safe default is not paging them
-    // automatically at all, same as before for anything that wasn't "urgent."
+    // Filter by role: in-rotation and partners always get alerts; managing
+    // partners are dashboard-only (a separate, pre-existing choice — running
+    // the whole firm, they rely on their team for first-line intake).
+    // Partners used to be gated on a computed "urgent" flag instead, and when
+    // that flag was removed (see scoreIntake()) the safe-looking default was
+    // "never auto-alert them." In practice that was wrong: it silently cut off
+    // alerts to any firm where the owner's own account is role=partner — a
+    // missed lead is worse than a partner getting a routine notification they
+    // can ignore, so partners are back to always-alerted, same as associates.
     const eligible = attorneys.filter(a => {
       const role = a.role || 'associate';
-      if (SILENT_ROLES.has(role) || URGENT_ROLES.has(role)) return false;
+      if (SILENT_ROLES.has(role)) return false;
       return true;
     });
     // If caller requested a specific attorney, only alert that one (regardless of role)
