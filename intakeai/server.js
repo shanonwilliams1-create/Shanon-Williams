@@ -3119,11 +3119,20 @@ function parseChoiceNumber(speech, max) {
   return 0;
 }
 
+// Every call site asks a plain yes/no question, so a genuine answer is always
+// short. Capping the length before testing keeps a long or garbled transcript —
+// e.g. a mis-transcribed echo of Rachel's own (much longer) line — from matching
+// just because it happens to contain a stray "right" or "sure" somewhere in it.
+const CONFIRM_MAX_WORDS = 6;
 function saidYes(speech) {
-  return /\b(yes|yeah|yep|yup|correct|right|sure|please|ok|okay|si|s[ií]|claro|correcto)\b/i.test(speech || '');
+  const s = (speech || '').trim();
+  if (!s || s.split(/\s+/).length > CONFIRM_MAX_WORDS) return false;
+  return /\b(yes|yeah|yep|yup|correct|right|sure|please|ok|okay|si|s[ií]|claro|correcto)\b/i.test(s);
 }
 function saidNo(speech) {
-  return /\b(no|nope|nah|wrong|incorrect|different|another|incorrecto|otro)\b/i.test(speech || '');
+  const s = (speech || '').trim();
+  if (!s || s.split(/\s+/).length > CONFIRM_MAX_WORDS) return false;
+  return /\b(no|nope|nah|wrong|incorrect|different|another|incorrecto|otro)\b/i.test(s);
 }
 
 // The attorney a press-1 bypass would ring. Same selection rule as the
@@ -3750,12 +3759,17 @@ function setupStreamWss(wss) {
 
           if (!selfEcho) {
             // ── Barge-in ──────────────────────────────────────────────────────
-            // Fire on a CONFIDENT, endpointed segment (is_final) of at least two
-            // words — not a bare interim — past a short onset guard. That
-            // combination filters echo blips and line noise while still catching
-            // a real interruption. `clear` flushes the audio Twilio has buffered
-            // but not yet played; the send loop halts on the same flag.
-            if (speaking && !bargeRequested && msg.is_final
+            // Fire on a segment of at least two words past a short onset guard —
+            // INTERIM included. interim_results was turned on specifically so we'd
+            // hear the caller's first words while Rachel is still talking (see the
+            // param comment above); gating this on is_final defeated that, since
+            // is_final lags real speech by however long Deepgram's segmenter takes
+            // to commit a chunk — often the better part of a second, which reads
+            // as "doesn't stop when I talk." Two words already filters most blips;
+            // the self-echo check above and BARGE_GUARD_MS cover the rest. `clear`
+            // flushes the audio Twilio has buffered but not yet played; the send
+            // loop halts on the same flag.
+            if (speaking && !bargeRequested
                 && words.length >= BARGE_MIN_WORDS
                 && (Date.now() - speakStartAt) > BARGE_GUARD_MS) {
               bargeRequested = true;
