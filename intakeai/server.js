@@ -4147,11 +4147,37 @@ function setupStreamWss(wss) {
             // that row instead — same phone either way, but now bypass_code,
             // name, and email actually come from what's configured.
             try {
+              // Compare the last 10 digits only, not the raw string — phone was
+              // typed into a dashboard form field by hand and could be stored as
+              // "(512) 676-8893" or "512-676-8893" while OWNER_PHONE is always
+              // clean E.164 ("+15126768893"). An exact-string match silently
+              // finds nothing the moment formatting differs even slightly.
               const { rows } = await dbPool.query(
-                `SELECT * FROM intakeai_attorneys WHERE phone=$1 AND active=true LIMIT 1`,
+                `SELECT * FROM intakeai_attorneys
+                 WHERE active=true AND right(regexp_replace(phone, '\\D', '', 'g'), 10) = right(regexp_replace($1, '\\D', '', 'g'), 10)
+                 LIMIT 1`,
                 [OWNER_PHONE]
               );
-              if (rows[0]) session.attorneys = [rows[0]];
+              log(`owner attorney lookup by phone=${OWNER_PHONE}: ${rows[0] ? `found "${rows[0].name}" (bypass_code=${rows[0].bypass_code || 'none'})` : 'no match'}`);
+              if (rows[0]) {
+                session.attorneys = [rows[0]];
+              } else {
+                // Still nothing — OWNER_PHONE may not be set, or may not match
+                // whatever number the demo account actually used. This is a
+                // deliberately generic/demo line (no client_token by design),
+                // so there's no single "correct" attorney it should route to
+                // anyway — fall back to whichever active attorney most recently
+                // configured a code. That's a reasonable default for a test
+                // line and means testing the feature never depends on
+                // OWNER_PHONE matching exactly.
+                const { rows: anyCoded } = await dbPool.query(
+                  `SELECT * FROM intakeai_attorneys WHERE active=true AND bypass_code IS NOT NULL ORDER BY id DESC LIMIT 1`
+                );
+                if (anyCoded[0]) {
+                  log(`owner attorney lookup: falling back to most-recently-coded attorney "${anyCoded[0].name}" (bypass_code=${anyCoded[0].bypass_code})`);
+                  session.attorneys = [anyCoded[0]];
+                }
+              }
             } catch (e) { log(`owner attorney lookup err: ${e.message}`); }
           }
           log(`firm="${session.firmName || '(none)'}" open=${session.officeOpen} attorneys=${session.attorneys.length}`);
