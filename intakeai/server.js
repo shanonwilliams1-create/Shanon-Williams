@@ -216,6 +216,11 @@ async function tryUpgradeClaudeModel() {
 // Voice uses "9-1-1" so the TTS reads it as digits; chat uses "911" on the page.
 const ROLE_DISCLOSURE_EN = `I'm an intake assistant, not an attorney, and I can't give legal advice or discuss your case — I'm here to take your information.`;
 const ROLE_DISCLOSURE_ES = `Soy una asistente de admisión, no soy abogada, y no puedo dar consejos legales ni hablar de su caso — estoy aquí para tomar su información.`;
+// Tail form — drops the leading "I'm an intake assistant"/"Soy ..." so it can
+// follow a self-intro that already said "assistant" (e.g. "I'm Rachel, an AI
+// intake assistant") without the two sentences stuttering on the same word.
+const ROLE_DISCLOSURE_TAIL_EN = `— not an attorney, and I can't give legal advice or discuss your case. I'm here to take your information.`;
+const ROLE_DISCLOSURE_TAIL_ES = `— no soy abogada, y no puedo dar consejos legales ni hablar de su caso. Estoy aquí para tomar su información.`;
 // Alex (chat) is not gendered female — Spanish agreement differs from Rachel's.
 const ROLE_DISCLOSURE_CHAT_EN = ROLE_DISCLOSURE_EN;
 const ROLE_DISCLOSURE_CHAT_ES = `Soy un asistente de admisión, no soy abogado, y no puedo dar consejos legales ni hablar de su caso — estoy aquí para tomar su información.`;
@@ -238,9 +243,9 @@ async function warmTtsCache() {
   if (!ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) return;
   const phrases = [
     // Rachel's opening greeting (no firm name — generic version used for demo / missing config)
-    `Hello, thank you for calling. This call may be monitored or recorded for quality assurance purposes. I'm Rachel, an AI assistant. ${ROLE_DISCLOSURE_EN} Briefly, what can I help you with today?`,
+    `Hello, thank you for calling. This call may be monitored or recorded for quality assurance purposes. I'm Rachel, an AI intake assistant ${ROLE_DISCLOSURE_TAIL_EN} Briefly, what can I help you with today?`,
     // Spanish opening greeting
-    `Hola, gracias por llamar. Esta llamada puede ser monitoreada o grabada con fines de control de calidad. Soy Rachel, su asistente virtual. ${ROLE_DISCLOSURE_ES} En pocas palabras, ¿en qué le puedo ayudar hoy?`,
+    `Hola, gracias por llamar. Esta llamada puede ser monitoreada o grabada con fines de control de calidad. Soy Rachel, su asistente virtual de admisión con inteligencia artificial ${ROLE_DISCLOSURE_TAIL_ES} En pocas palabras, ¿en qué le puedo ayudar hoy?`,
     // Routing prompt
     `Hi there! How can we help you today? You can speak with an attorney right now, schedule a phone consultation, or schedule an in-person visit. Just let me know which works best for you.`,
     // Intake step 0 — case type
@@ -2898,6 +2903,16 @@ function parseWav(buf) {
           sampleRate:    buf.readUInt32LE(body + 4),
           bitsPerSample: buf.readUInt16LE(body + 14),
         };
+        // WAVE_FORMAT_EXTENSIBLE (0xFFFE) — some encoders emit this instead of a
+        // plain PCM/float tag whenever channel layout is specified explicitly.
+        // The real tag lives as the first 2 bytes of the 16-byte SubFormat GUID,
+        // 24 bytes into the fmt body. Without this, an extensible WAV falls
+        // through wavToInt16Mono unrecognised and toMulaw8k blindly streams its
+        // raw PCM bytes to Twilio as μ-law — the "distorted in spots" symptom
+        // documented in runbook.md's "Audio sounds wrong" section.
+        if (fmt.audioFormat === 0xFFFE && body + 40 <= buf.length) {
+          fmt.audioFormat = buf.readUInt16LE(body + 24);
+        }
       } else if (tag === 'data') {
         data = buf.slice(body, Math.min(body + sz, buf.length));
       }
@@ -3135,15 +3150,15 @@ function shellGreeting(session) {
   return P(session,
     `You've reached the office of ${firm}. `
       + `${session.officeOpen ? 'Our office is open.' : 'Our office is currently closed.'} `
-      + `I'm Rachel, an AI assistant. `
-      + `${ROLE_DISCLOSURE_EN} `
+      + `I'm Rachel, an AI intake assistant `
+      + `${ROLE_DISCLOSURE_TAIL_EN} `
       + `This call may be monitored or recorded for quality assurance purposes. `
       + bypass
       + `Our intake system can also send you a text to confirm your details. Message and data rates may apply. Is that okay — yes or no?`,
     `Ha llamado a la oficina de ${firm}. `
       + `${session.officeOpen ? 'Nuestra oficina está abierta.' : 'Nuestra oficina está cerrada en este momento.'} `
-      + `Soy Rachel, una asistente con inteligencia artificial. `
-      + `${ROLE_DISCLOSURE_ES} `
+      + `Soy Rachel, una asistente de admisión con inteligencia artificial `
+      + `${ROLE_DISCLOSURE_TAIL_ES} `
       + `Esta llamada puede ser monitoreada o grabada con fines de control de calidad. `
       + bypass
       + `Nuestro sistema de admisión también puede enviarle un mensaje de texto para confirmar sus datos. Pueden aplicarse tarifas de mensajes y datos. ¿Está bien — sí o no?`
@@ -4311,16 +4326,16 @@ const BYPASS_LINE_ES = `Si usted es cliente actual o familiar, oprima el uno aho
 const phoneGreeting = (firmName, bypass = false) =>
   `Hello, thank you for calling${firmName ? ` ${firmName}` : ''}. `
   + `This call may be monitored or recorded for quality assurance purposes. `
-  + `I'm Rachel, an AI assistant. `
-  + `${ROLE_DISCLOSURE_EN} `
+  + `I'm Rachel, an AI intake assistant `
+  + `${ROLE_DISCLOSURE_TAIL_EN} `
   + (bypass ? BYPASS_LINE_EN : '')
   + `Briefly, what can I help you with today?`;
 
 const phoneGreetingEs = (firmName, bypass = false) =>
   `Hola, gracias por llamar${firmName ? ` a ${firmName}` : ''}. `
   + `Esta llamada puede ser monitoreada o grabada con fines de control de calidad. `
-  + `Soy Rachel, su asistente virtual. `
-  + `${ROLE_DISCLOSURE_ES} `
+  + `Soy Rachel, su asistente virtual de admisión con inteligencia artificial `
+  + `${ROLE_DISCLOSURE_TAIL_ES} `
   + (bypass ? BYPASS_LINE_ES : '')
   + `En pocas palabras, ¿en qué le puedo ayudar hoy?`;
 
