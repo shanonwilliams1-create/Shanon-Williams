@@ -4152,13 +4152,24 @@ function setupStreamWss(wss) {
               // "(512) 676-8893" or "512-676-8893" while OWNER_PHONE is always
               // clean E.164 ("+15126768893"). An exact-string match silently
               // finds nothing the moment formatting differs even slightly.
+              // No LIMIT 1 here on purpose — repeated onboarding/setup attempts
+              // can leave more than one attorney row sharing the same phone
+              // number, and picking one arbitrarily (undefined order, or ORDER
+              // BY id with no other signal) can silently land on a row that was
+              // never the one actually configured. When several rows match,
+              // prefer whichever one HAS a bypass_code set — that's unambiguous
+              // evidence of which row someone is actually using.
               const { rows } = await dbPool.query(
                 `SELECT * FROM intakeai_attorneys
                  WHERE active=true AND right(regexp_replace(phone, '\\D', '', 'g'), 10) = right(regexp_replace($1, '\\D', '', 'g'), 10)
-                 LIMIT 1`,
+                 ORDER BY (bypass_code IS NOT NULL) DESC, id DESC`,
                 [OWNER_PHONE]
               );
-              log(`owner attorney lookup by phone=${OWNER_PHONE}: ${rows[0] ? `found "${rows[0].name}" (bypass_code=${rows[0].bypass_code || 'none'})` : 'no match'}`);
+              if (rows.length > 1) {
+                log(`owner attorney lookup by phone=${OWNER_PHONE}: ${rows.length} matching rows — ` +
+                    rows.map(r => `id=${r.id} token=${r.attorney_token} bypass_code=${r.bypass_code || 'none'}`).join('; '));
+              }
+              log(`owner attorney lookup by phone=${OWNER_PHONE}: ${rows[0] ? `using id=${rows[0].id} "${rows[0].name}" (bypass_code=${rows[0].bypass_code || 'none'})` : 'no match'}`);
               if (rows[0]) {
                 session.attorneys = [rows[0]];
               } else {
