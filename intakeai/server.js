@@ -4138,6 +4138,21 @@ function setupStreamWss(wss) {
               session.attorneys = ar || [];
               if (callerStateCode) log(`State routing: caller from ${callerStateCode}, prioritized ${ar.filter(a => a.office_id).length} office attorneys`);
             } catch (e) { log(`db err: ${e.message}`); }
+          } else if (!token && dbPool) {
+            // No token: the hardcoded OWNER_NAME/OWNER_PHONE literal above is a
+            // placeholder, not a real intakeai_attorneys row — it has no
+            // bypass_code, so a direct-connect code set in the dashboard could
+            // never match here. If the owner's own number IS a real attorney
+            // row (the normal case, since dashboard access requires one), use
+            // that row instead — same phone either way, but now bypass_code,
+            // name, and email actually come from what's configured.
+            try {
+              const { rows } = await dbPool.query(
+                `SELECT * FROM intakeai_attorneys WHERE phone=$1 AND active=true LIMIT 1`,
+                [OWNER_PHONE]
+              );
+              if (rows[0]) session.attorneys = [rows[0]];
+            } catch (e) { log(`owner attorney lookup err: ${e.message}`); }
           }
           log(`firm="${session.firmName || '(none)'}" open=${session.officeOpen} attorneys=${session.attorneys.length}`);
 

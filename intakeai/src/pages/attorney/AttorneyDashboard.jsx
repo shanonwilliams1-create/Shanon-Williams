@@ -390,6 +390,7 @@ export default function AttorneyDashboard() {
   const [bypassCodeSaving, setBypassCodeSaving]   = useState(false);
   const [bypassCodeSaved, setBypassCodeSaved]     = useState(false);
   const [bypassCodeError, setBypassCodeError]     = useState('');
+  const [editingBypassCode, setEditingBypassCode] = useState(false);
   const [loading, setLoading]           = useState(true);
   const [claiming, setClaiming]         = useState(null);
   const [error, setError]               = useState('');
@@ -5598,9 +5599,14 @@ export default function AttorneyDashboard() {
 
                   {!bypassCodeFetched ? (
                     <p className="text-sm text-gray-400">Loading…</p>
-                  ) : bypassCode ? (
+                  ) : bypassCode && !editingBypassCode ? (
                     <div className="flex items-center gap-3">
                       <div className="text-2xl font-black tracking-[0.3em] text-violet-700 bg-violet-50 border border-violet-200 rounded-lg pl-4 pr-3 py-2">{bypassCode}</div>
+                      <button
+                        onClick={() => { setBypassCodeInput(''); setEditingBypassCode(true); }}
+                        className="text-xs px-3 py-2 rounded-lg border border-gray-200 text-gray-600 hover:border-violet-300 hover:text-violet-700 transition-colors">
+                        Change code
+                      </button>
                       <button
                         onClick={() => saveBypassCode({ bypass_code: '' })}
                         disabled={bypassCodeSaving}
@@ -5609,24 +5615,33 @@ export default function AttorneyDashboard() {
                       </button>
                     </div>
                   ) : (
-                    <div className="flex flex-col sm:flex-row gap-2">
-                      <input
-                        type="text" inputMode="numeric" maxLength={2} placeholder="e.g. 42"
-                        value={bypassCodeInput}
-                        onChange={e => setBypassCodeInput(e.target.value.replace(/\D/g, '').slice(0, 2))}
-                        className="w-24 px-3 py-2 border border-gray-200 rounded-lg text-sm text-center font-mono tracking-widest focus:outline-none focus:border-violet-400" />
-                      <button
-                        onClick={() => saveBypassCode({ bypass_code: bypassCodeInput })}
-                        disabled={bypassCodeSaving || bypassCodeInput.length !== 2}
-                        className="px-4 py-2 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-sm font-semibold rounded-lg transition-colors">
-                        {bypassCodeSaving ? 'Saving…' : 'Set My Code'}
-                      </button>
-                      <button
-                        onClick={() => saveBypassCode({ auto: true })}
-                        disabled={bypassCodeSaving}
-                        className="px-4 py-2 border border-gray-200 hover:border-violet-300 disabled:opacity-50 text-gray-700 text-sm font-semibold rounded-lg transition-colors">
-                        Assign One For Me
-                      </button>
+                    <div className="space-y-2">
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="text" inputMode="numeric" maxLength={2} placeholder="e.g. 42"
+                          value={bypassCodeInput}
+                          onChange={e => setBypassCodeInput(e.target.value.replace(/\D/g, '').slice(0, 2))}
+                          className="w-24 px-3 py-2 border border-gray-200 rounded-lg text-sm text-center font-mono tracking-widest focus:outline-none focus:border-violet-400" />
+                        <button
+                          onClick={() => { saveBypassCode({ bypass_code: bypassCodeInput }); setEditingBypassCode(false); }}
+                          disabled={bypassCodeSaving || bypassCodeInput.length !== 2}
+                          className="px-4 py-2 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-sm font-semibold rounded-lg transition-colors">
+                          {bypassCodeSaving ? 'Saving…' : 'Set My Code'}
+                        </button>
+                        <button
+                          onClick={() => { saveBypassCode({ auto: true }); setEditingBypassCode(false); }}
+                          disabled={bypassCodeSaving}
+                          className="px-4 py-2 border border-gray-200 hover:border-violet-300 disabled:opacity-50 text-gray-700 text-sm font-semibold rounded-lg transition-colors">
+                          Assign One For Me
+                        </button>
+                      </div>
+                      {bypassCode && (
+                        <button
+                          onClick={() => { setBypassCodeInput(bypassCode); setEditingBypassCode(false); }}
+                          className="text-xs text-gray-400 hover:text-gray-600 transition-colors">
+                          ← Cancel, keep {bypassCode}
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
