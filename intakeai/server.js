@@ -3818,6 +3818,7 @@ function setupStreamWss(wss) {
     let callSid = null, streamSid = null, session = null;
     let dgWs = null, dgReady = false, listening = false, processing = false;
     let pendingTranscript = '', markResolver = null, dgKaTimer = null;
+    let silenceWatchdog = null; // fires if the caller goes fully silent — see resetSilenceWatchdog()
     // Barge-in: caller talks over Rachel → she stops instantly and listens.
     let speaking = false;            // true while TTS frames are being streamed out
     let bargeRequested = false;      // set the moment caller speech is detected mid-speak
@@ -3853,6 +3854,10 @@ function setupStreamWss(wss) {
           if (msg.type !== 'Results') return;
           const t = (msg.channel?.alternatives?.[0]?.transcript || '').trim();
           const words = t ? t.split(/\s+/).filter(Boolean) : [];
+          // Any real content at all means the caller is actively talking —
+          // defer the silence watchdog so it can't fire mid-sentence on a
+          // longer answer, interim or final.
+          if (t) resetSilenceWatchdog();
 
           // ── Self-echo rejection ─────────────────────────────────────────────
           // STT runs while Rachel is talking (that is what enables barge-in), so
@@ -3946,6 +3951,18 @@ function setupStreamWss(wss) {
     // Direct-connect code tuning — see the `dtmf` handler below.
     const DTMF_CODE_LEN         = 2;
     const DTMF_CODE_TIMEOUT_MS  = 4000; // gap between digits before the buffer resets
+
+    // How long Rachel waits after finishing a prompt before treating TRUE
+    // silence (no Deepgram activity at all — not even an empty result) as a
+    // non-answer. The EXISTING silence guard in processStreamIntake only fires
+    // when Deepgram sends SOMETHING (even an empty transcript); a caller who
+    // goes completely quiet — phone in a pocket, distracted, dead air with no
+    // ambient noise — never triggers a Deepgram message at all, so that guard
+    // never runs and she just waits forever. This is a second, independent
+    // trigger for the exact same escalation path (session.emptyCount), so a
+    // silent caller still gets re-prompted and, after repeated silence, the
+    // same graceful hangup-with-SMS everyone else gets.
+    const SILENCE_TIMEOUT_MS = 10000;
 
     const speak = async (text) => {
       if (!streamSid || !text || ws.readyState !== 1) return;
@@ -4049,7 +4066,7 @@ function setupStreamWss(wss) {
       } catch (e) { log(`speak err: ${e.message}`); }
       speaking = false;
       stopDgKa();
-      if (ws.readyState === 1) listening = true;
+      if (ws.readyState === 1) { listening = true; resetSilenceWatchdog(); }
     };
 
     const handleSpeech = async (speech) => {
@@ -4076,6 +4093,25 @@ function setupStreamWss(wss) {
         log(`handleSpeech err: ${e.message}`);
         try { await speak("I'm sorry, I ran into a technical issue. Let me try again. " + currentShellPrompt(session)); } catch {}
       }
+    };
+
+    // Arms (or re-arms) the silence watchdog. Called every time Rachel finishes
+    // a prompt (from speak()'s tail) so each new "waiting for an answer" window
+    // gets its own timer. If nothing from Deepgram arrives before it fires,
+    // treat it exactly like an empty answer — same emptyCount escalation path
+    // real "I didn't catch that" replies already use, so behavior after 4
+    // silent attempts (graceful hangup + SMS) is identical either way.
+    const clearSilenceWatchdog = () => { clearTimeout(silenceWatchdog); silenceWatchdog = null; };
+    const resetSilenceWatchdog = () => {
+      clearSilenceWatchdog();
+      if (!session || ws.readyState !== 1) return;
+      silenceWatchdog = setTimeout(async () => {
+        if (!listening || processing || !session || ws.readyState !== 1) return; // caller already talking, or call over
+        processing = true;
+        listening  = false;
+        log(`silence watchdog fired after ${SILENCE_TIMEOUT_MS}ms — no Deepgram activity at all`);
+        try { await handleSpeech(''); } finally { processing = false; }
+      }, SILENCE_TIMEOUT_MS);
     };
 
     ws.on('message', async (data) => {
@@ -4256,6 +4292,7 @@ function setupStreamWss(wss) {
         if (msg.event === 'dtmf') {
           const digit = msg.dtmf?.digit || '';
           log(`keypress: "${digit}"`);
+          resetSilenceWatchdog(); // a keypress proves someone's there, whatever it turns out to mean
           if (!session || session.bypassPlaced || !/^\d$/.test(digit)) return;
 
           const now = Date.now();
@@ -4313,6 +4350,7 @@ function setupStreamWss(wss) {
 
     const cleanup = () => {
       stopDgKa();
+      clearSilenceWatchdog();
       listening = false;
       if (dgWs) {
         try { if (dgWs.readyState === 1) dgWs.send(JSON.stringify({ type: 'CloseStream' })); dgWs.close(); } catch {}
