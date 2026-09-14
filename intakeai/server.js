@@ -4070,13 +4070,25 @@ function setupStreamWss(wss) {
             const isFiller = /^(uh+|um+|hm+|erm+|ah+|oh+|mm+)\.?$/i.test(t);
             if (t && msg.is_final && !isFiller) {
               pendingTranscript += (pendingTranscript ? ' ' : '') + t;
-              // This segment passed every filter — if the caller's speaker id
-              // isn't locked in yet, this IS the caller. Lock it now so every
-              // later segment is judged against it. Not during the opening
-              // line, though — see greetingInFlight above.
-              if (primarySpeakerId == null && segmentSpeaker != null && !greetingInFlight) {
+              // Lock the caller's speaker id — but only off a segment that is
+              // ITSELF a clean, recognized yes/no (saidYes/saidNo), not just
+              // "whichever segment happens to arrive first". A live call in a
+              // room with the TV on showed why timing alone isn't enough:
+              // greetingInFlight stops the lock from landing on the greeting's
+              // background noise, but the TV is still the loudest, most
+              // continuous thing in the room, so it can just as easily be the
+              // very NEXT accepted segment after the greeting — and once it's
+              // locked in, the caller's real answer gets silently discarded as
+              // a "mismatch" for the rest of the call (confirmed: Rachel
+              // re-asked the SMS-consent question and then never processed the
+              // real answer to it). A television is not going to happen to say
+              // a bare "yes" or "no" at the exact moment Rachel asked one; the
+              // actual caller almost certainly will. Requiring that match
+              // makes the lock a content signal, not a timing one.
+              if (primarySpeakerId == null && segmentSpeaker != null && !greetingInFlight
+                  && (saidYes(t) || saidNo(t))) {
                 primarySpeakerId = segmentSpeaker;
-                log(`primary speaker locked: ${primarySpeakerId}`);
+                log(`primary speaker locked: ${primarySpeakerId} (from "${t.slice(0, 40)}")`);
               }
             }
           }
