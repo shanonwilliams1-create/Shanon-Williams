@@ -6049,9 +6049,9 @@ export default function AttorneyDashboard() {
                   <p className="text-2xl font-extrabold text-white">$2,500<span className="text-slate-400 font-normal text-sm">/mo</span></p>
                   <p className="text-xs text-slate-500 mb-3">4-month commitment</p>
                   <button
-                    onClick={() => window.open(`${window.location.origin.replace('brantvale', 'analytics')}/dashboard?token=${attorney?.clientToken || ''}`, '_blank')}
-                    className="px-4 py-2 bg-yellow-400 text-slate-900 rounded-xl text-xs font-bold hover:bg-yellow-300 transition-colors">
-                    Activate Analytics →
+                    disabled
+                    className="px-4 py-2 bg-slate-700 text-slate-400 rounded-xl text-xs font-bold cursor-not-allowed">
+                    Coming Soon
                   </button>
                 </div>
               </div>
@@ -7060,7 +7060,17 @@ export default function AttorneyDashboard() {
         )}
 
         {/* ── Bot Fleet ── */}
-        {tab === 'fleet' && (
+        {tab === 'fleet' && (() => {
+          if (!attorney?.isOwner) {
+            return (
+              <div className="max-w-md mx-auto text-center py-20">
+                <div className="text-5xl mb-4">🤖</div>
+                <h2 className="text-lg font-bold text-gray-900 mb-2">Bot Fleet — Coming Soon</h2>
+                <p className="text-sm text-gray-500">We're still building this one out. It'll be ready soon.</p>
+              </div>
+            );
+          }
+          return (
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <div>
@@ -7455,7 +7465,8 @@ export default function AttorneyDashboard() {
               </div>
             )}
           </div>
-        )}
+          );
+        })()}
 
         {/* ── Widget settings tab ── */}
         {tab === 'widget' && (
@@ -10736,6 +10747,15 @@ export default function AttorneyDashboard() {
 
         {/* ── Max Teacher — Screen Companion ── */}
         {tab === 'teacher' && (() => {
+          if (!attorney?.isOwner) {
+            return (
+              <div className="max-w-md mx-auto text-center py-20">
+                <div className="text-5xl mb-4">👨‍🏫</div>
+                <h2 className="text-lg font-bold text-gray-900 mb-2">Max Teacher — Coming Soon</h2>
+                <p className="text-sm text-gray-500">We're still building this one out. It'll be ready soon.</p>
+              </div>
+            );
+          }
           const QUICK_TASKS = [
             { label: '📧 Sign up for a website', v: 'Help me sign up and create an account on this website' },
             { label: '🔑 Log in', v: 'Help me log in to this website' },
