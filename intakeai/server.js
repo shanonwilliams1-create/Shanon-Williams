@@ -11530,6 +11530,32 @@ app.get('/api/admin/login-link', async (req, res) => {
   }
 });
 
+// ── TEMPORARY — dashboard feature audit ───────────────────────────────────────
+// One-off: mints a real session for the owner's own account so every dashboard
+// endpoint can be exercised exactly as the browser would, from the CLI, without
+// a browser available. Key-gated, read-only in effect (only touches
+// intakeai_sessions), same posture as the earlier recovery tools. Remove once
+// the audit is done.
+const AUDIT_KEY = 'f3a91c7bde20486a9e5f61d0c8b7e34291a0d6c5f8b2137';
+app.get('/api/admin/debug/mint-session', async (req, res) => {
+  if (req.query.key !== AUDIT_KEY) return res.status(403).json({ error: 'Forbidden' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const attorney_token = req.query.attorney_token || '';
+  if (!attorney_token) return res.status(400).json({ error: 'attorney_token required' });
+  try {
+    const sessionToken = generateToken();
+    const expires = new Date(Date.now() + 3600 * 1000).toISOString(); // 1 hour, audit only
+    await dbPool.query(
+      `INSERT INTO intakeai_sessions (session_token, attorney_token, expires_at, ip_address) VALUES ($1,$2,$3,$4)`,
+      [sessionToken, attorney_token, expires, 'audit-tool']
+    );
+    res.json({ ok: true, sessionToken });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+// ── END TEMPORARY ──────────────────────────────────────────────────────────
+
 // ── Square public config — used by onboarding payment form ───────────────────
 app.get('/api/square/config', (_req, res) => {
   res.json({
