@@ -3842,6 +3842,7 @@ function setupStreamWss(wss) {
     let bargeRequested = false;      // set the moment caller speech is detected mid-speak
     let speakStartAt = 0;            // ms; a short guard so her own onset can't self-trigger
     let currentPhrase = '';          // Rachel's current line, normalized, space-padded — to reject her own echo
+    let primarySpeakerId = null;     // Deepgram diarization speaker id locked to THE CALLER — see below
 
     const log = (msg) => console.log(`[stream:${(callSid || '??????').slice(-6)}] ${msg}`);
 
@@ -3857,10 +3858,18 @@ function setupStreamWss(wss) {
       const dgLang = session?.lang === 'es' ? 'es' : 'en-US';
       const params = new URLSearchParams({
         encoding: 'mulaw', sample_rate: '8000', channels: '1',
-        model: 'nova-2', language: dgLang,
+        // nova-2-phonecall (not plain nova-2) — trained on 8kHz/mulaw telephony
+        // audio, same format this stream carries. Already used successfully
+        // elsewhere in this file for recording transcription (see ~L370);
+        // materially better at pulling real speech out of phone-line noise.
+        model: 'nova-2-phonecall', language: dgLang,
         // interim_results is ON for barge-in: we need the caller's first words
         // while Rachel is still talking, not only at the endpoint.
         smart_format: 'true', endpointing: '700', interim_results: 'true',
+        // Per-word speaker id (msg.channel.alternatives[0].words[].speaker),
+        // stable for the life of this connection — used below to lock onto
+        // the caller and filter out TV/background-voice crosstalk.
+        diarize_model: 'latest',
       });
       const dg = new WsClient(`wss://api.deepgram.com/v1/listen?${params}`, {
         headers: { Authorization: `Token ${DEEPGRAM_API_KEY}` },
@@ -3906,13 +3915,39 @@ function setupStreamWss(wss) {
           // yes/no is swallowed and they have to repeat themselves.
           const selfEcho = speaking && allHers && (words.length >= 2 || !msg.is_final);
 
+          // ── Diarization speaker lock ─────────────────────────────────────────
+          // Deepgram tags each word with a speaker id (diarize_model=latest, set
+          // above), stable for the life of this call's connection. The first
+          // segment WE ACCEPT as real content locks in which speaker id is THE
+          // CALLER; every later segment attributed to a different speaker — a TV,
+          // someone else talking near the phone — is filtered out exactly like a
+          // low-confidence guess: no transcript, no barge-in. Majority vote across
+          // the segment's own words, since a segment can occasionally straddle a
+          // speaker change. `null` (no diarization data yet, or a fully-filtered
+          // segment) means "unknown" and is never treated as a mismatch — this
+          // fails open, same posture as every other filter here.
+          const segWords = msg.channel?.alternatives?.[0]?.words || [];
+          let segmentSpeaker = null;
+          if (segWords.length) {
+            const counts = new Map();
+            for (const w of segWords) {
+              if (typeof w.speaker !== 'number') continue;
+              counts.set(w.speaker, (counts.get(w.speaker) || 0) + 1);
+            }
+            let best = -1;
+            for (const [id, n] of counts) if (n > best) { best = n; segmentSpeaker = id; }
+          }
+          const speakerMismatch = msg.is_final && segmentSpeaker != null
+            && primarySpeakerId != null && segmentSpeaker !== primarySpeakerId;
+
           // Only worth logging when there's actual content being thrown away —
           // Deepgram reports plenty of zero-confidence EMPTY results for
           // ordinary background silence, and logging every one of those drowns
           // out the cases that actually matter for debugging.
           if (lowConfidence && t) log(`ignoring low-confidence transcript (${confidence.toFixed(2)}): "${t.slice(0, 40)}"`);
+          if (speakerMismatch && t) log(`ignoring speaker mismatch (speaker ${segmentSpeaker} != primary ${primarySpeakerId}): "${t.slice(0, 40)}"`);
 
-          if (!selfEcho && !lowConfidence) {
+          if (!selfEcho && !lowConfidence && !speakerMismatch) {
             // ── Barge-in ──────────────────────────────────────────────────────
             // Fire on a CONFIDENT, finalized segment (is_final) of at least two
             // words past a short onset guard. This used to also fire on bare
@@ -3954,7 +3989,16 @@ function setupStreamWss(wss) {
             // still-playing greeting short to ask "yes or no?" again. That's the
             // greeting appearing to skip straight to the consent question.
             const isFiller = /^(uh+|um+|hm+|erm+|ah+|oh+|mm+)\.?$/i.test(t);
-            if (t && msg.is_final && !isFiller) pendingTranscript += (pendingTranscript ? ' ' : '') + t;
+            if (t && msg.is_final && !isFiller) {
+              pendingTranscript += (pendingTranscript ? ' ' : '') + t;
+              // This segment passed every filter — if the caller's speaker id
+              // isn't locked in yet, this IS the caller. Lock it now so every
+              // later segment is judged against it.
+              if (primarySpeakerId == null && segmentSpeaker != null) {
+                primarySpeakerId = segmentSpeaker;
+                log(`primary speaker locked: ${primarySpeakerId}`);
+              }
+            }
           }
 
           if (msg.speech_final && pendingTranscript.trim() && !processing) {
@@ -3986,7 +4030,8 @@ function setupStreamWss(wss) {
     // the Dollar Store." — both real, unrelated conversation, confirmed from a
     // live call), so this alone won't catch loud/clear background speech — only
     // mumbled or distant audio the model itself is uncertain about. It's a first
-    // layer, not a complete fix; see the diarization note where this is used.
+    // layer, not a complete fix — the diarization speaker lock above (see
+    // `primarySpeakerId`) is what catches loud/clear background speech.
     const MIN_CONFIDENCE = 0.6;
 
     // Direct-connect code tuning — see the `dtmf` handler below.
