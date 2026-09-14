@@ -8781,7 +8781,14 @@ async function saveLead(leadData) {
     const targets = leadData.preferred_attorney
       ? attorneys.filter(a => a.name?.toLowerCase().includes(leadData.preferred_attorney.toLowerCase()))
       : eligible;
-    const alertList = targets.length > 0 ? targets : eligible.slice(0, 1);
+    // Second fallback here used to be eligible.slice(0,1) — but if EVERY
+    // attorney on the lead is role-excluded (e.g. a solo practice whose one
+    // attorney is managing_partner), eligible is itself empty, so that
+    // fallback silently resolved to nobody. No alert ever went out and
+    // nothing in the logs said why. Falling back to the raw, unfiltered
+    // attorneys list guarantees someone gets notified whenever there's at
+    // least one attorney on file — wrong-role-but-notified beats silent.
+    const alertList = targets.length > 0 ? targets : (eligible.length > 0 ? eligible.slice(0, 1) : attorneys.slice(0, 1));
 
     // Call log only tracks the FIRST successful alert of each kind — that's the
     // number that matters for "how fast did someone get notified," and it keeps
