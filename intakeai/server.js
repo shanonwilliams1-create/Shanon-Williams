@@ -540,6 +540,13 @@ async function verifyPassword(plain, stored) {
 function generateToken(bytes = 32) {
   return randomBytes(bytes).toString('hex');
 }
+// Shared expiry for every password set/reset link — invites and forgot-password
+// requests alike, so there's one policy to reason about instead of several
+// endpoints each picking their own window.
+const PASSWORD_RESET_EXPIRY_MS = 7 * 24 * 3600 * 1000; // 7 days
+function newResetExpiry() {
+  return new Date(Date.now() + PASSWORD_RESET_EXPIRY_MS).toISOString();
+}
 function generate6() {
   return String(Math.floor(100000 + Math.random() * 900000));
 }
@@ -1357,7 +1364,7 @@ app.post('/api/intake/sales/message', chatRateLimit, async (req, res) => {
     const token      = generateToken(16);
     const attyToken  = generateToken(16);
     const resetToken = generateToken();
-    const resetExp   = new Date(Date.now() + 48 * 3600 * 1000).toISOString();
+    const resetExp   = newResetExpiry();
     session.clientToken = token;
 
     if (dbPool) {
@@ -1422,7 +1429,7 @@ app.post('/api/intake/sales/message', chatRateLimit, async (req, res) => {
           <div style="margin:16px 0;text-align:center">
             <a href="${loginUrl}" style="display:inline-block;background:#7c3aed;color:white;padding:14px 32px;border-radius:10px;text-decoration:none;font-weight:700;font-size:15px">Set My Password →</a>
           </div>
-          <p style="font-size:12px;color:#9ca3af">Link expires in 48 hours.</p>
+          <p style="font-size:12px;color:#9ca3af">Link expires in 7 days.</p>
         </div>
       </div>`;
       await sendHtmlEmail(session.email, `Brantvale — ${session.firmName} is live!`, html,
@@ -9383,7 +9390,7 @@ app.post('/api/onboarding/save', async (req, res) => {
         );
         // Create dashboard login account
         const resetToken   = generateToken();
-        const resetExpires = new Date(Date.now() + 48 * 3600 * 1000).toISOString();
+        const resetExpires = newResetExpiry();
         await dbPool.query(
           `INSERT INTO intakeai_attorney_accounts (attorney_token, reset_token, reset_expires) VALUES ($1,$2,$3)
            ON CONFLICT (attorney_token) DO UPDATE SET reset_token=$2, reset_expires=$3`,
@@ -9408,7 +9415,7 @@ app.post('/api/onboarding/save', async (req, res) => {
     <div style="margin:24px 0;text-align:center">
       <a href="${APP}/attorney/set-password?token=${resetToken}" style="display:inline-block;background:#7c3aed;color:white;padding:14px 32px;border-radius:10px;text-decoration:none;font-weight:700;font-size:15px">Set My Password →</a>
     </div>
-    <p style="font-size:12px;color:#9ca3af">This link expires in 48 hours. If it expires, contact your firm administrator.</p>
+    <p style="font-size:12px;color:#9ca3af">This link expires in 7 days. If it expires, you can request a new one from the sign-in page.</p>
     ${i === 0 ? `<hr style="border:none;border-top:1px solid #f3f4f6;margin:20px 0">
     <p style="font-size:13px;font-weight:600;color:#374151">Your Status Page</p>
     <p style="font-size:13px;color:#6b7280">Bookmark this on your phone — tap it to set yourself Available, In Court, or Out of Office:</p>
@@ -10099,7 +10106,7 @@ app.get('/api/attorney/get-setup-link', async (req, res) => {
     if (!rows.length) return res.status(404).json({ error: 'No account found for that email' });
     const { attorney_token } = rows[0];
     const resetToken   = generateToken();
-    const resetExpires = new Date(Date.now() + 48 * 3600 * 1000).toISOString();
+    const resetExpires = newResetExpiry();
     await dbPool.query(
       `INSERT INTO intakeai_attorney_accounts (attorney_token, reset_token, reset_expires)
        VALUES ($1,$2,$3)
@@ -10138,7 +10145,7 @@ app.post('/api/attorney/resend-setup', async (req, res) => {
     const atty = rows[0];
 
     const resetToken   = generateToken();
-    const resetExpires = new Date(Date.now() + 48 * 3600 * 1000).toISOString();
+    const resetExpires = newResetExpiry();
     await dbPool.query(
       `INSERT INTO intakeai_attorney_accounts (attorney_token, reset_token, reset_expires)
        VALUES ($1,$2,$3)
@@ -10150,12 +10157,12 @@ app.post('/api/attorney/resend-setup', async (req, res) => {
     const setupUrl = `${APP}/attorney/set-password?token=${resetToken}`;
     await sendHtmlEmail(
       atty.email,
-      `Set your Max password`,
+      `Set your Brantvale password`,
       `<p>Hi ${atty.name || 'there'},</p>
-       <p>Here is your password setup link for <strong>Max</strong> (${atty.firm_name || 'your firm'}):</p>
+       <p>Here is your password setup link for <strong>Brantvale</strong> (${atty.firm_name || 'your firm'}):</p>
        <p><a href="${setupUrl}" style="display:inline-block;background:#7c3aed;color:white;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:700">Set My Password →</a></p>
-       <p style="color:#6b7280;font-size:13px">Link expires in 48 hours. If you didn't request this, ignore it.</p>`,
-      `Set your Max password\n\n${setupUrl}\n\nLink expires in 48 hours.`
+       <p style="color:#6b7280;font-size:13px">Link expires in 7 days. If you didn't request this, ignore it.</p>`,
+      `Set your Brantvale password\n\n${setupUrl}\n\nLink expires in 7 days.`
     );
   } catch (e) {
     console.error('[resend-setup]', e.message);
@@ -10219,22 +10226,27 @@ app.post('/api/attorney/resend-2fa-email', async (req, res) => {
   }
 });
 
-// POST /api/attorney/request-reset — generate a reset link (always returned in response; also emails if SendGrid available)
+// POST /api/attorney/request-reset — email a reset link (used for both "forgot
+// password" and "my invite link expired"). The response is IDENTICAL whether
+// or not the email matches an account, and never includes the token or the
+// link itself — only the account's own inbox ever sees a working reset URL.
+// This used to return resetUrl straight in the JSON response as a "for
+// convenience" fallback, which meant anyone who knew an attorney's email
+// address could take over the account with no access to that inbox at all.
 app.post('/api/attorney/request-reset', async (req, res) => {
   const { email } = req.body || {};
   if (!email) return res.status(400).json({ error: 'Email required' });
   if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const genericOk = { ok: true, message: 'If that email is in our system, a reset link was sent.' };
   try {
     const { rows: attyRows } = await dbPool.query(
       `SELECT * FROM intakeai_attorneys WHERE LOWER(email)=LOWER($1)`, [email]
     );
-    if (!attyRows.length) {
-      // Don't reveal whether email exists — return generic success
-      return res.json({ ok: true, message: 'If that email is in our system, a reset link was sent.' });
-    }
+    if (!attyRows.length) return res.json(genericOk);
+
     const atty = attyRows[0];
     const resetToken   = generateToken();
-    const resetExpires = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+    const resetExpires = newResetExpiry();
     await dbPool.query(
       `INSERT INTO intakeai_attorney_accounts (attorney_token, reset_token, reset_expires)
        VALUES ($1,$2,$3)
@@ -10244,30 +10256,26 @@ app.post('/api/attorney/request-reset', async (req, res) => {
     const APP = process.env.APP_URL || `https://${process.env.RAILWAY_PUBLIC_DOMAIN || 'localhost:3000'}`;
     const resetUrl = `${APP}/attorney/set-password?token=${resetToken}`;
 
-    // Try to send email — but always return the URL so the owner can access it directly
-    if (emailConfigured()) {
-      sendHtmlEmail(
-        email,
-        'Brantvale — Reset your password',
-        `<div style="font-family:-apple-system,sans-serif;max-width:500px;margin:32px auto">
-          <div style="background:#7c3aed;padding:24px 28px;border-radius:12px 12px 0 0">
-            <p style="color:#fff;font-size:16px;font-weight:700;margin:0">⚖️ Brantvale — Password Reset</p>
+    sendHtmlEmail(
+      email,
+      'Brantvale — Reset your password',
+      `<div style="font-family:-apple-system,sans-serif;max-width:500px;margin:32px auto">
+        <div style="background:#7c3aed;padding:24px 28px;border-radius:12px 12px 0 0">
+          <p style="color:#fff;font-size:16px;font-weight:700;margin:0">⚖️ Brantvale — Password Reset</p>
+        </div>
+        <div style="padding:28px;border:1px solid #e5e7eb;border-top:none;border-radius:0 0 12px 12px">
+          <p style="color:#111827;font-size:15px">Hi ${atty.name || 'there'},</p>
+          <p style="color:#374151;font-size:14px">Click below to set a new password. This link expires in 7 days.</p>
+          <div style="margin:24px 0;text-align:center">
+            <a href="${resetUrl}" style="background:#7c3aed;color:#fff;padding:14px 28px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px">Reset My Password →</a>
           </div>
-          <div style="padding:28px;border:1px solid #e5e7eb;border-top:none;border-radius:0 0 12px 12px">
-            <p style="color:#111827;font-size:15px">Hi ${atty.name || 'there'},</p>
-            <p style="color:#374151;font-size:14px">Click below to reset your password. This link expires in 24 hours.</p>
-            <div style="margin:24px 0;text-align:center">
-              <a href="${resetUrl}" style="background:#7c3aed;color:#fff;padding:14px 28px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px">Reset My Password →</a>
-            </div>
-            <p style="color:#9ca3af;font-size:12px">If you didn't request this, ignore this email.</p>
-          </div>
-        </div>`,
-        `Reset your Brantvale password: ${resetUrl}`
-      ).catch(e => console.error('Reset email error:', e.message));
-    }
+          <p style="color:#9ca3af;font-size:12px">If you didn't request this, ignore this email — your password stays unchanged.</p>
+        </div>
+      </div>`,
+      `Reset your Brantvale password: ${resetUrl}`
+    ).catch(e => console.error('Reset email error:', e.message));
 
-    // Always return the URL — useful when email isn't configured
-    res.json({ ok: true, resetUrl, message: 'Reset link generated. If email is configured, check your inbox too.' });
+    res.json(genericOk);
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -10749,14 +10757,45 @@ app.post('/api/firm/attorneys', requireAttorneyAuth, async (req, res) => {
        JSON.stringify(specializations), bio, calendarUrl || null]
     );
 
-    // Create dashboard login account
+    // Create dashboard login account + send the password-setup invite. This
+    // endpoint used to generate the reset token and stop — no email, no link
+    // handed back either, so an attorney added this way had no way to ever
+    // set a password and sign in.
     const resetToken   = generateToken();
-    const resetExpires = new Date(Date.now() + 48 * 3600 * 1000).toISOString();
+    const resetExpires = newResetExpiry();
     await dbPool.query(
       `INSERT INTO intakeai_attorney_accounts (attorney_token, reset_token, reset_expires)
        VALUES ($1,$2,$3) ON CONFLICT (attorney_token) DO UPDATE SET reset_token=$2, reset_expires=$3`,
       [attyToken, resetToken, resetExpires]
     );
+    if (email) {
+      const APP = process.env.APP_URL || 'https://www.brantvale.com';
+      const setupUrl = `${APP}/attorney/set-password?token=${resetToken}`;
+      const { rows: firmRows } = await dbPool.query(
+        `SELECT firm_name FROM intakeai_clients WHERE client_token=$1`, [clientToken]
+      ).catch(() => ({ rows: [] }));
+      const firmName = firmRows[0]?.firm_name || 'your firm';
+      sendHtmlEmail(
+        email,
+        `Welcome to Brantvale — Set your password`,
+        `<div style="font-family:-apple-system,sans-serif;max-width:520px;margin:32px auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08)">
+  <div style="background:linear-gradient(135deg,#7c3aed,#6d28d9);padding:28px 32px">
+    <div style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600">⚖️ BRANTVALE</div>
+    <h2 style="color:#fff;margin:8px 0 4px;font-size:20px">Welcome to Brantvale, ${name}!</h2>
+    <p style="color:rgba(255,255,255,.8);margin:0;font-size:14px">${firmName}</p>
+  </div>
+  <div style="padding:28px 32px">
+    <p style="font-size:15px;color:#111827">You've been added to your firm's Brantvale account.</p>
+    <p style="color:#374151;font-size:14px;line-height:1.6">Click below to set your password and access your attorney dashboard.</p>
+    <div style="margin:24px 0;text-align:center">
+      <a href="${setupUrl}" style="display:inline-block;background:#7c3aed;color:white;padding:14px 32px;border-radius:10px;text-decoration:none;font-weight:700;font-size:15px">Set My Password →</a>
+    </div>
+    <p style="font-size:12px;color:#9ca3af">This link expires in 7 days. If it expires, you can request a new one from the sign-in page.</p>
+  </div>
+</div>`,
+        `Welcome to Brantvale! Set your password here: ${setupUrl}`,
+      ).catch(e => console.error('Attorney invite email error:', e.message));
+    }
 
     res.status(201).json({ success: true, attorney_token: attyToken, name });
   } catch (e) {
@@ -11317,9 +11356,9 @@ app.get('/api/admin/login-link', async (req, res) => {
     if (!attyRows.length) return res.status(404).json({ error: `No attorney found with email: ${email}` });
     const atty = attyRows[0];
 
-    // Generate a fresh reset token (48-hour expiry)
+    // Generate a fresh reset token
     const resetToken   = generateToken();
-    const resetExpires = new Date(Date.now() + 48 * 3600 * 1000).toISOString();
+    const resetExpires = newResetExpiry();
     await dbPool.query(
       `INSERT INTO intakeai_attorney_accounts (attorney_token, reset_token, reset_expires)
        VALUES ($1,$2,$3)
@@ -11335,7 +11374,7 @@ app.get('/api/admin/login-link', async (req, res) => {
       firm: atty.firm_name,
       plan: atty.plan,
       setup_url: setupUrl,
-      instructions: 'Open setup_url in your browser to set your password and log in. Link expires in 48 hours.',
+      instructions: 'Open setup_url in your browser to set your password and log in. Link expires in 7 days.',
     });
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -18618,7 +18657,7 @@ app.post('/api/widget-signup', async (req, res) => {
   const token       = generateToken(16);
   const attyToken   = generateToken(16);
   const resetToken  = generateToken();
-  const resetExpires = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString();
+  const resetExpires = newResetExpiry();
 
   if (dbPool) {
     try {
