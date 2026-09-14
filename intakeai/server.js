@@ -5501,18 +5501,22 @@ app.post('/api/phone/test', (req, res) => {
   );
 });
 
+// ?number=+18302228140 targets a specific Twilio number instead of TWILIO_FROM
+// — this account has more than one number, and TWILIO_FROM isn't necessarily
+// the one callers actually dial.
 app.get('/api/setup-webhook', async (req, res) => {
   if (!TWILIO_SID || !TWILIO_TOKEN || !TWILIO_FROM) return res.status(500).json({ error: 'Twilio env vars not set' });
 
-  const base      = process.env.APP_URL || `https://${req.get('host')}`;
-  const voiceUrl  = `${base}/api/phone/inbound`;
-  const statusUrl = `${base}/api/phone/call-status`;
-  const smsUrl    = `${base}/api/sms/inbound`;
+  const base       = process.env.APP_URL || `https://${req.get('host')}`;
+  const voiceUrl   = `${base}/api/phone/inbound`;
+  const statusUrl  = `${base}/api/phone/call-status`;
+  const smsUrl     = `${base}/api/sms/inbound`;
+  const targetFrom = (req.query.number || TWILIO_FROM).trim();
 
   try {
-    const listData = await twilioRequest('GET', `/2010-04-01/Accounts/${TWILIO_SID}/IncomingPhoneNumbers.json?PhoneNumber=${encodeURIComponent(TWILIO_FROM)}`, null);
+    const listData = await twilioRequest('GET', `/2010-04-01/Accounts/${TWILIO_SID}/IncomingPhoneNumbers.json?PhoneNumber=${encodeURIComponent(targetFrom)}`, null);
     const pn = listData?.incoming_phone_numbers?.[0];
-    if (!pn) return res.status(404).json({ error: 'Phone number not found', from: TWILIO_FROM });
+    if (!pn) return res.status(404).json({ error: 'Phone number not found', from: targetFrom });
 
     const updated = await twilioRequest('POST', `/2010-04-01/Accounts/${TWILIO_SID}/IncomingPhoneNumbers/${pn.sid}.json`, {
       VoiceUrl: voiceUrl, VoiceMethod: 'POST',
