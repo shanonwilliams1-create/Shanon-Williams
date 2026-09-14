@@ -4292,6 +4292,18 @@ function setupStreamWss(wss) {
           }
           log(`firm="${session.firmName || '(none)'}" open=${session.officeOpen} attorneys=${session.attorneys.length}`);
 
+          // The call_log row was inserted at /api/phone/inbound with whatever
+          // client_token the webhook URL carried — null for a no-token call.
+          // Now that an attorney has actually been resolved (real token, or the
+          // owner-phone fallback above), backfill the row to that attorney's
+          // real client_token. Without this, every no-token/demo-line call sits
+          // in the log with client_token=null forever, and the dashboard's Call
+          // Log tab — which filters by the logged-in attorney's own client_token
+          // — never matches it, so those calls are invisible there even though
+          // they're saved and even though the lead alert itself goes out fine.
+          const resolvedClientToken = session.attorneys?.[0]?.client_token;
+          if (resolvedClientToken) updateCallLog(callSid, { client_token: resolvedClientToken });
+
           // Connect Deepgram while greeting fetches
           dgWs = initDeepgram();
 
@@ -9816,7 +9828,13 @@ app.get('/api/attorney/me', requireAttorneyAuth, async (req, res) => {
     ).catch(() => ({ rows: [] }));
     if (rows[0]) firm = rows[0];
   }
-  res.json({ ...req.attorney, firmName: firm.firm_name, plan: firm.plan, subscriptionStatus: firm.subscription_status, trialEndsAt: firm.trial_ends_at });
+  // Identifies Brantvale's own account (matched by phone, the same signal
+  // already used to resolve the no-token demo line to a real attorney row —
+  // see the owner-phone lookup in the media-stream start handler). Lets the
+  // dashboard show internal-only tools, like the client-onboarding reference
+  // checklist, to Shanon without exposing them to any real client's login.
+  const isOwner = !!(req.attorney.phone && OWNER_PHONE && normalizePhone(req.attorney.phone) === normalizePhone(OWNER_PHONE));
+  res.json({ ...req.attorney, firmName: firm.firm_name, plan: firm.plan, subscriptionStatus: firm.subscription_status, trialEndsAt: firm.trial_ends_at, isOwner });
 });
 
 // GET /api/attorney/phone-settings — Rachel phone config for this firm

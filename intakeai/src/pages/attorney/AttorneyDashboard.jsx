@@ -1246,10 +1246,10 @@ export default function AttorneyDashboard() {
       if (res.status === 401) { nav('/attorney/login'); return; }
       const data = await res.json();
       setAttorney(data);
-      // Show onboarding wizard for starter attorneys who haven't seen it yet
-      if (data.plan === 'starter' && !localStorage.getItem('onboarding_done')) {
-        setShowWizard(true);
-      }
+      // The self-serve setup wizard no longer auto-shows to clients — onboarding
+      // is handled directly by Brantvale now, not self-serve. StarterOnboarding
+      // and its content are kept in the codebase as a reference checklist, just
+      // not wired into anything a client's own login can trigger.
     } catch {
       nav('/attorney/login');
     }
@@ -1286,7 +1286,6 @@ export default function AttorneyDashboard() {
   }, [dnd]);
 
   const dismissWizard = useCallback(() => {
-    localStorage.setItem('onboarding_done', '1');
     setShowWizard(false);
   }, []);
 
@@ -5288,10 +5287,10 @@ export default function AttorneyDashboard() {
                 </div>
               ))}
             </div>
-            {attorney.plan === 'starter' && !showWizard && (
-              <button onClick={() => { localStorage.removeItem('onboarding_done'); setShowWizard(true); }}
+            {attorney.isOwner && !showWizard && (
+              <button onClick={() => setShowWizard(true)}
                 className="mb-4 text-xs text-violet-500 hover:text-violet-700 flex items-center gap-1 transition-colors">
-                <BookOpen size={12} /> Setup guide
+                <BookOpen size={12} /> Client onboarding checklist (internal reference)
               </button>
             )}
           </>
