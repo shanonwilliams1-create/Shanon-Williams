@@ -141,7 +141,7 @@ export default function WidgetSignupPage() {
         if (attempt < 5) {
           setTimeout(() => fireWidgetActivate(clientToken, attempt + 1), attempt * 2000);
         } else {
-          setActivateError('Payment verification is taking longer than expected. Your widget is ready — check your email shortly or contact sales@brantvale.com.');
+          setActivateError('Payment verification is taking longer than expected. Your widget is ready — check your email shortly or contact hello@brantvale.com.');
           setActivating(false);
         }
       } else {

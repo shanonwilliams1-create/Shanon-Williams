@@ -84,7 +84,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = process.env.PORT || 3000;
 const NOTIFY_EMAIL   = process.env.NOTIFY_EMAIL || process.env.OWNER_EMAIL || process.env.SALES_EMAIL || 'hello@brantvale.com';
-const SUPPORT_EMAIL  = process.env.SUPPORT_EMAIL  || 'support@brantvale.com';
+const SUPPORT_EMAIL  = process.env.SUPPORT_EMAIL  || 'hello@brantvale.com';
 const SUPPORT_PHONE  = process.env.SUPPORT_PHONE  || '+15126768893';
 const OWNER_PHONE    = process.env.OWNER_PHONE    || '+15126768893';
 const OWNER_NAME     = process.env.OWNER_NAME     || 'Shanon';
@@ -1468,8 +1468,8 @@ app.post('/api/intake/sales/message', chatRateLimit, async (req, res) => {
 
     const reply = isEnterprise
       ? (session.lang === 'es'
-          ? `✅ ¡Recibido, ${session.attorneyName}!\n\n${session.preferredTime ? `Hemos anotado su preferencia: ${session.preferredTime}.` : ''} Nuestro equipo se pondrá en contacto con usted en un plazo de un día hábil para confirmar la consulta. En esa llamada analizaremos las necesidades de su firma y le proporcionaremos los precios personalizados.\n\nTambién puede escribirnos directamente a sales@brantvale.com. Recibirá un correo de confirmación en ${session.email}.`
-          : `✅ Got it, ${session.attorneyName}!\n\n${session.preferredTime ? `We've noted your preferred time: ${session.preferredTime}.` : ''} Our team will reach out within one business day to confirm the consultation — pricing and configuration will be covered on that call.\n\nYou can also email us anytime at sales@brantvale.com. A confirmation is on its way to ${session.email}.`)
+          ? `✅ ¡Recibido, ${session.attorneyName}!\n\n${session.preferredTime ? `Hemos anotado su preferencia: ${session.preferredTime}.` : ''} Nuestro equipo se pondrá en contacto con usted en un plazo de un día hábil para confirmar la consulta. En esa llamada analizaremos las necesidades de su firma y le proporcionaremos los precios personalizados.\n\nTambién puede escribirnos directamente a hello@brantvale.com. Recibirá un correo de confirmación en ${session.email}.`
+          : `✅ Got it, ${session.attorneyName}!\n\n${session.preferredTime ? `We've noted your preferred time: ${session.preferredTime}.` : ''} Our team will reach out within one business day to confirm the consultation — pricing and configuration will be covered on that call.\n\nYou can also email us anytime at hello@brantvale.com. A confirmation is on its way to ${session.email}.`)
       : (session.lang === 'es'
           ? `🎉 ¡${session.firmName} ya está en vivo en Brantvale!\n\nSu código de incrustación está listo — péguelo antes de la etiqueta </body> en su sitio web. También se lo enviamos a ${session.email} junto con su enlace de acceso.\n\n¡Empiece a recibir clientes potenciales esta noche!`
           : `🎉 ${session.firmName} is live on Brantvale!\n\nYour embed code is ready — paste it before the </body> tag on your website. We also sent it to ${session.email} along with your login link.\n\nStart getting leads tonight.`);
@@ -11075,7 +11075,7 @@ const PLANS = {
       'Enterprise Security',
     ],
     features_footer: 'Custom features and pricing require a consultation.',
-    sales_email: 'sales@brantvale.com',
+    sales_email: 'hello@brantvale.com',
     storage_notice: [
       'Enterprise firms generate significant data volume. Database storage costs are the firm\'s responsibility and are billed at cost based on actual usage — Brantvale does not mark up storage.',
       'Your dedicated account manager will review storage projections during onboarding and advise on capacity planning.',
@@ -11387,142 +11387,6 @@ app.get('/api/admin/login-link', async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
-
-// ── TEMPORARY — one-off account-recovery tools ────────────────────────────────
-// Added to unstick a lockout where login-by-email found nothing for an owner
-// account that should exist (likely one of several duplicate attorney rows
-// sharing the owner's phone number, with the wrong/blank email on the row
-// that's actually being matched). Both are gated by a hardcoded one-time key
-// only used to run this fix by hand, not meant to stay in the codebase —
-// remove this whole block once the account is confirmed working again.
-const TEMP_ADMIN_KEY = '1032b453214da489e080a4e7566fc381ce5db20a9b210ecd';
-
-// GET /api/admin/debug/attorneys-by-phone?key=...&phone=5126768893
-// Read-only: shows every attorney row matching a phone number (last 10
-// digits), plus whether each has a password set / pending reset, so the
-// right row can be identified without guessing from email alone.
-app.get('/api/admin/debug/attorneys-by-phone', async (req, res) => {
-  if (req.query.key !== TEMP_ADMIN_KEY) return res.status(403).json({ error: 'Forbidden' });
-  if (!dbPool) return res.status(503).json({ error: 'No database' });
-  const phone = normalizePhone(req.query.phone || '');
-  if (!phone) return res.status(400).json({ error: 'phone required' });
-  try {
-    const { rows } = await dbPool.query(
-      `SELECT a.id, a.attorney_token, a.client_token, a.name, a.email, a.phone, a.role,
-              a.active, a.bypass_code,
-              acc.password_hash IS NOT NULL AS has_password,
-              acc.reset_token IS NOT NULL AS has_pending_reset,
-              acc.reset_expires
-       FROM intakeai_attorneys a
-       LEFT JOIN intakeai_attorney_accounts acc ON acc.attorney_token = a.attorney_token
-       WHERE RIGHT(REGEXP_REPLACE(a.phone, '\\D', '', 'g'), 10) = $1
-       ORDER BY a.id DESC`,
-      [phone]
-    );
-    res.json({ ok: true, count: rows.length, rows });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-// POST /api/admin/debug/fix-and-invite?key=...  body: { attorney_token, email }
-// Corrects the stored email on a specific attorney row (so login-by-email
-// works afterward, not just this one invite) and sends the real Resend
-// welcome/setup-password email to it — same email the normal invite flow
-// sends, just targeted by attorney_token instead of a (possibly wrong)
-// email lookup.
-app.post('/api/admin/debug/fix-and-invite', async (req, res) => {
-  if (req.query.key !== TEMP_ADMIN_KEY) return res.status(403).json({ error: 'Forbidden' });
-  if (!dbPool) return res.status(503).json({ error: 'No database' });
-  const { attorney_token, email } = req.body || {};
-  if (!attorney_token || !email) return res.status(400).json({ error: 'attorney_token and email required' });
-  try {
-    const { rows: attyRows } = await dbPool.query(
-      `UPDATE intakeai_attorneys SET email=$1 WHERE attorney_token=$2 RETURNING attorney_token, name, client_token`,
-      [email, attorney_token]
-    );
-    if (!attyRows.length) return res.status(404).json({ error: 'No attorney with that token' });
-    const atty = attyRows[0];
-    const { rows: firmRows } = await dbPool.query(
-      `SELECT firm_name FROM intakeai_clients WHERE client_token=$1`, [atty.client_token]
-    ).catch(() => ({ rows: [] }));
-    const firmName = firmRows[0]?.firm_name || 'your firm';
-
-    const resetToken   = generateToken();
-    const resetExpires = newResetExpiry();
-    await dbPool.query(
-      `INSERT INTO intakeai_attorney_accounts (attorney_token, reset_token, reset_expires)
-       VALUES ($1,$2,$3)
-       ON CONFLICT (attorney_token) DO UPDATE SET reset_token=$2, reset_expires=$3`,
-      [attorney_token, resetToken, resetExpires]
-    );
-    const APP = process.env.APP_URL || 'https://www.brantvale.com';
-    const setupUrl = `${APP}/attorney/set-password?token=${resetToken}`;
-    const emailSent = await sendHtmlEmail(
-      email,
-      `Set your Brantvale password`,
-      `<div style="font-family:-apple-system,sans-serif;max-width:520px;margin:32px auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08)">
-  <div style="background:linear-gradient(135deg,#7c3aed,#6d28d9);padding:28px 32px">
-    <div style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600">⚖️ BRANTVALE</div>
-    <h2 style="color:#fff;margin:8px 0 4px;font-size:20px">Set your password, ${atty.name || 'there'}</h2>
-    <p style="color:rgba(255,255,255,.8);margin:0;font-size:14px">${firmName}</p>
-  </div>
-  <div style="padding:28px 32px">
-    <p style="color:#374151;font-size:14px;line-height:1.6">Click below to set your password and access your attorney dashboard.</p>
-    <div style="margin:24px 0;text-align:center">
-      <a href="${setupUrl}" style="display:inline-block;background:#7c3aed;color:white;padding:14px 32px;border-radius:10px;text-decoration:none;font-weight:700;font-size:15px">Set My Password →</a>
-    </div>
-    <p style="font-size:12px;color:#9ca3af">This link expires in 7 days.</p>
-  </div>
-</div>`,
-      `Set your Brantvale password: ${setupUrl}`,
-    );
-    res.json({ ok: true, emailSent, attorney_token, email });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-// POST /api/admin/debug/make-firm-admin?key=...  body: { attorney_token }
-// is_firm_admin defaults to FALSE and can normally only be granted by an
-// existing admin — a chicken-and-egg problem for a row that's never had one.
-// One-off grant so the account can see admin-only dashboard tools.
-app.post('/api/admin/debug/make-firm-admin', async (req, res) => {
-  if (req.query.key !== TEMP_ADMIN_KEY) return res.status(403).json({ error: 'Forbidden' });
-  if (!dbPool) return res.status(503).json({ error: 'No database' });
-  const { attorney_token } = req.body || {};
-  if (!attorney_token) return res.status(400).json({ error: 'attorney_token required' });
-  try {
-    const { rows } = await dbPool.query(
-      `UPDATE intakeai_attorneys SET is_firm_admin=TRUE WHERE attorney_token=$1 RETURNING attorney_token, name, is_firm_admin`,
-      [attorney_token]
-    );
-    if (!rows.length) return res.status(404).json({ error: 'No attorney with that token' });
-    res.json({ ok: true, ...rows[0] });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-// POST /api/admin/debug/set-plan?key=...  body: { client_token, plan }
-// The "Enterprise" dashboard tab (where the new Invite Attorney button lives)
-// only renders for attorney.plan === 'enterprise' || 'custom' — a separate
-// gate from is_firm_admin. One-off so the owner's own test firm can see it.
-app.post('/api/admin/debug/set-plan', async (req, res) => {
-  if (req.query.key !== TEMP_ADMIN_KEY) return res.status(403).json({ error: 'Forbidden' });
-  if (!dbPool) return res.status(503).json({ error: 'No database' });
-  const { client_token, plan } = req.body || {};
-  if (!client_token || !plan) return res.status(400).json({ error: 'client_token and plan required' });
-  try {
-    const { rows } = await dbPool.query(
-      `UPDATE intakeai_clients SET plan=$1 WHERE client_token=$2 RETURNING client_token, firm_name, plan`,
-      [plan, client_token]
-    );
-    if (!rows.length) return res.status(404).json({ error: 'No client with that token' });
-    res.json({ ok: true, ...rows[0] });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-// ── END TEMPORARY ──────────────────────────────────────────────────────────
 
 // ── Square public config — used by onboarding payment form ───────────────────
 app.get('/api/square/config', (_req, res) => {
@@ -12091,7 +11955,7 @@ app.post('/api/billing/update-payment', requireAttorneyAuth, async (req, res) =>
       // Square doesn't have a hosted card-update page via API; direct to Square's customer card link
       // For now, redirect to checkout flow to re-enter card (Square handles card-on-file update this way)
       return res.json({
-        message: 'To update your card, contact support@brantvale.com or call us and we will update it in 2 minutes.',
+        message: 'To update your card, contact hello@brantvale.com or call us and we will update it in 2 minutes.',
         manual: true,
       });
     }
@@ -13408,7 +13272,7 @@ app.get('/policy', (_req, res) => {
   <p>We use industry-standard encryption and security practices to protect your information in transit and at rest.</p>
 
   <h2>9. Contact Us</h2>
-  <p>For privacy-related questions: <a href="mailto:support@brantvale.com">support@brantvale.com</a></p>
+  <p>For privacy-related questions: <a href="mailto:hello@brantvale.com">hello@brantvale.com</a></p>
 
   <div class="footer">© ${new Date().getFullYear()} Brantvale. All rights reserved. &nbsp;·&nbsp; <a href="/terms">Terms of Service</a> &nbsp;·&nbsp; <a href="/sms-consent">SMS Policy</a><br>Brantvale is a service of D&amp;S Lawn Services.</div>
 </div></body></html>`);
@@ -13448,7 +13312,7 @@ app.get('/terms', (_req, res) => {
   <p>These Terms are governed by the laws of the State of Texas, without regard to conflict of law principles.</p>
 
   <h2>10. Contact Us</h2>
-  <p>For questions about these Terms: <a href="mailto:support@brantvale.com">support@brantvale.com</a></p>
+  <p>For questions about these Terms: <a href="mailto:hello@brantvale.com">hello@brantvale.com</a></p>
 
   <div class="footer">© ${new Date().getFullYear()} Brantvale. All rights reserved. &nbsp;·&nbsp; <a href="/policy">Privacy Policy</a> &nbsp;·&nbsp; <a href="/sms-consent">SMS Policy</a><br>Brantvale is a service of D&amp;S Lawn Services.</div>
 </div></body></html>`);
@@ -13475,13 +13339,13 @@ app.get(['/sms-consent', '/messaging-policy'], (_req, res) => {
   <p>Message and data rates may apply. Please check with your mobile carrier for details about your plan.</p>
 
   <h2>5. Opt Out and Help</h2>
-  <p>You can opt out at any time by replying <strong>STOP</strong> to any message; you will receive one final message confirming that you have been unsubscribed, and no further texts will be sent. For help, reply <strong>HELP</strong> or contact us at <a href="mailto:support@brantvale.com">support@brantvale.com</a>.</p>
+  <p>You can opt out at any time by replying <strong>STOP</strong> to any message; you will receive one final message confirming that you have been unsubscribed, and no further texts will be sent. For help, reply <strong>HELP</strong> or contact us at <a href="mailto:hello@brantvale.com">hello@brantvale.com</a>.</p>
 
   <h2>6. Privacy</h2>
   <p>Your information is handled in accordance with our <a href="/policy">Privacy Policy</a>. We do not sell or share mobile information with third parties for their marketing purposes.</p>
 
   <h2>7. Contact Us</h2>
-  <p>For questions about our messaging program: <a href="mailto:support@brantvale.com">support@brantvale.com</a></p>
+  <p>For questions about our messaging program: <a href="mailto:hello@brantvale.com">hello@brantvale.com</a></p>
 
   <div class="footer">© ${new Date().getFullYear()} Brantvale. All rights reserved. &nbsp;·&nbsp; <a href="/policy">Privacy Policy</a> &nbsp;·&nbsp; <a href="/terms">Terms of Service</a><br>Brantvale is a service of D&amp;S Lawn Services.</div>
 </div></body></html>`);
@@ -19079,7 +18943,7 @@ app.post('/api/pro-activate', async (req, res) => {
       <a href="${APP}/attorney/dashboard" style="display:inline-block;background:#7c3aed;color:white;padding:14px 32px;border-radius:10px;text-decoration:none;font-weight:700;font-size:15px">Open My Dashboard →</a>
     </div>
     <hr style="border:none;border-top:1px solid #f3f4f6;margin:20px 0">
-    <p style="font-size:12px;color:#9ca3af">Plan: Brantvale ${planLabel} — ${planPrice} · Questions? Reply to this email or contact <a href="mailto:support@brantvale.com" style="color:#7c3aed">support@brantvale.com</a></p>
+    <p style="font-size:12px;color:#9ca3af">Plan: Brantvale ${planLabel} — ${planPrice} · Questions? Reply to this email or contact <a href="mailto:hello@brantvale.com" style="color:#7c3aed">hello@brantvale.com</a></p>
   </div>
 </div>`;
     sendHtmlEmail(

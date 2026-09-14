@@ -222,7 +222,7 @@ function StarterOnboarding({ attorney, onDone }) {
             {[
               ['📵', 'In court or a meeting?', 'Hit the red DND button in the header — Rachel takes messages and auto-resets each morning.'],
               ['📞', 'Change Rachel\'s voice or hours?', 'Go to the Rachel tab in your dashboard.'],
-              ['❓', 'Need help?', 'Email support@brantvale.com anytime.'],
+              ['❓', 'Need help?', 'Email hello@brantvale.com anytime.'],
             ].map(([icon, title, desc]) => (
               <div key={title} className="flex gap-3 bg-gray-50 rounded-xl px-4 py-3">
                 <span className="text-lg flex-shrink-0">{icon}</span>
@@ -6139,7 +6139,7 @@ export default function AttorneyDashboard() {
                           className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold rounded-lg transition-colors">
                           ✓ Yes — show me the checklist
                         </button>
-                        <button onClick={() => window.open('mailto:support@brantvale.com?subject=Computer+Cleanup+Session+Request', '_blank')}
+                        <button onClick={() => window.open('mailto:hello@brantvale.com?subject=Computer+Cleanup+Session+Request', '_blank')}
                           className="px-3 py-1.5 bg-white border border-amber-300 text-amber-700 text-xs font-semibold rounded-lg hover:bg-amber-50 transition-colors">
                           📅 Schedule a session
                         </button>
@@ -7652,7 +7652,7 @@ export default function AttorneyDashboard() {
                             <p className="text-xs text-gray-400">{p.tagline}</p>
                           </div>
                           <button
-                            onClick={() => window.open('mailto:sales@brantvale.com?subject=Enterprise%20Inquiry', '_blank')}
+                            onClick={() => window.open('mailto:hello@brantvale.com?subject=Enterprise%20Inquiry', '_blank')}
                             className="px-4 py-2 text-xs font-semibold rounded-lg bg-gray-900 text-white hover:bg-gray-700 transition-colors">
                             Contact Sales
                           </button>

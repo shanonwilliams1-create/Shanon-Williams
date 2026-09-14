@@ -93,8 +93,8 @@ export default function SchedulePage() {
             <a href="tel:+15126768893" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#7c3aed', textDecoration: 'none' }}>
               <Phone size={14} /> (512) 676-8893
             </a>
-            <a href="mailto:sales@brantvale.com" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#7c3aed', textDecoration: 'none' }}>
-              <Mail size={14} /> sales@brantvale.com
+            <a href="mailto:hello@brantvale.com" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#7c3aed', textDecoration: 'none' }}>
+              <Mail size={14} /> hello@brantvale.com
             </a>
           </div>
         </div>
@@ -324,8 +324,8 @@ export default function SchedulePage() {
           <a href="tel:+18445265845" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#7c3aed', textDecoration: 'none' }}>
             <Phone size={14} /> (844) 526-5845
           </a>
-          <a href="mailto:sales@brantvale.com" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#7c3aed', textDecoration: 'none' }}>
-            <Mail size={14} /> sales@brantvale.com
+          <a href="mailto:hello@brantvale.com" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#7c3aed', textDecoration: 'none' }}>
+            <Mail size={14} /> hello@brantvale.com
           </a>
         </div>
 

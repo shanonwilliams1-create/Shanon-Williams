@@ -68,7 +68,7 @@ export default function PricingPage() {
           <p className="text-gray-400 text-lg mb-8 leading-relaxed">
             Every firm's needs are different, so every quote is too. Tell us your call volume, practice areas, and how many attorneys need alerts, and we'll give you a specific number — not a generic price list.
           </p>
-          <a href="mailto:sales@brantvale.com"
+          <a href="mailto:hello@brantvale.com"
              className="inline-flex items-center gap-2 px-8 py-4 text-base font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl transition-colors shadow-lg shadow-cyan-900/20">
             Book Your Free Consultation →
           </a>
@@ -165,7 +165,7 @@ export default function PricingPage() {
           <h2 className="text-3xl font-black mb-4">Ready to see what your quote looks like?</h2>
           <p className="text-gray-400 mb-8">Free consultation. No obligation. No tech knowledge needed.</p>
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
-            <a href="mailto:sales@brantvale.com"
+            <a href="mailto:hello@brantvale.com"
                className="px-8 py-4 font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl transition-colors">
               Email Us →
             </a>
@@ -184,7 +184,7 @@ export default function PricingPage() {
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
             <a href="tel:+18445265845" className="hover:text-white transition-colors">(844) 526-5845</a>
-            <a href="mailto:sales@brantvale.com" className="hover:text-white transition-colors">sales@brantvale.com</a>
+            <a href="mailto:hello@brantvale.com" className="hover:text-white transition-colors">hello@brantvale.com</a>
           </div>
         </div>
       </footer>
