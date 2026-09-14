@@ -916,7 +916,7 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
     <div style="color:rgba(255,255,255,.8);font-size:14px">${leadTimestamp(lead)}</div>
   </div>
   <div style="padding:32px">
-    <div style="display:flex;align-items:center;gap:12px;margin-bottom:24px">
+    <div style="margin-bottom:24px">
       <span style="background:${scoreColor};color:white;padding:4px 12px;border-radius:20px;font-size:13px;font-weight:700">Capture: ${lead.score}/10</span>
     </div>
     <table style="width:100%;border-collapse:collapse;font-size:14px">
@@ -930,10 +930,10 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
       ${lead.preferred_attorney ? `<tr><td style="padding:8px 0;color:#6b7280">Requested</td><td style="padding:8px 0;color:#7c3aed;font-weight:500">Requested ${lead.preferred_attorney} specifically</td></tr>` : ''}
     </table>
     ${reasoningBlock}
-    <div style="margin-top:28px;display:flex;gap:12px;flex-wrap:wrap">
-      ${lead.phone ? `<a href="${callUrl}" style="display:inline-block;background:#16a34a;color:white;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px">📞 Call Client</a>` : ''}
-      ${lead.phone ? `<a href="${smsUrl}" style="display:inline-block;background:#2563eb;color:white;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px">💬 Text Client</a>` : ''}
-      <a href="${claimUrl}" style="display:inline-block;background:#7c3aed;color:white;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px">✅ Claim This Lead</a>
+    <div style="margin-top:28px">
+      ${lead.phone ? `<a href="${callUrl}" style="display:inline-block;background:#16a34a;color:white;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px;margin:0 12px 12px 0">📞 Call Client</a>` : ''}
+      ${lead.phone ? `<a href="${smsUrl}" style="display:inline-block;background:#2563eb;color:white;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px;margin:0 12px 12px 0">💬 Text Client</a>` : ''}
+      <a href="${claimUrl}" style="display:inline-block;background:#7c3aed;color:white;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px;margin:0 12px 12px 0">✅ Claim This Lead</a>
     </div>
     <p style="margin-top:20px;font-size:12px;color:#9ca3af">Claiming stops escalation — the lead is yours. <a href="${APP}/attorney/dashboard" style="color:#7c3aed">View dashboard →</a></p>
   </div>
