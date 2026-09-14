@@ -8901,8 +8901,8 @@ async function saveLead(leadData) {
       fireConnectors(leadData.client_token, lead).catch(() => {});
       // Fire outbound webhooks — lead.created
       fireWebhooks(leadData.client_token, 'lead.created', {
-        lead_token: leadToken, caller_name: lead.caller_name, caller_phone: lead.caller_phone,
-        caller_email: lead.caller_email, case_type: lead.case_type, caller_state: lead.caller_state,
+        lead_token: leadToken, caller_name: lead.name, caller_phone: lead.phone,
+        caller_email: lead.email, case_type: lead.case_type, caller_state: lead.caller_state,
         source: lead.source, status: lead.attorney_status || 'new', created_at: lead.created_at,
       }).catch(() => {});
       // In-app notification — new lead
@@ -10695,7 +10695,7 @@ app.get('/api/attorney/briefing', requireAttorneyAuth, async (req, res) => {
     const [overdueR, todayR, solR, alertsR, uncontactedR, notifR] = await Promise.all([
       // Overdue tasks assigned to this attorney
       dbPool.query(`
-        SELECT t.id, t.title, t.priority, t.due_at, t.task_type, l.caller_name
+        SELECT t.id, t.title, t.priority, t.due_at, t.task_type, l.name AS caller_name
         FROM intakeai_tasks t
         LEFT JOIN intakeai_leads l ON l.lead_token = t.lead_token
         WHERE t.client_token=$1
@@ -10708,7 +10708,7 @@ app.get('/api/attorney/briefing', requireAttorneyAuth, async (req, res) => {
 
       // Tasks due today (not overdue)
       dbPool.query(`
-        SELECT t.id, t.title, t.priority, t.due_at, t.task_type, l.caller_name
+        SELECT t.id, t.title, t.priority, t.due_at, t.task_type, l.name AS caller_name
         FROM intakeai_tasks t
         LEFT JOIN intakeai_leads l ON l.lead_token = t.lead_token
         WHERE t.client_token=$1
@@ -10724,7 +10724,7 @@ app.get('/api/attorney/briefing', requireAttorneyAuth, async (req, res) => {
       dbPool.query(`
         SELECT s.lead_token, s.sol_deadline, s.notes,
                (s.sol_deadline - CURRENT_DATE)::int AS days_remaining,
-               l.caller_name, l.case_type
+               l.name AS caller_name, l.case_type
         FROM intakeai_sol_tracker s
         JOIN intakeai_leads l ON l.lead_token = s.lead_token
         WHERE s.client_token=$1
@@ -10739,7 +10739,7 @@ app.get('/api/attorney/briefing', requireAttorneyAuth, async (req, res) => {
       // Unresolved hot alerts on leads assigned to this attorney (or all, if admin)
       dbPool.query(`
         SELECT h.id, h.lead_token, h.alert_type, h.score, h.age_hours, h.created_at,
-               l.caller_name, l.case_type
+               l.name AS caller_name, l.case_type
         FROM intakeai_hot_alerts h
         JOIN intakeai_leads l ON l.lead_token = h.lead_token
         WHERE h.client_token=$1
@@ -10751,7 +10751,7 @@ app.get('/api/attorney/briefing', requireAttorneyAuth, async (req, res) => {
 
       // Leads assigned to this attorney with no first_contacted_at, older than 1 hour
       dbPool.query(`
-        SELECT lead_token, caller_name, case_type, caller_state, score, created_at,
+        SELECT lead_token, name AS caller_name, case_type, caller_state, score, created_at,
                EXTRACT(EPOCH FROM (NOW() - created_at)) / 3600 AS age_hours
         FROM intakeai_leads
         WHERE client_token=$1
@@ -14043,12 +14043,12 @@ app.get('/api/enterprise/sla/at-risk', requireAttorneyAuth, async (req, res) => 
   if (!dbPool) return res.json({ leads: [] });
   try {
     const { rows } = await dbPool.query(`
-      SELECT l.lead_token, l.caller_name, l.case_type, l.score, l.created_at,
+      SELECT l.lead_token, l.name AS caller_name, l.case_type, l.score, l.created_at,
              l.office_id, o.name AS office_name, COALESCE(o.sla_hours, 4) AS sla_hours,
              EXTRACT(EPOCH FROM (NOW() - l.created_at))/3600 AS age_hours,
              COALESCE(o.sla_hours, 4) - EXTRACT(EPOCH FROM (NOW() - l.created_at))/3600 AS hours_remaining
       FROM intakeai_leads l
-      LEFT JOIN intakeai_offices o ON o.id = l.office_id::int AND o.client_token = l.client_token
+      LEFT JOIN intakeai_offices o ON o.id = l.office_id AND o.client_token = l.client_token
       WHERE l.client_token = $1
         AND l.first_contacted_at IS NULL
         AND l.sla_escalated_at IS NULL
@@ -14069,13 +14069,13 @@ app.get('/api/enterprise/sla/breached', requireAttorneyAuth, async (req, res) =>
   if (!dbPool) return res.json({ leads: [] });
   try {
     let q = `
-      SELECT l.lead_token, l.caller_name, l.case_type, l.score, l.created_at,
+      SELECT l.lead_token, l.name AS caller_name, l.case_type, l.score, l.created_at,
              l.sla_escalated_at, l.office_id, o.name AS office_name,
              COALESCE(o.sla_hours, 4) AS sla_hours,
              ROUND(EXTRACT(EPOCH FROM (NOW() - l.created_at))/3600, 1) AS age_hours,
              l.claimed_by, a.name AS attorney_name
       FROM intakeai_leads l
-      LEFT JOIN intakeai_offices o ON o.id = l.office_id::int AND o.client_token = l.client_token
+      LEFT JOIN intakeai_offices o ON o.id = l.office_id AND o.client_token = l.client_token
       LEFT JOIN intakeai_attorneys a ON a.attorney_token = l.claimed_by AND a.client_token = l.client_token
       WHERE l.client_token = $1 AND l.sla_escalated_at IS NOT NULL
     `;
@@ -22034,7 +22034,7 @@ app.get('/api/enterprise/reports/export', requireAttorneyAuth, async (req, res) 
 
     if (type === 'leads') {
       const { rows } = await dbPool.query(`
-        SELECT l.lead_token, l.caller_name, l.caller_phone, l.caller_email,
+        SELECT l.lead_token, l.name AS caller_name, l.caller_phone, l.email AS caller_email,
                l.case_type, l.caller_state, l.source, l.attorney_status AS status,
                a.name AS attorney, o.name AS office,
                l.tags, s.score AS ai_score, s.tier, s.urgency,
@@ -22398,9 +22398,9 @@ app.get('/api/enterprise/outreach/messages', requireAttorneyAuth, async (req, re
     if (ch) { where += ` AND m.channel = $${pi++}`; params.push(ch); }
 
     const { rows } = await dbPool.query(
-      `SELECT m.*, l.caller_name, l.caller_phone, l.caller_email
+      `SELECT m.*, l.name AS caller_name, l.caller_phone, l.email AS caller_email
        FROM intakeai_outreach_messages m
-       LEFT JOIN leads l ON l.lead_token = m.lead_token
+       LEFT JOIN intakeai_leads l ON l.lead_token = m.lead_token
        ${where}
        ORDER BY m.created_at DESC
        LIMIT $${pi} OFFSET $${pi+1}`,
@@ -22965,7 +22965,7 @@ app.get('/api/enterprise/referrals', requireAttorneyAuth, async (req, res) => {
     if (rtype)  { where += ` AND r.referrer_type = $${pi++}`; params.push(rtype); }
 
     const { rows } = await dbPool.query(
-      `SELECT r.*, l.caller_name, l.case_type, l.score
+      `SELECT r.*, l.name AS caller_name, l.case_type, l.score
        FROM intakeai_referrals r
        LEFT JOIN intakeai_leads l ON l.lead_token = r.lead_token
        ${where}
@@ -23157,7 +23157,7 @@ app.get('/api/enterprise/documents', requireAttorneyAuth, async (req, res) => {
     const { rows } = await dbPool.query(
       `SELECT d.id, d.lead_token, d.original_name, d.mime_type, d.size_bytes,
               d.uploaded_by, d.download_count, d.created_at,
-              l.caller_name, l.case_type
+              l.name AS caller_name, l.case_type
        FROM intakeai_lead_documents d
        LEFT JOIN intakeai_leads l ON l.lead_token = d.lead_token
        ${where}
@@ -23328,7 +23328,7 @@ app.get('/api/enterprise/search', requireAttorneyAuth, async (req, res) => {
 
     if (q && q.trim()) {
       const term = `%${q.trim()}%`;
-      conds.push(`(l.caller_name ILIKE $${pi} OR l.caller_phone ILIKE $${pi} OR l.caller_email ILIKE $${pi} OR l.case_type ILIKE $${pi} OR l.case_description ILIKE $${pi})`);
+      conds.push(`(l.name ILIKE $${pi} OR l.caller_phone ILIKE $${pi} OR l.email ILIKE $${pi} OR l.case_type ILIKE $${pi} OR l.description ILIKE $${pi})`);
       params.push(term); pi++;
     }
     if (status && status !== 'all') {
@@ -23339,8 +23339,8 @@ app.get('/api/enterprise/search', requireAttorneyAuth, async (req, res) => {
       }
     }
     if (case_type) { conds.push(`l.case_type ILIKE $${pi}`); params.push(`%${case_type}%`); pi++; }
-    if (attorney_token) { conds.push(`l.assigned_attorney_token = $${pi}`); params.push(attorney_token); pi++; }
-    if (office_id) { conds.push(`l.office_id = $${pi}`); params.push(parseInt(office_id)); pi++; }
+    if (attorney_token) { conds.push(`l.claimed_by = $${pi}`); params.push(attorney_token); pi++; }
+    if (office_id) { conds.push(`l.office_id = $${pi}`); params.push(office_id); pi++; }
     if (state) { conds.push(`l.caller_state ILIKE $${pi}`); params.push(state); pi++; }
     if (date_from) { conds.push(`l.created_at >= $${pi}`); params.push(date_from); pi++; }
     if (date_to)   { conds.push(`l.created_at <= $${pi} + INTERVAL '1 day'`); params.push(date_to); pi++; }
@@ -23358,20 +23358,21 @@ app.get('/api/enterprise/search', requireAttorneyAuth, async (req, res) => {
       score_asc:  'COALESCE(s.score,0) ASC,  l.created_at DESC',
       newest:     'l.created_at DESC',
       oldest:     'l.created_at ASC',
-      name_asc:   'l.caller_name ASC NULLS LAST',
+      name_asc:   'l.name ASC NULLS LAST',
     };
     const orderBy = sortMap[sort] || sortMap.newest;
 
     const dataQ = `
-      SELECT l.lead_token, l.caller_name, l.caller_phone, l.caller_email,
+      SELECT l.lead_token, l.name AS caller_name, l.caller_phone, l.email AS caller_email,
              l.case_type, l.caller_state, l.status, l.created_at,
-             l.assigned_attorney_name, l.assigned_attorney_token,
+             a.name AS assigned_attorney_name, l.claimed_by AS assigned_attorney_token,
              COALESCE(s.score, 0) AS score,
              COALESCE(s.tier, '') AS tier,
              (SELECT COUNT(*) FROM intakeai_lead_documents d WHERE d.lead_token=l.lead_token) AS doc_count,
              (SELECT array_agg(t.name) FROM intakeai_lead_tags lt JOIN intakeai_tags t ON t.id=lt.tag_id WHERE lt.lead_token=l.lead_token) AS tags
       FROM intakeai_leads l
       LEFT JOIN intakeai_lead_scores s ON s.lead_token = l.lead_token AND s.client_token = l.client_token
+      LEFT JOIN intakeai_attorneys a ON a.attorney_token = l.claimed_by AND a.client_token = l.client_token
       WHERE ${where}
       ORDER BY ${orderBy}
       LIMIT $${pi} OFFSET $${pi+1}
@@ -23404,11 +23405,11 @@ app.get('/api/enterprise/search/export', requireAttorneyAuth, async (req, res) =
     let pi = 2;
     const conds = ['l.client_token = $1'];
 
-    if (q && q.trim()) { const term = `%${q.trim()}%`; conds.push(`(l.caller_name ILIKE $${pi} OR l.caller_phone ILIKE $${pi} OR l.caller_email ILIKE $${pi} OR l.case_type ILIKE $${pi} OR l.case_description ILIKE $${pi})`); params.push(term); pi++; }
+    if (q && q.trim()) { const term = `%${q.trim()}%`; conds.push(`(l.name ILIKE $${pi} OR l.caller_phone ILIKE $${pi} OR l.email ILIKE $${pi} OR l.case_type ILIKE $${pi} OR l.description ILIKE $${pi})`); params.push(term); pi++; }
     if (status && status !== 'all') { const ss = status.split(',').filter(Boolean); if (ss.length) { conds.push(`l.status = ANY($${pi}::text[])`); params.push(ss); pi++; } }
     if (case_type) { conds.push(`l.case_type ILIKE $${pi}`); params.push(`%${case_type}%`); pi++; }
-    if (attorney_token) { conds.push(`l.assigned_attorney_token = $${pi}`); params.push(attorney_token); pi++; }
-    if (office_id) { conds.push(`l.office_id = $${pi}`); params.push(parseInt(office_id)); pi++; }
+    if (attorney_token) { conds.push(`l.claimed_by = $${pi}`); params.push(attorney_token); pi++; }
+    if (office_id) { conds.push(`l.office_id = $${pi}`); params.push(office_id); pi++; }
     if (state) { conds.push(`l.caller_state ILIKE $${pi}`); params.push(state); pi++; }
     if (date_from) { conds.push(`l.created_at >= $${pi}`); params.push(date_from); pi++; }
     if (date_to)   { conds.push(`l.created_at <= $${pi} + INTERVAL '1 day'`); params.push(date_to); pi++; }
@@ -23416,11 +23417,12 @@ app.get('/api/enterprise/search/export', requireAttorneyAuth, async (req, res) =
     if (score_max) { conds.push(`COALESCE(s.score, 100) <= $${pi}`); params.push(parseInt(score_max)); pi++; }
     if (tag) { conds.push(`EXISTS (SELECT 1 FROM intakeai_lead_tags lt JOIN intakeai_tags t ON t.id=lt.tag_id WHERE lt.lead_token=l.lead_token AND t.name ILIKE $${pi})`); params.push(`%${tag}%`); pi++; }
 
-    const sortMap = { score_desc: 'COALESCE(s.score,0) DESC', newest: 'l.created_at DESC', oldest: 'l.created_at ASC', name_asc: 'l.caller_name ASC NULLS LAST' };
+    const sortMap = { score_desc: 'COALESCE(s.score,0) DESC', newest: 'l.created_at DESC', oldest: 'l.created_at ASC', name_asc: 'l.name ASC NULLS LAST' };
     const { rows } = await dbPool.query(
-      `SELECT l.lead_token, l.caller_name, l.caller_phone, l.caller_email, l.case_type, l.caller_state,
-              l.status, l.created_at, l.assigned_attorney_name, COALESCE(s.score,0) AS score, COALESCE(s.tier,'') AS tier
+      `SELECT l.lead_token, l.name AS caller_name, l.caller_phone, l.email AS caller_email, l.case_type, l.caller_state,
+              l.status, l.created_at, a.name AS assigned_attorney_name, COALESCE(s.score,0) AS score, COALESCE(s.tier,'') AS tier
        FROM intakeai_leads l LEFT JOIN intakeai_lead_scores s ON s.lead_token=l.lead_token AND s.client_token=l.client_token
+       LEFT JOIN intakeai_attorneys a ON a.attorney_token = l.claimed_by AND a.client_token = l.client_token
        WHERE ${conds.join(' AND ')} ORDER BY ${sortMap[sort]||sortMap.newest} LIMIT 5000`,
       params
     );
@@ -23518,7 +23520,7 @@ app.get('/api/enterprise/tasks', requireAttorneyAuth, async (req, res) => {
     const where = conds.join(' AND ');
     const { rows } = await dbPool.query(
       `SELECT t.*,
-              l.caller_name, l.case_type, l.status AS lead_status
+              l.name AS caller_name, l.case_type, l.status AS lead_status
        FROM intakeai_tasks t
        LEFT JOIN intakeai_leads l ON l.lead_token = t.lead_token
        WHERE ${where}
@@ -23637,7 +23639,7 @@ app.get('/api/tasks/mine', requireAttorneyAuth, async (req, res) => {
     const ct  = req.attorney.client_token;
     const tok = req.attorney.attorney_token;
     const { rows } = await dbPool.query(
-      `SELECT t.*, l.caller_name, l.case_type, l.status AS lead_status
+      `SELECT t.*, l.name AS caller_name, l.case_type, l.status AS lead_status
        FROM intakeai_tasks t
        LEFT JOIN intakeai_leads l ON l.lead_token = t.lead_token
        WHERE t.client_token=$1 AND t.assigned_to=$2 AND t.status NOT IN ('done','cancelled')
@@ -24183,6 +24185,11 @@ app.post('/api/enterprise/import/run', requireAttorneyAuth, lazyUpload, async (r
           lead.caller_name  = lead.caller_name  || 'Unknown';
           lead.source       = lead.source       || 'manual';
           lead.lead_metadata = { imported_from: filename, import_job_id: jobId, row_index: i + 1 };
+          // saveLead() reads `name`/`email`, not `caller_name`/`caller_email` — without
+          // this, every imported lead's name and email silently saved as NULL, even
+          // though Full Name is marked required in IMPORTABLE_FIELDS above.
+          lead.name  = lead.caller_name;
+          lead.email = lead.caller_email;
 
           await saveLead(lead);
           imported++;
@@ -24337,7 +24344,7 @@ app.get('/api/enterprise/portal-links', requireAttorneyAuth, async (req, res) =>
   const off = parseInt(req.query.offset) || 0;
   try {
     const { rows: links } = await dbPool.query(
-      `SELECT pl.*, l.caller_name, l.case_type, l.attorney_status,
+      `SELECT pl.*, l.name AS caller_name, l.case_type, l.attorney_status,
               a.name AS attorney_name
        FROM intakeai_portal_links pl
        LEFT JOIN intakeai_leads l ON l.lead_token = pl.lead_token
@@ -24361,7 +24368,7 @@ app.get('/api/portal/:accessToken', async (req, res) => {
   const { accessToken } = req.params;
   try {
     const { rows: links } = await dbPool.query(
-      `SELECT pl.*, l.caller_name, l.caller_phone, l.case_type, l.caller_state,
+      `SELECT pl.*, l.name AS caller_name, l.caller_phone, l.case_type, l.caller_state,
               l.attorney_status, l.created_at AS lead_created_at, l.tags,
               a.name AS attorney_name, a.email AS attorney_email,
               s.score AS ai_score, s.tier, s.urgency
@@ -24611,7 +24618,7 @@ app.get('/api/enterprise/forms/:id/submissions', requireAttorneyAuth, async (req
   const off = parseInt(req.query.offset) || 0;
   try {
     const { rows: subs } = await dbPool.query(
-      `SELECT fs.*, l.caller_name, l.caller_phone, l.case_type
+      `SELECT fs.*, l.name AS caller_name, l.caller_phone, l.case_type
        FROM intakeai_form_submissions fs
        LEFT JOIN intakeai_leads l ON l.lead_token = fs.lead_token
        WHERE fs.form_id=$1 AND fs.client_token=$2
@@ -24679,12 +24686,15 @@ app.post('/api/intake/:clientToken/:slug/submit', async (req, res) => {
       }
     }
 
-    // Build lead
+    // Build lead — saveLead() reads `name`/`email`, not `caller_name`/`caller_email`
+    // (that mismatch previously meant every form submission's name and email
+    // silently saved as NULL, even though the caller_name fallback ('Web Intake')
+    // made it look like things were working).
     const leadData = {
       client_token:  clientToken,
-      caller_name:   stdMap.caller_name   || answers.name  || 'Web Intake',
+      name:          stdMap.caller_name   || answers.name  || 'Web Intake',
       caller_phone:  stdMap.caller_phone  || answers.phone || null,
-      caller_email:  stdMap.caller_email  || answers.email || null,
+      email:         stdMap.caller_email  || answers.email || null,
       case_type:     stdMap.case_type     || (form.settings?.default_case_type) || 'General',
       caller_state:  stdMap.caller_state  || null,
       notes:         stdMap.notes         || null,
@@ -25849,7 +25859,7 @@ async function runHotLeadAlerts() {
       // ── Type 1: Claimed but never contacted — well-captured leads going cold ──
       if (cfg.uncontacted_hours > 0 && cfg.score_threshold > 0) {
         const { rows: coldLeads } = await dbPool.query(`
-          SELECT l.lead_token, l.caller_name, l.case_type, l.score,
+          SELECT l.lead_token, l.name AS caller_name, l.case_type, l.score,
                  l.claimed_by, a.name AS attorney_name,
                  ROUND(EXTRACT(EPOCH FROM (NOW() - l.created_at))/3600, 2) AS age_hours
           FROM intakeai_leads l
@@ -25939,7 +25949,7 @@ async function runHotLeadAlerts() {
       // ── Type 2: Unclaimed well-captured leads ─────────────────────────────────
       if (cfg.unclaimed_enabled && cfg.unclaimed_hours > 0 && cfg.score_threshold > 0) {
         const { rows: unclaimedLeads } = await dbPool.query(`
-          SELECT l.lead_token, l.caller_name, l.case_type, l.score,
+          SELECT l.lead_token, l.name AS caller_name, l.case_type, l.score,
                  ROUND(EXTRACT(EPOCH FROM (NOW() - l.created_at))/3600, 2) AS age_hours
           FROM intakeai_leads l
           WHERE l.client_token = $1
@@ -26045,7 +26055,7 @@ app.get('/api/enterprise/hot-alerts', requireAttorneyAuth, async (req, res) => {
     let q = `
       SELECT ha.id, ha.lead_token, ha.alert_type, ha.score, ha.age_hours,
              ha.attorney_name, ha.acted_on, ha.acted_on_at, ha.task_id, ha.created_at,
-             l.caller_name, l.case_type, l.caller_state, l.status AS lead_status
+             l.name AS caller_name, l.case_type, l.caller_state, l.status AS lead_status
       FROM intakeai_hot_alerts ha
       LEFT JOIN intakeai_leads l ON l.lead_token = ha.lead_token
       WHERE ha.client_token = $1
@@ -26181,7 +26191,7 @@ app.get('/api/enterprise/sol', requireAttorneyAuth, async (req, res) => {
   try {
     const { rows } = await dbPool.query(`
       SELECT s.*,
-        l.caller_name, l.case_type AS lead_case_type, l.caller_state AS lead_state,
+        l.name AS caller_name, l.case_type AS lead_case_type, l.caller_state AS lead_state,
         l.claimed_by, l.status AS lead_status,
         a.name AS attorney_name,
         (s.sol_deadline - CURRENT_DATE)::int AS days_remaining
@@ -26218,7 +26228,7 @@ async function runSOLAlerts() {
     try {
       const interval = `${cfg.days} days`;
       const { rows } = await dbPool.query(`
-        SELECT s.*, l.caller_name, l.claimed_by
+        SELECT s.*, l.name AS caller_name, l.claimed_by
         FROM intakeai_sol_tracker s
         JOIN intakeai_leads l ON l.lead_token = s.lead_token
         WHERE s.sol_deadline IS NOT NULL
@@ -26286,7 +26296,7 @@ app.post('/api/leads/:token/outreach/quick', requireAttorneyAuth, async (req, re
   try {
     // Resolve lead contact info
     const { rows: leadRows } = await dbPool.query(
-      `SELECT caller_name, caller_phone, caller_email, status, first_contacted_at
+      `SELECT name AS caller_name, caller_phone, email AS caller_email, status, first_contacted_at
        FROM intakeai_leads WHERE lead_token=$1 AND client_token=$2`,
       [token, ct]
     );
@@ -26438,7 +26448,7 @@ app.get('/api/enterprise/milestones', requireAttorneyAuth, async (req, res) => {
 
       // Recent milestone activity (last 50)
       dbPool.query(`
-        SELECT m.*, l.caller_name, l.case_type, l.caller_state
+        SELECT m.*, l.name AS caller_name, l.case_type, l.caller_state
         FROM intakeai_case_milestones m
         JOIN intakeai_leads l ON l.lead_token = m.lead_token
         WHERE m.client_token=$1
@@ -28102,20 +28112,23 @@ Return ONLY valid JSON (no markdown fences, no text outside the JSON):
     // Gather contextual data in parallel
     const [leadsRes, solRes, revenueRes, memoriesRes] = await Promise.allSettled([
       dbPool ? dbPool.query(
-        `SELECT caller_name, case_type, ai_score, status, caller_phone, claimed_by_name, created_at
-         FROM intakeai_leads WHERE client_token = $1
-         ORDER BY created_at DESC LIMIT 20`,
+        `SELECT l.name AS caller_name, l.case_type, l.score AS ai_score, l.status, l.caller_phone,
+                a.name AS claimed_by_name, l.created_at
+         FROM intakeai_leads l
+         LEFT JOIN intakeai_attorneys a ON a.attorney_token = l.claimed_by AND a.client_token = l.client_token
+         WHERE l.client_token = $1
+         ORDER BY l.created_at DESC LIMIT 20`,
         [clientToken]
       ) : null,
       dbPool ? dbPool.query(
-        `SELECT s.case_description, s.deadline_date, s.days_remaining, l.caller_name, l.case_type
+        `SELECT s.case_description, s.deadline_date, s.days_remaining, l.name AS caller_name, l.case_type
          FROM intakeai_sol_tracker s JOIN intakeai_leads l ON l.lead_token = s.lead_token
          WHERE s.client_token = $1 AND s.days_remaining >= 0
          ORDER BY s.days_remaining ASC LIMIT 10`,
         [clientToken]
       ) : null,
       dbPool ? dbPool.query(
-        `SELECT r.settlement_amount, r.net_revenue, r.resolution_type, l.caller_name, l.case_type
+        `SELECT r.settlement_amount, r.net_revenue, r.resolution_type, l.name AS caller_name, l.case_type
          FROM intakeai_case_revenue r JOIN intakeai_leads l ON l.lead_token = r.lead_token
          WHERE r.client_token = $1 ORDER BY r.created_at DESC LIMIT 10`,
         [clientToken]
@@ -28536,15 +28549,15 @@ app.get('/api/teacher/morning-briefing', requireAttorneyAuth, async (req, res) =
     // Gather data in parallel
     const [leadsRes, solRes, milestonesRes] = await Promise.allSettled([
       dbPool ? dbPool.query(
-        `SELECT caller_name, case_type, ai_score, status, created_at
+        `SELECT name AS caller_name, case_type, score AS ai_score, status, created_at
          FROM intakeai_leads
          WHERE client_token = $1 AND created_at > NOW() - INTERVAL '24 hours'
-         ORDER BY ai_score DESC NULLS LAST LIMIT 10`,
+         ORDER BY score DESC NULLS LAST LIMIT 10`,
         [clientToken]
       ) : null,
       dbPool ? dbPool.query(
         `SELECT s.case_description, s.deadline_date, s.days_remaining,
-                l.caller_name, l.case_type
+                l.name AS caller_name, l.case_type
          FROM intakeai_sol_tracker s
          JOIN intakeai_leads l ON l.lead_token = s.lead_token
          WHERE s.client_token = $1 AND s.days_remaining <= 30 AND s.days_remaining >= 0
@@ -28552,7 +28565,7 @@ app.get('/api/teacher/morning-briefing', requireAttorneyAuth, async (req, res) =
         [clientToken]
       ) : null,
       dbPool ? dbPool.query(
-        `SELECT m.title, m.due_date, m.status, l.caller_name
+        `SELECT m.title, m.due_date, m.status, l.name AS caller_name
          FROM intakeai_case_milestones m
          JOIN intakeai_leads l ON l.lead_token = m.lead_token
          WHERE m.client_token = $1 AND m.due_date <= NOW() + INTERVAL '7 days'
