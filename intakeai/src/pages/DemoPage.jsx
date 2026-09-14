@@ -1,6 +1,7 @@
 import { Star, ChevronLeft, ChevronRight } from 'lucide-react';
 import PageNav from '../components/PageNav.jsx';
 import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
+import useSEO from '../hooks/useSEO.js';
 
 const TESTIMONIALS = [
   {
@@ -24,6 +25,12 @@ const TESTIMONIALS = [
 ];
 
 export default function DemoPage() {
+  useSEO({
+    title: '24/7 AI Receptionist Demo for Attorneys | Brantvale',
+    description: "Try Alex, Brantvale's AI intake assistant, live. See how a 24/7 receptionist for attorneys captures and qualifies new clients.",
+    path: '/demo',
+  });
+
   return (
     <div className="min-h-screen bg-gray-950 text-gray-100 font-sans flex flex-col">
       <PageNav current="/demo" />
@@ -43,6 +50,7 @@ export default function DemoPage() {
 
           {/* What it does */}
           <div className="flex flex-col gap-4 max-w-sm mx-auto lg:mx-0 pt-1">
+            <h2 className="text-lg font-black text-white mb-1">What a 24/7 Receptionist for Attorneys Handles</h2>
             {[
               { icon: '⚡', title: 'Reasoning fires instantly',  body: 'Try "I got arrested last night" or "my spouse served me papers." Watch it reason — not just label.' },
               { icon: '📲', title: 'Attorney alert fires',       body: 'In production, your attorney gets SMS + email with full reasoning in under 5 minutes.' },

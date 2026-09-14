@@ -2,31 +2,32 @@ import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import PageNav, { PagePrevNext } from '../components/PageNav.jsx';
 import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
+import useSEO from '../hooks/useSEO.js';
 
 const FAQS = [
   {
-    q: 'How much does Brantvale automation cost?',
-    a: 'Every business is different — the cost depends on what we automate, how many workflows, which tools we connect, and the size of your operation. That\'s why we start with a free consultation. We\'ll scope your needs and give you a custom quote with no surprises.',
+    q: 'How much does Brantvale cost for my law firm?',
+    a: 'It\'s flat-rate — no per-call billing, no per-message charges, no overage fees. The exact plan depends on your firm\'s call volume and how many attorneys need alerts. We start with a free consultation, scope your firm\'s needs, and give you a custom quote with no surprises.',
   },
   {
     q: 'Is there a setup fee?',
-    a: 'Sometimes, sometimes not — it depends on the complexity of what we\'re building. Simple automations can go live quickly with no upfront cost. Custom integrations or complex multi-step workflows may have a one-time setup fee. We\'ll tell you exactly what to expect before you commit to anything.',
+    a: 'Sometimes, sometimes not — it depends on how much configuration your firm needs (practice areas, after-hours rules, attorney routing). Simple setups can go live quickly with no upfront cost. We\'ll tell you exactly what to expect before you commit to anything.',
   },
   {
     q: 'Do I have to sign a long contract?',
-    a: 'No long-term contracts required. We prefer to earn your business every month. Most clients stay because the automations save them real time and money — not because they\'re locked in.',
+    a: 'No long-term contracts required. We prefer to earn your firm\'s business every month. Most firms stay because they stop missing client calls — not because they\'re locked in.',
   },
   {
-    q: 'What if I\'m not sure what I need automated?',
-    a: "That's exactly what the free consultation is for. Tell us how your business runs — what takes too long, where you're losing leads, what you wish happened automatically. We'll identify the highest-value automations for your specific situation and show you a clear plan.",
+    q: 'What if I\'m not sure this fits my practice area?',
+    a: "That's exactly what the free consultation is for. Tell us how your firm handles intake today — what's slipping through, where after-hours calls go, what your current answering service gets wrong. We'll show you exactly what Rachel and Alex would capture for your practice area.",
   },
   {
     q: 'How fast can you get it running?',
-    a: 'Simple automations — like missed-call follow-up or appointment reminders — can go live in one to two business days. More complex builds, like full CRM integrations or multi-step workflows, are scoped with you so you know the timeline before we start.',
+    a: 'Most law firms are live within one to two business days — Rachel is connected to your existing phone number, and Alex drops into your website with one line of code. More complex setups (multiple offices, custom routing) are scoped with you so you know the timeline before we start.',
   },
   {
-    q: 'Will it work with the software I already use?',
-    a: 'Yes. We integrate with Microsoft 365, Google Workspace, QuickBooks, Square, Stripe, Salesforce, HubSpot, GoHighLevel, Twilio, Gmail, Outlook, Google Calendar, Zapier, Make, and thousands more. If you use it, we can almost certainly connect to it.',
+    q: 'Will it work with the tools my firm already uses?',
+    a: 'Yes. Brantvale connects to the phone number, email, and calendar your firm already runs on — Twilio, Gmail, Outlook, Google Calendar — plus Zapier and Make for anything else. No switching software, no new logins.',
   },
 ];
 
@@ -45,6 +46,12 @@ function FaqItem({ q, a }) {
 }
 
 export default function PricingPage() {
+  useSEO({
+    title: 'Law Firm AI Intake Pricing | Brantvale',
+    description: 'Flat-rate AI phone and chat intake for law firms, no per-call fees. See what 24/7 client intake costs and get a custom quote.',
+    path: '/pricing',
+  });
+
   return (
     <div className="min-h-screen bg-gray-950 text-gray-100 font-sans">
       <PageNav current="/pricing" />
@@ -56,10 +63,10 @@ export default function PricingPage() {
         <div className="relative max-w-2xl mx-auto">
           <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-4">Pricing</p>
           <h1 className="text-4xl md:text-5xl font-black text-white mb-4 leading-tight">
-            Custom Pricing.<br />No Guesswork.
+            Flat-Rate AI Intake<br />for Your Law Firm
           </h1>
           <p className="text-gray-400 text-lg mb-8 leading-relaxed">
-            Every automation we build is tailored to your business. We don't sell packages — we scope your exact needs and give you a quote that reflects what you actually get.
+            No per-call billing, no per-message charges, no overage fees — ever. We scope your firm's exact call volume and practice areas, and give you a quote that reflects what you actually get.
           </p>
           <a href="mailto:sales@brantvale.com"
              className="inline-flex items-center gap-2 px-8 py-4 text-base font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl transition-colors shadow-lg shadow-cyan-900/20">
@@ -75,15 +82,15 @@ export default function PricingPage() {
       <section className="px-5 py-16 bg-gray-900 border-t border-b border-white/5">
         <div className="max-w-4xl mx-auto">
           <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-3 text-center">What's Included</p>
-          <h2 className="text-3xl font-black text-center mb-10">Every client gets all of this</h2>
+          <h2 className="text-3xl font-black text-center mb-10">Every law firm gets all of this</h2>
           <div className="grid sm:grid-cols-2 gap-4">
             {[
-              { icon: '📞', title: 'Free Consultation', body: 'We talk through your business, your pain points, and exactly what we\'d automate. No pitch — just a clear plan.' },
-              { icon: '🔧', title: 'Custom Build', body: 'We build automations designed around your exact workflows, tools, and customers. Nothing off-the-shelf.' },
-              { icon: '🔌', title: 'Full Integration', body: 'We connect your existing software — CRM, calendar, phone, email, billing — so everything works together.' },
-              { icon: '📊', title: 'Ongoing Support', body: 'We monitor your automations, fix anything that breaks, and keep improving them. You\'re never left on your own.' },
-              { icon: '⚡', title: 'Fast Launch', body: 'Most automations go live within 1–2 business days. Complex builds are scoped with a clear timeline before we start.' },
-              { icon: '🔄', title: 'No Lock-In', body: 'Month-to-month. No long-term contracts. We earn your business every month by delivering real results.' },
+              { icon: '📞', title: 'Free Consultation', body: 'We talk through your firm\'s practice areas, current intake process, and where after-hours calls are slipping through. No pitch — just a clear plan.' },
+              { icon: '🔧', title: 'Custom Intake Script', body: 'Rachel and Alex are configured around your firm\'s exact practice areas, disclosures, and routing. Nothing off-the-shelf.' },
+              { icon: '🔌', title: 'Full Integration', body: 'We connect to your existing phone number, email, and calendar — so every call and chat flows straight to your attorneys.' },
+              { icon: '📊', title: 'Ongoing Support', body: 'We monitor call quality, fix anything that breaks, and keep improving it. You\'re never left on your own.' },
+              { icon: '⚡', title: 'Fast Launch', body: 'Most law firms are live within 1–2 business days. Multi-office or custom routing setups are scoped with a clear timeline before we start.' },
+              { icon: '🔄', title: 'No Lock-In', body: 'Month-to-month. No long-term contracts. We earn your firm\'s business every month by making sure you never miss a client call.' },
             ].map(({ icon, title, body }) => (
               <div key={title} className="bg-gray-950 border border-white/5 rounded-2xl p-6 flex gap-4">
                 <div className="text-2xl flex-shrink-0 mt-0.5">{icon}</div>
@@ -104,9 +111,9 @@ export default function PricingPage() {
           <h2 className="text-3xl font-black mb-10">Three steps to a custom quote</h2>
           <div className="grid sm:grid-cols-3 gap-6 text-left">
             {[
-              { n: '1', title: 'Tell Us About Your Business', body: "Book a free call or send us an email. Tell us what you do, how many people you have, what's taking too long, and where you're losing money." },
-              { n: '2', title: 'We Scope Your Automations', body: "We map out exactly what we'd automate, what tools we'd connect, and how long it would take. You get a clear proposal — no hidden costs." },
-              { n: '3', title: 'We Build and Launch', body: "Once you say go, we build, test, and launch. Most clients see the automation running within days, not weeks." },
+              { n: '1', title: 'Tell Us About Your Firm', body: "Book a free call or send us an email. Tell us your practice areas, how many attorneys need alerts, and where after-hours calls are going today." },
+              { n: '2', title: 'We Scope Your Intake', body: "We map out exactly how Rachel and Alex would handle your calls and chats, and which practice-area questions they'd ask. You get a clear proposal — no hidden costs." },
+              { n: '3', title: 'We Build and Launch', body: "Once you say go, we configure, test, and launch. Most firms see it running within days, not weeks." },
             ].map(({ n, title, body }) => (
               <div key={n} className="bg-gray-900 border border-white/5 rounded-2xl p-6">
                 <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500 to-violet-600 flex items-center justify-center font-black text-white mb-4">{n}</div>
@@ -125,10 +132,10 @@ export default function PricingPage() {
           <h2 className="text-3xl font-black text-center mb-10">Honest factors that shape your quote</h2>
           <div className="space-y-3">
             {[
-              { label: 'Number of automations', detail: 'One missed-call follow-up is simple. A full intake + CRM + calendar + billing system is more involved — and worth more.' },
-              { label: 'Integrations required', detail: 'Connecting to tools you already use takes work. More connections = more setup time, but also more value.' },
-              { label: 'Volume of activity', detail: 'A solo shop with 10 calls a week has different needs than a 20-person team handling 200 leads a month.' },
-              { label: 'Ongoing management', detail: 'Some clients want us to monitor and improve automations every month. Others just need a one-time build. Both work.' },
+              { label: 'Number of practice areas', detail: 'A single practice area is simple. A firm handling personal injury, family law, and criminal defense needs more tuned intake questions — and more value delivered.' },
+              { label: 'Number of attorneys', detail: 'One attorney getting alerts is different from routing leads across a multi-attorney firm with role-based escalation.' },
+              { label: 'Call volume', detail: 'A solo practice with 10 calls a week has different needs than a firm handling 200 intake calls a month.' },
+              { label: 'Multiple office locations', detail: 'Some firms want intake routed by office and practice area. Others just need one line answered. Both work.' },
             ].map(({ label, detail }) => (
               <div key={label} className="bg-gray-950 border border-white/5 rounded-xl p-5 flex gap-4">
                 <div className="text-cyan-400 font-black mt-0.5 flex-shrink-0">✓</div>

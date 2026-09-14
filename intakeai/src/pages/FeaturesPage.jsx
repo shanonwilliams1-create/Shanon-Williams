@@ -1,73 +1,73 @@
 import PageNav, { PagePrevNext } from '../components/PageNav.jsx';
 import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
+import useSEO from '../hooks/useSEO.js';
 
 const FEATURES = [
   {
     icon: '📞',
     category: 'Never Miss a Call',
     title: 'AI Phone Answering — 24/7',
-    desc: 'Your phone gets answered every time, day or night, weekends and holidays. The AI qualifies the caller, gathers information, books appointments, and alerts you instantly — all without you picking up.',
+    desc: 'Your firm\'s phone gets answered every time, day or night, weekends and holidays. Rachel qualifies the caller, gathers their information, and alerts the right attorney instantly — the missed call solution for law firms that never sleeps.',
     accent: '#06b6d4',
   },
   {
-    icon: '🎯',
-    category: 'Capture Every Lead',
-    title: 'Instant Lead Capture and Follow-Up',
-    desc: 'When someone reaches out — by phone, web form, text, or social media — the AI responds immediately, captures their information, and starts a follow-up sequence. No leads slip through the cracks at 2am.',
+    icon: '💬',
+    category: 'Capture Every Website Visitor',
+    title: 'AI Website Chat Intake',
+    desc: 'Alex answers your website chat the moment a visitor reaches out, collects their name, case type, and contact info, and routes them to the right attorney. No leads slip through the cracks at 2am.',
     accent: '#7c3aed',
   },
   {
-    icon: '📅',
-    category: 'Fill Your Calendar',
-    title: 'Automatic Appointment Scheduling',
-    desc: 'Customers book directly into your calendar without back-and-forth. The AI checks availability, confirms appointments, sends reminders, and fills cancellations automatically.',
+    icon: '🌙',
+    category: 'Cover After-Hours Calls',
+    title: 'Nights, Weekends & Holidays',
+    desc: 'After-hours calls are exactly when most law firms lose clients to voicemail — or to the competitor who picks up. Brantvale answers every one of them, no exceptions.',
     accent: '#059669',
   },
   {
-    icon: '🔄',
-    category: 'Stay Top of Mind',
-    title: 'Automated Follow-Up Sequences',
-    desc: "After every quote, appointment, or inquiry, the AI follows up at the right time with the right message. Customers who went quiet get re-engaged. Estimates that weren't accepted get a second chance.",
+    icon: '⚖️',
+    category: 'Tuned to Your Practice',
+    title: 'Practice-Area-Specific Questions',
+    desc: "Personal injury, criminal defense, family law, immigration — Rachel and Alex ask the right follow-up questions for your firm's practice areas, not a generic script.",
     accent: '#d97706',
   },
   {
-    icon: '📄',
-    category: 'Kill the Paper Chase',
-    title: 'Document Collection and Forms',
-    desc: 'The AI requests the documents and information you need, chases down missing items, and confirms when everything is received. No more following up on paperwork by hand.',
+    icon: '🇪🇸',
+    category: 'Reach More Clients',
+    title: 'Bilingual — English and Spanish',
+    desc: 'Same AI, same intake quality, no separate setup. A large share of Texas callers speak Spanish first — Brantvale handles both without missing a beat.',
     accent: '#06b6d4',
   },
   {
-    icon: '💳',
-    category: 'Get Paid Faster',
-    title: 'Invoice and Payment Reminders',
-    desc: 'Invoices go out automatically. Reminders fire when payment is overdue. The AI handles the awkward follow-up so you don\'t have to. Integrates with QuickBooks, Square, Stripe, and more.',
+    icon: '📲',
+    category: 'Alert the Right Attorney',
+    title: 'Instant Text & Email Alerts',
+    desc: 'The moment intake is complete, your attorney gets a text and email with the caller\'s name, callback number, case type, and description — with Call, Text, and Claim buttons built in.',
     accent: '#10b981',
   },
   {
-    icon: '⭐',
-    category: 'Build Your Reputation',
-    title: 'Automatic Review Requests',
-    desc: 'After every completed job or appointment, the AI reaches out and asks for a review — at the right moment, with the right message. More reviews, more trust, more business.',
+    icon: '🔒',
+    category: 'Built for Legal Intake',
+    title: 'No Legal Advice, No Case Discussion',
+    desc: 'Rachel and Alex are built with hard guardrails: they never give legal advice, never discuss case merits, and never quote fees. They collect information — the attorney gives the real answer.',
     accent: '#f59e0b',
   },
   {
-    icon: '🔗',
-    category: 'Connect Everything',
-    title: 'CRM and Software Integration',
-    desc: 'Every lead, booking, and interaction flows into your CRM automatically. No manual data entry. Works with Salesforce, HubSpot, GoHighLevel, and thousands of other tools through Zapier, Make, and direct API.',
+    icon: '📊',
+    category: 'Prove It Works',
+    title: 'Call Logging With Timestamps',
+    desc: 'Every call is logged with the time it came in and the time the lead alert reached your attorney — reliable enough to show a client exactly how fast their firm responds.',
     accent: '#7c3aed',
-  },
-  {
-    icon: '📱',
-    category: 'Reach Customers Anywhere',
-    title: 'SMS, Email, and Voice Campaigns',
-    desc: 'Send targeted messages to past customers, re-engage leads who went cold, announce promotions, and run seasonal campaigns — all automated, all personalized, none of it manual.',
-    accent: '#06b6d4',
   },
 ];
 
 export default function FeaturesPage() {
+  useSEO({
+    title: 'Missed Call Solution for Law Firms | Brantvale',
+    description: "Stop losing clients to voicemail. Brantvale's missed call solution for law firms answers, qualifies, and alerts attorneys in real time.",
+    path: '/features',
+  });
+
   return (
     <div className="min-h-screen bg-gray-950 text-gray-100 font-sans">
       <PageNav current="/features" />
@@ -79,11 +79,11 @@ export default function FeaturesPage() {
         <div className="relative max-w-3xl mx-auto">
           <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-4">What We Do</p>
           <h1 className="text-4xl md:text-5xl font-black text-white mb-4 leading-tight">
-            Everything Running.<br />
-            <span className="text-cyan-400">Without You Doing It.</span>
+            The Missed Call Solution<br />
+            <span className="text-cyan-400">for Law Firms</span>
           </h1>
           <p className="text-gray-400 text-lg leading-relaxed">
-            These are the automations we build for businesses across every industry. Mix and match what applies to you — we scope it together in your free consultation.
+            Every feature below exists for one reason: never miss a client call. See what Rachel and Alex handle for your firm — we scope the details together in your free consultation.
           </p>
         </div>
       </section>
@@ -109,10 +109,10 @@ export default function FeaturesPage() {
       <section className="px-5 py-16 bg-gray-900 border-t border-b border-white/5 text-center">
         <div className="max-w-4xl mx-auto">
           <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-3">Integrations</p>
-          <h2 className="text-3xl font-black mb-3">Works With What You Already Use</h2>
-          <p className="text-gray-400 mb-10">No switching tools. No new logins. We connect to what you already have.</p>
+          <h2 className="text-3xl font-black mb-3">Works With What Your Firm Already Uses</h2>
+          <p className="text-gray-400 mb-10">No switching software. No new logins. We connect to the phone number, email, and calendar your firm already runs on.</p>
           <div className="flex flex-wrap gap-3 justify-center">
-            {['Microsoft 365','Google Workspace','QuickBooks','Square','Stripe','Salesforce','HubSpot','GoHighLevel','Twilio','Gmail','Outlook','Google Calendar','Zapier','Make','+ Thousands More'].map(name => (
+            {['Twilio','Gmail','Outlook','Google Calendar','QuickBooks','Stripe','Zapier','Make','+ Thousands More'].map(name => (
               <div key={name} className="px-4 py-2 bg-gray-950 border border-white/5 rounded-lg text-sm font-semibold text-gray-400">{name}</div>
             ))}
           </div>
@@ -122,8 +122,8 @@ export default function FeaturesPage() {
       {/* CTA */}
       <section className="px-5 py-20 text-center">
         <div className="max-w-xl mx-auto">
-          <h2 className="text-3xl font-black mb-4">See what we'd automate for your business</h2>
-          <p className="text-gray-400 mb-8">Free consultation. We'll map out the highest-value automations for your specific situation.</p>
+          <h2 className="text-3xl font-black mb-4">See what Brantvale would catch for your firm</h2>
+          <p className="text-gray-400 mb-8">Free consultation. We'll map out exactly what after-hours calls and chats you're currently missing.</p>
           <a href="/pricing"
              className="inline-flex items-center gap-2 px-8 py-4 font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl transition-colors">
             Book a Free Consultation →

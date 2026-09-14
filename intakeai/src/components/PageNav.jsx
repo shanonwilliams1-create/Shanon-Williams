@@ -2,11 +2,12 @@ import { useState, useEffect } from 'react';
 import { Scale, Menu, X, ChevronLeft, ChevronRight } from 'lucide-react';
 
 const NAV_LINKS = [
-  { href: '/',              label: 'Home'         },
-  { href: '/features',     label: 'What We Do'   },
-  { href: '/how-it-works', label: 'How It Works' },
-  { href: '/why-we-win',   label: 'Why Brantvale' },
-  { href: '/pricing',      label: 'Pricing'      },
+  { href: '/',                 label: 'Home'           },
+  { href: '/features',        label: 'What We Do'     },
+  { href: '/how-it-works',    label: 'How It Works'   },
+  { href: '/#practice-areas', label: 'Practice Areas' },
+  { href: '/why-we-win',      label: 'Why Brantvale'  },
+  { href: '/pricing',         label: 'Pricing'        },
 ];
 
 const PAGE_ORDER = ['/', '/features', '/how-it-works', '/why-we-win', '/pricing'];

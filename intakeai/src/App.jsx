@@ -23,6 +23,7 @@ import ClientPortalPage from './pages/ClientPortalPage.jsx';
 import BusinessCardPage from './pages/BusinessCardPage.jsx';
 import StickerStorePage from './pages/StickerStorePage.jsx';
 import MaxPage from './pages/MaxPage.jsx';
+import PracticeAreaPage from './pages/PracticeAreaPage.jsx';
 
 export default function App() {
   return (
@@ -41,6 +42,13 @@ export default function App() {
         <Route path="/evidence"       element={<EvidencePage />} />
         <Route path="/stats"          element={<StatsPage />} />
         <Route path="/demo"           element={<DemoPage />} />
+        <Route path="/personal-injury"  element={<PracticeAreaPage slug="personal-injury" />} />
+        <Route path="/criminal-defense" element={<PracticeAreaPage slug="criminal-defense" />} />
+        <Route path="/family-law"       element={<PracticeAreaPage slug="family-law" />} />
+        <Route path="/immigration"      element={<PracticeAreaPage slug="immigration" />} />
+        <Route path="/real-estate"      element={<PracticeAreaPage slug="real-estate" />} />
+        <Route path="/employment"       element={<PracticeAreaPage slug="employment" />} />
+        <Route path="/bankruptcy"       element={<PracticeAreaPage slug="bankruptcy" />} />
         <Route path="/admin"          element={<ProspectTracker />} />
         <Route path="/onboarding"     element={<OnboardingPage />} />
         <Route path="/schedule"       element={<SchedulePage />} />

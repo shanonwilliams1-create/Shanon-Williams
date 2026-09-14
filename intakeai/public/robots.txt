@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://leadforge-production-3ee8.up.railway.app/sitemap.xml
+Sitemap: https://www.brantvale.com/sitemap.xml

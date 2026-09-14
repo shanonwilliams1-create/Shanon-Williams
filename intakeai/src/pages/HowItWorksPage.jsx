@@ -1,75 +1,82 @@
 import PageNav, { PagePrevNext } from '../components/PageNav.jsx';
 import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
+import useSEO from '../hooks/useSEO.js';
 
 const STEPS = [
   {
     n: '01',
     title: 'Free Consultation',
-    desc: 'We start with a conversation — no pitch, no pressure. Tell us how your business runs, what\'s taking too long, and where you\'re losing leads or revenue.',
-    detail: 'Most consultations are 30 minutes. By the end, you\'ll have a clear picture of what we\'d automate and what it would save you.',
+    desc: 'We start with a conversation — no pitch, no pressure. Tell us your practice areas, how intake works today, and where after-hours calls are going right now.',
+    detail: 'Most consultations are 30 minutes. By the end, you\'ll have a clear picture of exactly what Rachel and Alex would capture for your firm.',
     color: '#06b6d4',
   },
   {
     n: '02',
-    title: 'We Map Your Automations',
-    desc: 'We identify the highest-value automations for your specific business — the ones that save the most time and capture the most revenue.',
-    detail: 'You get a written proposal with every automation, every integration, the timeline, and the cost. No surprises.',
+    title: 'We Configure Your Intake',
+    desc: 'We tune Rachel and Alex to your firm\'s practice areas, disclosures, attorney roles, and after-hours rules — not a generic script.',
+    detail: 'You get a written proposal with everything included, the timeline, and the cost. No surprises.',
     color: '#7c3aed',
   },
   {
     n: '03',
-    title: 'We Build and Connect',
-    desc: 'Our team builds your automations and connects them to the tools you already use — your phone system, CRM, calendar, email, and billing software.',
-    detail: 'You don\'t touch any code or configure anything. We handle all of it. Most builds go live within 1–2 business days.',
+    title: 'We Connect Your Line',
+    desc: 'Your firm\'s phone number is connected to Rachel, and Alex drops into your website with one line of code. No new phone number to hand out, no forwarding hassle.',
+    detail: 'You don\'t touch any code or configure anything. We handle all of it. Most firms go live within 1–2 business days.',
     color: '#059669',
   },
   {
     n: '04',
-    title: 'We Test Everything',
-    desc: 'Before we hand anything over, we run through every scenario — calls, missed calls, form submissions, appointments, follow-ups — and make sure every piece works.',
-    detail: 'You get a walkthrough of everything that\'s running before we go live. You see it working before it goes to your customers.',
+    title: 'We Test Every Scenario',
+    desc: 'Before we hand anything over, we run through every scenario — after-hours calls, emergency mentions, wrong numbers, existing clients — and make sure every piece works.',
+    detail: 'You get a walkthrough of everything that\'s running before we go live. You hear it working before a client does.',
     color: '#d97706',
   },
   {
     n: '05',
     title: 'Go Live',
-    desc: 'We flip the switch. Your automations go live. Calls get answered. Leads get followed up. Appointments get booked. All without you doing a thing.',
+    desc: 'We flip the switch. Calls get answered. Chats get answered. Clients get qualified. Attorneys get alerted. All without you doing a thing.',
     detail: 'We\'re with you on launch day in case anything needs a quick adjustment.',
     color: '#10b981',
   },
   {
     n: '06',
     title: 'We Monitor and Improve',
-    desc: 'We watch your automations run, fix anything that breaks, and keep looking for ways to make them better. This isn\'t a one-time setup — it\'s an ongoing service.',
-    detail: 'Most clients find new automations to add after the first month once they see how much time the first ones save.',
+    desc: 'We watch call quality, fix anything that breaks, and keep looking for ways to make intake better. This isn\'t a one-time setup — it\'s an ongoing service.',
+    detail: 'Most firms find new practice-area questions worth adding after the first month, once they see the call logs.',
     color: '#06b6d4',
   },
 ];
 
 const EXAMPLES = [
   {
-    industry: '🔨 Contractor',
-    before: 'Misses calls during jobs. Leads go to voicemail. Half never call back.',
-    after: 'Every missed call gets an instant text. Lead is captured. Estimate request is scheduled automatically.',
+    industry: '🚑 Personal Injury Firm',
+    before: 'Intake calls after an accident go to a generic answering service. Attorney gets a message with no context.',
+    after: 'Rachel answers, asks about the accident, injuries, and other party\'s insurance, and alerts the attorney with a full summary.',
   },
   {
-    industry: '🏥 Medical Office',
-    before: 'Front desk spends 3 hours a day on reminder calls and rescheduling.',
-    after: 'Automated reminders go out 48 hours before every appointment. Cancellations auto-fill from a waitlist.',
+    industry: '⚖️ Criminal Defense Firm',
+    before: 'A client calls at midnight after an arrest. It goes to voicemail. They call the next firm that answers.',
+    after: 'Rachel answers immediately, captures the details, and texts the attorney within minutes — even at 2am.',
   },
   {
-    industry: '🍽️ Restaurant',
-    before: 'No system for following up after a reservation. Zero repeat customers being tracked.',
-    after: 'Every guest gets a thank-you text. Loyalty offers go out automatically. Reviews are requested after every visit.',
+    industry: '👨‍👩‍👧 Family Law Firm',
+    before: 'Someone visits the website after hours with a custody question. No one responds until the next business day.',
+    after: 'Alex answers the chat instantly, collects their information, and the attorney has it waiting first thing.',
   },
   {
-    industry: '⚖️ Law Firm',
-    before: 'Intake calls go to a generic answering service. Attorney gets a message with no context.',
-    after: 'AI answers every call, qualifies the client, books a consult, and alerts the attorney with a full summary.',
+    industry: '🌎 Immigration Firm',
+    before: 'A Spanish-speaking caller can\'t get through to anyone who speaks their language after hours.',
+    after: 'Rachel handles the call fully in Spanish, captures every detail, and alerts the attorney the same as any other call.',
   },
 ];
 
 export default function HowItWorksPage() {
+  useSEO({
+    title: 'How AI Legal Intake Works | Brantvale',
+    description: "See exactly how Brantvale's AI phone intake works for law firms, from the first ring to the attorney's phone, start to finish.",
+    path: '/how-it-works',
+  });
+
   return (
     <div className="min-h-screen bg-gray-950 text-gray-100 font-sans">
       <PageNav current="/how-it-works" />
@@ -81,11 +88,11 @@ export default function HowItWorksPage() {
         <div className="relative max-w-3xl mx-auto">
           <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-4">The Process</p>
           <h1 className="text-4xl md:text-5xl font-black text-white mb-4 leading-tight">
-            From First Conversation<br />
-            <span className="text-cyan-400">to Fully Automated</span>
+            From First Consultation<br />
+            <span className="text-cyan-400">to 24/7 Client Intake</span>
           </h1>
           <p className="text-gray-400 text-lg leading-relaxed">
-            Here's exactly what happens from the moment you reach out to the moment your automations are running.
+            Here's exactly what happens from the moment you reach out to the moment your firm never misses a client call again.
           </p>
         </div>
       </section>
@@ -116,7 +123,7 @@ export default function HowItWorksPage() {
       <section className="px-5 py-16 bg-gray-900 border-t border-b border-white/5">
         <div className="max-w-5xl mx-auto">
           <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-3 text-center">Real Examples</p>
-          <h2 className="text-3xl font-black text-center mb-10">Before and After Automation</h2>
+          <h2 className="text-3xl font-black text-center mb-10">Before and After Brantvale</h2>
           <div className="grid sm:grid-cols-2 gap-5">
             {EXAMPLES.map(({ industry, before, after }) => (
               <div key={industry} className="bg-gray-950 border border-white/5 rounded-2xl overflow-hidden">
