@@ -3899,6 +3899,18 @@ function setupStreamWss(wss) {
     let speakStartAt = 0;            // ms; a short guard so her own onset can't self-trigger
     let currentPhrase = '';          // Rachel's current line, normalized, space-padded — to reject her own echo
     let primarySpeakerId = null;     // Deepgram diarization speaker id locked to THE CALLER — see below
+    // True until the opening line (greeting, or the resume line after a missed
+    // transfer) has gone out. That line is a one-way announcement, not a
+    // question — nothing has been elicited from the caller yet, so any speech
+    // Deepgram hears during it (barge-in included) is just as likely to be a
+    // bystander/TV/room noise as the caller. A live call confirmed exactly
+    // this: a barge-in on the greeting ("Shannon was three days old then")
+    // locked primarySpeakerId to a background voice, and every real answer
+    // the actual caller gave for the rest of the call — including "I need a
+    // contract signed" — was then discarded as a speaker mismatch. Once the
+    // caller has been asked something directly (SMS consent, the resumed
+    // prompt), their reply is a much safer signal to lock onto.
+    let greetingInFlight = true;
 
     const log = (msg) => console.log(`[stream:${(callSid || '??????').slice(-6)}] ${msg}`);
 
@@ -4019,8 +4031,19 @@ function setupStreamWss(wss) {
             // The self-echo check above and BARGE_GUARD_MS still cover the rest.
             // `clear` flushes the audio Twilio has buffered but not yet played;
             // the send loop halts on the same flag.
+            // Exception to the 2-word floor: a single, cleanly-recognized "yes"
+            // or "no" (saidYes/saidNo — the same parser the intake steps use)
+            // is decisive on its own, and making the caller wait for a second
+            // word before Rachel even stops talking means she talks over their
+            // answer instead of hearing it. It's also the moment that matters
+            // most for the diarization lock (see greetingInFlight above): the
+            // caller's first clear yes/no is the most reliable single signal
+            // for "this is the caller's voice", so letting it barge in — rather
+            // than getting buried under the rest of whatever Rachel was still
+            // saying — is what lets the lock land on the right speaker instead
+            // of the next thing Deepgram happens to hear.
             if (speaking && !bargeRequested && msg.is_final
-                && words.length >= BARGE_MIN_WORDS
+                && (words.length >= BARGE_MIN_WORDS || saidYes(t) || saidNo(t))
                 && (Date.now() - speakStartAt) > BARGE_GUARD_MS) {
               bargeRequested = true;
               try { ws.send(JSON.stringify({ event: 'clear', streamSid })); } catch {}
@@ -4049,8 +4072,9 @@ function setupStreamWss(wss) {
               pendingTranscript += (pendingTranscript ? ' ' : '') + t;
               // This segment passed every filter — if the caller's speaker id
               // isn't locked in yet, this IS the caller. Lock it now so every
-              // later segment is judged against it.
-              if (primarySpeakerId == null && segmentSpeaker != null) {
+              // later segment is judged against it. Not during the opening
+              // line, though — see greetingInFlight above.
+              if (primarySpeakerId == null && segmentSpeaker != null && !greetingInFlight) {
                 primarySpeakerId = segmentSpeaker;
                 log(`primary speaker locked: ${primarySpeakerId}`);
               }
@@ -4304,6 +4328,7 @@ function setupStreamWss(wss) {
               session.phase = 'appt_pref';
               dgWs = initDeepgram();
               await speak(attorneyUnavailableLine(session));
+              greetingInFlight = false;
               if (!dgReady) await new Promise(r => setTimeout(r, 500));
               listening = true;
               return;
@@ -4437,6 +4462,7 @@ function setupStreamWss(wss) {
           dgWs = initDeepgram();
 
           await speak(shellGreeting(session));
+          greetingInFlight = false;
           if (!dgReady) await new Promise(r => setTimeout(r, 500));
           listening = true;
         }
