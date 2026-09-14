@@ -11502,6 +11502,26 @@ app.post('/api/admin/debug/make-firm-admin', async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
+// POST /api/admin/debug/set-plan?key=...  body: { client_token, plan }
+// The "Enterprise" dashboard tab (where the new Invite Attorney button lives)
+// only renders for attorney.plan === 'enterprise' || 'custom' — a separate
+// gate from is_firm_admin. One-off so the owner's own test firm can see it.
+app.post('/api/admin/debug/set-plan', async (req, res) => {
+  if (req.query.key !== TEMP_ADMIN_KEY) return res.status(403).json({ error: 'Forbidden' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const { client_token, plan } = req.body || {};
+  if (!client_token || !plan) return res.status(400).json({ error: 'client_token and plan required' });
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_clients SET plan=$1 WHERE client_token=$2 RETURNING client_token, firm_name, plan`,
+      [plan, client_token]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'No client with that token' });
+    res.json({ ok: true, ...rows[0] });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
 // ── END TEMPORARY ──────────────────────────────────────────────────────────
 
 // ── Square public config — used by onboarding payment form ───────────────────

@@ -537,6 +537,11 @@ export default function AttorneyDashboard() {
   const [officeSaving, setOfficeSaving]                   = useState(false);
   const [officeDeleteConfirm, setOfficeDeleteConfirm]     = useState(null); // office id
   const [assignAttorneyOffice, setAssignAttorneyOffice]   = useState({}); // token → officeId
+  const [inviteModalOpen, setInviteModalOpen]             = useState(false);
+  const [inviteForm, setInviteForm]                       = useState({ name: '', email: '', phone: '', role: 'associate' });
+  const [inviteSaving, setInviteSaving]                   = useState(false);
+  const [inviteError, setInviteError]                     = useState('');
+  const [inviteSent, setInviteSent]                       = useState(null); // { name, email } once sent
   const [assignSaving, setAssignSaving]                   = useState({}); // token → bool
   const [enterpriseView, setEnterpriseView]               = useState('offices'); // 'offices' | 'sla' | 'attorneys' | 'report'
   const [reportData, setReportData]                       = useState(null);
@@ -4714,6 +4719,37 @@ export default function AttorneyDashboard() {
       });
       setAssignAttorneyOffice(prev => ({ ...prev, [token]: officeId }));
     } catch { /* silent */ } finally { setAssignSaving(prev => ({ ...prev, [token]: false })); }
+  };
+
+  const submitInvite = async () => {
+    if (!inviteForm.name.trim() || inviteSaving) return;
+    setInviteSaving(true);
+    setInviteError('');
+    try {
+      const res = await fetch('/api/firm/attorneys', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: inviteForm.name.trim(),
+          email: inviteForm.email.trim(),
+          phone: inviteForm.phone.trim(),
+          role: inviteForm.role,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) { setInviteError(d.error || 'Failed to add attorney'); return; }
+      setEnterpriseAttorneys(prev => [...prev, {
+        attorney_token: d.attorney_token, name: inviteForm.name.trim(),
+        email: inviteForm.email.trim(), phone: inviteForm.phone.trim(),
+        role: inviteForm.role, is_firm_admin: false,
+      }]);
+      setInviteSent({ name: inviteForm.name.trim(), email: inviteForm.email.trim() });
+      setInviteForm({ name: '', email: '', phone: '', role: 'associate' });
+    } catch {
+      setInviteError('Network error — please try again.');
+    } finally {
+      setInviteSaving(false);
+    }
   };
 
   const submitCustomRequest = async () => {
@@ -14950,6 +14986,12 @@ export default function AttorneyDashboard() {
                         <p className="text-sm font-bold text-gray-900">All Attorneys</p>
                         <p className="text-xs text-gray-400">{enterpriseAttorneys.length} total · assign offices and set capacity limits</p>
                       </div>
+                      {attorney?.is_firm_admin && (
+                        <button onClick={() => { setInviteSent(null); setInviteError(''); setInviteModalOpen(true); }}
+                          className="flex items-center gap-1.5 px-3 py-2 bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold rounded-lg transition-colors">
+                          <Plus size={14} /> Invite Attorney
+                        </button>
+                      )}
                     </div>
                     {enterpriseAttorneys.length === 0 ? (
                       <p className="text-sm text-gray-400 text-center py-8">No attorneys configured yet.</p>
@@ -15065,6 +15107,71 @@ export default function AttorneyDashboard() {
                             </div>
                           );
                         })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {inviteModalOpen && (
+                <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={() => setInviteModalOpen(false)}>
+                  <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md" onClick={e => e.stopPropagation()}>
+                    <div className="flex items-center justify-between p-6 border-b border-gray-100">
+                      <h3 className="text-lg font-bold text-gray-900">Invite Attorney</h3>
+                      <button onClick={() => setInviteModalOpen(false)} className="text-gray-400 hover:text-gray-600 text-xl leading-none">&times;</button>
+                    </div>
+                    {inviteSent ? (
+                      <div className="p-6 text-center">
+                        <div className="w-12 h-12 rounded-full bg-green-100 flex items-center justify-center mx-auto mb-3">
+                          <Check size={22} className="text-green-600" />
+                        </div>
+                        <p className="text-sm font-semibold text-gray-900 mb-1">Invite sent to {inviteSent.email}</p>
+                        <p className="text-xs text-gray-500 mb-5">{inviteSent.name} will get an email with a link to set their password and access the dashboard.</p>
+                        <button onClick={() => setInviteModalOpen(false)}
+                          className="px-5 py-2.5 bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold rounded-lg transition-colors">
+                          Done
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="p-6 space-y-4">
+                        {inviteError && (
+                          <div className="px-3 py-2.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">{inviteError}</div>
+                        )}
+                        <div>
+                          <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Name <span className="text-red-500">*</span></label>
+                          <input value={inviteForm.name} onChange={e => setInviteForm(p => ({ ...p, name: e.target.value }))} autoFocus
+                            placeholder="Jane Smith"
+                            className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Email <span className="text-red-500">*</span></label>
+                          <input type="email" value={inviteForm.email} onChange={e => setInviteForm(p => ({ ...p, email: e.target.value }))}
+                            placeholder="jane@smithlaw.com"
+                            className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                          <p className="text-[11px] text-gray-400 mt-1">The password-setup email goes here — required to actually sign in.</p>
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Phone</label>
+                          <input value={inviteForm.phone} onChange={e => setInviteForm(p => ({ ...p, phone: e.target.value }))}
+                            placeholder="(512) 555-0100"
+                            className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Role</label>
+                          <select value={inviteForm.role} onChange={e => setInviteForm(p => ({ ...p, role: e.target.value }))}
+                            className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-violet-400">
+                            <option value="associate">Associate</option>
+                            <option value="senior_associate">Senior Associate</option>
+                            <option value="partner">Partner</option>
+                            <option value="managing_partner">Managing Partner</option>
+                            <option value="of_counsel">Of Counsel</option>
+                            <option value="paralegal">Paralegal</option>
+                          </select>
+                        </div>
+                        <button onClick={submitInvite} disabled={inviteSaving || !inviteForm.name.trim() || !inviteForm.email.trim()}
+                          className="w-full py-2.5 bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-white font-semibold rounded-lg text-sm transition-colors">
+                          {inviteSaving ? 'Sending invite…' : 'Send Invite'}
+                        </button>
                       </div>
                     )}
                   </div>
