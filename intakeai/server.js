@@ -3700,7 +3700,10 @@ async function processStreamIntake(session, speech, callSid) {
     }
 
     case 'name_confirm': {
-      if (saidYes(speech)) {
+      // Check "no" before "yes" — saidYes() matches filler words like "okay",
+      // so "Okay. No." (a caller correcting a misheard name) must not fall
+      // through to the yes branch just because it starts with "okay".
+      if (!saidNo(speech) && saidYes(speech)) {
         session.phase = 'phone_confirm';
         return { text: phoneConfirmPrompt(session) };
       }
