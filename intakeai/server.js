@@ -10139,7 +10139,7 @@ app.post('/api/attorney/resend-setup', async (req, res) => {
     const { rows } = await dbPool.query(
       `SELECT a.attorney_token, a.name, a.email, c.firm_name
        FROM intakeai_attorneys a JOIN intakeai_clients c ON c.client_token = a.client_token
-       WHERE LOWER(a.email)=$1 ORDER BY a.created_at DESC LIMIT 1`, [email]
+       WHERE LOWER(a.email)=$1 ORDER BY a.id DESC LIMIT 1`, [email]
     );
     if (!rows.length) return;
     const atty = rows[0];
@@ -11350,7 +11350,7 @@ app.get('/api/admin/login-link', async (req, res) => {
        FROM intakeai_attorneys a
        JOIN intakeai_clients c ON c.client_token = a.client_token
        WHERE LOWER(a.email) = $1
-       ORDER BY a.created_at DESC LIMIT 1`,
+       ORDER BY a.id DESC LIMIT 1`,
       [email]
     );
     if (!attyRows.length) return res.status(404).json({ error: `No attorney found with email: ${email}` });
@@ -11402,7 +11402,7 @@ app.get('/api/admin/debug/attorneys-by-phone', async (req, res) => {
   try {
     const { rows } = await dbPool.query(
       `SELECT a.id, a.attorney_token, a.client_token, a.name, a.email, a.phone, a.role,
-              a.active, a.bypass_code, a.created_at,
+              a.active, a.bypass_code,
               acc.password_hash IS NOT NULL AS has_password,
               acc.reset_token IS NOT NULL AS has_pending_reset,
               acc.reset_expires
