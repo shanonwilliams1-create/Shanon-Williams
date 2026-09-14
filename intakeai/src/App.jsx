@@ -19,7 +19,6 @@ import SchedulePage from './pages/SchedulePage.jsx';
 import QuoteCalculator from './pages/QuoteCalculator.jsx';
 import WidgetSignupPage from './pages/WidgetSignupPage.jsx';
 import IntakeFormPage from './pages/IntakeFormPage.jsx';
-import ClientPortalPage from './pages/ClientPortalPage.jsx';
 import BusinessCardPage from './pages/BusinessCardPage.jsx';
 import StickerStorePage from './pages/StickerStorePage.jsx';
 import MaxPage from './pages/MaxPage.jsx';
@@ -33,7 +32,6 @@ export default function App() {
         <Route path="/max"                        element={<MaxPage />} />
         <Route path="/stickers"                  element={<StickerStorePage />} />
         <Route path="/card/:attorney_token"      element={<BusinessCardPage />} />
-        <Route path="/portal/:accessToken"       element={<ClientPortalPage />} />
         <Route path="/intake/:clientToken/:slug" element={<IntakeFormPage />} />
         <Route path="/pricing"        element={<PricingPage />} />
         <Route path="/why-we-win"     element={<WhyWeWinPage />} />

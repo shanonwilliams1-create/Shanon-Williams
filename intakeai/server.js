@@ -10685,14 +10685,16 @@ app.get('/api/attorney/stats', requireAttorneyAuth, async (req, res) => {
 });
 
 // GET /api/attorney/briefing — Morning Briefing (Feature 33)
-// Aggregates overdue tasks, approaching SOL, hot alerts, and uncontacted leads
+// Aggregates overdue tasks, hot alerts, and uncontacted leads
 app.get('/api/attorney/briefing', requireAttorneyAuth, async (req, res) => {
-  if (!dbPool) return res.json({ tasks_overdue: [], tasks_today: [], sol_urgent: [], hot_alerts: [], uncontacted: [], notif_unread: 0 });
+  if (!dbPool) return res.json({ tasks_overdue: [], tasks_today: [], hot_alerts: [], uncontacted: [], notif_unread: 0 });
   const ct = req.attorney.client_token;
   const at = req.attorney.attorney_token;
   const isAdmin = req.attorney.is_firm_admin;
   try {
-    const [overdueR, todayR, solR, alertsR, uncontactedR, notifR] = await Promise.all([
+    // allSettled, not all — one broken piece (e.g. a not-yet-built feature's
+    // table) shouldn't take down the whole briefing for everything else.
+    const [overdueR, todayR, alertsR, uncontactedR, notifR] = await Promise.allSettled([
       // Overdue tasks assigned to this attorney
       dbPool.query(`
         SELECT t.id, t.title, t.priority, t.due_at, t.task_type, l.name AS caller_name
@@ -10719,22 +10721,6 @@ app.get('/api/attorney/briefing', requireAttorneyAuth, async (req, res) => {
         ORDER BY t.due_at ASC
         LIMIT 10
       `, [ct, at, isAdmin]),
-
-      // SOL deadlines in the next 14 days for leads assigned to this attorney
-      dbPool.query(`
-        SELECT s.lead_token, s.sol_deadline, s.notes,
-               (s.sol_deadline - CURRENT_DATE)::int AS days_remaining,
-               l.name AS caller_name, l.case_type
-        FROM intakeai_sol_tracker s
-        JOIN intakeai_leads l ON l.lead_token = s.lead_token
-        WHERE s.client_token=$1
-          AND l.claimed_by=$2
-          AND s.sol_deadline IS NOT NULL
-          AND s.sol_deadline >= CURRENT_DATE
-          AND s.sol_deadline <= CURRENT_DATE + INTERVAL '14 days'
-        ORDER BY s.sol_deadline ASC
-        LIMIT 10
-      `, [ct, at]),
 
       // Unresolved hot alerts on leads assigned to this attorney (or all, if admin)
       dbPool.query(`
@@ -10770,13 +10756,13 @@ app.get('/api/attorney/briefing', requireAttorneyAuth, async (req, res) => {
       `, [ct, at]),
     ]);
 
+    const rowsOf = r => r.status === 'fulfilled' ? r.value.rows : [];
     res.json({
-      tasks_overdue:  overdueR.rows,
-      tasks_today:    todayR.rows,
-      sol_urgent:     solR.rows,
-      hot_alerts:     alertsR.rows,
-      uncontacted:    uncontactedR.rows,
-      notif_unread:   parseInt(notifR.rows[0]?.cnt || 0),
+      tasks_overdue:  rowsOf(overdueR),
+      tasks_today:    rowsOf(todayR),
+      hot_alerts:     rowsOf(alertsR),
+      uncontacted:    rowsOf(uncontactedR),
+      notif_unread:   parseInt(rowsOf(notifR)[0]?.cnt || 0),
       generated_at:   new Date().toISOString(),
     });
   } catch (e) { res.status(500).json({ error: e.message }); }
@@ -13314,10 +13300,6 @@ function startScheduler() {
   // Hot lead alert engine — every 15 min, alerts on high-score leads going cold
   setInterval(() => { runHotLeadAlerts().catch(console.error); }, 15 * 60 * 1000);
   setTimeout(() => { runHotLeadAlerts().catch(console.error); }, 180_000); // 3 min after startup
-
-  // SOL tracker — every 6 hours, fires 30d/7d/1d deadline notifications
-  setInterval(() => { runSOLAlerts().catch(console.error); }, 6 * 60 * 60 * 1000);
-  setTimeout(() => { runSOLAlerts().catch(console.error); }, 240_000); // 4 min after startup
 
   console.log('Scheduler: worldwide outreach engine started');
 }
@@ -23203,68 +23185,6 @@ app.delete('/api/documents/:id', requireAttorneyAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// POST /api/portal/:accessToken/upload — client uploads via portal (no auth)
-app.post('/api/portal/:accessToken/upload', lazyDocUpload, async (req, res) => {
-  try {
-    if (!req.file) return res.status(400).json({ error: 'No file provided' });
-    if (!dbPool)   return res.status(503).json({ error: 'Database unavailable' });
-
-    // Validate portal link
-    const { rows: links } = await dbPool.query(
-      `SELECT pl.*, il.client_token, il.lead_token
-       FROM intakeai_portal_links pl
-       JOIN intakeai_leads il ON il.lead_token = pl.lead_token
-       WHERE pl.access_token=$1 AND pl.revoked=FALSE
-         AND (pl.expires_at IS NULL OR pl.expires_at > NOW())`,
-      [req.params.accessToken]
-    );
-    if (!links.length) return res.status(403).json({ error: 'Invalid or expired portal link' });
-    const link = links[0];
-
-    const { rows } = await dbPool.query(
-      `INSERT INTO intakeai_lead_documents
-         (client_token, lead_token, original_name, mime_type, size_bytes, data, uploaded_by)
-       VALUES ($1,$2,$3,$4,$5,$6,'client') RETURNING id, original_name, size_bytes, created_at`,
-      [link.client_token, link.lead_token, req.file.originalname, req.file.mimetype, req.file.size, req.file.buffer]
-    );
-
-    // Update access count on portal link
-    dbPool.query(`UPDATE intakeai_portal_links SET access_count=access_count+1, last_accessed_at=NOW() WHERE access_token=$1`, [req.params.accessToken]).catch(()=>{});
-
-    logLeadActivity(link.lead_token, link.client_token, 'note',
-      `📎 Client uploaded document: "${req.file.originalname}" (${(req.file.size/1024).toFixed(1)} KB)`,
-      { doc_id: rows[0].id, source: 'client_portal' }
-    ).catch(() => {});
-    pushNotification({ clientToken: link.client_token, type: 'client_document', title: `Client uploaded: ${req.file.originalname}`, body: `Via client portal`, leadToken: link.lead_token, metadata: { doc_id: rows[0].id } }).catch(() => {});
-
-    res.json({ ok: true, document: { id: rows[0].id, original_name: rows[0].original_name, size_bytes: rows[0].size_bytes } });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// GET /api/portal/:accessToken/documents — list documents visible to client via portal
-app.get('/api/portal/:accessToken/documents', async (req, res) => {
-  try {
-    if (!dbPool) return res.status(503).json({ error: 'Database unavailable' });
-    const { rows: links } = await dbPool.query(
-      `SELECT pl.lead_token, il.client_token
-       FROM intakeai_portal_links pl
-       JOIN intakeai_leads il ON il.lead_token = pl.lead_token
-       WHERE pl.access_token=$1 AND pl.revoked=FALSE
-         AND (pl.expires_at IS NULL OR pl.expires_at > NOW())`,
-      [req.params.accessToken]
-    );
-    if (!links.length) return res.status(403).json({ error: 'Invalid portal link' });
-    const { rows } = await dbPool.query(
-      `SELECT id, original_name, mime_type, size_bytes, uploaded_by, created_at
-       FROM intakeai_lead_documents
-       WHERE client_token=$1 AND lead_token=$2
-       ORDER BY created_at DESC`,
-      [links[0].client_token, links[0].lead_token]
-    );
-    res.json({ documents: rows });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
 // ── Advanced Lead Search (Feature 26) ─────────────────────────────────────────
 
 // GET /api/enterprise/search
@@ -24222,208 +24142,6 @@ app.get('/api/enterprise/import/jobs/:id', requireAttorneyAuth, async (req, res)
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// ── Client Portal / Lead Status Self-Service (Feature 16) ─────────────────────
-
-async function ensureClientPortalTables() {
-  if (!dbPool) return;
-  await dbPool.query(`
-    CREATE TABLE IF NOT EXISTS intakeai_portal_links (
-      id              SERIAL PRIMARY KEY,
-      access_token    TEXT NOT NULL UNIQUE DEFAULT encode(gen_random_bytes(24), 'hex'),
-      lead_token      TEXT NOT NULL,
-      client_token    TEXT NOT NULL,
-      label           TEXT,
-      created_by      TEXT,
-      revoked         BOOLEAN NOT NULL DEFAULT FALSE,
-      last_accessed_at TIMESTAMPTZ,
-      access_count    INTEGER NOT NULL DEFAULT 0,
-      expires_at      TIMESTAMPTZ,
-      created_at      TIMESTAMPTZ DEFAULT NOW()
-    )
-  `);
-  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_portal_links_client
-    ON intakeai_portal_links(client_token, created_at DESC)`);
-  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_portal_links_lead
-    ON intakeai_portal_links(lead_token)`);
-  // Add client_visible flag to lead activity
-  await dbPool.query(`ALTER TABLE intakeai_lead_activity ADD COLUMN IF NOT EXISTS client_visible BOOLEAN NOT NULL DEFAULT FALSE`).catch(() => {});
-  console.log('[portal] Client portal tables ready');
-}
-
-// ── Generate portal link ──────────────────────────────────────────────────────
-
-// POST /api/leads/:token/portal-link — attorney creates a shareable portal link
-app.post('/api/leads/:token/portal-link', requireAttorneyAuth, async (req, res) => {
-  if (!dbPool) return res.status(503).json({ error: 'No database' });
-  const ct = req.attorney.client_token;
-  const at = req.attorney.attorney_token;
-  const lt = req.params.token;
-  const { label, expires_days } = req.body || {};
-  const expiresAt = expires_days
-    ? new Date(Date.now() + parseInt(expires_days) * 86400000).toISOString()
-    : null;
-  try {
-    // Verify the lead belongs to this client
-    const { rows: leads } = await dbPool.query(
-      `SELECT lead_token FROM intakeai_leads WHERE lead_token=$1 AND client_token=$2`,
-      [lt, ct]
-    );
-    if (!leads.length) return res.status(404).json({ error: 'Lead not found' });
-
-    const { rows } = await dbPool.query(
-      `INSERT INTO intakeai_portal_links (lead_token, client_token, label, created_by, expires_at)
-       VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-      [lt, ct, label || null, at, expiresAt]
-    );
-    logAuditReq(req, 'portal_link_created', 'portal_link', `lead=${lt}`);
-    const link = rows[0];
-    res.status(201).json({ link, portal_url: `/portal/${link.access_token}` });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// GET /api/leads/:token/portal-links — list portal links for a lead
-app.get('/api/leads/:token/portal-links', requireAttorneyAuth, async (req, res) => {
-  if (!dbPool) return res.json({ links: [] });
-  const ct = req.attorney.client_token;
-  const lt = req.params.token;
-  try {
-    const { rows } = await dbPool.query(
-      `SELECT * FROM intakeai_portal_links WHERE lead_token=$1 AND client_token=$2 ORDER BY created_at DESC`,
-      [lt, ct]
-    );
-    res.json({ links: rows });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// DELETE /api/portal-links/:id — revoke a portal link
-app.delete('/api/portal-links/:id', requireAttorneyAuth, async (req, res) => {
-  if (!dbPool) return res.status(503).json({ error: 'No database' });
-  const ct = req.attorney.client_token;
-  try {
-    const { rows } = await dbPool.query(
-      `UPDATE intakeai_portal_links SET revoked=TRUE WHERE id=$1 AND client_token=$2 RETURNING id`,
-      [req.params.id, ct]
-    );
-    if (!rows.length) return res.status(404).json({ error: 'Link not found' });
-    logAuditReq(req, 'portal_link_revoked', 'portal_link', `id=${req.params.id}`);
-    res.json({ ok: true });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// GET /api/enterprise/portal-links — admin list of all issued links
-app.get('/api/enterprise/portal-links', requireAttorneyAuth, async (req, res) => {
-  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
-  if (!dbPool) return res.json({ links: [], total: 0 });
-  const ct  = req.attorney.client_token;
-  const lim = Math.min(100, parseInt(req.query.limit) || 50);
-  const off = parseInt(req.query.offset) || 0;
-  try {
-    const { rows: links } = await dbPool.query(
-      `SELECT pl.*, l.name AS caller_name, l.case_type, l.attorney_status,
-              a.name AS attorney_name
-       FROM intakeai_portal_links pl
-       LEFT JOIN intakeai_leads l ON l.lead_token = pl.lead_token
-       LEFT JOIN intakeai_attorneys a ON a.attorney_token = pl.created_by
-       WHERE pl.client_token=$1
-       ORDER BY pl.created_at DESC LIMIT $2 OFFSET $3`,
-      [ct, lim, off]
-    );
-    const { rows: cnt } = await dbPool.query(
-      `SELECT COUNT(*) FROM intakeai_portal_links WHERE client_token=$1`, [ct]
-    );
-    res.json({ links, total: parseInt(cnt[0].count) });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// ── Public portal endpoint (no auth required) ─────────────────────────────────
-
-// GET /api/portal/:accessToken — fetch portal data for a prospective client
-app.get('/api/portal/:accessToken', async (req, res) => {
-  if (!dbPool) return res.status(503).json({ error: 'Service unavailable' });
-  const { accessToken } = req.params;
-  try {
-    const { rows: links } = await dbPool.query(
-      `SELECT pl.*, l.name AS caller_name, l.caller_phone, l.case_type, l.caller_state,
-              l.attorney_status, l.created_at AS lead_created_at, l.tags,
-              a.name AS attorney_name, a.email AS attorney_email,
-              s.score AS ai_score, s.tier, s.urgency
-       FROM intakeai_portal_links pl
-       JOIN intakeai_leads l ON l.lead_token = pl.lead_token
-       LEFT JOIN intakeai_attorneys a ON a.attorney_token = l.claimed_by
-       LEFT JOIN intakeai_lead_scores s ON s.lead_token = pl.lead_token
-       WHERE pl.access_token=$1 AND pl.revoked=FALSE
-         AND (pl.expires_at IS NULL OR pl.expires_at > NOW())`,
-      [accessToken]
-    );
-    if (!links.length) return res.status(404).json({ error: 'This link is invalid, expired, or has been revoked.' });
-    const record = links[0];
-
-    // Fetch client-visible activity notes
-    const { rows: notes } = await dbPool.query(
-      `SELECT note_type, body, created_at, attorney_name
-       FROM intakeai_lead_activity
-       WHERE lead_token=$1 AND client_visible=TRUE
-       ORDER BY created_at ASC`,
-      [record.lead_token]
-    );
-
-    // Update access tracking
-    await dbPool.query(
-      `UPDATE intakeai_portal_links SET last_accessed_at=NOW(), access_count=access_count+1 WHERE access_token=$1`,
-      [accessToken]
-    ).catch(() => {});
-
-    const STATUS_LABELS = {
-      new:          { label: 'Intake Received',       step: 1, color: 'blue' },
-      read:         { label: 'Under Review',           step: 2, color: 'indigo' },
-      contacted:    { label: 'Attorney Reached Out',   step: 3, color: 'violet' },
-      qualified:    { label: 'Consultation Scheduled', step: 4, color: 'purple' },
-      booked:       { label: 'Client Engaged',         step: 5, color: 'green' },
-      closed:       { label: 'Matter Closed',          step: 6, color: 'gray' },
-      not_interested: { label: 'Not a Fit',            step: 0, color: 'gray' },
-      lost:         { label: 'Case Declined',          step: 0, color: 'gray' },
-    };
-    const statusInfo = STATUS_LABELS[record.attorney_status] || { label: 'Pending', step: 1, color: 'blue' };
-
-    res.json({
-      portal: {
-        lead_token:      record.lead_token,
-        caller_name:     record.caller_name,
-        case_type:       record.case_type,
-        caller_state:    record.caller_state,
-        status:          record.attorney_status,
-        status_label:    statusInfo.label,
-        status_step:     statusInfo.step,
-        status_color:    statusInfo.color,
-        attorney_name:   record.attorney_name || null,
-        lead_created_at: record.lead_created_at,
-        notes,
-        label:           record.label,
-      },
-    });
-  } catch (e) {
-    console.error('[portal]', e.message);
-    res.status(500).json({ error: 'Unable to load portal.' });
-  }
-});
-
-// ── Mark activity note as client-visible ─────────────────────────────────────
-
-// PATCH /api/leads/:token/activity/:activityId/visibility
-app.patch('/api/leads/:token/activity/:activityId/visibility', requireAttorneyAuth, async (req, res) => {
-  if (!dbPool) return res.status(503).json({ error: 'No database' });
-  const ct      = req.attorney.client_token;
-  const visible = req.body?.client_visible === true;
-  try {
-    const { rows } = await dbPool.query(
-      `UPDATE intakeai_lead_activity SET client_visible=$1
-       WHERE id=$2 AND client_token=$3 RETURNING id`,
-      [visible, req.params.activityId, ct]
-    );
-    if (!rows.length) return res.status(404).json({ error: 'Note not found' });
-    res.json({ ok: true });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
 
 // ── Custom Intake Form Builder (Feature 15) ────────────────────────────────────
 
@@ -26073,168 +25791,6 @@ app.post('/api/enterprise/hot-alerts/run', requireAttorneyAuth, async (req, res)
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// ── Statute of Limitations Tracker (Feature 31) ──────────────────────────────
-
-async function ensureSOLTable() {
-  if (!dbPool) return;
-  await dbPool.query(`
-    CREATE TABLE IF NOT EXISTS intakeai_sol_tracker (
-      id             BIGSERIAL PRIMARY KEY,
-      lead_token     TEXT NOT NULL,
-      client_token   TEXT NOT NULL,
-      incident_date  DATE,
-      sol_deadline   DATE,
-      sol_years      NUMERIC(4,2),
-      case_type      TEXT,
-      state          TEXT,
-      notes          TEXT,
-      alert_30_sent  BOOLEAN DEFAULT FALSE,
-      alert_7_sent   BOOLEAN DEFAULT FALSE,
-      alert_1_sent   BOOLEAN DEFAULT FALSE,
-      created_at     TIMESTAMPTZ DEFAULT NOW(),
-      updated_at     TIMESTAMPTZ DEFAULT NOW(),
-      created_by     TEXT,
-      UNIQUE(lead_token)
-    )
-  `);
-  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_sol_client   ON intakeai_sol_tracker(client_token)`).catch(() => {});
-  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_sol_deadline ON intakeai_sol_tracker(sol_deadline)`).catch(() => {});
-}
-
-// Default SOL periods by PI case type (US average — attorneys can override)
-const SOL_DEFAULTS = {
-  'Auto Accident':       { years: 2, note: '2 yrs (most states)' },
-  'Slip & Fall':         { years: 2, note: '2 yrs (most states)' },
-  'Medical Malpractice': { years: 2, note: '2 yrs (many states; some as low as 1)' },
-  'Wrongful Death':      { years: 2, note: '2 yrs (most states)' },
-  'Product Liability':   { years: 3, note: '3 yrs (most states)' },
-  'Workers Comp':        { years: 2, note: '2 yrs avg (varies widely)' },
-  'Dog Bite':            { years: 2, note: '2 yrs (most states)' },
-  'Premises Liability':  { years: 2, note: '2 yrs (most states)' },
-  'Nursing Home Abuse':  { years: 2, note: '2 yrs (most states)' },
-  'Defective Drug':      { years: 3, note: '3 yrs (many states)' },
-  'Employment':          { years: 1, note: '180–300 days EEOC; 1–3 yrs state' },
-  'Social Security':     { years: 1, note: '60 days from denial' },
-};
-
-// GET /api/leads/:token/sol
-app.get('/api/leads/:token/sol', requireAttorneyAuth, async (req, res) => {
-  if (!dbPool) return res.json({ sol: null, defaults: SOL_DEFAULTS });
-  try {
-    const { rows } = await dbPool.query(
-      `SELECT * FROM intakeai_sol_tracker WHERE lead_token=$1 AND client_token=$2`,
-      [req.params.token, req.attorney.client_token]
-    );
-    res.json({ sol: rows[0] || null, defaults: SOL_DEFAULTS });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// PUT /api/leads/:token/sol
-app.put('/api/leads/:token/sol', requireAttorneyAuth, async (req, res) => {
-  if (!dbPool) return res.status(503).json({ error: 'No DB' });
-  const { incident_date, sol_deadline, sol_years, notes, case_type, state } = req.body;
-  try {
-    const { rows } = await dbPool.query(`
-      INSERT INTO intakeai_sol_tracker
-        (lead_token, client_token, incident_date, sol_deadline, sol_years, case_type, state, notes, created_by, updated_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW())
-      ON CONFLICT (lead_token) DO UPDATE SET
-        incident_date = EXCLUDED.incident_date,
-        sol_deadline  = EXCLUDED.sol_deadline,
-        sol_years     = EXCLUDED.sol_years,
-        case_type     = EXCLUDED.case_type,
-        state         = EXCLUDED.state,
-        notes         = EXCLUDED.notes,
-        updated_at    = NOW()
-      RETURNING *
-    `, [req.params.token, req.attorney.client_token,
-        incident_date || null, sol_deadline || null, sol_years || null,
-        case_type || null, state || null, notes || '',
-        req.attorney.attorney_token]);
-    logAuditReq(req, 'sol_updated', 'sol_tracker', req.params.token);
-    logLeadActivity(req.params.token, req.attorney.client_token, 'note',
-      `SOL deadline set: ${sol_deadline || 'TBD'}${incident_date ? ` (incident: ${incident_date})` : ''}`,
-      {}, req.attorney.attorney_token, req.attorney.name).catch(() => {});
-    res.json({ sol: rows[0] });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// GET /api/enterprise/sol — firm-wide SOL dashboard
-app.get('/api/enterprise/sol', requireAttorneyAuth, async (req, res) => {
-  if (!dbPool) return res.json({ items: [], stats: {} });
-  const ct = req.attorney.client_token;
-  try {
-    const { rows } = await dbPool.query(`
-      SELECT s.*,
-        l.name AS caller_name, l.case_type AS lead_case_type, l.caller_state AS lead_state,
-        l.claimed_by, l.status AS lead_status,
-        a.name AS attorney_name,
-        (s.sol_deadline - CURRENT_DATE)::int AS days_remaining
-      FROM intakeai_sol_tracker s
-      JOIN intakeai_leads l ON l.lead_token = s.lead_token
-      LEFT JOIN intakeai_attorneys a ON a.attorney_token = l.claimed_by AND a.client_token = $1
-      WHERE s.client_token = $1
-        AND s.sol_deadline IS NOT NULL
-      ORDER BY s.sol_deadline ASC
-      LIMIT 500
-    `, [ct]);
-
-    const stats = {
-      total:    rows.length,
-      expired:  rows.filter(r => r.days_remaining < 0).length,
-      critical: rows.filter(r => r.days_remaining >= 0 && r.days_remaining <= 7).length,
-      warning:  rows.filter(r => r.days_remaining > 7 && r.days_remaining <= 30).length,
-      watch:    rows.filter(r => r.days_remaining > 30 && r.days_remaining <= 90).length,
-      clear:    rows.filter(r => r.days_remaining > 90).length,
-    };
-    res.json({ items: rows, stats });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// SOL alert scheduler — runs daily, fires notifications at 30d / 7d / 1d thresholds
-async function runSOLAlerts() {
-  if (!dbPool) return;
-  const checks = [
-    { col: 'alert_30_sent', days: 30, label: 'in 30 days',  priority: 'medium' },
-    { col: 'alert_7_sent',  days: 7,  label: 'in 7 days',   priority: 'high'   },
-    { col: 'alert_1_sent',  days: 1,  label: 'TOMORROW',    priority: 'urgent' },
-  ];
-  for (const cfg of checks) {
-    try {
-      const interval = `${cfg.days} days`;
-      const { rows } = await dbPool.query(`
-        SELECT s.*, l.name AS caller_name, l.claimed_by
-        FROM intakeai_sol_tracker s
-        JOIN intakeai_leads l ON l.lead_token = s.lead_token
-        WHERE s.sol_deadline IS NOT NULL
-          AND s.sol_deadline <= CURRENT_DATE + $1::INTERVAL
-          AND s.sol_deadline >= CURRENT_DATE
-          AND NOT s.${cfg.col}
-      `, [interval]);
-      for (const row of rows) {
-        const deadlineStr = new Date(row.sol_deadline).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-        if (row.claimed_by) {
-          pushNotification({
-            clientToken: row.client_token, attorneyToken: row.claimed_by,
-            type: 'sla_breach',
-            title: `⚠️ SOL Expires ${cfg.label}`,
-            body: `${row.caller_name || 'Lead'} — statute of limitations expires ${deadlineStr}`,
-            leadToken: row.lead_token,
-          });
-        }
-        autoCreateTask({
-          clientToken: row.client_token, leadToken: row.lead_token,
-          title: `🚨 SOL expires ${cfg.label} — ${row.caller_name || 'Lead'}`,
-          taskType: 'follow_up', priority: cfg.priority,
-          assignedTo: row.claimed_by, dueHours: Math.max(1, cfg.days * 24 - 8),
-        });
-        await dbPool.query(`UPDATE intakeai_sol_tracker SET "${cfg.col}"=TRUE WHERE lead_token=$1`, [row.lead_token]);
-      }
-      if (rows.length) console.log(`[SOL alerts] ${cfg.label}: alerted ${rows.length} leads`);
-    } catch (e) { console.error(`[SOL alerts] ${cfg.label}:`, e.message); }
-  }
-}
-
 // ── Quick Outreach from Lead Card (Feature 32) ───────────────────────────────
 
 // GET /api/leads/:token/outreach — history for a specific lead
@@ -26315,297 +25871,6 @@ app.post('/api/leads/:token/outreach/quick', requireAttorneyAuth, async (req, re
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// ── Case Milestone Tracker (Feature 34) ──────────────────────────────────────
-
-// Standard PI case milestones in order
-const CASE_MILESTONES = [
-  { key: 'initial_contact',    label: 'Initial Contact',        icon: '📞' },
-  { key: 'consultation_sched', label: 'Consultation Scheduled', icon: '📅' },
-  { key: 'consultation_done',  label: 'Consultation Completed', icon: '✅' },
-  { key: 'retainer_signed',    label: 'Retainer Signed',        icon: '✍️' },
-  { key: 'records_requested',  label: 'Records Requested',      icon: '📋' },
-  { key: 'records_received',   label: 'Records Received',       icon: '📦' },
-  { key: 'demand_sent',        label: 'Demand Letter Sent',     icon: '📨' },
-  { key: 'negotiations',       label: 'In Negotiations',        icon: '🤝' },
-  { key: 'resolved',           label: 'Case Resolved',          icon: '🏆' },
-];
-
-async function ensureMilestonesTable() {
-  if (!dbPool) return;
-  await dbPool.query(`
-    CREATE TABLE IF NOT EXISTS intakeai_case_milestones (
-      id             BIGSERIAL PRIMARY KEY,
-      lead_token     TEXT NOT NULL,
-      client_token   TEXT NOT NULL,
-      milestone_key  TEXT NOT NULL,
-      milestone_label TEXT NOT NULL,
-      completed_at   TIMESTAMPTZ DEFAULT NOW(),
-      notes          TEXT,
-      attorney_token TEXT,
-      attorney_name  TEXT,
-      created_at     TIMESTAMPTZ DEFAULT NOW(),
-      UNIQUE(lead_token, milestone_key)
-    )
-  `);
-  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_milestones_lead   ON intakeai_case_milestones(lead_token)`).catch(() => {});
-  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_milestones_client ON intakeai_case_milestones(client_token)`).catch(() => {});
-}
-
-// GET /api/leads/:token/milestones
-app.get('/api/leads/:token/milestones', requireAttorneyAuth, async (req, res) => {
-  if (!dbPool) return res.json({ milestones: [], definitions: CASE_MILESTONES });
-  try {
-    const { rows } = await dbPool.query(
-      `SELECT * FROM intakeai_case_milestones
-       WHERE lead_token=$1 AND client_token=$2
-       ORDER BY completed_at ASC`,
-      [req.params.token, req.attorney.client_token]
-    );
-    res.json({ milestones: rows, definitions: CASE_MILESTONES });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// POST /api/leads/:token/milestones/:key — mark a milestone complete
-app.post('/api/leads/:token/milestones/:key', requireAttorneyAuth, async (req, res) => {
-  if (!dbPool) return res.status(503).json({ error: 'No DB' });
-  const def = CASE_MILESTONES.find(m => m.key === req.params.key);
-  if (!def) return res.status(400).json({ error: 'Unknown milestone key' });
-  const { notes, completed_at } = req.body;
-  try {
-    const { rows } = await dbPool.query(`
-      INSERT INTO intakeai_case_milestones
-        (lead_token, client_token, milestone_key, milestone_label, notes, completed_at, attorney_token, attorney_name)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-      ON CONFLICT (lead_token, milestone_key) DO UPDATE SET
-        notes = EXCLUDED.notes,
-        completed_at = EXCLUDED.completed_at,
-        attorney_token = EXCLUDED.attorney_token,
-        attorney_name  = EXCLUDED.attorney_name
-      RETURNING *
-    `, [req.params.token, req.attorney.client_token, def.key, def.label,
-        notes || null, completed_at || new Date().toISOString(),
-        req.attorney.attorney_token, req.attorney.name]);
-    logLeadActivity(req.params.token, req.attorney.client_token, 'note',
-      `${def.icon} Milestone reached: ${def.label}${notes ? ` — ${notes}` : ''}`,
-      { milestone: def.key }, req.attorney.attorney_token, req.attorney.name).catch(() => {});
-    logAuditReq(req, 'milestone_set', 'case_milestone', `${req.params.token}:${def.key}`);
-    res.json({ milestone: rows[0] });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// DELETE /api/leads/:token/milestones/:key — unmark a milestone
-app.delete('/api/leads/:token/milestones/:key', requireAttorneyAuth, async (req, res) => {
-  if (!dbPool) return res.status(503).json({ error: 'No DB' });
-  try {
-    await dbPool.query(
-      `DELETE FROM intakeai_case_milestones WHERE lead_token=$1 AND client_token=$2 AND milestone_key=$3`,
-      [req.params.token, req.attorney.client_token, req.params.key]
-    );
-    logAuditReq(req, 'milestone_unset', 'case_milestone', `${req.params.token}:${req.params.key}`);
-    res.json({ ok: true });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// GET /api/enterprise/milestones — firm-wide funnel view
-app.get('/api/enterprise/milestones', requireAttorneyAuth, async (req, res) => {
-  if (!dbPool) return res.json({ funnel: [], recent: [], definitions: CASE_MILESTONES });
-  const ct = req.attorney.client_token;
-  try {
-    const [funnelR, recentR] = await Promise.all([
-      // Count how many leads have reached each milestone
-      dbPool.query(`
-        SELECT milestone_key, milestone_label, COUNT(DISTINCT lead_token)::int AS lead_count
-        FROM intakeai_case_milestones
-        WHERE client_token=$1
-        GROUP BY milestone_key, milestone_label
-        ORDER BY MIN(completed_at)
-      `, [ct]),
-
-      // Recent milestone activity (last 50)
-      dbPool.query(`
-        SELECT m.*, l.name AS caller_name, l.case_type, l.caller_state
-        FROM intakeai_case_milestones m
-        JOIN intakeai_leads l ON l.lead_token = m.lead_token
-        WHERE m.client_token=$1
-        ORDER BY m.completed_at DESC
-        LIMIT 50
-      `, [ct]),
-    ]);
-
-    // Build ordered funnel using CASE_MILESTONES order
-    const countMap = {};
-    for (const r of funnelR.rows) countMap[r.milestone_key] = r.lead_count;
-    const funnel = CASE_MILESTONES.map(def => ({
-      ...def, count: countMap[def.key] || 0,
-    }));
-
-    res.json({ funnel, recent: recentR.rows, definitions: CASE_MILESTONES });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// ── Settlement & Revenue Tracker (Feature 35) ────────────────────────────────
-
-async function ensureRevenueTable() {
-  if (!dbPool) return;
-  await dbPool.query(`
-    CREATE TABLE IF NOT EXISTS intakeai_case_revenue (
-      id                BIGSERIAL PRIMARY KEY,
-      lead_token        TEXT NOT NULL,
-      client_token      TEXT NOT NULL,
-      settlement_amount NUMERIC(14,2),
-      verdict_amount    NUMERIC(14,2),
-      expenses          NUMERIC(14,2) DEFAULT 0,
-      contingency_pct   NUMERIC(5,2)  DEFAULT 33.33,
-      net_revenue       NUMERIC(14,2),
-      resolution_type   TEXT DEFAULT 'pending',
-      resolution_date   DATE,
-      notes             TEXT,
-      attorney_token    TEXT,
-      attorney_name     TEXT,
-      created_at        TIMESTAMPTZ DEFAULT NOW(),
-      updated_at        TIMESTAMPTZ DEFAULT NOW(),
-      UNIQUE(lead_token)
-    )
-  `);
-}
-
-// GET /api/leads/:token/revenue
-app.get('/api/leads/:token/revenue', requireAttorneyAuth, async (req, res) => {
-  try {
-    const { token } = req.params;
-    const r = await dbPool.query(
-      'SELECT * FROM intakeai_case_revenue WHERE lead_token=$1 AND client_token=$2',
-      [token, req.attorney.client_token]
-    );
-    res.json({ revenue: r.rows[0] || null });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// PUT /api/leads/:token/revenue
-app.put('/api/leads/:token/revenue', requireAttorneyAuth, async (req, res) => {
-  try {
-    const { token } = req.params;
-    const { settlement_amount, verdict_amount, expenses, contingency_pct, resolution_type, resolution_date, notes } = req.body;
-    const grossAmt = parseFloat(settlement_amount || verdict_amount || 0);
-    const exp      = parseFloat(expenses || 0);
-    const pct      = parseFloat(contingency_pct || 33.33);
-    const net      = Math.max(0, (grossAmt - exp) * (pct / 100));
-
-    const r = await dbPool.query(`
-      INSERT INTO intakeai_case_revenue
-        (lead_token, client_token, settlement_amount, verdict_amount, expenses, contingency_pct, net_revenue,
-         resolution_type, resolution_date, notes, attorney_token, attorney_name, updated_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NOW())
-      ON CONFLICT (lead_token) DO UPDATE SET
-        settlement_amount = EXCLUDED.settlement_amount,
-        verdict_amount    = EXCLUDED.verdict_amount,
-        expenses          = EXCLUDED.expenses,
-        contingency_pct   = EXCLUDED.contingency_pct,
-        net_revenue       = EXCLUDED.net_revenue,
-        resolution_type   = EXCLUDED.resolution_type,
-        resolution_date   = EXCLUDED.resolution_date,
-        notes             = EXCLUDED.notes,
-        attorney_token    = EXCLUDED.attorney_token,
-        attorney_name     = EXCLUDED.attorney_name,
-        updated_at        = NOW()
-      RETURNING *
-    `, [
-      token, req.attorney.client_token,
-      settlement_amount || null, verdict_amount || null,
-      exp, pct, net,
-      resolution_type || 'pending',
-      resolution_date || null,
-      notes || null,
-      req.attorney.attorney_token, req.attorney.name,
-    ]);
-
-    logAuditReq(req, 'revenue_update', 'lead', `token=${token} type=${resolution_type} net=${net.toFixed(2)}`).catch(() => {});
-    logLeadActivity(token, req.attorney.client_token, 'note',
-      `Revenue updated: ${resolution_type === 'settlement' ? `Settlement $${parseFloat(settlement_amount||0).toLocaleString()}` : resolution_type === 'verdict' ? `Verdict $${parseFloat(verdict_amount||0).toLocaleString()}` : `Status: ${resolution_type}`}. Net fee: $${net.toLocaleString(undefined, { maximumFractionDigits: 0 })}.`,
-      { resolution_type, net_revenue: net },
-      req.attorney.attorney_token, req.attorney.name
-    ).catch(() => {});
-
-    res.json({ revenue: r.rows[0] });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// GET /api/enterprise/revenue
-app.get('/api/enterprise/revenue', requireAttorneyAuth, async (req, res) => {
-  if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin only' });
-  try {
-    const ct = req.attorney.client_token;
-    const [statsR, byTypeR, byAttyR, trendR] = await Promise.all([
-      // overall stats
-      dbPool.query(`
-        SELECT
-          COUNT(*)                                                      AS total_records,
-          COUNT(*) FILTER (WHERE resolution_type='settlement')         AS total_settlements,
-          COUNT(*) FILTER (WHERE resolution_type='verdict')            AS total_verdicts,
-          COUNT(*) FILTER (WHERE resolution_type='dismissed')          AS total_dismissed,
-          COUNT(*) FILTER (WHERE resolution_type='pending')            AS total_pending,
-          COALESCE(SUM(settlement_amount) FILTER (WHERE resolution_type='settlement'), 0) AS gross_settlements,
-          COALESCE(SUM(verdict_amount)    FILTER (WHERE resolution_type='verdict'),    0) AS gross_verdicts,
-          COALESCE(SUM(net_revenue), 0)                                AS total_net_revenue,
-          COALESCE(AVG(settlement_amount) FILTER (WHERE resolution_type='settlement'), 0) AS avg_settlement,
-          COALESCE(AVG(net_revenue), 0)                                AS avg_net_revenue
-        FROM intakeai_case_revenue
-        WHERE client_token=$1
-      `, [ct]),
-      // by case type
-      dbPool.query(`
-        SELECT
-          l.case_type,
-          COUNT(*)                               AS count,
-          COALESCE(SUM(r.net_revenue),0)         AS total_net,
-          COALESCE(AVG(r.settlement_amount),0)   AS avg_settlement
-        FROM intakeai_case_revenue r
-        JOIN intakeai_leads l ON l.lead_token = r.lead_token
-        WHERE r.client_token=$1
-        GROUP BY l.case_type
-        ORDER BY total_net DESC
-        LIMIT 10
-      `, [ct]),
-      // by attorney leaderboard
-      dbPool.query(`
-        SELECT
-          r.attorney_name,
-          COUNT(*)                               AS cases_closed,
-          COALESCE(SUM(r.net_revenue),0)         AS total_net,
-          COALESCE(AVG(r.net_revenue),0)         AS avg_net,
-          COALESCE(SUM(r.settlement_amount),0)   AS total_settlements_value
-        FROM intakeai_case_revenue r
-        WHERE r.client_token=$1 AND r.attorney_name IS NOT NULL AND r.resolution_type != 'pending'
-        GROUP BY r.attorney_name
-        ORDER BY total_net DESC
-        LIMIT 15
-      `, [ct]),
-      // monthly trend (last 12 months)
-      dbPool.query(`
-        SELECT
-          TO_CHAR(resolution_date,'YYYY-MM')  AS month,
-          COUNT(*)                             AS cases,
-          COALESCE(SUM(net_revenue),0)         AS net_revenue,
-          COALESCE(SUM(settlement_amount),0)   AS gross_value
-        FROM intakeai_case_revenue
-        WHERE client_token=$1
-          AND resolution_date >= NOW() - INTERVAL '12 months'
-          AND resolution_type IN ('settlement','verdict')
-        GROUP BY month
-        ORDER BY month ASC
-      `, [ct]),
-    ]);
-
-    res.json({
-      stats:         statsR.rows[0],
-      by_case_type:  byTypeR.rows,
-      by_attorney:   byAttyR.rows,
-      monthly_trend: trendR.rows,
-    });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// ── Max Teacher — Screen Companion ───────────────────────────────────────────
 
 // ── TEACHER SYSTEM — screen teacher inherits the Brain ────────────────────────
 const TEACHER_SYSTEM = `${MAX_BRAIN_SYSTEM}
@@ -28085,7 +27350,7 @@ Return ONLY valid JSON (no markdown fences, no text outside the JSON):
     // ── End business builder Phase 2 ───────────────────────────────────────────
 
     // Gather contextual data in parallel
-    const [leadsRes, solRes, revenueRes, memoriesRes] = await Promise.allSettled([
+    const [leadsRes, memoriesRes] = await Promise.allSettled([
       dbPool ? dbPool.query(
         `SELECT l.name AS caller_name, l.case_type, l.score AS ai_score, l.status, l.caller_phone,
                 a.name AS claimed_by_name, l.created_at
@@ -28096,27 +27361,12 @@ Return ONLY valid JSON (no markdown fences, no text outside the JSON):
         [clientToken]
       ) : null,
       dbPool ? dbPool.query(
-        `SELECT s.case_description, s.deadline_date, s.days_remaining, l.name AS caller_name, l.case_type
-         FROM intakeai_sol_tracker s JOIN intakeai_leads l ON l.lead_token = s.lead_token
-         WHERE s.client_token = $1 AND s.days_remaining >= 0
-         ORDER BY s.days_remaining ASC LIMIT 10`,
-        [clientToken]
-      ) : null,
-      dbPool ? dbPool.query(
-        `SELECT r.settlement_amount, r.net_revenue, r.resolution_type, l.name AS caller_name, l.case_type
-         FROM intakeai_case_revenue r JOIN intakeai_leads l ON l.lead_token = r.lead_token
-         WHERE r.client_token = $1 ORDER BY r.created_at DESC LIMIT 10`,
-        [clientToken]
-      ) : null,
-      dbPool ? dbPool.query(
         `SELECT memory FROM max_memories WHERE attorney_token = $1 ORDER BY created_at DESC LIMIT 10`,
         [attyToken]
       ) : null,
     ]);
 
     const leads    = leadsRes.status    === 'fulfilled' && leadsRes.value    ? leadsRes.value.rows    : [];
-    const solItems = solRes.status      === 'fulfilled' && solRes.value      ? solRes.value.rows      : [];
-    const revenue  = revenueRes.status  === 'fulfilled' && revenueRes.value  ? revenueRes.value.rows  : [];
     const memories = memoriesRes.status === 'fulfilled' && memoriesRes.value ? memoriesRes.value.rows : [];
 
     const systemPrompt = `${MAX_BRAIN_SYSTEM}
@@ -28135,12 +27385,6 @@ COMMUNICATION RULES:
 BRANTVALE CASE DATA:
 RECENT LEADS (${leads.length}):
 ${leads.map(l => `- ${l.caller_name || 'Unknown'} | ${l.case_type || '?'} | Status: ${l.status} | Score: ${l.ai_score || '?'} | Attorney: ${l.claimed_by_name || 'Unassigned'}`).join('\n') || 'None'}
-
-SOL DEADLINES:
-${solItems.map(s => `- ${s.caller_name || 'Case'} | ${s.days_remaining} days left (${new Date(s.deadline_date).toLocaleDateString()})`).join('\n') || 'None'}
-
-RECENT REVENUE:
-${revenue.map(r => `- ${r.caller_name || 'Case'} | ${r.case_type || '?'} | Settlement: $${(r.settlement_amount||0).toLocaleString()} | Net: $${(r.net_revenue||0).toLocaleString()}`).join('\n') || 'None'}
 
 THINGS TO REMEMBER:
 ${memories.map(m => `- ${m.memory}`).join('\n') || 'Nothing saved yet'}
@@ -28522,7 +27766,7 @@ app.get('/api/teacher/morning-briefing', requireAttorneyAuth, async (req, res) =
     const todayStr = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 
     // Gather data in parallel
-    const [leadsRes, solRes, milestonesRes] = await Promise.allSettled([
+    const [leadsRes] = await Promise.allSettled([
       dbPool ? dbPool.query(
         `SELECT name AS caller_name, case_type, score AS ai_score, status, created_at
          FROM intakeai_leads
@@ -28530,29 +27774,9 @@ app.get('/api/teacher/morning-briefing', requireAttorneyAuth, async (req, res) =
          ORDER BY score DESC NULLS LAST LIMIT 10`,
         [clientToken]
       ) : null,
-      dbPool ? dbPool.query(
-        `SELECT s.case_description, s.deadline_date, s.days_remaining,
-                l.name AS caller_name, l.case_type
-         FROM intakeai_sol_tracker s
-         JOIN intakeai_leads l ON l.lead_token = s.lead_token
-         WHERE s.client_token = $1 AND s.days_remaining <= 30 AND s.days_remaining >= 0
-         ORDER BY s.days_remaining ASC LIMIT 5`,
-        [clientToken]
-      ) : null,
-      dbPool ? dbPool.query(
-        `SELECT m.title, m.due_date, m.status, l.name AS caller_name
-         FROM intakeai_case_milestones m
-         JOIN intakeai_leads l ON l.lead_token = m.lead_token
-         WHERE m.client_token = $1 AND m.due_date <= NOW() + INTERVAL '7 days'
-           AND m.status != 'completed'
-         ORDER BY m.due_date ASC LIMIT 5`,
-        [clientToken]
-      ) : null,
     ]);
 
     const newLeads    = leadsRes.status === 'fulfilled' && leadsRes.value ? leadsRes.value.rows : [];
-    const solItems    = solRes.status === 'fulfilled' && solRes.value ? solRes.value.rows : [];
-    const milestones  = milestonesRes.status === 'fulfilled' && milestonesRes.value ? milestonesRes.value.rows : [];
 
     // Build briefing context
     const context = [
@@ -28561,12 +27785,6 @@ app.get('/api/teacher/morning-briefing', requireAttorneyAuth, async (req, res) =
       newLeads.length > 0
         ? `New leads in the last 24 hours (${newLeads.length}): ${newLeads.map(l => `${l.caller_name || 'Unknown'} (${l.case_type || 'Unknown type'}, score ${l.ai_score || '?'})`).join('; ')}.`
         : 'No new leads in the last 24 hours.',
-      solItems.length > 0
-        ? `URGENT — Statute of limitations deadlines coming up: ${solItems.map(s => `${s.caller_name || 'Case'} — ${s.days_remaining} days left (${new Date(s.deadline_date).toLocaleDateString()})`).join('; ')}.`
-        : 'No urgent SOL deadlines in the next 30 days.',
-      milestones.length > 0
-        ? `Case milestones due soon: ${milestones.map(m => `${m.caller_name || 'Case'} — ${m.title} due ${new Date(m.due_date).toLocaleDateString()}`).join('; ')}.`
-        : 'No case milestones due this week.',
     ].join(' ');
 
     const prompt = `You are Max, a friendly assistant for attorney ${req.attorney.name || 'Counselor'}.
@@ -28576,7 +27794,6 @@ ${context}
 
 Rules:
 - Use very simple, clear words — like talking to a friend
-- Mention the most urgent things first (SOL deadlines are most important)
 - Be warm and encouraging
 - Keep it under 6 sentences total
 - Speak like you're talking, not writing — short sentences
@@ -28597,7 +27814,7 @@ Return ONLY valid JSON: {"spoken": "the full briefing text to be read aloud", "u
     try { parsed = JSON.parse(raw); }
     catch { parsed = { spoken: raw, urgent_count: 0 }; }
 
-    res.json({ ...parsed, new_leads: newLeads.length, sol_urgent: solItems.length, milestones_due: milestones.length });
+    res.json({ ...parsed, new_leads: newLeads.length });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -34552,7 +33769,6 @@ httpServer.listen(PORT, () => {
     .then(() => ensureTaskTables())
     .then(() => ensureCaseBriefTable())
     .then(() => ensureImportTables())
-    .then(() => ensureClientPortalTables())
     .then(() => ensureFormBuilderTables())
     .then(() => ensureWorkflowTables())
     .then(() => ensureLeadActivityTable())
@@ -34563,9 +33779,6 @@ httpServer.listen(PORT, () => {
     .then(() => ensureLeadScoringTable())
     .then(() => ensureQuoteLeadsTable())
     .then(() => ensureHotLeadAlertTables())
-    .then(() => ensureSOLTable())
-    .then(() => ensureMilestonesTable())
-    .then(() => ensureRevenueTable())
     .then(() => ensureMaxMemoryTable())
     .then(() => ensureMaxVoiceNotesTable())
     .then(() => ensureProfileVaultTable())

@@ -810,14 +810,6 @@ export default function AttorneyDashboard() {
   const [formSubmissions, setFormSubmissions]     = useState([]);
   const [formAnalytics, setFormAnalytics]         = useState(null);
 
-  // ── Client Portal (Feature 16) ────────────────────────────────────────────
-  const [portalLinks, setPortalLinks]             = useState([]);
-  const [portalLinksFetched, setPortalLinksFetched] = useState(false);
-  const [portalLinksLoading, setPortalLinksLoading] = useState(false);
-  const [portalLinksTotal, setPortalLinksTotal]   = useState(0);
-  const [leadPortalLinks, setLeadPortalLinks]     = useState({});   // leadToken → links[]
-  const [portalLinkCreating, setPortalLinkCreating] = useState({}); // leadToken → bool
-
   // ── CSV Import (Feature 17) ───────────────────────────────────────────────
   const [importJobs, setImportJobs]               = useState([]);
   const [importJobsFetched, setImportJobsFetched] = useState(false);
@@ -896,37 +888,6 @@ export default function AttorneyDashboard() {
   const [hotConfigSaving, setHotConfigSaving]   = useState(false);
   const [hotRunning, setHotRunning]             = useState(false);
   const [hotFilter, setHotFilter]               = useState('all'); // 'all'|'open'|'done'
-
-  // ── SOL Tracker (Feature 31) ──────────────────────────────────────────────
-  const [solItems, setSolItems]             = useState([]);
-  const [solStats, setSolStats]             = useState({});
-  const [solFetched, setSolFetched]         = useState(false);
-  const [solLoading, setSolLoading]         = useState(false);
-  const [solFilter, setSolFilter]           = useState('all');
-  const [leadSols, setLeadSols]             = useState({});
-  const [solEditing, setSolEditing]         = useState({});
-  const [solSaving, setSolSaving]           = useState({});
-
-  // ── Case Milestone Tracker (Feature 34) ──────────────────────────────────
-  const [leadMilestones, setLeadMilestones]         = useState({}); // token → milestone[]
-  const [leadMsLoading, setLeadMsLoading]           = useState({});
-  const [msFunnel, setMsFunnel]                     = useState([]);
-  const [msRecent, setMsRecent]                     = useState([]);
-  const [msFetched, setMsFetched]                   = useState(false);
-  const [msLoading, setMsLoading]                   = useState(false);
-  const [msToggling, setMsToggling]                 = useState({}); // `${token}:${key}` → bool
-  const [msDefs, setMsDefs]                         = useState([]);
-
-  // ── Settlement & Revenue Tracker (Feature 35) ────────────────────────────
-  const [leadRevenue, setLeadRevenue]       = useState({});  // token → revenue row | null
-  const [revenueEditing, setRevenueEditing] = useState({});  // token → draft obj
-  const [revenueSaving, setRevenueSaving]   = useState({});
-  const [revStats, setRevStats]             = useState({});
-  const [revByType, setRevByType]           = useState([]);
-  const [revByAtty, setRevByAtty]           = useState([]);
-  const [revTrend, setRevTrend]             = useState([]);
-  const [revFetched, setRevFetched]         = useState(false);
-  const [revLoading, setRevLoading]         = useState(false);
 
   // ── Max Teacher — Screen Companion ───────────────────────────────────────
   const [teacherTask, setTeacherTask]         = useState('');
@@ -2754,72 +2715,6 @@ export default function AttorneyDashboard() {
     },
   });
 
-  // ── Client Portal helpers (Feature 16) ───────────────────────────────────────
-
-  const fetchPortalLinks = async () => {
-    setPortalLinksLoading(true);
-    try {
-      const res  = await fetch('/api/enterprise/portal-links?limit=100', { credentials: 'include' });
-      const data = await res.json();
-      setPortalLinks(data.links || []);
-      setPortalLinksTotal(data.total || 0);
-      setPortalLinksFetched(true);
-    } catch { /* silent */ } finally { setPortalLinksLoading(false); }
-  };
-
-  const fetchLeadPortalLinks = async (leadToken) => {
-    try {
-      const res  = await fetch(`/api/leads/${leadToken}/portal-links`, { credentials: 'include' });
-      const data = await res.json();
-      setLeadPortalLinks(prev => ({ ...prev, [leadToken]: data.links || [] }));
-    } catch { /* silent */ }
-  };
-
-  const createPortalLink = async (leadToken, label = '') => {
-    setPortalLinkCreating(prev => ({ ...prev, [leadToken]: true }));
-    try {
-      const res = await fetch(`/api/leads/${leadToken}/portal-link`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ label: label || 'Client Portal Link', expires_days: 90 }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setLeadPortalLinks(prev => ({ ...prev, [leadToken]: [data.link, ...(prev[leadToken] || [])] }));
-        await navigator.clipboard.writeText(`${window.location.origin}${data.portal_url}`).catch(() => {});
-      }
-    } catch { /* silent */ } finally { setPortalLinkCreating(prev => ({ ...prev, [leadToken]: false })); }
-  };
-
-  const revokePortalLink = async (linkId, leadToken) => {
-    try {
-      await fetch(`/api/portal-links/${linkId}`, { method: 'DELETE', credentials: 'include' });
-      setLeadPortalLinks(prev => ({
-        ...prev,
-        [leadToken]: (prev[leadToken] || []).map(l => l.id === linkId ? { ...l, revoked: true } : l),
-      }));
-      setPortalLinks(prev => prev.map(l => l.id === linkId ? { ...l, revoked: true } : l));
-    } catch { /* silent */ }
-  };
-
-  const toggleActivityVisibility = async (activityId, leadToken, currentVisible) => {
-    try {
-      await fetch(`/api/leads/${leadToken}/activity/${activityId}/visibility`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ client_visible: !currentVisible }),
-      });
-      setLeadTimeline(prev => ({
-        ...prev,
-        [leadToken]: (prev[leadToken] || []).map(a =>
-          a.id === activityId ? { ...a, client_visible: !currentVisible } : a
-        ),
-      }));
-    } catch { /* silent */ }
-  };
-
   // ── CSV Import helpers (Feature 17) ──────────────────────────────────────────
 
   const fetchImportJobs = async () => {
@@ -3077,110 +2972,6 @@ export default function AttorneyDashboard() {
       await fetch('/api/enterprise/hot-alerts/run', { method: 'POST', credentials: 'include' });
       await fetchHotAlerts();
     } catch { /* silent */ } finally { setHotRunning(false); }
-  };
-
-  // ── Case Milestone helpers (Feature 34) ──────────────────────────────────
-  const fetchLeadMilestones = async (token) => {
-    setLeadMsLoading(prev => ({ ...prev, [token]: true }));
-    try {
-      const res  = await fetch(`/api/leads/${token}/milestones`, { credentials: 'include' });
-      const data = await res.json();
-      setLeadMilestones(prev => ({ ...prev, [token]: data.milestones || [] }));
-      if (!msDefs.length && data.definitions) setMsDefs(data.definitions);
-    } catch { /* silent */ } finally {
-      setLeadMsLoading(prev => ({ ...prev, [token]: false }));
-    }
-  };
-
-  const fetchMilestoneFunnel = async () => {
-    setMsLoading(true);
-    try {
-      const res  = await fetch('/api/enterprise/milestones', { credentials: 'include' });
-      const data = await res.json();
-      setMsFunnel(data.funnel || []);
-      setMsRecent(data.recent || []);
-      if (!msDefs.length && data.definitions) setMsDefs(data.definitions);
-      setMsFetched(true);
-    } catch { /* silent */ } finally { setMsLoading(false); }
-  };
-
-  const toggleMilestone = async (token, key, label, currentlyDone) => {
-    const mapKey = `${token}:${key}`;
-    setMsToggling(prev => ({ ...prev, [mapKey]: true }));
-    try {
-      const method = currentlyDone ? 'DELETE' : 'POST';
-      const res = await fetch(`/api/leads/${token}/milestones/${key}`, {
-        method, credentials: 'include',
-        headers: currentlyDone ? undefined : { 'Content-Type': 'application/json' },
-        body: currentlyDone ? undefined : JSON.stringify({}),
-      });
-      if (res.ok) {
-        setLeadMilestones(prev => {
-          const list = prev[token] || [];
-          if (currentlyDone) return { ...prev, [token]: list.filter(m => m.milestone_key !== key) };
-          const newMs = { milestone_key: key, milestone_label: label, completed_at: new Date().toISOString() };
-          return { ...prev, [token]: [...list, newMs] };
-        });
-        if (msFetched) fetchMilestoneFunnel();
-      }
-    } catch { /* silent */ } finally {
-      setMsToggling(prev => ({ ...prev, [mapKey]: false }));
-    }
-  };
-
-  // ── Settlement & Revenue helpers (Feature 35) ────────────────────────────
-  const fetchLeadRevenue = async (token) => {
-    if (leadRevenue[token] !== undefined) return;
-    try {
-      const res  = await fetch(`/api/leads/${token}/revenue`, { credentials: 'include' });
-      const data = await res.json();
-      const row  = data.revenue || null;
-      setLeadRevenue(prev => ({ ...prev, [token]: row }));
-      setRevenueEditing(prev => ({
-        ...prev,
-        [token]: row
-          ? { ...row, settlement_amount: row.settlement_amount || '', verdict_amount: row.verdict_amount || '', expenses: row.expenses || '0', contingency_pct: row.contingency_pct || '33.33' }
-          : { resolution_type: 'pending', settlement_amount: '', verdict_amount: '', expenses: '0', contingency_pct: '33.33', resolution_date: '', notes: '' },
-      }));
-    } catch { /* silent */ }
-  };
-
-  const saveLeadRevenue = async (token) => {
-    setRevenueSaving(prev => ({ ...prev, [token]: true }));
-    try {
-      const draft = revenueEditing[token] || {};
-      const res   = await fetch(`/api/leads/${token}/revenue`, {
-        method: 'PUT', credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(draft),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Save failed');
-      setLeadRevenue(prev => ({ ...prev, [token]: data.revenue }));
-      if (revFetched) { setRevFetched(false); fetchRevenueDashboard(); }
-    } catch (e) { alert(e.message); }
-    finally { setRevenueSaving(prev => ({ ...prev, [token]: false })); }
-  };
-
-  const computeNetRevenue = (draft) => {
-    const gross = parseFloat(draft?.settlement_amount || draft?.verdict_amount || 0);
-    const exp   = parseFloat(draft?.expenses || 0);
-    const pct   = parseFloat(draft?.contingency_pct || 33.33);
-    return Math.max(0, (gross - exp) * (pct / 100));
-  };
-
-  const fetchRevenueDashboard = async () => {
-    setRevLoading(true);
-    try {
-      const res  = await fetch('/api/enterprise/revenue', { credentials: 'include' });
-      const data = await res.json();
-      setRevStats(data.stats || {});
-      setRevByType(data.by_case_type || []);
-      setRevByAtty(data.by_attorney || []);
-      setRevTrend(data.monthly_trend || []);
-      setRevFetched(true);
-    } catch { /* silent */ }
-    finally { setRevLoading(false); }
   };
 
   // ── Max Teacher helpers ───────────────────────────────────────────────────
@@ -3628,66 +3419,6 @@ export default function AttorneyDashboard() {
       setTeacherAutoTimer(timer);
       analyzeScreen(true);
     }
-  };
-
-  // ── SOL Tracker helpers (Feature 31) ─────────────────────────────────────
-  const fetchSolDeadlines = async () => {
-    setSolLoading(true);
-    try {
-      const res  = await fetch('/api/enterprise/sol', { credentials: 'include' });
-      const data = await res.json();
-      setSolItems(data.items || []);
-      setSolStats(data.stats || {});
-      setSolFetched(true);
-    } catch { /* silent */ } finally { setSolLoading(false); }
-  };
-
-  const fetchLeadSol = async (token) => {
-    try {
-      const res  = await fetch(`/api/leads/${token}/sol`, { credentials: 'include' });
-      const data = await res.json();
-      setLeadSols(prev => ({ ...prev, [token]: data.sol || null }));
-      // seed edit form from existing record
-      if (data.sol) {
-        setSolEditing(prev => ({
-          ...prev,
-          [token]: {
-            incident_date: data.sol.incident_date ? data.sol.incident_date.split('T')[0] : '',
-            sol_deadline:  data.sol.sol_deadline  ? data.sol.sol_deadline.split('T')[0]  : '',
-            sol_years:     data.sol.sol_years || '',
-            notes:         data.sol.notes || '',
-          }
-        }));
-      }
-    } catch { /* silent */ }
-  };
-
-  const saveLeadSol = async (token) => {
-    const draft = solEditing[token];
-    if (!draft) return;
-    setSolSaving(prev => ({ ...prev, [token]: true }));
-    try {
-      const res  = await fetch(`/api/leads/${token}/sol`, {
-        method: 'PUT', credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(draft),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setLeadSols(prev => ({ ...prev, [token]: data.sol }));
-        setSolEditing(prev => ({ ...prev, [token]: null }));
-        if (solFetched) fetchSolDeadlines();
-      }
-    } catch { /* silent */ } finally {
-      setSolSaving(prev => ({ ...prev, [token]: false }));
-    }
-  };
-
-  const computeSolDeadline = (incidentDate, years) => {
-    if (!incidentDate || !years) return '';
-    const d = new Date(incidentDate);
-    d.setFullYear(d.getFullYear() + Number(years));
-    return d.toISOString().split('T')[0];
   };
 
   // ── Quick Outreach helpers (Feature 32) ───────────────────────────────────
@@ -8687,16 +8418,15 @@ export default function AttorneyDashboard() {
               const arr = (v) => (Array.isArray(v) ? v : []);
               const bOverdue     = arr(briefing?.tasks_overdue);
               const bToday       = arr(briefing?.tasks_today);
-              const bSol         = arr(briefing?.sol_urgent);
               const bHot         = arr(briefing?.hot_alerts);
               const bUncontacted = arr(briefing?.uncontacted);
 
               const totalItems = briefing
                 ? bOverdue.length + bToday.length +
-                  bSol.length + bHot.length + bUncontacted.length
+                  bHot.length + bUncontacted.length
                 : 0;
               const hasUrgent = briefing &&
-                (bOverdue.length > 0 || bSol.length > 0 || bHot.length > 0);
+                (bOverdue.length > 0 || bHot.length > 0);
 
               return (
                 <div className={`rounded-2xl border shadow-sm p-4 ${
@@ -8736,7 +8466,7 @@ export default function AttorneyDashboard() {
 
                   {briefing && totalItems === 0 && (
                     <p className="text-sm text-gray-500">
-                      You're all caught up — no overdue tasks, no urgent SOL deadlines, and no uncontacted leads. Keep it up! ✅
+                      You're all caught up — no overdue tasks and no uncontacted leads. Keep it up! ✅
                     </p>
                   )}
 
@@ -8765,30 +8495,6 @@ export default function AttorneyDashboard() {
                             {bOverdue.length > 3 && (
                               <p className="text-[10px] text-red-400 pl-4">+{bOverdue.length - 3} more overdue</p>
                             )}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* SOL deadlines */}
-                      {bSol.length > 0 && (
-                        <div>
-                          <p className="text-[10px] font-bold text-red-500 uppercase tracking-wide mb-1.5">
-                            ⚖️ SOL Expiring Soon ({bSol.length})
-                          </p>
-                          <div className="space-y-1.5">
-                            {bSol.map(s => (
-                              <div key={s.lead_token} className="flex items-start gap-2 text-xs">
-                                <span className={`flex-shrink-0 font-black text-[10px] px-1.5 py-0.5 rounded mt-0.5 ${
-                                  s.days_remaining <= 3 ? 'bg-red-100 text-red-700' :
-                                  s.days_remaining <= 7 ? 'bg-amber-100 text-amber-700' : 'bg-yellow-100 text-yellow-700'
-                                }`}>{s.days_remaining}d</span>
-                                <span className="text-gray-800 font-semibold">{s.caller_name || 'Lead'}</span>
-                                {s.case_type && <span className="text-gray-400">{s.case_type}</span>}
-                                <span className="text-gray-400 ml-auto flex-shrink-0">
-                                  {new Date(s.sol_deadline).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-                                </span>
-                              </div>
-                            ))}
                           </div>
                         </div>
                       )}
@@ -8854,12 +8560,6 @@ export default function AttorneyDashboard() {
                           <button onClick={() => { setTab('enterprise'); setEnterpriseView('tasks'); }}
                             className="text-[10px] px-2.5 py-1 bg-white border border-gray-200 text-gray-600 rounded-lg hover:border-violet-300 hover:text-violet-600 font-semibold transition">
                             View Tasks →
-                          </button>
-                        )}
-                        {bSol.length > 0 && (
-                          <button onClick={() => { setTab('enterprise'); setEnterpriseView('sol'); }}
-                            className="text-[10px] px-2.5 py-1 bg-white border border-gray-200 text-gray-600 rounded-lg hover:border-violet-300 hover:text-violet-600 font-semibold transition">
-                            SOL Tracker →
                           </button>
                         )}
                         {bHot.length > 0 && (
@@ -9498,25 +9198,6 @@ export default function AttorneyDashboard() {
                                 })}
                               </div>
                             )}
-                            {/* Add note + visibility toggle per event */}
-                            <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                              {/* Re-render events with visibility toggles for attorneys */}
-                              {leadTimeline[lead.lead_token]?.filter(ev => ev.note_type === 'note').map(ev => (
-                                <div key={`vis-${ev.id}`} className="flex items-center gap-1 mt-1">
-                                  <button
-                                    onClick={() => toggleActivityVisibility(ev.id, lead.lead_token, ev.client_visible)}
-                                    className={`text-xs px-1.5 py-0.5 rounded font-medium border transition ${
-                                      ev.client_visible
-                                        ? 'bg-green-50 text-green-700 border-green-200'
-                                        : 'bg-gray-50 text-gray-400 border-gray-200 hover:border-violet-200 hover:text-violet-600'
-                                    }`}
-                                    title={ev.client_visible ? 'Visible to client — click to hide' : 'Click to show to client'}>
-                                    {ev.client_visible ? '👁 Client can see' : '🙈 Hidden from client'}
-                                  </button>
-                                  <span className="text-xs text-gray-400 truncate flex-1">{ev.body?.slice(0, 40)}</span>
-                                </div>
-                              ))}
-                            </div>
                             {/* Add note */}
                             <div className="flex gap-2 mt-2">
                               <input
@@ -9534,51 +9215,6 @@ export default function AttorneyDashboard() {
                                 {timelineNoteSaving[lead.lead_token] ? '…' : 'Add'}
                               </button>
                             </div>
-                          </div>
-                        );
-                      })()}
-
-                      {/* ── Portal Link (Feature 16) ── */}
-                      {(() => {
-                        const links = leadPortalLinks[lead.lead_token];
-                        const creating = portalLinkCreating[lead.lead_token];
-                        return (
-                          <div className="border-t border-gray-100 pt-3">
-                            <div className="flex items-center justify-between mb-2">
-                              <p className="text-xs font-semibold text-gray-500">Client Portal</p>
-                              <button
-                                onClick={async () => {
-                                  if (!links) await fetchLeadPortalLinks(lead.lead_token);
-                                  await createPortalLink(lead.lead_token);
-                                }}
-                                disabled={creating}
-                                className="text-xs px-2.5 py-1 bg-violet-100 text-violet-700 font-semibold rounded-lg hover:bg-violet-200 disabled:opacity-40 transition">
-                                {creating ? 'Creating…' : '🔗 Create & Copy Link'}
-                              </button>
-                            </div>
-                            {links && links.length > 0 && (
-                              <div className="space-y-1">
-                                {links.slice(0, 3).map(l => (
-                                  <div key={l.id} className={`flex items-center gap-2 text-xs ${l.revoked ? 'opacity-40' : ''}`}>
-                                    <span className="flex-1 font-mono text-gray-500 truncate">
-                                      /portal/{l.access_token?.slice(0, 12)}…
-                                    </span>
-                                    <span className="text-gray-400">{l.access_count || 0} views</span>
-                                    {!l.revoked && (
-                                      <>
-                                        <button
-                                          onClick={() => navigator.clipboard.writeText(`${window.location.origin}/portal/${l.access_token}`)}
-                                          className="text-violet-600 hover:text-violet-800 font-medium">Copy</button>
-                                        <button
-                                          onClick={() => revokePortalLink(l.id, lead.lead_token)}
-                                          className="text-red-400 hover:text-red-600">Revoke</button>
-                                      </>
-                                    )}
-                                    {l.revoked && <span className="text-gray-300">Revoked</span>}
-                                  </div>
-                                ))}
-                              </div>
-                            )}
                           </div>
                         );
                       })()}
@@ -9742,174 +9378,6 @@ export default function AttorneyDashboard() {
                         );
                       })()}
 
-                      {/* ── SOL Tracker (Feature 31) ── */}
-                      {(() => {
-                        const token   = lead.lead_token;
-                        const sol     = leadSols[token];
-                        const editing = solEditing[token];
-                        const saving  = solSaving[token];
-                        const daysRem = sol?.sol_deadline
-                          ? Math.round((new Date(sol.sol_deadline) - new Date()) / 86400000)
-                          : null;
-                        const urgency = daysRem === null ? null
-                          : daysRem < 0    ? 'expired'
-                          : daysRem <= 7   ? 'critical'
-                          : daysRem <= 30  ? 'warning'
-                          : daysRem <= 90  ? 'watch'
-                          : 'clear';
-                        const urgencyStyle = {
-                          expired:  'bg-gray-100 text-gray-500 border-gray-200',
-                          critical: 'bg-red-50 text-red-700 border-red-200',
-                          warning:  'bg-amber-50 text-amber-700 border-amber-200',
-                          watch:    'bg-yellow-50 text-yellow-700 border-yellow-200',
-                          clear:    'bg-green-50 text-green-700 border-green-200',
-                        };
-                        const badgeStyle = {
-                          expired:  'bg-gray-200 text-gray-600',
-                          critical: 'bg-red-100 text-red-700',
-                          warning:  'bg-amber-100 text-amber-700',
-                          watch:    'bg-yellow-100 text-yellow-700',
-                          clear:    'bg-green-100 text-green-700',
-                        };
-
-                        return (
-                          <div className={`mt-3 border rounded-xl p-4 ${urgency ? urgencyStyle[urgency] : 'border-gray-100 bg-gray-50'}`}>
-                            <div className="flex items-center justify-between mb-3">
-                              <div className="flex items-center gap-2">
-                                <span className="text-sm font-bold text-gray-800">⚖️ SOL Tracker</span>
-                                {sol?.sol_deadline && urgency && (
-                                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${badgeStyle[urgency]}`}>
-                                    {urgency === 'expired' ? 'EXPIRED'
-                                    : urgency === 'critical' ? `${daysRem}d LEFT`
-                                    : urgency === 'warning'  ? `${daysRem}d left`
-                                    : urgency === 'watch'    ? `${daysRem}d left`
-                                    : `${daysRem}d`}
-                                  </span>
-                                )}
-                              </div>
-                              <div className="flex items-center gap-2">
-                                {sol === undefined && (
-                                  <button
-                                    onClick={() => fetchLeadSol(token)}
-                                    className="text-xs text-violet-600 hover:text-violet-800 font-semibold underline">
-                                    Load SOL
-                                  </button>
-                                )}
-                                {sol !== undefined && !editing && (
-                                  <button
-                                    onClick={() => setSolEditing(prev => ({
-                                      ...prev,
-                                      [token]: {
-                                        incident_date: sol?.incident_date ? sol.incident_date.split('T')[0] : '',
-                                        sol_deadline:  sol?.sol_deadline  ? sol.sol_deadline.split('T')[0]  : '',
-                                        sol_years:     sol?.sol_years || '',
-                                        notes:         sol?.notes || '',
-                                      }
-                                    }))}
-                                    className="text-xs text-violet-600 hover:text-violet-800 font-semibold">
-                                    {sol ? 'Edit' : '+ Set Deadline'}
-                                  </button>
-                                )}
-                                {editing && (
-                                  <button onClick={() => setSolEditing(prev => ({ ...prev, [token]: null }))}
-                                    className="text-xs text-gray-400 hover:text-gray-600">Cancel</button>
-                                )}
-                              </div>
-                            </div>
-
-                            {/* Display mode */}
-                            {sol && !editing && (
-                              <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 text-xs">
-                                {sol.incident_date && (
-                                  <>
-                                    <span className="text-gray-500">Incident date</span>
-                                    <span className="font-medium text-gray-800">
-                                      {new Date(sol.incident_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                                    </span>
-                                  </>
-                                )}
-                                {sol.sol_deadline && (
-                                  <>
-                                    <span className="text-gray-500">SOL deadline</span>
-                                    <span className="font-bold">
-                                      {new Date(sol.sol_deadline).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
-                                    </span>
-                                  </>
-                                )}
-                                {sol.sol_years && (
-                                  <>
-                                    <span className="text-gray-500">Statute period</span>
-                                    <span className="font-medium text-gray-800">{sol.sol_years} yrs</span>
-                                  </>
-                                )}
-                                {sol.notes && (
-                                  <>
-                                    <span className="text-gray-500">Notes</span>
-                                    <span className="text-gray-700">{sol.notes}</span>
-                                  </>
-                                )}
-                              </div>
-                            )}
-
-                            {/* No SOL set yet */}
-                            {sol === null && !editing && (
-                              <p className="text-xs text-gray-400">No SOL deadline set. Click "+ Set Deadline" to track this case.</p>
-                            )}
-
-                            {/* Edit mode */}
-                            {editing && (
-                              <div className="space-y-3">
-                                <div className="grid grid-cols-2 gap-3">
-                                  <div>
-                                    <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wide mb-1">Incident Date</label>
-                                    <input type="date"
-                                      value={editing.incident_date}
-                                      onChange={e => {
-                                        const inc = e.target.value;
-                                        const auto = computeSolDeadline(inc, editing.sol_years);
-                                        setSolEditing(prev => ({ ...prev, [token]: { ...prev[token], incident_date: inc, sol_deadline: auto || prev[token].sol_deadline } }));
-                                      }}
-                                      className="w-full border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-violet-400 bg-white" />
-                                  </div>
-                                  <div>
-                                    <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wide mb-1">Statute (years)</label>
-                                    <input type="number" min="0" max="10" step="0.5"
-                                      value={editing.sol_years}
-                                      onChange={e => {
-                                        const yrs = e.target.value;
-                                        const auto = computeSolDeadline(editing.incident_date, yrs);
-                                        setSolEditing(prev => ({ ...prev, [token]: { ...prev[token], sol_years: yrs, sol_deadline: auto || prev[token].sol_deadline } }));
-                                      }}
-                                      placeholder="2"
-                                      className="w-full border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-violet-400 bg-white" />
-                                  </div>
-                                </div>
-                                <div>
-                                  <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wide mb-1">SOL Deadline (override if needed)</label>
-                                  <input type="date"
-                                    value={editing.sol_deadline}
-                                    onChange={e => setSolEditing(prev => ({ ...prev, [token]: { ...prev[token], sol_deadline: e.target.value } }))}
-                                    className="w-full border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-violet-400 bg-white" />
-                                </div>
-                                <div>
-                                  <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wide mb-1">Notes</label>
-                                  <input type="text"
-                                    value={editing.notes}
-                                    onChange={e => setSolEditing(prev => ({ ...prev, [token]: { ...prev[token], notes: e.target.value } }))}
-                                    placeholder="e.g. TX 2-yr auto accident SOL"
-                                    className="w-full border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-violet-400 bg-white" />
-                                </div>
-                                <button
-                                  onClick={() => saveLeadSol(token)}
-                                  disabled={saving || (!editing.sol_deadline && !editing.incident_date)}
-                                  className="w-full py-2 bg-violet-600 text-white text-xs font-bold rounded-lg hover:bg-violet-700 disabled:opacity-50 transition">
-                                  {saving ? 'Saving…' : 'Save SOL Deadline'}
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })()}
 
                       {/* ── Quick Outreach (Feature 32) ── */}
                       {(() => {
@@ -10041,245 +9509,7 @@ export default function AttorneyDashboard() {
                         );
                       })()}
 
-                      {/* ── Case Milestone Tracker (Feature 34) ── */}
-                      {(() => {
-                        const token    = lead.lead_token;
-                        const defs     = msDefs.length ? msDefs : [
-                          { key: 'initial_contact',    label: 'Initial Contact',        icon: '📞' },
-                          { key: 'consultation_sched', label: 'Consultation Scheduled', icon: '📅' },
-                          { key: 'consultation_done',  label: 'Consultation Completed', icon: '✅' },
-                          { key: 'retainer_signed',    label: 'Retainer Signed',        icon: '✍️' },
-                          { key: 'records_requested',  label: 'Records Requested',      icon: '📋' },
-                          { key: 'records_received',   label: 'Records Received',       icon: '📦' },
-                          { key: 'demand_sent',        label: 'Demand Letter Sent',     icon: '📨' },
-                          { key: 'negotiations',       label: 'In Negotiations',        icon: '🤝' },
-                          { key: 'resolved',           label: 'Case Resolved',          icon: '🏆' },
-                        ];
-                        const achieved = new Set((leadMilestones[token] || []).map(m => m.milestone_key));
-                        const msMap    = {};
-                        for (const m of (leadMilestones[token] || [])) msMap[m.milestone_key] = m;
-                        const loaded   = leadMilestones[token] !== undefined;
-                        const loading  = leadMsLoading[token];
-                        const pct      = defs.length > 0 ? Math.round((achieved.size / defs.length) * 100) : 0;
 
-                        return (
-                          <div className="mt-3 bg-white rounded-xl border border-gray-100 p-4">
-                            <div className="flex items-center justify-between mb-3">
-                              <div className="flex items-center gap-2">
-                                <span className="text-sm font-bold text-gray-800">🏁 Case Milestones</span>
-                                {loaded && (
-                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-50 text-violet-600">
-                                    {achieved.size}/{defs.length} · {pct}%
-                                  </span>
-                                )}
-                              </div>
-                              {!loaded && !loading && (
-                                <button onClick={() => fetchLeadMilestones(token)}
-                                  className="text-xs text-violet-600 hover:text-violet-800 font-semibold underline">
-                                  Load Milestones
-                                </button>
-                              )}
-                              {loading && <span className="text-xs text-gray-400">Loading…</span>}
-                            </div>
-
-                            {/* Progress bar */}
-                            {loaded && (
-                              <div className="mb-3">
-                                <div className="w-full bg-gray-100 rounded-full h-1.5">
-                                  <div className="h-1.5 rounded-full bg-violet-500 transition-all"
-                                    style={{ width: `${pct}%` }} />
-                                </div>
-                              </div>
-                            )}
-
-                            {/* Milestone grid */}
-                            {loaded && (
-                              <div className="grid grid-cols-3 gap-1.5">
-                                {defs.map(def => {
-                                  const done    = achieved.has(def.key);
-                                  const ms      = msMap[def.key];
-                                  const toggling = msToggling[`${token}:${def.key}`];
-                                  return (
-                                    <button
-                                      key={def.key}
-                                      onClick={() => toggleMilestone(token, def.key, def.label, done)}
-                                      disabled={toggling}
-                                      title={ms ? `Completed ${new Date(ms.completed_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : `Mark "${def.label}" complete`}
-                                      className={`relative flex flex-col items-center gap-1 p-2 rounded-xl border text-center transition-all ${
-                                        done
-                                          ? 'bg-violet-50 border-violet-200 text-violet-700'
-                                          : 'bg-gray-50 border-gray-100 text-gray-400 hover:border-violet-200 hover:bg-violet-50/50 hover:text-gray-600'
-                                      } ${toggling ? 'opacity-50' : ''}`}>
-                                      <span className="text-base">{def.icon}</span>
-                                      <span className="text-[9px] font-semibold leading-tight">{def.label}</span>
-                                      {done && (
-                                        <span className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-violet-600 rounded-full flex items-center justify-center">
-                                          <svg className="w-2 h-2 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-                                          </svg>
-                                        </span>
-                                      )}
-                                      {ms?.completed_at && (
-                                        <span className="text-[8px] text-violet-400 leading-none">
-                                          {new Date(ms.completed_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-                                        </span>
-                                      )}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            )}
-                            {loaded && achieved.size === defs.length && (
-                              <p className="text-center text-xs text-violet-600 font-semibold mt-2">🏆 All milestones complete!</p>
-                            )}
-                          </div>
-                        );
-                      })()}
-
-                      {/* ── Settlement & Revenue Tracker (Feature 35) ── */}
-                      {(() => {
-                        const token   = lead.lead_token;
-                        const row     = leadRevenue[token];
-                        const draft   = revenueEditing[token] || { resolution_type: 'pending', settlement_amount: '', verdict_amount: '', expenses: '0', contingency_pct: '33.33', resolution_date: '', notes: '' };
-                        const loaded  = leadRevenue[token] !== undefined;
-                        const saving  = revenueSaving[token];
-                        const netPrev = row ? parseFloat(row.net_revenue || 0) : 0;
-                        const netLive = computeNetRevenue(draft);
-
-                        const RESOLUTION_TYPES = [
-                          { v: 'pending',    l: '⏳ Pending' },
-                          { v: 'settlement', l: '🤝 Settlement' },
-                          { v: 'verdict',    l: '⚖️ Verdict' },
-                          { v: 'dismissed',  l: '❌ Dismissed' },
-                        ];
-                        const fmt = (n) => `$${parseFloat(n||0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
-
-                        return (
-                          <div className="mt-3 bg-white rounded-xl border border-gray-100 p-4">
-                            <div className="flex items-center justify-between mb-3">
-                              <span className="text-sm font-bold text-gray-800">💰 Settlement & Revenue</span>
-                              {!loaded && (
-                                <button onClick={() => fetchLeadRevenue(token)}
-                                  className="text-xs text-violet-600 hover:text-violet-800 font-semibold underline">
-                                  Load
-                                </button>
-                              )}
-                              {loaded && row && row.resolution_type !== 'pending' && (
-                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                                  row.resolution_type === 'settlement' ? 'bg-green-50 text-green-700' :
-                                  row.resolution_type === 'verdict'    ? 'bg-blue-50 text-blue-700' :
-                                  'bg-gray-100 text-gray-500'
-                                }`}>
-                                  {row.resolution_type.toUpperCase()}
-                                </span>
-                              )}
-                            </div>
-
-                            {/* Summary when saved */}
-                            {loaded && row && row.resolution_type !== 'pending' && (
-                              <div className="grid grid-cols-3 gap-2 mb-3">
-                                {row.resolution_type === 'settlement' && (
-                                  <div className="bg-green-50 rounded-lg p-2 text-center">
-                                    <p className="text-[10px] text-green-600 font-medium">Settlement</p>
-                                    <p className="text-xs font-bold text-green-800">{fmt(row.settlement_amount)}</p>
-                                  </div>
-                                )}
-                                {row.resolution_type === 'verdict' && (
-                                  <div className="bg-blue-50 rounded-lg p-2 text-center">
-                                    <p className="text-[10px] text-blue-600 font-medium">Verdict</p>
-                                    <p className="text-xs font-bold text-blue-800">{fmt(row.verdict_amount)}</p>
-                                  </div>
-                                )}
-                                <div className="bg-gray-50 rounded-lg p-2 text-center">
-                                  <p className="text-[10px] text-gray-500 font-medium">Expenses</p>
-                                  <p className="text-xs font-bold text-gray-700">{fmt(row.expenses)}</p>
-                                </div>
-                                <div className="bg-violet-50 rounded-lg p-2 text-center">
-                                  <p className="text-[10px] text-violet-600 font-medium">Net Fee ({parseFloat(row.contingency_pct||33.33).toFixed(1)}%)</p>
-                                  <p className="text-xs font-bold text-violet-800">{fmt(row.net_revenue)}</p>
-                                </div>
-                              </div>
-                            )}
-
-                            {/* Edit form */}
-                            {loaded && (
-                              <div className="space-y-2">
-                                <div className="grid grid-cols-2 gap-2">
-                                  <div>
-                                    <label className="text-[10px] text-gray-500 font-medium block mb-0.5">Resolution Type</label>
-                                    <select value={draft.resolution_type || 'pending'}
-                                      onChange={e => setRevenueEditing(prev => ({ ...prev, [token]: { ...draft, resolution_type: e.target.value } }))}
-                                      className="w-full text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white">
-                                      {RESOLUTION_TYPES.map(t => <option key={t.v} value={t.v}>{t.l}</option>)}
-                                    </select>
-                                  </div>
-                                  <div>
-                                    <label className="text-[10px] text-gray-500 font-medium block mb-0.5">Resolution Date</label>
-                                    <input type="date" value={draft.resolution_date || ''}
-                                      onChange={e => setRevenueEditing(prev => ({ ...prev, [token]: { ...draft, resolution_date: e.target.value } }))}
-                                      className="w-full text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white" />
-                                  </div>
-                                </div>
-
-                                {(draft.resolution_type === 'settlement' || draft.resolution_type === 'pending') && (
-                                  <div>
-                                    <label className="text-[10px] text-gray-500 font-medium block mb-0.5">Settlement Amount ($)</label>
-                                    <input type="number" min="0" step="1000" value={draft.settlement_amount || ''}
-                                      placeholder="0"
-                                      onChange={e => setRevenueEditing(prev => ({ ...prev, [token]: { ...draft, settlement_amount: e.target.value } }))}
-                                      className="w-full text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white" />
-                                  </div>
-                                )}
-                                {draft.resolution_type === 'verdict' && (
-                                  <div>
-                                    <label className="text-[10px] text-gray-500 font-medium block mb-0.5">Verdict Amount ($)</label>
-                                    <input type="number" min="0" step="1000" value={draft.verdict_amount || ''}
-                                      placeholder="0"
-                                      onChange={e => setRevenueEditing(prev => ({ ...prev, [token]: { ...draft, verdict_amount: e.target.value } }))}
-                                      className="w-full text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white" />
-                                  </div>
-                                )}
-
-                                <div className="grid grid-cols-2 gap-2">
-                                  <div>
-                                    <label className="text-[10px] text-gray-500 font-medium block mb-0.5">Expenses ($)</label>
-                                    <input type="number" min="0" value={draft.expenses || '0'}
-                                      onChange={e => setRevenueEditing(prev => ({ ...prev, [token]: { ...draft, expenses: e.target.value } }))}
-                                      className="w-full text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white" />
-                                  </div>
-                                  <div>
-                                    <label className="text-[10px] text-gray-500 font-medium block mb-0.5">Contingency %</label>
-                                    <input type="number" min="1" max="50" step="0.5" value={draft.contingency_pct || '33.33'}
-                                      onChange={e => setRevenueEditing(prev => ({ ...prev, [token]: { ...draft, contingency_pct: e.target.value } }))}
-                                      className="w-full text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white" />
-                                  </div>
-                                </div>
-
-                                {/* Live net preview */}
-                                {netLive > 0 && (
-                                  <div className="bg-violet-50 rounded-lg px-3 py-2 flex items-center justify-between">
-                                    <span className="text-[10px] text-violet-600 font-medium">Estimated Net Fee</span>
-                                    <span className="text-sm font-bold text-violet-800">{fmt(netLive)}</span>
-                                  </div>
-                                )}
-
-                                <div>
-                                  <label className="text-[10px] text-gray-500 font-medium block mb-0.5">Notes</label>
-                                  <textarea rows={2} value={draft.notes || ''}
-                                    onChange={e => setRevenueEditing(prev => ({ ...prev, [token]: { ...draft, notes: e.target.value } }))}
-                                    placeholder="Settlement details, carrier, policy limits…"
-                                    className="w-full text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white resize-none" />
-                                </div>
-
-                                <button onClick={() => saveLeadRevenue(token)} disabled={saving}
-                                  className="w-full py-1.5 bg-violet-600 text-white text-xs font-bold rounded-lg hover:bg-violet-700 disabled:opacity-50 transition">
-                                  {saving ? 'Saving…' : 'Save Revenue Record'}
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })()}
                     </div>
                   )}
                 </div>
@@ -11124,12 +10354,6 @@ export default function AttorneyDashboard() {
                       {maxBriefingResult.new_leads > 0 && (
                         <span className="text-xs bg-violet-100 text-violet-700 font-bold px-3 py-1.5 rounded-full">{maxBriefingResult.new_leads} new lead{maxBriefingResult.new_leads !== 1 ? 's' : ''}</span>
                       )}
-                      {maxBriefingResult.sol_urgent > 0 && (
-                        <span className="text-xs bg-red-100 text-red-700 font-bold px-3 py-1.5 rounded-full">⚠️ {maxBriefingResult.sol_urgent} urgent SOL</span>
-                      )}
-                      {maxBriefingResult.milestones_due > 0 && (
-                        <span className="text-xs bg-orange-100 text-orange-700 font-bold px-3 py-1.5 rounded-full">📅 {maxBriefingResult.milestones_due} deadline{maxBriefingResult.milestones_due !== 1 ? 's' : ''}</span>
-                      )}
                     </div>
                     <button
                       onClick={() => maxBriefingResult?.spoken && speakInstruction(maxBriefingResult.spoken, false)}
@@ -11609,8 +10833,6 @@ export default function AttorneyDashboard() {
                   {[
                     'What needs my attention today?',
                     'Who are my newest leads?',
-                    'Any SOL deadlines coming up?',
-                    'What\'s my total revenue?',
                     '33% of $500,000',
                     'What does statute of limitations mean?',
                   ].map(q => (
@@ -13558,9 +12780,6 @@ export default function AttorneyDashboard() {
                   { id: 'search',    label: `🔍 Search${srchTotal > 0 && enterpriseView === 'search' ? ` (${srchTotal})` : ''}` },
                   { id: 'tasks',     label: `✅ Tasks${taskStats.overdue_count > 0 ? ` 🔴${taskStats.overdue_count}` : tasksTotal > 0 && enterpriseView === 'tasks' ? ` (${tasksTotal})` : ''}` },
                   { id: 'hotalerts', label: `🔥 Hot Alerts${hotUnresolved > 0 ? ` 🔴${hotUnresolved}` : ''}` },
-                  { id: 'sol',       label: `⚖️ SOL Tracker${((solStats.critical||0)+(solStats.expired||0)) > 0 ? ` 🔴${(solStats.critical||0)+(solStats.expired||0)}` : solStats.total > 0 ? ` (${solStats.total})` : ''}` },
-                  { id: 'milestones',label: `🏁 Milestones${msFunnel.length > 0 ? ` (${msFunnel.reduce((s,m)=>s+m.count,0)})` : ''}` },
-                  { id: 'revenue',   label: `💰 Revenue${parseFloat(revStats.total_net_revenue||0) > 0 ? ` ($${(parseFloat(revStats.total_net_revenue)/1000).toFixed(0)}K)` : revStats.total_records > 0 ? ` (${revStats.total_records})` : ''}` },
                   { id: 'report',      label: '📊 Report' },
                   { id: 'performance', label: '🏆 Performance' },
                   { id: 'escalation', label: `⚡ Escalation${escalationStale.length > 0 ? ` (${escalationStale.length})` : ''}` },
@@ -13579,7 +12798,6 @@ export default function AttorneyDashboard() {
                   { id: 'scorecards',    label: '📋 Scorecards' },
                   { id: 'tags',          label: `🏷️ Tags${tagStats.length > 0 ? ` (${tagStats.length})` : ''}` },
                   { id: 'formbuilder',   label: `📝 Intake Forms${forms.length > 0 ? ` (${forms.length})` : ''}` },
-                  { id: 'portal',        label: `🔗 Client Portal${portalLinksTotal > 0 ? ` (${portalLinksTotal})` : ''}` },
                   { id: 'import',        label: `📥 Import${importJobs.filter(j=>j.status==='running').length > 0 ? ' ⏳' : ''}` },
                   { id: 'reports',       label: '📊 Reports' },
                   { id: 'outreach',      label: `📨 Outreach${outreachTotal > 0 ? ` (${outreachTotal})` : ''}` },
@@ -13613,7 +12831,6 @@ export default function AttorneyDashboard() {
                     if (v.id === 'scorecards'   && !scorecardsFetched)        fetchScorecards();
                     if (v.id === 'tags'         && !tagStatsFetched)          fetchTagStats();
                     if (v.id === 'formbuilder'  && !formsFetched)             fetchForms();
-                    if (v.id === 'portal'       && !portalLinksFetched)       fetchPortalLinks();
                     if (v.id === 'import'       && !importJobsFetched)         fetchImportJobs();
                     if (v.id === 'reports'      && !reportsFetched)            fetchReports();
                     if (v.id === 'outreach'     && !outreachFetched)  { fetchOutreachMsgs(); fetchOutreachTemplates(); }
@@ -13624,9 +12841,6 @@ export default function AttorneyDashboard() {
                     if (v.id === 'tasks'        && !tasksFetched)               fetchTasks();
                     if (v.id === 'command'      && !cmdFetched)                fetchCommandCenter();
                     if (v.id === 'hotalerts'   && !hotAlertsFetched)           fetchHotAlerts();
-                    if (v.id === 'sol'         && !solFetched)                 fetchSolDeadlines();
-                    if (v.id === 'milestones'  && !msFetched)                 fetchMilestoneFunnel();
-                    if (v.id === 'revenue'     && !revFetched)                fetchRevenueDashboard();
                     if (v.id === 'webhooks'     && !webhooksFetched)           fetchWebhooks();
                     if (v.id === 'audit'       && !auditLogFetched)    fetchAuditLog(true);
                     if (v.id === 'security'    && !secEventsFetched)   fetchSecEvents();
@@ -14193,485 +13407,6 @@ export default function AttorneyDashboard() {
                           );
                         })}
                       </div>
-                    )}
-                  </div>
-                );
-              })()}
-
-              {/* ── SOL Tracker (Feature 31) ── */}
-              {enterpriseView === 'sol' && (() => {
-                const URGENCY_META = {
-                  expired:  { label: 'Expired',    bg: 'bg-gray-100',   text: 'text-gray-500',  badge: 'bg-gray-200 text-gray-600'    },
-                  critical: { label: 'Critical',   bg: 'bg-red-50',     text: 'text-red-700',   badge: 'bg-red-100 text-red-700'      },
-                  warning:  { label: 'Warning',    bg: 'bg-amber-50',   text: 'text-amber-700', badge: 'bg-amber-100 text-amber-700'  },
-                  watch:    { label: 'Watch',      bg: 'bg-yellow-50',  text: 'text-yellow-700',badge: 'bg-yellow-100 text-yellow-700'},
-                  clear:    { label: 'Clear',      bg: 'bg-green-50',   text: 'text-green-700', badge: 'bg-green-100 text-green-700'  },
-                };
-
-                const classifyItem = (days) =>
-                  days < 0 ? 'expired' : days <= 7 ? 'critical' : days <= 30 ? 'warning' : days <= 90 ? 'watch' : 'clear';
-
-                const filtered = solItems.filter(item => {
-                  const urg = classifyItem(item.days_remaining);
-                  return solFilter === 'all' ? true : urg === solFilter;
-                });
-
-                return (
-                  <div className="space-y-5">
-                    {/* Header */}
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <h2 className="text-lg font-bold text-gray-900">⚖️ Statute of Limitations Tracker</h2>
-                        <p className="text-xs text-gray-400 mt-0.5">
-                          Track SOL deadlines firm-wide — alerts fire at 30d, 7d, and 1d before expiry
-                        </p>
-                      </div>
-                      <button
-                        onClick={() => { setSolFetched(false); fetchSolDeadlines(); }}
-                        disabled={solLoading}
-                        className="text-xs px-3 py-1.5 bg-gray-100 text-gray-600 font-semibold rounded-lg hover:bg-gray-200 disabled:opacity-50 transition">
-                        {solLoading ? 'Refreshing…' : '↻ Refresh'}
-                      </button>
-                    </div>
-
-                    {/* Stats bar */}
-                    {solStats.total > 0 && (
-                      <div className="grid grid-cols-5 gap-3">
-                        {[
-                          { key: 'expired',  label: 'Expired',  icon: '💀' },
-                          { key: 'critical', label: 'Critical',  icon: '🚨' },
-                          { key: 'warning',  label: '< 30 days', icon: '⚠️' },
-                          { key: 'watch',    label: '< 90 days', icon: '👁' },
-                          { key: 'clear',    label: 'Clear',     icon: '✅' },
-                        ].map(s => (
-                          <button
-                            key={s.key}
-                            onClick={() => setSolFilter(prev => prev === s.key ? 'all' : s.key)}
-                            className={`text-center p-3 rounded-xl border transition ${
-                              solFilter === s.key
-                                ? 'border-violet-300 bg-violet-50'
-                                : `${URGENCY_META[s.key].bg} border-transparent hover:border-gray-200`
-                            }`}>
-                            <p className="text-lg">{s.icon}</p>
-                            <p className={`text-xl font-black mt-1 ${URGENCY_META[s.key].text}`}>{solStats[s.key] || 0}</p>
-                            <p className="text-[10px] text-gray-400 mt-0.5">{s.label}</p>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Filter pills */}
-                    {solStats.total > 0 && (
-                      <div className="flex gap-2 flex-wrap">
-                        {[
-                          { id: 'all',      label: `All (${solStats.total || 0})` },
-                          { id: 'expired',  label: `Expired (${solStats.expired || 0})` },
-                          { id: 'critical', label: `Critical (${solStats.critical || 0})` },
-                          { id: 'warning',  label: `Warning (${solStats.warning || 0})` },
-                          { id: 'watch',    label: `Watch (${solStats.watch || 0})` },
-                          { id: 'clear',    label: `Clear (${solStats.clear || 0})` },
-                        ].map(f => (
-                          <button key={f.id} onClick={() => setSolFilter(f.id)}
-                            className={`text-xs px-3 py-1.5 rounded-full font-semibold transition ${
-                              solFilter === f.id ? 'bg-violet-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                            }`}>
-                            {f.label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Loading */}
-                    {solLoading && !solItems.length && (
-                      <div className="text-center py-16 text-gray-400">
-                        <div className="w-7 h-7 border-2 border-violet-500 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-                        <p className="text-sm">Loading SOL data…</p>
-                      </div>
-                    )}
-
-                    {/* Empty state */}
-                    {!solLoading && solItems.length === 0 && (
-                      <div className="text-center py-16 bg-white rounded-2xl border border-gray-100">
-                        <p className="text-4xl mb-3">⚖️</p>
-                        <p className="text-gray-500 font-semibold mb-1">No SOL deadlines tracked yet</p>
-                        <p className="text-xs text-gray-400">Open any lead card and click "Set Deadline" in the SOL Tracker section</p>
-                      </div>
-                    )}
-
-                    {/* No filter results */}
-                    {!solLoading && solItems.length > 0 && filtered.length === 0 && (
-                      <div className="text-center py-10 text-gray-400 text-sm">No leads in this category</div>
-                    )}
-
-                    {/* SOL items list */}
-                    {filtered.length > 0 && (
-                      <div className="space-y-2">
-                        {filtered.map(item => {
-                          const urg  = classifyItem(item.days_remaining);
-                          const meta = URGENCY_META[urg];
-                          const deadline = item.sol_deadline
-                            ? new Date(item.sol_deadline).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-                            : '—';
-                          const incident = item.incident_date
-                            ? new Date(item.incident_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-                            : null;
-                          return (
-                            <div key={item.id} className={`flex items-center gap-4 rounded-xl border p-4 ${meta.bg} border-opacity-50`}>
-                              {/* Urgency badge */}
-                              <div className="flex-shrink-0 text-center min-w-[60px]">
-                                <span className={`text-xs font-black px-2 py-1 rounded-lg ${meta.badge}`}>
-                                  {item.days_remaining < 0
-                                    ? `${Math.abs(item.days_remaining)}d ago`
-                                    : item.days_remaining === 0 ? 'TODAY'
-                                    : `${item.days_remaining}d`}
-                                </span>
-                              </div>
-
-                              {/* Lead info */}
-                              <div className="flex-1 min-w-0">
-                                <div className="flex items-center gap-2 flex-wrap mb-0.5">
-                                  <p className={`text-sm font-bold ${meta.text}`}>{item.caller_name || 'Lead'}</p>
-                                  {(item.case_type || item.lead_case_type) && (
-                                    <span className="text-xs px-2 py-0.5 bg-white bg-opacity-70 text-gray-600 rounded-full">
-                                      {item.case_type || item.lead_case_type}
-                                    </span>
-                                  )}
-                                  {(item.state || item.lead_state) && (
-                                    <span className="text-xs text-gray-400">{item.state || item.lead_state}</span>
-                                  )}
-                                  {item.lead_status && (
-                                    <span className="text-[10px] px-2 py-0.5 bg-white bg-opacity-60 text-gray-500 rounded-full">
-                                      {item.lead_status}
-                                    </span>
-                                  )}
-                                </div>
-                                <p className="text-xs text-gray-600">
-                                  SOL: <strong>{deadline}</strong>
-                                  {incident ? ` · Incident: ${incident}` : ''}
-                                  {item.sol_years ? ` · ${item.sol_years}yr statute` : ''}
-                                </p>
-                                {item.attorney_name && (
-                                  <p className="text-[10px] text-gray-400 mt-0.5">Assigned: {item.attorney_name}</p>
-                                )}
-                                {item.notes && (
-                                  <p className="text-[10px] text-gray-400 italic mt-0.5">{item.notes}</p>
-                                )}
-                              </div>
-
-                              {/* Urgency label */}
-                              <div className="flex-shrink-0">
-                                <span className={`text-[10px] font-bold uppercase tracking-wide ${meta.text}`}>
-                                  {meta.label}
-                                </span>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {/* SOL reference guide */}
-                    <div className="bg-gray-50 rounded-xl border border-gray-100 p-4">
-                      <p className="text-xs font-bold text-gray-600 mb-3">📚 Common SOL Periods (US averages — always verify by state)</p>
-                      <div className="grid grid-cols-2 gap-x-8 gap-y-1.5 text-xs">
-                        {[
-                          ['Auto Accident',       '2 yrs (most states)'],
-                          ['Slip & Fall',         '2 yrs (most states)'],
-                          ['Medical Malpractice', '2 yrs (some as low as 1)'],
-                          ['Wrongful Death',      '2 yrs (most states)'],
-                          ['Product Liability',   '3 yrs (most states)'],
-                          ['Workers Comp',        '2 yrs avg (varies widely)'],
-                          ['Dog Bite',            '2 yrs (most states)'],
-                          ['Nursing Home Abuse',  '2 yrs (most states)'],
-                          ['Defective Drug',      '3 yrs (many states)'],
-                          ['Employment (EEOC)',   '180–300 days'],
-                        ].map(([type, period]) => (
-                          <div key={type} className="flex justify-between gap-2">
-                            <span className="text-gray-500">{type}</span>
-                            <span className="font-medium text-gray-700 text-right">{period}</span>
-                          </div>
-                        ))}
-                      </div>
-                      <p className="text-[10px] text-gray-400 mt-3">
-                        ⚠️ These are general guidelines only. SOL periods vary by state, discovery rule, tolling agreements, and case facts. Always verify with a licensed attorney in the relevant jurisdiction.
-                      </p>
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {/* ── Case Milestones (Feature 34) ── */}
-              {enterpriseView === 'milestones' && (() => {
-                const defs = msFunnel.length ? msFunnel : [];
-                const maxCount = defs.reduce((m, d) => Math.max(m, d.count), 1);
-
-                return (
-                  <div className="space-y-5">
-                    {/* Header */}
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <h2 className="text-lg font-bold text-gray-900">🏁 Case Milestone Funnel</h2>
-                        <p className="text-xs text-gray-400 mt-0.5">
-                          Track how many cases have reached each stage of the PI workflow
-                        </p>
-                      </div>
-                      <button onClick={() => { setMsFetched(false); fetchMilestoneFunnel(); }}
-                        disabled={msLoading}
-                        className="text-xs px-3 py-1.5 bg-gray-100 text-gray-600 font-semibold rounded-lg hover:bg-gray-200 disabled:opacity-50 transition">
-                        {msLoading ? 'Refreshing…' : '↻ Refresh'}
-                      </button>
-                    </div>
-
-                    {msLoading && !msFunnel.length && (
-                      <div className="text-center py-16 text-gray-400">
-                        <div className="w-7 h-7 border-2 border-violet-500 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-                        <p className="text-sm">Loading milestone data…</p>
-                      </div>
-                    )}
-
-                    {!msLoading && !msFunnel.length && (
-                      <div className="text-center py-16 bg-white rounded-2xl border border-gray-100">
-                        <p className="text-4xl mb-3">🏁</p>
-                        <p className="text-gray-500 font-semibold mb-1">No milestones tracked yet</p>
-                        <p className="text-xs text-gray-400">Open any lead card and click "Load Milestones" to start tracking</p>
-                      </div>
-                    )}
-
-                    {/* Funnel bar chart */}
-                    {defs.length > 0 && (
-                      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-                        <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-4">Cases at each stage</p>
-                        <div className="space-y-3">
-                          {defs.map(def => {
-                            const pct = maxCount > 0 ? (def.count / maxCount) * 100 : 0;
-                            return (
-                              <div key={def.key}>
-                                <div className="flex items-center justify-between text-xs mb-1">
-                                  <span className="flex items-center gap-1.5 font-medium text-gray-700">
-                                    <span>{def.icon}</span>{def.label}
-                                  </span>
-                                  <span className="font-bold text-gray-900 tabular-nums">{def.count}</span>
-                                </div>
-                                <div className="w-full bg-gray-100 rounded-full h-2.5">
-                                  <div className="h-2.5 rounded-full bg-violet-500 transition-all"
-                                    style={{ width: `${pct}%` }} />
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Recent milestone activity */}
-                    {msRecent.length > 0 && (
-                      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-                        <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-4">Recent Activity</p>
-                        <div className="space-y-3">
-                          {msRecent.slice(0, 20).map(m => (
-                            <div key={m.id} className="flex items-start gap-3">
-                              <div className="w-7 h-7 rounded-full bg-violet-50 flex items-center justify-center flex-shrink-0 text-sm">
-                                {(msDefs.find(d => d.key === m.milestone_key) || msFunnel.find(d => d.key === m.milestone_key))?.icon || '🏁'}
-                              </div>
-                              <div className="flex-1 min-w-0">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <span className="text-sm font-semibold text-gray-900">{m.caller_name || 'Lead'}</span>
-                                  {m.case_type && <span className="text-xs text-gray-400">{m.case_type}</span>}
-                                  {m.caller_state && <span className="text-xs text-gray-400">{m.caller_state}</span>}
-                                </div>
-                                <p className="text-xs text-gray-600">
-                                  Reached <strong>{m.milestone_label}</strong>
-                                  {m.attorney_name && <span className="text-gray-400"> · {m.attorney_name}</span>}
-                                </p>
-                                {m.notes && <p className="text-[10px] text-gray-400 italic mt-0.5">{m.notes}</p>}
-                                <p className="text-[10px] text-gray-300 mt-0.5">
-                                  {new Date(m.completed_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}
-                                </p>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Stage guide */}
-                    <div className="bg-gray-50 rounded-xl border border-gray-100 p-4">
-                      <p className="text-xs font-bold text-gray-600 mb-3">📖 Standard PI Case Stages</p>
-                      <div className="grid grid-cols-3 gap-2">
-                        {[
-                          { key: 'initial_contact',    icon: '📞', label: 'Initial Contact',        note: 'First attorney/staff contact with prospective client' },
-                          { key: 'consultation_sched', icon: '📅', label: 'Consultation Scheduled', note: 'Free consultation appointment booked' },
-                          { key: 'consultation_done',  icon: '✅', label: 'Consultation Done',       note: 'Consultation completed; case evaluated' },
-                          { key: 'retainer_signed',    icon: '✍️', label: 'Retainer Signed',         note: 'Client retained; engagement letter executed' },
-                          { key: 'records_requested',  icon: '📋', label: 'Records Requested',       note: 'Medical/police records requested from providers' },
-                          { key: 'records_received',   icon: '📦', label: 'Records Received',        note: 'All records in hand; review underway' },
-                          { key: 'demand_sent',        icon: '📨', label: 'Demand Letter Sent',      note: 'Formal demand sent to insurance carrier' },
-                          { key: 'negotiations',       icon: '🤝', label: 'In Negotiations',         note: 'Active settlement discussions with carrier' },
-                          { key: 'resolved',           icon: '🏆', label: 'Case Resolved',           note: 'Settlement reached or verdict rendered' },
-                        ].map(s => (
-                          <div key={s.key} className="flex items-start gap-2 p-2.5 bg-white rounded-xl border border-gray-100">
-                            <span className="text-lg flex-shrink-0">{s.icon}</span>
-                            <div>
-                              <p className="text-xs font-semibold text-gray-800">{s.label}</p>
-                              <p className="text-[10px] text-gray-400 leading-snug">{s.note}</p>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {/* ── Settlement & Revenue Tracker (Feature 35) ── */}
-              {enterpriseView === 'revenue' && (() => {
-                const fmtK = (n) => {
-                  const v = parseFloat(n || 0);
-                  if (v >= 1_000_000) return `$${(v/1_000_000).toFixed(1)}M`;
-                  if (v >= 1_000)     return `$${(v/1_000).toFixed(0)}K`;
-                  return `$${v.toFixed(0)}`;
-                };
-                const fmt = (n) => `$${parseFloat(n||0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
-                const maxTrend = revTrend.reduce((m,r) => Math.max(m, parseFloat(r.net_revenue||0)), 1);
-                const maxType  = revByType.reduce((m,r) => Math.max(m, parseFloat(r.total_net||0)), 1);
-
-                return (
-                  <div className="space-y-5">
-                    {/* Header */}
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <h2 className="text-lg font-bold text-gray-900">💰 Settlement & Revenue Tracker</h2>
-                        <p className="text-xs text-gray-400 mt-0.5">Firm-wide settlement outcomes, fee revenue, and attorney performance</p>
-                      </div>
-                      <button onClick={() => { setRevFetched(false); fetchRevenueDashboard(); }}
-                        disabled={revLoading}
-                        className="text-xs px-3 py-1.5 bg-gray-100 text-gray-600 font-semibold rounded-lg hover:bg-gray-200 disabled:opacity-50 transition">
-                        {revLoading ? 'Refreshing…' : '↻ Refresh'}
-                      </button>
-                    </div>
-
-                    {revLoading && !revFetched ? (
-                      <div className="text-center py-16 text-gray-400">
-                        <div className="w-7 h-7 border-2 border-violet-400 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-                        <p className="text-sm">Loading revenue data…</p>
-                      </div>
-                    ) : (
-                      <>
-                        {/* KPI cards */}
-                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                          {[
-                            { label: 'Total Net Revenue', value: fmtK(revStats.total_net_revenue), sub: `${revStats.total_records||0} cases tracked`, color: 'violet' },
-                            { label: 'Settlements',       value: revStats.total_settlements||0,    sub: `Avg ${fmt(revStats.avg_settlement)}`,       color: 'green'  },
-                            { label: 'Verdicts',          value: revStats.total_verdicts||0,        sub: `${revStats.total_dismissed||0} dismissed`,    color: 'blue'   },
-                            { label: 'Avg Net Fee',       value: fmt(revStats.avg_net_revenue),     sub: 'Per closed case',                             color: 'amber'  },
-                          ].map(kpi => (
-                            <div key={kpi.label} className={`bg-${kpi.color}-50 rounded-xl p-4 border border-${kpi.color}-100`}>
-                              <p className={`text-xs text-${kpi.color}-600 font-medium mb-1`}>{kpi.label}</p>
-                              <p className={`text-xl font-bold text-${kpi.color}-800`}>{kpi.value}</p>
-                              <p className={`text-[10px] text-${kpi.color}-500 mt-0.5`}>{kpi.sub}</p>
-                            </div>
-                          ))}
-                        </div>
-
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                          {/* Monthly trend */}
-                          <div className="bg-white rounded-xl border border-gray-100 p-4">
-                            <h3 className="text-sm font-bold text-gray-800 mb-4">Monthly Net Revenue (12 mo)</h3>
-                            {revTrend.length === 0 ? (
-                              <p className="text-xs text-gray-400 text-center py-8">No closed cases with resolution dates yet.</p>
-                            ) : (
-                              <div className="space-y-2">
-                                {revTrend.map(row => (
-                                  <div key={row.month} className="flex items-center gap-2">
-                                    <span className="text-[10px] text-gray-400 w-14 shrink-0">{row.month}</span>
-                                    <div className="flex-1 bg-gray-100 rounded-full h-4 overflow-hidden">
-                                      <div className="h-4 bg-violet-500 rounded-full flex items-center justify-end pr-1.5 transition-all"
-                                        style={{ width: `${Math.max(4, (parseFloat(row.net_revenue||0) / maxTrend) * 100)}%` }}>
-                                        <span className="text-[8px] text-white font-bold">{fmtK(row.net_revenue)}</span>
-                                      </div>
-                                    </div>
-                                    <span className="text-[10px] text-gray-500 w-8 shrink-0 text-right">{row.cases}</span>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-
-                          {/* By case type */}
-                          <div className="bg-white rounded-xl border border-gray-100 p-4">
-                            <h3 className="text-sm font-bold text-gray-800 mb-4">Revenue by Case Type</h3>
-                            {revByType.length === 0 ? (
-                              <p className="text-xs text-gray-400 text-center py-8">No data yet.</p>
-                            ) : (
-                              <div className="space-y-2">
-                                {revByType.map(row => (
-                                  <div key={row.case_type} className="flex items-center gap-2">
-                                    <span className="text-[10px] text-gray-600 font-medium w-24 shrink-0 truncate capitalize">{row.case_type || 'Unknown'}</span>
-                                    <div className="flex-1 bg-gray-100 rounded-full h-3.5 overflow-hidden">
-                                      <div className="h-3.5 bg-green-500 rounded-full transition-all"
-                                        style={{ width: `${Math.max(4, (parseFloat(row.total_net||0) / maxType) * 100)}%` }} />
-                                    </div>
-                                    <span className="text-[10px] text-gray-500 w-14 shrink-0 text-right">{fmtK(row.total_net)}</span>
-                                    <span className="text-[10px] text-gray-400 w-6 shrink-0 text-right">{row.count}</span>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Attorney leaderboard */}
-                        <div className="bg-white rounded-xl border border-gray-100 p-4">
-                          <h3 className="text-sm font-bold text-gray-800 mb-4">Attorney Revenue Leaderboard</h3>
-                          {revByAtty.length === 0 ? (
-                            <p className="text-xs text-gray-400 text-center py-6">No closed cases yet. Revenue data is tracked when attorneys save settlement or verdict records on lead cards.</p>
-                          ) : (
-                            <div className="overflow-x-auto">
-                              <table className="w-full text-xs">
-                                <thead>
-                                  <tr className="border-b border-gray-100">
-                                    <th className="text-left text-gray-400 font-medium pb-2 pr-3">#</th>
-                                    <th className="text-left text-gray-400 font-medium pb-2 pr-3">Attorney</th>
-                                    <th className="text-right text-gray-400 font-medium pb-2 pr-3">Cases</th>
-                                    <th className="text-right text-gray-400 font-medium pb-2 pr-3">Total Net</th>
-                                    <th className="text-right text-gray-400 font-medium pb-2">Avg Net</th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {revByAtty.map((row, i) => (
-                                    <tr key={row.attorney_name} className="border-b border-gray-50 hover:bg-gray-50">
-                                      <td className="py-2 pr-3 text-gray-400 font-bold">{i + 1}</td>
-                                      <td className="py-2 pr-3">
-                                        <div className="flex items-center gap-2">
-                                          <div className="w-6 h-6 rounded-full bg-violet-100 text-violet-700 text-[10px] font-bold flex items-center justify-center shrink-0">
-                                            {(row.attorney_name || '?').charAt(0).toUpperCase()}
-                                          </div>
-                                          <span className="font-semibold text-gray-800">{row.attorney_name}</span>
-                                          {i === 0 && <span className="text-yellow-500 text-xs">🏆</span>}
-                                        </div>
-                                      </td>
-                                      <td className="py-2 pr-3 text-right text-gray-600 font-medium tabular-nums">{row.cases_closed}</td>
-                                      <td className="py-2 pr-3 text-right font-bold text-gray-900 tabular-nums">{fmtK(row.total_net)}</td>
-                                      <td className="py-2 text-right text-gray-500 tabular-nums">{fmtK(row.avg_net)}</td>
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Pending cases reminder */}
-                        {parseInt(revStats.total_pending || 0) > 0 && (
-                          <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
-                            <span className="text-xl">⏳</span>
-                            <div>
-                              <p className="text-sm font-bold text-amber-800">{revStats.total_pending} Pending Cases</p>
-                              <p className="text-xs text-amber-600 mt-0.5">These cases have revenue records but no resolution yet. Update them from the lead card as cases settle.</p>
-                            </div>
-                          </div>
-                        )}
-                      </>
                     )}
                   </div>
                 );
@@ -19469,121 +18204,6 @@ export default function AttorneyDashboard() {
                             )}
                           </div>
                         ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
-
-              {/* ── Client Portal (Feature 16) ── */}
-              {enterpriseView === 'portal' && (() => {
-                const STATUS_STEPS = ['new','read','contacted','qualified','booked'];
-                const STATUS_LABELS = {
-                  new: 'Intake Received', read: 'Under Review', contacted: 'Attorney Reached Out',
-                  qualified: 'Consultation Scheduled', booked: 'Client Engaged',
-                  closed: 'Matter Closed', not_interested: 'Not a Fit', lost: 'Case Declined',
-                };
-                const active  = portalLinks.filter(l => !l.revoked);
-                const revoked = portalLinks.filter(l => l.revoked);
-
-                return (
-                  <div>
-                    {/* Header */}
-                    <div className="flex items-center justify-between mb-5">
-                      <div>
-                        <h3 className="text-lg font-bold text-gray-900">Client Portal Links</h3>
-                        <p className="text-sm text-gray-500 mt-0.5">
-                          Share secure, no-login status pages with prospective clients so they can track their intake in real time.
-                        </p>
-                      </div>
-                      <div className="text-sm text-gray-500">
-                        <span className="font-semibold text-gray-900">{active.length}</span> active &nbsp;·&nbsp;
-                        <span className="font-semibold text-gray-900">{revoked.length}</span> revoked
-                      </div>
-                    </div>
-
-                    {/* How it works */}
-                    <div className="bg-violet-50 border border-violet-100 rounded-xl p-4 mb-6 flex gap-4 items-start">
-                      <div className="text-2xl">🔗</div>
-                      <div>
-                        <p className="text-sm font-semibold text-violet-800 mb-1">How it works</p>
-                        <p className="text-sm text-violet-700">
-                          Open any lead in the leads view and click <strong>Create Portal Link</strong>. The unique link is automatically copied to your clipboard.
-                          Text or email it to the client — they can open it anytime to see their case status, attorney name, and any updates you've marked as visible to them.
-                          Links expire after 90 days and can be revoked at any time.
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Links table */}
-                    {portalLinksLoading ? (
-                      <div className="text-center py-12 text-gray-400 text-sm">Loading portal links…</div>
-                    ) : portalLinks.length === 0 ? (
-                      <div className="text-center py-12">
-                        <div className="text-4xl mb-3">🔗</div>
-                        <p className="text-gray-500 text-sm">No portal links created yet. Open a lead and create one.</p>
-                      </div>
-                    ) : (
-                      <div className="bg-white border border-gray-100 rounded-xl overflow-hidden">
-                        <table className="w-full text-sm">
-                          <thead>
-                            <tr className="bg-gray-50 border-b border-gray-100">
-                              <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Client</th>
-                              <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Case Type</th>
-                              <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Status</th>
-                              <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Created By</th>
-                              <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Accesses</th>
-                              <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Expires</th>
-                              <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500">Actions</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {portalLinks.map(link => (
-                              <tr key={link.id} className={`border-b border-gray-50 ${link.revoked ? 'opacity-50' : 'hover:bg-gray-50'}`}>
-                                <td className="px-4 py-3 font-medium text-gray-900">
-                                  {link.caller_name || '—'}
-                                  {link.label && <span className="block text-xs text-gray-400">{link.label}</span>}
-                                </td>
-                                <td className="px-4 py-3 text-gray-600">{link.case_type || '—'}</td>
-                                <td className="px-4 py-3">
-                                  <span className="text-xs px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 font-medium">
-                                    {STATUS_LABELS[link.attorney_status] || link.attorney_status || '—'}
-                                  </span>
-                                </td>
-                                <td className="px-4 py-3 text-gray-600 text-xs">{link.attorney_name || '—'}</td>
-                                <td className="px-4 py-3 text-center">
-                                  <span className="font-semibold text-gray-900">{link.access_count || 0}</span>
-                                  {link.last_accessed_at && (
-                                    <span className="block text-xs text-gray-400">
-                                      last {new Date(link.last_accessed_at).toLocaleDateString()}
-                                    </span>
-                                  )}
-                                </td>
-                                <td className="px-4 py-3 text-xs text-gray-500">
-                                  {link.expires_at ? new Date(link.expires_at).toLocaleDateString() : 'Never'}
-                                </td>
-                                <td className="px-4 py-3">
-                                  {link.revoked ? (
-                                    <span className="text-xs text-gray-400">Revoked</span>
-                                  ) : (
-                                    <div className="flex items-center gap-2">
-                                      <button
-                                        onClick={() => navigator.clipboard.writeText(`${window.location.origin}/portal/${link.access_token}`)}
-                                        className="text-xs text-violet-600 hover:text-violet-800 font-medium">
-                                        Copy
-                                      </button>
-                                      <button
-                                        onClick={() => revokePortalLink(link.id, link.lead_token)}
-                                        className="text-xs text-red-400 hover:text-red-600">
-                                        Revoke
-                                      </button>
-                                    </div>
-                                  )}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
                       </div>
                     )}
                   </div>
