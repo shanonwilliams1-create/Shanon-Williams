@@ -1622,7 +1622,10 @@ const ONBOARD_STEPS_ES = [
 ];
 
 function isLegalAdviceQuestion(msg) {
-  return /\b(do i have a (case|claim|lawsuit)|will i win|what are my chances|should i sue|how strong is (my|this)|is this (malpractice|negligence|illegal|a crime|grounds for|a lawsuit)|how much (can|will|should) i (get|recover|sue for|receive)|what (damages|compensation) (can|will|should) i (get|receive|expect)|am i liable|will i go to jail|what (will|does|should) (happen|the attorney|a lawyer)|do i need a (lawyer|attorney)|will (you|the attorney) take my case|what do you think (about my case|my chances)|give me (legal |your |some )?(advice|opinion|guidance)|tell me what to do|what should i do( legally| about this| now)?|what are my (legal )?(rights|options))\b/i.test(msg);
+  return /\b(do i have a (case|claim|lawsuit)|will i win|what are my chances|should i sue|how strong is (my|this)|is this (malpractice|negligence|illegal|a crime|grounds for|a lawsuit)|how much (can|will|should) i (get|recover|sue for|receive)|what (damages|compensation) (can|will|should) i (get|receive|expect)|am i liable|will i go to jail|what (will|does|should) (happen|the attorney|a lawyer)|do i need a (lawyer|attorney)|will (you|the attorney) take my case|what do you think (about my case|my chances)|give me (legal |your |some )?(advice|opinion|guidance)|tell me what to do|what should i do( legally| about this| now)?|what are my (legal )?(rights|options)|how much (do|does|will) (you|the attorney|the firm|this|it) (charge|cost)|what('s| is) (your|the) (fee|rate|retainer)|what do (you|your firm) charge|is (this|the consultation) free|do you (work on |offer )?contingency|hourly rate|how much (is|are) (your|the) fees)\b/i.test(msg);
+}
+function isLegalAdviceQuestionEs(msg) {
+  return /\b(tengo (un |una )?(caso|demanda|reclamo)|voy a ganar|cu[aá]les son mis posibilidades|deber[ií]a demandar|qu[eé] tan fuerte es (mi|este) caso|es esto (negligencia|ilegal|un delito|motivo para)|cu[aá]nto (puedo|voy a) (recibir|recuperar|obtener)|qu[eé] (da[ñn]os|compensaci[oó]n) (puedo|voy a) (recibir|esperar)|soy responsable|ir[eé] a la c[aá]rcel|qu[eé] (va a pasar|pasar[aá])|necesito un abogado|tomar[aá]n mi caso|qu[eé] opina (de mi caso|de mis posibilidades)|d[eé]me (consejo|asesor[ií]a) legal|qu[eé] debo hacer|cu[aá]les son mis derechos|cu[aá]nto cobran|cu[aá]l es su tarifa|es gratis la consulta|honorarios|a destajo|contingencia|tarifa por hora)\b/i.test(msg);
 }
 
 function getLegalDeflection(lang, currentStepQuestion) {
@@ -2683,7 +2686,10 @@ app.post('/api/intake/chat/message', widgetCors, chatRateLimit, async (req, res)
   }
 
   // Redirect legal advice questions without advancing the step
-  if (isLegalAdviceQuestion(message || '')) {
+  const legalQuestion = session.lang === 'es'
+    ? isLegalAdviceQuestionEs(message || '')
+    : isLegalAdviceQuestion(message || '');
+  if (legalQuestion) {
     const steps = getIntakeSteps(session);
     const currentQuestion = steps[session.step](session);
     const reply = emergencyPrefix + getLegalDeflection(session.lang, currentQuestion);
