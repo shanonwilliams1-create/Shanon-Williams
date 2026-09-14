@@ -9768,21 +9768,28 @@ app.post('/api/attorney/login', async (req, res) => {
   if (!email || !password) return res.status(400).json({ error: 'Email and password required' });
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   try {
+    // Duplicate attorney rows sharing one email address are a known mess in
+    // this data (e.g. the owner's test firm), and picking attyRows[0] with no
+    // ORDER BY meant login could land on an empty duplicate with no password
+    // ever set — "Account not set up" even when a real, working account
+    // existed under the same email. Join accounts in and prefer whichever
+    // matching row actually HAS a password, tie-broken by most recent.
     const { rows: attyRows } = await dbPool.query(
-      `SELECT * FROM intakeai_attorneys WHERE LOWER(email)=LOWER($1)`, [email]
+      `SELECT a.*, acc.password_hash, acc.failed_attempts, acc.locked_until
+       FROM intakeai_attorneys a
+       LEFT JOIN intakeai_attorney_accounts acc ON acc.attorney_token = a.attorney_token
+       WHERE LOWER(a.email)=LOWER($1)
+       ORDER BY (acc.password_hash IS NOT NULL) DESC, a.id DESC`,
+      [email]
     );
     if (!attyRows.length) {
       trackEnumAttempt(req.ip, req.get('user-agent') || '', email);
       return res.status(401).json({ error: 'Invalid email or password' });
     }
     const atty = attyRows[0];
-
-    const { rows: accRows } = await dbPool.query(
-      `SELECT * FROM intakeai_attorney_accounts WHERE attorney_token=$1`, [atty.attorney_token]
-    );
-    if (!accRows.length || !accRows[0].password_hash)
+    const acc  = atty;
+    if (!acc.password_hash)
       return res.status(401).json({ error: 'Account not set up — check your welcome email for a setup link' });
-    const acc = accRows[0];
 
     // Check lockout
     if (acc.locked_until && new Date(acc.locked_until) > new Date())
