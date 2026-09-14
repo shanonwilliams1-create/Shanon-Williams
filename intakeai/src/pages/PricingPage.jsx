@@ -7,7 +7,7 @@ import useSEO from '../hooks/useSEO.js';
 const FAQS = [
   {
     q: 'How much does Brantvale cost for my law firm?',
-    a: 'It\'s flat-rate — no per-call billing, no per-message charges, no overage fees. The exact plan depends on your firm\'s call volume and how many attorneys need alerts. We start with a free consultation, scope your firm\'s needs, and give you a custom quote with no surprises.',
+    a: 'Pricing is custom-quoted based on your firm\'s size and needs — call volume, number of attorneys, and practice areas all factor in. We start with a free consultation, scope your firm\'s needs, and give you a specific quote with no surprises.',
   },
   {
     q: 'Is there a setup fee?',
@@ -48,7 +48,7 @@ function FaqItem({ q, a }) {
 export default function PricingPage() {
   useSEO({
     title: 'Law Firm AI Intake Pricing | Brantvale',
-    description: 'Flat-rate AI phone and chat intake for law firms, no per-call fees. See what 24/7 client intake costs and get a custom quote.',
+    description: 'AI phone and chat intake for law firms, custom-quoted to your firm size and needs. See what\'s included and get a free quote.',
     path: '/pricing',
   });
 
@@ -63,10 +63,10 @@ export default function PricingPage() {
         <div className="relative max-w-2xl mx-auto">
           <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-4">Pricing</p>
           <h1 className="text-4xl md:text-5xl font-black text-white mb-4 leading-tight">
-            Flat-Rate AI Intake<br />for Your Law Firm
+            AI Intake, Custom-Quoted<br />for Your Law Firm
           </h1>
           <p className="text-gray-400 text-lg mb-8 leading-relaxed">
-            No per-call billing, no per-message charges, no overage fees — ever. We scope your firm's exact call volume and practice areas, and give you a quote that reflects what you actually get.
+            Every firm's needs are different, so every quote is too. Tell us your call volume, practice areas, and how many attorneys need alerts, and we'll give you a specific number — not a generic price list.
           </p>
           <a href="mailto:sales@brantvale.com"
              className="inline-flex items-center gap-2 px-8 py-4 text-base font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl transition-colors shadow-lg shadow-cyan-900/20">
@@ -82,15 +82,15 @@ export default function PricingPage() {
       <section className="px-5 py-16 bg-gray-900 border-t border-b border-white/5">
         <div className="max-w-4xl mx-auto">
           <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-3 text-center">What's Included</p>
-          <h2 className="text-3xl font-black text-center mb-10">Every law firm gets all of this</h2>
+          <h2 className="text-3xl font-black text-center mb-10">Every quote includes all of this</h2>
           <div className="grid sm:grid-cols-2 gap-4">
             {[
-              { icon: '📞', title: 'Free Consultation', body: 'We talk through your firm\'s practice areas, current intake process, and where after-hours calls are slipping through. No pitch — just a clear plan.' },
-              { icon: '🔧', title: 'Custom Intake Script', body: 'Rachel and Alex are configured around your firm\'s exact practice areas, disclosures, and routing. Nothing off-the-shelf.' },
-              { icon: '🔌', title: 'Full Integration', body: 'We connect to your existing phone number, email, and calendar — so every call and chat flows straight to your attorneys.' },
-              { icon: '📊', title: 'Ongoing Support', body: 'We monitor call quality, fix anything that breaks, and keep improving it. You\'re never left on your own.' },
-              { icon: '⚡', title: 'Fast Launch', body: 'Most law firms are live within 1–2 business days. Multi-office or custom routing setups are scoped with a clear timeline before we start.' },
-              { icon: '🔄', title: 'No Lock-In', body: 'Month-to-month. No long-term contracts. We earn your firm\'s business every month by making sure you never miss a client call.' },
+              { icon: '📞', title: '24/7 Phone Intake', body: 'Rachel answers your firm\'s phone line day and night, qualifies every caller, and captures their case details — no voicemail, ever.' },
+              { icon: '💬', title: 'Website Chat Intake', body: 'Alex answers your website chat the moment a visitor reaches out, collects their information, and routes them to the right attorney.' },
+              { icon: '📲', title: 'Instant Alert Delivery', body: 'Text and email alerts reach your attorneys the moment intake is complete, with Call, Text, and Claim buttons built in.' },
+              { icon: '🇪🇸', title: 'Bilingual — English & Spanish', body: 'Same intake quality in both languages, automatically — no separate setup, no add-on cost.' },
+              { icon: '📊', title: 'Call Logging With Timestamps', body: 'Every call is logged with when it came in and when the attorney was alerted — reliable enough to show a client exactly how fast your firm responds.' },
+              { icon: '🔧', title: 'Custom Intake Configuration', body: 'Rachel and Alex are configured around your firm\'s exact practice areas, disclosures, and attorney routing. Nothing off-the-shelf.' },
             ].map(({ icon, title, body }) => (
               <div key={title} className="bg-gray-950 border border-white/5 rounded-2xl p-6 flex gap-4">
                 <div className="text-2xl flex-shrink-0 mt-0.5">{icon}</div>
