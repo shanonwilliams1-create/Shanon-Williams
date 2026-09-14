@@ -35,7 +35,7 @@ const FEATURES = [
     icon: '🇪🇸',
     category: 'Reach More Clients',
     title: 'Bilingual — English and Spanish',
-    desc: 'Same AI, same intake quality, no separate setup. A large share of Texas callers speak Spanish first — Brantvale handles both without missing a beat.',
+    desc: 'Same AI, same intake quality, no separate setup. A large share of your callers may speak Spanish first — Brantvale handles both without missing a beat.',
     accent: '#06b6d4',
   },
   {

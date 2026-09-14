@@ -52,8 +52,8 @@ const DIFFERENTIATORS = [
 
 export default function WhyWeWinPage() {
   useSEO({
-    title: 'Law Firm Answering Service Texas | Brantvale',
-    description: 'Comparing options for Texas law firms? See why Brantvale beats traditional answering services, extra staff, and DIY chatbots.',
+    title: 'Best AI Answering Service for Law Firms | Brantvale',
+    description: 'Comparing options for your law firm? See why Brantvale beats traditional answering services, extra staff, and DIY chatbots.',
     path: '/why-we-win',
   });
 
@@ -68,11 +68,11 @@ export default function WhyWeWinPage() {
         <div className="relative max-w-3xl mx-auto">
           <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-4">Why Brantvale</p>
           <h1 className="text-4xl md:text-5xl font-black text-white mb-4 leading-tight">
-            Why Texas Law Firms<br />
+            Why Law Firms<br />
             <span className="text-cyan-400">Choose Brantvale</span>
           </h1>
           <p className="text-gray-400 text-lg leading-relaxed">
-            You have choices for handling your firm's calls. Here's an honest look at why most of them leave clients on the table — and why Brantvale is different.
+            You have choices for handling your firm's calls. Here's an honest look at why most of them leave clients on the table — and why Brantvale is different. Texas-based, serving law firms nationwide.
           </p>
         </div>
       </section>

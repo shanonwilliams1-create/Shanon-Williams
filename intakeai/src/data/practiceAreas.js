@@ -52,7 +52,7 @@ const practiceAreas = {
     icon: '👨‍👩‍👧',
     name: 'Family Law',
     title: 'Family Law AI Intake | Brantvale',
-    description: 'AI phone and chat intake for family law firms in Texas. Never miss a client call on divorce, custody, or support cases.',
+    description: 'AI phone and chat intake for family law firms. Never miss a client call on divorce, custody, or support cases.',
     heroKicker: 'Family Law Intake',
     heroTitle: 'AI Intake for Family Law Firms',
     heroBody: 'A divorce, a custody dispute, a support modification — these are calls people work up the nerve to make, often late at night after the kids are asleep. Brantvale makes sure that call gets answered instead of going to voicemail.',

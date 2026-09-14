@@ -47,7 +47,7 @@ export default function LandingPage() {
             <span className="text-cyan-400">Never Sleeps</span>
           </h1>
           <p className="text-lg text-gray-400 leading-relaxed max-w-2xl mx-auto mb-10">
-            Rachel answers your phone and Alex answers your website chat — 24/7, nights, weekends, and holidays. Every caller gets qualified, every client's information gets captured, and your attorney gets a text the moment a new lead comes in. Built for Texas law firms who are done losing clients to voicemail.
+            Rachel answers your phone and Alex answers your website chat — 24/7, nights, weekends, and holidays. Every caller gets qualified, every client's information gets captured, and your attorney gets a text the moment a new lead comes in. Built for law firms who are done losing clients to voicemail.
           </p>
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
             <a href="/demo"

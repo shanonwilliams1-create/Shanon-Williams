@@ -47,7 +47,7 @@ export default function PracticeAreaPage({ slug }) {
       {/* Pain point */}
       <section className="px-5 py-14 bg-gray-900 border-t border-b border-white/5">
         <div className="max-w-3xl mx-auto text-center">
-          <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-3">Why This Matters for Texas Law Firms</p>
+          <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-3">Why This Matters for Law Firms</p>
           <p className="text-gray-300 text-base leading-relaxed">{area.painPoint}</p>
         </div>
       </section>
