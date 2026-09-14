@@ -11482,6 +11482,26 @@ app.post('/api/admin/debug/fix-and-invite', async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
+// POST /api/admin/debug/make-firm-admin?key=...  body: { attorney_token }
+// is_firm_admin defaults to FALSE and can normally only be granted by an
+// existing admin — a chicken-and-egg problem for a row that's never had one.
+// One-off grant so the account can see admin-only dashboard tools.
+app.post('/api/admin/debug/make-firm-admin', async (req, res) => {
+  if (req.query.key !== TEMP_ADMIN_KEY) return res.status(403).json({ error: 'Forbidden' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const { attorney_token } = req.body || {};
+  if (!attorney_token) return res.status(400).json({ error: 'attorney_token required' });
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_attorneys SET is_firm_admin=TRUE WHERE attorney_token=$1 RETURNING attorney_token, name, is_firm_admin`,
+      [attorney_token]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'No attorney with that token' });
+    res.json({ ok: true, ...rows[0] });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
 // ── END TEMPORARY ──────────────────────────────────────────────────────────
 
 // ── Square public config — used by onboarding payment form ───────────────────
