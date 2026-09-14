@@ -3432,6 +3432,7 @@ async function streamCompleteShell(session, callSid) {
     attorneys:    session.attorneys || [],
     callTime,                 // for the attorney alert text
     attorneySmsDetail: true,  // richer attorney SMS: name, callback #, reason, time
+    call_sid:     callSid || null, // links back to intakeai_call_log so lead_captured_at gets set
   };
 
   // Fire-and-forget. A watchdog logs if it wedges, but the caller never waits.
