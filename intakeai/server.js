@@ -854,10 +854,24 @@ function inFirmTime(lead, value) {
 
 const leadTimestamp = (lead) => inFirmTime(lead, lead.created_at || Date.now());
 
+// Twilio's caller ID always arrives as "+15126768893" (11 digits after
+// stripping non-digits, already carrying the country code) — but the old
+// tel:/sms: builder only added "+1" for a bare 10-digit number, so an
+// already-11-digit number never got its "+" back at all. A tel: link missing
+// the leading "+" is not valid E.164, and phones handle that inconsistently —
+// tapping it can start to open the dialer and then silently fail, which reads
+// exactly like "it wants to go somewhere but it's stuck." Handles both shapes.
+function phoneLinkDigits(phone) {
+  const digits = (phone || '').replace(/\D/g, '');
+  if (digits.length === 10) return `+1${digits}`;
+  if (digits.length === 11 && digits[0] === '1') return `+${digits}`;
+  return digits ? `+${digits}` : '';
+}
+
 function buildLeadAlertEmail({ lead, attorney, APP }) {
   const claimUrl  = `${APP}/claim/${lead.lead_token}/${attorney.attorney_token}`;
-  const callUrl   = `tel:${(lead.phone || '').replace(/\D/g, '').replace(/^(\d{10})$/, '+1$1')}`;
-  const smsUrl    = `sms:${(lead.phone || '').replace(/\D/g, '').replace(/^(\d{10})$/, '+1$1')}`;
+  const callUrl   = `tel:${phoneLinkDigits(lead.phone)}`;
+  const smsUrl    = `sms:${phoneLinkDigits(lead.phone)}`;
   // score is capture completeness (see scoreIntake) — how many of the expected
   // fields got filled in, never a judgment about how good/urgent/valuable the
   // lead is. Colored the same way (green/amber/red) but as a data-completeness
