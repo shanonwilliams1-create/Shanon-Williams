@@ -3665,7 +3665,14 @@ async function processStreamIntake(session, speech, callSid) {
     // ── §4 Name ──────────────────────────────────────────────────────────────
     case 'name': {
       const junk  = /^(hello|hi|hey|yes|yeah|okay|ok|sure|what|huh|um|uh|yo|howdy|help|there|good|great|fine|thanks|thank|my|name|is|this|hola|soy|me|llamo|mi|nombre)$/i;
-      const words = speech.trim().split(/\s+/).filter(w => /^[a-záéíóúñü'-]{2,}$/i.test(w) && !junk.test(w));
+      // smart_format punctuates transcripts ("Williams." at a sentence end), and
+      // the letters-only regex below requires the WHOLE token to match — a bare
+      // trailing period made it reject a perfectly good last name outright. Strip
+      // leading/trailing punctuation from each token before testing it, so a
+      // period never silently deletes a real word.
+      const words = speech.trim().split(/\s+/)
+        .map(w => w.replace(/^[^a-záéíóúñü]+|[^a-záéíóúñü'-]+$/gi, ''))
+        .filter(w => /^[a-záéíóúñü'-]{2,}$/i.test(w) && !junk.test(w));
       const fname = words[0] || '';
       if (fname.length < 2) {
         return { text: P(session,
