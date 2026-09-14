@@ -394,6 +394,9 @@ export default function AttorneyDashboard() {
   const [callLog, setCallLog]                 = useState([]);
   const [callLogFetched, setCallLogFetched]   = useState(false);
   const [callLogLoading, setCallLogLoading]   = useState(false);
+  const [hearAboutData, setHearAboutData]         = useState({ total: 0, breakdown: [], recent: [] });
+  const [hearAboutFetched, setHearAboutFetched]   = useState(false);
+  const [hearAboutLoading, setHearAboutLoading]   = useState(false);
   const [loading, setLoading]           = useState(true);
   const [claiming, setClaiming]         = useState(null);
   const [error, setError]               = useState('');
@@ -1392,6 +1395,14 @@ export default function AttorneyDashboard() {
       const res = await fetch('/api/attorney/call-log', { credentials: 'include' });
       if (res.ok) { setCallLog((await res.json()).calls || []); setCallLogFetched(true); }
     } catch {} finally { setCallLogLoading(false); }
+  }, []);
+
+  const fetchHearAboutData = useCallback(async () => {
+    setHearAboutLoading(true);
+    try {
+      const res = await fetch('/api/attorney/referral-analytics', { credentials: 'include' });
+      if (res.ok) { setHearAboutData(await res.json()); setHearAboutFetched(true); }
+    } catch {} finally { setHearAboutLoading(false); }
   }, []);
 
   const exportCallLogCsv = () => {
@@ -4988,6 +4999,7 @@ export default function AttorneyDashboard() {
     if (tab === 'phone'      && !phoneFetched)      fetchPhoneSettings();
     if (tab === 'phone'      && !bypassCodeFetched) fetchBypassCode();
     if (tab === 'calllog'    && !callLogFetched)    fetchCallLog();
+    if (tab === 'hearaboutus' && !hearAboutFetched) fetchHearAboutData();
     if (tab === 'recordings' && !recordingsFetched) fetchRecordings();
     if (tab === 'billing'    && !billingFetched)    fetchBillingStatus();
     if (tab === 'fleet'    && !fleetFetched)         fetchFleet();
@@ -5344,6 +5356,7 @@ export default function AttorneyDashboard() {
                 { id: 'recordings',  label: '🎙️ Recordings' },
                 { id: 'phone',       label: '📞 Rachel' },
                 { id: 'calllog',     label: '📊 Call Log' },
+                { id: 'hearaboutus', label: '📈 Referral Sources' },
                 { id: 'widget',     label: '🟣 Widget' },
                 { id: 'vip',        label: 'VIP' },
                 { id: 'connectors', label: 'Connectors' },
@@ -5821,6 +5834,62 @@ export default function AttorneyDashboard() {
                   </tbody>
                 </table>
               </div>
+            )}
+          </div>
+        )}
+
+        {/* Referral sources tab — "how did you hear about us?" analytics, asked
+            by Rachel right before the closing on every call. */}
+        {tab === 'hearaboutus' && (
+          <div className="space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-gray-900">Referral Sources</h2>
+                <p className="text-sm text-gray-500 mt-1">Rachel asks every caller how they heard about your firm right before ending the call. Here's how those answers break down.</p>
+              </div>
+              <button onClick={fetchHearAboutData} disabled={hearAboutLoading}
+                className="px-3 py-2 text-sm font-semibold rounded-lg border border-gray-200 text-gray-700 hover:border-violet-300 disabled:opacity-50 transition-colors flex-shrink-0">
+                {hearAboutLoading ? 'Refreshing…' : 'Refresh'}
+              </button>
+            </div>
+
+            {!hearAboutFetched ? (
+              <p className="text-sm text-gray-400">Loading…</p>
+            ) : !hearAboutData.total ? (
+              <div className="bg-white border border-gray-200 rounded-xl p-8 text-center text-sm text-gray-400">
+                No answers yet. This fills in as Rachel takes calls and asks "how did you hear about us?"
+              </div>
+            ) : (
+              <>
+                <div className="bg-white border border-gray-200 rounded-xl p-5">
+                  <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-4">{hearAboutData.total} answer{hearAboutData.total !== 1 ? 's' : ''} captured</p>
+                  <div className="space-y-3">
+                    {hearAboutData.breakdown.map(b => (
+                      <div key={b.label}>
+                        <div className="flex items-center justify-between text-sm mb-1">
+                          <span className="font-semibold text-gray-800">{b.label}</span>
+                          <span className="text-gray-500">{b.count} · {b.pct}%</span>
+                        </div>
+                        <div className="w-full bg-gray-100 rounded-full h-2">
+                          <div className="bg-violet-500 h-2 rounded-full" style={{ width: `${b.pct}%` }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
+                  <p className="text-xs font-bold text-gray-500 uppercase tracking-wide px-5 pt-4 pb-2">Recent answers, verbatim</p>
+                  <div className="divide-y divide-gray-100">
+                    {hearAboutData.recent.map((r, i) => (
+                      <div key={i} className="px-5 py-2.5 flex items-center justify-between gap-3 text-sm">
+                        <span className="text-gray-700">"{r.answer}"</span>
+                        <span className="text-xs text-gray-400 flex-shrink-0">{new Date(r.created_at).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </>
             )}
           </div>
         )}

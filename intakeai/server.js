@@ -2178,7 +2178,14 @@ async function sendCallerConfirmSms(to, name, firmName, session) {
   if (session) session.smsSent = true;
   const firmLine = firmName ? ` from ${firmName}` : '';
   const nm = name || 'there';
-  const body = `Hi ${nm} — thanks for calling${firmLine}. Please reply with your email address so we can send your case summary, and reply YES to confirm we spelled your name right: "${nm}". Reply STOP to opt out.`;
+  // If Rachel couldn't get a clear "how did you hear about us?" answer on the
+  // call (never asked, silence, filtered as filler — see askReferralSource()
+  // / the referral_source case), ask it here instead. Only when it's actually
+  // missing — no point re-asking someone who already answered.
+  const referralAsk = session && !session.referralSource
+    ? ` Also, how did you hear about us — TV, Facebook, word of mouth, or our website? Just reply with one.`
+    : '';
+  const body = `Hi ${nm} — thanks for calling${firmLine}. Please reply with your email address so we can send your case summary, and reply YES to confirm we spelled your name right: "${nm}".${referralAsk} Reply STOP to opt out.`;
   const ok = await sendSMS(to, body);
   console.log(`SMS caller-confirm: ${ok ? 'sent' : 'FAILED'} to ...${to.slice(-4)}`);
 }
@@ -3298,6 +3305,21 @@ function phoneConfirmPrompt(session) {
   );
 }
 
+// Last question before the closing — a referral-source analytics field, not
+// part of the intake itself. Every path that used to go straight from phone
+// confirmation to streamCompleteShell() routes through here first now. Never
+// re-prompted on an unclear or empty answer (the silence watchdog's existing
+// empty-answer escalation still ends the call gracefully on true silence) —
+// this is a bonus data point, not something worth risking caller frustration
+// over at the very end of a call.
+function askReferralSource(session) {
+  session.phase = 'referral_source';
+  return { text: P(session,
+    `One last thing — how did you hear about us? For example, TV, a Facebook ad, word of mouth, or our website.`,
+    `Una última cosa — ¿cómo se enteró de nosotros? Por ejemplo, televisión, un anuncio de Facebook, de boca en boca, o nuestro sitio web.`
+  )};
+}
+
 // §6 — what happens next. Branches on whether the office is open right now.
 // Sets the next phase as a side effect.
 function nextStepPrompt(session) {
@@ -3445,6 +3467,7 @@ async function streamCompleteShell(session, callSid) {
     callTime,                 // for the attorney alert text
     attorneySmsDetail: true,  // richer attorney SMS: name, callback #, reason, time
     call_sid:     callSid || null, // links back to intakeai_call_log so lead_captured_at gets set
+    referral_source: session.referralSource || '',
   };
 
   // Fire-and-forget. A watchdog logs if it wedges, but the caller never waits.
@@ -3749,17 +3772,17 @@ async function processStreamIntake(session, speech, callSid) {
       }
       if (saidYes(speech)) {
         session.callbackPhone = session.phone;
-        return await streamCompleteShell(session, callSid);
+        return askReferralSource(session);
       }
       const digits = (speech.match(/\d/g) || []).join('');
       if (digits.length >= 10) {
         session.callbackPhone = digits.slice(-10);
-        return await streamCompleteShell(session, callSid);
+        return askReferralSource(session);
       }
       session.phoneAttempts = (session.phoneAttempts || 0) + 1;
       if (session.phoneAttempts >= 2) {
         session.callbackPhone = session.phone; // fall back to the ANI, keep moving
-        return await streamCompleteShell(session, callSid);
+        return askReferralSource(session);
       }
       return { text: phoneConfirmPrompt(session) };
     }
@@ -3768,17 +3791,30 @@ async function processStreamIntake(session, speech, callSid) {
       const digits = (speech.match(/\d/g) || []).join('');
       if (digits.length >= 10) {
         session.callbackPhone = digits.slice(-10);
-        return await streamCompleteShell(session, callSid);
+        return askReferralSource(session);
       }
       session.phoneAttempts = (session.phoneAttempts || 0) + 1;
       if (session.phoneAttempts >= 2) {
         session.callbackPhone = session.phone;
-        return await streamCompleteShell(session, callSid);
+        return askReferralSource(session);
       }
       return { text: P(session,
         `Sorry — could you say the ten digits slowly?`,
         `Disculpe — ¿puede decir los diez dígitos lentamente?`
       )};
+    }
+
+    // Referral source — analytics only, never blocks or re-prompts. Filters
+    // obvious non-answers ("um", "not sure") so the dashboard isn't full of
+    // filler instead of real signal, but stores whatever real answer comes
+    // back verbatim (raw, like case_type) rather than forcing it into a fixed
+    // set of categories — see buildReferralBreakdown() for how that gets
+    // bucketed for display.
+    case 'referral_source': {
+      const s = (speech || '').trim();
+      const isNonAnswer = /^(uh+|um+|hm+|erm+|ah+|oh+|mm+|no|nothing|not sure|i don'?t know|idk|n\/a)\.?$/i.test(s);
+      if (s.length >= 2 && !isNonAnswer) session.referralSource = s;
+      return await streamCompleteShell(session, callSid);
     }
 
     // ── §6 What happens next ─────────────────────────────────────────────────
@@ -5468,9 +5504,10 @@ app.post('/api/phone/test', (req, res) => {
 app.get('/api/setup-webhook', async (req, res) => {
   if (!TWILIO_SID || !TWILIO_TOKEN || !TWILIO_FROM) return res.status(500).json({ error: 'Twilio env vars not set' });
 
-  const base     = process.env.APP_URL || `https://${req.get('host')}`;
-  const voiceUrl = `${base}/api/phone/inbound`;
+  const base      = process.env.APP_URL || `https://${req.get('host')}`;
+  const voiceUrl  = `${base}/api/phone/inbound`;
   const statusUrl = `${base}/api/phone/call-status`;
+  const smsUrl    = `${base}/api/sms/inbound`;
 
   try {
     const listData = await twilioRequest('GET', `/2010-04-01/Accounts/${TWILIO_SID}/IncomingPhoneNumbers.json?PhoneNumber=${encodeURIComponent(TWILIO_FROM)}`, null);
@@ -5480,9 +5517,10 @@ app.get('/api/setup-webhook', async (req, res) => {
     const updated = await twilioRequest('POST', `/2010-04-01/Accounts/${TWILIO_SID}/IncomingPhoneNumbers/${pn.sid}.json`, {
       VoiceUrl: voiceUrl, VoiceMethod: 'POST',
       StatusCallback: statusUrl, StatusCallbackMethod: 'POST',
+      SmsUrl: smsUrl, SmsMethod: 'POST',
     });
 
-    if (updated.sid) res.json({ ok: true, voiceUrl, statusUrl, number: pn.phone_number });
+    if (updated.sid) res.json({ ok: true, voiceUrl, statusUrl, smsUrl, number: pn.phone_number });
     else res.status(500).json({ error: 'Twilio update failed', detail: updated });
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -6782,6 +6820,49 @@ app.post('/api/sms-status', async (req, res) => {
       await dbPool.query(`UPDATE intakeai_call_log SET sms_status=$1 WHERE sms_message_sid=$2`, [status, sid]);
     }
   } catch (e) { console.error('[sms-status] error:', e.message); }
+});
+
+// Twilio's "A message comes in" webhook for the caller-confirm text (see
+// sendCallerConfirmSms). Must be set as the number's SmsUrl in the Twilio
+// console — nothing configures that automatically. Matches the reply back
+// to the caller's most recent lead by phone number (no lead_token exists to
+// match on: the SMS goes out before saveLead() assigns one), then routes it:
+// an email address updates the lead's email, otherwise — if the call never
+// got a referral-source answer — the whole reply is taken as that answer,
+// same as a spoken one. Anything else is acknowledged but not stored; this
+// is intentionally narrow, not a general reply-parsing system.
+app.post('/api/sms/inbound', async (req, res) => {
+  const from = (req.body?.From || '').trim();
+  const body = (req.body?.Body || '').trim();
+  if (!dbPool || !from || !body) return res.type('text/xml').send(twiml(''));
+  try {
+    const phone = normalizePhone(from);
+    const { rows } = await dbPool.query(
+      `SELECT lead_token, email, referral_source FROM intakeai_leads
+       WHERE RIGHT(REGEXP_REPLACE(COALESCE(phone,''), '\\D', '', 'g'), 10) = $1
+          OR RIGHT(REGEXP_REPLACE(COALESCE(caller_phone,''), '\\D', '', 'g'), 10) = $1
+       ORDER BY created_at DESC LIMIT 1`,
+      [phone]
+    );
+    if (!rows.length) return res.type('text/xml').send(twiml(''));
+    const lead = rows[0];
+
+    const emailMatch = body.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+    const isNonAnswer = /^(uh+|um+|hm+|erm+|ah+|oh+|mm+|no|nothing|not sure|i don'?t know|idk|n\/a|stop|yes|yeah|yep|y|si|s[ií])\.?$/i.test(body);
+
+    let ack = '';
+    if (emailMatch && !lead.email) {
+      await dbPool.query(`UPDATE intakeai_leads SET email=$1 WHERE lead_token=$2`, [emailMatch[0], lead.lead_token]);
+      ack = 'Got it — thanks!';
+    } else if (!lead.referral_source && body.length >= 2 && !isNonAnswer) {
+      await dbPool.query(`UPDATE intakeai_leads SET referral_source=$1 WHERE lead_token=$2`, [body, lead.lead_token]);
+      ack = 'Got it — thanks!';
+    }
+    res.type('text/xml').send(twiml(ack ? `<Message>${ack}</Message>` : ''));
+  } catch (e) {
+    console.error('[sms/inbound] error:', e.message);
+    res.type('text/xml').send(twiml(''));
+  }
 });
 
 // Screens the attorney before bridging — they must press 1 to accept.
@@ -8722,8 +8803,8 @@ async function saveLead(leadData) {
         `INSERT INTO intakeai_leads
          (lead_token, client_token, name, phone, email, case_type, description,
           urgency, appt_day, appt_time, appt_matter, appt_slot, score, source, preferred_attorney,
-          preferred_contact, caller_phone, caller_state, office_id, call_sid)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+          preferred_contact, caller_phone, caller_state, office_id, call_sid, referral_source)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
         [leadToken, leadData.client_token||null, leadData.name||null, leadData.phone||null,
          leadData.email||null, leadData.case_type||null, leadData.description||null,
          leadData.urgency||null, leadData.appt_day||null, leadData.appt_time||null,
@@ -8731,7 +8812,8 @@ async function saveLead(leadData) {
          normalizedScore, leadData.source||'phone',
          leadData.preferred_attorney||null,
          leadData.preferred_contact||null, leadData.caller_phone||null,
-         leadData.caller_state||null, resolvedOfficeId, leadData.call_sid||null]
+         leadData.caller_state||null, resolvedOfficeId, leadData.call_sid||null,
+         leadData.referral_source||null]
       );
       // Link this lead back to its call-log row, if the call went through the
       // phone path (chat/widget leads have no call_sid, so this is a no-op then).
@@ -10494,6 +10576,51 @@ app.get('/api/attorney/call-log', requireAttorneyAuth, async (req, res) => {
       [ct, limit]
     );
     res.json({ calls: rows });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Buckets Rachel's raw "how did you hear about us?" answer into a fixed set
+// of categories for the dashboard chart. The DB keeps the verbatim answer
+// (see askReferralSource() / the referral_source column) — this is a display
+// concern only, so it's fine to refine the keyword lists later without a
+// migration. Order matters: checked top to bottom, first match wins.
+function bucketReferralSource(raw) {
+  const s = (raw || '').toLowerCase();
+  if (!s) return null;
+  if (/\btv\b|television|commercial|saw (you|it) on tv/.test(s)) return 'TV';
+  if (/facebook|instagram|\bfb\b|\big\b|social media|tiktok|twitter/.test(s)) return 'Social Media';
+  if (/word of mouth|friend|family|referr|recommend|someone told me/.test(s)) return 'Word of Mouth';
+  if (/website|google|search|online|internet|yelp/.test(s)) return 'Website / Search';
+  return 'Other';
+}
+
+// GET /api/attorney/referral-analytics — "how did you hear about us?" breakdown
+app.get('/api/attorney/referral-analytics', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.json({ total: 0, breakdown: [] });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT referral_source, created_at FROM intakeai_leads
+       WHERE client_token=$1 AND referral_source IS NOT NULL AND referral_source != ''
+       ORDER BY created_at DESC`,
+      [req.attorney.client_token]
+    );
+    const counts = new Map();
+    for (const r of rows) {
+      const bucket = bucketReferralSource(r.referral_source);
+      if (!bucket) continue;
+      counts.set(bucket, (counts.get(bucket) || 0) + 1);
+    }
+    const total = rows.length;
+    const breakdown = [...counts.entries()]
+      .map(([label, count]) => ({ label, count, pct: total ? Math.round((count / total) * 100) : 0 }))
+      .sort((a, b) => b.count - a.count);
+    res.json({
+      total,
+      breakdown,
+      recent: rows.slice(0, 20).map(r => ({ answer: r.referral_source, created_at: r.created_at })),
+    });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -12560,6 +12687,12 @@ async function initDb() {
     await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS appt_slot TIMESTAMPTZ`);
     await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS preferred_contact TEXT`);
     await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS caller_phone TEXT`);
+    // Raw "how did you hear about us?" answer, asked by Rachel right before
+    // the closing — see askReferralSource(). Marketing-attribution analytics
+    // for the client, not part of intake itself; kept as raw speech (like
+    // case_type) rather than forced into a fixed set of options, then bucketed
+    // for display — see buildReferralBreakdown().
+    await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS referral_source TEXT`);
     // Timestamped call-to-alert trail — the record a trial client gets shown as
     // proof: exactly when a call came in and exactly when the attorney was
     // actually notified. One row per Twilio CallSid, written at the earliest
