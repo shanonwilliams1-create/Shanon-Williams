@@ -937,7 +937,8 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
       ${lead.preferred_attorney ? `<tr><td style="padding:8px 0;color:#6b7280">Requested</td><td style="padding:8px 0;color:#7c3aed;font-weight:500">Requested ${lead.preferred_attorney} specifically</td></tr>` : ''}
     </table>
     ${reasoningBlock}
-    <div style="margin-top:28px">
+    <p style="margin-top:24px;margin-bottom:0;font-size:11px;color:#c4b5fd">Alert sent ${inFirmTime(lead, Date.now())} · Ref ${(lead.lead_token || claimUrl).slice(-6)}</p>
+    <div style="margin-top:8px">
       ${lead.phone ? `<a href="${callUrl}" style="display:inline-block;background:#16a34a;color:white;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px;margin:0 12px 12px 0">📞 Call Client</a>` : ''}
       ${lead.phone ? `<a href="${smsUrl}" style="display:inline-block;background:#2563eb;color:white;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px;margin:0 12px 12px 0">💬 Text Client</a>` : ''}
       <a href="${claimUrl}" style="display:inline-block;background:#7c3aed;color:white;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px;margin:0 12px 12px 0">✅ Claim This Lead</a>
