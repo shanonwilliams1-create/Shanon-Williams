@@ -11,7 +11,7 @@ const FAQS = [
   },
   {
     q: 'Is there a setup fee?',
-    a: 'Sometimes, sometimes not — it depends on how much configuration your firm needs (practice areas, after-hours rules, attorney routing). Simple setups can go live quickly with no upfront cost. We\'ll tell you exactly what to expect before you commit to anything.',
+    a: 'Yes. Rachel and Alex aren\'t off-the-shelf — every firm gets a custom build around its specific practice areas, disclosures, and attorney routing, and that setup work has a cost. We\'ll tell you exactly what to expect before you commit to anything.',
   },
   {
     q: 'Do I have to sign a long contract?',
