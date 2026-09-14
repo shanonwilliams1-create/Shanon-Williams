@@ -10312,12 +10312,12 @@ export default function AttorneyDashboard() {
                   <div>
                     <h2 className="text-xl font-bold mb-1">Custom Implementation Requests</h2>
                     <p className="text-violet-200 text-sm leading-relaxed max-w-xl">
-                      Every Brantvale model is custom-built for your firm. Tell us what you want added, changed, or automated — we build to spec within the same business day.
+                      Every Brantvale model is custom-built for your firm. Tell us what you want added, changed, or automated — per your service agreement, changes are implemented with 30 days' written notice.
                     </p>
                   </div>
                   <div className="flex-shrink-0 bg-white/15 rounded-xl px-4 py-3 text-center">
-                    <p className="text-2xl font-extrabold">24h</p>
-                    <p className="text-violet-200 text-xs font-medium">turnaround</p>
+                    <p className="text-2xl font-extrabold">30d</p>
+                    <p className="text-violet-200 text-xs font-medium">written notice</p>
                   </div>
                 </div>
               </div>

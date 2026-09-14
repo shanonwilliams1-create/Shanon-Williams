@@ -1077,7 +1077,7 @@ KEY FEATURES TO EXPLAIN:
 • Missing Info Detection: AI identifies what wasn't collected and asks before routing — attorneys always get complete intakes, never partial ones.
 • Firm Knowledge Engine: Learns your specific routing rules, conflict triggers, practice area preferences, VIP callers.
 • Human Review Queue: Intakes below 70% confidence are automatically held for human review before reaching the attorney.
-• Custom Implementation: Standard configs (routing rules, intake questions, bot persona) typically go live same business day. Submit from your dashboard.
+• Custom Implementation: Standard configs (routing rules, intake questions, bot persona) are submitted from your dashboard. Changes are implemented per the service agreement, with 30 days' written notice.
 
 PRICING — NO SPECIFIC NUMBERS, EVER:
 Brantvale's pricing is custom-quoted to each firm — call volume, number of attorneys, and practice areas all factor into it. NEVER state a specific dollar amount, tier name, or billing structure (flat-rate, per-call, per-minute, overage, etc.) for Brantvale itself — you do not have current, accurate numbers for that, and guessing risks telling a prospect something false. When asked "how much does it cost," explain what's included (see KEY FEATURES above and WHAT'S INCLUDED below), then direct them to a free consultation or brantvale.com/quote for an actual number. It is always fine to cite competitor prices (see COMPETITORS below) — just never Brantvale's own.
@@ -1098,7 +1098,7 @@ WHY BRANTVALE WINS:
 • Custom-quoted to your firm — you're not paying for capacity you don't need
 • AI that actually reasons vs. scripts that just categorize
 • Evidence examination no competitor offers
-• Custom logic for your specific firm, live same business day
+• Custom logic built specifically for your firm's practice areas and routing
 • Bilingual out of the box, not an add-on
 • Missing info detection before the attorney sees the lead
 
@@ -20814,7 +20814,8 @@ app.get('/api/firm/prospect/followups', requireAttorneyAuth, async (req, res) =>
 
 // ── Custom Implementation Requests ───────────────────────────────────────────
 // Head attorneys submit requests for firm-specific customizations.
-// Brantvale team is notified immediately; target turnaround is same business day.
+// Brantvale team is notified immediately; per the service agreement, changes
+// are implemented with 30 days' written notice.
 
 async function ensureCustomRequestsTable() {
   if (!dbPool) return;
@@ -20901,7 +20902,7 @@ app.post('/api/custom-requests', requireAttorneyAuth, async (req, res) => {
             <p style="font-size:12px;color:#6b7280;margin:0 0 8px;font-weight:600;text-transform:uppercase;letter-spacing:.04em">Request</p>
             <p style="margin:0;color:#111827;font-size:15px;line-height:1.6">${request_text.trim().replace(/\n/g, '<br>')}</p>
           </div>
-          <p style="font-size:13px;color:#6b7280;margin:0">Target turnaround: <strong style="color:#111827">same business day</strong></p>
+          <p style="font-size:13px;color:#6b7280;margin:0">Contract terms: <strong style="color:#111827">30 days' written notice</strong></p>
         </div>`;
       await sendHtmlEmail(NOTIFY_EMAIL, `[Brantvale] Custom Request #${record.id} — ${catLabel} (${req.attorney.name || req.attorney.email})`, html, `New custom request from ${req.attorney.name || req.attorney.email}:\n\n${request_text.trim()}`).catch(() => {});
     }
