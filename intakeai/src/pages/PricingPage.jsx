@@ -23,7 +23,7 @@ const FAQS = [
   },
   {
     q: 'How fast can you get it running?',
-    a: 'Most law firms are live within one to two business days — Rachel is connected to your existing phone number, and Alex drops into your website with one line of code. More complex setups (multiple offices, custom routing) are scoped with you so you know the timeline before we start.',
+    a: 'Plan for about a month out. We configure Rachel and Alex around your firm\'s specific practice areas, disclosures, and routing before anything goes live — that\'s not a same-week job if it\'s done right. We\'ll give you a firm timeline once we\'ve scoped your firm\'s needs.',
   },
   {
     q: 'Will it work with the tools my firm already uses?',
