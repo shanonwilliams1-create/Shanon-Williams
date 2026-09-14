@@ -4420,7 +4420,17 @@ function setupStreamWss(wss) {
           // — never matches it, so those calls are invisible there even though
           // they're saved and even though the lead alert itself goes out fine.
           const resolvedClientToken = session.attorneys?.[0]?.client_token;
-          if (resolvedClientToken) updateCallLog(callSid, { client_token: resolvedClientToken });
+          if (resolvedClientToken) {
+            updateCallLog(callSid, { client_token: resolvedClientToken });
+            // session.clientToken (set from the URL token above) is what actually
+            // ends up as intakeai_leads.client_token when the lead saves — this
+            // was never backfilled here even though the call-log row was, so
+            // every no-token/demo-line lead saved with client_token=NULL and
+            // silently never matched ANY client_token-scoped dashboard query
+            // (New/My Leads, Call Log, and now Referral Sources) even though
+            // the attorney alert itself went out correctly the whole time.
+            if (!session.clientToken) session.clientToken = resolvedClientToken;
+          }
 
           // Connect Deepgram while greeting fetches
           dgWs = initDeepgram();
