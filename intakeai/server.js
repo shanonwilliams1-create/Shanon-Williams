@@ -11381,6 +11381,102 @@ app.get('/api/admin/login-link', async (req, res) => {
   }
 });
 
+// ── TEMPORARY — one-off account-recovery tools ────────────────────────────────
+// Added to unstick a lockout where login-by-email found nothing for an owner
+// account that should exist (likely one of several duplicate attorney rows
+// sharing the owner's phone number, with the wrong/blank email on the row
+// that's actually being matched). Both are gated by a hardcoded one-time key
+// only used to run this fix by hand, not meant to stay in the codebase —
+// remove this whole block once the account is confirmed working again.
+const TEMP_ADMIN_KEY = '1032b453214da489e080a4e7566fc381ce5db20a9b210ecd';
+
+// GET /api/admin/debug/attorneys-by-phone?key=...&phone=5126768893
+// Read-only: shows every attorney row matching a phone number (last 10
+// digits), plus whether each has a password set / pending reset, so the
+// right row can be identified without guessing from email alone.
+app.get('/api/admin/debug/attorneys-by-phone', async (req, res) => {
+  if (req.query.key !== TEMP_ADMIN_KEY) return res.status(403).json({ error: 'Forbidden' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const phone = normalizePhone(req.query.phone || '');
+  if (!phone) return res.status(400).json({ error: 'phone required' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT a.id, a.attorney_token, a.client_token, a.name, a.email, a.phone, a.role,
+              a.active, a.bypass_code, a.created_at,
+              acc.password_hash IS NOT NULL AS has_password,
+              acc.reset_token IS NOT NULL AS has_pending_reset,
+              acc.reset_expires
+       FROM intakeai_attorneys a
+       LEFT JOIN intakeai_attorney_accounts acc ON acc.attorney_token = a.attorney_token
+       WHERE RIGHT(REGEXP_REPLACE(a.phone, '\\D', '', 'g'), 10) = $1
+       ORDER BY a.id DESC`,
+      [phone]
+    );
+    res.json({ ok: true, count: rows.length, rows });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// POST /api/admin/debug/fix-and-invite?key=...  body: { attorney_token, email }
+// Corrects the stored email on a specific attorney row (so login-by-email
+// works afterward, not just this one invite) and sends the real Resend
+// welcome/setup-password email to it — same email the normal invite flow
+// sends, just targeted by attorney_token instead of a (possibly wrong)
+// email lookup.
+app.post('/api/admin/debug/fix-and-invite', async (req, res) => {
+  if (req.query.key !== TEMP_ADMIN_KEY) return res.status(403).json({ error: 'Forbidden' });
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const { attorney_token, email } = req.body || {};
+  if (!attorney_token || !email) return res.status(400).json({ error: 'attorney_token and email required' });
+  try {
+    const { rows: attyRows } = await dbPool.query(
+      `UPDATE intakeai_attorneys SET email=$1 WHERE attorney_token=$2 RETURNING attorney_token, name, client_token`,
+      [email, attorney_token]
+    );
+    if (!attyRows.length) return res.status(404).json({ error: 'No attorney with that token' });
+    const atty = attyRows[0];
+    const { rows: firmRows } = await dbPool.query(
+      `SELECT firm_name FROM intakeai_clients WHERE client_token=$1`, [atty.client_token]
+    ).catch(() => ({ rows: [] }));
+    const firmName = firmRows[0]?.firm_name || 'your firm';
+
+    const resetToken   = generateToken();
+    const resetExpires = newResetExpiry();
+    await dbPool.query(
+      `INSERT INTO intakeai_attorney_accounts (attorney_token, reset_token, reset_expires)
+       VALUES ($1,$2,$3)
+       ON CONFLICT (attorney_token) DO UPDATE SET reset_token=$2, reset_expires=$3`,
+      [attorney_token, resetToken, resetExpires]
+    );
+    const APP = process.env.APP_URL || 'https://www.brantvale.com';
+    const setupUrl = `${APP}/attorney/set-password?token=${resetToken}`;
+    const emailSent = await sendHtmlEmail(
+      email,
+      `Set your Brantvale password`,
+      `<div style="font-family:-apple-system,sans-serif;max-width:520px;margin:32px auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08)">
+  <div style="background:linear-gradient(135deg,#7c3aed,#6d28d9);padding:28px 32px">
+    <div style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600">⚖️ BRANTVALE</div>
+    <h2 style="color:#fff;margin:8px 0 4px;font-size:20px">Set your password, ${atty.name || 'there'}</h2>
+    <p style="color:rgba(255,255,255,.8);margin:0;font-size:14px">${firmName}</p>
+  </div>
+  <div style="padding:28px 32px">
+    <p style="color:#374151;font-size:14px;line-height:1.6">Click below to set your password and access your attorney dashboard.</p>
+    <div style="margin:24px 0;text-align:center">
+      <a href="${setupUrl}" style="display:inline-block;background:#7c3aed;color:white;padding:14px 32px;border-radius:10px;text-decoration:none;font-weight:700;font-size:15px">Set My Password →</a>
+    </div>
+    <p style="font-size:12px;color:#9ca3af">This link expires in 7 days.</p>
+  </div>
+</div>`,
+      `Set your Brantvale password: ${setupUrl}`,
+    );
+    res.json({ ok: true, emailSent, attorney_token, email });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+// ── END TEMPORARY ──────────────────────────────────────────────────────────
+
 // ── Square public config — used by onboarding payment form ───────────────────
 app.get('/api/square/config', (_req, res) => {
   res.json({
