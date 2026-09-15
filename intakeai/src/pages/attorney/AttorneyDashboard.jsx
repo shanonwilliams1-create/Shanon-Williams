@@ -5122,7 +5122,7 @@ export default function AttorneyDashboard() {
                 { id: 'billing',    label: 'Billing' },
                 { id: 'custom',     label: '💬 Custom' },
                 { id: 'probono',    label: '⚖️ Pro Bono' },
-                ...(attorney?.plan === 'enterprise' || attorney?.plan === 'custom' ? [{ id: 'enterprise', label: '🏢 Enterprise' }] : []),
+                ...(attorney?.plan === 'enterprise' || attorney?.plan === 'custom' || attorney?.isOwner ? [{ id: 'enterprise', label: '🏢 Enterprise' }] : []),
               ].map(t => (
                 <button key={t.id} onClick={() => setTab(t.id)}
                   className={`relative flex-shrink-0 px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${
