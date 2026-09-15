@@ -3381,6 +3381,14 @@ function currentShellPrompt(session) {
       return P(session, `Would you like to speak with an attorney now?`, `¿Le gustaría hablar con un abogado ahora?`);
     case 'appt_pref':
       return P(session, `Would you prefer a phone consultation or an in-person visit?`, `¿Prefiere una consulta telefónica o una visita en persona?`);
+    case 'appt_offer':
+      return P(session, `Would you like to go ahead and schedule a consultation now?`, `¿Le gustaría programar una consulta ahora mismo?`);
+    case 'appt_slot_choice': {
+      const slots = session.availableSlots || [];
+      if (!slots.length) return P(session, `I'm sorry, could you repeat that?`, `¿Podría repetir eso?`);
+      const list = slots.map((s, i) => `Option ${i + 1}: ${s.label}.`).join(' ');
+      return P(session, `${list} Which one works best?`, `${list} ¿Cuál le conviene?`);
+    }
     case 'emergency_check':
       return P(session,
         `Do you or anyone with you need emergency services right now?`,
@@ -3878,6 +3886,48 @@ async function processStreamIntake(session, speech, callSid) {
       const s = (speech || '').trim();
       const isNonAnswer = /^(uh+|um+|hm+|erm+|ah+|oh+|mm+|no|nothing|not sure|i don'?t know|idk|n\/a)\.?$/i.test(s);
       if (s.length >= 2 && !isNonAnswer) session.referralSource = s;
+
+      // This is the ONLY point a normal, successful call reaches on its way to
+      // closing — appt_pref/appt_slot_choice exist and work (see there), but
+      // are otherwise only reached via the attorney-transfer-failure fallback,
+      // which a call that never tried a live transfer never hits at all. Add-on
+      // check lives here so a plain, everyday intake call actually gets offered
+      // scheduling when the firm has it turned on, confirmed missing on a live
+      // test call that completed normally without ever being asked.
+      if (session.clientToken && dbPool) {
+        try {
+          const { rows } = await dbPool.query(
+            `SELECT appt_booking_enabled FROM intakeai_clients WHERE client_token=$1`,
+            [session.clientToken]
+          );
+          if (rows[0]?.appt_booking_enabled) {
+            session.phase = 'appt_offer';
+            return { text: P(session,
+              `Would you like to go ahead and schedule a consultation now?`,
+              `¿Le gustaría programar una consulta ahora mismo?`
+            )};
+          }
+        } catch (e) { console.error('[appt] booking-enabled lookup error:', e.message); }
+      }
+      return await streamCompleteShell(session, callSid);
+    }
+
+    case 'appt_offer': {
+      if (saidYes(speech)) {
+        session.phase = 'appt_pref';
+        return { text: P(session,
+          `Great — would you prefer a phone consultation or an in-person visit?`,
+          `Perfecto — ¿prefiere una consulta telefónica o una visita en persona?`
+        )};
+      }
+      if (saidNo(speech)) return await streamCompleteShell(session, callSid);
+      session.apptOfferAttempts = (session.apptOfferAttempts || 0) + 1;
+      if (session.apptOfferAttempts < 2) {
+        return { text: P(session,
+          `Sorry — would you like to schedule a consultation now? Just say yes or no.`,
+          `Disculpe — ¿le gustaría programar una consulta ahora? Solo diga sí o no.`
+        )};
+      }
       return await streamCompleteShell(session, callSid);
     }
 
