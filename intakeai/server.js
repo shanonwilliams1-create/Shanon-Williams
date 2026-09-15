@@ -3963,11 +3963,51 @@ function setupStreamWss(wss) {
           const words = t ? t.split(/\s+/).filter(Boolean) : [];
           const confidence = msg.channel?.alternatives?.[0]?.confidence;
           const lowConfidence = msg.is_final && typeof confidence === 'number' && confidence < MIN_CONFIDENCE;
-          // Any real content at all means the caller is actively talking —
-          // defer the silence watchdog so it can't fire mid-sentence on a
-          // longer answer, interim or final. Deliberately NOT gated on
-          // confidence — even uncertain audio is activity, not silence.
-          if (t) resetSilenceWatchdog();
+
+          // ── Diarization speaker lock ─────────────────────────────────────────
+          // Deepgram tags each word with a speaker id (diarize_model=latest, set
+          // above), stable for the life of this call's connection. The first
+          // segment WE ACCEPT as real content locks in which speaker id is THE
+          // CALLER; every later segment attributed to a different speaker — a TV,
+          // someone else talking near the phone — is filtered out exactly like a
+          // low-confidence guess: no transcript, no barge-in. Majority vote across
+          // the segment's own words, since a segment can occasionally straddle a
+          // speaker change. `null` (no diarization data yet, or a fully-filtered
+          // segment) means "unknown" and is never treated as a mismatch — this
+          // fails open, same posture as every other filter here. Computed up here
+          // (rather than below, where it used to live) because the silence
+          // watchdog reset right below needs it too.
+          const segWords = msg.channel?.alternatives?.[0]?.words || [];
+          let segmentSpeaker = null;
+          if (segWords.length) {
+            const counts = new Map();
+            for (const w of segWords) {
+              if (typeof w.speaker !== 'number') continue;
+              counts.set(w.speaker, (counts.get(w.speaker) || 0) + 1);
+            }
+            let best = -1;
+            for (const [id, n] of counts) if (n > best) { best = n; segmentSpeaker = id; }
+          }
+          const speakerMismatch = msg.is_final && segmentSpeaker != null
+            && primarySpeakerId != null && segmentSpeaker !== primarySpeakerId;
+
+          // Any real content from the caller means they're actively talking —
+          // defer the silence watchdog so it can't fire mid-sentence on a longer
+          // answer, interim or final. Deliberately NOT gated on confidence —
+          // even uncertain audio is activity, not silence, and a caller who's
+          // just mumbling or has a bad line still deserves the full window.
+          // A CONFIRMED speaker mismatch is different: once primarySpeakerId is
+          // locked, that's not "uncertain whether it's the caller" — it's a
+          // positive signal this ISN'T them (a TV, someone else in the room).
+          // Before this exclusion, continuous background chatter reset the
+          // watchdog forever (any transcript counted, rejected or not), so a
+          // chatty TV meant Rachel would NEVER time out waiting on an actual
+          // silent caller — confirmed on a live call where she went quiet for
+          // nearly a minute with the TV going the whole time. Excluding
+          // confirmed mismatches makes the watchdog what it's supposed to be:
+          // time since the CALLER last did anything, not time since Deepgram
+          // last transcribed anything in the room.
+          if (t && !speakerMismatch) resetSilenceWatchdog();
 
           // ── Self-echo rejection ─────────────────────────────────────────────
           // STT runs while Rachel is talking (that is what enables barge-in), so
@@ -3995,31 +4035,6 @@ function setupStreamWss(wss) {
           // yes/no is swallowed and they have to repeat themselves.
           const selfEcho = speaking && allHers && (words.length >= 2 || !msg.is_final);
 
-          // ── Diarization speaker lock ─────────────────────────────────────────
-          // Deepgram tags each word with a speaker id (diarize_model=latest, set
-          // above), stable for the life of this call's connection. The first
-          // segment WE ACCEPT as real content locks in which speaker id is THE
-          // CALLER; every later segment attributed to a different speaker — a TV,
-          // someone else talking near the phone — is filtered out exactly like a
-          // low-confidence guess: no transcript, no barge-in. Majority vote across
-          // the segment's own words, since a segment can occasionally straddle a
-          // speaker change. `null` (no diarization data yet, or a fully-filtered
-          // segment) means "unknown" and is never treated as a mismatch — this
-          // fails open, same posture as every other filter here.
-          const segWords = msg.channel?.alternatives?.[0]?.words || [];
-          let segmentSpeaker = null;
-          if (segWords.length) {
-            const counts = new Map();
-            for (const w of segWords) {
-              if (typeof w.speaker !== 'number') continue;
-              counts.set(w.speaker, (counts.get(w.speaker) || 0) + 1);
-            }
-            let best = -1;
-            for (const [id, n] of counts) if (n > best) { best = n; segmentSpeaker = id; }
-          }
-          const speakerMismatch = msg.is_final && segmentSpeaker != null
-            && primarySpeakerId != null && segmentSpeaker !== primarySpeakerId;
-
           // Only worth logging when there's actual content being thrown away —
           // Deepgram reports plenty of zero-confidence EMPTY results for
           // ordinary background silence, and logging every one of those drowns
@@ -4037,13 +4052,8 @@ function setupStreamWss(wss) {
           if ((lowConfidence || speakerMismatch) && t) {
             noiseStrikes++;
             if (noiseStrikes >= NOISE_STRIKE_THRESHOLD && !noiseNudgeGiven && !speaking && !processing) {
-              noiseNudgeGiven = true;
-              noiseStrikes = 0;
               log(`background noise threshold hit (${NOISE_STRIKE_THRESHOLD} rejected segments) — asking caller to reduce it`);
-              await speak(P(session,
-                "Sorry, I'm having trouble hearing you clearly over some background noise — would you mind turning down the TV, or moving somewhere a little quieter?",
-                "Disculpe, estoy teniendo dificultad para escucharle bien por el ruido de fondo — ¿le importaría bajar el volumen del televisor, o moverse a un lugar más tranquilo?"
-              ));
+              await speakNoiseNudge();
             }
           }
 
@@ -4324,6 +4334,19 @@ function setupStreamWss(wss) {
       }
     };
 
+    // Shared by both noise-detection paths (the strike counter in the message
+    // handler, and the silence watchdog below): tell the caller directly that
+    // background noise is the problem, rather than leaving them to guess why
+    // Rachel keeps not responding. Asks once per call — see noiseNudgeGiven.
+    const speakNoiseNudge = async () => {
+      noiseNudgeGiven = true;
+      noiseStrikes = 0;
+      await speak(P(session,
+        "Sorry, I'm having trouble hearing you clearly over some background noise — would you mind turning down the TV, or moving somewhere a little quieter?",
+        "Disculpe, estoy teniendo dificultad para escucharle bien por el ruido de fondo — ¿le importaría bajar el volumen del televisor, o moverse a un lugar más tranquilo?"
+      ));
+    };
+
     // Arms (or re-arms) the silence watchdog. Called every time Rachel finishes
     // a prompt (from speak()'s tail) so each new "waiting for an answer" window
     // gets its own timer. If nothing from Deepgram arrives before it fires,
@@ -4338,6 +4361,16 @@ function setupStreamWss(wss) {
         if (!listening || processing || !session || ws.readyState !== 1) return; // caller already talking, or call over
         processing = true;
         listening  = false;
+        // A confirmed speaker mismatch no longer resets this timer (see the
+        // diarization block above), so if it fires WITH noise strikes on the
+        // board, background noise — not true silence — is almost certainly
+        // why nothing usable came through. Say so instead of the generic "I
+        // didn't catch that", which would be actively misleading here.
+        if (noiseStrikes > 0 && !noiseNudgeGiven) {
+          log(`silence watchdog fired after ${SILENCE_TIMEOUT_MS}ms with noise strikes pending — flagging background noise`);
+          try { await speakNoiseNudge(); } finally { processing = false; }
+          return;
+        }
         log(`silence watchdog fired after ${SILENCE_TIMEOUT_MS}ms — no Deepgram activity at all`);
         try { await handleSpeech(''); } finally { processing = false; }
       }, SILENCE_TIMEOUT_MS);
