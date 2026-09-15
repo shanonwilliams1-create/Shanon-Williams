@@ -5398,6 +5398,22 @@ export default function AttorneyDashboard() {
                   </div>
                 </div>
 
+                {/* Appointment booking add-on */}
+                <div className="bg-white border border-gray-200 rounded-xl p-5">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-sm font-semibold text-gray-700">Appointment Booking</p>
+                      <p className="text-xs text-gray-500 mt-1 max-w-md">
+                        Add-on — Rachel offers real open times and books a specific slot on the call, using each attorney's connected calendar (see Availability tab) where available, or a standard weekly pattern otherwise. Off by default.
+                      </p>
+                    </div>
+                    <button onClick={() => setPhoneSettings(p => ({ ...p, appt_booking_enabled: !p.appt_booking_enabled }))}
+                      className={`relative w-11 h-6 rounded-full transition-colors flex-shrink-0 ${phoneSettings.appt_booking_enabled ? 'bg-violet-600' : 'bg-gray-300'}`}>
+                      <span className={`absolute top-1 left-1 w-4 h-4 bg-white rounded-full shadow transition-transform ${phoneSettings.appt_booking_enabled ? 'translate-x-5' : ''}`} />
+                    </button>
+                  </div>
+                </div>
+
                 {/* Welcome-to-setup callout — only right after first-time password setup */}
                 {firstTimeSetup && (
                   <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 flex items-start justify-between gap-3">
@@ -5488,6 +5504,7 @@ export default function AttorneyDashboard() {
                       business_close: phoneSettings.business_close,
                       call_mode: phoneSettings.call_mode,
                       voice: phoneSettings.voice,
+                      appt_booking_enabled: phoneSettings.appt_booking_enabled,
                     })}
                     disabled={phoneSaving}
                     className="px-5 py-2.5 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-sm font-semibold rounded-xl transition-colors">

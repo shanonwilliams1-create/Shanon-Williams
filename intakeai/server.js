@@ -3526,6 +3526,12 @@ async function streamCompleteShell(session, callSid) {
     attorneySmsDetail: true,  // richer attorney SMS: name, callback #, reason, time
     call_sid:     callSid || null, // links back to intakeai_call_log so lead_captured_at gets set
     referral_source: session.referralSource || '',
+    // Only set when the appointment-booking add-on actually booked a real
+    // slot (see case 'appt_slot_choice' in processStreamIntake) — undefined
+    // otherwise, same as every call before that feature existed.
+    appt_day:  session.apptDay  || undefined,
+    appt_time: session.apptTime || undefined,
+    appt_slot: session.apptSlot || undefined,
   };
 
   // Fire-and-forget. A watchdog logs if it wedges, but the caller never waits.
@@ -3920,9 +3926,97 @@ async function processStreamIntake(session, speech, callSid) {
         }
         session.apptType = 'phone';
       }
-      // Reading four numbered times off the firm's calendar is build step 5.
-      // Until that lands, the office sets the exact time on the callback.
+
+      // Real slot booking is an opt-in add-on (intakeai_clients.appt_booking_enabled,
+      // set during onboarding or from Phone Settings) — off by default, so a firm
+      // that hasn't turned it on keeps today's exact behavior below unchanged.
+      // Prefers the specific attorney who was just being called (session.transferTo)
+      // over the firm's first attorney, so the calendar checked actually belongs
+      // to whoever the caller was trying to reach.
+      if (session.clientToken && dbPool) {
+        try {
+          const { rows: firmRows } = await dbPool.query(
+            `SELECT appt_booking_enabled FROM intakeai_clients WHERE client_token=$1`,
+            [session.clientToken]
+          );
+          if (firmRows[0]?.appt_booking_enabled) {
+            const targetAtty = session.transferTo || session.attorneys?.[0];
+            let calendarUrl = null;
+            if (targetAtty?.attorney_token) {
+              const { rows: attyRows } = await dbPool.query(
+                `SELECT calendar_url FROM intakeai_attorneys WHERE attorney_token=$1 AND client_token=$2`,
+                [targetAtty.attorney_token, session.clientToken]
+              );
+              calendarUrl = attyRows[0]?.calendar_url || null;
+            }
+            // Real calendar when connected; the standard weekly pattern otherwise
+            // — either way every offered slot is genuine (fixedSlots never offers
+            // one under 2h out) and a caller pick is a real, confirmed booking.
+            const slots = calendarUrl
+              ? await findAvailableSlots({
+                  calendarUrl, tz: session.firmTz || 'America/Chicago',
+                  workOpen: session.firmOpen || '09:00', workClose: session.firmClose || '17:00',
+                })
+              : fixedSlots(session);
+            if (slots?.length) {
+              session.availableSlots = slots;
+              session.phase = 'appt_slot_choice';
+              const list = slots.map((s, i) => `Option ${i + 1}: ${s.label}.`).join(' ');
+              return { text: P(session,
+                `Great — here's what I have open. ${list} Which one works best? Just say the number.`,
+                `Perfecto — esto es lo que tengo disponible. ${list} ¿Cuál le conviene? Solo diga el número.`
+              )};
+            }
+          }
+        } catch (e) { console.error('[appt] slot lookup error:', e.message); }
+      }
+
+      // Add-on off, no calendar/slots available, or the lookup itself failed —
+      // same fallback behavior as before this feature existed.
       return await streamCompleteShell(session, callSid);
+    }
+
+    case 'appt_slot_choice': {
+      const slots = session.availableSlots || [];
+      if (!slots.length) return await streamCompleteShell(session, callSid);
+      const lower = speech.toLowerCase();
+      const idx = /\b(4|four|fourth)\b/.test(lower) ? 3
+                : /\b(3|three|third)\b/.test(lower)  ? 2
+                : /\b(2|two|second)\b/.test(lower)   ? 1
+                : /\b(1|one|first)\b/.test(lower)    ? 0
+                : (() => {
+                    // No number given — try matching a weekday mentioned in one
+                    // of the offered slots (labels are always English-formatted,
+                    // same limitation the classic Gather-based flow already has).
+                    const DAYS = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
+                    for (const day of DAYS) {
+                      if (lower.includes(day)) {
+                        const found = slots.findIndex(s => s.label.toLowerCase().includes(day));
+                        if (found !== -1) return found;
+                      }
+                    }
+                    return -1;
+                  })();
+      if (idx === -1) {
+        session.apptSlotAttempts = (session.apptSlotAttempts || 0) + 1;
+        if (session.apptSlotAttempts < 2) {
+          const list = slots.map((s, i) => `Option ${i + 1}: ${s.label}.`).join(' ');
+          return { text: P(session,
+            `Sorry, I didn't catch that. ${list} Which number?`,
+            `Disculpe, no entendí. ${list} ¿Qué número?`
+          )};
+        }
+        // Gave it two tries — don't trap the caller in a loop; fall back to a callback.
+        return await streamCompleteShell(session, callSid);
+      }
+      const chosen = slots[Math.min(idx, slots.length - 1)];
+      session.apptSlot = chosen.iso;
+      session.apptDay  = chosen.label;
+      const result = await streamCompleteShell(session, callSid);
+      return { ...result, text: P(session,
+        `Perfect — I have you down for ${chosen.label}. `,
+        `Perfecto — le tengo agendado para ${chosen.label}. `
+      ) + result.text };
     }
 
     default:
@@ -9635,6 +9729,7 @@ app.post('/api/onboarding/save', async (req, res) => {
   const {
     plan, firmName, website, practiceAreas, attorneyCount,
     forwardNumber, timezone, businessOpen, businessClose, callMode, voice,
+    apptBookingEnabled,
     // Legacy single-attorney fields (kept for backward compat)
     attorneyName, attorneyEmail, attorneyPhone, calendarUrl,
     // New multi-attorney array
@@ -9658,12 +9753,13 @@ app.post('/api/onboarding/save', async (req, res) => {
         `INSERT INTO intakeai_clients
          (client_token, plan, firm_name, website, practice_areas,
           forward_number, timezone, business_open, business_close, call_mode, voice,
-          attorney_name, attorney_email, attorney_phone)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+          attorney_name, attorney_email, attorney_phone, appt_booking_enabled)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
         [token, plan, firmName, website, Array.isArray(practiceAreas) ? practiceAreas.join(', ') : practiceAreas,
          forwardNumber, timezone, businessOpen, businessClose, callMode,
          voice || VOICE_FEMALE,
-         primaryAtty.name, primaryAtty.email, primaryAtty.phone]
+         primaryAtty.name, primaryAtty.email, primaryAtty.phone,
+         apptBookingEnabled === true]
       );
 
       // Enforce plan seat limit
@@ -10238,7 +10334,7 @@ app.get('/api/attorney/phone-settings', requireAttorneyAuth, async (req, res) =>
   const token = req.attorney.client_token;
   if (!token) return res.status(400).json({ error: 'No firm token' });
   const { rows } = await dbPool.query(
-    `SELECT forward_number, timezone, business_open, business_close, call_mode, voice, client_token
+    `SELECT forward_number, timezone, business_open, business_close, call_mode, voice, client_token, appt_booking_enabled
      FROM intakeai_clients WHERE client_token=$1`, [token]
   ).catch(() => ({ rows: [] }));
   if (!rows[0]) return res.status(404).json({ error: 'Firm not found' });
@@ -10259,6 +10355,7 @@ app.get('/api/attorney/phone-settings', requireAttorneyAuth, async (req, res) =>
     business_close:  r.business_close  || '17:00',
     call_mode:       r.call_mode       || 'afterhours',
     voice:           r.voice           || 'Polly.Joanna-Neural',
+    appt_booking_enabled: r.appt_booking_enabled === true,
     webhook_url:     `${base}/api/phone/inbound?${qs}`,
     status_url:      `${base}/api/phone/call-status`,
   });
@@ -10269,11 +10366,15 @@ app.put('/api/attorney/phone-settings', requireAttorneyAuth, async (req, res) =>
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   const token = req.attorney.client_token;
   if (!token) return res.status(400).json({ error: 'No firm token' });
-  const { forward_number, timezone, business_open, business_close, call_mode, voice } = req.body || {};
+  const { forward_number, timezone, business_open, business_close, call_mode, voice, appt_booking_enabled } = req.body || {};
   const VALID_VOICES = new Set(['Polly.Joanna-Neural','Polly.Matthew-Neural','Polly.Lupe-Neural','Polly.Joanna','Polly.Matthew']);
   const VALID_MODES  = new Set(['afterhours','always']);
   if (voice && !VALID_VOICES.has(voice)) return res.status(400).json({ error: 'Invalid voice' });
   if (call_mode && !VALID_MODES.has(call_mode)) return res.status(400).json({ error: 'Invalid call_mode' });
+  // A plain `|| null` would turn an explicit `false` into "not provided" and
+  // COALESCE would then keep whatever was there before — booleans need the
+  // "was this key even sent" check, not a truthiness check.
+  const apptBookingVal = typeof appt_booking_enabled === 'boolean' ? appt_booking_enabled : null;
   await dbPool.query(
     `UPDATE intakeai_clients SET
        forward_number  = COALESCE($1, forward_number),
@@ -10281,9 +10382,10 @@ app.put('/api/attorney/phone-settings', requireAttorneyAuth, async (req, res) =>
        business_open   = COALESCE($3, business_open),
        business_close  = COALESCE($4, business_close),
        call_mode       = COALESCE($5, call_mode),
-       voice           = COALESCE($6, voice)
-     WHERE client_token=$7`,
-    [forward_number||null, timezone||null, business_open||null, business_close||null, call_mode||null, voice||null, token]
+       voice           = COALESCE($6, voice),
+       appt_booking_enabled = COALESCE($7, appt_booking_enabled)
+     WHERE client_token=$8`,
+    [forward_number||null, timezone||null, business_open||null, business_close||null, call_mode||null, voice||null, apptBookingVal, token]
   );
   const base = process.env.APP_URL || `https://${req.get('host')}`;
   const qs = new URLSearchParams({
@@ -12697,6 +12799,11 @@ async function initDb() {
       `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS provisioned_number TEXT`,
       `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS calendar_enabled BOOLEAN DEFAULT true`,
       `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS form_subject TEXT`,
+      // Real appointment-slot booking on phone calls (offer live calendar/fixed
+      // slots and book a specific one) — an opt-in add-on, off by default, set
+      // during onboarding or from Phone Settings. Off: unchanged behavior
+      // (ask phone-vs-in-person, then the office sets the exact time later).
+      `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS appt_booking_enabled BOOLEAN DEFAULT false`,
     ]) { await dbPool.query(col).catch(() => {}); }
 
     // Key-value store for caching Square plan IDs and other runtime config

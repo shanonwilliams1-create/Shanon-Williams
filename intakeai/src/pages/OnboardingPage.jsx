@@ -517,6 +517,22 @@ function StepPhone({ data, update }) {
           ))}
         </div>
       </Field>
+
+      <Field label="Appointment Booking" hint="Add-on — lets Rachel and Alex offer real open times and book a specific slot on the call, instead of just taking a message for a callback.">
+        <label
+          className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors
+            ${data.apptBookingEnabled ? 'border-violet-400 bg-violet-50' : 'border-gray-200 hover:border-gray-300'}`}>
+          <input type="checkbox" checked={data.apptBookingEnabled}
+            onChange={e => update('apptBookingEnabled', e.target.checked)}
+            className="mt-0.5" />
+          <div>
+            <p className={`text-sm font-semibold ${data.apptBookingEnabled ? 'text-violet-700' : 'text-gray-800'}`}>Enable AI appointment booking</p>
+            <p className="text-xs text-gray-500 mt-0.5">
+              Uses each attorney's connected calendar when available (see "Connect calendar" above), otherwise offers a standard weekly slot pattern. Can be turned on later from the dashboard.
+            </p>
+          </div>
+        </label>
+      </Field>
     </div>
   );
 }
@@ -848,6 +864,7 @@ export default function OnboardingPage() {
     businessOpen:   '09:00',
     businessClose:  '17:00',
     callMode:       'afterhours',
+    apptBookingEnabled: false,
   });
 
   const update = (field, value) => setData(d => ({ ...d, [field]: value }));
