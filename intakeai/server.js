@@ -25355,14 +25355,25 @@ async function backfillClaimedLeadAttorneyStatus() {
 // fine, just to a different client_token than whichever one the phone call
 // happened to resolve to.
 //
-// The row to KEEP is identified by email, not by "has a bypass_code" (an
+// The rows to KEEP are identified by email, not by "has a bypass_code" (an
 // earlier version of this used that heuristic — wrong, since the account
-// actually configured today with calendar sync + the booking toggle,
+// actually configured that day with calendar sync + the booking toggle,
 // williamsshanon365@gmail.com, does NOT have a bypass_code set; that
-// version would have deleted today's real config and kept the old unused
-// row instead). Explicitly refuses to guess: if no row matches this email,
-// it does nothing and logs a warning rather than picking one.
-const KEEP_OWNER_ATTORNEY_EMAIL = 'williamsshanon365@gmail.com';
+// version would have deleted the real config and kept an old unused row
+// instead). Explicitly refuses to guess: if no row matches a known-good
+// email, it does nothing and logs a warning rather than picking one.
+//
+// This is a LIST, not one email, and that matters: this function reruns
+// on every startup (not just once), and it originally kept only ONE email.
+// restoreDeletedOwnerAttorneyAccount() (below) legitimately creates a
+// SECOND attorney row under the same firm for shanon.williams1@icloud.com
+// — with only one protected email, this function treated that second row
+// as yet another duplicate and deleted it on the very next deploy, and
+// restore recreated it fresh with no password, so login broke again every
+// single deploy. Confirmed live: "Account not set up" right after a
+// completely unrelated code change was pushed. Every legitimate owner
+// login needs to be listed here, or this loop comes back.
+const OWNER_ATTORNEY_KEEP_EMAILS = ['williamsshanon365@gmail.com', 'shanon.williams1@icloud.com'];
 async function cleanupDuplicateOwnerAttorneys() {
   if (!dbPool) return;
   try {
@@ -25373,38 +25384,42 @@ async function cleanupDuplicateOwnerAttorneys() {
       [OWNER_PHONE]
     );
     if (rows.length < 2) return;
-    const keep = rows.find(r => (r.email || '').trim().toLowerCase() === KEEP_OWNER_ATTORNEY_EMAIL);
-    if (!keep) {
-      console.warn(`[cleanup] skipped — no attorney row among ${rows.length} candidates for phone ${OWNER_PHONE} matches ${KEEP_OWNER_ATTORNEY_EMAIL}; not guessing which to keep (candidates: ${rows.map(r => `id=${r.id}/${r.email||'(no email)'}`).join(', ')})`);
+    const keepRows = rows.filter(r => OWNER_ATTORNEY_KEEP_EMAILS.includes((r.email || '').trim().toLowerCase()));
+    if (!keepRows.length) {
+      console.warn(`[cleanup] skipped — no attorney row among ${rows.length} candidates for phone ${OWNER_PHONE} matches any known-good email; not guessing which to keep (candidates: ${rows.map(r => `id=${r.id}/${r.email||'(no email)'}`).join(', ')})`);
       return;
     }
-    const dupes = rows.filter(r => r.attorney_token !== keep.attorney_token);
+    const keepTokens = new Set(keepRows.map(r => r.attorney_token));
+    const dupes = rows.filter(r => !keepTokens.has(r.attorney_token));
+    if (!dupes.length) return;
     const dupeTokens = dupes.map(d => d.attorney_token);
     await dbPool.query(`DELETE FROM intakeai_attorney_accounts WHERE attorney_token = ANY($1)`, [dupeTokens]).catch(() => {});
     const { rowCount } = await dbPool.query(`DELETE FROM intakeai_attorneys WHERE attorney_token = ANY($1)`, [dupeTokens]);
-    console.log(`[cleanup] kept attorney id=${keep.id} (${keep.email}) for phone ${OWNER_PHONE}, removed ${rowCount} duplicate(s): ${dupes.map(d => `id=${d.id}`).join(', ')}`);
+    console.log(`[cleanup] kept ${keepRows.map(r => `id=${r.id} (${r.email})`).join(', ')} for phone ${OWNER_PHONE}, removed ${rowCount} duplicate(s): ${dupes.map(d => `id=${d.id}`).join(', ')}`);
   } catch (e) { console.error('[cleanup] duplicate attorney cleanup error:', e.message); }
 }
 
-// One-time recovery: cleanupDuplicateOwnerAttorneys above deleted 7 rows
-// sharing OWNER_PHONE, identified by keeping only the one matching
-// KEEP_OWNER_ATTORNEY_EMAIL — but shanon.williams1@icloud.com was ALSO one
-// of the deleted rows, silently breaking that login (confirmed live:
+// One-time recovery: cleanupDuplicateOwnerAttorneys originally deleted 7
+// rows sharing OWNER_PHONE, keeping only the one matching
+// williamsshanon365@gmail.com — but shanon.williams1@icloud.com was ALSO
+// one of the deleted rows, silently breaking that login (confirmed live:
 // "invalid email or password"). Recreates it under the SAME client_token
-// as the row that was kept, so both emails share one firm going forward —
-// matches what was actually intended ("we are in the same firm"). The
-// original password_hash is gone for good (no backup, no way to recover
-// it), so this sends a fresh password-setup email via the same
-// reset_token flow real onboarding uses, rather than guessing a password.
-// Skips entirely if a row with this email already exists under that
-// client_token (either restored already, or never actually gone).
+// as the anchor row, so both emails share one firm going forward — matches
+// what was actually intended ("we are in the same firm"). The original
+// password_hash is gone for good (no backup, no way to recover it), so
+// this sends a fresh password-setup email via the same reset_token flow
+// real onboarding uses, rather than guessing a password. Skips entirely if
+// a row with this email already exists under that client_token (either
+// restored already, or never actually gone) — see OWNER_ATTORNEY_KEEP_EMAILS
+// above for why cleanup must never treat this recreated row as a duplicate
+// again on a later deploy.
 const RESTORE_ATTORNEY_EMAIL = 'shanon.williams1@icloud.com';
 async function restoreDeletedOwnerAttorneyAccount() {
   if (!dbPool) return;
   try {
     const { rows: keptRows } = await dbPool.query(
       `SELECT client_token FROM intakeai_attorneys WHERE email=$1 LIMIT 1`,
-      [KEEP_OWNER_ATTORNEY_EMAIL]
+      ['williamsshanon365@gmail.com']
     );
     const kept = keptRows[0];
     if (!kept) return; // nothing to attach to yet
