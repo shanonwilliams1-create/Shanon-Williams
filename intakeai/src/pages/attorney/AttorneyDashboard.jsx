@@ -678,6 +678,9 @@ export default function AttorneyDashboard() {
   const [availDraft, setAvailDraft]            = useState({ accepting_leads: true, daily_lead_cap: '', timezone: 'America/New_York', working_hours: [], calendar_url: '' });
   const [calTesting, setCalTesting]            = useState(false);
   const [calTestResult, setCalTestResult]      = useState(null); // { ok, error?, eventCount?, upcoming? }
+  const [googleConnected, setGoogleConnected]  = useState(false);
+  const [googleEmail, setGoogleEmail]          = useState('');
+  const [googleDisconnecting, setGoogleDisconnecting] = useState(false);
   const [oooDraft, setOooDraft]                = useState({ start_date: '', end_date: '', reason: '', backup_attorney: '' });
   const [oooSaving, setOooSaving]              = useState(false);
   // Admin fleet view
@@ -4049,7 +4052,17 @@ export default function AttorneyDashboard() {
         } : {}),
         calendar_url: data.calendar_url || '',
       }));
+      setGoogleConnected(!!data.google_calendar_connected);
+      setGoogleEmail(data.google_calendar_email || '');
     } catch { /* silent */ }
+  };
+
+  const disconnectGoogleCalendar = async () => {
+    setGoogleDisconnecting(true);
+    try {
+      const res = await fetch('/api/attorney/google-calendar/disconnect', { method: 'POST', credentials: 'include' });
+      if (res.ok) { setGoogleConnected(false); setGoogleEmail(''); }
+    } catch { /* silent */ } finally { setGoogleDisconnecting(false); }
   };
 
   const testCalendarConnection = async () => {
@@ -15483,6 +15496,28 @@ export default function AttorneyDashboard() {
                                 <p className="text-sm font-semibold text-red-700">✗ {calTestResult.error}</p>
                               </div>
                             )
+                          )}
+                        </div>
+
+                        {/* Google Calendar — write access */}
+                        <div className="bg-white rounded-2xl border border-gray-200 p-5">
+                          <p className="text-sm font-bold text-gray-900 mb-1">Google Calendar (writes real events)</p>
+                          <p className="text-xs text-gray-400 mb-4">
+                            The iCal URL above is read-only — it can check availability but can't create anything. Connect your Google account here so a booked appointment shows up as a real event on your calendar, not just in your leads.
+                          </p>
+                          {googleConnected ? (
+                            <div className="flex items-center justify-between bg-green-50 border border-green-100 rounded-xl p-3">
+                              <p className="text-sm text-green-700 font-semibold">✓ Connected{googleEmail ? ` as ${googleEmail}` : ''}</p>
+                              <button onClick={disconnectGoogleCalendar} disabled={googleDisconnecting}
+                                className="text-xs px-3 py-1.5 bg-white border border-green-200 text-green-700 hover:bg-green-100 disabled:opacity-50 font-semibold rounded-lg transition-colors">
+                                {googleDisconnecting ? 'Disconnecting…' : 'Disconnect'}
+                              </button>
+                            </div>
+                          ) : (
+                            <a href="/api/attorney/google-calendar/connect"
+                              className="inline-flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold px-5 py-2 rounded-xl transition-colors">
+                              Connect Google Calendar
+                            </a>
                           )}
                         </div>
 

@@ -526,6 +526,17 @@ const TWILIO_SID   = process.env.TWILIO_ACCOUNT_SID  || '';
 const TWILIO_TOKEN = process.env.TWILIO_AUTH_TOKEN   || '';
 const TWILIO_FROM  = process.env.TWILIO_FROM_NUMBER  || '';
 
+// Google Calendar OAuth (write access — creates real events when an
+// appointment gets booked). Separate from the read-only iCal feed URL
+// (calendar_url) used elsewhere for busy/free checking; that stays as-is.
+// From a Google Cloud project: OAuth consent screen (scope
+// https://www.googleapis.com/auth/calendar.events is enough — narrower
+// than full calendar access, easier to get approved), then OAuth 2.0
+// Client ID (Web application), with this exact redirect URI registered:
+// `${APP_URL}/api/attorney/google-calendar/callback`.
+const GOOGLE_CLIENT_ID     = process.env.GOOGLE_CLIENT_ID     || '';
+const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || '';
+
 async function hashPassword(plain) {
   const salt = randomBytes(16).toString('hex');
   const buf  = await scryptAsync(plain, salt, 64);
@@ -4088,6 +4099,38 @@ async function processStreamIntake(session, speech, callSid) {
       const chosen = slots[Math.min(idx, slots.length - 1)];
       session.apptSlot = chosen.iso;
       session.apptDay  = chosen.label;
+
+      // Write the real event to whichever attorney at this firm has Google
+      // Calendar connected (OAuth), if any — independent of which calendar
+      // (if any) was used to find the slot above, since the iCal feed used
+      // for reading is read-only and can never create an event itself.
+      // Fire-and-forget, same "caller never waits on background work"
+      // pattern streamCompleteShell already uses for saveLead: the booking
+      // is already saved on the lead regardless of whether this succeeds.
+      if (session.clientToken && dbPool) {
+        (async () => {
+          try {
+            const { rows: googleAttyRows } = await dbPool.query(
+              `SELECT attorney_token FROM intakeai_attorneys
+               WHERE client_token=$1 AND google_refresh_token IS NOT NULL
+               ORDER BY id ASC LIMIT 1`,
+              [session.clientToken]
+            );
+            const googleAtty = googleAttyRows[0];
+            if (!googleAtty) return;
+            const startISO = chosen.iso;
+            const endISO   = new Date(new Date(startISO).getTime() + 60 * 60 * 1000).toISOString(); // slots are 1hr, matching findAvailableSlots/fixedSlots
+            const ev = await createGoogleCalendarEvent(googleAtty.attorney_token, {
+              summary: `${fullName(session) || 'New client'} — ${session.apptType === 'in_person' ? 'In-Person' : 'Phone'} Consultation`,
+              description: [session.caseType, session.description, `Phone: ${session.callbackPhone || session.phone || ''}`].filter(Boolean).join('\n'),
+              startISO, endISO,
+              timeZone: session.firmTz || 'America/Chicago',
+            });
+            if (ev) console.log(`[google-cal] event created for attorney_token=${googleAtty.attorney_token}: ${ev.htmlLink || ev.id}`);
+          } catch (e) { console.error('[google-cal] booking write error:', e.message); }
+        })();
+      }
+
       const result = await streamCompleteShell(session, callSid);
       return { ...result, text: P(session,
         `Perfect — I have you down for ${chosen.label}. `,
@@ -13278,6 +13321,26 @@ async function initDb() {
     await dbPool.query(`ALTER TABLE intakeai_offices ADD COLUMN IF NOT EXISTS overflow_after_hours BOOLEAN DEFAULT TRUE`);
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS max_concurrent_leads INT DEFAULT NULL`);
     await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS is_firm_admin BOOLEAN DEFAULT FALSE`);
+    // Google Calendar OAuth — write access, separate from the read-only
+    // calendar_url iCal feed. refresh_token is long-lived (until revoked);
+    // access_token/expiry are refreshed on demand right before each write.
+    await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS google_refresh_token TEXT`);
+    await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS google_access_token TEXT`);
+    await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS google_token_expiry TIMESTAMPTZ`);
+    await dbPool.query(`ALTER TABLE intakeai_attorneys ADD COLUMN IF NOT EXISTS google_calendar_email TEXT`);
+    // Short-lived, single-use OAuth state tokens. The dashboard session
+    // cookie is SameSite=Strict, so it does NOT survive the cross-site
+    // redirect Google sends the browser back through after consent — the
+    // callback has no other way to know which attorney initiated this.
+    // Rows are deleted the moment they're consumed; a background sweep
+    // clears any abandoned ones (never completed) after 30 minutes.
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS intakeai_oauth_states (
+        state           TEXT PRIMARY KEY,
+        attorney_token  TEXT NOT NULL,
+        created_at      TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
     await dbPool.query(`
       CREATE TABLE IF NOT EXISTS intakeai_security_events (
         id           SERIAL PRIMARY KEY,
@@ -15660,7 +15723,7 @@ app.get('/api/attorney/availability', requireAttorneyAuth, async (req, res) => {
       // availability. Folded into this same response so the dashboard has one place
       // to manage it, rather than a separate endpoint nobody would think to look for.
       dbPool.query(
-        `SELECT calendar_url FROM intakeai_attorneys WHERE attorney_token=$1 AND client_token=$2`,
+        `SELECT calendar_url, google_refresh_token, google_calendar_email FROM intakeai_attorneys WHERE attorney_token=$1 AND client_token=$2`,
         [at, ct]
       ),
     ]);
@@ -15668,6 +15731,8 @@ app.get('/api/attorney/availability', requireAttorneyAuth, async (req, res) => {
       availability: avail.rows[0] || null,
       ooo: ooo.rows,
       calendar_url: atty.rows[0]?.calendar_url || '',
+      google_calendar_connected: !!atty.rows[0]?.google_refresh_token,
+      google_calendar_email: atty.rows[0]?.google_calendar_email || '',
     });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -15744,6 +15809,191 @@ app.get('/api/attorney/calendar-test', requireAttorneyAuth, async (req, res) => 
     res.json({ ok: false, error: e.name === 'TimeoutError' ? 'Calendar took too long to respond' : e.message });
   }
 });
+
+// ── Google Calendar OAuth (write access) ─────────────────────────────────────
+// Separate from calendar_url (the read-only iCal feed used for busy/free
+// checking and slot-finding, unchanged). This is what actually creates a
+// real event on an attorney's Google Calendar when a caller books a slot
+// — see createGoogleCalendarEvent(), called from case 'appt_slot_choice'
+// in processStreamIntake.
+const GOOGLE_OAUTH_SCOPE = 'https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/userinfo.email';
+const GOOGLE_REDIRECT_URI = `${APP_URL}/api/attorney/google-calendar/callback`;
+
+// GET /api/attorney/google-calendar/connect — click from the dashboard,
+// same-site, so the session cookie is available here even though it won't
+// survive the redirect back (see intakeai_oauth_states above).
+app.get('/api/attorney/google-calendar/connect', requireAttorneyAuth, async (req, res) => {
+  if (!GOOGLE_CLIENT_ID) return res.status(503).send('Google Calendar is not configured on this server yet.');
+  if (!dbPool) return res.status(503).send('No database');
+  const state = generateToken(16);
+  await dbPool.query(
+    `INSERT INTO intakeai_oauth_states (state, attorney_token) VALUES ($1,$2)`,
+    [state, req.attorney.attorney_token]
+  ).catch(() => {});
+  const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  url.searchParams.set('client_id', GOOGLE_CLIENT_ID);
+  url.searchParams.set('redirect_uri', GOOGLE_REDIRECT_URI);
+  url.searchParams.set('response_type', 'code');
+  url.searchParams.set('scope', GOOGLE_OAUTH_SCOPE);
+  url.searchParams.set('access_type', 'offline'); // needed to get a refresh_token
+  url.searchParams.set('prompt', 'consent');      // forces refresh_token even on a repeat connect
+  url.searchParams.set('state', state);
+  res.redirect(url.toString());
+});
+
+// GET /api/attorney/google-calendar/callback — Google redirects the
+// browser here after consent. No requireAttorneyAuth: this request comes
+// from accounts.google.com, a cross-site top-level navigation, which does
+// NOT carry the SameSite=Strict session cookie. `state` is how we know
+// which attorney this is, looked up and immediately deleted (single-use).
+app.get('/api/attorney/google-calendar/callback', async (req, res) => {
+  const sendResult = (ok, message) => res.type('text/html').send(`<!DOCTYPE html><html><head><meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1"><title>Google Calendar</title>
+    <style>body{font-family:-apple-system,sans-serif;background:#f3f4f6;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}
+    .card{background:white;border-radius:20px;padding:40px;max-width:400px;width:90%;text-align:center;box-shadow:0 4px 24px rgba(0,0,0,.08)}
+    .icon{font-size:48px;margin-bottom:16px}</style></head>
+    <body><div class="card"><div class="icon">${ok ? '✅' : '⚠️'}</div>
+    <h2 style="color:${ok ? '#16a34a' : '#dc2626'}">${ok ? 'Calendar Connected' : 'Connection Failed'}</h2>
+    <p style="color:#6b7280">${escapeHtml(message)}</p>
+    <a href="${APP_URL}/attorney/dashboard" style="display:inline-block;margin-top:20px;background:#7c3aed;color:white;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:600">Back to Dashboard</a>
+    </div></body></html>`);
+
+  const { code, state, error: oauthError } = req.query;
+  if (oauthError) return sendResult(false, `Google reported an error: ${oauthError}`);
+  if (!code || !state) return sendResult(false, 'Missing code or state from Google.');
+  if (!dbPool) return sendResult(false, 'No database.');
+
+  try {
+    const { rows: stateRows } = await dbPool.query(
+      `DELETE FROM intakeai_oauth_states WHERE state=$1 AND created_at > NOW() - INTERVAL '30 minutes' RETURNING attorney_token`,
+      [state]
+    );
+    const attorneyToken = stateRows[0]?.attorney_token;
+    if (!attorneyToken) return sendResult(false, 'This connection link expired or was already used — try connecting again from the dashboard.');
+
+    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: GOOGLE_CLIENT_ID, client_secret: GOOGLE_CLIENT_SECRET,
+        code, grant_type: 'authorization_code', redirect_uri: GOOGLE_REDIRECT_URI,
+      }).toString(),
+    });
+    const tokenData = await tokenRes.json();
+    if (!tokenRes.ok || !tokenData.refresh_token) {
+      console.error('[google-cal] token exchange failed:', tokenRes.status, JSON.stringify(tokenData));
+      // Most common cause: connecting a second time without prompt=consent
+      // re-triggering — Google only issues a refresh_token on first consent
+      // (or when the app is re-authorized after being revoked). We always
+      // pass prompt=consent above specifically to avoid this, but a stale
+      // browser session mid-flow could still hit it.
+      return sendResult(false, tokenData.refresh_token === undefined && tokenRes.ok
+        ? 'Google did not return a long-lived connection. Try disconnecting (if already connected) and connecting again.'
+        : 'Could not complete the connection with Google. Please try again.');
+    }
+
+    let calendarEmail = null;
+    try {
+      const userRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
+        headers: { Authorization: `Bearer ${tokenData.access_token}` },
+      });
+      if (userRes.ok) calendarEmail = (await userRes.json()).email || null;
+    } catch { /* non-fatal — just skip showing which account */ }
+
+    const expiry = new Date(Date.now() + (tokenData.expires_in || 3600) * 1000).toISOString();
+    await dbPool.query(
+      `UPDATE intakeai_attorneys SET
+         google_refresh_token=$1, google_access_token=$2, google_token_expiry=$3, google_calendar_email=$4
+       WHERE attorney_token=$5`,
+      [tokenData.refresh_token, tokenData.access_token, expiry, calendarEmail, attorneyToken]
+    );
+    console.log(`[google-cal] connected attorney_token=${attorneyToken} email=${calendarEmail || '(unknown)'}`);
+    sendResult(true, calendarEmail
+      ? `Connected as ${calendarEmail}. Booked appointments will now be created as real events on this calendar.`
+      : 'Connected. Booked appointments will now be created as real events on this calendar.');
+  } catch (e) {
+    console.error('[google-cal] callback error:', e.message);
+    sendResult(false, 'Something went wrong completing the connection. Please try again.');
+  }
+});
+
+// POST /api/attorney/google-calendar/disconnect
+app.post('/api/attorney/google-calendar/disconnect', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT google_refresh_token FROM intakeai_attorneys WHERE attorney_token=$1`,
+      [req.attorney.attorney_token]
+    );
+    const refreshToken = rows[0]?.google_refresh_token;
+    if (refreshToken) {
+      // Best-effort revoke with Google too, not just forgetting it locally.
+      await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(refreshToken)}`, { method: 'POST' }).catch(() => {});
+    }
+    await dbPool.query(
+      `UPDATE intakeai_attorneys SET google_refresh_token=NULL, google_access_token=NULL, google_token_expiry=NULL, google_calendar_email=NULL
+       WHERE attorney_token=$1`,
+      [req.attorney.attorney_token]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Returns a fresh access token for this attorney, refreshing it first if it's
+// expired (or about to expire within 60s). Returns null if never connected,
+// or if Google rejects the refresh (revoked access, etc.) — callers treat
+// that as "can't write to a calendar right now," not a thrown error.
+async function getGoogleAccessToken(attorneyToken) {
+  if (!dbPool || !GOOGLE_CLIENT_ID) return null;
+  const { rows } = await dbPool.query(
+    `SELECT google_refresh_token, google_access_token, google_token_expiry FROM intakeai_attorneys WHERE attorney_token=$1`,
+    [attorneyToken]
+  );
+  const row = rows[0];
+  if (!row?.google_refresh_token) return null;
+  const expiryMs = row.google_token_expiry ? new Date(row.google_token_expiry).getTime() : 0;
+  if (row.google_access_token && expiryMs > Date.now() + 60_000) return row.google_access_token;
+  try {
+    const r = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: GOOGLE_CLIENT_ID, client_secret: GOOGLE_CLIENT_SECRET,
+        refresh_token: row.google_refresh_token, grant_type: 'refresh_token',
+      }).toString(),
+    });
+    if (!r.ok) { console.error('[google-cal] token refresh failed:', r.status, await r.text()); return null; }
+    const data = await r.json();
+    const newExpiry = new Date(Date.now() + (data.expires_in || 3600) * 1000).toISOString();
+    await dbPool.query(
+      `UPDATE intakeai_attorneys SET google_access_token=$1, google_token_expiry=$2 WHERE attorney_token=$3`,
+      [data.access_token, newExpiry, attorneyToken]
+    );
+    return data.access_token;
+  } catch (e) { console.error('[google-cal] token refresh error:', e.message); return null; }
+}
+
+// Creates a real event on the given attorney's connected Google Calendar.
+// Returns the created event object (has .id / .htmlLink) or null on any
+// failure — every call site treats null as "couldn't write it," not fatal,
+// since the booking itself (saved on the lead) already succeeded regardless.
+async function createGoogleCalendarEvent(attorneyToken, { summary, description, startISO, endISO, timeZone }) {
+  try {
+    const accessToken = await getGoogleAccessToken(attorneyToken);
+    if (!accessToken) return null;
+    const r = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        summary, description,
+        start: { dateTime: startISO, timeZone: timeZone || 'America/Chicago' },
+        end:   { dateTime: endISO,   timeZone: timeZone || 'America/Chicago' },
+      }),
+    });
+    if (!r.ok) { console.error('[google-cal] event create failed:', r.status, await r.text()); return null; }
+    return await r.json();
+  } catch (e) { console.error('[google-cal] event create error:', e.message); return null; }
+}
 
 // OOO blocks
 app.post('/api/attorney/ooo', requireAttorneyAuth, async (req, res) => {
