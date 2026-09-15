@@ -10664,7 +10664,7 @@ app.get('/claim/:leadToken/:attorneyToken', async (req, res) => {
     const attyName = attyRows[0]?.name || 'Attorney';
 
     const { rows } = await dbPool.query(
-      `UPDATE intakeai_leads SET status='claimed', claimed_by=$1, claimed_at=NOW()
+      `UPDATE intakeai_leads SET status='claimed', claimed_by=$1, claimed_at=NOW(), attorney_status='new'
        WHERE lead_token=$2 AND status='new'
        RETURNING name, case_type, phone, score`,
       [req.params.attorneyToken, req.params.leadToken]
@@ -25091,6 +25091,22 @@ async function ensureLeadScoringTable() {
   console.log('[scoring] Table ready');
 }
 
+// One-time backfill for a bug in the email "Claim This Lead" link
+// (/claim/:leadToken/:attorneyToken): it set claimed_by but never
+// attorney_status, so the Pipeline dashboard widget — which requires
+// attorney_status IS NOT NULL — silently showed nothing for every lead
+// claimed that way, even though claiming itself worked fine. Fixed at the
+// source; this catches leads claimed before the fix. Safe to run on every
+// startup — once a row has attorney_status set, it no longer matches.
+async function backfillClaimedLeadAttorneyStatus() {
+  if (!dbPool) return;
+  const { rowCount } = await dbPool.query(
+    `UPDATE intakeai_leads SET attorney_status='new'
+     WHERE claimed_by IS NOT NULL AND attorney_status IS NULL`
+  ).catch(e => { console.error('[backfill] attorney_status error:', e.message); return { rowCount: 0 }; });
+  if (rowCount) console.log(`[backfill] attorney_status set on ${rowCount} previously-claimed lead(s)`);
+}
+
 async function scoreLeadWithAI(leadToken, clientToken, leadData) {
   if (!ANTHROPIC_KEY || !dbPool || !leadToken || !clientToken) return;
   try {
@@ -33995,6 +34011,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureDistributionTables())
     .then(() => ensureDuplicatesTable())
     .then(() => ensureLeadScoringTable())
+    .then(() => backfillClaimedLeadAttorneyStatus())
     .then(() => ensureQuoteLeadsTable())
     .then(() => ensureHotLeadAlertTables())
     .then(() => ensureMaxMemoryTable())
