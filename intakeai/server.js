@@ -25370,6 +25370,73 @@ async function cleanupDuplicateOwnerAttorneys() {
   } catch (e) { console.error('[cleanup] duplicate attorney cleanup error:', e.message); }
 }
 
+// One-time recovery: cleanupDuplicateOwnerAttorneys above deleted 7 rows
+// sharing OWNER_PHONE, identified by keeping only the one matching
+// KEEP_OWNER_ATTORNEY_EMAIL — but shanon.williams1@icloud.com was ALSO one
+// of the deleted rows, silently breaking that login (confirmed live:
+// "invalid email or password"). Recreates it under the SAME client_token
+// as the row that was kept, so both emails share one firm going forward —
+// matches what was actually intended ("we are in the same firm"). The
+// original password_hash is gone for good (no backup, no way to recover
+// it), so this sends a fresh password-setup email via the same
+// reset_token flow real onboarding uses, rather than guessing a password.
+// Skips entirely if a row with this email already exists under that
+// client_token (either restored already, or never actually gone).
+const RESTORE_ATTORNEY_EMAIL = 'shanon.williams1@icloud.com';
+async function restoreDeletedOwnerAttorneyAccount() {
+  if (!dbPool) return;
+  try {
+    const { rows: keptRows } = await dbPool.query(
+      `SELECT client_token FROM intakeai_attorneys WHERE email=$1 LIMIT 1`,
+      [KEEP_OWNER_ATTORNEY_EMAIL]
+    );
+    const kept = keptRows[0];
+    if (!kept) return; // nothing to attach to yet
+
+    const { rows: existing } = await dbPool.query(
+      `SELECT id FROM intakeai_attorneys WHERE email=$1 AND client_token=$2`,
+      [RESTORE_ATTORNEY_EMAIL, kept.client_token]
+    );
+    if (existing.length) return; // already restored (or never actually deleted)
+
+    const attyToken = generateToken(16);
+    await dbPool.query(
+      `INSERT INTO intakeai_attorneys (attorney_token, client_token, name, phone, email, role, rotation_order, is_firm_admin)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [attyToken, kept.client_token, 'Shanon Williams', OWNER_PHONE, RESTORE_ATTORNEY_EMAIL, 'managing_partner', 0, true]
+    );
+    const resetToken   = generateToken();
+    const resetExpires = newResetExpiry();
+    await dbPool.query(
+      `INSERT INTO intakeai_attorney_accounts (attorney_token, reset_token, reset_expires) VALUES ($1,$2,$3)`,
+      [attyToken, resetToken, resetExpires]
+    );
+
+    const APP = process.env.APP_URL || 'https://www.brantvale.com';
+    const html = `<div style="font-family:-apple-system,sans-serif;max-width:520px;margin:32px auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08)">
+  <div style="background:linear-gradient(135deg,#7c3aed,#6d28d9);padding:28px 32px">
+    <div style="color:rgba(255,255,255,.8);font-size:12px;font-weight:600">⚖️ BRANTVALE</div>
+    <h2 style="color:#fff;margin:8px 0 4px;font-size:20px">Your login was restored</h2>
+  </div>
+  <div style="padding:28px 32px">
+    <p style="font-size:15px;color:#111827">A cleanup script removed this account by mistake. It's been recreated under the same firm as your williamsshanon365@gmail.com account.</p>
+    <p style="color:#374151;font-size:14px;line-height:1.6">The old password could not be recovered — click below to set a new one.</p>
+    <div style="margin:24px 0;text-align:center">
+      <a href="${APP}/attorney/set-password?token=${resetToken}" style="display:inline-block;background:#7c3aed;color:white;padding:14px 32px;border-radius:10px;text-decoration:none;font-weight:700;font-size:15px">Set My Password →</a>
+    </div>
+    <p style="font-size:12px;color:#9ca3af">This link expires in 7 days.</p>
+  </div>
+</div>`;
+    await sendHtmlEmail(
+      RESTORE_ATTORNEY_EMAIL,
+      'Your Brantvale login was restored — set a new password',
+      html,
+      `Your Brantvale login was restored under the same firm as williamsshanon365@gmail.com. Set a new password: ${APP}/attorney/set-password?token=${resetToken}`
+    );
+    console.log(`[recovery] restored attorney account for ${RESTORE_ATTORNEY_EMAIL} under client_token=${kept.client_token}`);
+  } catch (e) { console.error('[recovery] restore attorney account error:', e.message); }
+}
+
 async function scoreLeadWithAI(leadToken, clientToken, leadData) {
   if (!ANTHROPIC_KEY || !dbPool || !leadToken || !clientToken) return;
   try {
@@ -34276,6 +34343,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureLeadScoringTable())
     .then(() => backfillClaimedLeadAttorneyStatus())
     .then(() => cleanupDuplicateOwnerAttorneys())
+    .then(() => restoreDeletedOwnerAttorneyAccount())
     .then(() => ensureQuoteLeadsTable())
     .then(() => ensureHotLeadAlertTables())
     .then(() => ensureMaxMemoryTable())
