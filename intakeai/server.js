@@ -4009,6 +4009,22 @@ async function processStreamIntake(session, speech, callSid) {
               );
               calendarUrl = attyRows[0]?.calendar_url || null;
             }
+            // Fall back to ANY attorney at the firm with a connected calendar.
+            // A firm can easily have the calendar connected on a different
+            // attorney record than whichever one this specific call happens to
+            // resolve to (confirmed live: two logins in the same firm, only
+            // one had a calendar connected, and the call resolved to the
+            // other one) — real slots from a colleague's calendar beat
+            // falling back to the generic fixed pattern for no real reason.
+            if (!calendarUrl && session.clientToken) {
+              const { rows: anyAttyRows } = await dbPool.query(
+                `SELECT calendar_url FROM intakeai_attorneys
+                 WHERE client_token=$1 AND calendar_url IS NOT NULL AND calendar_url != ''
+                 ORDER BY id ASC LIMIT 1`,
+                [session.clientToken]
+              );
+              calendarUrl = anyAttyRows[0]?.calendar_url || null;
+            }
             // Real calendar when connected; the standard weekly pattern otherwise
             // — either way every offered slot is genuine (fixedSlots never offers
             // one under 2h out) and a caller pick is a real, confirmed booking.
