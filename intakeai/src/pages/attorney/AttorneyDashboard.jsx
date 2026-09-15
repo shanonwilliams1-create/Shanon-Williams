@@ -690,6 +690,21 @@ export default function AttorneyDashboard() {
   const [availView, setAvailView]              = useState('fleet'); // 'fleet' | 'mine'
   const WEEKDAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 
+  // Court Reminders
+  const [courtReminders, setCourtReminders]         = useState([]);
+  const [courtRemindersFetched, setCourtRemindersFetched] = useState(false);
+  const [courtRemindersLoading, setCourtRemindersLoading] = useState(false);
+  const [courtFormOpen, setCourtFormOpen]           = useState(false);
+  const [courtForm, setCourtForm]                   = useState({
+    leadToken: '', clientFirstName: '', clientLastName: '', phone: '',
+    attorneyToken: '', courtDate: '', courtTime: '', courthouseName: '', courthouseAddress: '',
+  });
+  const [courtFormSaving, setCourtFormSaving]       = useState(false);
+  const [courtLeadQuery, setCourtLeadQuery]         = useState('');
+  const [courtExpanded, setCourtExpanded]           = useState(null); // reminder_token currently expanded
+  const [courtDetail, setCourtDetail]               = useState({});  // { [reminder_token]: { calls, texts } }
+  const [courtDetailLoading, setCourtDetailLoading] = useState(null);
+
   // Follow-up sequences (enterprise auto-drip)
   const [followupSeqs, setFollowupSeqs]           = useState([]);
   const [seqsFetched, setSeqsFetched]             = useState(false);
@@ -4095,6 +4110,67 @@ export default function AttorneyDashboard() {
       if (data.availability) setMyAvailability(data.availability);
       setCalTestResult(null); // stale result from before this save no longer applies
     } catch { /* silent */ } finally { setAvailSaving(false); }
+  };
+
+  const fetchCourtReminders = async () => {
+    setCourtRemindersLoading(true);
+    try {
+      const res  = await fetch('/api/attorney/court-reminders', { credentials: 'include' });
+      const data = await res.json();
+      setCourtReminders(Array.isArray(data) ? data : []);
+      setCourtRemindersFetched(true);
+    } catch { /* silent */ } finally { setCourtRemindersLoading(false); }
+  };
+
+  const fetchCourtDetail = async (token) => {
+    setCourtDetailLoading(token);
+    try {
+      const res  = await fetch(`/api/attorney/court-reminders/${token}`, { credentials: 'include' });
+      const data = await res.json();
+      setCourtDetail(prev => ({ ...prev, [token]: data }));
+    } catch { /* silent */ } finally { setCourtDetailLoading(null); }
+  };
+
+  const toggleCourtExpanded = (token) => {
+    if (courtExpanded === token) { setCourtExpanded(null); return; }
+    setCourtExpanded(token);
+    if (!courtDetail[token]) fetchCourtDetail(token);
+  };
+
+  const pickCourtLead = (lead) => {
+    setCourtForm(p => ({
+      ...p, leadToken: lead.lead_token,
+      clientFirstName: (lead.name || '').split(' ')[0] || '',
+      clientLastName:  (lead.name || '').split(' ').slice(1).join(' ') || '',
+      phone: lead.phone || lead.caller_phone || '',
+    }));
+    setCourtLeadQuery(lead.name || '');
+  };
+
+  const submitCourtReminder = async () => {
+    const f = courtForm;
+    if (!f.clientFirstName || !f.clientLastName || !f.phone || !f.attorneyToken || !f.courtDate || !f.courtTime || !f.courthouseName || !f.courthouseAddress) return;
+    setCourtFormSaving(true);
+    try {
+      const res = await fetch('/api/attorney/court-reminders', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(f),
+      });
+      if (res.ok) {
+        setCourtForm({ leadToken: '', clientFirstName: '', clientLastName: '', phone: '', attorneyToken: '', courtDate: '', courtTime: '', courthouseName: '', courthouseAddress: '' });
+        setCourtLeadQuery('');
+        setCourtFormOpen(false);
+        fetchCourtReminders();
+      }
+    } catch { /* silent */ } finally { setCourtFormSaving(false); }
+  };
+
+  const cancelCourtReminder = async (token) => {
+    setCourtReminders(prev => prev.map(r => r.reminder_token === token ? { ...r, status: 'cancelled' } : r));
+    try {
+      await fetch(`/api/attorney/court-reminders/${token}`, { method: 'DELETE', credentials: 'include' });
+    } catch { /* silent */ }
   };
 
   const addOOO = async () => {
@@ -12838,6 +12914,7 @@ export default function AttorneyDashboard() {
                   { id: 'distribution',  label: `🔄 Distribution${distRules.filter(r=>r.active).length > 0 ? ` (${distRules.filter(r=>r.active).length})` : ''}` },
                   { id: 'conflicts',     label: `⚖️ Conflicts${conflictHits.length > 0 ? ` (${conflictHits.length})` : ''}` },
                   { id: 'availability', label: '🗓 Availability' },
+                  { id: 'courtreminders', label: '⚖️ Court Reminders' },
                   { id: 'followups',   label: `📬 Follow-ups${myFollowupTasks.length > 0 ? ` (${myFollowupTasks.length})` : ''}` },
                   { id: 'scoring',     label: `🎯 AI Scoring${scoreDistrib ? ` (${scoreDistrib.total})` : ''}` },
                   { id: 'duplicates',  label: `🔁 Duplicates${dupeStats?.pending > 0 ? ` (${dupeStats.pending})` : ''}` },
@@ -12871,6 +12948,7 @@ export default function AttorneyDashboard() {
                     if (v.id === 'distribution' && !distFetched)             fetchDistribution();
                     if (v.id === 'conflicts'     && !conflictHitsFetched)    { fetchConflictHits(); fetchConflictParties(); }
                     if (v.id === 'availability' && !availFetched)            { fetchMyAvailability(); if (attorney?.is_firm_admin) fetchAvailFleet(); }
+                    if (v.id === 'courtreminders' && !courtRemindersFetched) fetchCourtReminders();
                     if (v.id === 'followups'   && !followupTasksFetched)     { fetchMyFollowupTasks(); if (attorney?.is_firm_admin) fetchFollowupSequences(); }
                     if (v.id === 'scoring'     && !scoresFetched)            fetchLeadScores();
                     if (v.id === 'duplicates'  && !dupeFetched)              fetchDuplicates();
@@ -15582,6 +15660,193 @@ export default function AttorneyDashboard() {
                             </div>
                           )}
                         </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* ── Court Reminders view ── */}
+              {enterpriseView === 'courtreminders' && (() => {
+                const STATUS_META = {
+                  pending:               { label: 'Pending',       color: 'bg-gray-100 text-gray-600' },
+                  awaiting_confirmation: { label: 'Awaiting reply', color: 'bg-amber-100 text-amber-700' },
+                  confirmed:             { label: 'Confirmed',      color: 'bg-green-100 text-green-700' },
+                  declined:              { label: 'Declined',       color: 'bg-red-100 text-red-700' },
+                  escalated:             { label: 'Escalated',      color: 'bg-orange-100 text-orange-700' },
+                  cancelled:             { label: 'Cancelled',      color: 'bg-gray-100 text-gray-400' },
+                };
+                const leadMatches = courtLeadQuery.length >= 2
+                  ? allLeads.filter(l => (l.name || '').toLowerCase().includes(courtLeadQuery.toLowerCase()) || (l.phone || '').includes(courtLeadQuery)).slice(0, 6)
+                  : [];
+                return (
+                  <div className="space-y-5">
+                    {/* Header */}
+                    <div className="bg-gradient-to-r from-teal-600 to-cyan-600 rounded-2xl p-5 text-white">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <p className="text-lg font-bold">Court Reminders</p>
+                          <p className="text-teal-100 text-sm mt-0.5">Rachel calls clients the day before court to confirm they'll be there, and escalates to you if nobody confirms.</p>
+                        </div>
+                        <button onClick={() => { setCourtFormOpen(o => !o); if (!allLeads.length) fetchAllLeads(); }}
+                          className="bg-white text-teal-700 text-sm font-bold px-4 py-2 rounded-xl hover:bg-teal-50 transition-colors shrink-0">
+                          {courtFormOpen ? 'Close' : '+ Add Court Date'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Add form */}
+                    {courtFormOpen && (
+                      <div className="bg-white rounded-2xl border border-gray-200 p-5 space-y-4">
+                        <div>
+                          <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Find existing client (optional)</label>
+                          <input value={courtLeadQuery} onChange={e => { setCourtLeadQuery(e.target.value); setCourtForm(p => ({ ...p, leadToken: '' })); }}
+                            placeholder="Search by name or phone…"
+                            className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-300" />
+                          {leadMatches.length > 0 && !courtForm.leadToken && (
+                            <div className="mt-1 border border-gray-200 rounded-xl overflow-hidden divide-y divide-gray-50">
+                              {leadMatches.map(l => (
+                                <button key={l.lead_token} onClick={() => pickCourtLead(l)}
+                                  className="w-full text-left px-3 py-2 text-sm hover:bg-gray-50">
+                                  {l.name || 'Unnamed'} · {l.phone || l.caller_phone || 'no phone'}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">First name</label>
+                            <input value={courtForm.clientFirstName} onChange={e => setCourtForm(p => ({ ...p, clientFirstName: e.target.value }))}
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-300" />
+                          </div>
+                          <div>
+                            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Last name</label>
+                            <input value={courtForm.clientLastName} onChange={e => setCourtForm(p => ({ ...p, clientLastName: e.target.value }))}
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-300" />
+                          </div>
+                          <div>
+                            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Phone</label>
+                            <input value={courtForm.phone} onChange={e => setCourtForm(p => ({ ...p, phone: e.target.value }))}
+                              placeholder="(555) 555-5555"
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-300" />
+                          </div>
+                          <div>
+                            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Assigned attorney</label>
+                            <select value={courtForm.attorneyToken} onChange={e => setCourtForm(p => ({ ...p, attorneyToken: e.target.value }))}
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-300">
+                              <option value="">Select…</option>
+                              {enterpriseAttorneys.map(a => (
+                                <option key={a.attorney_token} value={a.attorney_token}>{a.name}</option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Court date</label>
+                            <input type="date" value={courtForm.courtDate} onChange={e => setCourtForm(p => ({ ...p, courtDate: e.target.value }))}
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-300" />
+                          </div>
+                          <div>
+                            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Court time</label>
+                            <input type="time" value={courtForm.courtTime} onChange={e => setCourtForm(p => ({ ...p, courtTime: e.target.value }))}
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-300" />
+                          </div>
+                          <div>
+                            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Courthouse name</label>
+                            <input value={courtForm.courthouseName} onChange={e => setCourtForm(p => ({ ...p, courthouseName: e.target.value }))}
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-300" />
+                          </div>
+                          <div>
+                            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">Courthouse address</label>
+                            <input value={courtForm.courthouseAddress} onChange={e => setCourtForm(p => ({ ...p, courthouseAddress: e.target.value }))}
+                              className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-300" />
+                          </div>
+                        </div>
+
+                        <button onClick={submitCourtReminder} disabled={courtFormSaving}
+                          className="flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-sm font-bold px-5 py-2 rounded-xl transition-colors">
+                          {courtFormSaving ? <Loader size={12} className="animate-spin" /> : null} Save Court Date
+                        </button>
+                      </div>
+                    )}
+
+                    {/* List */}
+                    {courtRemindersLoading && !courtRemindersFetched ? (
+                      <div className="flex justify-center py-12"><Loader size={20} className="animate-spin text-teal-400" /></div>
+                    ) : courtReminders.length === 0 ? (
+                      <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center">
+                        <p className="text-sm font-semibold text-gray-700">No court dates on file</p>
+                        <p className="text-xs text-gray-400 mt-1">Add one above — Rachel will call the client at noon the day before.</p>
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {courtReminders.map(r => {
+                          const meta = STATUS_META[r.status] || STATUS_META.pending;
+                          const expanded = courtExpanded === r.reminder_token;
+                          const detail = courtDetail[r.reminder_token];
+                          return (
+                            <div key={r.reminder_token} className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                              <button onClick={() => toggleCourtExpanded(r.reminder_token)} className="w-full text-left px-5 py-4 flex items-center justify-between hover:bg-gray-50">
+                                <div>
+                                  <p className="text-sm font-bold text-gray-900">{r.client_first_name} {r.client_last_name}</p>
+                                  <p className="text-xs text-gray-400 mt-0.5">
+                                    {new Date(r.court_date + 'T12:00:00').toLocaleDateString()} at {r.court_time} · {r.courthouse_name} · {r.attorney_name || 'Unassigned'}
+                                  </p>
+                                </div>
+                                <div className="flex items-center gap-3">
+                                  <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${meta.color}`}>{meta.label}</span>
+                                  {r.status !== 'cancelled' && (
+                                    <span onClick={(e) => { e.stopPropagation(); cancelCourtReminder(r.reminder_token); }}
+                                      className="text-gray-300 hover:text-red-400 text-lg leading-none transition-colors">×</span>
+                                  )}
+                                </div>
+                              </button>
+                              {expanded && (
+                                <div className="border-t border-gray-100 px-5 py-4 space-y-4 bg-gray-50">
+                                  {courtDetailLoading === r.reminder_token && !detail ? (
+                                    <div className="flex justify-center py-6"><Loader size={16} className="animate-spin text-teal-400" /></div>
+                                  ) : !detail ? null : (
+                                    <>
+                                      <div>
+                                        <p className="text-xs font-semibold text-gray-500 mb-2">Call attempts</p>
+                                        {detail.calls.length === 0 ? (
+                                          <p className="text-xs text-gray-400">No calls placed yet.</p>
+                                        ) : (
+                                          <div className="space-y-2">
+                                            {detail.calls.map(c => (
+                                              <div key={c.id} className="rounded-xl bg-white border border-gray-200 p-3">
+                                                <p className="text-xs font-semibold text-gray-700">Attempt {c.attempt_number} — {c.outcome || 'in progress'} {c.answered_by ? `(${c.answered_by})` : ''}</p>
+                                                {c.recording_url && (
+                                                  <audio controls preload="none" className="w-full h-10 mt-2" src={`/api/attorney/court-reminders/calls/${c.call_sid}/audio`} />
+                                                )}
+                                              </div>
+                                            ))}
+                                          </div>
+                                        )}
+                                      </div>
+                                      <div>
+                                        <p className="text-xs font-semibold text-gray-500 mb-2">Texts</p>
+                                        {detail.texts.length === 0 ? (
+                                          <p className="text-xs text-gray-400">No texts sent yet.</p>
+                                        ) : (
+                                          <div className="space-y-2">
+                                            {detail.texts.map(t => (
+                                              <div key={t.id} className={`rounded-xl border p-3 text-sm ${t.direction === 'inbound' ? 'bg-teal-50 border-teal-100' : 'bg-white border-gray-200'}`}>
+                                                <p className="text-xs text-gray-400 mb-1">{t.direction === 'inbound' ? 'From client' : t.purpose === 'escalation' ? 'To attorney' : 'To client'} · {new Date(t.created_at).toLocaleString()}</p>
+                                                <p className="text-gray-700">{t.body}</p>
+                                              </div>
+                                            ))}
+                                          </div>
+                                        )}
+                                      </div>
+                                    </>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>

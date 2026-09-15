@@ -638,6 +638,43 @@ async function sendSMSTracked(to, body, statusCallbackUrl) {
   }
 }
 
+// Originates a brand-new outbound call (nothing else in this file does —
+// every other Twilio Calls.json POST redirects a call already in progress,
+// e.g. dialAttorneyFromStream). Used by the court-reminder scheduler.
+// MachineDetection:'Enable' is synchronous — Twilio waits (up to
+// MachineDetectionTimeout seconds) and includes AnsweredBy on the very
+// first request to `url`, so the TwiML handler can branch on it directly.
+// Record:'true' records end-to-end regardless of which TwiML branch fires,
+// unlike the inbound flow's mid-call Recordings-API trick which only works
+// once a Media Stream is connected.
+async function placeOutboundCall(to, { url, statusCallbackUrl, recordingCallbackUrl, machineDetectionTimeout = 15 }) {
+  if (!TWILIO_SID || !TWILIO_TOKEN) { console.error('Call: missing TWILIO_ACCOUNT_SID or TWILIO_AUTH_TOKEN'); return { ok: false, sid: null }; }
+  if (!TWILIO_FROM) { console.error('Call: missing TWILIO_FROM_NUMBER env var'); return { ok: false, sid: null }; }
+  if (!to) { console.error('Call: no recipient number'); return { ok: false, sid: null }; }
+  const normalized = toE164(to);
+  try {
+    const auth = Buffer.from(`${TWILIO_SID}:${TWILIO_TOKEN}`).toString('base64');
+    const params = new URLSearchParams({
+      To: normalized, From: TWILIO_FROM, Url: url,
+      MachineDetection: 'Enable', MachineDetectionTimeout: String(machineDetectionTimeout),
+      Record: 'true',
+    });
+    if (statusCallbackUrl)    { params.set('StatusCallback', statusCallbackUrl); params.append('StatusCallbackEvent', 'completed'); }
+    if (recordingCallbackUrl) params.set('RecordingStatusCallback', recordingCallbackUrl);
+    const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Calls.json`, {
+      method: 'POST',
+      headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: params.toString(),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) console.error(`Call: Twilio ${r.status} to ${normalized} — ${JSON.stringify(data).slice(0, 200)}`);
+    return { ok: r.ok, sid: data.sid || null };
+  } catch (e) {
+    console.error('Call error:', e.message);
+    return { ok: false, sid: null };
+  }
+}
+
 // Best-effort write to the call log — never blocks or throws into the caller.
 // Every field it's ever called with is a WHERE-clause-safe identifier from this
 // file, never user input, so plain string interpolation into the column list is
@@ -3657,6 +3694,131 @@ async function classifyTurnIntent(question, speech) {
   }
 }
 
+// Shared by the live-call script below and the voicemail-message TwiML
+// (court-call-twiml route) so both read the date the same way regardless of
+// how pg hands back the DATE column (UTC-midnight Date object).
+function fmtCourtDate(courtDate) {
+  if (!courtDate) return 'your court date';
+  return new Date(courtDate).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' });
+}
+
+// court_time is stored as whatever a plain <input type="time"> submits
+// ("14:00") — fine to store, but reads badly spoken aloud or texted, so every
+// spoken/texted line formats it 12-hour first.
+function fmtCourtTime(t) {
+  const m = String(t || '').match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return t || '';
+  let h = parseInt(m[1], 10);
+  const ampm = h >= 12 ? 'PM' : 'AM';
+  h = h % 12 || 12;
+  return `${h}:${m[2]} ${ampm}`;
+}
+
+// Sends the escalation SMS to a court-reminder's assigned attorney and logs
+// it. Shared by three triggers: a live "no" answer, a "no" SMS reply, and
+// the scheduler's 2-attempt/2.5-hour timeout — only the timeout case passes
+// markStatus:'escalated' (the other two already set status to 'declined'
+// themselves, which is a distinct, already-resolved outcome).
+async function escalateCourtReminder(reminderToken, messageText, { markStatus } = {}) {
+  if (!dbPool) return;
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT r.*, a.phone AS attorney_phone FROM intakeai_court_reminders r
+       LEFT JOIN intakeai_attorneys a ON a.attorney_token = r.attorney_token
+       WHERE r.reminder_token=$1`,
+      [reminderToken]
+    );
+    if (!rows.length) return;
+    const r = rows[0];
+    if (r.attorney_phone) {
+      await sendSMS(r.attorney_phone, messageText);
+      await dbPool.query(
+        `INSERT INTO intakeai_court_reminder_texts (reminder_token, direction, to_number, from_number, body, purpose)
+         VALUES ($1,'outbound',$2,$3,$4,'escalation')`,
+        [reminderToken, r.attorney_phone, TWILIO_FROM, messageText]
+      );
+    } else {
+      console.warn(`[court-reminder] escalation: no phone on file for attorney_token=${r.attorney_token}`);
+    }
+    if (markStatus) {
+      await dbPool.query(
+        `UPDATE intakeai_court_reminders SET status=$1, escalated_at=NOW() WHERE reminder_token=$2`,
+        [markStatus, reminderToken]
+      );
+    }
+  } catch (e) { console.error('[court-reminder] escalation error:', e.message); }
+}
+
+// Records how a single outbound call attempt ended. `confirmed` means the
+// client gave a definitive live yes/no (as opposed to voicemail, no-answer,
+// wrong-person, or an unclear/unparseable reply — all of which leave the
+// reminder in 'awaiting_confirmation' for the scheduler's retry/escalation
+// timers to pick up).
+async function finalizeCourtReminderAttempt(session, callSid, { outcome, confirmed, answer }) {
+  if (!dbPool) return;
+  try {
+    await dbPool.query(`UPDATE intakeai_court_reminder_calls SET outcome=$1 WHERE call_sid=$2`, [outcome, callSid]);
+    if (!confirmed) return;
+    const status = answer === 'no' ? 'declined' : 'confirmed';
+    await dbPool.query(
+      `UPDATE intakeai_court_reminders SET status=$1, confirmation_answer=$2, confirmation_channel='call', confirmed_at=NOW() WHERE reminder_token=$3`,
+      [status, answer, session.reminderToken]
+    );
+    if (answer === 'no') {
+      const fullName = `${session.clientFirstName || ''} ${session.clientLastName || ''}`.trim() || 'The client';
+      await escalateCourtReminder(session.reminderToken,
+        `${fullName} said on a reminder call they will NOT be at court on ${fmtCourtDate(session.courtDate)}. Needs follow-up.`);
+    }
+  } catch (e) { console.error('[court-reminder] finalize error:', e.message); }
+}
+
+// Outbound court-reminder call script. A separate function from
+// processStreamIntake (not folded into its 484-line intake switch) — this
+// is a 2-phase confirmation script that shares nothing with intake beyond
+// speak()/Deepgram. See handleSpeech's session.callType branch.
+async function processCourtReminderTurn(session, speech, callSid) {
+  const fullName   = `${session.clientFirstName || ''} ${session.clientLastName || ''}`.trim();
+  const YES_RE = /\b(yes|yeah|yep|yup|correct|that'?s right|speaking|this is (him|her|me))\b/i;
+  const NO_RE  = /\b(no|nope|not (available|him|her|me)|can'?t|cannot|won'?t|wrong (number|person))\b/i;
+
+  switch (session.phase) {
+    case 'identity_check': {
+      if (YES_RE.test(speech)) {
+        session.phase = 'awaiting_yesno';
+        return { text: `Hello, this is a reminder call from ${session.firmName}. You have court on ${fmtCourtDate(session.courtDate)} at ${fmtCourtTime(session.courtTime)} at ${session.courthouseName}, ${session.courthouseAddress}. Will you be there?` };
+      }
+      if (NO_RE.test(speech)) {
+        await finalizeCourtReminderAttempt(session, callSid, { outcome: 'unclear', confirmed: false });
+        return { text: "I'm sorry to have bothered you. Goodbye.", hangup: true };
+      }
+      if (session.identityRetried) {
+        await finalizeCourtReminderAttempt(session, callSid, { outcome: 'unclear', confirmed: false });
+        return { text: "I'm sorry, I wasn't able to confirm I've reached the right person. Goodbye.", hangup: true };
+      }
+      session.identityRetried = true;
+      return { text: `Sorry, may I speak with ${fullName}?` };
+    }
+    case 'awaiting_yesno': {
+      if (YES_RE.test(speech)) {
+        await finalizeCourtReminderAttempt(session, callSid, { outcome: 'confirmed_yes', confirmed: true, answer: 'yes' });
+        return { text: 'Thank you, goodbye.', hangup: true };
+      }
+      if (NO_RE.test(speech)) {
+        await finalizeCourtReminderAttempt(session, callSid, { outcome: 'confirmed_no', confirmed: true, answer: 'no' });
+        return { text: 'Thank you, goodbye.', hangup: true };
+      }
+      if (session.yesNoRetried) {
+        await finalizeCourtReminderAttempt(session, callSid, { outcome: 'unclear', confirmed: false });
+        return { text: "I wasn't able to catch that — we'll follow up by text. Goodbye.", hangup: true };
+      }
+      session.yesNoRetried = true;
+      return { text: 'Sorry, will you be able to attend? Please say yes or no.' };
+    }
+    default:
+      return { text: 'Goodbye.', hangup: true };
+  }
+}
+
 async function processStreamIntake(session, speech, callSid) {
   // Silence guard
   if (!speech || speech.length < 2) {
@@ -4158,6 +4320,14 @@ function setupStreamWss(wss) {
     const closeT   = url.searchParams.get('close')   || '17:00';
     const mode     = url.searchParams.get('mode')    || 'afterhours';
     const resume   = url.searchParams.get('resume')  || '';
+    // Outbound court-reminder calls (placeOutboundCall) point Url at
+    // court-call-twiml with these on the query string; when callType is set,
+    // the 'start' handler below builds a lightweight session instead of the
+    // full intake session, and handleSpeech dispatches to
+    // processCourtReminderTurn() instead of processStreamIntake().
+    const callType      = url.searchParams.get('callType')      || '';
+    const reminderToken = url.searchParams.get('reminderToken') || '';
+    const attemptNumber = parseInt(url.searchParams.get('attempt'), 10) || 1;
 
     let callSid = null, streamSid = null, session = null;
     let dgWs = null, dgReady = false, listening = false, processing = false;
@@ -4530,7 +4700,9 @@ function setupStreamWss(wss) {
       if (!session) return;
       log(`heard: "${speech.slice(0, 80)}"`);
       try {
-        const result = await processStreamIntake(session, speech, callSid);
+        const result = session.callType === 'court_reminder'
+          ? await processCourtReminderTurn(session, speech, callSid)
+          : await processStreamIntake(session, speech, callSid);
         if (!result) return;
         await speak(result.text);
 
@@ -4671,7 +4843,12 @@ function setupStreamWss(wss) {
           // this 'start' event once Twilio has actually connected the call,
           // so it's genuinely in-progress by now — see the comment at the
           // old call site (search "Recording used to be started here").
-          if (callSid && TWILIO_SID && TWILIO_TOKEN) {
+          // Skipped for court-reminder calls — those are outbound calls
+          // placed with Record:'true' already on the Calls.json POST, which
+          // records end-to-end (covers the voicemail-message TwiML branch
+          // too, which never opens a stream at all); starting a second
+          // recording here would just be a redundant/conflicting one.
+          if (callType !== 'court_reminder' && callSid && TWILIO_SID && TWILIO_TOKEN) {
             const recAuth = Buffer.from(`${TWILIO_SID}:${TWILIO_TOKEN}`).toString('base64');
             fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Calls/${callSid}/Recordings.json`, {
               method: 'POST',
@@ -4716,6 +4893,44 @@ function setupStreamWss(wss) {
               return;
             }
             log('resume requested but no prior session — starting fresh');
+          }
+
+          // Outbound court-reminder call — a short 2-phase script (see
+          // processCourtReminderTurn), not the full intake session below.
+          if (callType === 'court_reminder' && reminderToken) {
+            session = {
+              callType: 'court_reminder', phase: 'identity_check',
+              reminderToken, attemptNumber, callSid, phone: callerPhone,
+              firmTz: tz, voice: VOICE_FEMALE,
+            };
+            phoneSessions.set(callSid, session);
+            if (dbPool) {
+              try {
+                const { rows } = await dbPool.query(
+                  `SELECT r.*, c.firm_name FROM intakeai_court_reminders r
+                   LEFT JOIN intakeai_clients c ON c.client_token = r.client_token
+                   WHERE r.reminder_token=$1`,
+                  [reminderToken]
+                );
+                if (rows.length) {
+                  const r = rows[0];
+                  session.clientFirstName   = r.client_first_name;
+                  session.clientLastName    = r.client_last_name;
+                  session.courtDate         = r.court_date;
+                  session.courtTime         = r.court_time;
+                  session.courthouseName    = r.courthouse_name;
+                  session.courthouseAddress = r.courthouse_address;
+                  session.firmName          = r.firm_name || 'the firm';
+                } else {
+                  log(`court-reminder session: no reminder row for token ${reminderToken}`);
+                }
+              } catch (e) { log(`court-reminder session load error: ${e.message}`); }
+            }
+            dgWs = initDeepgram();
+            await speak(`May I speak with ${session.clientFirstName || ''} ${session.clientLastName || ''}?`.trim());
+            if (!dgReady) await new Promise(r => setTimeout(r, 500));
+            listening = true;
+            return;
           }
 
           session = {
@@ -7254,6 +7469,40 @@ app.post('/api/sms/inbound', async (req, res) => {
   if (!dbPool || !from || !body) return res.type('text/xml').send(twiml(''));
   try {
     const phone = normalizePhone(from);
+
+    // Court-reminder confirmation replies take priority over the lead-matching
+    // logic below — checked first so a client replying YES/NO to a reminder
+    // text never gets swallowed by the referral-source capture further down.
+    const { rows: reminderRows } = await dbPool.query(
+      `SELECT reminder_token, client_first_name, client_last_name FROM intakeai_court_reminders
+       WHERE RIGHT(REGEXP_REPLACE(COALESCE(phone,''), '\\D', '', 'g'), 10) = $1 AND status='awaiting_confirmation'
+       ORDER BY created_at DESC LIMIT 1`,
+      [phone]
+    );
+    if (reminderRows.length) {
+      const reminder = reminderRows[0];
+      const isYes = /\b(yes|yeah|yep|y)\b/i.test(body);
+      const isNo  = /\b(no|nope|n)\b/i.test(body);
+      await dbPool.query(
+        `INSERT INTO intakeai_court_reminder_texts (reminder_token, direction, to_number, from_number, body, purpose)
+         VALUES ($1,'inbound',$2,$3,$4,'confirmation_reply')`,
+        [reminder.reminder_token, TWILIO_FROM, from, body]
+      ).catch(() => {});
+      if (isYes || isNo) {
+        const status = isNo ? 'declined' : 'confirmed';
+        await dbPool.query(
+          `UPDATE intakeai_court_reminders SET status=$1, confirmation_answer=$2, confirmation_channel='sms', confirmed_at=NOW() WHERE reminder_token=$3`,
+          [status, isNo ? 'no' : 'yes', reminder.reminder_token]
+        );
+        if (isNo) {
+          const fullName = `${reminder.client_first_name} ${reminder.client_last_name}`.trim() || 'The client';
+          escalateCourtReminder(reminder.reminder_token, `${fullName} texted that they will NOT be at their upcoming court date. Needs follow-up.`).catch(() => {});
+        }
+        return res.type('text/xml').send(twiml(`<Message>${isNo ? "Got it, we'll pass that along." : 'Thanks, confirmed!'}</Message>`));
+      }
+      return res.type('text/xml').send(twiml('<Message>Please reply YES to confirm you\'ll be there, or NO if you won\'t.</Message>'));
+    }
+
     const { rows } = await dbPool.query(
       `SELECT lead_token, email, referral_source FROM intakeai_leads
        WHERE RIGHT(REGEXP_REPLACE(COALESCE(phone,''), '\\D', '', 'g'), 10) = $1
@@ -7598,6 +7847,239 @@ app.get('/api/phone/recordings/:callSid/audio', requireAttorneyAuth, async (req,
   if (!dbPool) return res.status(503).end();
   const { rows } = await dbPool.query(
     `SELECT recording_url FROM intakeai_call_recordings WHERE call_sid=$1 AND client_token=$2`,
+    [req.params.callSid, req.attorney.client_token]
+  ).catch(() => ({ rows: [] }));
+  if (!rows.length || !rows[0].recording_url) return res.status(404).end();
+  const auth = Buffer.from(`${TWILIO_SID}:${TWILIO_TOKEN}`).toString('base64');
+  const upstream = await fetch(rows[0].recording_url, { headers: { Authorization: `Basic ${auth}` } });
+  if (!upstream.ok) return res.status(upstream.status).end();
+  res.setHeader('Content-Type', upstream.headers.get('content-type') || 'audio/mpeg');
+  const ab = await upstream.arrayBuffer();
+  res.send(Buffer.from(ab));
+});
+
+// ── Court Reminder Calls ──────────────────────────────────────────────────────
+// Rachel's only outbound-calling feature. See placeOutboundCall() (~L611) for
+// how these calls are originated and runCourtReminderScheduler() (in
+// startScheduler) for what places them and when.
+
+// POST /api/phone/court-call-twiml — the `Url` Twilio requests for an
+// outbound court-reminder call once MachineDetection resolves. placeOutboundCall
+// sets MachineDetection:'Enable' (synchronous), so AnsweredBy is already on
+// this very first request — no need for a separate async AMD callback.
+app.post('/api/phone/court-call-twiml', async (req, res) => {
+  const { AnsweredBy, CallSid } = req.body || {};
+  const reminderToken = req.query.reminderToken || '';
+  const attempt = req.query.attempt || '1';
+  if (!reminderToken || !dbPool) return res.type('text/xml').send(twiml('<Hangup/>'));
+
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT r.*, c.firm_name FROM intakeai_court_reminders r
+       LEFT JOIN intakeai_clients c ON c.client_token = r.client_token
+       WHERE r.reminder_token=$1`,
+      [reminderToken]
+    );
+    if (!rows.length) return res.type('text/xml').send(twiml('<Hangup/>'));
+    const r = rows[0];
+    const firmName = r.firm_name || 'the firm';
+    const fullName = `${r.client_first_name} ${r.client_last_name}`.trim();
+    const isMachine = (AnsweredBy || '').startsWith('machine') || AnsweredBy === 'unknown' || AnsweredBy === 'fax';
+
+    if (isMachine) {
+      const message = `This message is for ${fullName}. You have court on ${fmtCourtDate(r.court_date)} at ${fmtCourtTime(r.court_time)} at ${r.courthouse_name}, ${r.courthouse_address}. Goodbye.`;
+      if (CallSid) await dbPool.query(`UPDATE intakeai_court_reminder_calls SET answered_by=$1, outcome='voicemail_left' WHERE call_sid=$2`, [AnsweredBy, CallSid]).catch(() => {});
+      // This is the exact moment we know voicemail was reached — send the
+      // fallback text now rather than waiting on a later status callback.
+      sendCourtReminderFollowupSms(reminderToken, r).catch(() => {});
+      return res.type('text/xml').send(twiml(`<Pause length="1"/>${say(message)}<Hangup/>`));
+    }
+
+    // Human answered — hand off to the same Deepgram/ElevenLabs stream
+    // Rachel uses inbound, just in court-reminder mode (see setupStreamWss's
+    // 'start' handler and processCourtReminderTurn).
+    if (CallSid) await dbPool.query(`UPDATE intakeai_court_reminder_calls SET answered_by=$1 WHERE call_sid=$2`, [AnsweredBy || 'human', CallSid]).catch(() => {});
+    const wsBase = APP_URL.startsWith('https://') ? APP_URL.replace('https://', 'wss://') : APP_URL.replace('http://', 'ws://');
+    const streamQs = new URLSearchParams({ callType: 'court_reminder', reminderToken, attempt: String(attempt) }).toString();
+    const streamUrl = `${wsBase}/api/phone/stream?${streamQs}`.replace(/&/g, '&amp;');
+    return res.type('text/xml').send(twiml(`<Connect><Stream url="${streamUrl}"/></Connect>`));
+  } catch (e) {
+    console.error('[court-call-twiml] error:', e.message);
+    return res.type('text/xml').send(twiml('<Hangup/>'));
+  }
+});
+
+// Shared by the voicemail branch above and the no-answer/busy/failed branch
+// in court-call-status below — both know voicemail/no-one was reached and
+// need to send the same fallback text.
+async function sendCourtReminderFollowupSms(reminderToken, r) {
+  if (!dbPool) return;
+  const fullName = `${r.client_first_name} ${r.client_last_name}`.trim();
+  const body = `This is a reminder from ${r.firm_name || 'the firm'}. ${fullName}, you have court on ${fmtCourtDate(r.court_date)} at ${fmtCourtTime(r.court_time)} at ${r.courthouse_name}, ${r.courthouse_address}. Reply YES to confirm.`;
+  const ok = await sendSMS(r.phone, body);
+  if (ok) {
+    await dbPool.query(
+      `INSERT INTO intakeai_court_reminder_texts (reminder_token, direction, to_number, from_number, body, purpose)
+       VALUES ($1,'outbound',$2,$3,$4,'voicemail_followup')`,
+      [reminderToken, r.phone, TWILIO_FROM, body]
+    ).catch(() => {});
+  }
+}
+
+// POST /api/phone/court-call-status — Twilio's completion callback. Only
+// acts when the call never connected at all (no-answer/busy/failed/canceled)
+// — if AMD already resolved to human or machine, court-call-twiml already
+// handled the outcome (guarded here via `if (callRow.outcome) return`).
+app.post('/api/phone/court-call-status', async (req, res) => {
+  res.status(204).end();
+  const { CallSid, CallStatus, CallDuration } = req.body || {};
+  if (!dbPool || !CallSid) return;
+  try {
+    const { rows } = await dbPool.query(`SELECT * FROM intakeai_court_reminder_calls WHERE call_sid=$1`, [CallSid]);
+    if (!rows.length) return;
+    const callRow = rows[0];
+    await dbPool.query(`UPDATE intakeai_court_reminder_calls SET duration_seconds=$1 WHERE call_sid=$2`, [parseInt(CallDuration, 10) || 0, CallSid]);
+    if (callRow.outcome) return;
+    if (['no-answer', 'busy', 'failed', 'canceled'].includes(CallStatus)) {
+      await dbPool.query(`UPDATE intakeai_court_reminder_calls SET outcome='no_answer', answered_by=$1 WHERE call_sid=$2`, [CallStatus, CallSid]);
+      const { rows: rRows } = await dbPool.query(
+        `SELECT r.*, c.firm_name FROM intakeai_court_reminders r
+         LEFT JOIN intakeai_clients c ON c.client_token = r.client_token
+         WHERE r.reminder_token=$1`,
+        [callRow.reminder_token]
+      );
+      if (rRows.length) await sendCourtReminderFollowupSms(callRow.reminder_token, rRows[0]);
+    }
+  } catch (e) { console.error('[court-call-status] error:', e.message); }
+});
+
+// POST /api/phone/court-recording-ready — RecordingStatusCallback target for
+// placeOutboundCall's Record:'true'. Same shape as the inbound flow's
+// /api/phone/recording-ready but against intakeai_court_reminder_calls —
+// there's no intakeai_leads row to join against for most of these calls.
+app.post('/api/phone/court-recording-ready', async (req, res) => {
+  res.status(204).end();
+  const { CallSid, RecordingUrl, RecordingSid, RecordingDuration } = req.body || {};
+  if (!dbPool || !CallSid || !RecordingUrl) return;
+  try {
+    await dbPool.query(
+      `UPDATE intakeai_court_reminder_calls SET recording_url=$1, recording_sid=$2, duration_seconds=$3 WHERE call_sid=$4`,
+      [RecordingUrl, RecordingSid, parseInt(RecordingDuration, 10) || 0, CallSid]
+    );
+  } catch (e) { console.error('[court-recording-ready] error:', e.message); }
+});
+
+// POST /api/attorney/court-reminders — create a new court date reminder.
+app.post('/api/attorney/court-reminders', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const {
+    leadToken, clientFirstName, clientLastName, phone,
+    attorneyToken, courtDate, courtTime, courthouseName, courthouseAddress,
+  } = req.body || {};
+  if (!clientFirstName || !clientLastName || !phone || !attorneyToken || !courtDate || !courtTime || !courthouseName || !courthouseAddress) {
+    return res.status(400).json({ error: 'clientFirstName, clientLastName, phone, attorneyToken, courtDate, courtTime, courthouseName, courthouseAddress are all required' });
+  }
+  try {
+    const { rows: attyRows } = await dbPool.query(
+      `SELECT * FROM intakeai_attorneys WHERE attorney_token=$1 AND client_token=$2`,
+      [attorneyToken, req.attorney.client_token]
+    );
+    if (!attyRows.length) return res.status(400).json({ error: 'Attorney not found at this firm' });
+    const atty = attyRows[0];
+
+    const { rows: clientRows } = await dbPool.query(`SELECT timezone, firm_name FROM intakeai_clients WHERE client_token=$1`, [req.attorney.client_token]);
+    const timezone = clientRows[0]?.timezone || 'America/Chicago';
+
+    const reminderToken = generateToken(16);
+    await dbPool.query(
+      `INSERT INTO intakeai_court_reminders
+       (reminder_token, client_token, attorney_token, lead_token, client_first_name, client_last_name, phone,
+        court_date, court_time, courthouse_name, courthouse_address, timezone, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+      [reminderToken, req.attorney.client_token, attorneyToken, leadToken || null, clientFirstName, clientLastName, phone,
+       courtDate, courtTime, courthouseName, courthouseAddress, timezone, req.attorney.attorney_token]
+    );
+
+    // Fire-and-forget: put it on the assigned attorney's Google Calendar too,
+    // if they've connected one (createGoogleCalendarEvent no-ops on null
+    // token). Targets the specific attorney chosen on the form, unlike the
+    // appt-booking flow's "whichever attorney has Google connected" pattern
+    // — here the assignment is explicit.
+    (async () => {
+      try {
+        const [h, m] = String(courtTime).match(/^(\d{1,2}):(\d{2})/)?.slice(1) || [];
+        if (h == null) return;
+        // zonedDateTimeToUTC, not a naive `new Date(dateStr+'T'+timeStr)` —
+        // that gets parsed as the SERVER's local time, not the firm's.
+        const startISO = zonedDateTimeToUTC(courtDate, parseInt(h, 10), parseInt(m, 10), timezone).toISOString();
+        const endISO   = new Date(new Date(startISO).getTime() + 60 * 60 * 1000).toISOString();
+        const ev = await createGoogleCalendarEvent(attorneyToken, {
+          summary: `Court — ${clientFirstName} ${clientLastName}`,
+          description: `${courthouseName}\n${courthouseAddress}\nPhone: ${phone}`,
+          startISO, endISO, timeZone: timezone,
+        });
+        if (ev) await dbPool.query(`UPDATE intakeai_court_reminders SET google_event_id=$1 WHERE reminder_token=$2`, [ev.id, reminderToken]).catch(() => {});
+      } catch (e) { console.error('[court-reminder] calendar sync error:', e.message); }
+    })();
+
+    res.json({ ok: true, reminderToken });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// GET /api/attorney/court-reminders — list this firm's reminders.
+app.get('/api/attorney/court-reminders', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.json([]);
+  const { rows } = await dbPool.query(
+    `SELECT r.*, a.name AS attorney_name FROM intakeai_court_reminders r
+     LEFT JOIN intakeai_attorneys a ON a.attorney_token = r.attorney_token
+     WHERE r.client_token=$1 ORDER BY r.court_date ASC, r.created_at DESC`,
+    [req.attorney.client_token]
+  ).catch(() => ({ rows: [] }));
+  res.json(rows);
+});
+
+// GET /api/attorney/court-reminders/:token — one reminder's full timeline
+// (calls + texts) for the detail view.
+app.get('/api/attorney/court-reminders/:token', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT r.*, a.name AS attorney_name FROM intakeai_court_reminders r
+       LEFT JOIN intakeai_attorneys a ON a.attorney_token = r.attorney_token
+       WHERE r.reminder_token=$1 AND r.client_token=$2`,
+      [req.params.token, req.attorney.client_token]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Not found' });
+    const [{ rows: calls }, { rows: texts }] = await Promise.all([
+      dbPool.query(`SELECT * FROM intakeai_court_reminder_calls WHERE reminder_token=$1 ORDER BY attempt_number ASC`, [req.params.token]),
+      dbPool.query(`SELECT * FROM intakeai_court_reminder_texts WHERE reminder_token=$1 ORDER BY created_at ASC`, [req.params.token]),
+    ]);
+    res.json({ ...rows[0], calls, texts });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// DELETE /api/attorney/court-reminders/:token — cancel (soft delete, keeps the audit trail).
+app.delete('/api/attorney/court-reminders/:token', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  await dbPool.query(
+    `UPDATE intakeai_court_reminders SET status='cancelled' WHERE reminder_token=$1 AND client_token=$2`,
+    [req.params.token, req.attorney.client_token]
+  ).catch(() => {});
+  res.json({ ok: true });
+});
+
+// GET /api/attorney/court-reminders/calls/:callSid/audio — proxy Twilio
+// recording audio, same pattern as /api/phone/recordings/:callSid/audio.
+app.get('/api/attorney/court-reminders/calls/:callSid/audio', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).end();
+  const { rows } = await dbPool.query(
+    `SELECT c.recording_url FROM intakeai_court_reminder_calls c
+     JOIN intakeai_court_reminders r ON r.reminder_token = c.reminder_token
+     WHERE c.call_sid=$1 AND r.client_token=$2`,
     [req.params.callSid, req.attorney.client_token]
   ).catch(() => ({ rows: [] }));
   if (!rows.length || !rows[0].recording_url) return res.status(404).end();
@@ -13209,6 +13691,61 @@ async function initDb() {
         created_at       TIMESTAMPTZ DEFAULT NOW()
       )
     `);
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS intakeai_court_reminders (
+        id                   SERIAL PRIMARY KEY,
+        reminder_token       TEXT UNIQUE NOT NULL,
+        client_token         TEXT NOT NULL,
+        attorney_token       TEXT NOT NULL,
+        lead_token           TEXT,
+        client_first_name    TEXT NOT NULL,
+        client_last_name     TEXT NOT NULL,
+        phone                TEXT NOT NULL,
+        court_date           DATE NOT NULL,
+        court_time           TEXT NOT NULL,
+        courthouse_name      TEXT NOT NULL,
+        courthouse_address   TEXT NOT NULL,
+        timezone             TEXT DEFAULT 'America/Chicago',
+        status               TEXT DEFAULT 'pending',
+        confirmation_answer  TEXT,
+        confirmation_channel TEXT,
+        attempt_count        INTEGER DEFAULT 0,
+        first_attempt_at     TIMESTAMPTZ,
+        second_attempt_at    TIMESTAMPTZ,
+        confirmed_at         TIMESTAMPTZ,
+        escalated_at         TIMESTAMPTZ,
+        google_event_id      TEXT,
+        created_by           TEXT,
+        created_at           TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS intakeai_court_reminder_calls (
+        id               SERIAL PRIMARY KEY,
+        reminder_token   TEXT NOT NULL,
+        attempt_number   INTEGER NOT NULL,
+        call_sid         TEXT UNIQUE,
+        answered_by      TEXT,
+        outcome          TEXT,
+        recording_url    TEXT,
+        recording_sid    TEXT,
+        duration_seconds INTEGER DEFAULT 0,
+        transcript_text  TEXT,
+        created_at       TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS intakeai_court_reminder_texts (
+        id             SERIAL PRIMARY KEY,
+        reminder_token TEXT NOT NULL,
+        direction      TEXT NOT NULL DEFAULT 'outbound',
+        to_number      TEXT,
+        from_number    TEXT,
+        body           TEXT,
+        purpose        TEXT,
+        created_at     TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
     console.log('DB: all Brantvale tables ready');
     await ensureAnalysisColumns();
     await dbPool.query(`
@@ -13710,6 +14247,95 @@ async function sendDailyBatch({ limit = 100 } = {}) {
   return { sent, total: firms.length };
 }
 
+// Resolves a wall-clock date+time in an arbitrary IANA timezone to the
+// correct UTC instant, via Intl rather than a fixed offset so DST is handled
+// correctly. Used for both the noon-trigger calculation below and the
+// Google Calendar event write (a naive `new Date(dateStr+'T'+timeStr)` is
+// parsed as the SERVER's local time, not the firm's timezone — wrong
+// instant for any firm not in the server's own zone).
+function zonedDateTimeToUTC(dateStr, hour, minute, timezone) {
+  const [y, mo, da] = dateStr.split('-').map(Number);
+  const guess = new Date(Date.UTC(y, mo - 1, da, hour, minute, 0));
+  const parts  = new Intl.DateTimeFormat('en-US', { timeZone: timezone || 'America/Chicago', hour: 'numeric', minute: 'numeric', hour12: false }).formatToParts(guess);
+  const tzHour = parseInt(parts.find(p => p.type === 'hour').value, 10) % 24;
+  const tzMin  = parseInt(parts.find(p => p.type === 'minute').value, 10);
+  const diffMinutes = (hour * 60 + minute) - (tzHour * 60 + tzMin);
+  return new Date(guess.getTime() + diffMinutes * 60000);
+}
+
+// "Noon, the day before court_date" in the reminder's own timezone.
+function courtReminderNoonTrigger(courtDate, timezone) {
+  const d = new Date(courtDate);
+  d.setUTCDate(d.getUTCDate() - 1);
+  const dateStr = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+  return zonedDateTimeToUTC(dateStr, 12, 0, timezone);
+}
+
+// Places one outbound attempt and records it — shared by the first launch
+// and the 2h retry in runCourtReminderScheduler below.
+async function launchCourtReminderCall(reminder, attemptNumber) {
+  const twimlUrl = `${APP_URL}/api/phone/court-call-twiml?reminderToken=${encodeURIComponent(reminder.reminder_token)}&attempt=${attemptNumber}`;
+  const { ok, sid } = await placeOutboundCall(reminder.phone, {
+    url: twimlUrl,
+    statusCallbackUrl: `${APP_URL}/api/phone/court-call-status`,
+    recordingCallbackUrl: `${APP_URL}/api/phone/court-recording-ready`,
+  });
+  if (!ok || !sid) {
+    console.error(`[court-reminder] attempt ${attemptNumber} failed to place for reminder_token=${reminder.reminder_token}`);
+    return;
+  }
+  await dbPool.query(
+    `INSERT INTO intakeai_court_reminder_calls (reminder_token, attempt_number, call_sid) VALUES ($1,$2,$3)`,
+    [reminder.reminder_token, attemptNumber, sid]
+  );
+  const setClause = attemptNumber === 1
+    ? `status='awaiting_confirmation', attempt_count=1, first_attempt_at=NOW()`
+    : `attempt_count=2, second_attempt_at=NOW()`;
+  await dbPool.query(`UPDATE intakeai_court_reminders SET ${setClause} WHERE reminder_token=$1`, [reminder.reminder_token]);
+}
+
+// Runs every 10 min from startScheduler: launches the first call at noon the
+// day before court (per-row, in the reminder's own timezone), retries once
+// 2h after an unconfirmed attempt 1, and escalates to the attorney 30 min
+// after an unconfirmed attempt 2. Checking a per-row trigger time on every
+// tick (rather than a precise per-timezone cron) is simple, idempotent, and
+// self-healing if the server was briefly down — same style as the existing
+// SLA/escalation jobs below.
+async function runCourtReminderScheduler() {
+  if (!dbPool) return;
+
+  const { rows: pending } = await dbPool.query(
+    `SELECT * FROM intakeai_court_reminders WHERE status='pending' AND court_date >= CURRENT_DATE`
+  ).catch(() => ({ rows: [] }));
+  for (const r of pending) {
+    try {
+      if (Date.now() < courtReminderNoonTrigger(r.court_date, r.timezone).getTime()) continue;
+      await launchCourtReminderCall(r, 1);
+    } catch (e) { console.error('[court-reminder-scheduler] launch error:', e.message); }
+  }
+
+  const { rows: retry } = await dbPool.query(
+    `SELECT * FROM intakeai_court_reminders WHERE status='awaiting_confirmation' AND attempt_count=1
+     AND first_attempt_at <= NOW() - INTERVAL '2 hours'`
+  ).catch(() => ({ rows: [] }));
+  for (const r of retry) {
+    try { await launchCourtReminderCall(r, 2); } catch (e) { console.error('[court-reminder-scheduler] retry error:', e.message); }
+  }
+
+  const { rows: stale } = await dbPool.query(
+    `SELECT * FROM intakeai_court_reminders WHERE status='awaiting_confirmation' AND attempt_count=2
+     AND second_attempt_at <= NOW() - INTERVAL '30 minutes'`
+  ).catch(() => ({ rows: [] }));
+  for (const r of stale) {
+    try {
+      const fullName = `${r.client_first_name} ${r.client_last_name}`.trim() || 'the client';
+      await escalateCourtReminder(r.reminder_token,
+        `Two attempts made to reach ${fullName} at ${r.phone} about their court date — no confirmation received. Needs escalation.`,
+        { markStatus: 'escalated' });
+    } catch (e) { console.error('[court-reminder-scheduler] escalation error:', e.message); }
+  }
+}
+
 function startScheduler() {
   if (!dbPool) {
     console.log('Scheduler: DATABASE_URL not set — worldwide outreach disabled');
@@ -13755,6 +14381,10 @@ function startScheduler() {
   // Hot lead alert engine — every 15 min, alerts on high-score leads going cold
   setInterval(() => { runHotLeadAlerts().catch(console.error); }, 15 * 60 * 1000);
   setTimeout(() => { runHotLeadAlerts().catch(console.error); }, 180_000); // 3 min after startup
+
+  // Court reminder calls — every 10 min: launch, retry, escalate (see fn doc)
+  setInterval(() => { runCourtReminderScheduler().catch(console.error); }, 10 * 60 * 1000);
+  setTimeout(() => { runCourtReminderScheduler().catch(console.error); }, 45_000);
 
   console.log('Scheduler: worldwide outreach engine started');
 }
