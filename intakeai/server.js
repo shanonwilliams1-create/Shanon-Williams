@@ -3918,11 +3918,11 @@ function setupStreamWss(wss) {
     // filter can turn genuinely unusable audio into a real answer — the
     // honest fix at that point is to tell the caller, not keep guessing.
     // Resets to 0 on any segment that's actually accepted, so a call that's
-    // merely noisy for a few seconds doesn't trip this. `noiseNudgeGiven`
-    // caps it at one ask per call — if turning the TV down doesn't help,
-    // repeating the request would just be nagging, not useful.
+    // merely noisy for a few seconds doesn't trip this. `noiseNudgeCount`
+    // tracks the escalation: ask, ask again, then give up on voice entirely
+    // — see handleNoiseStrike() below.
     let noiseStrikes = 0;
-    let noiseNudgeGiven = false;
+    let noiseNudgeCount = 0;
 
     const log = (msg) => console.log(`[stream:${(callSid || '??????').slice(-6)}] ${msg}`);
 
@@ -4051,9 +4051,9 @@ function setupStreamWss(wss) {
           // off — speak() would technically survive that, but it'd feel rude.
           if ((lowConfidence || speakerMismatch) && t) {
             noiseStrikes++;
-            if (noiseStrikes >= NOISE_STRIKE_THRESHOLD && !noiseNudgeGiven && !speaking && !processing) {
-              log(`background noise threshold hit (${NOISE_STRIKE_THRESHOLD} rejected segments) — asking caller to reduce it`);
-              await speakNoiseNudge();
+            if (noiseStrikes >= NOISE_STRIKE_THRESHOLD && noiseNudgeCount < 3 && !speaking && !processing) {
+              log(`background noise threshold hit (${NOISE_STRIKE_THRESHOLD} rejected segments, nudge #${noiseNudgeCount + 1})`);
+              await handleNoiseStrike();
             }
           }
 
@@ -4194,14 +4194,17 @@ function setupStreamWss(wss) {
     // silent caller still gets re-prompted and, after repeated silence, the
     // same graceful hangup-with-SMS everyone else gets.
     //
-    // 10s was too tight in practice — a live call showed a caller pausing to
-    // compose an answer to "why are you calling" (a question that takes a
-    // moment to put into words) getting cut in on with "I didn't catch that"
-    // twice before they gave up. 20s still bounds a truly abandoned call to
-    // about the same total dead-air time the original bug had (~80s across 4
-    // rounds, vs. 85s of silence with no re-prompt at all), but gives a real
-    // caller room to think before treating their pause as a non-answer.
-    const SILENCE_TIMEOUT_MS = 20000;
+    // Was 20000 (and 10000 before that). 10s was too tight in practice — a
+    // live call showed a caller pausing to compose an answer to "why are you
+    // calling" getting cut in on with "I didn't catch that" twice before they
+    // gave up, so it was doubled to 20s to give real thinking time. But 20s
+    // of dead air on a phone call reads as "the call dropped" to someone who
+    // isn't expecting a pause — a real first-time caller is far more likely
+    // to just hang up than wait it out, which is worse than an occasional
+    // early reprompt. Deliberately reverted to 10s on that basis; if a live
+    // call reproduces the original mid-thought cutoff, that's the tradeoff
+    // being made here, not a regression nobody noticed.
+    const SILENCE_TIMEOUT_MS = 10000;
 
     const speak = async (text) => {
       if (!streamSid || !text || ws.readyState !== 1) return;
@@ -4335,16 +4338,47 @@ function setupStreamWss(wss) {
     };
 
     // Shared by both noise-detection paths (the strike counter in the message
-    // handler, and the silence watchdog below): tell the caller directly that
-    // background noise is the problem, rather than leaving them to guess why
-    // Rachel keeps not responding. Asks once per call — see noiseNudgeGiven.
-    const speakNoiseNudge = async () => {
-      noiseNudgeGiven = true;
+    // handler, and the silence watchdog below): escalating response to
+    // genuinely unusable audio. First ask names the problem directly. If it's
+    // STILL happening, ask once more rather than assume the first ask didn't
+    // register. If it's happening a third time, voice clearly isn't working
+    // for this call — stop trying and fall back to text instead of looping
+    // forever, the same way the existing silence escalation (emptyCount >= 4)
+    // gives up and texts after repeated silence. Two asks, not four, though:
+    // a caller actively fighting background noise the whole call is more
+    // likely to just hang up than one who's merely gone quiet once.
+    const handleNoiseStrike = async () => {
+      if (noiseNudgeCount >= 3) return; // already gave up and closed the call
       noiseStrikes = 0;
+      noiseNudgeCount++;
+
+      if (noiseNudgeCount === 1) {
+        await speak(P(session,
+          "Sorry, I'm having trouble hearing you clearly over some background noise — would you mind turning down the TV, or moving somewhere a little quieter?",
+          "Disculpe, estoy teniendo dificultad para escucharle bien por el ruido de fondo — ¿le importaría bajar el volumen del televisor, o moverse a un lugar más tranquilo?"
+        ));
+        return;
+      }
+      if (noiseNudgeCount === 2) {
+        await speak(P(session,
+          "I'm still having a hard time hearing you over the background noise — is there any way to bring it down a little more on your end?",
+          "Todavía tengo dificultad para escucharle por el ruido de fondo — ¿hay alguna forma de bajarlo un poco más de su lado?"
+        ));
+        return;
+      }
+
+      // Third strike: give up on voice, fall back to text, end the call —
+      // mirrors the emptyCount>=4 escalation in processStreamIntake exactly.
+      log('noise strikes exhausted after 2 nudges — falling back to SMS and ending the call');
       await speak(P(session,
-        "Sorry, I'm having trouble hearing you clearly over some background noise — would you mind turning down the TV, or moving somewhere a little quieter?",
-        "Disculpe, estoy teniendo dificultad para escucharle bien por el ruido de fondo — ¿le importaría bajar el volumen del televisor, o moverse a un lugar más tranquilo?"
+        "No problem — I'll send you a text instead to confirm your details. Thanks for calling, and we'll be in touch.",
+        "No hay problema — le enviaré un mensaje de texto para confirmar sus datos. Gracias por llamar, y nos pondremos en contacto."
       ));
+      if (session) {
+        sendPostCallSms(session.phone, fullName(session), session.email || '', session.firmName, session).catch(() => {});
+        phoneSessions.delete(callSid);
+      }
+      if (ws.readyState === 1) ws.close();
     };
 
     // Arms (or re-arms) the silence watchdog. Called every time Rachel finishes
@@ -4366,9 +4400,9 @@ function setupStreamWss(wss) {
         // board, background noise — not true silence — is almost certainly
         // why nothing usable came through. Say so instead of the generic "I
         // didn't catch that", which would be actively misleading here.
-        if (noiseStrikes > 0 && !noiseNudgeGiven) {
-          log(`silence watchdog fired after ${SILENCE_TIMEOUT_MS}ms with noise strikes pending — flagging background noise`);
-          try { await speakNoiseNudge(); } finally { processing = false; }
+        if (noiseStrikes > 0 && noiseNudgeCount < 3) {
+          log(`silence watchdog fired after ${SILENCE_TIMEOUT_MS}ms with noise strikes pending (nudge #${noiseNudgeCount + 1})`);
+          try { await handleNoiseStrike(); } finally { processing = false; }
           return;
         }
         log(`silence watchdog fired after ${SILENCE_TIMEOUT_MS}ms — no Deepgram activity at all`);
