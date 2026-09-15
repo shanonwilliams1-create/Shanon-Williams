@@ -875,6 +875,21 @@ function phoneLinkDigits(phone) {
   return digits ? `+${digits}` : '';
 }
 
+// "Bulletproof" HTML-email button: a plain inline-styled <a> (background,
+// padding, border-radius all set via CSS on the anchor itself) renders fine
+// in most clients, but Gmail's mobile apps are inconsistent about honoring
+// CSS on <a> tags specifically — reported live as the button's colored,
+// padded box just not showing up, leaving only the emoji visible (looked
+// like stray dots). A table <td> reliably keeps its background across
+// virtually every client, including ones that strip <a> styling, so the
+// color/shape lives on the cell (both the bgcolor attribute AND the CSS
+// property, for older + newer renderers) with the link just sitting inside
+// it — link text/color still needs its own style since some clients apply
+// their own default link color/underline over anything else.
+function emailButton(url, color, label) {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="display:inline-table;margin:0 12px 12px 0;border-collapse:separate"><tr><td bgcolor="${color}" align="center" valign="middle" style="background-color:${color};border-radius:10px"><a href="${url}" target="_blank" style="display:inline-block;padding:12px 20px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:14px;font-weight:600;line-height:1;color:#ffffff;text-decoration:none;border-radius:10px">${label}</a></td></tr></table>`;
+}
+
 function buildLeadAlertEmail({ lead, attorney, APP }) {
   const claimUrl  = `${APP}/claim/${lead.lead_token}/${attorney.attorney_token}`;
   const callUrl   = `tel:${phoneLinkDigits(lead.phone)}`;
@@ -936,14 +951,14 @@ function buildLeadAlertEmail({ lead, attorney, APP }) {
       ${lead.preferred_contact ? `<tr><td style="padding:8px 0;color:#e97316;vertical-align:top;font-weight:600">Best Contact</td><td style="padding:8px 0;color:#111827;font-weight:600">${lead.preferred_contact}</td></tr>` : ''}
       ${lead.preferred_attorney ? `<tr><td style="padding:8px 0;color:#6b7280">Requested</td><td style="padding:8px 0;color:#7c3aed;font-weight:500">Requested ${lead.preferred_attorney} specifically</td></tr>` : ''}
     </table>
+    <div style="margin-top:24px">
+      ${lead.phone ? emailButton(callUrl, '#16a34a', '📞 Call Client') : ''}
+      ${lead.phone ? emailButton(smsUrl, '#2563eb', '💬 Text Client') : ''}
+      ${emailButton(claimUrl, '#7c3aed', '✅ Claim This Lead')}
+    </div>
+    <p style="margin-top:8px;font-size:12px;color:#9ca3af">Claiming stops escalation — the lead is yours. <a href="${APP}/attorney/dashboard" style="color:#7c3aed">View dashboard →</a></p>
     ${reasoningBlock}
     <p style="margin-top:24px;margin-bottom:0;font-size:11px;color:#c4b5fd">Alert sent ${inFirmTime(lead, Date.now())} · Ref ${(lead.lead_token || claimUrl).slice(-6)}</p>
-    <div style="margin-top:8px">
-      ${lead.phone ? `<a href="${callUrl}" style="display:inline-block;background:#16a34a;color:white;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px;margin:0 12px 12px 0">📞 Call Client</a>` : ''}
-      ${lead.phone ? `<a href="${smsUrl}" style="display:inline-block;background:#2563eb;color:white;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px;margin:0 12px 12px 0">💬 Text Client</a>` : ''}
-      <a href="${claimUrl}" style="display:inline-block;background:#7c3aed;color:white;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px;margin:0 12px 12px 0">✅ Claim This Lead</a>
-    </div>
-    <p style="margin-top:20px;font-size:12px;color:#9ca3af">Claiming stops escalation — the lead is yours. <a href="${APP}/attorney/dashboard" style="color:#7c3aed">View dashboard →</a></p>
   </div>
 </div>
 </body></html>`;
