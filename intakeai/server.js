@@ -758,7 +758,7 @@ async function fetchRecentCorrections(clientToken) {
 }
 
 async function reasonCaller({ speech, firmName, firmRules, corrections, attorneys }) {
-  if (!anthropic || !speech) return null;
+  if (!ANTHROPIC_KEY || !speech) return null;
   const rulesCtx = buildRulesContext(firmRules || []);
   const corrCtx  = (corrections || []).length > 0
     ? `\nRECENT STAFF CORRECTIONS (the AI got these wrong before — learn from them):\n${corrections.map(c => `  • ${c.correction}`).join('\n')}`
@@ -775,7 +775,9 @@ CALLER SAID: "${speech.substring(0, 1200)}"
 Reason through this intake. Return only the JSON.`;
 
   try {
-    const msg = await anthropic.messages.create({
+    const ai = await import('@anthropic-ai/sdk');
+    const client = new ai.default({ apiKey: ANTHROPIC_KEY });
+    const msg = await client.messages.create({
       model: CLAUDE_MODEL,
       max_tokens: 900,
       system: REASONING_SYSTEM_PROMPT,
@@ -4355,14 +4357,30 @@ function setupStreamWss(wss) {
         if (!listening || processing || !session || ws.readyState !== 1) return; // caller already talking, or call over
         processing = true;
         listening  = false;
-        // A confirmed speaker mismatch no longer resets this timer (see the
-        // diarization block above), so if it fires WITH noise strikes on the
-        // board, background noise — not true silence — is almost certainly
-        // why nothing usable came through. Say so instead of the generic "I
-        // didn't catch that", which would be actively misleading here.
+        // If repeated rejected-noise segments are on the board, that — not
+        // true silence — is almost certainly why nothing usable came
+        // through. Say so instead of the generic "I didn't catch that",
+        // which would be actively misleading here.
         if (noiseStrikes > 0 && noiseNudgeCount < 3) {
           log(`silence watchdog fired after ${SILENCE_TIMEOUT_MS}ms with noise strikes pending (nudge #${noiseNudgeCount + 1})`);
           try { await handleNoiseStrike(); } finally { processing = false; }
+          return;
+        }
+        // A barge-in (or any is_final segment) can land content in
+        // pendingTranscript without Deepgram ever sending speech_final for
+        // that utterance — endpointing just never closes it out, e.g. the
+        // caller trails off after a short word. The normal flush only
+        // happens on speech_final (see the message handler above), so that
+        // content would otherwise sit there and get silently thrown away
+        // here, with the caller's real answer replaced by a generic "I
+        // didn't catch that" — confirmed on a live call where a barged-in
+        // "Yes." never got processed and the watchdog reprompted as if
+        // nothing had been said at all. Flush it instead of discarding it.
+        if (pendingTranscript.trim()) {
+          const speech = pendingTranscript.trim();
+          pendingTranscript = '';
+          log(`silence watchdog fired after ${SILENCE_TIMEOUT_MS}ms — flushing pending transcript instead of treating as empty: "${speech.slice(0, 40)}"`);
+          try { await handleSpeech(speech); } finally { processing = false; }
           return;
         }
         log(`silence watchdog fired after ${SILENCE_TIMEOUT_MS}ms — no Deepgram activity at all`);
@@ -4385,6 +4403,27 @@ function setupStreamWss(wss) {
           const paramFrom   = msg.start?.customParameters?.from || '';
           const callerPhone = paramFrom || from || callerRegistry.get(callSid)?.phone || '';
           log(`started from ${callerPhone || 'unknown'} [src=${paramFrom ? 'param' : from ? 'qs' : callerPhone ? 'registry' : 'none'}]${resume ? ` [resume=${resume}]` : ''}`);
+
+          // Start recording — fire-and-forget, doesn't block the call. Fired
+          // here rather than at the inbound webhook: the stream only reaches
+          // this 'start' event once Twilio has actually connected the call,
+          // so it's genuinely in-progress by now — see the comment at the
+          // old call site (search "Recording used to be started here").
+          if (callSid && TWILIO_SID && TWILIO_TOKEN) {
+            const recAuth = Buffer.from(`${TWILIO_SID}:${TWILIO_TOKEN}`).toString('base64');
+            fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Calls/${callSid}/Recordings.json`, {
+              method: 'POST',
+              headers: { 'Authorization': `Basic ${recAuth}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+              body: new URLSearchParams({
+                RecordingStatusCallback: `${APP_URL}/api/phone/recording-ready`,
+                RecordingStatusCallbackMethod: 'POST',
+                RecordingStatusCallbackEvent: 'completed',
+              }).toString(),
+            }).then(r => {
+              if (!r.ok) r.text().then(t => console.warn(`[rec] start failed ${r.status}: ${t.slice(0,200)}`));
+              else console.log(`[rec] started sid=...${callSid.slice(-6)}`);
+            }).catch(e => console.warn('[rec] start error:', e.message));
+          }
 
           // Same treatment for the client token, and for the same reason: the URL
           // query string is not reliably handed to the socket. Without a token the
@@ -6288,7 +6327,9 @@ async function predictGatherItems(caseRecord) {
       && `Additional Info: ${JSON.stringify(caseRecord.import_meta)}`,
   ].filter(Boolean).join('\n');
 
-  const resp = await anthropic.messages.create({
+  const ai = await import('@anthropic-ai/sdk');
+  const client = new ai.default({ apiKey: ANTHROPIC_KEY });
+  const resp = await client.messages.create({
     model: CLAUDE_MODEL,
     max_tokens: 1500,
     system: GATHER_PREDICT_PROMPT,
@@ -6658,22 +6699,15 @@ app.post('/api/phone/inbound', async (req, res) => {
     }
   }
 
-  // Start recording the full call (fire-and-forget — never blocks Twilio webhook)
-  if (callSid && TWILIO_SID && TWILIO_TOKEN) {
-    const recAuth = Buffer.from(`${TWILIO_SID}:${TWILIO_TOKEN}`).toString('base64');
-    fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Calls/${callSid}/Recordings.json`, {
-      method: 'POST',
-      headers: { 'Authorization': `Basic ${recAuth}`, 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        RecordingStatusCallback: `${APP_URL}/api/phone/recording-ready`,
-        RecordingStatusCallbackMethod: 'POST',
-        RecordingStatusCallbackEvent: 'completed',
-      }).toString(),
-    }).then(r => {
-      if (!r.ok) r.text().then(t => console.warn(`[rec] start failed ${r.status}: ${t.slice(0,200)}`));
-      else console.log(`[rec] started sid=...${callSid.slice(-6)}`);
-    }).catch(e => console.warn('[rec] start error:', e.message));
-  }
+  // Recording used to be started here, fire-and-forget, the instant this
+  // webhook was received — but that's the earliest possible moment, before
+  // any TwiML has even been returned to answer the call. Twilio's Recordings
+  // API needs the call to be in-progress, and at this point it's still very
+  // likely just ringing — that race is what error 21220 "Requested resource
+  // is not eligible for recording" meant, confirmed failing on every recent
+  // call. Moved to the media stream's 'start' event below (search
+  // "[rec] start"), which only fires once Twilio has actually connected the
+  // call — real proof it's in-progress, not a guessed delay.
 
   // ── Media Streams path: Deepgram STT + ElevenLabs TTS over WebSocket ──
   if (DEEPGRAM_API_KEY && ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID) {
@@ -9254,7 +9288,7 @@ function buildRulesContext(rules) {
 }
 
 async function scoreIntakeDecision({ clientToken, callerSummary, proposedDecision, practiceArea, urgency }) {
-  if (!anthropic) return { score: 75, reasoning: 'AI unavailable', missing_info: '', flags: [], review_needed: false };
+  if (!ANTHROPIC_KEY) return { score: 75, reasoning: 'AI unavailable', missing_info: '', flags: [], review_needed: false };
   const rules = await loadFirmRules(clientToken);
   const rulesCtx = buildRulesContext(rules);
 
@@ -9276,7 +9310,9 @@ Respond with ONLY valid JSON, no markdown fences:
 Score guide: 90+ very confident | 70-89 confident | 50-69 uncertain | <50 low confidence.`;
 
   try {
-    const msg = await anthropic.messages.create({
+    const ai = await import('@anthropic-ai/sdk');
+    const client = new ai.default({ apiKey: ANTHROPIC_KEY });
+    const msg = await client.messages.create({
       model: CLAUDE_MODEL,
       max_tokens: 300,
       messages: [{ role: 'user', content: prompt }],
@@ -20345,7 +20381,9 @@ app.post('/api/firm/email/compose', requireAttorneyAuth, async (req, res) => {
   const { purpose, tone = 'professional', firm_name, attorney_name } = req.body || {};
   if (!purpose) return res.status(400).json({ error: 'purpose required' });
   try {
-    const resp = await anthropic.messages.create({
+    const ai = await import('@anthropic-ai/sdk');
+    const client = new ai.default({ apiKey: ANTHROPIC_KEY });
+    const resp = await client.messages.create({
       model: CLAUDE_MODEL,
       max_tokens: 800,
       system: `You are a legal marketing copywriter. Draft concise, professional outreach emails for law firms.
@@ -20617,7 +20655,9 @@ async function hunterVerify(email) {
 // AI-personalized prospect email
 async function composeProspectEmail({ prospect, firmContext, purpose }) {
   if (!ANTHROPIC_KEY) throw new Error('AI not configured');
-  const resp = await anthropic.messages.create({
+  const ai = await import('@anthropic-ai/sdk');
+  const client = new ai.default({ apiKey: ANTHROPIC_KEY });
+  const resp = await client.messages.create({
     model: CLAUDE_MODEL,
     max_tokens: 600,
     system: `You write short, personalized B2B outreach emails from a law firm technology company.
@@ -21704,7 +21744,7 @@ async function detectDuplicates(leadToken, clientToken, leadData) {
     if (!conditions.length) return;
 
     const { rows: candidates } = await dbPool.query(`
-      SELECT lead_token, name, phone, email, state, case_type, created_at
+      SELECT lead_token, name, phone, email, caller_state, case_type, created_at
       FROM intakeai_leads
       WHERE client_token=$1 AND lead_token!=$2
         AND COALESCE(status,'') != 'archived'
@@ -26083,6 +26123,11 @@ async function ensureMaxMemoryTable() {
       created_at     TIMESTAMPTZ DEFAULT NOW()
     )
   `);
+  // CREATE TABLE IF NOT EXISTS is a no-op on an already-existing table, even
+  // one predating this column — this table existed before attorney_token was
+  // added, so the index below failed every startup with "column
+  // attorney_token does not exist" until backfilled explicitly.
+  await dbPool.query(`ALTER TABLE max_memories ADD COLUMN IF NOT EXISTS attorney_token TEXT`).catch(() => {});
   await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_max_memories_atty ON max_memories(attorney_token)`);
 }
 
