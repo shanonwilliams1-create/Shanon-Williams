@@ -3894,13 +3894,20 @@ async function processStreamIntake(session, speech, callSid) {
       // check lives here so a plain, everyday intake call actually gets offered
       // scheduling when the firm has it turned on, confirmed missing on a live
       // test call that completed normally without ever being asked.
+      // processStreamIntake is a standalone top-level function, not a closure
+      // inside the WebSocket connection handler — it has no access to that
+      // handler's local `log` helper. Using it here threw a bare
+      // ReferenceError ("log is not defined"), caught by this try/catch
+      // BEFORE the appt_booking_enabled check below ever ran — silently
+      // disabling this whole feature regardless of the add-on's actual
+      // state, confirmed on a live call. console.log directly instead.
       if (session.clientToken && dbPool) {
         try {
           const { rows } = await dbPool.query(
             `SELECT appt_booking_enabled FROM intakeai_clients WHERE client_token=$1`,
             [session.clientToken]
           );
-          log(`appt-booking check: client_token=${session.clientToken} row_found=${!!rows[0]} enabled=${rows[0]?.appt_booking_enabled}`);
+          console.log(`[stream:${(callSid || '??????').slice(-6)}] appt-booking check: client_token=${session.clientToken} row_found=${!!rows[0]} enabled=${rows[0]?.appt_booking_enabled}`);
           if (rows[0]?.appt_booking_enabled) {
             session.phase = 'appt_offer';
             return { text: P(session,
@@ -3910,7 +3917,7 @@ async function processStreamIntake(session, speech, callSid) {
           }
         } catch (e) { console.error('[appt] booking-enabled lookup error:', e.message); }
       } else {
-        log(`appt-booking check: skipped — clientToken=${session.clientToken || '(none)'} dbPool=${!!dbPool}`);
+        console.log(`[stream:${(callSid || '??????').slice(-6)}] appt-booking check: skipped — clientToken=${session.clientToken || '(none)'} dbPool=${!!dbPool}`);
       }
       return await streamCompleteShell(session, callSid);
     }
