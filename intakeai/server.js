@@ -3900,6 +3900,7 @@ async function processStreamIntake(session, speech, callSid) {
             `SELECT appt_booking_enabled FROM intakeai_clients WHERE client_token=$1`,
             [session.clientToken]
           );
+          log(`appt-booking check: client_token=${session.clientToken} row_found=${!!rows[0]} enabled=${rows[0]?.appt_booking_enabled}`);
           if (rows[0]?.appt_booking_enabled) {
             session.phase = 'appt_offer';
             return { text: P(session,
@@ -3908,6 +3909,8 @@ async function processStreamIntake(session, speech, callSid) {
             )};
           }
         } catch (e) { console.error('[appt] booking-enabled lookup error:', e.message); }
+      } else {
+        log(`appt-booking check: skipped — clientToken=${session.clientToken || '(none)'} dbPool=${!!dbPool}`);
       }
       return await streamCompleteShell(session, callSid);
     }
@@ -25321,6 +25324,45 @@ async function backfillClaimedLeadAttorneyStatus() {
   if (rowCount) console.log(`[backfill] attorney_status set on ${rowCount} previously-claimed lead(s)`);
 }
 
+// One-time cleanup: repeated onboarding/testing left 7 duplicate attorney
+// rows sharing OWNER_PHONE, each under a different client_token — confirmed
+// on every single test call this session via the "8 matching rows"
+// owner-phone-lookup log line, which is exactly what made the
+// appointment-booking add-on look like it wasn't saving: it was saving
+// fine, just to a different client_token than whichever one the phone call
+// happened to resolve to.
+//
+// The row to KEEP is identified by email, not by "has a bypass_code" (an
+// earlier version of this used that heuristic — wrong, since the account
+// actually configured today with calendar sync + the booking toggle,
+// williamsshanon365@gmail.com, does NOT have a bypass_code set; that
+// version would have deleted today's real config and kept the old unused
+// row instead). Explicitly refuses to guess: if no row matches this email,
+// it does nothing and logs a warning rather than picking one.
+const KEEP_OWNER_ATTORNEY_EMAIL = 'williamsshanon365@gmail.com';
+async function cleanupDuplicateOwnerAttorneys() {
+  if (!dbPool) return;
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT id, attorney_token, email FROM intakeai_attorneys
+       WHERE right(regexp_replace(phone, '\\D', '', 'g'), 10) = right(regexp_replace($1, '\\D', '', 'g'), 10)
+       ORDER BY id ASC`,
+      [OWNER_PHONE]
+    );
+    if (rows.length < 2) return;
+    const keep = rows.find(r => (r.email || '').trim().toLowerCase() === KEEP_OWNER_ATTORNEY_EMAIL);
+    if (!keep) {
+      console.warn(`[cleanup] skipped — no attorney row among ${rows.length} candidates for phone ${OWNER_PHONE} matches ${KEEP_OWNER_ATTORNEY_EMAIL}; not guessing which to keep (candidates: ${rows.map(r => `id=${r.id}/${r.email||'(no email)'}`).join(', ')})`);
+      return;
+    }
+    const dupes = rows.filter(r => r.attorney_token !== keep.attorney_token);
+    const dupeTokens = dupes.map(d => d.attorney_token);
+    await dbPool.query(`DELETE FROM intakeai_attorney_accounts WHERE attorney_token = ANY($1)`, [dupeTokens]).catch(() => {});
+    const { rowCount } = await dbPool.query(`DELETE FROM intakeai_attorneys WHERE attorney_token = ANY($1)`, [dupeTokens]);
+    console.log(`[cleanup] kept attorney id=${keep.id} (${keep.email}) for phone ${OWNER_PHONE}, removed ${rowCount} duplicate(s): ${dupes.map(d => `id=${d.id}`).join(', ')}`);
+  } catch (e) { console.error('[cleanup] duplicate attorney cleanup error:', e.message); }
+}
+
 async function scoreLeadWithAI(leadToken, clientToken, leadData) {
   if (!ANTHROPIC_KEY || !dbPool || !leadToken || !clientToken) return;
   try {
@@ -34226,6 +34268,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureDuplicatesTable())
     .then(() => ensureLeadScoringTable())
     .then(() => backfillClaimedLeadAttorneyStatus())
+    .then(() => cleanupDuplicateOwnerAttorneys())
     .then(() => ensureQuoteLeadsTable())
     .then(() => ensureHotLeadAlertTables())
     .then(() => ensureMaxMemoryTable())
