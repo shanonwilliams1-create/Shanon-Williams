@@ -675,7 +675,9 @@ export default function AttorneyDashboard() {
   const [myOOO, setMyOOO]                     = useState([]);
   const [availFetched, setAvailFetched]        = useState(false);
   const [availSaving, setAvailSaving]          = useState(false);
-  const [availDraft, setAvailDraft]            = useState({ accepting_leads: true, daily_lead_cap: '', timezone: 'America/New_York', working_hours: [] });
+  const [availDraft, setAvailDraft]            = useState({ accepting_leads: true, daily_lead_cap: '', timezone: 'America/New_York', working_hours: [], calendar_url: '' });
+  const [calTesting, setCalTesting]            = useState(false);
+  const [calTestResult, setCalTestResult]      = useState(null); // { ok, error?, eventCount?, upcoming? }
   const [oooDraft, setOooDraft]                = useState({ start_date: '', end_date: '', reason: '', backup_attorney: '' });
   const [oooSaving, setOooSaving]              = useState(false);
   // Admin fleet view
@@ -4033,15 +4035,32 @@ export default function AttorneyDashboard() {
       setMyAvailability(data.availability);
       setMyOOO(data.ooo || []);
       setAvailFetched(true);
-      if (data.availability) {
-        setAvailDraft({
+      // calendar_url is top-level (it lives on a different table server-side),
+      // not nested under data.availability — set it regardless of whether an
+      // availability row exists yet, so a brand-new attorney whose calendar_url
+      // was set during onboarding still sees it here.
+      setAvailDraft(prev => ({
+        ...prev,
+        ...(data.availability ? {
           accepting_leads: data.availability.accepting_leads !== false,
           daily_lead_cap:  data.availability.daily_lead_cap ?? '',
           timezone:        data.availability.timezone || 'America/New_York',
           working_hours:   data.availability.working_hours || [],
-        });
-      }
+        } : {}),
+        calendar_url: data.calendar_url || '',
+      }));
     } catch { /* silent */ }
+  };
+
+  const testCalendarConnection = async () => {
+    setCalTesting(true);
+    setCalTestResult(null);
+    try {
+      const res  = await fetch('/api/attorney/calendar-test', { credentials: 'include' });
+      const data = await res.json();
+      setCalTestResult(data);
+    } catch { setCalTestResult({ ok: false, error: 'Request failed' }); }
+    finally { setCalTesting(false); }
   };
 
   const saveAvailability = async () => {
@@ -4052,6 +4071,7 @@ export default function AttorneyDashboard() {
         daily_lead_cap:  availDraft.daily_lead_cap !== '' ? parseInt(availDraft.daily_lead_cap) : null,
         timezone:        availDraft.timezone,
         working_hours:   availDraft.working_hours,
+        calendar_url:    availDraft.calendar_url,
       };
       const res  = await fetch('/api/attorney/availability', {
         method: 'PUT', credentials: 'include',
@@ -4060,6 +4080,7 @@ export default function AttorneyDashboard() {
       });
       const data = await res.json();
       if (data.availability) setMyAvailability(data.availability);
+      setCalTestResult(null); // stale result from before this save no longer applies
     } catch { /* silent */ } finally { setAvailSaving(false); }
   };
 
@@ -15403,6 +15424,49 @@ export default function AttorneyDashboard() {
                             className="mt-4 flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-sm font-bold px-5 py-2 rounded-xl transition-colors">
                             {availSaving ? <Loader size={12} className="animate-spin" /> : null} Save Settings
                           </button>
+                        </div>
+
+                        {/* Calendar sync */}
+                        <div className="bg-white rounded-2xl border border-gray-200 p-5">
+                          <p className="text-sm font-bold text-gray-900 mb-1">Calendar Sync</p>
+                          <p className="text-xs text-gray-400 mb-4">
+                            Paste your calendar's iCal feed URL so Rachel and Alex can see real busy/free times and offer actual open slots when scheduling. Works with Google Calendar, Outlook, Apple Calendar, and most others.
+                          </p>
+                          <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1 block">iCal / ICS Feed URL</label>
+                          <input type="text" value={availDraft.calendar_url}
+                            onChange={e => setAvailDraft(p => ({ ...p, calendar_url: e.target.value }))}
+                            placeholder="https://calendar.google.com/calendar/ical/.../basic.ics"
+                            className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-300" />
+                          <div className="flex items-center gap-2 mt-3">
+                            <button onClick={saveAvailability} disabled={availSaving}
+                              className="flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-sm font-bold px-5 py-2 rounded-xl transition-colors">
+                              {availSaving ? <Loader size={12} className="animate-spin" /> : null} Save
+                            </button>
+                            <button onClick={testCalendarConnection} disabled={calTesting || !availDraft.calendar_url}
+                              className="flex items-center gap-1.5 bg-gray-100 hover:bg-gray-200 disabled:opacity-40 text-gray-700 text-sm font-semibold px-5 py-2 rounded-xl transition-colors">
+                              {calTesting ? <Loader size={12} className="animate-spin" /> : null} Test Connection
+                            </button>
+                          </div>
+                          {calTestResult && (
+                            calTestResult.ok ? (
+                              <div className="mt-3 bg-green-50 border border-green-100 rounded-xl p-3">
+                                <p className="text-sm font-semibold text-green-700">✓ Connected — found {calTestResult.eventCount} upcoming event{calTestResult.eventCount === 1 ? '' : 's'}</p>
+                                {calTestResult.upcoming?.length > 0 && (
+                                  <div className="mt-2 space-y-1">
+                                    {calTestResult.upcoming.map((e, i) => (
+                                      <p key={i} className="text-xs text-green-600">
+                                        {e.summary || '(no title)'} — {new Date(e.start).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                                      </p>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <div className="mt-3 bg-red-50 border border-red-100 rounded-xl p-3">
+                                <p className="text-sm font-semibold text-red-700">✗ {calTestResult.error}</p>
+                              </div>
+                            )
+                          )}
                         </div>
 
                         {/* OOO blocks */}

@@ -15462,7 +15462,7 @@ app.get('/api/attorney/availability', requireAttorneyAuth, async (req, res) => {
   const at = req.attorney.attorney_token;
   if (!dbPool) return res.json({ availability: null, ooo: [] });
   try {
-    const [avail, ooo] = await Promise.all([
+    const [avail, ooo, atty] = await Promise.all([
       dbPool.query(
         `SELECT * FROM intakeai_attorney_availability WHERE attorney_token=$1 AND client_token=$2`,
         [at, ct]
@@ -15472,8 +15472,20 @@ app.get('/api/attorney/availability', requireAttorneyAuth, async (req, res) => {
          AND end_date >= CURRENT_DATE ORDER BY start_date ASC`,
         [at, ct]
       ),
+      // calendar_url lives on intakeai_attorneys, not intakeai_attorney_availability —
+      // a different table for a setting that conceptually belongs with the rest of
+      // availability. Folded into this same response so the dashboard has one place
+      // to manage it, rather than a separate endpoint nobody would think to look for.
+      dbPool.query(
+        `SELECT calendar_url FROM intakeai_attorneys WHERE attorney_token=$1 AND client_token=$2`,
+        [at, ct]
+      ),
     ]);
-    res.json({ availability: avail.rows[0] || null, ooo: ooo.rows });
+    res.json({
+      availability: avail.rows[0] || null,
+      ooo: ooo.rows,
+      calendar_url: atty.rows[0]?.calendar_url || '',
+    });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -15481,28 +15493,73 @@ app.put('/api/attorney/availability', requireAttorneyAuth, async (req, res) => {
   const ct = req.attorney.client_token;
   const at = req.attorney.attorney_token;
   if (!dbPool) return res.status(503).json({ error: 'no database' });
-  const { working_hours, timezone, daily_lead_cap, accepting_leads } = req.body || {};
+  const { working_hours, timezone, daily_lead_cap, accepting_leads, calendar_url } = req.body || {};
+  try {
+    const [{ rows }] = await Promise.all([
+      dbPool.query(
+        `INSERT INTO intakeai_attorney_availability
+           (attorney_token, client_token, working_hours, timezone, daily_lead_cap, accepting_leads, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,NOW())
+         ON CONFLICT (attorney_token, client_token) DO UPDATE SET
+           working_hours   = EXCLUDED.working_hours,
+           timezone        = EXCLUDED.timezone,
+           daily_lead_cap  = EXCLUDED.daily_lead_cap,
+           accepting_leads = EXCLUDED.accepting_leads,
+           updated_at      = NOW()
+         RETURNING *`,
+        [at, ct,
+         working_hours ? JSON.stringify(working_hours) : null,
+         timezone || 'America/New_York',
+         daily_lead_cap ?? null,
+         accepting_leads !== false]
+      ),
+      dbPool.query(
+        `UPDATE intakeai_attorneys SET calendar_url=$1 WHERE attorney_token=$2 AND client_token=$3`,
+        [(calendar_url || '').trim() || null, at, ct]
+      ),
+    ]);
+    logAuditReq(req, 'availability_updated', `attorney:${at}`, `accepting:${accepting_leads}`);
+    res.json({ availability: rows[0], calendar_url: (calendar_url || '').trim() });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/attorney/calendar-test — fetch the attorney's OWN saved calendar_url
+// and confirm it's actually reachable/parseable before they rely on it for
+// real appointment scheduling. Doesn't take a URL in the query string on
+// purpose — testing an arbitrary attorney-supplied URL server-side (SSRF)
+// is exactly the kind of request this avoids; it only ever fetches the URL
+// this attorney already saved for themselves.
+app.get('/api/attorney/calendar-test', requireAttorneyAuth, async (req, res) => {
+  const ct = req.attorney.client_token;
+  const at = req.attorney.attorney_token;
+  if (!dbPool) return res.status(503).json({ error: 'no database' });
   try {
     const { rows } = await dbPool.query(
-      `INSERT INTO intakeai_attorney_availability
-         (attorney_token, client_token, working_hours, timezone, daily_lead_cap, accepting_leads, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,NOW())
-       ON CONFLICT (attorney_token, client_token) DO UPDATE SET
-         working_hours   = EXCLUDED.working_hours,
-         timezone        = EXCLUDED.timezone,
-         daily_lead_cap  = EXCLUDED.daily_lead_cap,
-         accepting_leads = EXCLUDED.accepting_leads,
-         updated_at      = NOW()
-       RETURNING *`,
-      [at, ct,
-       working_hours ? JSON.stringify(working_hours) : null,
-       timezone || 'America/New_York',
-       daily_lead_cap ?? null,
-       accepting_leads !== false]
+      `SELECT calendar_url FROM intakeai_attorneys WHERE attorney_token=$1 AND client_token=$2`,
+      [at, ct]
     );
-    logAuditReq(req, 'availability_updated', `attorney:${at}`, `accepting:${accepting_leads}`);
-    res.json({ availability: rows[0] });
-  } catch (e) { res.status(500).json({ error: e.message }); }
+    const url = rows[0]?.calendar_url;
+    if (!url) return res.status(400).json({ ok: false, error: 'No calendar URL saved yet' });
+    const r = await fetch(url, {
+      headers: { 'User-Agent': 'IntakeAI-Calendar/1.0' },
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!r.ok) return res.json({ ok: false, error: `Calendar returned HTTP ${r.status} — check the URL is correct and still shared` });
+    const ical = await r.text();
+    if (!ical.includes('BEGIN:VCALENDAR')) {
+      return res.json({ ok: false, error: 'That URL did not return a valid calendar feed (no BEGIN:VCALENDAR found)' });
+    }
+    const events = parseIcalEvents(ical);
+    const now = new Date();
+    const upcoming = events.filter(e => e.end > now).sort((a, b) => a.start - b.start).slice(0, 3);
+    res.json({
+      ok: true,
+      eventCount: events.length,
+      upcoming: upcoming.map(e => ({ summary: e.summary, start: e.start, end: e.end })),
+    });
+  } catch (e) {
+    res.json({ ok: false, error: e.name === 'TimeoutError' ? 'Calendar took too long to respond' : e.message });
+  }
 });
 
 // OOO blocks
