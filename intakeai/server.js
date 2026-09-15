@@ -3911,6 +3911,18 @@ function setupStreamWss(wss) {
     // caller has been asked something directly (SMS consent, the resumed
     // prompt), their reply is a much safer signal to lock onto.
     let greetingInFlight = true;
+    // Counts consecutive rejected segments (low-confidence audio, or a
+    // confirmed speaker mismatch) that had real content — i.e. Deepgram
+    // heard SOMETHING but it wasn't usable. A high-noise environment (TV,
+    // other people) racks these up even after the fixes above, because no
+    // filter can turn genuinely unusable audio into a real answer — the
+    // honest fix at that point is to tell the caller, not keep guessing.
+    // Resets to 0 on any segment that's actually accepted, so a call that's
+    // merely noisy for a few seconds doesn't trip this. `noiseNudgeGiven`
+    // caps it at one ask per call — if turning the TV down doesn't help,
+    // repeating the request would just be nagging, not useful.
+    let noiseStrikes = 0;
+    let noiseNudgeGiven = false;
 
     const log = (msg) => console.log(`[stream:${(callSid || '??????').slice(-6)}] ${msg}`);
 
@@ -4015,6 +4027,26 @@ function setupStreamWss(wss) {
           if (lowConfidence && t) log(`ignoring low-confidence transcript (${confidence.toFixed(2)}): "${t.slice(0, 40)}"`);
           if (speakerMismatch && t) log(`ignoring speaker mismatch (speaker ${segmentSpeaker} != primary ${primarySpeakerId}): "${t.slice(0, 40)}"`);
 
+          // Background-noise nudge: repeated real-but-unusable audio is the
+          // signature of a noisy room, not a transcription bug — no amount of
+          // filter-tuning turns garbled audio into a real answer, so past a
+          // point the right move is to say so, not keep silently re-asking.
+          // Only fires while she's actually waiting on an answer (not mid-
+          // sentence, not already formulating a reply) so it doesn't cut her
+          // off — speak() would technically survive that, but it'd feel rude.
+          if ((lowConfidence || speakerMismatch) && t) {
+            noiseStrikes++;
+            if (noiseStrikes >= NOISE_STRIKE_THRESHOLD && !noiseNudgeGiven && !speaking && !processing) {
+              noiseNudgeGiven = true;
+              noiseStrikes = 0;
+              log(`background noise threshold hit (${NOISE_STRIKE_THRESHOLD} rejected segments) — asking caller to reduce it`);
+              await speak(P(session,
+                "Sorry, I'm having trouble hearing you clearly over some background noise — would you mind turning down the TV, or moving somewhere a little quieter?",
+                "Disculpe, estoy teniendo dificultad para escucharle bien por el ruido de fondo — ¿le importaría bajar el volumen del televisor, o moverse a un lugar más tranquilo?"
+              ));
+            }
+          }
+
           if (!selfEcho && !lowConfidence && !speakerMismatch) {
             // ── Barge-in ──────────────────────────────────────────────────────
             // Fire on a CONFIDENT, finalized segment (is_final) of at least two
@@ -4070,6 +4102,11 @@ function setupStreamWss(wss) {
             const isFiller = /^(uh+|um+|hm+|erm+|ah+|oh+|mm+)\.?$/i.test(t);
             if (t && msg.is_final && !isFiller) {
               pendingTranscript += (pendingTranscript ? ' ' : '') + t;
+              // A real segment got through cleanly — whatever noise caused
+              // earlier rejections isn't blocking things right now, so don't
+              // let stale strikes from a rough patch earlier in the call
+              // trigger the noise nudge on unrelated later trouble.
+              noiseStrikes = 0;
               // Lock the caller's speaker id — but only off a segment that is
               // ITSELF a clean, recognized yes/no (saidYes/saidNo), not just
               // "whichever segment happens to arrive first". A live call in a
@@ -4125,6 +4162,12 @@ function setupStreamWss(wss) {
     // layer, not a complete fix — the diarization speaker lock above (see
     // `primarySpeakerId`) is what catches loud/clear background speech.
     const MIN_CONFIDENCE = 0.6;
+
+    // How many rejected-with-real-content segments in a row before Rachel
+    // proactively names the noise instead of silently keep re-asking. Low
+    // enough to catch a genuinely noisy room within one exchange or two, high
+    // enough that a couple of ordinary low-confidence blips don't trigger it.
+    const NOISE_STRIKE_THRESHOLD = 3;
 
     // Direct-connect code tuning — see the `dtmf` handler below.
     const DTMF_CODE_LEN         = 2;
