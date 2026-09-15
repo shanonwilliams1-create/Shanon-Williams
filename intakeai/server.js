@@ -3898,23 +3898,28 @@ function setupStreamWss(wss) {
     let bargeRequested = false;      // set the moment caller speech is detected mid-speak
     let speakStartAt = 0;            // ms; a short guard so her own onset can't self-trigger
     let currentPhrase = '';          // Rachel's current line, normalized, space-padded — to reject her own echo
-    let primarySpeakerId = null;     // Deepgram diarization speaker id locked to THE CALLER — see below
-    // True until the opening line (greeting, or the resume line after a missed
-    // transfer) has gone out. That line is a one-way announcement, not a
-    // question — nothing has been elicited from the caller yet, so any speech
-    // Deepgram hears during it (barge-in included) is just as likely to be a
-    // bystander/TV/room noise as the caller. A live call confirmed exactly
-    // this: a barge-in on the greeting ("Shannon was three days old then")
-    // locked primarySpeakerId to a background voice, and every real answer
-    // the actual caller gave for the rest of the call — including "I need a
-    // contract signed" — was then discarded as a speaker mismatch. Once the
-    // caller has been asked something directly (SMS consent, the resumed
-    // prompt), their reply is a much safer signal to lock onto.
-    let greetingInFlight = true;
-    // Counts consecutive rejected segments (low-confidence audio, or a
-    // confirmed speaker mismatch) that had real content — i.e. Deepgram
-    // heard SOMETHING but it wasn't usable. A high-noise environment (TV,
-    // other people) racks these up even after the fixes above, because no
+    // Deepgram diarization-based speaker-lock (primarySpeakerId, greetingInFlight)
+    // was tried and removed. Three separate attempts to make it safe — lock
+    // timing, content-based lock triggers, tightening what counts as a
+    // mismatch — each failed on a live call in a NEW way, and the last one
+    // was the worst: a caller's own "Yes." (a single word — too little audio
+    // for a reliable voiceprint) locked one speaker id, and Deepgram then
+    // diarized the SAME caller's later, fully on-topic answers ("A criminal
+    // matter.", repeated three times, then "No. There's not.") under a
+    // DIFFERENT id — every one of them discarded as "not the caller" until
+    // the call gave up and ended early having captured nothing. A TV doesn't
+    // produce coherent, on-topic answers to Rachel's exact questions on
+    // repeat; that was the real caller the whole time. Per-word diarization
+    // on 8kHz telephony audio, especially for short utterances, just isn't
+    // stable enough to safely reject content on — the failure mode (silently
+    // discarding a real caller's real answer) is worse than the problem it
+    // was meant to solve (occasional background crosstalk in the transcript).
+    // Confidence-based filtering (MIN_CONFIDENCE, below) carries no equivalent
+    // risk — a low Deepgram confidence score doesn't discard a clear answer.
+    //
+    // Counts consecutive rejected segments (low-confidence audio) that had
+    // real content — i.e. Deepgram heard SOMETHING but it wasn't usable. A
+    // high-noise environment (TV, other people) racks these up, because no
     // filter can turn genuinely unusable audio into a real answer — the
     // honest fix at that point is to tell the caller, not keep guessing.
     // Resets to 0 on any segment that's actually accepted, so a call that's
@@ -3946,10 +3951,9 @@ function setupStreamWss(wss) {
         // interim_results is ON for barge-in: we need the caller's first words
         // while Rachel is still talking, not only at the endpoint.
         smart_format: 'true', endpointing: '700', interim_results: 'true',
-        // Per-word speaker id (msg.channel.alternatives[0].words[].speaker),
-        // stable for the life of this connection — used below to lock onto
-        // the caller and filter out TV/background-voice crosstalk.
-        diarize_model: 'latest',
+        // diarize_model (per-word speaker id) used to be set here, to lock onto
+        // the caller and filter out background voices — removed; see the
+        // comment near noiseStrikes above for why it wasn't safe to keep.
       });
       const dg = new WsClient(`wss://api.deepgram.com/v1/listen?${params}`, {
         headers: { Authorization: `Token ${DEEPGRAM_API_KEY}` },
@@ -3964,50 +3968,16 @@ function setupStreamWss(wss) {
           const confidence = msg.channel?.alternatives?.[0]?.confidence;
           const lowConfidence = msg.is_final && typeof confidence === 'number' && confidence < MIN_CONFIDENCE;
 
-          // ── Diarization speaker lock ─────────────────────────────────────────
-          // Deepgram tags each word with a speaker id (diarize_model=latest, set
-          // above), stable for the life of this call's connection. The first
-          // segment WE ACCEPT as real content locks in which speaker id is THE
-          // CALLER; every later segment attributed to a different speaker — a TV,
-          // someone else talking near the phone — is filtered out exactly like a
-          // low-confidence guess: no transcript, no barge-in. Majority vote across
-          // the segment's own words, since a segment can occasionally straddle a
-          // speaker change. `null` (no diarization data yet, or a fully-filtered
-          // segment) means "unknown" and is never treated as a mismatch — this
-          // fails open, same posture as every other filter here. Computed up here
-          // (rather than below, where it used to live) because the silence
-          // watchdog reset right below needs it too.
-          const segWords = msg.channel?.alternatives?.[0]?.words || [];
-          let segmentSpeaker = null;
-          if (segWords.length) {
-            const counts = new Map();
-            for (const w of segWords) {
-              if (typeof w.speaker !== 'number') continue;
-              counts.set(w.speaker, (counts.get(w.speaker) || 0) + 1);
-            }
-            let best = -1;
-            for (const [id, n] of counts) if (n > best) { best = n; segmentSpeaker = id; }
-          }
-          const speakerMismatch = msg.is_final && segmentSpeaker != null
-            && primarySpeakerId != null && segmentSpeaker !== primarySpeakerId;
-
-          // Any real content from the caller means they're actively talking —
-          // defer the silence watchdog so it can't fire mid-sentence on a longer
-          // answer, interim or final. Deliberately NOT gated on confidence —
-          // even uncertain audio is activity, not silence, and a caller who's
-          // just mumbling or has a bad line still deserves the full window.
-          // A CONFIRMED speaker mismatch is different: once primarySpeakerId is
-          // locked, that's not "uncertain whether it's the caller" — it's a
-          // positive signal this ISN'T them (a TV, someone else in the room).
-          // Before this exclusion, continuous background chatter reset the
-          // watchdog forever (any transcript counted, rejected or not), so a
-          // chatty TV meant Rachel would NEVER time out waiting on an actual
-          // silent caller — confirmed on a live call where she went quiet for
-          // nearly a minute with the TV going the whole time. Excluding
-          // confirmed mismatches makes the watchdog what it's supposed to be:
-          // time since the CALLER last did anything, not time since Deepgram
-          // last transcribed anything in the room.
-          if (t && !speakerMismatch) resetSilenceWatchdog();
+          // Any real content at all means the caller is actively talking —
+          // defer the silence watchdog so it can't fire mid-sentence on a
+          // longer answer, interim or final. Deliberately NOT gated on
+          // confidence — even uncertain audio is activity, not silence, and a
+          // caller who's just mumbling or has a bad line still deserves the
+          // full window. (A diarization-based exclusion for confirmed
+          // background voices used to live here; removed along with the
+          // whole speaker-lock mechanism — see the comment near
+          // noiseStrikes above for why.)
+          if (t) resetSilenceWatchdog();
 
           // ── Self-echo rejection ─────────────────────────────────────────────
           // STT runs while Rachel is talking (that is what enables barge-in), so
@@ -4040,7 +4010,6 @@ function setupStreamWss(wss) {
           // ordinary background silence, and logging every one of those drowns
           // out the cases that actually matter for debugging.
           if (lowConfidence && t) log(`ignoring low-confidence transcript (${confidence.toFixed(2)}): "${t.slice(0, 40)}"`);
-          if (speakerMismatch && t) log(`ignoring speaker mismatch (speaker ${segmentSpeaker} != primary ${primarySpeakerId}): "${t.slice(0, 40)}"`);
 
           // Background-noise nudge: repeated real-but-unusable audio is the
           // signature of a noisy room, not a transcription bug — no amount of
@@ -4049,7 +4018,7 @@ function setupStreamWss(wss) {
           // Only fires while she's actually waiting on an answer (not mid-
           // sentence, not already formulating a reply) so it doesn't cut her
           // off — speak() would technically survive that, but it'd feel rude.
-          if ((lowConfidence || speakerMismatch) && t) {
+          if (lowConfidence && t) {
             noiseStrikes++;
             if (noiseStrikes >= NOISE_STRIKE_THRESHOLD && noiseNudgeCount < 3 && !speaking && !processing) {
               log(`background noise threshold hit (${NOISE_STRIKE_THRESHOLD} rejected segments, nudge #${noiseNudgeCount + 1})`);
@@ -4057,7 +4026,7 @@ function setupStreamWss(wss) {
             }
           }
 
-          if (!selfEcho && !lowConfidence && !speakerMismatch) {
+          if (!selfEcho && !lowConfidence) {
             // ── Barge-in ──────────────────────────────────────────────────────
             // Fire on a CONFIDENT, finalized segment (is_final) of at least two
             // words past a short onset guard. This used to also fire on bare
@@ -4077,13 +4046,7 @@ function setupStreamWss(wss) {
             // or "no" (saidYes/saidNo — the same parser the intake steps use)
             // is decisive on its own, and making the caller wait for a second
             // word before Rachel even stops talking means she talks over their
-            // answer instead of hearing it. It's also the moment that matters
-            // most for the diarization lock (see greetingInFlight above): the
-            // caller's first clear yes/no is the most reliable single signal
-            // for "this is the caller's voice", so letting it barge in — rather
-            // than getting buried under the rest of whatever Rachel was still
-            // saying — is what lets the lock land on the right speaker instead
-            // of the next thing Deepgram happens to hear.
+            // answer instead of hearing it.
             if (speaking && !bargeRequested && msg.is_final
                 && (words.length >= BARGE_MIN_WORDS || saidYes(t) || saidNo(t))
                 && (Date.now() - speakStartAt) > BARGE_GUARD_MS) {
@@ -4117,26 +4080,6 @@ function setupStreamWss(wss) {
               // let stale strikes from a rough patch earlier in the call
               // trigger the noise nudge on unrelated later trouble.
               noiseStrikes = 0;
-              // Lock the caller's speaker id — but only off a segment that is
-              // ITSELF a clean, recognized yes/no (saidYes/saidNo), not just
-              // "whichever segment happens to arrive first". A live call in a
-              // room with the TV on showed why timing alone isn't enough:
-              // greetingInFlight stops the lock from landing on the greeting's
-              // background noise, but the TV is still the loudest, most
-              // continuous thing in the room, so it can just as easily be the
-              // very NEXT accepted segment after the greeting — and once it's
-              // locked in, the caller's real answer gets silently discarded as
-              // a "mismatch" for the rest of the call (confirmed: Rachel
-              // re-asked the SMS-consent question and then never processed the
-              // real answer to it). A television is not going to happen to say
-              // a bare "yes" or "no" at the exact moment Rachel asked one; the
-              // actual caller almost certainly will. Requiring that match
-              // makes the lock a content signal, not a timing one.
-              if (primarySpeakerId == null && segmentSpeaker != null && !greetingInFlight
-                  && (saidYes(t) || saidNo(t))) {
-                primarySpeakerId = segmentSpeaker;
-                log(`primary speaker locked: ${primarySpeakerId} (from "${t.slice(0, 40)}")`);
-              }
             }
           }
 
@@ -4168,16 +4111,18 @@ function setupStreamWss(wss) {
     // what triggered "He's drinking in." and "Yeah. I've done them yesterday. At
     // the Dollar Store." — both real, unrelated conversation, confirmed from a
     // live call), so this alone won't catch loud/clear background speech — only
-    // mumbled or distant audio the model itself is uncertain about. It's a first
-    // layer, not a complete fix — the diarization speaker lock above (see
-    // `primarySpeakerId`) is what catches loud/clear background speech.
+    // mumbled or distant audio the model itself is uncertain about. A
+    // diarization-based speaker lock was tried as a second layer on top of
+    // this and removed — see the comment near noiseStrikes above for why.
+    // Loud/clear background speech that isn't filtered here still reaches the
+    // transcript; there is currently no second layer catching it.
     const MIN_CONFIDENCE = 0.6;
 
     // How many rejected-with-real-content segments in a row before Rachel
-    // proactively names the noise instead of silently keep re-asking. Low
-    // enough to catch a genuinely noisy room within one exchange or two, high
-    // enough that a couple of ordinary low-confidence blips don't trigger it.
-    const NOISE_STRIKE_THRESHOLD = 3;
+    // proactively names the noise instead of silently keep re-asking. Was 3 —
+    // a live call showed that too sensitive, flagging noise off a couple of
+    // ordinary rejected segments rather than sustained real trouble.
+    const NOISE_STRIKE_THRESHOLD = 5;
 
     // Direct-connect code tuning — see the `dtmf` handler below.
     const DTMF_CODE_LEN         = 2;
@@ -4450,7 +4395,6 @@ function setupStreamWss(wss) {
               session.phase = 'appt_pref';
               dgWs = initDeepgram();
               await speak(attorneyUnavailableLine(session));
-              greetingInFlight = false;
               if (!dgReady) await new Promise(r => setTimeout(r, 500));
               listening = true;
               return;
@@ -4584,7 +4528,6 @@ function setupStreamWss(wss) {
           dgWs = initDeepgram();
 
           await speak(shellGreeting(session));
-          greetingInFlight = false;
           if (!dgReady) await new Promise(r => setTimeout(r, 500));
           listening = true;
         }
