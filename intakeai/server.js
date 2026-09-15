@@ -3454,6 +3454,46 @@ async function dialAttorneyFromStream(callSid, atty, session) {
   }
 }
 
+// Last line of defense when background noise has defeated every attempt to
+// hear the caller (see handleNoiseStrike's third strike): capturing the
+// lead is the actual job, so don't just hang up — redirect the live call
+// to a real voicemail recording instead, same REST-API technique
+// dialAttorneyFromStream uses to break out of the media stream (POSTing new
+// TwiML to the call replaces whatever it was doing, including an active
+// <Connect><Stream>; Twilio tears the WebSocket down on its own once that
+// takes effect). Feeds the SAME /api/phone/recording-complete webhook the
+// voicemail dashboard tab already reads from — this was previously only
+// reachable from an unhandled crash in /api/phone/inbound, never from a
+// real, intentional call-flow branch.
+async function sendCallerToVoicemail(callSid, session) {
+  if (!TWILIO_SID || !TWILIO_TOKEN || !callSid) return false;
+  const qs = new URLSearchParams({
+    phone: session?.phone       || '',
+    name:  fullName(session)    || '',
+    token: session?.clientToken || '',
+    voice: session?.voice       || VOICE_FEMALE,
+  }).toString();
+  const action = escapeXmlAttr(`${APP_URL}/api/phone/recording-complete?${qs}`);
+  const xml = `<Response><Record maxLength="120" timeout="5" action="${action}" method="POST" playBeep="true"/><Hangup/></Response>`;
+  try {
+    const auth = Buffer.from(`${TWILIO_SID}:${TWILIO_TOKEN}`).toString('base64');
+    const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Calls/${callSid}.json`, {
+      method:  'POST',
+      headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body:    new URLSearchParams({ Twiml: xml }).toString(),
+    });
+    if (!r.ok) {
+      console.error(`[stream] voicemail redirect failed ${r.status}: ${(await r.text()).slice(0, 200)}`);
+      return false;
+    }
+    console.log(`[stream] routing to voicemail after tone`);
+    return true;
+  } catch (e) {
+    console.error('[stream] voicemail redirect error:', e.message);
+    return false;
+  }
+}
+
 // §7 + §8 — close the call, save the lead, fire the text.
 //
 // NOTHING HERE IS AWAITED. The caller is the only party waiting in real time.
@@ -4329,18 +4369,27 @@ function setupStreamWss(wss) {
         return;
       }
 
-      // Third strike: give up on voice, fall back to text, end the call —
-      // mirrors the emptyCount>=4 escalation in processStreamIntake exactly.
-      log('noise strikes exhausted after 2 nudges — falling back to SMS and ending the call');
+      // Third strike: give up on voice — background noise has defeated
+      // every attempt to hear this caller. Capturing the lead is the actual
+      // job here, so don't just hang up: text them to confirm details AND
+      // route the live call to a real voicemail recording, so whatever
+      // they were trying to say still gets captured somewhere, even though
+      // Rachel herself never understood a word of it.
+      log('noise strikes exhausted after 2 nudges — texting and routing to voicemail');
       await speak(P(session,
-        "No problem — I'll send you a text instead to confirm your details. Thanks for calling, and we'll be in touch.",
-        "No hay problema — le enviaré un mensaje de texto para confirmar sus datos. Gracias por llamar, y nos pondremos en contacto."
+        "No problem — I'll text you to confirm your details. Please leave a message after the tone and we'll get back to you as soon as possible.",
+        "No hay problema — le enviaré un mensaje de texto para confirmar sus datos. Por favor deje un mensaje después del tono y nos pondremos en contacto lo antes posible."
       ));
+      let routedToVoicemail = false;
       if (session) {
         sendPostCallSms(session.phone, fullName(session), session.email || '', session.firmName, session).catch(() => {});
+        routedToVoicemail = await sendCallerToVoicemail(callSid, session);
         phoneSessions.delete(callSid);
       }
-      if (ws.readyState === 1) ws.close();
+      // Twilio tears the WebSocket down on its own once the voicemail
+      // redirect takes effect (same as a transfer) — only close it here if
+      // the redirect itself never went through.
+      if (!routedToVoicemail && ws.readyState === 1) ws.close();
     };
 
     // Arms (or re-arms) the silence watchdog. Called every time Rachel finishes
@@ -7289,12 +7338,30 @@ app.post('/api/phone/recording-ready', async (req, res) => {
       `SELECT client_token, caller_phone, name, case_type FROM intakeai_leads WHERE call_sid=$1 LIMIT 1`, [callSid]
     ).catch(() => ({ rows: [] }));
     const lead = leadRows[0] || {};
+
+    // Recordings shouldn't depend on a lead having been saved — plenty of
+    // calls end without one (hang-up mid-intake, caller declines to
+    // continue) but Twilio still records and reports on them, and the
+    // dashboard showed those with a blank number. intakeai_call_log is
+    // written unconditionally at the very start of every call, so it's a
+    // reliable fallback for caller_phone/client_token when there's no lead.
+    let callerPhone = lead.caller_phone || null;
+    let clientToken = lead.client_token || null;
+    if (!callerPhone || !clientToken) {
+      const { rows: logRows } = await dbPool.query(
+        `SELECT client_token, caller_phone FROM intakeai_call_log WHERE call_sid=$1 LIMIT 1`, [callSid]
+      ).catch(() => ({ rows: [] }));
+      const logRow = logRows[0] || {};
+      callerPhone = callerPhone || logRow.caller_phone || null;
+      clientToken = clientToken || logRow.client_token || null;
+    }
+
     await dbPool.query(
       `INSERT INTO intakeai_call_recordings
        (call_sid, client_token, caller_phone, caller_name, case_type, recording_url, recording_sid, duration_seconds)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
        ON CONFLICT (call_sid) DO UPDATE SET recording_url=$6, recording_sid=$7, duration_seconds=$8`,
-      [callSid, lead.client_token||null, lead.caller_phone||null, lead.name||null,
+      [callSid, clientToken, callerPhone, lead.name||null,
        lead.case_type||null, mp3Url, recordingSid, duration]
     );
     console.log(`[rec] saved callSid=...${callSid.slice(-6)} duration=${duration}s`);
