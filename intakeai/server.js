@@ -10929,6 +10929,18 @@ app.get('/api/attorney/me', requireAttorneyAuth, async (req, res) => {
   res.json({ ...req.attorney, firmName: firm.firm_name, plan: firm.plan, subscriptionStatus: firm.subscription_status, trialEndsAt: firm.trial_ends_at, isOwner });
 });
 
+// PATCH /api/attorney/me — self-service contact number. Needed because
+// there was previously no way for an attorney to set/correct their own
+// phone after invite — and court-reminder escalation texts go to whichever
+// number is on file here for the assigned attorney.
+app.patch('/api/attorney/me', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const { phone } = req.body || {};
+  if (!phone || !phone.trim()) return res.status(400).json({ error: 'Phone required' });
+  await dbPool.query(`UPDATE intakeai_attorneys SET phone=$1 WHERE attorney_token=$2`, [phone.trim(), req.attorney.attorney_token]);
+  res.json({ ok: true, phone: phone.trim() });
+});
+
 // GET /api/attorney/phone-settings — Rachel phone config for this firm
 app.get('/api/attorney/phone-settings', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });

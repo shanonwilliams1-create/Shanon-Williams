@@ -689,6 +689,10 @@ export default function AttorneyDashboard() {
   const [availFleetLoading, setAvailFleetLoading] = useState(false);
   const [availView, setAvailView]              = useState('fleet'); // 'fleet' | 'mine'
   const WEEKDAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  // null until the attorney edits it — displays attorney.phone until then, so
+  // no separate load-sync effect is needed for this one field.
+  const [myPhoneDraft, setMyPhoneDraft]        = useState(null);
+  const [myPhoneSaving, setMyPhoneSaving]      = useState(false);
 
   // Court Reminders
   const [courtReminders, setCourtReminders]         = useState([]);
@@ -4110,6 +4114,23 @@ export default function AttorneyDashboard() {
       if (data.availability) setMyAvailability(data.availability);
       setCalTestResult(null); // stale result from before this save no longer applies
     } catch { /* silent */ } finally { setAvailSaving(false); }
+  };
+
+  const saveMyPhone = async () => {
+    const phone = (myPhoneDraft ?? attorney?.phone ?? '').trim();
+    if (!phone) return;
+    setMyPhoneSaving(true);
+    try {
+      const res = await fetch('/api/attorney/me', {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone }),
+      });
+      if (res.ok) {
+        setAttorney(p => (p ? { ...p, phone } : p));
+        setEnterpriseAttorneys(prev => prev.map(a => a.attorney_token === attorney?.attorney_token ? { ...a, phone } : a));
+      }
+    } catch { /* silent */ } finally { setMyPhoneSaving(false); }
   };
 
   const fetchCourtReminders = async () => {
@@ -15471,6 +15492,21 @@ export default function AttorneyDashboard() {
                     {/* ── My settings ── */}
                     {(availView === 'mine' || !attorney?.is_firm_admin) && (
                       <div className="space-y-4">
+                        {/* Contact number — texts (lead alerts, court-reminder escalations) go here */}
+                        <div className="bg-white rounded-2xl border border-gray-200 p-5">
+                          <p className="text-sm font-bold text-gray-900 mb-1">Contact Number</p>
+                          <p className="text-xs text-gray-400 mb-3">Where lead alerts and court-reminder escalation texts are sent.</p>
+                          <div className="flex items-center gap-2">
+                            <input value={myPhoneDraft ?? attorney?.phone ?? ''} onChange={e => setMyPhoneDraft(e.target.value)}
+                              placeholder="(555) 555-5555"
+                              className="flex-1 border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-300" />
+                            <button onClick={saveMyPhone} disabled={myPhoneSaving}
+                              className="flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-sm font-bold px-4 py-2 rounded-xl transition-colors">
+                              {myPhoneSaving ? <Loader size={12} className="animate-spin" /> : null} Save
+                            </button>
+                          </div>
+                        </div>
+
                         {/* Accepting leads toggle + daily cap */}
                         <div className="bg-white rounded-2xl border border-gray-200 p-5 space-y-4">
                           <p className="text-sm font-bold text-gray-900">Lead Reception</p>
