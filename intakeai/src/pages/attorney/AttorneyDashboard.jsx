@@ -15827,7 +15827,7 @@ export default function AttorneyDashboard() {
                                 <div>
                                   <p className="text-sm font-bold text-gray-900">{r.client_first_name} {r.client_last_name}</p>
                                   <p className="text-xs text-gray-400 mt-0.5">
-                                    {new Date(r.court_date + 'T12:00:00').toLocaleDateString()} at {r.court_time} · {r.courthouse_name} · {r.attorney_name || 'Unassigned'}
+                                    {new Date(String(r.court_date).slice(0, 10) + 'T12:00:00').toLocaleDateString()} at {r.court_time} · {r.courthouse_name} · {r.attorney_name || 'Unassigned'}
                                   </p>
                                 </div>
                                 <div className="flex items-center gap-3">
