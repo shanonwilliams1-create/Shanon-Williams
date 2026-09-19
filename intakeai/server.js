@@ -6127,6 +6127,24 @@ app.get('/api/twilio-errors', async (req, res) => {
   }
 });
 
+// Fetch last 5 outbound SMS with their real delivery status/error code —
+// sendSMS() only returns true/false, this is the one place to see WHY a
+// text didn't land (temporary diagnostic, same unauthenticated debug style
+// as /api/twilio-errors above; safe to remove once compliance is settled).
+app.get('/api/twilio-messages', async (req, res) => {
+  if (!TWILIO_SID || !TWILIO_TOKEN) return res.status(500).json({ error: 'No Twilio creds' });
+  try {
+    const data = await twilioRequest('GET', `/2010-04-01/Accounts/${TWILIO_SID}/Messages.json?PageSize=5`, null);
+    const messages = (data.messages || []).map(m => ({
+      to: m.to, from: m.from, status: m.status, error_code: m.error_code, error_message: m.error_message,
+      date_sent: m.date_sent, body: (m.body || '').slice(0, 60),
+    }));
+    res.json({ messages });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // Simple test endpoint — answers calls with a plain voice message to verify Twilio connectivity
 app.post('/api/phone/test', (req, res) => {
   res.type('text/xml').send(
