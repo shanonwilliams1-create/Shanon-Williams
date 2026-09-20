@@ -7578,7 +7578,11 @@ app.post('/api/sms/inbound', async (req, res) => {
     ).catch(e => console.error('[sms/inbound] log error:', e.message));
 
     const emailMatch = body.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
-    const remainder   = emailMatch ? body.replace(emailMatch[0], '').trim() : body;
+    // Strip the email, then any delimiter left dangling where it used to sit
+    // (e.g. "John Smith - car accident - john@x.com" -> "John Smith - car accident").
+    const remainder = emailMatch
+      ? body.replace(emailMatch[0], '').trim().replace(/^[-–—,]\s*/, '').replace(/[-–—,]\s*$/, '').trim()
+      : body;
     const isNonAnswer = /^(uh+|um+|hm+|erm+|ah+|oh+|mm+|no|nothing|not sure|i don'?t know|idk|n\/a|stop)\.?$/i.test(remainder);
     const isNameYes    = /^(yes|yeah|yep|yup|y|correct|that'?s right)\.?$/i.test(remainder);
 
@@ -8310,12 +8314,16 @@ app.post('/api/phone/status', async (req, res) => {
   // opening a back-and-forth text conversation to book an appointment —
   // every extra text round-trip costs money, and appointment details
   // (attorney availability, slot picking) aren't reliable over free-text SMS.
-  const needName = !name;
+  const needName   = !name;
   const needReason = !session.caseType && !session.description;
-  const ask = (needName && needReason) ? 'Reply with your name and reason for calling, like: John Smith - car accident.'
-    : needName   ? 'Reply with your name.'
-    : needReason ? 'Reply with the reason for your call.'
-    : '';
+  const needEmail  = !session.email;
+  const missing = [needName && 'name', needReason && 'reason for calling', needEmail && 'email'].filter(Boolean);
+  const exampleParts = [needName && 'John Smith', needReason && 'car accident', needEmail && 'john@email.com'].filter(Boolean);
+  const list = missing.length <= 1 ? (missing[0] || '')
+    : missing.length === 2 ? `${missing[0]} and ${missing[1]}`
+    : `${missing[0]}, ${missing[1]}, and ${missing[2]}`;
+  const example = exampleParts.length > 1 ? ` Example: ${exampleParts.join(' - ')}.` : '';
+  const ask = missing.length ? `Reply with your ${list}.${example}` : '';
   const body = `${fn}: ${greeting} — we got cut off before finishing your call. ${ask} To book an appointment, please call us back — we can't schedule one over text. An attorney will follow up either way. Reply STOP to opt out.`;
 
   const ok = await sendSMS(phone, body);
