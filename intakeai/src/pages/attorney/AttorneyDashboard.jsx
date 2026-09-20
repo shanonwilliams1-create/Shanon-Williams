@@ -6071,16 +6071,16 @@ export default function AttorneyDashboard() {
 
             {attorney?.isOwner && (() => {
               const CHANNELS = [
-                { id: 'google_ads',      label: 'Google Ads (PPC)' },
-                { id: 'seo',              label: 'SEO / Organic Search' },
-                { id: 'facebook_ads',     label: 'Facebook / Instagram Ads' },
-                { id: 'tiktok_ads',       label: 'TikTok / Other Social Ads' },
-                { id: 'tv',               label: 'TV' },
-                { id: 'radio',            label: 'Radio' },
-                { id: 'billboard_print',  label: 'Billboard / Print' },
-                { id: 'directory',        label: 'Lawyer Directories' },
-                { id: 'referral_program', label: 'Referral / Word of Mouth' },
-                { id: 'other',            label: 'Other' },
+                { id: 'google_ads',      label: 'Google Ads (search ads you pay for)' },
+                { id: 'seo',              label: 'Search Engine Optimization (unpaid Google traffic)' },
+                { id: 'facebook_ads',     label: 'Facebook and Instagram Ads' },
+                { id: 'tiktok_ads',       label: 'TikTok and other social media ads' },
+                { id: 'tv',               label: 'Television advertising' },
+                { id: 'radio',            label: 'Radio advertising' },
+                { id: 'billboard_print',  label: 'Billboards and print advertising' },
+                { id: 'directory',        label: 'Lawyer directory websites (Avvo, FindLaw, and similar)' },
+                { id: 'referral_program', label: 'Referrals and word of mouth (no cost)' },
+                { id: 'other',            label: 'Any other advertising not listed above' },
               ];
               const fmt$ = n => n == null ? '—' : `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
               return (
