@@ -7522,7 +7522,7 @@ app.post('/api/sms/inbound', async (req, res) => {
     }
 
     const { rows } = await dbPool.query(
-      `SELECT lead_token, email, referral_source FROM intakeai_leads
+      `SELECT lead_token, name, email, referral_source, name_confirmed, claimed_by, client_token FROM intakeai_leads
        WHERE RIGHT(REGEXP_REPLACE(COALESCE(phone,''), '\\D', '', 'g'), 10) = $1
           OR RIGHT(REGEXP_REPLACE(COALESCE(caller_phone,''), '\\D', '', 'g'), 10) = $1
        ORDER BY created_at DESC LIMIT 1`,
@@ -7532,16 +7532,57 @@ app.post('/api/sms/inbound', async (req, res) => {
     const lead = rows[0];
 
     const emailMatch = body.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
-    const isNonAnswer = /^(uh+|um+|hm+|erm+|ah+|oh+|mm+|no|nothing|not sure|i don'?t know|idk|n\/a|stop|yes|yeah|yep|y|si|s[ií])\.?$/i.test(body);
+    const remainder   = emailMatch ? body.replace(emailMatch[0], '').trim() : body;
+    const isNonAnswer = /^(uh+|um+|hm+|erm+|ah+|oh+|mm+|no|nothing|not sure|i don'?t know|idk|n\/a|stop)\.?$/i.test(remainder);
+    const isNameYes    = /^(yes|yeah|yep|yup|y|correct|that'?s right)\.?$/i.test(remainder);
 
     let ack = '';
-    if (emailMatch && !lead.email) {
+    const updated = {};
+
+    // Email: always saved, even overwriting one already on file — a caller
+    // texting back an email is explicitly correcting/confirming it, not
+    // just filling a blank.
+    if (emailMatch) {
       await dbPool.query(`UPDATE intakeai_leads SET email=$1 WHERE lead_token=$2`, [emailMatch[0], lead.lead_token]);
-      ack = 'Got it — thanks!';
-    } else if (!lead.referral_source && body.length >= 2 && !isNonAnswer) {
-      await dbPool.query(`UPDATE intakeai_leads SET referral_source=$1 WHERE lead_token=$2`, [body, lead.lead_token]);
+      updated.email = emailMatch[0];
       ack = 'Got it — thanks!';
     }
+
+    if (isNameYes) {
+      if (!lead.name_confirmed) await dbPool.query(`UPDATE intakeai_leads SET name_confirmed=TRUE WHERE lead_token=$1`, [lead.lead_token]);
+      if (!ack) ack = 'Great, thanks!';
+    } else if (!lead.name_confirmed && remainder.length >= 2 && !isNonAnswer) {
+      // The name-spelling question is the one Rachel always asks (the
+      // referral-source ask is conditional, only when that's still
+      // missing) — so an un-confirmed name takes priority for what an
+      // ambiguous reply like this is answering.
+      await dbPool.query(`UPDATE intakeai_leads SET name=$1, name_confirmed=TRUE WHERE lead_token=$2`, [remainder, lead.lead_token]);
+      updated.name = remainder;
+      ack = 'Got it — thanks!';
+    } else if (!lead.referral_source && remainder.length >= 2 && !isNonAnswer) {
+      await dbPool.query(`UPDATE intakeai_leads SET referral_source=$1 WHERE lead_token=$2`, [remainder, lead.lead_token]);
+      ack = 'Got it — thanks!';
+    }
+
+    // If anything actually changed and this lead has an attorney attached,
+    // let them know — the alert they already got is now out of date, and
+    // there's otherwise no way for them to learn a caller texted in a
+    // correction after the fact.
+    if ((updated.name || updated.email) && lead.claimed_by) {
+      dbPool.query(`SELECT name, email FROM intakeai_attorneys WHERE attorney_token=$1`, [lead.claimed_by])
+        .then(({ rows: attyRows }) => {
+          const atty = attyRows[0];
+          if (!atty?.email) return;
+          const lines = [
+            updated.name  ? `Corrected name: ${updated.name}` : null,
+            updated.email ? `Corrected email: ${updated.email}` : null,
+          ].filter(Boolean).join('\n');
+          return sendNotification(atty.email, `Update on lead — ${updated.name || lead.name || from}`,
+            `The client at ${from} texted back a correction after your intake alert:\n\n${lines}\n\nLead reference: ${lead.lead_token}`
+          );
+        }).catch(e => console.error('[sms/inbound] attorney update-notify error:', e.message));
+    }
+
     res.type('text/xml').send(twiml(ack ? `<Message>${ack}</Message>` : ''));
   } catch (e) {
     console.error('[sms/inbound] error:', e.message);
@@ -13670,6 +13711,12 @@ async function initDb() {
     // case_type) rather than forced into a fixed set of options, then bucketed
     // for display — see buildReferralBreakdown().
     await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS referral_source TEXT`);
+    // Set once the caller has either texted YES to Rachel's "did we spell
+    // your name right?" follow-up, or texted back a correction (see
+    // /api/sms/inbound) — lets that handler tell "this reply is the name
+    // correction" apart from "this reply is the referral-source answer"
+    // when both were asked in the same text.
+    await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS name_confirmed BOOLEAN DEFAULT FALSE`);
     // Timestamped call-to-alert trail — the record a trial client gets shown as
     // proof: exactly when a call came in and exactly when the attorney was
     // actually notified. One row per Twilio CallSid, written at the earliest
