@@ -14463,6 +14463,7 @@ async function runSlaEscalations() {
          AND l.sla_escalated_at IS NULL
          AND l.created_at < NOW() - (COALESCE(o.sla_hours, 4) || ' hours')::INTERVAL
          AND (l.status IS NULL OR l.status NOT IN ('closed','lost','not_interested','booked'))
+         AND l.is_test_data = FALSE
        ORDER BY l.created_at ASC
        LIMIT 100
     `);
@@ -18893,6 +18894,7 @@ async function runEscalationRules() {
           WHERE l.client_token = $2
             AND l.claimed_by IS NULL
             AND l.status = 'new'
+            AND l.is_test_data = FALSE
             AND ($3::INTEGER IS NULL OR l.office_id = $3)
             AND l.created_at < NOW() - ($4 || ' hours')::INTERVAL
             AND ev.id IS NULL
@@ -18916,6 +18918,7 @@ async function runEscalationRules() {
           WHERE l.client_token = $2
             AND l.claimed_by IS NOT NULL
             AND l.first_contacted_at IS NULL
+            AND l.is_test_data = FALSE
             AND ($3::INTEGER IS NULL OR l.office_id = $3)
             AND l.updated_at < NOW() - ($4 || ' hours')::INTERVAL
             AND ev.id IS NULL
@@ -18939,6 +18942,7 @@ async function runEscalationRules() {
           WHERE l.client_token = $2
             AND l.claimed_by IS NOT NULL
             AND COALESCE(l.status,'new') NOT IN ('booked','closed','not_interested','lost')
+            AND l.is_test_data = FALSE
             AND ($3::INTEGER IS NULL OR l.office_id = $3)
             AND l.updated_at < NOW() - ($4 || ' hours')::INTERVAL
             AND ev.id IS NULL
@@ -27756,6 +27760,7 @@ async function runHotLeadAlerts() {
             ON a.attorney_token = l.claimed_by AND a.client_token = $1
           WHERE l.client_token = $1
             AND l.status NOT IN ('booked','closed','not_interested','lost','archived')
+            AND l.is_test_data = FALSE
             AND l.claimed_by IS NOT NULL
             AND l.first_contacted_at IS NULL
             AND l.score >= $2
@@ -27844,6 +27849,7 @@ async function runHotLeadAlerts() {
           WHERE l.client_token = $1
             AND (l.claimed_by IS NULL OR l.claimed_by = '')
             AND l.status NOT IN ('booked','closed','not_interested','lost','archived')
+            AND l.is_test_data = FALSE
             AND l.score >= $2
             AND l.created_at <= NOW() - ($3 || ' hours')::INTERVAL
             AND NOT EXISTS (
