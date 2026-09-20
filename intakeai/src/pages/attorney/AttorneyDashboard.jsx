@@ -4178,11 +4178,13 @@ export default function AttorneyDashboard() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(f),
       });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setCourtForm({ leadToken: '', clientFirstName: '', clientLastName: '', phone: '', attorneyToken: '', courtDate: '', courtTime: '', courthouseName: '', courthouseAddress: '' });
         setCourtLeadQuery('');
         setCourtFormOpen(false);
         fetchCourtReminders();
+        if (!data.calendarSynced) alert(`Court date saved, but it didn't sync to Google Calendar:\n\n${data.calendarError || 'Unknown reason.'}`);
       }
     } catch { /* silent */ } finally { setCourtFormSaving(false); }
   };

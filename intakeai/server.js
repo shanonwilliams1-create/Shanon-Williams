@@ -8018,29 +8018,44 @@ app.post('/api/attorney/court-reminders', requireAttorneyAuth, async (req, res) 
        courtDate, courtTime, courthouseName, courthouseAddress, timezone, req.attorney.attorney_token]
     );
 
-    // Fire-and-forget: put it on the assigned attorney's Google Calendar too,
-    // if they've connected one (createGoogleCalendarEvent no-ops on null
-    // token). Targets the specific attorney chosen on the form, unlike the
-    // appt-booking flow's "whichever attorney has Google connected" pattern
-    // — here the assignment is explicit.
-    (async () => {
+    // Put it on the assigned attorney's Google Calendar too. Awaited (not
+    // fire-and-forget) so the create response can tell the caller whether it
+    // actually synced and why not, rather than failing silently — targets
+    // the specific attorney chosen on the form, unlike the appt-booking
+    // flow's "whichever attorney has Google connected" pattern, since here
+    // the assignment is explicit.
+    let calendarSynced = false, calendarError = null;
+    if (!atty.google_refresh_token) {
+      calendarError = 'That attorney has not connected Google Calendar (Availability → My Settings).';
+    } else {
       try {
         const [h, m] = String(courtTime).match(/^(\d{1,2}):(\d{2})/)?.slice(1) || [];
-        if (h == null) return;
-        // zonedDateTimeToUTC, not a naive `new Date(dateStr+'T'+timeStr)` —
-        // that gets parsed as the SERVER's local time, not the firm's.
-        const startISO = zonedDateTimeToUTC(courtDate, parseInt(h, 10), parseInt(m, 10), timezone).toISOString();
-        const endISO   = new Date(new Date(startISO).getTime() + 60 * 60 * 1000).toISOString();
-        const ev = await createGoogleCalendarEvent(attorneyToken, {
-          summary: `Court — ${clientFirstName} ${clientLastName}`,
-          description: `${courthouseName}\n${courthouseAddress}\nPhone: ${phone}`,
-          startISO, endISO, timeZone: timezone,
-        });
-        if (ev) await dbPool.query(`UPDATE intakeai_court_reminders SET google_event_id=$1 WHERE reminder_token=$2`, [ev.id, reminderToken]).catch(() => {});
-      } catch (e) { console.error('[court-reminder] calendar sync error:', e.message); }
-    })();
+        if (h == null) {
+          calendarError = `Could not parse court time "${courtTime}".`;
+        } else {
+          // zonedDateTimeToUTC, not a naive `new Date(dateStr+'T'+timeStr)` —
+          // that gets parsed as the SERVER's local time, not the firm's.
+          const startISO = zonedDateTimeToUTC(courtDate, parseInt(h, 10), parseInt(m, 10), timezone).toISOString();
+          const endISO   = new Date(new Date(startISO).getTime() + 60 * 60 * 1000).toISOString();
+          const ev = await createGoogleCalendarEvent(attorneyToken, {
+            summary: `Court — ${clientFirstName} ${clientLastName}`,
+            description: `${courthouseName}\n${courthouseAddress}\nPhone: ${phone}`,
+            startISO, endISO, timeZone: timezone,
+          });
+          if (ev) {
+            await dbPool.query(`UPDATE intakeai_court_reminders SET google_event_id=$1 WHERE reminder_token=$2`, [ev.id, reminderToken]).catch(() => {});
+            calendarSynced = true;
+          } else {
+            calendarError = 'Google Calendar rejected the event — check server logs ([google-cal]) for the exact error.';
+          }
+        }
+      } catch (e) {
+        console.error('[court-reminder] calendar sync error:', e.message);
+        calendarError = e.message;
+      }
+    }
 
-    res.json({ ok: true, reminderToken });
+    res.json({ ok: true, reminderToken, calendarSynced, calendarError });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
