@@ -653,6 +653,29 @@ async function sendSMSTracked(to, body, statusCallbackUrl) {
   }
 }
 
+// Permanently deletes a recording's audio from Twilio's servers — the actual
+// audio lives there, not in our database (intakeai_call_recordings /
+// intakeai_voicemails only store the URL + SID pointing to it). Used by
+// runRetentionPurge() so the 90-day window is real end-to-end, not just a
+// dashboard row disappearing while the audio itself sits on Twilio forever.
+async function deleteTwilioRecording(recordingSid) {
+  if (!recordingSid || !TWILIO_SID || !TWILIO_TOKEN) return false;
+  try {
+    const auth = Buffer.from(`${TWILIO_SID}:${TWILIO_TOKEN}`).toString('base64');
+    const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Recordings/${recordingSid}.json`, {
+      method: 'DELETE',
+      headers: { Authorization: `Basic ${auth}` },
+    });
+    // Twilio returns 204 on success and 404 if it's already gone — both mean
+    // there's nothing left to clean up, so treat 404 as success too.
+    if (!r.ok && r.status !== 404) console.error(`[retention] Twilio recording delete ${recordingSid}: HTTP ${r.status}`);
+    return r.ok || r.status === 404;
+  } catch (e) {
+    console.error(`[retention] Twilio recording delete ${recordingSid} error:`, e.message);
+    return false;
+  }
+}
+
 // Originates a brand-new outbound call (nothing else in this file does —
 // every other Twilio Calls.json POST redirects a call already in progress,
 // e.g. dialAttorneyFromStream). Used by the court-reminder scheduler.
@@ -2255,6 +2278,22 @@ async function logLeadSms(phone, direction, body, status) {
        body, status]
     );
   } catch (e) { console.error('[lead-sms-log] error:', e.message); }
+}
+
+// Logs the attorney alert email into intakeai_outreach_messages, same table
+// logLeadSms() writes to — so the Outreach tab / per-lead Quick Outreach
+// history shows the alert email and the caller's text thread side by side
+// under the same lead_token, instead of the email only ever landing in
+// intakeai_call_log (which the Call Log tab reads, keyed by call_sid).
+async function logLeadEmail(leadToken, clientToken, toAddress, subject, body, status) {
+  if (!dbPool || !leadToken) return;
+  try {
+    await dbPool.query(
+      `INSERT INTO intakeai_outreach_messages (client_token, lead_token, direction, channel, to_address, from_address, subject, body, status, sent_at)
+       VALUES ($1,$2,'outbound','email',$3,$4,$5,$6,$7,NOW())`,
+      [clientToken, leadToken, toAddress, FROM_EMAIL, subject, body, status]
+    );
+  } catch (e) { console.error('[lead-email-log] error:', e.message); }
 }
 
 async function sendPostCallSms(to, name, email, firmName, session) {
@@ -4399,9 +4438,15 @@ function setupStreamWss(wss) {
     // the 'start' handler below builds a lightweight session instead of the
     // full intake session, and handleSpeech dispatches to
     // processCourtReminderTurn() instead of processStreamIntake().
-    const callType      = url.searchParams.get('callType')      || '';
-    const reminderToken = url.searchParams.get('reminderToken') || '';
-    const attemptNumber = parseInt(url.searchParams.get('attempt'), 10) || 1;
+    // Query-string fallback only, same caveat as `token` above — court-call-twiml
+    // also sends these as <Parameter>s, resolved below once the start event
+    // arrives. Without that resolve, a call where the query string didn't survive
+    // silently fell through to the full generic intake greeting instead of the
+    // court-reminder script — exactly the kind of call this session can't tell
+    // apart from a real new lead just by listening to it.
+    let callType      = url.searchParams.get('callType')      || '';
+    let reminderToken = url.searchParams.get('reminderToken') || '';
+    let attemptNumber = parseInt(url.searchParams.get('attempt'), 10) || 1;
 
     let callSid = null, streamSid = null, session = null;
     let dgWs = null, dgReady = false, listening = false, processing = false;
@@ -4958,6 +5003,23 @@ function setupStreamWss(wss) {
             log('WARNING: no client token (checked <Parameter> and query string) — ' +
                 'no firm name, no attorneys, no transfer target. Check the number\'s ' +
                 '"A call comes in" webhook includes ?token=<client_token>.');
+          }
+
+          // Same resolve for the court-reminder markers — see the comment where
+          // callType/reminderToken/attemptNumber are declared above. Checked
+          // and logged loudly for the same reason as the token check just
+          // above: an empty reminderToken here used to silently drop the call
+          // into the full generic intake greeting instead of the court-reminder
+          // script, with nothing about the call itself looking wrong.
+          const paramCallType      = msg.start?.customParameters?.callType      || '';
+          const paramReminderToken = msg.start?.customParameters?.reminderToken || '';
+          const paramAttempt       = msg.start?.customParameters?.attempt       || '';
+          callType      = paramCallType      || callType;
+          reminderToken = paramReminderToken || reminderToken;
+          attemptNumber = parseInt(paramAttempt, 10) || attemptNumber;
+          if (callType === 'court_reminder' && !reminderToken) {
+            log('WARNING: callType=court_reminder but no reminderToken (checked <Parameter> and query string) — ' +
+                'this call will fall through to the generic intake greeting instead of the court-reminder script.');
           }
 
           // Coming back from a transfer nobody answered. phoneSessions is keyed by
@@ -8131,7 +8193,19 @@ app.post('/api/phone/court-call-twiml', async (req, res) => {
     const wsBase = APP_URL.startsWith('https://') ? APP_URL.replace('https://', 'wss://') : APP_URL.replace('http://', 'ws://');
     const streamQs = new URLSearchParams({ callType: 'court_reminder', reminderToken, attempt: String(attempt) }).toString();
     const streamUrl = `${wsBase}/api/phone/stream?${streamQs}`.replace(/&/g, '&amp;');
-    return res.type('text/xml').send(twiml(`<Connect><Stream url="${streamUrl}"/></Connect>`));
+    // Also pass these as <Parameter>s — Twilio always delivers <Parameter>
+    // values in the stream's `start` event, whereas the URL query string is
+    // not reliably handed to the socket (same issue as the inbound flow's
+    // `token`/`from`, see that TwiML response above). Without this, a call
+    // where the query string didn't survive silently fell through to the
+    // full generic intake greeting instead of the court-reminder script.
+    return res.type('text/xml').send(twiml(
+      `<Connect><Stream url="${streamUrl}">` +
+      `<Parameter name="callType" value="court_reminder"/>` +
+      `<Parameter name="reminderToken" value="${escapeXmlAttr(reminderToken)}"/>` +
+      `<Parameter name="attempt" value="${escapeXmlAttr(String(attempt))}"/>` +
+      `</Stream></Connect>`
+    ));
   } catch (e) {
     console.error('[court-call-twiml] error:', e.message);
     return res.type('text/xml').send(twiml('<Hangup/>'));
@@ -10170,6 +10244,7 @@ async function saveLead(leadData) {
         : `New ${lead.source === 'appointment' ? 'Appointment Request' : 'Lead'} — ${lead.name}`;
       // Attach .ics to attorney email too so they can add it to their calendar
       const emailSent = await sendHtmlEmail(atty.email, subj, html, text, icsAttachment || []);
+      logLeadEmail(leadToken, leadData.client_token, atty.email, subj, text, emailSent ? 'sent' : 'failed').catch(() => {});
       if (leadData.call_sid && !emailLogged) {
         emailLogged = true;
         updateCallLog(leadData.call_sid, { email_sent_at: new Date(), email_status: emailSent ? 'sent' : 'failed' });
@@ -10205,6 +10280,7 @@ async function saveLead(leadData) {
     const fallbackAtty = { attorney_token: 'owner', name: 'Owner', email: NOTIFY_EMAIL };
     const { html, text } = buildLeadAlertEmail({ lead, attorney: fallbackAtty, APP });
     const emailSent = await sendHtmlEmail(NOTIFY_EMAIL, `New Brantvale Lead — ${lead.name}`, html, text);
+    logLeadEmail(leadToken, leadData.client_token, NOTIFY_EMAIL, `New Brantvale Lead — ${lead.name}`, text, emailSent ? 'sent' : 'failed').catch(() => {});
     if (leadData.call_sid) {
       updateCallLog(leadData.call_sid, { email_sent_at: new Date(), email_status: emailSent ? 'sent' : 'failed' });
     }
@@ -11035,6 +11111,18 @@ async function requireAttorneyAuth(req, res, next) {
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
+}
+
+// Gates a route to Brantvale's own account only (matched by phone, same
+// signal /api/attorney/me uses to compute isOwner for the dashboard). The
+// Bot Fleet endpoints below manage Shanon's separate "Max" bot product
+// across every customer — not firm-scoped data — so requireAttorneyAuth
+// alone would let any attorney at any law firm on the platform read or
+// edit every other customer's bot. Must run after requireAttorneyAuth.
+function requireOwner(req, res, next) {
+  const isOwner = !!(req.attorney?.phone && OWNER_PHONE && normalizePhone(req.attorney.phone) === normalizePhone(OWNER_PHONE));
+  if (!isOwner) return res.status(403).json({ error: 'Owner access required' });
+  next();
 }
 
 // ── Attorney Auth Routes ──────────────────────────────────────────────────────
@@ -13694,6 +13782,11 @@ async function initDb() {
       // during onboarding or from Phone Settings. Off: unchanged behavior
       // (ask phone-vs-in-person, then the office sets the exact time later).
       `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS appt_booking_enabled BOOLEAN DEFAULT false`,
+      // Data-retention window (days) — how long leads, call logs, recordings,
+      // voicemails, and messages stay in the dashboard before being permanently
+      // purged. Defaults to 90; override per firm only when a signed contract
+      // specifies a different number (see runRetentionPurge()).
+      `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS retention_days INTEGER NOT NULL DEFAULT 90`,
     ]) { await dbPool.query(col).catch(() => {}); }
 
     // Key-value store for caching Square plan IDs and other runtime config
@@ -14730,6 +14823,119 @@ async function runGoogleCalendarSync() {
   }
 }
 
+// ── Data Retention Purge ──────────────────────────────────────────────────────
+// Permanently deletes everything attorneys see day-to-day once it passes a
+// firm's retention window (intakeai_clients.retention_days, default 90) — the
+// contractual promise that we don't hold onto client/case data longer than
+// agreed. Covers: leads and everything filed under them (notes, documents,
+// activity, AI case briefs/scores, generated docs, alerts, conflict checks,
+// review-queue/decision-log entries, referrals), call log rows, voicemails,
+// call recordings, and outreach messages (email/SMS/notes).
+//
+// Deliberately NOT included: intakeai_appointments, intakeai_tasks,
+// intakeai_court_reminders, intakeai_followup_enrollments/tasks (all carry
+// their own future-dated obligations — an appointment or court date tied to
+// a 91-day-old lead can still be next week; auto-deleting those on lead age
+// risks a missed court date, which is a different order of harm than a
+// stale case note), and intakeai_pro_bono_time (the firm's own tax/bar
+// compliance record, which by design needs to survive a full tax year).
+// Revisit these explicitly if they should be covered too.
+//
+// Recordings and voicemails store their audio on Twilio, not in our DB — the
+// DB row is only a URL + SID pointing there — so this deletes the actual
+// Twilio recording first (deleteTwilioRecording) before dropping the row;
+// otherwise the audio would keep existing on Twilio forever even after it
+// disappears from the dashboard.
+const LEAD_CHILD_TABLES = [
+  'intakeai_review_queue', 'intakeai_decision_log', 'intakeai_lead_alerts',
+  'intakeai_conflict_hits', 'intakeai_lead_documents', 'intakeai_case_briefs',
+  'intakeai_form_submissions', 'intakeai_workflow_executions',
+  'intakeai_lead_activity', 'intakeai_lead_scores', 'intakeai_hot_alerts',
+  'intakeai_notifications', 'intakeai_doc_generations', 'intakeai_referrals',
+  'intakeai_escalation_events', 'intakeai_outreach_messages',
+];
+
+async function runRetentionPurge() {
+  if (!dbPool) return;
+  const totals = { leads: 0, callLogs: 0, voicemails: 0, recordings: 0, messages: 0 };
+  try {
+    const { rows: clients } = await dbPool.query(`SELECT client_token, retention_days FROM intakeai_clients`);
+
+    for (const { client_token: ct, retention_days } of clients) {
+      const days = Math.max(1, parseInt(retention_days, 10) || 90);
+      try {
+        // Call recordings — delete the Twilio audio, then the row
+        const { rows: oldRecordings } = await dbPool.query(
+          `SELECT recording_sid FROM intakeai_call_recordings
+           WHERE client_token=$1 AND created_at < NOW() - ($2 || ' days')::interval AND recording_sid IS NOT NULL`,
+          [ct, days]
+        );
+        for (const { recording_sid } of oldRecordings) await deleteTwilioRecording(recording_sid);
+        const { rowCount: recCount } = await dbPool.query(
+          `DELETE FROM intakeai_call_recordings WHERE client_token=$1 AND created_at < NOW() - ($2 || ' days')::interval`,
+          [ct, days]
+        );
+        totals.recordings += recCount;
+
+        // Voicemails — same treatment
+        const { rows: oldVoicemails } = await dbPool.query(
+          `SELECT recording_sid FROM intakeai_voicemails
+           WHERE client_token=$1 AND created_at < NOW() - ($2 || ' days')::interval AND recording_sid IS NOT NULL`,
+          [ct, days]
+        );
+        for (const { recording_sid } of oldVoicemails) await deleteTwilioRecording(recording_sid);
+        const { rowCount: vmCount } = await dbPool.query(
+          `DELETE FROM intakeai_voicemails WHERE client_token=$1 AND created_at < NOW() - ($2 || ' days')::interval`,
+          [ct, days]
+        );
+        totals.voicemails += vmCount;
+
+        // Call log rows
+        const { rowCount: clCount } = await dbPool.query(
+          `DELETE FROM intakeai_call_log WHERE client_token=$1 AND received_at < NOW() - ($2 || ' days')::interval`,
+          [ct, days]
+        );
+        totals.callLogs += clCount;
+
+        // Outreach messages not tied to an old lead (e.g. firm-wide compose,
+        // no lead_token) — the lead-tied ones are swept below with their lead.
+        const { rowCount: msgCount } = await dbPool.query(
+          `DELETE FROM intakeai_outreach_messages
+           WHERE client_token=$1 AND created_at < NOW() - ($2 || ' days')::interval AND lead_token IS NULL`,
+          [ct, days]
+        );
+        totals.messages += msgCount;
+
+        // Leads past the window, and everything filed under them
+        const { rows: oldLeads } = await dbPool.query(
+          `SELECT lead_token FROM intakeai_leads WHERE client_token=$1 AND created_at < NOW() - ($2 || ' days')::interval`,
+          [ct, days]
+        );
+        if (oldLeads.length) {
+          const tokens = oldLeads.map(l => l.lead_token);
+          for (const table of LEAD_CHILD_TABLES) {
+            await dbPool.query(`DELETE FROM ${table} WHERE lead_token = ANY($1)`, [tokens])
+              .catch(e => console.error(`[retention] ${table} cleanup for ${ct}:`, e.message));
+          }
+          const { rowCount: leadCount } = await dbPool.query(
+            `DELETE FROM intakeai_leads WHERE lead_token = ANY($1)`, [tokens]
+          );
+          totals.leads += leadCount;
+        }
+      } catch (e) {
+        console.error(`[retention] Purge failed for client ${ct}:`, e.message);
+      }
+    }
+
+    const total = totals.leads + totals.callLogs + totals.voicemails + totals.recordings + totals.messages;
+    if (total > 0) {
+      console.log(`[retention] Purged past retention window — leads:${totals.leads} call_logs:${totals.callLogs} voicemails:${totals.voicemails} recordings:${totals.recordings} messages:${totals.messages}`);
+    }
+  } catch (e) {
+    console.error('[retention] Purge run failed:', e.message);
+  }
+}
+
 function startScheduler() {
   if (!dbPool) {
     console.log('Scheduler: DATABASE_URL not set — worldwide outreach disabled');
@@ -14784,6 +14990,11 @@ function startScheduler() {
   // calendar happens inline at creation/cancellation) — every 15 min
   setInterval(() => { runGoogleCalendarSync().catch(console.error); }, 15 * 60 * 1000);
   setTimeout(() => { runGoogleCalendarSync().catch(console.error); }, 60_000);
+
+  // Data retention purge — every 6 hours, permanently deletes leads/call
+  // logs/voicemails/recordings/messages past each firm's retention window
+  setInterval(() => { runRetentionPurge().catch(console.error); }, 6 * 60 * 60 * 1000);
+  setTimeout(() => { runRetentionPurge().catch(console.error); }, 90_000); // 90s after startup
 
   console.log('Scheduler: worldwide outreach engine started');
 }
@@ -15023,7 +15234,7 @@ app.get('/api/fleet/config/:clientId', async (req, res) => {
 });
 
 // ── Update a bot's config remotely (reprogramming) ───────────────────────────
-app.patch('/api/fleet/config/:clientId', requireAttorneyAuth, requirePlan('per_seat_bots'), async (req, res) => {
+app.patch('/api/fleet/config/:clientId', requireAttorneyAuth, requireOwner, requirePlan('per_seat_bots'), async (req, res) => {
   let bot = botFleet.get(req.params.clientId);
   if (!bot && dbPool) {
     const { rows } = await dbPool.query('SELECT * FROM intakeai_bot_fleet WHERE client_id=$1', [req.params.clientId]).catch(() => ({ rows: [] }));
@@ -15041,7 +15252,7 @@ app.patch('/api/fleet/config/:clientId', requireAttorneyAuth, requirePlan('per_s
 });
 
 // ── Fleet admin list — reads from DB when available ──────────────────────────
-app.get('/api/fleet', requireAttorneyAuth, requirePlan('per_seat_bots'), async (req, res) => {
+app.get('/api/fleet', requireAttorneyAuth, requireOwner, requirePlan('per_seat_bots'), async (req, res) => {
   if (dbPool) {
     const { rows } = await dbPool.query(
       `SELECT client_id, customer_name, customer_email, bot_type, config, status, paid,
@@ -15070,7 +15281,7 @@ app.get('/api/fleet', requireAttorneyAuth, requirePlan('per_seat_bots'), async (
 });
 
 // ── Recent check-ins for a single bot — used by the visit log in the dashboard ─
-app.get('/api/fleet/checkins/:clientId', requireAttorneyAuth, async (req, res) => {
+app.get('/api/fleet/checkins/:clientId', requireAttorneyAuth, requireOwner, async (req, res) => {
   const { clientId } = req.params;
   const limit = Math.min(parseInt(req.query.limit || '20', 10), 100);
   if (!dbPool) return res.json({ checkins: [] });
@@ -15098,7 +15309,7 @@ app.get('/api/fleet/roam-link/:clientId', (req, res) => {
 });
 
 // ── Fleet analytics summary — totals across all bots ─────────────────────────
-app.get('/api/fleet/analytics', requireAttorneyAuth, async (req, res) => {
+app.get('/api/fleet/analytics', requireAttorneyAuth, requireOwner, async (req, res) => {
   if (!dbPool) return res.json({ error: 'no database' });
   const [totals, langs, topUrls, recentSales] = await Promise.all([
     dbPool.query(`SELECT COUNT(*) AS bots, SUM(checkin_count) AS total_visits, COUNT(*) FILTER (WHERE paid) AS paid_bots FROM intakeai_bot_fleet`).catch(() => ({ rows: [{}] })),
@@ -15112,6 +15323,35 @@ app.get('/api/fleet/analytics', requireAttorneyAuth, async (req, res) => {
     topUrls:     topUrls.rows,
     recentSales: recentSales.rows,
   });
+});
+
+// ── Data retention overrides (owner only) ─────────────────────────────────────
+// Every firm defaults to a 90-day retention window (runRetentionPurge()).
+// Use these only when a signed contract specifies a different number for a
+// particular firm — there's no attorney-facing UI for this on purpose.
+app.get('/api/admin/retention', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT client_token, firm_name, retention_days FROM intakeai_clients ORDER BY firm_name`
+    );
+    res.json({ clients: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.patch('/api/admin/retention/:clientToken', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const days = parseInt(req.body?.retention_days, 10);
+  if (!days || days < 1) return res.status(400).json({ error: 'retention_days must be a positive integer' });
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_clients SET retention_days=$1 WHERE client_token=$2 RETURNING client_token, firm_name, retention_days`,
+      [days, req.params.clientToken]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Firm not found' });
+    logAuditReq(req, 'retention_override_set', `client:${req.params.clientToken}`, `retention_days=${days}`);
+    res.json({ client: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 // ── Create a new paid bot install — generates CLIENT_ID + embed code ─────────
@@ -17694,8 +17934,13 @@ app.post('/api/enterprise/followup-sequences/:id/steps', requireAttorneyAuth, as
 
 app.delete('/api/enterprise/followup-sequences/:id/steps/:stepId', requireAttorneyAuth, async (req, res) => {
   if (!req.attorney.is_firm_admin) return res.status(403).json({ error: 'Admin access required' });
+  const ct = req.attorney.client_token;
   if (!dbPool) return res.status(503).json({ error: 'no database' });
   try {
+    const { rows: seq } = await dbPool.query(
+      `SELECT id FROM intakeai_followup_sequences WHERE id=$1 AND client_token=$2`, [req.params.id, ct]
+    );
+    if (!seq.length) return res.status(404).json({ error: 'Sequence not found' });
     await dbPool.query(`DELETE FROM intakeai_followup_steps WHERE id=$1 AND sequence_id=$2`,
       [req.params.stepId, req.params.id]);
     res.json({ ok: true });
@@ -22118,430 +22363,6 @@ You received this because you contacted ${firmName}. This is not a solicitation.
     );
     console.log(`[email] Campaign ${campaign.id}: ${sentOk} sent, ${failed} failed`);
   } catch (e) { if (!res.headersSent) res.status(500).json({ error: e.message }); }
-});
-
-// ── Prospect Engine ───────────────────────────────────────────────────────────
-// Find law firms by practice area + location via Apollo, verify emails via Hunter.
-// Full CRM workflow: search → import → AI email → send → track → follow-up.
-
-async function ensureProspectTables() {
-  if (!dbPool) return;
-  await dbPool.query(`
-    CREATE TABLE IF NOT EXISTS intakeai_prospects (
-      id               SERIAL PRIMARY KEY,
-      client_token     TEXT NOT NULL,
-      firm_name        TEXT,
-      domain           TEXT,
-      website          TEXT,
-      practice_area    TEXT,
-      city             TEXT,
-      state            TEXT,
-      phone            TEXT,
-      email            TEXT,
-      email_verified   BOOLEAN,
-      email_deliverable TEXT,
-      contact_name     TEXT,
-      contact_title    TEXT,
-      linkedin_url     TEXT,
-      employee_count   INTEGER,
-      source           TEXT DEFAULT 'manual',
-      source_id        TEXT,
-      status           TEXT DEFAULT 'new',
-      notes            TEXT,
-      follow_up_at     TIMESTAMPTZ,
-      imported_at      TIMESTAMPTZ DEFAULT NOW(),
-      updated_at       TIMESTAMPTZ DEFAULT NOW()
-    )
-  `);
-  await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_prospects_client ON intakeai_prospects(client_token, status)`);
-  await dbPool.query(`
-    CREATE TABLE IF NOT EXISTS intakeai_prospect_outreach (
-      id           SERIAL PRIMARY KEY,
-      prospect_id  INTEGER NOT NULL REFERENCES intakeai_prospects(id) ON DELETE CASCADE,
-      client_token TEXT NOT NULL,
-      subject      TEXT,
-      body_html    TEXT,
-      body_text    TEXT,
-      status       TEXT DEFAULT 'draft',
-      sent_at      TIMESTAMPTZ,
-      opened_at    TIMESTAMPTZ,
-      replied_at   TIMESTAMPTZ,
-      follow_up_at TIMESTAMPTZ,
-      sg_message_id TEXT,
-      created_at   TIMESTAMPTZ DEFAULT NOW()
-    )
-  `);
-}
-
-// Apollo.io people search — finds attorneys by title + location + practice area
-async function searchApollo({ practiceArea, state, city, page = 1, perPage = 25 }) {
-  if (!APOLLO_KEY) throw new Error('APOLLO_API_KEY not configured');
-
-  // Map Brantvale practice areas to Apollo industry tags / keywords
-  const PA_KEYWORDS = {
-    personal_injury:   ['personal injury attorney', 'accident attorney', 'plaintiff attorney'],
-    criminal_defense:  ['criminal defense attorney', 'criminal lawyer'],
-    family_law:        ['family law attorney', 'divorce attorney', 'custody attorney'],
-    immigration:       ['immigration attorney', 'immigration lawyer'],
-    employment:        ['employment attorney', 'labor attorney', 'workers compensation'],
-    real_estate:       ['real estate attorney', 'property lawyer'],
-    estate_planning:   ['estate planning attorney', 'probate attorney', 'trust attorney'],
-    business_law:      ['business attorney', 'corporate attorney', 'commercial lawyer'],
-    general:           ['attorney', 'lawyer'],
-  };
-
-  const titles = PA_KEYWORDS[practiceArea] || PA_KEYWORDS.general;
-  const locationParts = [city, state].filter(Boolean).join(', ');
-
-  const body = {
-    person_titles: titles,
-    organization_industry_tag_ids: [], // Apollo's legal services tag
-    q_organization_keyword_tags:   ['law firm', 'legal services', 'law practice'],
-    per_page: perPage,
-    page,
-  };
-  if (locationParts) body.person_locations = [locationParts];
-
-  const resp = await fetch('https://api.apollo.io/v1/mixed_people/search', {
-    method: 'POST',
-    headers: { 'X-Api-Key': APOLLO_KEY, 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' },
-    body: JSON.stringify(body),
-  });
-  if (!resp.ok) throw new Error(`Apollo API error: ${resp.status}`);
-  const data = await resp.json();
-
-  return (data.people || []).map(p => ({
-    contact_name:   `${p.first_name || ''} ${p.last_name || ''}`.trim(),
-    contact_title:  p.title,
-    email:          p.email,
-    firm_name:      p.organization?.name,
-    domain:         p.organization?.primary_domain,
-    website:        p.organization?.website_url,
-    city:           p.city || p.organization?.city,
-    state:          p.state || p.organization?.state,
-    phone:          p.phone_numbers?.[0]?.raw_number || p.organization?.phone,
-    employee_count: p.organization?.estimated_num_employees,
-    linkedin_url:   p.linkedin_url,
-    source_id:      p.id,
-    source:         'apollo',
-  }));
-}
-
-// Hunter.io domain search — find emails at a firm's domain
-async function hunterDomainSearch(domain) {
-  if (!HUNTER_KEY) return [];
-  const resp = await fetch(`https://api.hunter.io/v2/domain-search?domain=${encodeURIComponent(domain)}&api_key=${HUNTER_KEY}&type=personal&limit=5`);
-  if (!resp.ok) return [];
-  const data = await resp.json();
-  return (data.data?.emails || []).map(e => ({
-    email: e.value,
-    contact_name: `${e.first_name || ''} ${e.last_name || ''}`.trim() || null,
-    contact_title: e.position,
-    confidence: e.confidence,
-  }));
-}
-
-// Hunter.io email verifier
-async function hunterVerify(email) {
-  if (!HUNTER_KEY || !email) return null;
-  try {
-    const resp = await fetch(`https://api.hunter.io/v2/email-verifier?email=${encodeURIComponent(email)}&api_key=${HUNTER_KEY}`);
-    if (!resp.ok) return null;
-    const data = await resp.json();
-    return {
-      verified: data.data?.status === 'valid',
-      deliverable: data.data?.result, // 'deliverable' | 'risky' | 'undeliverable'
-      score: data.data?.score,
-    };
-  } catch { return null; }
-}
-
-// AI-personalized prospect email
-async function composeProspectEmail({ prospect, firmContext, purpose }) {
-  if (!ANTHROPIC_KEY) throw new Error('AI not configured');
-  const ai = await import('@anthropic-ai/sdk');
-  const client = new ai.default({ apiKey: ANTHROPIC_KEY });
-  const resp = await client.messages.create({
-    model: CLAUDE_MODEL,
-    max_tokens: 600,
-    system: `You write short, personalized B2B outreach emails from a law firm technology company.
-Keep it under 150 words. No fluff. One clear ask. Sound like a human, not a salesperson.
-Return JSON only: { "subject": "...", "body_text": "...", "body_html": "<p>...</p>" }`,
-    messages: [{
-      role: 'user',
-      content: `Write a personalized outreach email.
-Recipient: ${prospect.contact_name || 'the team'} at ${prospect.firm_name || 'their firm'}
-Practice area: ${prospect.practice_area || 'law'}
-Location: ${[prospect.city, prospect.state].filter(Boolean).join(', ') || 'not specified'}
-Purpose: ${purpose || 'introduce Brantvale — AI phone intake that captures leads 24/7 and routes them to the right attorney'}
-From: ${firmContext?.name || 'Brantvale team'}`,
-    }],
-  });
-  const raw = resp.content[0]?.text || '{}';
-  const clean = raw.replace(/^```(?:json)?\n?/,'').replace(/\n?```$/,'').trim();
-  return JSON.parse(clean);
-}
-
-// ── Prospect API endpoints ────────────────────────────────────────────────────
-
-// POST /api/firm/prospect/search — Apollo search
-app.post('/api/firm/prospect/search', requireAttorneyAuth, async (req, res) => {
-  const { practice_area = 'general', state = '', city = '', page = 1 } = req.body || {};
-  if (!APOLLO_KEY) {
-    return res.status(503).json({
-      error: 'Apollo API key not configured',
-      setup: 'Add APOLLO_API_KEY to your Railway environment variables. Get a free key at apollo.io',
-    });
-  }
-  try {
-    const results = await searchApollo({ practiceArea: practice_area, state, city, page });
-    res.json({ results, page, practice_area, state, city });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// POST /api/firm/prospect/verify — Hunter email verification
-app.post('/api/firm/prospect/verify', requireAttorneyAuth, async (req, res) => {
-  const { email, domain } = req.body || {};
-  if (!HUNTER_KEY) return res.status(503).json({ error: 'HUNTER_API_KEY not configured' });
-  try {
-    if (email) {
-      const result = await hunterVerify(email);
-      return res.json(result || { verified: null, deliverable: 'unknown' });
-    }
-    if (domain) {
-      const emails = await hunterDomainSearch(domain);
-      return res.json({ emails });
-    }
-    res.status(400).json({ error: 'email or domain required' });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// POST /api/firm/prospect/import — save one or many prospects to CRM
-app.post('/api/firm/prospect/import', requireAttorneyAuth, async (req, res) => {
-  if (!dbPool) return res.status(503).json({ error: 'No database' });
-  const { prospects } = req.body || {};
-  if (!Array.isArray(prospects) || !prospects.length) return res.status(400).json({ error: 'prospects[] required' });
-
-  try {
-    const imported = [];
-    for (const p of prospects.slice(0, 100)) {
-      // Skip if already imported (same source_id or same email for this firm)
-      const existing = await dbPool.query(
-        `SELECT id FROM intakeai_prospects WHERE client_token=$1 AND (
-           (source_id=$2 AND source=$3) OR (email=$4 AND email IS NOT NULL)
-         ) LIMIT 1`,
-        [req.attorney.client_token, p.source_id || '', p.source || 'manual', p.email || '']
-      );
-      if (existing.rows.length) { imported.push({ ...p, skipped: true }); continue; }
-
-      const { rows: [row] } = await dbPool.query(
-        `INSERT INTO intakeai_prospects
-           (client_token, firm_name, domain, website, practice_area, city, state, phone,
-            email, contact_name, contact_title, linkedin_url, employee_count, source, source_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
-         RETURNING *`,
-        [req.attorney.client_token, p.firm_name, p.domain, p.website,
-         p.practice_area, p.city, p.state, p.phone, p.email,
-         p.contact_name, p.contact_title, p.linkedin_url,
-         p.employee_count || null, p.source || 'manual', p.source_id || null]
-      );
-      imported.push(row);
-    }
-    res.json({ imported: imported.filter(p => !p.skipped).length, skipped: imported.filter(p => p.skipped).length });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// GET /api/firm/prospect/list — CRM list with optional status filter
-app.get('/api/firm/prospect/list', requireAttorneyAuth, async (req, res) => {
-  if (!dbPool) return res.status(503).json({ error: 'No database' });
-  const { status, practice_area, state } = req.query;
-  try {
-    let q = `SELECT p.*, COUNT(o.id) AS outreach_count,
-                MAX(o.sent_at) AS last_contacted, MAX(o.opened_at) AS last_opened,
-                BOOL_OR(o.replied_at IS NOT NULL) AS replied
-             FROM intakeai_prospects p
-             LEFT JOIN intakeai_prospect_outreach o ON o.prospect_id = p.id
-             WHERE p.client_token=$1`;
-    const vals = [req.attorney.client_token];
-    if (status) { vals.push(status); q += ` AND p.status=$${vals.length}`; }
-    if (practice_area) { vals.push(practice_area); q += ` AND p.practice_area=$${vals.length}`; }
-    if (state) { vals.push(state); q += ` AND LOWER(p.state) LIKE LOWER($${vals.length})`; }
-    q += ' GROUP BY p.id ORDER BY p.imported_at DESC LIMIT 500';
-    const { rows } = await dbPool.query(q, vals);
-    res.json({ prospects: rows });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// PATCH /api/firm/prospect/:id — update status, notes, follow_up
-app.patch('/api/firm/prospect/:id', requireAttorneyAuth, async (req, res) => {
-  if (!dbPool) return res.status(503).json({ error: 'No database' });
-  const allowed = ['status','notes','follow_up_at','email','phone','contact_name','practice_area'];
-  const sets = []; const vals = [];
-  for (const k of allowed) {
-    if (req.body[k] !== undefined) { sets.push(`${k}=$${vals.length+1}`); vals.push(req.body[k]); }
-  }
-  if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
-  vals.push(req.params.id, req.attorney.client_token);
-  try {
-    const { rows } = await dbPool.query(
-      `UPDATE intakeai_prospects SET ${sets.join(',')}, updated_at=NOW()
-       WHERE id=$${vals.length-1} AND client_token=$${vals.length} RETURNING *`,
-      vals
-    );
-    if (!rows.length) return res.status(404).json({ error: 'Prospect not found' });
-    res.json({ prospect: rows[0] });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// DELETE /api/firm/prospect/:id
-app.delete('/api/firm/prospect/:id', requireAttorneyAuth, async (req, res) => {
-  if (!dbPool) return res.status(503).json({ error: 'No database' });
-  try {
-    await dbPool.query(
-      `DELETE FROM intakeai_prospects WHERE id=$1 AND client_token=$2`,
-      [req.params.id, req.attorney.client_token]
-    );
-    res.json({ ok: true });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// POST /api/firm/prospect/compose — AI writes personalized email for one prospect
-app.post('/api/firm/prospect/compose', requireAttorneyAuth, async (req, res) => {
-  if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
-  const { prospect_id, purpose } = req.body || {};
-  try {
-    let prospect = req.body.prospect || null;
-    if (prospect_id && dbPool) {
-      const { rows: [p] } = await dbPool.query(
-        `SELECT * FROM intakeai_prospects WHERE id=$1 AND client_token=$2`,
-        [prospect_id, req.attorney.client_token]
-      );
-      prospect = p;
-    }
-    if (!prospect) return res.status(400).json({ error: 'prospect or prospect_id required' });
-    const draft = await composeProspectEmail({
-      prospect,
-      firmContext: { name: req.attorney.name },
-      purpose,
-    });
-    res.json(draft);
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// POST /api/firm/prospect/send — send email to one or many prospects
-app.post('/api/firm/prospect/send', requireAttorneyAuth, async (req, res) => {
-  if (!dbPool) return res.status(503).json({ error: 'No database' });
-  if (!SENDGRID_KEY) return res.status(503).json({ error: 'SendGrid not configured' });
-
-  const { prospect_ids, subject, body_html, body_text, follow_up_days = 3, from_name, reply_to } = req.body || {};
-  if (!Array.isArray(prospect_ids) || !prospect_ids.length) return res.status(400).json({ error: 'prospect_ids[] required' });
-  if (!subject || !body_html) return res.status(400).json({ error: 'subject and body_html required' });
-
-  try {
-    const { rows: prospects } = await dbPool.query(
-      `SELECT * FROM intakeai_prospects WHERE id = ANY($1) AND client_token=$2`,
-      [prospect_ids, req.attorney.client_token]
-    );
-
-    res.json({ ok: true, queued: prospects.length });
-
-    const firmName = from_name || req.attorney.name || 'Brantvale';
-    const replyToEmail = reply_to || req.attorney.email || FROM_EMAIL;
-    const followUpAt = new Date(Date.now() + follow_up_days * 86400000);
-
-    for (const prospect of prospects) {
-      const personalized = (html) => (html || '')
-        .replace(/\{\{name\}\}/gi, prospect.contact_name || 'there')
-        .replace(/\{\{firm\}\}/gi, prospect.firm_name || 'your firm');
-
-      const fullHtml = `<!DOCTYPE html><html><head><meta charset="UTF-8"></head>
-<body style="margin:0;padding:0;background:#f9fafb;font-family:-apple-system,sans-serif">
-<table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 16px">
-<table width="580" style="max-width:580px;background:#fff;border-radius:12px;padding:40px" cellpadding="0" cellspacing="0">
-<tr><td>${personalized(body_html)}
-<div style="margin-top:28px;padding-top:12px;border-top:1px solid #f3f4f6;font-size:11px;color:#9ca3af">
-To stop receiving these messages, reply with "unsubscribe".
-</div></td></tr></table></td></tr></table></body></html>`;
-
-      try {
-        const sgResp = await fetch('https://api.sendgrid.com/v3/mail/send', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${SENDGRID_KEY}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            personalizations: [{ to: [{ email: prospect.email, name: prospect.contact_name || '' }] }],
-            from: { email: FROM_EMAIL, name: firmName },
-            reply_to: { email: replyToEmail, name: firmName },
-            subject,
-            content: [
-              { type: 'text/plain', value: personalized(body_text) || personalized(body_html).replace(/<[^>]+>/g,' ').trim() },
-              { type: 'text/html',  value: fullHtml },
-            ],
-            tracking_settings: { click_tracking: { enable: true }, open_tracking: { enable: true } },
-          }),
-        });
-
-        if (sgResp.ok || sgResp.status === 202) {
-          // Log outreach record
-          await dbPool.query(
-            `INSERT INTO intakeai_prospect_outreach
-               (prospect_id, client_token, subject, body_html, body_text, status, sent_at, follow_up_at)
-             VALUES ($1,$2,$3,$4,$5,'sent',NOW(),$6)`,
-            [prospect.id, req.attorney.client_token, subject, body_html, body_text, followUpAt]
-          );
-          // Update prospect status
-          await dbPool.query(
-            `UPDATE intakeai_prospects SET status='contacted', updated_at=NOW(),
-             follow_up_at=$1 WHERE id=$2`,
-            [followUpAt, prospect.id]
-          );
-        }
-      } catch { /* individual send failure — continue with rest */ }
-
-      await new Promise(r => setTimeout(r, 150)); // rate limit
-    }
-  } catch (e) { if (!res.headersSent) res.status(500).json({ error: e.message }); }
-});
-
-// GET /api/firm/prospect/export — CSV download
-app.get('/api/firm/prospect/export', requireAttorneyAuth, async (req, res) => {
-  if (!dbPool) return res.status(503).json({ error: 'No database' });
-  try {
-    const { rows } = await dbPool.query(
-      `SELECT firm_name, contact_name, contact_title, email, email_deliverable,
-              phone, website, practice_area, city, state, status, notes,
-              imported_at, updated_at
-       FROM intakeai_prospects WHERE client_token=$1 ORDER BY imported_at DESC`,
-      [req.attorney.client_token]
-    );
-
-    const cols = ['firm_name','contact_name','contact_title','email','email_deliverable',
-                  'phone','website','practice_area','city','state','status','notes',
-                  'imported_at','updated_at'];
-    const escape = v => `"${String(v || '').replace(/"/g, '""')}"`;
-    const csv = [cols.join(','), ...rows.map(r => cols.map(c => escape(r[c])).join(','))].join('\n');
-
-    res.setHeader('Content-Type', 'text/csv');
-    res.setHeader('Content-Disposition', `attachment; filename="prospects-${Date.now()}.csv"`);
-    res.send(csv);
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// GET /api/firm/prospect/followups — prospects due for follow-up
-app.get('/api/firm/prospect/followups', requireAttorneyAuth, async (req, res) => {
-  if (!dbPool) return res.status(503).json({ error: 'No database' });
-  try {
-    const { rows } = await dbPool.query(
-      `SELECT p.*, MAX(o.sent_at) AS last_sent
-       FROM intakeai_prospects p
-       LEFT JOIN intakeai_prospect_outreach o ON o.prospect_id = p.id
-       WHERE p.client_token=$1 AND p.status='contacted'
-         AND p.follow_up_at IS NOT NULL AND p.follow_up_at <= NOW()
-       GROUP BY p.id
-       ORDER BY p.follow_up_at ASC LIMIT 50`,
-      [req.attorney.client_token]
-    );
-    res.json({ followups: rows });
-  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 // ── Custom Implementation Requests ───────────────────────────────────────────
@@ -35639,7 +35460,6 @@ httpServer.listen(PORT, () => {
     .then(() => loadFleetFromDb())
     .then(() => ensureSquarePlans())
     .then(() => ensureEmailTables())
-    .then(() => ensureProspectTables())
     .then(() => ensureIntelligenceTables())
     .then(() => ensureReasoningColumns())
     .then(() => ensureCustomRequestsTable())
