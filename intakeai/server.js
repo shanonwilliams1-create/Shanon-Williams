@@ -15354,6 +15354,289 @@ app.patch('/api/admin/retention/:clientToken', requireAttorneyAuth, requireOwner
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Marketing Analytics (ad spend + lead attribution) ─────────────────────────
+// Backs the "Marketing Analytics" add-on card in Connectors. Attorneys only
+// ever see a pricing card with a "Request This Add-on" CTA (see that JSX) —
+// everything here is owner-only while the feature is validated internally.
+// Ad spend is the FIRM'S OWN business/marketing data, not anything derived
+// from a caller — it was never in scope for the privilege-driven retention
+// purge, so intakeai_ad_spend is deliberately not in LEAD_CHILD_TABLES and
+// is never touched by runRetentionPurge(). The leads it's attributed against
+// still purge on the normal 90-day schedule; raise that firm's retention_days
+// (PATCH /api/admin/retention/:clientToken) while validating a report so the
+// underlying leads survive long enough to check the numbers, then lower it
+// again — the report itself only ever reads live, non-purged leads, so it's
+// always consistent with whatever's still in the database.
+//
+// Channels map onto the same five buckets bucketReferralSource() already
+// sorts a caller's spoken answer into, so spend and attribution line up
+// without a second taxonomy to maintain.
+const AD_CHANNELS = [
+  { id: 'google_ads',      label: 'Google Ads (PPC)',                         bucket: 'Website / Search' },
+  { id: 'seo',              label: 'SEO / Organic Search',                     bucket: 'Website / Search' },
+  { id: 'facebook_ads',     label: 'Facebook / Instagram Ads',                 bucket: 'Social Media' },
+  { id: 'tiktok_ads',       label: 'TikTok / Other Social Ads',                bucket: 'Social Media' },
+  { id: 'tv',               label: 'TV',                                       bucket: 'TV' },
+  { id: 'radio',            label: 'Radio',                                    bucket: 'Other' },
+  { id: 'billboard_print',  label: 'Billboard / Print',                        bucket: 'Other' },
+  { id: 'directory',        label: 'Lawyer Directories (Avvo, FindLaw, etc.)', bucket: 'Other' },
+  { id: 'referral_program', label: 'Referral / Word of Mouth',                bucket: 'Word of Mouth' },
+  { id: 'other',            label: 'Other',                                    bucket: 'Other' },
+];
+
+async function ensureAdSpendTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_ad_spend (
+      id             SERIAL PRIMARY KEY,
+      client_token   TEXT NOT NULL,
+      channel        TEXT NOT NULL,
+      month          DATE NOT NULL,
+      amount_cents   INTEGER NOT NULL DEFAULT 0,
+      clicks         INTEGER DEFAULT 0,
+      impressions    INTEGER DEFAULT 0,
+      notes          TEXT,
+      created_by     TEXT,
+      is_test_data   BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at     TIMESTAMPTZ DEFAULT NOW(),
+      updated_at     TIMESTAMPTZ DEFAULT NOW(),
+      UNIQUE(client_token, channel, month)
+    );
+    CREATE INDEX IF NOT EXISTS idx_ad_spend_client ON intakeai_ad_spend(client_token, month);
+  `);
+  // Marks synthetic seed leads so they can be found and removed later without
+  // guessing — see /api/admin/marketing/seed-test-data and
+  // /api/admin/marketing/seed-test-data (DELETE).
+  await dbPool.query(`ALTER TABLE intakeai_leads ADD COLUMN IF NOT EXISTS is_test_data BOOLEAN NOT NULL DEFAULT FALSE`);
+}
+
+// GET /api/admin/marketing/channels — the fixed channel list, for the input form
+app.get('/api/admin/marketing/channels', requireAttorneyAuth, requireOwner, (req, res) => {
+  res.json({ channels: AD_CHANNELS });
+});
+
+// GET /api/admin/marketing/spend?client_token=X — list entries, newest month first
+app.get('/api/admin/marketing/spend', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const ct = req.query.client_token;
+  if (!ct) return res.status(400).json({ error: 'client_token required' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_ad_spend WHERE client_token=$1 ORDER BY month DESC, channel`, [ct]
+    );
+    res.json({ spend: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/admin/marketing/spend — add or update one channel/month entry
+app.post('/api/admin/marketing/spend', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const { client_token, channel, month, amount_dollars, clicks, impressions, notes } = req.body || {};
+  if (!client_token || !channel || !month) return res.status(400).json({ error: 'client_token, channel, and month are required' });
+  if (!AD_CHANNELS.some(c => c.id === channel)) return res.status(400).json({ error: 'Unknown channel' });
+  const amountCents = Math.round((parseFloat(amount_dollars) || 0) * 100);
+  const monthFirst = `${String(month).slice(0, 7)}-01`; // normalize to first-of-month
+  try {
+    const { rows } = await dbPool.query(
+      `INSERT INTO intakeai_ad_spend (client_token, channel, month, amount_cents, clicks, impressions, notes, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       ON CONFLICT (client_token, channel, month) DO UPDATE SET
+         amount_cents=$4, clicks=$5, impressions=$6, notes=$7, updated_at=NOW()
+       RETURNING *`,
+      [client_token, channel, monthFirst, amountCents, parseInt(clicks, 10) || 0, parseInt(impressions, 10) || 0, notes || null, req.attorney.name]
+    );
+    res.json({ entry: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.delete('/api/admin/marketing/spend/:id', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    await dbPool.query(`DELETE FROM intakeai_ad_spend WHERE id=$1`, [req.params.id]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/admin/marketing/report?client_token=X&months=4
+// Per channel, per month: spend vs. leads whose spoken "how did you hear
+// about us" answer buckets into that channel's group, and how many of those
+// converted (attorney_status booked/closed — same definition every other
+// conversion-rate query in this file already uses).
+app.get('/api/admin/marketing/report', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const ct = req.query.client_token;
+  const months = Math.min(parseInt(req.query.months, 10) || 4, 24);
+  if (!ct) return res.status(400).json({ error: 'client_token required' });
+  try {
+    const { rows: spendRows } = await dbPool.query(
+      `SELECT * FROM intakeai_ad_spend WHERE client_token=$1 AND month >= (DATE_TRUNC('month', NOW()) - ($2 || ' months')::interval)`,
+      [ct, months]
+    );
+    const { rows: leadRows } = await dbPool.query(
+      `SELECT referral_source, created_at, attorney_status
+       FROM intakeai_leads
+       WHERE client_token=$1 AND referral_source IS NOT NULL AND referral_source != ''
+         AND created_at >= (DATE_TRUNC('month', NOW()) - ($2 || ' months')::interval)`,
+      [ct, months]
+    );
+
+    // Bucket every lead once, keyed by "YYYY-MM|Bucket"
+    const leadBuckets = new Map();
+    for (const l of leadRows) {
+      const bucket = bucketReferralSource(l.referral_source);
+      if (!bucket) continue;
+      const monthKey = new Date(l.created_at).toISOString().slice(0, 7);
+      const key = `${monthKey}|${bucket}`;
+      const entry = leadBuckets.get(key) || { leads: 0, converted: 0 };
+      entry.leads += 1;
+      if (['booked', 'closed'].includes(l.attorney_status)) entry.converted += 1;
+      leadBuckets.set(key, entry);
+    }
+
+    const rows = spendRows.map(s => {
+      const channelDef = AD_CHANNELS.find(c => c.id === s.channel);
+      const monthKey = new Date(s.month).toISOString().slice(0, 7);
+      const key = `${monthKey}|${channelDef?.bucket}`;
+      const attributed = leadBuckets.get(key) || { leads: 0, converted: 0 };
+      const spendDollars = s.amount_cents / 100;
+      return {
+        month: monthKey,
+        channel: s.channel,
+        channel_label: channelDef?.label || s.channel,
+        bucket: channelDef?.bucket || null,
+        spend: spendDollars,
+        clicks: s.clicks,
+        impressions: s.impressions,
+        leads: attributed.leads,
+        converted: attributed.converted,
+        cost_per_click: s.clicks > 0 ? Math.round((spendDollars / s.clicks) * 100) / 100 : null,
+        cost_per_lead: attributed.leads > 0 ? Math.round((spendDollars / attributed.leads) * 100) / 100 : null,
+        cost_per_conversion: attributed.converted > 0 ? Math.round((spendDollars / attributed.converted) * 100) / 100 : null,
+        conversion_rate: attributed.leads > 0 ? Math.round((attributed.converted / attributed.leads) * 10000) / 100 : null,
+      };
+    }).sort((a, b) => b.month.localeCompare(a.month) || a.channel_label.localeCompare(b.channel_label));
+
+    const totalSpend = rows.reduce((s, r) => s + r.spend, 0);
+    const totalLeads = rows.reduce((s, r) => s + r.leads, 0);
+    const totalConverted = rows.reduce((s, r) => s + r.converted, 0);
+    res.json({
+      rows,
+      summary: {
+        total_spend: Math.round(totalSpend * 100) / 100,
+        total_leads: totalLeads,
+        total_converted: totalConverted,
+        blended_cost_per_lead: totalLeads > 0 ? Math.round((totalSpend / totalLeads) * 100) / 100 : null,
+        blended_cost_per_conversion: totalConverted > 0 ? Math.round((totalSpend / totalConverted) * 100) / 100 : null,
+      },
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/admin/marketing/seed-test-data — generates N months of backdated,
+// clearly-marked synthetic leads + matching ad spend for one firm, so the
+// report above can be sanity-checked against known inputs before this ever
+// reaches a real client. Every row it creates carries is_test_data=TRUE,
+// which the DELETE endpoint below uses to remove exactly and only this data.
+app.post('/api/admin/marketing/seed-test-data', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const clientToken = req.body?.client_token || req.attorney.client_token;
+  const months = Math.min(Math.max(parseInt(req.body?.months, 10) || 4, 1), 12);
+  try {
+    // Realistic-looking monthly spend per channel — varies a bit month to
+    // month rather than being a flat repeated number.
+    const BASE_SPEND = {
+      google_ads: 1800, seo: 600, facebook_ads: 1200, tiktok_ads: 300,
+      tv: 4000, radio: 500, billboard_print: 900, directory: 250,
+      referral_program: 0, other: 150,
+    };
+    const CASE_TYPES = ['Personal Injury', 'Family Law', 'Criminal Defense', 'Car Accident', 'Divorce', 'DUI', 'Custody', 'Estate Planning'];
+    const STATUS_WEIGHTS = [['new', 4], ['contacted', 3], ['qualified', 2], ['booked', 3], ['closed', 2], ['not_interested', 2], ['lost', 1]];
+    const pickWeighted = (weights) => {
+      const total = weights.reduce((s, [, w]) => s + w, 0);
+      let r = Math.random() * total;
+      for (const [v, w] of weights) { if ((r -= w) <= 0) return v; }
+      return weights[0][0];
+    };
+    // One representative spoken-style phrase per channel — matched back by
+    // bucketReferralSource() exactly the way a real transcribed answer would be.
+    const REFERRAL_PHRASES = {
+      google_ads: 'I searched on Google and found you', seo: 'Found your website online',
+      facebook_ads: 'Saw your ad on Facebook', tiktok_ads: 'Saw you on TikTok',
+      tv: 'Saw your commercial on TV', radio: 'Heard about you on the radio, someone told me',
+      billboard_print: 'Saw a billboard, not sure how else to describe it — other',
+      directory: 'Found you on a lawyer directory site, online', referral_program: 'A friend recommended you',
+      other: 'Not sure, someone mentioned your name',
+    };
+
+    let leadsCreated = 0, spendRowsCreated = 0;
+    const now = new Date();
+    for (let m = 0; m < months; m++) {
+      const monthDate = new Date(now.getFullYear(), now.getMonth() - m, 1);
+      const monthStr = monthDate.toISOString().slice(0, 10);
+
+      for (const [channel, base] of Object.entries(BASE_SPEND)) {
+        const jitter = 0.75 + Math.random() * 0.5; // ±25%
+        const amountCents = Math.round(base * jitter * 100);
+        const clicks = base > 0 ? Math.round((amountCents / 100) / (1.5 + Math.random() * 2)) : 0; // ~$1.50-3.50 CPC
+        const impressions = clicks * (20 + Math.floor(Math.random() * 30));
+        await dbPool.query(
+          `INSERT INTO intakeai_ad_spend (client_token, channel, month, amount_cents, clicks, impressions, notes, created_by, is_test_data)
+           VALUES ($1,$2,$3,$4,$5,$6,'Seeded test data — safe to delete',$7,TRUE)
+           ON CONFLICT (client_token, channel, month) DO UPDATE SET
+             amount_cents=$4, clicks=$5, impressions=$6, is_test_data=TRUE, updated_at=NOW()`,
+          [clientToken, channel, monthStr, amountCents, clicks, impressions, req.attorney.name]
+        );
+        spendRowsCreated++;
+
+        // Lead volume roughly tracks spend, plus a flat trickle of unpaid
+        // word-of-mouth leads every month regardless of ad budget.
+        const leadCount = channel === 'referral_program'
+          ? 3 + Math.floor(Math.random() * 4)
+          : Math.max(0, Math.round((amountCents / 100) / (25 + Math.random() * 40))); // ~$25-65 per lead
+        for (let i = 0; i < leadCount; i++) {
+          const dayOffset = Math.floor(Math.random() * 27) + 1;
+          const createdAt = new Date(monthDate.getFullYear(), monthDate.getMonth(), dayOffset, 8 + Math.floor(Math.random() * 10));
+          const leadToken = generateToken(16);
+          await dbPool.query(
+            `INSERT INTO intakeai_leads
+               (lead_token, client_token, name, phone, case_type, description, status, attorney_status,
+                source, referral_source, is_test_data, created_at)
+             VALUES ($1,$2,$3,$4,$5,$6,'new',$7,'manual',$8,TRUE,$9)`,
+            [
+              leadToken, clientToken, `TEST DATA — Seed Lead ${leadToken.slice(0, 6)}`,
+              '+15550000000', CASE_TYPES[Math.floor(Math.random() * CASE_TYPES.length)],
+              'Synthetic lead generated for marketing-analytics validation. Not a real caller.',
+              pickWeighted(STATUS_WEIGHTS), REFERRAL_PHRASES[channel], createdAt,
+            ]
+          );
+          leadsCreated++;
+        }
+      }
+    }
+
+    logAuditReq(req, 'marketing_seed_test_data', `client:${clientToken}`, `months=${months} leads=${leadsCreated}`);
+    res.json({ ok: true, client_token: clientToken, months, leads_created: leadsCreated, spend_rows_created: spendRowsCreated });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// DELETE /api/admin/marketing/seed-test-data — removes every row the seeder
+// above created for this firm (matched by is_test_data=TRUE), once the
+// numbers have been checked and the synthetic data is no longer needed.
+app.delete('/api/admin/marketing/seed-test-data', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const clientToken = req.query.client_token || req.attorney.client_token;
+  try {
+    const { rowCount: leadsDeleted } = await dbPool.query(
+      `DELETE FROM intakeai_leads WHERE client_token=$1 AND is_test_data=TRUE`, [clientToken]
+    );
+    const { rowCount: spendDeleted } = await dbPool.query(
+      `DELETE FROM intakeai_ad_spend WHERE client_token=$1 AND is_test_data=TRUE`, [clientToken]
+    );
+    logAuditReq(req, 'marketing_seed_test_data_removed', `client:${clientToken}`, `leads=${leadsDeleted} spend=${spendDeleted}`);
+    res.json({ ok: true, leads_deleted: leadsDeleted, spend_deleted: spendDeleted });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Create a new paid bot install — generates CLIENT_ID + embed code ─────────
 // Called from the fleet dashboard "New Install" form or from the public /buy page.
 // ── Fleet purchase — real payment via Square (Afterpay OR card) ───────────────
@@ -35463,6 +35746,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureIntelligenceTables())
     .then(() => ensureReasoningColumns())
     .then(() => ensureCustomRequestsTable())
+    .then(() => ensureAdSpendTable())
     .then(() => ensureEvidenceTable())
     .then(() => ensureIntakeScriptsTable())
     .then(() => ensureProBonoTables())

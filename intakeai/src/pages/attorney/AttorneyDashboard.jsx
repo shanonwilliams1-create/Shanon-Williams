@@ -421,6 +421,13 @@ export default function AttorneyDashboard() {
   const [billingLoading, setBillingLoading]   = useState(false);
   const [billingStatus, setBillingStatus]     = useState(null);
   const [billingInvoices, setBillingInvoices] = useState([]);
+
+  // Marketing Analytics (owner-only validation panel — see Connectors tab)
+  const [adSpendReport, setMktReport]           = useState(null);
+  const [adSpendLoading, setAdSpendLoading]         = useState(false);
+  const [adSpendSeeding, setMktSeeding]         = useState(false);
+  const [adSpendForm, setMktForm]               = useState({ channel: 'google_ads', month: new Date().toISOString().slice(0, 7), amount_dollars: '', clicks: '', impressions: '' });
+  const [adSpendSaving, setMktSaving]           = useState(false);
   const [billingFetched, setBillingFetched]   = useState(false);
   const [cancelling, setCancelling]           = useState(false);
   const [cancelConfirm, setCancelConfirm]     = useState(false);
@@ -1553,6 +1560,63 @@ export default function AttorneyDashboard() {
       console.error('fetchBillingStatus:', e.message);
       setBillingFetched(true);
     }
+  };
+
+  const fetchAdSpendReport = async () => {
+    setAdSpendLoading(true);
+    try {
+      const res = await fetch(`/api/admin/marketing/report?client_token=${encodeURIComponent(attorney.client_token)}&months=12`, { credentials: 'include' });
+      const d = await res.json();
+      setMktReport(d);
+    } catch { /* silent */ }
+    finally { setAdSpendLoading(false); }
+  };
+
+  const saveAdSpendEntry = async () => {
+    setMktSaving(true);
+    try {
+      const res = await fetch('/api/admin/marketing/spend', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ client_token: attorney.client_token, ...adSpendForm }),
+      });
+      if (!res.ok) { const d = await res.json(); throw new Error(d.error || 'Save failed'); }
+      setMktForm(f => ({ ...f, amount_dollars: '', clicks: '', impressions: '' }));
+      fetchAdSpendReport();
+    } catch (e) { alert(e.message); }
+    finally { setMktSaving(false); }
+  };
+
+  const seedAdSpendTestData = async () => {
+    if (!confirm('Generate 4 months of synthetic test leads + ad spend for this firm? Clearly marked as test data, removable anytime with "Delete Test Data" below.')) return;
+    setMktSeeding(true);
+    try {
+      const res = await fetch('/api/admin/marketing/seed-test-data', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ client_token: attorney.client_token, months: 4 }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || 'Seed failed');
+      alert(`Seeded ${d.leads_created} test leads and ${d.spend_rows_created} spend rows across ${d.months} months.`);
+      fetchAdSpendReport();
+    } catch (e) { alert(e.message); }
+    finally { setMktSeeding(false); }
+  };
+
+  const deleteAdSpendTestData = async () => {
+    if (!confirm('Permanently delete all synthetic test leads and test ad-spend rows for this firm? This cannot be undone.')) return;
+    setMktSeeding(true);
+    try {
+      const res = await fetch(`/api/admin/marketing/seed-test-data?client_token=${encodeURIComponent(attorney.client_token)}`, {
+        method: 'DELETE', credentials: 'include',
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || 'Delete failed');
+      alert(`Removed ${d.leads_deleted} test leads and ${d.spend_deleted} test spend rows.`);
+      fetchAdSpendReport();
+    } catch (e) { alert(e.message); }
+    finally { setMktSeeding(false); }
   };
 
   const handleCancel = async () => {
@@ -4692,6 +4756,7 @@ export default function AttorneyDashboard() {
     if (tab === 'hearaboutus' && !hearAboutFetched) fetchHearAboutData();
     if (tab === 'recordings' && !recordingsFetched) fetchRecordings();
     if (tab === 'billing'    && !billingFetched)    fetchBillingStatus();
+    if (tab === 'connectors' && attorney?.isOwner && !adSpendReport) fetchAdSpendReport();
     if (tab === 'fleet'    && !fleetFetched)         fetchFleet();
     if (tab === 'audit'    && !auditFetched)          fetchAudit();
     if (tab === 'audit'    && !activeFetched)         fetchActiveCases();
@@ -5730,37 +5795,159 @@ export default function AttorneyDashboard() {
               )}
             </div>
 
-            {/* Marketing Analytics Add-on */}
-            <div className="bg-gradient-to-br from-slate-900 to-indigo-950 rounded-2xl border border-indigo-900 shadow-sm p-5">
-              <div className="flex items-start justify-between gap-4 flex-wrap">
-                <div className="flex-1">
-                  <div className="flex items-center gap-2 mb-2">
-                    <span className="text-lg">📊</span>
-                    <p className="font-bold text-white text-sm">Marketing Analytics</p>
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-yellow-400/10 border border-yellow-400/30 text-yellow-400 font-semibold">Add-on</span>
+            {/* Marketing Analytics Add-on — attorneys see a pricing/CTA card
+                only; the real input + report UI is owner-only below while
+                this is still being validated internally. */}
+            {!attorney?.isOwner && (
+              <div className="bg-gradient-to-br from-slate-900 to-indigo-950 rounded-2xl border border-indigo-900 shadow-sm p-5">
+                <div className="flex items-start justify-between gap-4 flex-wrap">
+                  <div className="flex-1">
+                    <div className="flex items-center gap-2 mb-2">
+                      <span className="text-lg">📊</span>
+                      <p className="font-bold text-white text-sm">Marketing Analytics</p>
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-yellow-400/10 border border-yellow-400/30 text-yellow-400 font-semibold">Add-on</span>
+                    </div>
+                    <p className="text-slate-300 text-xs mb-3 max-w-md">
+                      See exactly which ad channels are producing retained clients, your cost-per-lead by source, conversion funnel, and full ROI — 4 months of data required for the complete report.
+                    </p>
+                    <div className="flex flex-wrap gap-4 text-xs">
+                      <span className="text-slate-400">📍 Lead source attribution</span>
+                      <span className="text-slate-400">💰 Cost per lead / ROI</span>
+                      <span className="text-slate-400">📈 Conversion funnel</span>
+                      <span className="text-slate-400">📅 Monthly reports</span>
+                    </div>
                   </div>
-                  <p className="text-slate-300 text-xs mb-3 max-w-md">
-                    See exactly which ad channels are producing retained clients, your cost-per-lead by source, conversion funnel, and full ROI — 4 months of data required for the complete report.
-                  </p>
-                  <div className="flex flex-wrap gap-4 text-xs">
-                    <span className="text-slate-400">📍 Lead source attribution</span>
-                    <span className="text-slate-400">💰 Cost per lead / ROI</span>
-                    <span className="text-slate-400">📈 Conversion funnel</span>
-                    <span className="text-slate-400">📅 Monthly reports</span>
+                  <div className="text-right flex-shrink-0">
+                    <p className="text-2xl font-extrabold text-white">$2,500<span className="text-slate-400 font-normal text-sm">/mo</span></p>
+                    <p className="text-xs text-slate-500 mb-3">4-month commitment</p>
+                    <button
+                      onClick={() => window.open('mailto:hello@brantvale.com?subject=Marketing%20Analytics%20Add-on', '_blank')}
+                      className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-colors">
+                      Request This Add-on
+                    </button>
+                    <p className="text-xs text-slate-500 mt-2 max-w-[160px]">Call or email us to request this — we'll walk you through what's needed.</p>
                   </div>
-                </div>
-                <div className="text-right flex-shrink-0">
-                  <p className="text-2xl font-extrabold text-white">$2,500<span className="text-slate-400 font-normal text-sm">/mo</span></p>
-                  <p className="text-xs text-slate-500 mb-3">4-month commitment</p>
-                  <button
-                    onClick={() => window.open('mailto:hello@brantvale.com?subject=Marketing%20Analytics%20Add-on', '_blank')}
-                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-colors">
-                    Request This Add-on
-                  </button>
-                  <p className="text-xs text-slate-500 mt-2 max-w-[160px]">Call or email us to request this — we'll walk you through what's needed.</p>
                 </div>
               </div>
-            </div>
+            )}
+
+            {attorney?.isOwner && (() => {
+              const CHANNELS = [
+                { id: 'google_ads',      label: 'Google Ads (PPC)' },
+                { id: 'seo',              label: 'SEO / Organic Search' },
+                { id: 'facebook_ads',     label: 'Facebook / Instagram Ads' },
+                { id: 'tiktok_ads',       label: 'TikTok / Other Social Ads' },
+                { id: 'tv',               label: 'TV' },
+                { id: 'radio',            label: 'Radio' },
+                { id: 'billboard_print',  label: 'Billboard / Print' },
+                { id: 'directory',        label: 'Lawyer Directories' },
+                { id: 'referral_program', label: 'Referral / Word of Mouth' },
+                { id: 'other',            label: 'Other' },
+              ];
+              const fmt$ = n => n == null ? '—' : `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+              return (
+                <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 space-y-5">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <div>
+                      <p className="font-bold text-gray-900 text-sm flex items-center gap-2">
+                        📊 Marketing Analytics <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-semibold">Owner view — not shown to attorneys</span>
+                      </p>
+                      <p className="text-xs text-gray-500 mt-1">Internal validation. Attorneys only ever see the pricing card above.</p>
+                    </div>
+                    <div className="flex gap-2">
+                      <button onClick={seedAdSpendTestData} disabled={adSpendSeeding}
+                        className="px-3 py-1.5 bg-violet-100 text-violet-700 text-xs font-semibold rounded-lg hover:bg-violet-200 disabled:opacity-50 transition-colors">
+                        {adSpendSeeding ? 'Working…' : 'Seed 4 Months Test Data'}
+                      </button>
+                      <button onClick={deleteAdSpendTestData} disabled={adSpendSeeding}
+                        className="px-3 py-1.5 bg-red-50 text-red-600 text-xs font-semibold rounded-lg hover:bg-red-100 disabled:opacity-50 transition-colors">
+                        Delete Test Data
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Spend input form */}
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 p-3 bg-gray-50 rounded-xl">
+                    <select value={adSpendForm.channel} onChange={e => setMktForm(f => ({ ...f, channel: e.target.value }))}
+                      className="text-xs border border-gray-200 rounded-lg px-2 py-2">
+                      {CHANNELS.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+                    </select>
+                    <input type="month" value={adSpendForm.month} onChange={e => setMktForm(f => ({ ...f, month: e.target.value }))}
+                      className="text-xs border border-gray-200 rounded-lg px-2 py-2" />
+                    <input type="number" placeholder="$ spent" value={adSpendForm.amount_dollars} onChange={e => setMktForm(f => ({ ...f, amount_dollars: e.target.value }))}
+                      className="text-xs border border-gray-200 rounded-lg px-2 py-2" />
+                    <input type="number" placeholder="Clicks" value={adSpendForm.clicks} onChange={e => setMktForm(f => ({ ...f, clicks: e.target.value }))}
+                      className="text-xs border border-gray-200 rounded-lg px-2 py-2" />
+                    <div className="flex gap-2">
+                      <input type="number" placeholder="Impressions" value={adSpendForm.impressions} onChange={e => setMktForm(f => ({ ...f, impressions: e.target.value }))}
+                        className="text-xs border border-gray-200 rounded-lg px-2 py-2 flex-1" />
+                      <button onClick={saveAdSpendEntry} disabled={adSpendSaving || !adSpendForm.amount_dollars}
+                        className="px-3 py-2 bg-gray-900 text-white text-xs font-semibold rounded-lg disabled:opacity-40 whitespace-nowrap">
+                        {adSpendSaving ? '…' : 'Save'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Report */}
+                  {adSpendLoading ? (
+                    <p className="text-xs text-gray-400 text-center py-6">Loading report…</p>
+                  ) : !adSpendReport?.rows?.length ? (
+                    <p className="text-xs text-gray-400 text-center py-6">No spend entered yet — add a row above, or seed test data to check the math.</p>
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-3 sm:grid-cols-5 gap-3 text-center">
+                        {[
+                          { label: 'Total Spend', val: fmt$(adSpendReport.summary.total_spend) },
+                          { label: 'Leads', val: adSpendReport.summary.total_leads },
+                          { label: 'Converted', val: adSpendReport.summary.total_converted },
+                          { label: 'Blended $/Lead', val: fmt$(adSpendReport.summary.blended_cost_per_lead) },
+                          { label: 'Blended $/Conversion', val: fmt$(adSpendReport.summary.blended_cost_per_conversion) },
+                        ].map(s => (
+                          <div key={s.label} className="bg-gray-50 rounded-xl p-3">
+                            <p className="text-sm font-bold text-gray-900">{s.val}</p>
+                            <p className="text-[10px] text-gray-500">{s.label}</p>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs">
+                          <thead>
+                            <tr className="text-left text-gray-400 border-b border-gray-100">
+                              <th className="py-2 pr-2">Month</th>
+                              <th className="py-2 pr-2">Channel</th>
+                              <th className="py-2 pr-2 text-right">Spend</th>
+                              <th className="py-2 pr-2 text-right">Clicks</th>
+                              <th className="py-2 pr-2 text-right">Leads</th>
+                              <th className="py-2 pr-2 text-right">Converted</th>
+                              <th className="py-2 pr-2 text-right">$/Click</th>
+                              <th className="py-2 pr-2 text-right">$/Lead</th>
+                              <th className="py-2 pr-2 text-right">$/Conv.</th>
+                              <th className="py-2 pr-2 text-right">Conv. %</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {adSpendReport.rows.map((r, i) => (
+                              <tr key={i} className="border-b border-gray-50">
+                                <td className="py-1.5 pr-2 whitespace-nowrap">{r.month}</td>
+                                <td className="py-1.5 pr-2 whitespace-nowrap">{r.channel_label}</td>
+                                <td className="py-1.5 pr-2 text-right">{fmt$(r.spend)}</td>
+                                <td className="py-1.5 pr-2 text-right">{r.clicks || '—'}</td>
+                                <td className="py-1.5 pr-2 text-right">{r.leads}</td>
+                                <td className="py-1.5 pr-2 text-right">{r.converted}</td>
+                                <td className="py-1.5 pr-2 text-right">{fmt$(r.cost_per_click)}</td>
+                                <td className="py-1.5 pr-2 text-right">{fmt$(r.cost_per_lead)}</td>
+                                <td className="py-1.5 pr-2 text-right">{fmt$(r.cost_per_conversion)}</td>
+                                <td className="py-1.5 pr-2 text-right">{r.conversion_rate == null ? '—' : `${r.conversion_rate}%`}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Inbound URL — receive leads FROM Lawyers.com, Avvo, FindLaw, etc. */}
             <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
