@@ -422,12 +422,18 @@ export default function AttorneyDashboard() {
   const [billingStatus, setBillingStatus]     = useState(null);
   const [billingInvoices, setBillingInvoices] = useState([]);
 
-  // Marketing Analytics (owner-only validation panel — see Connectors tab)
-  const [adSpendReport, setMktReport]           = useState(null);
-  const [adSpendLoading, setAdSpendLoading]         = useState(false);
-  const [adSpendSeeding, setMktSeeding]         = useState(false);
-  const [adSpendForm, setMktForm]               = useState({ channel: 'google_ads', month: new Date().toISOString().slice(0, 7), amount_dollars: '', clicks: '', impressions: '' });
-  const [adSpendSaving, setMktSaving]           = useState(false);
+  // Marketing Analytics (owner-only validation panel — see Connectors tab).
+  // No window.confirm()/alert() anywhere here on purpose — those are blocking
+  // native dialogs that freeze automated/scripted interaction with the page
+  // (found the hard way). Confirmation is a two-click "armed" state instead,
+  // and status is an inline message, not a dialog.
+  const [adSpendReport, setAdSpendReport]       = useState(null);
+  const [adSpendLoading, setAdSpendLoading]     = useState(false);
+  const [adSpendSeeding, setAdSpendSeeding]     = useState(false);
+  const [adSpendForm, setAdSpendForm]           = useState({ channel: 'google_ads', month: new Date().toISOString().slice(0, 7), amount_dollars: '', clicks: '', impressions: '' });
+  const [adSpendSaving, setAdSpendSaving]       = useState(false);
+  const [adSpendStatus, setAdSpendStatus]       = useState('');
+  const [adSpendArmed, setAdSpendArmed]         = useState(null); // 'seed' | 'delete' | null
   const [billingFetched, setBillingFetched]   = useState(false);
   const [cancelling, setCancelling]           = useState(false);
   const [cancelConfirm, setCancelConfirm]     = useState(false);
@@ -1567,13 +1573,14 @@ export default function AttorneyDashboard() {
     try {
       const res = await fetch(`/api/admin/marketing/report?client_token=${encodeURIComponent(attorney.client_token)}&months=12`, { credentials: 'include' });
       const d = await res.json();
-      setMktReport(d);
+      setAdSpendReport(d);
     } catch { /* silent */ }
     finally { setAdSpendLoading(false); }
   };
 
   const saveAdSpendEntry = async () => {
-    setMktSaving(true);
+    setAdSpendSaving(true);
+    setAdSpendStatus('');
     try {
       const res = await fetch('/api/admin/marketing/spend', {
         method: 'POST', credentials: 'include',
@@ -1581,15 +1588,20 @@ export default function AttorneyDashboard() {
         body: JSON.stringify({ client_token: attorney.client_token, ...adSpendForm }),
       });
       if (!res.ok) { const d = await res.json(); throw new Error(d.error || 'Save failed'); }
-      setMktForm(f => ({ ...f, amount_dollars: '', clicks: '', impressions: '' }));
+      setAdSpendForm(f => ({ ...f, amount_dollars: '', clicks: '', impressions: '' }));
+      setAdSpendStatus('Saved.');
       fetchAdSpendReport();
-    } catch (e) { alert(e.message); }
-    finally { setMktSaving(false); }
+    } catch (e) { setAdSpendStatus(`Error: ${e.message}`); }
+    finally { setAdSpendSaving(false); }
   };
 
+  // Two-click "armed" confirmation instead of window.confirm() — see the
+  // comment on the state declarations above for why.
   const seedAdSpendTestData = async () => {
-    if (!confirm('Generate 4 months of synthetic test leads + ad spend for this firm? Clearly marked as test data, removable anytime with "Delete Test Data" below.')) return;
-    setMktSeeding(true);
+    if (adSpendArmed !== 'seed') { setAdSpendArmed('seed'); return; }
+    setAdSpendArmed(null);
+    setAdSpendSeeding(true);
+    setAdSpendStatus('Seeding 4 months of test data…');
     try {
       const res = await fetch('/api/admin/marketing/seed-test-data', {
         method: 'POST', credentials: 'include',
@@ -1598,25 +1610,27 @@ export default function AttorneyDashboard() {
       });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || 'Seed failed');
-      alert(`Seeded ${d.leads_created} test leads and ${d.spend_rows_created} spend rows across ${d.months} months.`);
+      setAdSpendStatus(`Seeded ${d.leads_created} test leads and ${d.spend_rows_created} spend rows across ${d.months} months.`);
       fetchAdSpendReport();
-    } catch (e) { alert(e.message); }
-    finally { setMktSeeding(false); }
+    } catch (e) { setAdSpendStatus(`Error: ${e.message}`); }
+    finally { setAdSpendSeeding(false); }
   };
 
   const deleteAdSpendTestData = async () => {
-    if (!confirm('Permanently delete all synthetic test leads and test ad-spend rows for this firm? This cannot be undone.')) return;
-    setMktSeeding(true);
+    if (adSpendArmed !== 'delete') { setAdSpendArmed('delete'); return; }
+    setAdSpendArmed(null);
+    setAdSpendSeeding(true);
+    setAdSpendStatus('Deleting test data…');
     try {
       const res = await fetch(`/api/admin/marketing/seed-test-data?client_token=${encodeURIComponent(attorney.client_token)}`, {
         method: 'DELETE', credentials: 'include',
       });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || 'Delete failed');
-      alert(`Removed ${d.leads_deleted} test leads and ${d.spend_deleted} test spend rows.`);
+      setAdSpendStatus(`Removed ${d.leads_deleted} test leads and ${d.spend_deleted} test spend rows.`);
       fetchAdSpendReport();
-    } catch (e) { alert(e.message); }
-    finally { setMktSeeding(false); }
+    } catch (e) { setAdSpendStatus(`Error: ${e.message}`); }
+    finally { setAdSpendSeeding(false); }
   };
 
   const handleCancel = async () => {
@@ -5854,32 +5868,40 @@ export default function AttorneyDashboard() {
                       </p>
                       <p className="text-xs text-gray-500 mt-1">Internal validation. Attorneys only ever see the pricing card above.</p>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex items-center gap-2">
+                      {adSpendArmed && <span className="text-xs text-amber-600 font-medium">Click again to confirm</span>}
                       <button onClick={seedAdSpendTestData} disabled={adSpendSeeding}
-                        className="px-3 py-1.5 bg-violet-100 text-violet-700 text-xs font-semibold rounded-lg hover:bg-violet-200 disabled:opacity-50 transition-colors">
-                        {adSpendSeeding ? 'Working…' : 'Seed 4 Months Test Data'}
+                        className={`px-3 py-1.5 text-xs font-semibold rounded-lg disabled:opacity-50 transition-colors ${adSpendArmed === 'seed' ? 'bg-violet-600 text-white' : 'bg-violet-100 text-violet-700 hover:bg-violet-200'}`}>
+                        {adSpendSeeding ? 'Working…' : adSpendArmed === 'seed' ? 'Confirm Seed' : 'Seed 4 Months Test Data'}
                       </button>
                       <button onClick={deleteAdSpendTestData} disabled={adSpendSeeding}
-                        className="px-3 py-1.5 bg-red-50 text-red-600 text-xs font-semibold rounded-lg hover:bg-red-100 disabled:opacity-50 transition-colors">
-                        Delete Test Data
+                        className={`px-3 py-1.5 text-xs font-semibold rounded-lg disabled:opacity-50 transition-colors ${adSpendArmed === 'delete' ? 'bg-red-600 text-white' : 'bg-red-50 text-red-600 hover:bg-red-100'}`}>
+                        {adSpendSeeding ? 'Working…' : adSpendArmed === 'delete' ? 'Confirm Delete' : 'Delete Test Data'}
                       </button>
+                      {adSpendArmed && (
+                        <button onClick={() => setAdSpendArmed(null)} className="text-xs text-gray-400 hover:text-gray-600">Cancel</button>
+                      )}
                     </div>
                   </div>
 
+                  {adSpendStatus && (
+                    <p className="text-xs text-gray-600 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">{adSpendStatus}</p>
+                  )}
+
                   {/* Spend input form */}
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 p-3 bg-gray-50 rounded-xl">
-                    <select value={adSpendForm.channel} onChange={e => setMktForm(f => ({ ...f, channel: e.target.value }))}
+                    <select value={adSpendForm.channel} onChange={e => setAdSpendForm(f => ({ ...f, channel: e.target.value }))}
                       className="text-xs border border-gray-200 rounded-lg px-2 py-2">
                       {CHANNELS.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
                     </select>
-                    <input type="month" value={adSpendForm.month} onChange={e => setMktForm(f => ({ ...f, month: e.target.value }))}
+                    <input type="month" value={adSpendForm.month} onChange={e => setAdSpendForm(f => ({ ...f, month: e.target.value }))}
                       className="text-xs border border-gray-200 rounded-lg px-2 py-2" />
-                    <input type="number" placeholder="$ spent" value={adSpendForm.amount_dollars} onChange={e => setMktForm(f => ({ ...f, amount_dollars: e.target.value }))}
+                    <input type="number" placeholder="$ spent" value={adSpendForm.amount_dollars} onChange={e => setAdSpendForm(f => ({ ...f, amount_dollars: e.target.value }))}
                       className="text-xs border border-gray-200 rounded-lg px-2 py-2" />
-                    <input type="number" placeholder="Clicks" value={adSpendForm.clicks} onChange={e => setMktForm(f => ({ ...f, clicks: e.target.value }))}
+                    <input type="number" placeholder="Clicks" value={adSpendForm.clicks} onChange={e => setAdSpendForm(f => ({ ...f, clicks: e.target.value }))}
                       className="text-xs border border-gray-200 rounded-lg px-2 py-2" />
                     <div className="flex gap-2">
-                      <input type="number" placeholder="Impressions" value={adSpendForm.impressions} onChange={e => setMktForm(f => ({ ...f, impressions: e.target.value }))}
+                      <input type="number" placeholder="Impressions" value={adSpendForm.impressions} onChange={e => setAdSpendForm(f => ({ ...f, impressions: e.target.value }))}
                         className="text-xs border border-gray-200 rounded-lg px-2 py-2 flex-1" />
                       <button onClick={saveAdSpendEntry} disabled={adSpendSaving || !adSpendForm.amount_dollars}
                         className="px-3 py-2 bg-gray-900 text-white text-xs font-semibold rounded-lg disabled:opacity-40 whitespace-nowrap">

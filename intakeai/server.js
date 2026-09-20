@@ -15588,11 +15588,15 @@ app.post('/api/admin/marketing/seed-test-data', requireAttorneyAuth, requireOwne
         );
         spendRowsCreated++;
 
-        // Lead volume roughly tracks spend, plus a flat trickle of unpaid
-        // word-of-mouth leads every month regardless of ad budget.
+        // Lead volume loosely tracks spend, plus a flat trickle of unpaid
+        // word-of-mouth leads every month regardless of ad budget. Capped at
+        // 15/channel/month regardless of amount spent — this is only here to
+        // sanity-check the report's math, not to simulate realistic volume,
+        // and an uncapped $/lead divisor against a $4,000 TV budget produced
+        // over 1,000 leads in one run the first time this shipped.
         const leadCount = channel === 'referral_program'
           ? 3 + Math.floor(Math.random() * 4)
-          : Math.max(0, Math.round((amountCents / 100) / (25 + Math.random() * 40))); // ~$25-65 per lead
+          : Math.min(15, Math.max(0, Math.round((amountCents / 100) / (25 + Math.random() * 40)))); // ~$25-65 per lead, capped
         for (let i = 0; i < leadCount; i++) {
           const dayOffset = Math.floor(Math.random() * 27) + 1;
           const createdAt = new Date(monthDate.getFullYear(), monthDate.getMonth(), dayOffset, 8 + Math.floor(Math.random() * 10));
