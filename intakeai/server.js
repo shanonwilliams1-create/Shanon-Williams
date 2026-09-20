@@ -15678,6 +15678,147 @@ app.delete('/api/admin/marketing/seed-test-data', requireAttorneyAuth, requireOw
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── SEO / AI Visibility Audit ─────────────────────────────────────────────────
+// Second pillar of the Marketing Analytics pitch: not just "where did your
+// leads come from," but "why do (or don't) you show up, and what would fix
+// it" — both for classic search and for whether an AI assistant would
+// mention the firm at all. Deliberately built on tools already in this file
+// (fetchHtml, searchDuckDuckGo, callWithWebSearch/Claude's own web search) —
+// no new paid SEO-tool API key required. The AI-recommendation piece is a
+// reasoned estimate grounded in a live web search, not a literal query
+// against ChatGPT/Gemini/Perplexity's own APIs (none of which are wired up
+// here) — always labeled as an estimate in the response, never as fact.
+async function ensureSeoAuditTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_seo_audits (
+      id           SERIAL PRIMARY KEY,
+      client_token TEXT NOT NULL,
+      website      TEXT,
+      city         TEXT,
+      practice_area TEXT,
+      report       JSONB NOT NULL,
+      created_by   TEXT,
+      created_at   TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_seo_audits_client ON intakeai_seo_audits(client_token, created_at DESC);
+  `);
+}
+
+function analyzeOnPageSeo(html, loadTimeMs) {
+  const title = (html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1] || '').trim();
+  const metaDesc = (html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)["']/i)?.[1] || '').trim();
+  const h1Count = (html.match(/<h1[\s>]/gi) || []).length;
+  const hasSchema = /<script[^>]+type=["']application\/ld\+json["']/i.test(html);
+  const hasViewport = /<meta[^>]+name=["']viewport["']/i.test(html);
+  const hasAltText = /<img[^>]+alt=["'][^"']+["']/i.test(html);
+
+  const issues = [];
+  if (!title) issues.push('No <title> tag found — this is the single biggest on-page ranking signal, and it\'s missing entirely.');
+  else if (title.length < 15 || title.length > 65) issues.push(`Title tag is ${title.length} characters — aim for 15–65 so it isn't truncated in search results and still carries real keywords.`);
+  if (!metaDesc) issues.push('No meta description — search engines and AI assistants both use this as the summary shown to a searcher; without it, they\'ll write their own, which may not sell the firm well.');
+  if (h1Count === 0) issues.push('No <h1> heading found on the page — a clear H1 stating what the firm does and where is a strong, cheap signal to fix.');
+  if (h1Count > 1) issues.push(`${h1Count} <h1> tags found — multiple H1s dilute the "what is this page about" signal; use one.`);
+  if (!hasSchema) issues.push('No structured data (schema.org JSON-LD) found — adding LegalService/Attorney schema (address, phone, practice areas, reviews) is one of the highest-leverage, lowest-effort fixes for both search and AI-assistant visibility.');
+  if (!hasViewport) issues.push('No mobile viewport meta tag — the site likely isn\'t rendering properly on phones, which hurts both rankings and conversion.');
+  if (!hasAltText) issues.push('No images with alt text found — a minor but easy accessibility/SEO fix.');
+  if (loadTimeMs > 3000) issues.push(`Page took ${(loadTimeMs / 1000).toFixed(1)}s to load — anything over ~3s measurably hurts both rankings and how many visitors stick around.`);
+
+  return { title, metaDescription: metaDesc, h1Count, hasSchema, hasViewport, hasAltText, loadTimeMs, issues };
+}
+
+// POST /api/admin/marketing/seo-audit — runs the audit and stores it
+app.post('/api/admin/marketing/seo-audit', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const { client_token, city, practice_area } = req.body || {};
+  if (!client_token) return res.status(400).json({ error: 'client_token required' });
+  try {
+    const { rows: clientRows } = await dbPool.query(
+      `SELECT firm_name, website, practice_areas FROM intakeai_clients WHERE client_token=$1`, [client_token]
+    );
+    if (!clientRows.length) return res.status(404).json({ error: 'Firm not found' });
+    const firm = clientRows[0];
+    if (!firm.website) return res.status(400).json({ error: 'This firm has no website on file — add one in onboarding/settings first.' });
+
+    const website = firm.website.match(/^https?:\/\//i) ? firm.website : `https://${firm.website}`;
+    const targetCity = (city || '').trim();
+    const targetPracticeArea = (practice_area || firm.practice_areas || 'personal injury').trim();
+
+    // 1. On-page SEO — fetch the firm's own homepage HTML directly
+    let onPageSeo = null, fetchError = null;
+    try {
+      const t0 = Date.now();
+      const html = await fetchHtml(website);
+      onPageSeo = analyzeOnPageSeo(html, Date.now() - t0);
+    } catch (e) { fetchError = e.message; }
+
+    // 2. Real search visibility — does the firm's own domain show up for the
+    // keyword phrases a prospective client would actually type?
+    let ownDomain = '';
+    try { ownDomain = new URL(website).hostname.replace(/^www\./, ''); } catch {}
+    const queries = targetCity
+      ? [`${targetPracticeArea} lawyer ${targetCity}`, `${targetPracticeArea} attorney near ${targetCity}`]
+      : [`${targetPracticeArea} lawyer`, `${firm.firm_name}`];
+    const searchVisibility = [];
+    for (const q of queries) {
+      const results = await searchDuckDuckGo(q);
+      const found = results.some(r => r.includes(ownDomain));
+      searchVisibility.push({
+        query: q,
+        firm_found: found,
+        other_domains_ranking: results.filter(r => !r.includes(ownDomain)).slice(0, 5),
+      });
+    }
+
+    // 3. AI-recommendation estimate — Claude does a live web search and
+    // reasons about it. Explicitly framed as an estimate in the prompt
+    // itself so the model doesn't overstate its own certainty.
+    let aiAssessment = null;
+    if (ANTHROPIC_KEY) {
+      try {
+        const prompt = `You are assessing a law firm's visibility to AI assistants (ChatGPT, Gemini, Perplexity, Claude, Google AI Overviews) when someone asks for a ${targetPracticeArea} lawyer${targetCity ? ` in ${targetCity}` : ''}.
+
+Firm: ${firm.firm_name}
+Website: ${website}
+
+Search the web for this firm's name, reviews, and online presence, and for what generally makes a local law firm show up in AI-generated answers (review count/recency on Google, presence on legal directories like Avvo/FindLaw/Justia, structured data, mentions on other reputable sites, Google Business Profile completeness, content that directly answers common questions in FAQ format).
+
+This is explicitly a best-guess ESTIMATE, not a literal test against any AI platform's own systems — say so plainly rather than overstating certainty. Respond with ONLY a JSON object, no markdown fences:
+{"likelihood": "Low" | "Medium" | "High", "reasoning": "2-4 sentences on why, citing what you actually found", "recommendations": ["3-5 specific, concrete action items, most impactful first"]}`;
+        const raw = await callWithWebSearch('You are a careful SEO/AI-visibility analyst for law firms. Always disclose that AI-platform-recommendation likelihood is an estimate, never a guarantee.', prompt, 2000);
+        const cleaned = raw.replace(/```json\s*|```/g, '').trim();
+        aiAssessment = JSON.parse(cleaned);
+      } catch (e) {
+        aiAssessment = { error: `AI assessment failed: ${e.message}` };
+      }
+    }
+
+    const report = { firm_name: firm.firm_name, website, city: targetCity, practice_area: targetPracticeArea, fetchError, onPageSeo, searchVisibility, aiAssessment };
+
+    const { rows: saved } = await dbPool.query(
+      `INSERT INTO intakeai_seo_audits (client_token, website, city, practice_area, report, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, created_at`,
+      [client_token, website, targetCity || null, targetPracticeArea, JSON.stringify(report), req.attorney.name]
+    );
+    logAuditReq(req, 'seo_audit_run', `client:${client_token}`, `city=${targetCity} area=${targetPracticeArea}`);
+    res.json({ id: saved[0].id, created_at: saved[0].created_at, ...report });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/admin/marketing/seo-audit?client_token=X — audit history
+app.get('/api/admin/marketing/seo-audit', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const ct = req.query.client_token;
+  if (!ct) return res.status(400).json({ error: 'client_token required' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT id, website, city, practice_area, report, created_at FROM intakeai_seo_audits
+       WHERE client_token=$1 ORDER BY created_at DESC LIMIT 20`, [ct]
+    );
+    res.json({ audits: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Create a new paid bot install — generates CLIENT_ID + embed code ─────────
 // Called from the fleet dashboard "New Install" form or from the public /buy page.
 // ── Fleet purchase — real payment via Square (Afterpay OR card) ───────────────
@@ -35788,6 +35929,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureReasoningColumns())
     .then(() => ensureCustomRequestsTable())
     .then(() => ensureAdSpendTable())
+    .then(() => ensureSeoAuditTable())
     .then(() => ensureEvidenceTable())
     .then(() => ensureIntakeScriptsTable())
     .then(() => ensureProBonoTables())
