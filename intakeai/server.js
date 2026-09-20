@@ -2250,20 +2250,24 @@ async function sendPostCallSms(to, name, email, firmName, session) {
   // Mark session so the call-status webhook knows not to double-text
   if (session) session.smsSent = true;
 
-  const firmLine = firmName ? ` from ${firmName}` : '';
+  // Firm name leads the message, not a soft trailing clause — so there's
+  // no doubt which office this text is from. Falls back to the Brantvale
+  // brand name itself (never blank) if the firm hasn't set firm_name.
+  const fn = firmName || 'Brantvale';
   const body = email
-    ? `Hi ${name || 'there'} — your intake${firmLine} is submitted. An attorney will follow up at ${email} within one business day. Reply STOP to opt out.`
-    : `Hi ${name || 'there'} — thanks for calling${firmLine}. Reply with your email address and we'll send your case summary. Reply STOP to opt out.`;
+    ? `${fn}: Hi ${name || 'there'} — your intake is submitted. An attorney will follow up at ${email} within one business day. Reply STOP to opt out.`
+    : `${fn}: Hi ${name || 'there'} — thanks for calling. Reply with your email address and we'll send your case summary. Reply STOP to opt out.`;
   console.log(`SMS post-call: attempting to ${to.slice(-4)} (email collected: ${!!email})`);
   const ok = await sendSMS(to, body);
   console.log(`SMS post-call: ${ok ? 'sent OK' : 'FAILED'} to ...${to.slice(-4)}`);
   logLeadSms(to, 'outbound', body, ok ? 'sent' : 'failed').catch(() => {});
 }
 
-async function sendEmailCaptureSms(to, name) {
+async function sendEmailCaptureSms(to, name, firmName) {
   if (!to || isRestrictedLine(to)) return;
+  const fn = firmName || 'Brantvale';
   const link = `${APP_URL}/email-capture?p=${encodeURIComponent(to)}&n=${encodeURIComponent(name || 'there')}`;
-  const body = `Hi ${name || 'there'} — tap this link to add your email address to your file:\n${link}\n\nReply STOP to opt out.`;
+  const body = `${fn}: Hi ${name || 'there'} — tap this link to add your email address to your file:\n${link}\n\nReply STOP to opt out.`;
   const ok = await sendSMS(to, body);
   logLeadSms(to, 'outbound', body, ok ? 'sent' : 'failed').catch(() => {});
 }
@@ -2274,7 +2278,7 @@ async function sendEmailCaptureSms(to, name) {
 async function sendCallerConfirmSms(to, name, firmName, session) {
   if (!to || isRestrictedLine(to)) return;
   if (session) session.smsSent = true;
-  const firmLine = firmName ? ` from ${firmName}` : '';
+  const fn = firmName || 'Brantvale';
   const nm = name || 'there';
   // If Rachel couldn't get a clear "how did you hear about us?" answer on the
   // call (never asked, silence, filtered as filler — see askReferralSource()
@@ -2283,7 +2287,7 @@ async function sendCallerConfirmSms(to, name, firmName, session) {
   const referralAsk = session && !session.referralSource
     ? ` Also, how did you hear about us — TV, Facebook, word of mouth, or our website? Just reply with one.`
     : '';
-  const body = `Hi ${nm} — thanks for calling${firmLine}. Please reply with your email address so we can send your case summary, and reply YES to confirm we spelled your name right: "${nm}".${referralAsk} Reply STOP to opt out.`;
+  const body = `${fn}: Hi ${nm} — thanks for calling. Please reply with your email address so we can send your case summary, and reply YES to confirm we spelled your name right: "${nm}".${referralAsk} Reply STOP to opt out.`;
   const ok = await sendSMS(to, body);
   console.log(`SMS caller-confirm: ${ok ? 'sent' : 'FAILED'} to ...${to.slice(-4)}`);
   logLeadSms(to, 'outbound', body, ok ? 'sent' : 'failed').catch(() => {});
@@ -3485,7 +3489,7 @@ function currentShellPrompt(session) {
 // form is build step 7. Rachel's wording stays truthful to what the text says.
 function nameFallbackSms(session) {
   const canSms = !!(TWILIO_SID && TWILIO_TOKEN && TWILIO_FROM) && session.hasSms !== false;
-  if (canSms) sendEmailCaptureSms(session.phone, session.name).catch(() => {});
+  if (canSms) sendEmailCaptureSms(session.phone, session.name, session.firmName).catch(() => {});
   session.phase = 'phone_confirm';
   return { text: P(session,
     `That's alright. I'm sending you a text right now with a short link so we get your details right. Fill it out when you can. In the meantime, let's keep going. `,
@@ -9481,7 +9485,7 @@ app.post('/api/phone/gather', async (req, res) => {
     saveAppointment(session).catch(() => {});
     phoneSessions.delete(callSid);
     sendPostCallSms(session.phone, fullName(session), '', session.firmName, session).catch(console.error);
-    if (canSms1) sendEmailCaptureSms(session.phone, session.name).catch(console.error);
+    if (canSms1) sendEmailCaptureSms(session.phone, session.name, session.firmName).catch(console.error);
     return res.type('text/xml').send(twiml(say(skipMsg, v) + '<Hangup/>'));
   }
 
@@ -9502,7 +9506,7 @@ app.post('/api/phone/gather', async (req, res) => {
       saveAppointment(session).catch(() => {});
       phoneSessions.delete(callSid);
       sendPostCallSms(session.phone, fullName(session), '', session.firmName, session).catch(console.error);
-      if (canSmsR) sendEmailCaptureSms(session.phone, session.name).catch(console.error);
+      if (canSmsR) sendEmailCaptureSms(session.phone, session.name, session.firmName).catch(console.error);
       return res.type('text/xml').send(twiml(say(skipMsgR, v) + '<Hangup/>'));
     }
     const parsedR = parseSpokenEmail(speech);
@@ -9536,7 +9540,7 @@ app.post('/api/phone/gather', async (req, res) => {
       saveAppointment(session).catch(() => {});
       phoneSessions.delete(callSid);
       sendPostCallSms(session.phone, fullName(session), '', session.firmName, session).catch(console.error);
-      if (canSmsRS) sendEmailCaptureSms(session.phone, session.name).catch(console.error);
+      if (canSmsRS) sendEmailCaptureSms(session.phone, session.name, session.firmName).catch(console.error);
       return res.type('text/xml').send(twiml(say(skipMsgRS, v) + '<Hangup/>'));
     }
     const parsedRS = parseLetterStrict(speech);
