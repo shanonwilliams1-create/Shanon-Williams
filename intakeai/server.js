@@ -2212,6 +2212,36 @@ function isRestrictedLine(from) {
   return false;
 }
 
+// Logs a caller-facing SMS into intakeai_outreach_messages — the same table
+// the dashboard's per-lead "Quick Outreach" panel and firm-wide Outreach tab
+// already read. Resolves the lead by phone (same match style as
+// /api/sms/inbound) rather than requiring every one of sendPostCallSms/
+// sendCallerConfirmSms/sendEmailCaptureSms's many call sites to be threaded
+// with a lead_token individually. A no-op if no lead matches this number.
+async function logLeadSms(phone, direction, body, status) {
+  if (!dbPool || !phone) return;
+  try {
+    const normalized = normalizePhone(phone);
+    const { rows } = await dbPool.query(
+      `SELECT lead_token, client_token FROM intakeai_leads
+       WHERE RIGHT(REGEXP_REPLACE(COALESCE(phone,''), '\\D', '', 'g'), 10) = $1
+          OR RIGHT(REGEXP_REPLACE(COALESCE(caller_phone,''), '\\D', '', 'g'), 10) = $1
+       ORDER BY created_at DESC LIMIT 1`,
+      [normalized]
+    );
+    if (!rows.length) return;
+    const lead = rows[0];
+    await dbPool.query(
+      `INSERT INTO intakeai_outreach_messages (client_token, lead_token, direction, channel, to_address, from_address, body, status, sent_at)
+       VALUES ($1,$2,$3,'sms',$4,$5,$6,$7,NOW())`,
+      [lead.client_token, lead.lead_token, direction,
+       direction === 'outbound' ? phone : TWILIO_FROM,
+       direction === 'outbound' ? TWILIO_FROM : phone,
+       body, status]
+    );
+  } catch (e) { console.error('[lead-sms-log] error:', e.message); }
+}
+
 async function sendPostCallSms(to, name, email, firmName, session) {
   if (!to || isRestrictedLine(to)) {
     console.log(`SMS post-call: skipped — ${!to ? 'no number' : 'restricted line ' + to}`);
@@ -2227,13 +2257,15 @@ async function sendPostCallSms(to, name, email, firmName, session) {
   console.log(`SMS post-call: attempting to ${to.slice(-4)} (email collected: ${!!email})`);
   const ok = await sendSMS(to, body);
   console.log(`SMS post-call: ${ok ? 'sent OK' : 'FAILED'} to ...${to.slice(-4)}`);
+  logLeadSms(to, 'outbound', body, ok ? 'sent' : 'failed').catch(() => {});
 }
 
 async function sendEmailCaptureSms(to, name) {
   if (!to || isRestrictedLine(to)) return;
   const link = `${APP_URL}/email-capture?p=${encodeURIComponent(to)}&n=${encodeURIComponent(name || 'there')}`;
   const body = `Hi ${name || 'there'} — tap this link to add your email address to your file:\n${link}\n\nReply STOP to opt out.`;
-  await sendSMS(to, body);
+  const ok = await sendSMS(to, body);
+  logLeadSms(to, 'outbound', body, ok ? 'sent' : 'failed').catch(() => {});
 }
 
 // Post-call text for Rachel's calls, sent ONLY when the caller consented during the
@@ -2254,6 +2286,7 @@ async function sendCallerConfirmSms(to, name, firmName, session) {
   const body = `Hi ${nm} — thanks for calling${firmLine}. Please reply with your email address so we can send your case summary, and reply YES to confirm we spelled your name right: "${nm}".${referralAsk} Reply STOP to opt out.`;
   const ok = await sendSMS(to, body);
   console.log(`SMS caller-confirm: ${ok ? 'sent' : 'FAILED'} to ...${to.slice(-4)}`);
+  logLeadSms(to, 'outbound', body, ok ? 'sent' : 'failed').catch(() => {});
 }
 
 function parseIntakeInput(step, input, session) {
@@ -7530,6 +7563,15 @@ app.post('/api/sms/inbound', async (req, res) => {
     );
     if (!rows.length) return res.type('text/xml').send(twiml(''));
     const lead = rows[0];
+    // Log the raw reply into the same per-lead thread the dashboard's Quick
+    // Outreach panel reads, regardless of whether anything below ends up
+    // parsing/storing it — the caller's own words should always show up
+    // grouped with the lead, not just the fields we managed to extract.
+    dbPool.query(
+      `INSERT INTO intakeai_outreach_messages (client_token, lead_token, direction, channel, to_address, from_address, body, status, sent_at)
+       VALUES ($1,$2,'inbound','sms',$3,$4,$5,'received',NOW())`,
+      [lead.client_token, lead.lead_token, TWILIO_FROM, from, body]
+    ).catch(e => console.error('[sms/inbound] log error:', e.message));
 
     const emailMatch = body.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
     const remainder   = emailMatch ? body.replace(emailMatch[0], '').trim() : body;
@@ -7583,6 +7625,13 @@ app.post('/api/sms/inbound', async (req, res) => {
         }).catch(e => console.error('[sms/inbound] attorney update-notify error:', e.message));
     }
 
+    if (ack) {
+      dbPool.query(
+        `INSERT INTO intakeai_outreach_messages (client_token, lead_token, direction, channel, to_address, from_address, body, status, sent_at)
+         VALUES ($1,$2,'outbound','sms',$3,$4,$5,'sent',NOW())`,
+        [lead.client_token, lead.lead_token, from, TWILIO_FROM, ack]
+      ).catch(e => console.error('[sms/inbound] ack-log error:', e.message));
+    }
     res.type('text/xml').send(twiml(ack ? `<Message>${ack}</Message>` : ''));
   } catch (e) {
     console.error('[sms/inbound] error:', e.message);
