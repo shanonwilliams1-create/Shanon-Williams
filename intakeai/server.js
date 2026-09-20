@@ -8041,6 +8041,10 @@ app.post('/api/attorney/court-reminders', requireAttorneyAuth, async (req, res) 
             summary: `Court — ${clientFirstName} ${clientLastName}`,
             description: `${courthouseName}\n${courthouseAddress}\nPhone: ${phone}`,
             startISO, endISO, timeZone: timezone,
+            // Stamped on the event so runGoogleCalendarSync() can match a
+            // later edit/deletion on the Google side back to this row,
+            // without relying on parsing the title.
+            extendedProperties: { private: { reminderToken } },
           });
           if (ev) {
             await dbPool.query(`UPDATE intakeai_court_reminders SET google_event_id=$1 WHERE reminder_token=$2`, [ev.id, reminderToken]).catch(() => {});
@@ -8098,10 +8102,17 @@ app.get('/api/attorney/court-reminders/:token', requireAttorneyAuth, async (req,
 // DELETE /api/attorney/court-reminders/:token — cancel (soft delete, keeps the audit trail).
 app.delete('/api/attorney/court-reminders/:token', requireAttorneyAuth, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
-  await dbPool.query(
-    `UPDATE intakeai_court_reminders SET status='cancelled' WHERE reminder_token=$1 AND client_token=$2`,
+  const { rows } = await dbPool.query(
+    `UPDATE intakeai_court_reminders SET status='cancelled' WHERE reminder_token=$1 AND client_token=$2
+     RETURNING attorney_token, google_event_id`,
     [req.params.token, req.attorney.client_token]
-  ).catch(() => {});
+  ).catch(() => ({ rows: [] }));
+  // Cancelling in the dashboard clears it from Google Calendar too — the
+  // two are meant to stay in sync in both directions.
+  if (rows[0]?.google_event_id) {
+    deleteGoogleCalendarEvent(rows[0].attorney_token, rows[0].google_event_id)
+      .then(ok => { if (!ok) console.error(`[court-reminder] failed to delete calendar event for ${req.params.token}`); });
+  }
   res.json({ ok: true });
 });
 
@@ -13794,6 +13805,13 @@ async function initDb() {
         created_at     TIMESTAMPTZ DEFAULT NOW()
       )
     `);
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS intakeai_google_sync_state (
+        attorney_token TEXT PRIMARY KEY,
+        sync_token     TEXT,
+        updated_at     TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
     console.log('DB: all Brantvale tables ready');
     await ensureAnalysisColumns();
     await dbPool.query(`
@@ -14384,6 +14402,98 @@ async function runCourtReminderScheduler() {
   }
 }
 
+// The other half of the dashboard <-> calendar sync — creation always flows
+// dashboard -> calendar (see POST /api/attorney/court-reminders); this pulls
+// edits/deletions made directly on Google Calendar back into
+// intakeai_court_reminders. Matches events via the
+// extendedProperties.private.reminderToken stamped at creation, and
+// deliberately does NOT create new reminders from calendar events that
+// don't carry one — an arbitrary event an attorney types on their own
+// calendar should never silently start an outbound-calling campaign.
+async function runGoogleCalendarSync() {
+  if (!dbPool) return;
+  const { rows: attorneys } = await dbPool.query(
+    `SELECT attorney_token FROM intakeai_attorneys WHERE google_refresh_token IS NOT NULL`
+  ).catch(() => ({ rows: [] }));
+
+  for (const { attorney_token } of attorneys) {
+    try {
+      const accessToken = await getGoogleAccessToken(attorney_token);
+      if (!accessToken) continue;
+
+      const { rows: stateRows } = await dbPool.query(
+        `SELECT sync_token FROM intakeai_google_sync_state WHERE attorney_token=$1`, [attorney_token]
+      );
+      const syncToken = stateRows[0]?.sync_token || null;
+
+      // Google forbids combining syncToken with timeMin/timeZone/etc — the
+      // first-ever sync scopes to "from now on" via timeMin, and every
+      // incremental sync after that carries only the syncToken, which
+      // remembers that original scope.
+      const params = new URLSearchParams({ maxResults: '250' });
+      if (syncToken) params.set('syncToken', syncToken);
+      else { params.set('timeMin', new Date().toISOString()); params.set('singleEvents', 'true'); }
+
+      let events = [], nextSyncToken = null, pageToken = null, aborted = false;
+      do {
+        const pageParams = new URLSearchParams(params);
+        if (pageToken) pageParams.set('pageToken', pageToken);
+        const r = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events?${pageParams}`, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        if (!r.ok) {
+          if (r.status === 410) {
+            // Sync token expired/invalid — drop it, next tick does a fresh full sync.
+            await dbPool.query(`DELETE FROM intakeai_google_sync_state WHERE attorney_token=$1`, [attorney_token]).catch(() => {});
+          } else {
+            console.error(`[google-cal-sync] list failed for ${attorney_token}:`, r.status, await r.text());
+          }
+          aborted = true; break;
+        }
+        const data = await r.json();
+        events = events.concat(data.items || []);
+        nextSyncToken = data.nextSyncToken || nextSyncToken;
+        pageToken = data.nextPageToken || null;
+      } while (pageToken);
+      if (aborted) continue;
+
+      for (const ev of events) {
+        const reminderToken = ev.extendedProperties?.private?.reminderToken;
+        if (!reminderToken) continue; // not one of ours — never auto-create from this
+
+        if (ev.status === 'cancelled') {
+          await dbPool.query(
+            `UPDATE intakeai_court_reminders SET status='cancelled' WHERE reminder_token=$1 AND status NOT IN ('cancelled','confirmed','declined')`,
+            [reminderToken]
+          ).catch(() => {});
+          continue;
+        }
+
+        // Only pull date/time edits back while the reminder hasn't started
+        // its call flow — once calls are underway, a calendar nudge
+        // shouldn't silently rewrite what Rachel is already mid-way through.
+        const { rows: remRows } = await dbPool.query(`SELECT status FROM intakeai_court_reminders WHERE reminder_token=$1`, [reminderToken]);
+        if (!remRows.length || remRows[0].status !== 'pending') continue;
+        const startDt = ev.start?.dateTime;
+        if (!startDt) continue;
+        const d = new Date(startDt);
+        const tz = ev.start.timeZone || 'America/Chicago';
+        const courtDate = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d); // en-CA => YYYY-MM-DD
+        const courtTime = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).format(d); // en-GB => HH:MM
+        await dbPool.query(`UPDATE intakeai_court_reminders SET court_date=$1, court_time=$2 WHERE reminder_token=$3`, [courtDate, courtTime, reminderToken]).catch(() => {});
+      }
+
+      if (nextSyncToken) {
+        await dbPool.query(
+          `INSERT INTO intakeai_google_sync_state (attorney_token, sync_token, updated_at) VALUES ($1,$2,NOW())
+           ON CONFLICT (attorney_token) DO UPDATE SET sync_token=$2, updated_at=NOW()`,
+          [attorney_token, nextSyncToken]
+        );
+      }
+    } catch (e) { console.error(`[google-cal-sync] error for ${attorney_token}:`, e.message); }
+  }
+}
+
 function startScheduler() {
   if (!dbPool) {
     console.log('Scheduler: DATABASE_URL not set — worldwide outreach disabled');
@@ -14433,6 +14543,11 @@ function startScheduler() {
   // Court reminder calls — every 10 min: launch, retry, escalate (see fn doc)
   setInterval(() => { runCourtReminderScheduler().catch(console.error); }, 10 * 60 * 1000);
   setTimeout(() => { runCourtReminderScheduler().catch(console.error); }, 45_000);
+
+  // Google Calendar -> dashboard sync (the reverse direction; dashboard ->
+  // calendar happens inline at creation/cancellation) — every 15 min
+  setInterval(() => { runGoogleCalendarSync().catch(console.error); }, 15 * 60 * 1000);
+  setTimeout(() => { runGoogleCalendarSync().catch(console.error); }, 60_000);
 
   console.log('Scheduler: worldwide outreach engine started');
 }
@@ -16655,7 +16770,7 @@ async function getGoogleAccessToken(attorneyToken) {
 // Returns the created event object (has .id / .htmlLink) or null on any
 // failure — every call site treats null as "couldn't write it," not fatal,
 // since the booking itself (saved on the lead) already succeeded regardless.
-async function createGoogleCalendarEvent(attorneyToken, { summary, description, startISO, endISO, timeZone }) {
+async function createGoogleCalendarEvent(attorneyToken, { summary, description, startISO, endISO, timeZone, extendedProperties }) {
   try {
     const accessToken = await getGoogleAccessToken(attorneyToken);
     if (!accessToken) return null;
@@ -16666,11 +16781,29 @@ async function createGoogleCalendarEvent(attorneyToken, { summary, description, 
         summary, description,
         start: { dateTime: startISO, timeZone: timeZone || 'America/Chicago' },
         end:   { dateTime: endISO,   timeZone: timeZone || 'America/Chicago' },
+        ...(extendedProperties ? { extendedProperties } : {}),
       }),
     });
     if (!r.ok) { console.error('[google-cal] event create failed:', r.status, await r.text()); return null; }
     return await r.json();
   } catch (e) { console.error('[google-cal] event create error:', e.message); return null; }
+}
+
+// Deletes a court-reminder's Google Calendar event — used when a reminder
+// is cancelled from the dashboard, so cancelling in either place clears it
+// from both.
+async function deleteGoogleCalendarEvent(attorneyToken, eventId) {
+  if (!eventId) return false;
+  try {
+    const accessToken = await getGoogleAccessToken(attorneyToken);
+    if (!accessToken) return false;
+    const r = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${eventId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    // 410 Gone means it's already deleted on the Google side — treat as success.
+    return r.ok || r.status === 410 || r.status === 404;
+  } catch (e) { console.error('[google-cal] event delete error:', e.message); return false; }
 }
 
 // OOO blocks
