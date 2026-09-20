@@ -377,6 +377,36 @@ function GatherRow({ item, caseId, onToggle, onDelete }) {
 export default function AttorneyDashboard() {
   const nav = useNavigate();
   const [attorney, setAttorney]         = useState(null);
+  // Owner-only "see what a client sees" toggle — the owner's own account is
+  // always recognized as owner (matched by phone), so there was previously
+  // no way to look at your own dashboard and see the non-owner view without
+  // a second real login. Purely a rendering switch: every UI check below
+  // uses `effectiveIsOwner` instead of `attorney.isOwner` directly, so
+  // flipping it hides owner-only tabs/panels and shows the real
+  // attorney-facing ones (which then call the real attorney-facing
+  // endpoints, not owner ones) — it never changes actual permissions, the
+  // server still knows this session is really the owner.
+  const [previewAsAttorney, setPreviewAsAttorney] = useState(() => {
+    try { return localStorage.getItem('brantvale_preview_as_attorney') === '1'; } catch { return false; }
+  });
+  const togglePreviewAsAttorney = () => {
+    const next = !previewAsAttorney;
+    try { localStorage.setItem('brantvale_preview_as_attorney', next ? '1' : '0'); } catch {}
+    setPreviewAsAttorney(next);
+    // The tab-change effect that fetches Connectors-tab data only re-runs
+    // when `tab` itself changes, not on every state change — so flipping
+    // this while already sitting on Connectors wouldn't otherwise refresh
+    // anything until navigating away and back. Force the right fetch here
+    // instead, based on what the view is about to become.
+    if (tab === 'connectors') {
+      const willBeOwner = attorney?.isOwner && !next;
+      setAdSpendReport(null);
+      setAttMktReport(null);
+      if (willBeOwner) { fetchAdSpendReport(); fetchAdSpendFirms(); }
+      else { fetchAttMktEnabled(); }
+    }
+  };
+  const effectiveIsOwner = !!(attorney?.isOwner && !previewAsAttorney);
   const [leads, setLeads]               = useState([]);
   const [myLeads, setMyLeads]           = useState([]);
   const [voicemails, setVoicemails]     = useState([]);
@@ -4888,9 +4918,9 @@ export default function AttorneyDashboard() {
     if (tab === 'hearaboutus' && !hearAboutFetched) fetchHearAboutData();
     if (tab === 'recordings' && !recordingsFetched) fetchRecordings();
     if (tab === 'billing'    && !billingFetched)    fetchBillingStatus();
-    if (tab === 'connectors' && attorney?.isOwner && !adSpendReport) fetchAdSpendReport();
-    if (tab === 'connectors' && attorney?.isOwner && !adSpendFirms.length) fetchAdSpendFirms();
-    if (tab === 'connectors' && !attorney?.isOwner) fetchAttMktEnabled();
+    if (tab === 'connectors' && effectiveIsOwner && !adSpendReport) fetchAdSpendReport();
+    if (tab === 'connectors' && effectiveIsOwner && !adSpendFirms.length) fetchAdSpendFirms();
+    if (tab === 'connectors' && !effectiveIsOwner) fetchAttMktEnabled();
     if (tab === 'connectors' && attMktEnabled && !attMktReport) fetchAttMktReport();
     if (tab === 'fleet'    && !fleetFetched)         fetchFleet();
     if (tab === 'audit'    && !auditFetched)          fetchAudit();
@@ -5169,6 +5199,18 @@ export default function AttorneyDashboard() {
               )}
             </div>
 
+            {attorney?.isOwner && (
+              <button
+                onClick={togglePreviewAsAttorney}
+                title="Toggle between your owner view and exactly what a client attorney sees"
+                className={`flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg transition-colors ${
+                  previewAsAttorney ? 'bg-amber-500 text-white hover:bg-amber-600' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-100'
+                }`}
+              >
+                {previewAsAttorney ? '👁️ Previewing as client — click to exit' : '👁️ Preview as client'}
+              </button>
+            )}
+
             <button
               onClick={logout}
               className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-700 px-2.5 py-1.5 rounded-lg hover:bg-gray-100 transition-colors"
@@ -5223,7 +5265,7 @@ export default function AttorneyDashboard() {
                 </div>
               ))}
             </div>
-            {attorney.isOwner && !showWizard && (
+            {effectiveIsOwner && !showWizard && (
               <button onClick={() => setShowWizard(true)}
                 className="mb-4 text-xs text-violet-500 hover:text-violet-700 flex items-center gap-1 transition-colors">
                 <BookOpen size={12} /> Client onboarding checklist (internal reference)
@@ -5253,11 +5295,11 @@ export default function AttorneyDashboard() {
                 { id: 'outreach',   label: '📧 Outreach' },
                 { id: 'audit',      label: '🔍 Case Audit', badge: auditCounts.high },
                 { id: 'intelligence', label: '⚡ Intelligence', badge: pendingCount },
-                ...(attorney?.isOwner ? [{ id: 'fleet', label: '🤖 Bot Fleet' }] : []),
+                ...(effectiveIsOwner ? [{ id: 'fleet', label: '🤖 Bot Fleet' }] : []),
                 { id: 'billing',    label: 'Billing' },
                 { id: 'custom',     label: '💬 Custom' },
                 { id: 'probono',    label: '⚖️ Pro Bono' },
-                ...(attorney?.plan === 'enterprise' || attorney?.plan === 'custom' || attorney?.isOwner ? [{ id: 'enterprise', label: '🏢 Enterprise' }] : []),
+                ...(attorney?.plan === 'enterprise' || attorney?.plan === 'custom' || effectiveIsOwner ? [{ id: 'enterprise', label: '🏢 Enterprise' }] : []),
               ].map(t => (
                 <button key={t.id} onClick={() => setTab(t.id)}
                   className={`relative flex-shrink-0 px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${
@@ -5933,7 +5975,7 @@ export default function AttorneyDashboard() {
             {/* Marketing Analytics Add-on — attorneys see a pricing/CTA card
                 only; the real input + report UI is owner-only below while
                 this is still being validated internally. */}
-            {!attorney?.isOwner && !attMktEnabled && (
+            {!effectiveIsOwner && !attMktEnabled && (
               <div className="bg-gradient-to-br from-slate-900 to-indigo-950 rounded-2xl border border-indigo-900 shadow-sm p-5">
                 <div className="flex items-start justify-between gap-4 flex-wrap">
                   <div className="flex-1">
@@ -5968,7 +6010,7 @@ export default function AttorneyDashboard() {
 
             {/* Attorney-facing simple input list — only once the owner has
                 switched this on for the firm (see the owner panel below). */}
-            {!attorney?.isOwner && attMktEnabled && (() => {
+            {!effectiveIsOwner && attMktEnabled && (() => {
               const CHANNELS = [
                 { id: 'google_ads',      label: 'Google Ads (search ads you pay for)' },
                 { id: 'seo',              label: 'Search Engine Optimization (unpaid Google traffic)' },
@@ -6069,7 +6111,7 @@ export default function AttorneyDashboard() {
               );
             })()}
 
-            {attorney?.isOwner && (() => {
+            {effectiveIsOwner && (() => {
               const CHANNELS = [
                 { id: 'google_ads',      label: 'Google Ads (search ads you pay for)' },
                 { id: 'seo',              label: 'Search Engine Optimization (unpaid Google traffic)' },
@@ -6242,7 +6284,7 @@ export default function AttorneyDashboard() {
 
             {/* SEO / AI Visibility Audit — second pillar of the Marketing
                 Analytics pitch. Owner-only, same as the ad-spend panel above. */}
-            {attorney?.isOwner && (() => {
+            {effectiveIsOwner && (() => {
               const CheckRow = ({ ok, label }) => (
                 <div className="flex items-start gap-2 text-xs py-1">
                   <span className={ok ? 'text-green-600' : 'text-red-500'}>{ok ? '✓' : '✗'}</span>
@@ -7317,7 +7359,7 @@ export default function AttorneyDashboard() {
 
         {/* ── Bot Fleet ── */}
         {tab === 'fleet' && (() => {
-          if (!attorney?.isOwner) {
+          if (!effectiveIsOwner) {
             return (
               <div className="max-w-md mx-auto text-center py-20">
                 <div className="text-5xl mb-4">🤖</div>
@@ -10081,7 +10123,7 @@ export default function AttorneyDashboard() {
 
         {/* ── Max Teacher — Screen Companion ── */}
         {tab === 'teacher' && (() => {
-          if (!attorney?.isOwner) {
+          if (!effectiveIsOwner) {
             return (
               <div className="max-w-md mx-auto text-center py-20">
                 <div className="text-5xl mb-4">👨‍🏫</div>
