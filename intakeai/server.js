@@ -16,6 +16,21 @@ const nodemailer = require('nodemailer');
 const { Pool } = pg;
 const scryptAsync = promisify(scrypt);
 
+// ── Background-noise suppression on the caller's inbound audio ───────────────
+// dtln-rs ships prebuilt native binaries for Linux/macOS only (no Windows) —
+// loaded defensively so a dev machine or an unexpected deploy target without a
+// matching binary degrades to "no noise suppression" instead of crashing the
+// whole server. NOISE_SUPPRESSION_ENABLED=false is an instant kill switch if
+// it ever needs to be turned off in production without a code change.
+let dtln = null;
+try {
+  dtln = require('@hayatialikeles/dtln-rs');
+  console.log('[noise-suppression] dtln-rs loaded OK');
+} catch (e) {
+  console.warn('[noise-suppression] dtln-rs unavailable — running without noise suppression:', e.message);
+}
+const NOISE_SUPPRESSION_ENABLED = !!dtln && process.env.NOISE_SUPPRESSION_ENABLED !== 'false';
+
 // ── Video Clip Upload Middleware (for people-mode video assembly) ─────────────
 let _clipUploadMiddleware = null;
 async function lazyClipUpload(req, res, next) {
@@ -3035,6 +3050,28 @@ function mulawToLinear(u) {
   return (u & 0x80) ? (BIAS - t) : (t - BIAS);
 }
 
+// ── 8kHz <-> 16kHz resampling for the noise suppressor ────────────────────────
+// dtln-rs requires 16kHz mono input; Twilio's caller audio is 8kHz mulaw.
+// Simple linear-interpolation upsample and pairwise-average downsample — cheap
+// and adequate for voice-band audio at a clean 2x ratio, not a concern next to
+// what a lossy 8kHz phone codec already threw away.
+function upsample2x(int16) {
+  const out = new Int16Array(int16.length * 2);
+  for (let i = 0; i < int16.length; i++) {
+    const a = int16[i];
+    const b = i + 1 < int16.length ? int16[i + 1] : a;
+    out[i * 2]     = a;
+    out[i * 2 + 1] = (a + b) >> 1;
+  }
+  return out;
+}
+function downsample2x(int16) {
+  const outLen = int16.length >> 1;
+  const out = new Int16Array(outLen);
+  for (let i = 0; i < outLen; i++) out[i] = (int16[i * 2] + int16[i * 2 + 1]) >> 1;
+  return out;
+}
+
 // G.711 A-law expand (one byte → int16 linear).
 function alawToLinear(a) {
   a ^= 0x55;
@@ -4368,6 +4405,15 @@ function setupStreamWss(wss) {
 
     let callSid = null, streamSid = null, session = null;
     let dgWs = null, dgReady = false, listening = false, processing = false;
+    // Noise suppression: one denoiser instance per call, created below once
+    // the connection opens. denoiseInBuf accumulates 16kHz float samples
+    // until there's a full 512-sample (32ms) frame to hand to dtln_denoise —
+    // Twilio's 20ms frames don't line up with that frame size on their own.
+    let denoiser = NOISE_SUPPRESSION_ENABLED ? (() => {
+      try { return dtln.dtln_create(); }
+      catch (e) { console.error('[noise-suppression] dtln_create failed:', e.message); return null; }
+    })() : null;
+    let denoiseInBuf = new Float32Array(0);
     let pendingTranscript = '', markResolver = null, dgKaTimer = null;
     let silenceWatchdog = null; // fires if the caller goes fully silent — see resetSilenceWatchdog()
     // Barge-in: caller talks over Rachel → she stops instantly and listens.
@@ -5106,7 +5152,45 @@ function setupStreamWss(wss) {
           // `listening` gate muted the caller during playback (half-duplex), so
           // she finished her whole prompt before hearing them.
           if (dgReady && dgWs?.readyState === 1) {
-            dgWs.send(Buffer.from(msg.media.payload, 'base64'));
+            const rawMulaw = Buffer.from(msg.media.payload, 'base64');
+            if (!denoiser) {
+              dgWs.send(rawMulaw);
+            } else {
+              try {
+                const pcm8k  = new Int16Array(rawMulaw.length);
+                for (let i = 0; i < rawMulaw.length; i++) pcm8k[i] = mulawToLinear(rawMulaw[i]);
+                const pcm16k = upsample2x(pcm8k);
+
+                const incoming = new Float32Array(pcm16k.length);
+                for (let i = 0; i < pcm16k.length; i++) incoming[i] = pcm16k[i] / 32768;
+                const merged = new Float32Array(denoiseInBuf.length + incoming.length);
+                merged.set(denoiseInBuf);
+                merged.set(incoming, denoiseInBuf.length);
+                denoiseInBuf = merged;
+
+                // dtln_denoise requires exactly 512 samples per call — drain
+                // every full frame available, carry any remainder to next time.
+                while (denoiseInBuf.length >= 512) {
+                  const frame    = Float32Array.from(denoiseInBuf.subarray(0, 512));
+                  const outFrame = new Float32Array(512);
+                  const starved  = dtln.dtln_denoise(denoiser, frame, outFrame);
+                  if (starved) log('noise-suppression starved (slower than real-time) — audio still forwarded');
+                  denoiseInBuf = Float32Array.from(denoiseInBuf.subarray(512));
+
+                  const outPcm16k = new Int16Array(512);
+                  for (let i = 0; i < 512; i++) outPcm16k[i] = Math.max(-32768, Math.min(32767, Math.round(outFrame[i] * 32768)));
+                  const outPcm8k = downsample2x(outPcm16k);
+                  const outMulaw = Buffer.allocUnsafe(outPcm8k.length);
+                  for (let i = 0; i < outPcm8k.length; i++) outMulaw[i] = linearToMulaw(outPcm8k[i]);
+                  dgWs.send(outMulaw);
+                }
+              } catch (e) {
+                // Never let a noise-suppression bug take down the call —
+                // fall back to the untouched audio for this frame.
+                log(`noise-suppression error, forwarding raw audio: ${e.message}`);
+                dgWs.send(rawMulaw);
+              }
+            }
           }
         }
 
@@ -5186,6 +5270,10 @@ function setupStreamWss(wss) {
       if (dgWs) {
         try { if (dgWs.readyState === 1) dgWs.send(JSON.stringify({ type: 'CloseStream' })); dgWs.close(); } catch {}
         dgWs = null;
+      }
+      if (denoiser) {
+        try { dtln.dtln_stop(denoiser); } catch (e) { console.error('[noise-suppression] dtln_stop error:', e.message); }
+        denoiser = null;
       }
     };
   });
