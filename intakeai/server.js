@@ -15493,11 +15493,38 @@ app.get('/api/admin/marketing/report', requireAttorneyAuth, requireOwner, async 
       leadBuckets.set(key, entry);
     }
 
+    // Several channels can map to the same bucket (Google Ads + SEO both →
+    // "Website / Search") because a caller's spoken answer can say that much
+    // and no more — it can't say which of the two. Naively giving each
+    // channel row the bucket's full lead count double(triple/quadruple)
+    // counts every lead once per channel sharing its bucket, which is
+    // exactly what the first pass of this report did — a firm running
+    // Google Ads + SEO + directories + billboards all bucketing to two
+    // groups reported 925 total leads against 422 actually created. Split
+    // each bucket's leads/conversions across its channels by spend share
+    // for that month (falling back to an even split if nobody spent
+    // anything that month) so per-channel numbers sum back to the truth.
+    const bucketSpendCents  = new Map(); // "month|bucket" -> total cents
+    const bucketChannelRows = new Map(); // "month|bucket" -> count of channel rows
+    for (const s of spendRows) {
+      const channelDef = AD_CHANNELS.find(c => c.id === s.channel);
+      const monthKey = new Date(s.month).toISOString().slice(0, 7);
+      const key = `${monthKey}|${channelDef?.bucket}`;
+      bucketSpendCents.set(key, (bucketSpendCents.get(key) || 0) + s.amount_cents);
+      bucketChannelRows.set(key, (bucketChannelRows.get(key) || 0) + 1);
+    }
+
     const rows = spendRows.map(s => {
       const channelDef = AD_CHANNELS.find(c => c.id === s.channel);
       const monthKey = new Date(s.month).toISOString().slice(0, 7);
       const key = `${monthKey}|${channelDef?.bucket}`;
-      const attributed = leadBuckets.get(key) || { leads: 0, converted: 0 };
+      const bucketTotals = leadBuckets.get(key) || { leads: 0, converted: 0 };
+      const totalBucketCents = bucketSpendCents.get(key) || 0;
+      const share = totalBucketCents > 0
+        ? s.amount_cents / totalBucketCents
+        : 1 / (bucketChannelRows.get(key) || 1);
+      const leads     = Math.round(bucketTotals.leads * share);
+      const converted = Math.round(bucketTotals.converted * share);
       const spendDollars = s.amount_cents / 100;
       return {
         month: monthKey,
@@ -15507,12 +15534,12 @@ app.get('/api/admin/marketing/report', requireAttorneyAuth, requireOwner, async 
         spend: spendDollars,
         clicks: s.clicks,
         impressions: s.impressions,
-        leads: attributed.leads,
-        converted: attributed.converted,
+        leads,
+        converted,
         cost_per_click: s.clicks > 0 ? Math.round((spendDollars / s.clicks) * 100) / 100 : null,
-        cost_per_lead: attributed.leads > 0 ? Math.round((spendDollars / attributed.leads) * 100) / 100 : null,
-        cost_per_conversion: attributed.converted > 0 ? Math.round((spendDollars / attributed.converted) * 100) / 100 : null,
-        conversion_rate: attributed.leads > 0 ? Math.round((attributed.converted / attributed.leads) * 10000) / 100 : null,
+        cost_per_lead: leads > 0 ? Math.round((spendDollars / leads) * 100) / 100 : null,
+        cost_per_conversion: converted > 0 ? Math.round((spendDollars / converted) * 100) / 100 : null,
+        conversion_rate: leads > 0 ? Math.round((converted / leads) * 10000) / 100 : null,
       };
     }).sort((a, b) => b.month.localeCompare(a.month) || a.channel_label.localeCompare(b.channel_label));
 
