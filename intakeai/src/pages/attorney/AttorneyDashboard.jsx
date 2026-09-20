@@ -5953,7 +5953,7 @@ export default function AttorneyDashboard() {
                     </div>
                   </div>
                   <div className="text-right flex-shrink-0">
-                    <p className="text-2xl font-extrabold text-white">$2,500<span className="text-slate-400 font-normal text-sm">/mo</span></p>
+                    <p className="text-2xl font-extrabold text-white">$750<span className="text-slate-400 font-normal text-sm">/mo</span></p>
                     <p className="text-xs text-slate-500 mb-3">4-month commitment</p>
                     <button
                       onClick={() => window.open('mailto:hello@brantvale.com?subject=Marketing%20Analytics%20Add-on', '_blank')}
