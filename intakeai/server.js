@@ -15586,13 +15586,23 @@ app.post('/api/admin/marketing/seed-test-data', requireAttorneyAuth, requireOwne
     };
     // One representative spoken-style phrase per channel — matched back by
     // bucketReferralSource() exactly the way a real transcribed answer would be.
+    // Each phrase must bucket the same way bucketReferralSource() would sort
+    // it — checked against every regex there, not just the one it's meant
+    // for. "radio" originally included "someone told me" (matches the Word
+    // of Mouth pattern before it can ever fall through to Other) and
+    // "directory" included "online" (matches Website/Search) — both were
+    // seeding leads into a different bucket than the one their ad-spend row
+    // reports under, which silently corrupted the per-channel breakdown
+    // (not the report math itself — this was a test-data bug, not a report
+    // bug, but it's exactly the kind of thing this validation pass exists
+    // to catch).
     const REFERRAL_PHRASES = {
       google_ads: 'I searched on Google and found you', seo: 'Found your website online',
       facebook_ads: 'Saw your ad on Facebook', tiktok_ads: 'Saw you on TikTok',
-      tv: 'Saw your commercial on TV', radio: 'Heard about you on the radio, someone told me',
-      billboard_print: 'Saw a billboard, not sure how else to describe it — other',
-      directory: 'Found you on a lawyer directory site, online', referral_program: 'A friend recommended you',
-      other: 'Not sure, someone mentioned your name',
+      tv: 'Saw your commercial on TV', radio: 'Heard about you on the radio',
+      billboard_print: 'Saw a billboard on the highway',
+      directory: 'Found you on a lawyer directory listing', referral_program: 'A friend recommended you',
+      other: 'Not sure, just came across your name',
     };
 
     let leadsCreated = 0, spendRowsCreated = 0;
