@@ -488,6 +488,10 @@ export default function AttorneyDashboard() {
   const [seoHistory, setSeoHistory]             = useState([]);
   const [seoHistoryOpen, setSeoHistoryOpen]     = useState(false);
 
+  // Leads captured through the public $2 SEO checker (brantvale.com/seo-checker)
+  const [publicChecks, setPublicChecks]         = useState(null);
+  const [publicChecksOpen, setPublicChecksOpen] = useState(false);
+
   const [billingFetched, setBillingFetched]   = useState(false);
   const [cancelling, setCancelling]           = useState(false);
   const [cancelConfirm, setCancelConfirm]     = useState(false);
@@ -1778,6 +1782,14 @@ export default function AttorneyDashboard() {
       const res = await fetch(`/api/admin/marketing/seo-audit?client_token=${encodeURIComponent(attorney.client_token)}`, { credentials: 'include' });
       const d = await res.json();
       setSeoHistory(d.audits || []);
+    } catch { /* silent */ }
+  };
+
+  const fetchPublicChecks = async () => {
+    try {
+      const res = await fetch('/api/admin/marketing/public-checks', { credentials: 'include' });
+      const d = await res.json();
+      setPublicChecks(d.checks || []);
     } catch { /* silent */ }
   };
 
@@ -6409,6 +6421,56 @@ export default function AttorneyDashboard() {
                 </div>
               );
             })()}
+
+            {/* Leads from the public $2 SEO checker — brantvale.com/seo-checker */}
+            {effectiveIsOwner && (
+              <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="font-bold text-gray-900 text-sm flex items-center gap-2">
+                      💰 Public $2 Checker Leads <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-semibold">Owner only</span>
+                    </p>
+                    <p className="text-xs text-gray-500 mt-1">Everyone who paid $2 at brantvale.com/seo-checker — real leads, follow up.</p>
+                  </div>
+                  <button onClick={() => { setPublicChecksOpen(o => !o); if (!publicChecks) fetchPublicChecks(); }}
+                    className="text-xs text-violet-600 hover:underline">
+                    {publicChecksOpen ? 'Hide' : 'View leads'}
+                  </button>
+                </div>
+                {publicChecksOpen && (
+                  publicChecks == null ? (
+                    <p className="text-xs text-gray-400">Loading…</p>
+                  ) : publicChecks.length === 0 ? (
+                    <p className="text-xs text-gray-400">No one has used it yet.</p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="text-left text-gray-400 border-b border-gray-100">
+                            <th className="py-1.5 pr-2">Date</th>
+                            <th className="py-1.5 pr-2">Email</th>
+                            <th className="py-1.5 pr-2">Website</th>
+                            <th className="py-1.5 pr-2">AI Likelihood</th>
+                            <th className="py-1.5 pr-2">Paid</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {publicChecks.map(c => (
+                            <tr key={c.id} className="border-b border-gray-50">
+                              <td className="py-1.5 pr-2 whitespace-nowrap">{new Date(c.created_at).toLocaleDateString()}</td>
+                              <td className="py-1.5 pr-2">{c.email}</td>
+                              <td className="py-1.5 pr-2">{c.website}</td>
+                              <td className="py-1.5 pr-2">{c.likelihood || '—'}</td>
+                              <td className="py-1.5 pr-2">{c.square_payment_id ? '✓' : '—'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )
+                )}
+              </div>
+            )}
 
             {/* Inbound URL — receive leads FROM Lawyers.com, Avvo, FindLaw, etc. */}
             <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">

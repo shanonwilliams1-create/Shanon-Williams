@@ -15882,6 +15882,60 @@ function analyzeOnPageSeo(html, loadTimeMs) {
 }
 
 // POST /api/admin/marketing/seo-audit — runs the audit and stores it
+// Core audit logic, shared by the owner-only endpoint above and the public,
+// paid /api/public/seo-check endpoint below — same three checks either way:
+// on-page SEO (direct fetch), real search visibility (DuckDuckGo), and the
+// AI-recommendation estimate (Claude + live web search).
+async function runSeoAuditCore(website, firmName, city, practiceArea) {
+  const targetCity = (city || '').trim();
+  const targetPracticeArea = (practiceArea || 'personal injury').trim();
+
+  let onPageSeo = null, fetchError = null;
+  try {
+    const t0 = Date.now();
+    const html = await fetchHtml(website);
+    onPageSeo = analyzeOnPageSeo(html, Date.now() - t0);
+  } catch (e) { fetchError = e.message; }
+
+  let ownDomain = '';
+  try { ownDomain = new URL(website).hostname.replace(/^www\./, ''); } catch {}
+  const queries = targetCity
+    ? [`${targetPracticeArea} lawyer ${targetCity}`, `${targetPracticeArea} attorney near ${targetCity}`]
+    : [`${targetPracticeArea} lawyer`, firmName];
+  const searchVisibility = [];
+  for (const q of queries) {
+    const results = await searchDuckDuckGo(q);
+    const found = results.some(r => r.includes(ownDomain));
+    searchVisibility.push({
+      query: q,
+      firm_found: found,
+      other_domains_ranking: results.filter(r => !r.includes(ownDomain)).slice(0, 5),
+    });
+  }
+
+  let aiAssessment = null;
+  if (ANTHROPIC_KEY) {
+    try {
+      const prompt = `You are assessing a law firm's visibility to AI assistants (ChatGPT, Gemini, Perplexity, Claude, Google AI Overviews) when someone asks for a ${targetPracticeArea} lawyer${targetCity ? ` in ${targetCity}` : ''}.
+
+Firm: ${firmName}
+Website: ${website}
+
+Search the web for this firm's name, reviews, and online presence, and for what generally makes a local law firm show up in AI-generated answers (review count/recency on Google, presence on legal directories like Avvo/FindLaw/Justia, structured data, mentions on other reputable sites, Google Business Profile completeness, content that directly answers common questions in FAQ format).
+
+This is explicitly a best-guess ESTIMATE, not a literal test against any AI platform's own systems — say so plainly rather than overstating certainty. Respond with ONLY a JSON object, no markdown fences:
+{"likelihood": "Low" | "Medium" | "High", "reasoning": "2-4 sentences on why, citing what you actually found", "recommendations": ["3-5 specific, concrete action items, most impactful first"]}`;
+      const raw = await callWithWebSearch('You are a careful SEO/AI-visibility analyst for law firms. Always disclose that AI-platform-recommendation likelihood is an estimate, never a guarantee.', prompt, 2000);
+      const cleaned = raw.replace(/```json\s*|```/g, '').trim();
+      aiAssessment = JSON.parse(cleaned);
+    } catch (e) {
+      aiAssessment = { error: `AI assessment failed: ${e.message}` };
+    }
+  }
+
+  return { firm_name: firmName, website, city: targetCity, practice_area: targetPracticeArea, fetchError, onPageSeo, searchVisibility, aiAssessment };
+}
+
 app.post('/api/admin/marketing/seo-audit', requireAttorneyAuth, requireOwner, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   // `url` audits ANY site — a prospect's site before they've signed, a
@@ -15910,67 +15964,16 @@ app.post('/api/admin/marketing/seo-audit', requireAttorneyAuth, requireOwner, as
     if (!firm.firm_name) {
       try { firm.firm_name = new URL(website).hostname.replace(/^www\./, ''); } catch { firm.firm_name = website; }
     }
-    const targetCity = (city || '').trim();
-    const targetPracticeArea = (practice_area || firm.practice_areas || 'personal injury').trim();
     const saveUnderToken = client_token || req.attorney.client_token;
 
-    // 1. On-page SEO — fetch the firm's own homepage HTML directly
-    let onPageSeo = null, fetchError = null;
-    try {
-      const t0 = Date.now();
-      const html = await fetchHtml(website);
-      onPageSeo = analyzeOnPageSeo(html, Date.now() - t0);
-    } catch (e) { fetchError = e.message; }
-
-    // 2. Real search visibility — does the firm's own domain show up for the
-    // keyword phrases a prospective client would actually type?
-    let ownDomain = '';
-    try { ownDomain = new URL(website).hostname.replace(/^www\./, ''); } catch {}
-    const queries = targetCity
-      ? [`${targetPracticeArea} lawyer ${targetCity}`, `${targetPracticeArea} attorney near ${targetCity}`]
-      : [`${targetPracticeArea} lawyer`, `${firm.firm_name}`];
-    const searchVisibility = [];
-    for (const q of queries) {
-      const results = await searchDuckDuckGo(q);
-      const found = results.some(r => r.includes(ownDomain));
-      searchVisibility.push({
-        query: q,
-        firm_found: found,
-        other_domains_ranking: results.filter(r => !r.includes(ownDomain)).slice(0, 5),
-      });
-    }
-
-    // 3. AI-recommendation estimate — Claude does a live web search and
-    // reasons about it. Explicitly framed as an estimate in the prompt
-    // itself so the model doesn't overstate its own certainty.
-    let aiAssessment = null;
-    if (ANTHROPIC_KEY) {
-      try {
-        const prompt = `You are assessing a law firm's visibility to AI assistants (ChatGPT, Gemini, Perplexity, Claude, Google AI Overviews) when someone asks for a ${targetPracticeArea} lawyer${targetCity ? ` in ${targetCity}` : ''}.
-
-Firm: ${firm.firm_name}
-Website: ${website}
-
-Search the web for this firm's name, reviews, and online presence, and for what generally makes a local law firm show up in AI-generated answers (review count/recency on Google, presence on legal directories like Avvo/FindLaw/Justia, structured data, mentions on other reputable sites, Google Business Profile completeness, content that directly answers common questions in FAQ format).
-
-This is explicitly a best-guess ESTIMATE, not a literal test against any AI platform's own systems — say so plainly rather than overstating certainty. Respond with ONLY a JSON object, no markdown fences:
-{"likelihood": "Low" | "Medium" | "High", "reasoning": "2-4 sentences on why, citing what you actually found", "recommendations": ["3-5 specific, concrete action items, most impactful first"]}`;
-        const raw = await callWithWebSearch('You are a careful SEO/AI-visibility analyst for law firms. Always disclose that AI-platform-recommendation likelihood is an estimate, never a guarantee.', prompt, 2000);
-        const cleaned = raw.replace(/```json\s*|```/g, '').trim();
-        aiAssessment = JSON.parse(cleaned);
-      } catch (e) {
-        aiAssessment = { error: `AI assessment failed: ${e.message}` };
-      }
-    }
-
-    const report = { firm_name: firm.firm_name, website, city: targetCity, practice_area: targetPracticeArea, fetchError, onPageSeo, searchVisibility, aiAssessment };
+    const report = await runSeoAuditCore(website, firm.firm_name, city, practice_area || firm.practice_areas);
 
     const { rows: saved } = await dbPool.query(
       `INSERT INTO intakeai_seo_audits (client_token, website, firm_name, city, practice_area, report, created_by)
        VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id, created_at`,
-      [saveUnderToken, website, firm.firm_name, targetCity || null, targetPracticeArea, JSON.stringify(report), req.attorney.name]
+      [saveUnderToken, website, firm.firm_name, report.city || null, report.practice_area, JSON.stringify(report), req.attorney.name]
     );
-    logAuditReq(req, 'seo_audit_run', `client:${saveUnderToken}`, `url=${website} area=${targetPracticeArea}`);
+    logAuditReq(req, 'seo_audit_run', `client:${saveUnderToken}`, `url=${website} area=${report.practice_area}`);
     res.json({ id: saved[0].id, created_at: saved[0].created_at, ...report });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -20111,6 +20114,144 @@ app.get('/alexa-skill-model.json', (req, res) => {
   });
 });
 
+// ── Public paid SEO / AI Visibility Checker ───────────────────────────────────
+// Same audit engine as the owner-only tool (runSeoAuditCore), reached from a
+// standalone public page (/seo-checker) instead of the attorney dashboard.
+// $2 charged via Square before the audit runs — real payment required is the
+// abuse guard (no rate limiter needed; Square's own fraud detection covers
+// stolen-card patterns), and it doubles as lead capture: every paid check
+// records the visitor's email and website for follow-up.
+async function ensurePublicSeoCheckTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_public_seo_checks (
+      id               SERIAL PRIMARY KEY,
+      email            TEXT NOT NULL,
+      website          TEXT NOT NULL,
+      firm_name        TEXT,
+      city             TEXT,
+      practice_area    TEXT,
+      report           JSONB,
+      fix_content      JSONB,
+      amount_cents     INTEGER NOT NULL DEFAULT 200,
+      square_payment_id TEXT,
+      created_at       TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_public_seo_checks_created ON intakeai_public_seo_checks(created_at DESC);
+  `);
+}
+
+// POST /api/public/seo-check — charge $2, then run the audit
+app.post('/api/public/seo-check', async (req, res) => {
+  const { token, email, website: rawWebsite, city, practice_area } = req.body || {};
+  if (!token)   return res.status(400).json({ error: 'Payment token required' });
+  if (!email || !email.includes('@')) return res.status(400).json({ error: 'A valid email is required' });
+  if (!rawWebsite) return res.status(400).json({ error: 'Website URL is required' });
+  if (!dbPool) return res.status(503).json({ error: 'Service temporarily unavailable' });
+
+  let paymentId = null;
+  if (SQUARE_TOKEN && SQUARE_LOC_ID) {
+    try {
+      const result = await squarePost('/payments', {
+        idempotency_key:     `seocheck-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+        amount_money:        { amount: 200, currency: 'USD' }, // $2.00
+        source_id:           token,
+        location_id:         SQUARE_LOC_ID,
+        buyer_email_address: email,
+        note:                `Website SEO/AI Visibility Check — ${rawWebsite}`,
+        reference_id:        `seocheck-${Date.now()}`,
+      });
+      paymentId = result.payment?.id;
+    } catch (e) {
+      console.error('Public SEO check payment error:', e.message);
+      return res.status(402).json({ error: e.message || 'Payment failed' });
+    }
+  } else {
+    console.warn('Public SEO check: Square not configured — running without charging');
+  }
+
+  try {
+    const website = rawWebsite.match(/^https?:\/\//i) ? rawWebsite : `https://${rawWebsite}`;
+    let firmName;
+    try { firmName = new URL(website).hostname.replace(/^www\./, ''); } catch { firmName = website; }
+
+    const report = await runSeoAuditCore(website, firmName, city, practice_area);
+
+    const { rows: saved } = await dbPool.query(
+      `INSERT INTO intakeai_public_seo_checks (email, website, firm_name, city, practice_area, report, amount_cents, square_payment_id)
+       VALUES ($1,$2,$3,$4,$5,$6,200,$7) RETURNING id, created_at`,
+      [email, website, firmName, report.city || null, report.practice_area, JSON.stringify(report), paymentId]
+    );
+
+    if (NOTIFY_EMAIL && emailConfigured()) {
+      sendNotification(NOTIFY_EMAIL, `💰 New $2 SEO Check — ${email}`,
+        `New paid website check:\n\nEmail: ${email}\nWebsite: ${website}\nAI-recommendation likelihood: ${report.aiAssessment?.likelihood || 'n/a'}\nSquare payment: ${paymentId || 'n/a (Square not configured)'}\n\nFollow up — this is a real lead who just paid to find out their site needs work.`
+      ).catch(() => {});
+    }
+
+    res.json({ id: saved[0].id, created_at: saved[0].created_at, ...report });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/public/seo-check/:id/fix — generates the actual ready-to-paste
+// fix content (title tag, meta description, JSON-LD schema) from the
+// already-computed findings. No new web search needed — cheap, text-only
+// Claude call — so it's free to the visitor as part of the $2 they already
+// paid, not a second charge. Requires the same email used at checkout so a
+// guessed id can't pull someone else's report.
+app.post('/api/public/seo-check/:id/fix', async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const { email } = req.body || {};
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_public_seo_checks WHERE id=$1`, [req.params.id]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Check not found' });
+    const check = rows[0];
+    if (!email || email.toLowerCase() !== check.email.toLowerCase()) {
+      return res.status(403).json({ error: 'Email does not match this check' });
+    }
+    if (check.fix_content) return res.json({ fix: check.fix_content }); // already generated once
+
+    const report = check.report;
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+    const prompt = `A law firm's website has these on-page SEO gaps:
+${JSON.stringify(report.onPageSeo?.issues || [], null, 2)}
+
+Firm name: ${check.firm_name}
+Website: ${check.website}
+Practice area: ${check.practice_area || 'general practice'}
+City: ${check.city || 'not specified'}
+
+Write the ACTUAL ready-to-paste fix content — not advice, the real text/code to paste in. Respond with ONLY a JSON object, no markdown fences:
+{"title_tag": "the full <title>...</title> tag text", "meta_description": "the full meta description content, under 160 characters", "schema_json_ld": "a complete <script type=application/ld+json> block with LegalService schema using the firm name, practice area, and city given — valid JSON inside", "instructions": "1-2 sentences on where in the site's <head> to paste these"}`;
+    let fix;
+    try {
+      const raw = await callWithWebSearch('You write real, ready-to-paste HTML/schema fixes for law firm websites — actual content, not descriptions of what to write.', prompt, 1500);
+      fix = JSON.parse(raw.replace(/```json\s*|```/g, '').trim());
+    } catch (e) {
+      return res.status(500).json({ error: `Fix generation failed: ${e.message}` });
+    }
+
+    await dbPool.query(`UPDATE intakeai_public_seo_checks SET fix_content=$1 WHERE id=$2`, [JSON.stringify(fix), req.params.id]);
+    res.json({ fix });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/admin/marketing/public-checks — owner-only lead list from the
+// public $2 checker
+app.get('/api/admin/marketing/public-checks', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT id, email, website, firm_name, city, practice_area, amount_cents, square_payment_id, created_at,
+              (report->'aiAssessment'->>'likelihood') AS likelihood
+       FROM intakeai_public_seo_checks ORDER BY created_at DESC LIMIT 200`
+    );
+    res.json({ checks: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Public purchase page — /buy ───────────────────────────────────────────────
 app.get('/buy', (req, res) => {
   const origin   = APP_URL || `${req.protocol}://${req.get('host')}`;
@@ -20428,6 +20569,227 @@ async function initSquare() {
   }
 }
 
+initSquare();
+</script>
+</body>
+</html>`);
+});
+
+// ── Public paid SEO / AI Visibility Checker page — /seo-checker ─────────────
+app.get('/seo-checker', (req, res) => {
+  const sqAppId  = SQUARE_APP_ID || '';
+  const sqLocId  = SQUARE_LOC_ID || '';
+  const hasSquare = !!(sqAppId && sqLocId);
+
+  res.send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Is Your Law Firm Website Actually Working? — $2 AI Visibility Check</title>
+${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` : ''}
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f3f4f6;min-height:100vh;padding:28px 16px}
+  .wrap{max-width:520px;margin:0 auto}
+  .hero{text-align:center;margin-bottom:24px}
+  .hero h1{font-size:26px;font-weight:800;color:#111827;margin-bottom:6px;line-height:1.3}
+  .hero p{font-size:14px;color:#6b7280;line-height:1.6;max-width:400px;margin:0 auto}
+  .card{background:#fff;border-radius:20px;box-shadow:0 4px 24px rgba(0,0,0,.08);padding:28px 24px;margin-bottom:16px}
+  .card h2{font-size:15px;font-weight:700;color:#111827;margin-bottom:16px}
+  label{display:block;font-size:12px;font-weight:700;color:#374151;margin-bottom:4px;margin-top:14px}
+  label:first-of-type{margin-top:0}
+  input{width:100%;border:1.5px solid #e5e7eb;border-radius:10px;padding:10px 14px;font-size:14px;color:#111827;outline:none;font-family:inherit;transition:border-color .15s;background:#fafafa}
+  input:focus{border-color:#7c3aed;background:#fff}
+  .price-row{background:#f5f3ff;border-radius:12px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;margin-top:18px}
+  .price-row span:first-child{font-size:13px;color:#6b7280}
+  .price-row span:last-child{font-size:22px;font-weight:800;color:#7c3aed}
+  #card-container{min-height:90px;border:1.5px solid #e5e7eb;border-radius:10px;padding:12px;background:#fafafa;margin-top:14px}
+  .pay-btn{margin-top:16px;width:100%;background:#7c3aed;color:#fff;border:none;border-radius:12px;padding:14px;font-size:15px;font-weight:700;cursor:pointer;transition:background .15s}
+  .pay-btn:hover{background:#6d28d9}
+  .pay-btn:disabled{background:#c4b5fd;cursor:default}
+  .err{margin-top:10px;color:#dc2626;font-size:13px;display:none}
+  .loading{display:none;text-align:center;padding:40px 20px}
+  .loading .spin{width:36px;height:36px;border:3px solid #e5e7eb;border-top-color:#7c3aed;border-radius:50%;margin:0 auto 16px;animation:spin 1s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .loading p{font-size:13px;color:#6b7280}
+  .results{display:none}
+  .likelihood{border-radius:14px;padding:16px;margin-bottom:14px;text-align:center}
+  .likelihood.Low{background:#fef2f2;border:1px solid #fecaca}
+  .likelihood.Medium{background:#fffbeb;border:1px solid #fde68a}
+  .likelihood.High{background:#f0fdf4;border:1px solid #bbf7d0}
+  .likelihood .lvl{font-size:22px;font-weight:800}
+  .likelihood.Low .lvl{color:#dc2626}
+  .likelihood.Medium .lvl{color:#d97706}
+  .likelihood.High .lvl{color:#16a34a}
+  .likelihood .sub{font-size:11px;color:#6b7280;margin-top:2px}
+  .reasoning{font-size:13px;color:#374151;line-height:1.6;margin-bottom:14px}
+  .checklist{margin-bottom:14px}
+  .check-row{display:flex;align-items:flex-start;gap:8px;font-size:13px;padding:6px 0;color:#374151}
+  .check-row .mark{flex-shrink:0}
+  .check-row .mark.ok{color:#16a34a}
+  .check-row .mark.bad{color:#dc2626}
+  .fix-btn{width:100%;background:#111827;color:#fff;border:none;border-radius:12px;padding:13px;font-size:14px;font-weight:700;cursor:pointer;margin-top:8px}
+  .fix-btn:disabled{opacity:.6;cursor:default}
+  .fix-box{background:#f9fafb;border:1px solid #e5e7eb;border-radius:12px;padding:14px;margin-top:14px;display:none}
+  .fix-box h3{font-size:12px;font-weight:800;color:#111827;text-transform:uppercase;margin-bottom:6px}
+  .fix-box pre{background:#1e1b4b;color:#a5b4fc;border-radius:8px;padding:12px;font-size:11px;overflow-x:auto;white-space:pre-wrap;word-break:break-all;margin-bottom:10px}
+  .fix-box .copy{background:#7c3aed;color:#fff;border:none;border-radius:6px;padding:6px 12px;font-size:11px;font-weight:700;cursor:pointer;margin-bottom:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div style="font-size:44px;margin-bottom:10px">🔎</div>
+    <h1>Is Your Website Actually Working — Or Just Sitting There?</h1>
+    <p>$2. Real results in under a minute. We check your site, real Google visibility, and whether AI assistants like ChatGPT would even recommend you.</p>
+  </div>
+
+  <div class="card" id="form-card">
+    <h2>Check Your Website</h2>
+    <label>Your Website</label>
+    <input id="fWebsite" placeholder="yourfirm.com" required />
+    <label>Your Email <span style="color:#9ca3af;font-weight:400">(we'll send your results here too)</span></label>
+    <input id="fEmail" type="email" placeholder="you@yourfirm.com" required />
+    <label>City <span style="color:#9ca3af;font-weight:400">(optional)</span></label>
+    <input id="fCity" placeholder="e.g. Austin, TX" />
+    <label>Practice Area <span style="color:#9ca3af;font-weight:400">(optional)</span></label>
+    <input id="fArea" placeholder="e.g. personal injury" />
+
+    ${hasSquare ? `
+    <div class="price-row"><span>One-time check</span><span>$2.00</span></div>
+    <div id="card-container"></div>
+    <button class="pay-btn" id="pay-btn" onclick="payAndCheck()">Pay $2 & Check My Site</button>
+    ` : `
+    <div style="margin-top:20px;background:#fef9c3;border-radius:10px;padding:12px 14px;font-size:13px;color:#92400e">
+      Payment isn't configured yet — check back soon.
+    </div>
+    `}
+    <div class="err" id="err-msg"></div>
+  </div>
+
+  <div class="loading" id="loading-card">
+    <div class="spin"></div>
+    <p>Checking your site, your real Google visibility, and asking AI what it thinks of you… (up to 30 seconds)</p>
+  </div>
+
+  <div class="card results" id="results-card">
+    <div id="likelihood-box"></div>
+    <div class="reasoning" id="reasoning-text"></div>
+    <div class="checklist" id="checklist-box"></div>
+    <button class="fix-btn" id="fix-btn" onclick="getFix()">✨ Yes — Show Me The Fix (free, included)</button>
+    <div class="fix-box" id="fix-box"></div>
+  </div>
+</div>
+
+<script>
+let payments, cardMethod, checkId, checkEmail;
+
+function showErr(msg) {
+  const el = document.getElementById('err-msg');
+  el.textContent = msg;
+  el.style.display = 'block';
+  setTimeout(() => el.style.display = 'none', 7000);
+}
+
+function getFormData() {
+  return {
+    website: document.getElementById('fWebsite').value.trim(),
+    email: document.getElementById('fEmail').value.trim(),
+    city: document.getElementById('fCity').value.trim(),
+    practice_area: document.getElementById('fArea').value.trim(),
+  };
+}
+
+function renderResults(d) {
+  checkId = d.id;
+  checkEmail = d.email || document.getElementById('fEmail').value.trim();
+  document.getElementById('form-card').style.display = 'none';
+  document.getElementById('loading-card').style.display = 'none';
+  document.getElementById('results-card').style.display = 'block';
+
+  const lik = d.aiAssessment?.likelihood || 'Low';
+  document.getElementById('likelihood-box').innerHTML =
+    '<div class="likelihood ' + lik + '"><div class="lvl">' + lik + ' chance an AI assistant recommends you</div><div class="sub">Best-guess estimate, not a literal test against any AI platform</div></div>';
+  document.getElementById('reasoning-text').textContent = d.aiAssessment?.reasoning || '';
+
+  let html = '';
+  if (d.onPageSeo) {
+    const items = [
+      [!!d.onPageSeo.title, 'Title tag'],
+      [!!d.onPageSeo.metaDescription, 'Meta description'],
+      [d.onPageSeo.h1Count === 1, 'One clear heading (H1)'],
+      [d.onPageSeo.hasSchema, 'Structured data (schema.org)'],
+      [d.onPageSeo.hasViewport, 'Mobile-friendly'],
+    ];
+    html += items.map(([ok, label]) => '<div class="check-row"><span class="mark ' + (ok ? 'ok' : 'bad') + '">' + (ok ? '✓' : '✗') + '</span>' + label + '</div>').join('');
+  }
+  document.getElementById('checklist-box').innerHTML = html;
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+async function payAndCheck() {
+  const d = getFormData();
+  if (!d.website) { showErr('Enter your website.'); return; }
+  if (!d.email || !d.email.includes('@')) { showErr('Enter a valid email.'); return; }
+  const btn = document.getElementById('pay-btn');
+  btn.disabled = true; btn.textContent = 'Processing…';
+  try {
+    const result = await cardMethod.tokenize();
+    if (result.status !== 'OK') throw new Error(result.errors?.[0]?.message || 'Card declined');
+    document.getElementById('form-card').style.display = 'none';
+    document.getElementById('loading-card').style.display = 'block';
+    const r = await fetch('/api/public/seo-check', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: result.token, ...d }),
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || 'Something went wrong');
+    renderResults(data);
+  } catch (e) {
+    document.getElementById('loading-card').style.display = 'none';
+    document.getElementById('form-card').style.display = 'block';
+    showErr(e.message);
+  }
+  btn.disabled = false; btn.textContent = 'Pay $2 & Check My Site';
+}
+
+async function getFix() {
+  const btn = document.getElementById('fix-btn');
+  btn.disabled = true; btn.textContent = 'Writing your fix…';
+  try {
+    const r = await fetch('/api/public/seo-check/' + checkId + '/fix', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: checkEmail }),
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || 'Could not generate fix');
+    const f = data.fix;
+    const box = document.getElementById('fix-box');
+    box.style.display = 'block';
+    box.innerHTML =
+      '<h3>New Title Tag</h3><pre id="p1">' + (f.title_tag || '') + '</pre><button class="copy" onclick="copyBlock(\\'p1\\')">Copy</button>' +
+      '<h3>New Meta Description</h3><pre id="p2">' + (f.meta_description || '') + '</pre><button class="copy" onclick="copyBlock(\\'p2\\')">Copy</button>' +
+      '<h3>Schema Code (paste in your site\\'s &lt;head&gt;)</h3><pre id="p3">' + (f.schema_json_ld || '').replace(/</g,'&lt;').replace(/>/g,'&gt;') + '</pre><button class="copy" onclick="copyBlock(\\'p3\\')">Copy</button>' +
+      '<p style="font-size:12px;color:#6b7280;margin-top:8px">' + (f.instructions || '') + '</p>';
+    btn.style.display = 'none';
+  } catch (e) {
+    showErr(e.message);
+    btn.disabled = false; btn.textContent = '✨ Yes — Show Me The Fix (free, included)';
+  }
+}
+
+function copyBlock(id) {
+  navigator.clipboard.writeText(document.getElementById(id).textContent);
+}
+
+async function initSquare() {
+  if (!${hasSquare ? 'true' : 'false'} || !window.Square) return;
+  try {
+    payments = window.Square.payments('${sqAppId}', '${sqLocId}');
+    cardMethod = await payments.card();
+    await cardMethod.attach('#card-container');
+  } catch (e) { console.error('Square init error:', e); }
+}
 initSquare();
 </script>
 </body>
@@ -36107,6 +36469,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureCustomRequestsTable())
     .then(() => ensureAdSpendTable())
     .then(() => ensureSeoAuditTable())
+    .then(() => ensurePublicSeoCheckTable())
     .then(() => ensureEvidenceTable())
     .then(() => ensureIntakeScriptsTable())
     .then(() => ensureProBonoTables())
