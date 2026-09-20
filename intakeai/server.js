@@ -11588,16 +11588,19 @@ app.get('/api/attorney/stats', requireAttorneyAuth, async (req, res) => {
   try {
     const ct = req.attorney.client_token;
     const at = req.attorney.attorney_token;
-    const weekAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
+    // Calendar week (resets Monday 00:00), not a rolling 7-day window — a
+    // rolling window never drops back to 0 at a week boundary, which read as
+    // "This week" never resetting. Matches the Report tab's this_week/last_week
+    // convention (DATE_TRUNC('week', NOW())) elsewhere in this file.
     const [totals, pipeline, appts] = await Promise.all([
       dbPool.query(
         `SELECT
            COUNT(*) FILTER (WHERE status='new') AS new_count,
            COUNT(*) FILTER (WHERE claimed_by=$2) AS my_claimed,
-           COUNT(*) FILTER (WHERE created_at >= $3) AS this_week,
-           COUNT(*) FILTER (WHERE created_at >= $3 AND claimed_by=$2) AS my_week
+           COUNT(*) FILTER (WHERE created_at >= DATE_TRUNC('week', NOW())) AS this_week,
+           COUNT(*) FILTER (WHERE created_at >= DATE_TRUNC('week', NOW()) AND claimed_by=$2) AS my_week
          FROM intakeai_leads WHERE client_token=$1`,
-        [ct, at, weekAgo]
+        [ct, at]
       ),
       dbPool.query(
         `SELECT attorney_status, COUNT(*) AS cnt
