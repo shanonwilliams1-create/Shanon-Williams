@@ -11274,10 +11274,10 @@ app.get('/api/deepgram/token', requireAttorneyAuth, (req, res) => {
 
 // GET /api/attorney/me
 app.get('/api/attorney/me', requireAttorneyAuth, async (req, res) => {
-  let firm = { firm_name: '', plan: 'starter', subscription_status: 'trial', trial_ends_at: null };
+  let firm = { firm_name: '', plan: 'starter', subscription_status: 'trial', trial_ends_at: null, marketing_analytics_enabled: false };
   if (dbPool && req.attorney.client_token) {
     const { rows } = await dbPool.query(
-      `SELECT firm_name, plan, subscription_status, trial_ends_at, plan_activated_at
+      `SELECT firm_name, plan, subscription_status, trial_ends_at, plan_activated_at, marketing_analytics_enabled
        FROM intakeai_clients WHERE client_token=$1`, [req.attorney.client_token]
     ).catch(() => ({ rows: [] }));
     if (rows[0]) firm = rows[0];
@@ -11288,7 +11288,10 @@ app.get('/api/attorney/me', requireAttorneyAuth, async (req, res) => {
   // dashboard show internal-only tools, like the client-onboarding reference
   // checklist, to Shanon without exposing them to any real client's login.
   const isOwner = !!(req.attorney.phone && OWNER_PHONE && normalizePhone(req.attorney.phone) === normalizePhone(OWNER_PHONE));
-  res.json({ ...req.attorney, firmName: firm.firm_name, plan: firm.plan, subscriptionStatus: firm.subscription_status, trialEndsAt: firm.trial_ends_at, isOwner });
+  res.json({
+    ...req.attorney, firmName: firm.firm_name, plan: firm.plan, subscriptionStatus: firm.subscription_status,
+    trialEndsAt: firm.trial_ends_at, isOwner, marketingAnalyticsEnabled: !!firm.marketing_analytics_enabled,
+  });
 });
 
 // PATCH /api/attorney/me — self-service contact number. Needed because
@@ -13787,6 +13790,11 @@ async function initDb() {
       // purged. Defaults to 90; override per firm only when a signed contract
       // specifies a different number (see runRetentionPurge()).
       `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS retention_days INTEGER NOT NULL DEFAULT 90`,
+      // Per-firm on/off switch for the Marketing Analytics add-on — owner
+      // flips this once a firm actually signs up for it; when true, that
+      // firm's attorneys see the real spend-input list instead of the
+      // pricing/CTA card (see the Connectors-tab JSX).
+      `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS marketing_analytics_enabled BOOLEAN NOT NULL DEFAULT FALSE`,
     ]) { await dbPool.query(col).catch(() => {}); }
 
     // Key-value store for caching Square plan IDs and other runtime config
@@ -15372,17 +15380,20 @@ app.patch('/api/admin/retention/:clientToken', requireAttorneyAuth, requireOwner
 // Channels map onto the same five buckets bucketReferralSource() already
 // sorts a caller's spoken answer into, so spend and attribution line up
 // without a second taxonomy to maintain.
+// Labels are spelled out in full on purpose — this list is shown directly to
+// attorneys with no background on the tool, so "PPC"/"SEO" become their full
+// names rather than jargon a non-marketer has to look up.
 const AD_CHANNELS = [
-  { id: 'google_ads',      label: 'Google Ads (PPC)',                         bucket: 'Website / Search' },
-  { id: 'seo',              label: 'SEO / Organic Search',                     bucket: 'Website / Search' },
-  { id: 'facebook_ads',     label: 'Facebook / Instagram Ads',                 bucket: 'Social Media' },
-  { id: 'tiktok_ads',       label: 'TikTok / Other Social Ads',                bucket: 'Social Media' },
-  { id: 'tv',               label: 'TV',                                       bucket: 'TV' },
-  { id: 'radio',            label: 'Radio',                                    bucket: 'Other' },
-  { id: 'billboard_print',  label: 'Billboard / Print',                        bucket: 'Other' },
-  { id: 'directory',        label: 'Lawyer Directories (Avvo, FindLaw, etc.)', bucket: 'Other' },
-  { id: 'referral_program', label: 'Referral / Word of Mouth',                bucket: 'Word of Mouth' },
-  { id: 'other',            label: 'Other',                                    bucket: 'Other' },
+  { id: 'google_ads',      label: 'Google Ads (search ads you pay for)',           bucket: 'Website / Search' },
+  { id: 'seo',              label: 'Search Engine Optimization (unpaid Google traffic)', bucket: 'Website / Search' },
+  { id: 'facebook_ads',     label: 'Facebook and Instagram Ads',                    bucket: 'Social Media' },
+  { id: 'tiktok_ads',       label: 'TikTok and other social media ads',             bucket: 'Social Media' },
+  { id: 'tv',               label: 'Television advertising',                       bucket: 'TV' },
+  { id: 'radio',            label: 'Radio advertising',                            bucket: 'Other' },
+  { id: 'billboard_print',  label: 'Billboards and print advertising',              bucket: 'Other' },
+  { id: 'directory',        label: 'Lawyer directory websites (Avvo, FindLaw, and similar)', bucket: 'Other' },
+  { id: 'referral_program', label: 'Referrals and word of mouth (no cost)',         bucket: 'Word of Mouth' },
+  { id: 'other',            label: 'Any other advertising not listed above',        bucket: 'Other' },
 ];
 
 async function ensureAdSpendTable() {
@@ -15463,12 +15474,50 @@ app.delete('/api/admin/marketing/spend/:id', requireAttorneyAuth, requireOwner, 
 // about us" answer buckets into that channel's group, and how many of those
 // converted (attorney_status booked/closed — same definition every other
 // conversion-rate query in this file already uses).
-app.get('/api/admin/marketing/report', requireAttorneyAuth, requireOwner, async (req, res) => {
-  if (!dbPool) return res.status(503).json({ error: 'No database' });
-  const ct = req.query.client_token;
-  const months = Math.min(parseInt(req.query.months, 10) || 4, 24);
-  if (!ct) return res.status(400).json({ error: 'client_token required' });
-  try {
+// Rule-based, not AI-generated — purely arithmetic over what's already
+// computed, so it costs nothing extra to include on every report. Aggregates
+// each channel across the whole requested window (steadier signal than any
+// single month) and flags the cheapest-per-client channels to put more into,
+// and the ones burning spend for nothing (or far above the blended average)
+// to cut back.
+function computeBudgetSuggestions(rows) {
+  const byChannel = new Map();
+  for (const r of rows) {
+    const c = byChannel.get(r.channel) || { channel: r.channel, label: r.channel_label, spend: 0, leads: 0, converted: 0 };
+    c.spend += r.spend; c.leads += r.leads; c.converted += r.converted; c.label = r.channel_label;
+    byChannel.set(r.channel, c);
+  }
+  const channels = [...byChannel.values()].filter(c => c.spend > 0);
+  if (!channels.length) return { increase: [], decrease: [], blended_cost_per_conversion: null };
+
+  for (const c of channels) {
+    c.cost_per_conversion = c.converted > 0 ? c.spend / c.converted : null;
+  }
+  const totalSpend = channels.reduce((s, c) => s + c.spend, 0);
+  const totalConverted = channels.reduce((s, c) => s + c.converted, 0);
+  const blendedCPC = totalConverted > 0 ? totalSpend / totalConverted : null;
+
+  const withConversions = channels.filter(c => c.cost_per_conversion != null).sort((a, b) => a.cost_per_conversion - b.cost_per_conversion);
+  const increase = withConversions.slice(0, 2).map(c => ({
+    channel: c.channel, label: c.label,
+    reason: `Cheapest cost per new client — $${c.cost_per_conversion.toFixed(2)} per client${blendedCPC ? ` vs. your $${blendedCPC.toFixed(2)} average` : ''}.`,
+  }));
+
+  const zeroConversion = channels.filter(c => c.converted === 0 && c.spend >= 100).sort((a, b) => b.spend - a.spend);
+  const expensive = blendedCPC
+    ? withConversions.filter(c => c.cost_per_conversion > blendedCPC * 1.5 && !zeroConversion.some(z => z.channel === c.channel)).sort((a, b) => b.cost_per_conversion - a.cost_per_conversion)
+    : [];
+  const decrease = [
+    ...zeroConversion.map(c => ({ channel: c.channel, label: c.label, reason: `Spent $${c.spend.toFixed(2)} with zero new clients over this period.` })),
+    ...expensive.map(c => ({ channel: c.channel, label: c.label, reason: `Costing $${c.cost_per_conversion.toFixed(2)} per new client — well above your $${blendedCPC.toFixed(2)} average.` })),
+  ].slice(0, 3);
+
+  return { increase, decrease, blended_cost_per_conversion: blendedCPC != null ? Math.round(blendedCPC * 100) / 100 : null };
+}
+
+async function buildMarketingReport(clientToken, months) {
+  const ct = clientToken;
+  {
     const { rows: spendRows } = await dbPool.query(
       `SELECT * FROM intakeai_ad_spend WHERE client_token=$1 AND month >= (DATE_TRUNC('month', NOW()) - ($2 || ' months')::interval)`,
       [ct, months]
@@ -15547,7 +15596,7 @@ app.get('/api/admin/marketing/report', requireAttorneyAuth, requireOwner, async 
     const totalSpend = rows.reduce((s, r) => s + r.spend, 0);
     const totalLeads = rows.reduce((s, r) => s + r.leads, 0);
     const totalConverted = rows.reduce((s, r) => s + r.converted, 0);
-    res.json({
+    return {
       rows,
       summary: {
         total_spend: Math.round(totalSpend * 100) / 100,
@@ -15556,7 +15605,106 @@ app.get('/api/admin/marketing/report', requireAttorneyAuth, requireOwner, async 
         blended_cost_per_lead: totalLeads > 0 ? Math.round((totalSpend / totalLeads) * 100) / 100 : null,
         blended_cost_per_conversion: totalConverted > 0 ? Math.round((totalSpend / totalConverted) * 100) / 100 : null,
       },
-    });
+      suggestions: computeBudgetSuggestions(rows),
+    };
+  }
+}
+
+// GET /api/admin/marketing/report?client_token=X&months=4 — owner-only,
+// any signed-up firm (picker in the owner panel)
+app.get('/api/admin/marketing/report', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const ct = req.query.client_token;
+  const months = Math.min(parseInt(req.query.months, 10) || 4, 24);
+  if (!ct) return res.status(400).json({ error: 'client_token required' });
+  try {
+    res.json(await buildMarketingReport(ct, months));
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Attorney-facing Marketing Analytics (own firm only) ───────────────────────
+// Same data model and math as the owner endpoints above, but scoped to the
+// logged-in attorney's own firm (never a client_token from the request) and
+// gated on that firm having the add-on switched on — see
+// intakeai_clients.marketing_analytics_enabled and the owner-only toggle
+// below. This is the simple version attorneys actually see and use.
+app.get('/api/marketing/enabled', requireAttorneyAuth, async (req, res) => {
+  if (!dbPool) return res.json({ enabled: false });
+  const { rows } = await dbPool.query(
+    `SELECT marketing_analytics_enabled FROM intakeai_clients WHERE client_token=$1`, [req.attorney.client_token]
+  ).catch(() => ({ rows: [] }));
+  res.json({ enabled: !!rows[0]?.marketing_analytics_enabled });
+});
+
+async function requireMarketingEnabled(req, res, next) {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const { rows } = await dbPool.query(
+    `SELECT marketing_analytics_enabled FROM intakeai_clients WHERE client_token=$1`, [req.attorney.client_token]
+  ).catch(() => ({ rows: [] }));
+  if (!rows[0]?.marketing_analytics_enabled) return res.status(403).json({ error: 'Marketing Analytics is not enabled for your firm yet — contact Brantvale to add it.' });
+  next();
+}
+
+app.get('/api/marketing/my-spend', requireAttorneyAuth, requireMarketingEnabled, async (req, res) => {
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_ad_spend WHERE client_token=$1 ORDER BY month DESC, channel`, [req.attorney.client_token]
+    );
+    res.json({ spend: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/marketing/my-spend', requireAttorneyAuth, requireMarketingEnabled, async (req, res) => {
+  const { channel, month, amount_dollars, clicks, impressions, notes } = req.body || {};
+  if (!channel || !month) return res.status(400).json({ error: 'channel and month are required' });
+  if (!AD_CHANNELS.some(c => c.id === channel)) return res.status(400).json({ error: 'Unknown channel' });
+  const amountCents = Math.round((parseFloat(amount_dollars) || 0) * 100);
+  const monthFirst = `${String(month).slice(0, 7)}-01`;
+  try {
+    const { rows } = await dbPool.query(
+      `INSERT INTO intakeai_ad_spend (client_token, channel, month, amount_cents, clicks, impressions, notes, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       ON CONFLICT (client_token, channel, month) DO UPDATE SET
+         amount_cents=$4, clicks=$5, impressions=$6, notes=$7, updated_at=NOW()
+       RETURNING *`,
+      [req.attorney.client_token, channel, monthFirst, amountCents, parseInt(clicks, 10) || 0, parseInt(impressions, 10) || 0, notes || null, req.attorney.name]
+    );
+    res.json({ entry: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.get('/api/marketing/my-report', requireAttorneyAuth, requireMarketingEnabled, async (req, res) => {
+  const months = Math.min(parseInt(req.query.months, 10) || 6, 24);
+  try {
+    res.json(await buildMarketingReport(req.attorney.client_token, months));
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/admin/marketing/firms — owner-only. Every real firm (not the
+// owner's own test account) plus whether the add-on is on for them, for the
+// firm-picker in the owner panel.
+app.get('/api/admin/marketing/firms', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT client_token, firm_name, marketing_analytics_enabled FROM intakeai_clients ORDER BY firm_name`
+    );
+    res.json({ firms: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// PATCH /api/admin/marketing/enable/:clientToken — owner-only on/off switch
+app.patch('/api/admin/marketing/enable/:clientToken', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const enabled = !!req.body?.enabled;
+  try {
+    const { rows } = await dbPool.query(
+      `UPDATE intakeai_clients SET marketing_analytics_enabled=$1 WHERE client_token=$2 RETURNING client_token, firm_name, marketing_analytics_enabled`,
+      [enabled, req.params.clientToken]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Firm not found' });
+    logAuditReq(req, 'marketing_analytics_toggled', `client:${req.params.clientToken}`, `enabled=${enabled}`);
+    res.json({ client: rows[0] });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 

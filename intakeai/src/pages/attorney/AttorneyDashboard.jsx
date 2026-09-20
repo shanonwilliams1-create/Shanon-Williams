@@ -434,6 +434,18 @@ export default function AttorneyDashboard() {
   const [adSpendSaving, setAdSpendSaving]       = useState(false);
   const [adSpendStatus, setAdSpendStatus]       = useState('');
   const [adSpendArmed, setAdSpendArmed]         = useState(null); // 'seed' | 'delete' | null
+  const [adSpendFirms, setAdSpendFirms]         = useState([]);
+  const [adSpendViewingToken, setAdSpendViewingToken] = useState(''); // '' = my own firm
+
+  // Marketing Analytics — attorney-facing simple input (own firm only, once
+  // the owner has switched it on for this firm)
+  const [attMktEnabled, setAttMktEnabled]       = useState(false);
+  const [attMktMonth, setAttMktMonth]           = useState(new Date().toISOString().slice(0, 7));
+  const [attMktAmounts, setAttMktAmounts]       = useState({}); // channel id -> { amount_dollars, clicks, impressions }
+  const [attMktSaving, setAttMktSaving]         = useState(false);
+  const [attMktStatus, setAttMktStatus]         = useState('');
+  const [attMktReport, setAttMktReport]         = useState(null);
+  const [attMktReportLoading, setAttMktReportLoading] = useState(false);
 
   // SEO / AI Visibility Audit (same owner-only panel)
   const [seoUrl, setSeoUrl]                     = useState('');
@@ -1580,10 +1592,32 @@ export default function AttorneyDashboard() {
     }
   };
 
+  // Which firm the owner panel is currently looking at — '' means "my own".
+  const mktViewingToken = () => adSpendViewingToken || attorney.client_token;
+
+  const fetchAdSpendFirms = async () => {
+    try {
+      const res = await fetch('/api/admin/marketing/firms', { credentials: 'include' });
+      const d = await res.json();
+      setAdSpendFirms(d.firms || []);
+    } catch { /* silent */ }
+  };
+
+  const toggleMarketingEnabledForFirm = async (clientToken, enabled) => {
+    try {
+      await fetch(`/api/admin/marketing/enable/${encodeURIComponent(clientToken)}`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled }),
+      });
+      fetchAdSpendFirms();
+    } catch { /* silent */ }
+  };
+
   const fetchAdSpendReport = async () => {
     setAdSpendLoading(true);
     try {
-      const res = await fetch(`/api/admin/marketing/report?client_token=${encodeURIComponent(attorney.client_token)}&months=12`, { credentials: 'include' });
+      const res = await fetch(`/api/admin/marketing/report?client_token=${encodeURIComponent(mktViewingToken())}&months=12`, { credentials: 'include' });
       const d = await res.json();
       setAdSpendReport(d);
     } catch { /* silent */ }
@@ -1597,7 +1631,7 @@ export default function AttorneyDashboard() {
       const res = await fetch('/api/admin/marketing/spend', {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ client_token: attorney.client_token, ...adSpendForm }),
+        body: JSON.stringify({ client_token: mktViewingToken(), ...adSpendForm }),
       });
       if (!res.ok) { const d = await res.json(); throw new Error(d.error || 'Save failed'); }
       setAdSpendForm(f => ({ ...f, amount_dollars: '', clicks: '', impressions: '' }));
@@ -1618,7 +1652,7 @@ export default function AttorneyDashboard() {
       const res = await fetch('/api/admin/marketing/seed-test-data', {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ client_token: attorney.client_token, months: 4 }),
+        body: JSON.stringify({ client_token: mktViewingToken(), months: 4 }),
       });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || 'Seed failed');
@@ -1634,7 +1668,7 @@ export default function AttorneyDashboard() {
     setAdSpendSeeding(true);
     setAdSpendStatus('Deleting test data…');
     try {
-      const res = await fetch(`/api/admin/marketing/seed-test-data?client_token=${encodeURIComponent(attorney.client_token)}`, {
+      const res = await fetch(`/api/admin/marketing/seed-test-data?client_token=${encodeURIComponent(mktViewingToken())}`, {
         method: 'DELETE', credentials: 'include',
       });
       const d = await res.json();
@@ -1643,6 +1677,45 @@ export default function AttorneyDashboard() {
       fetchAdSpendReport();
     } catch (e) { setAdSpendStatus(`Error: ${e.message}`); }
     finally { setAdSpendSeeding(false); }
+  };
+
+  // ── Attorney-facing Marketing Analytics (simple input, own firm only) ──────
+  const fetchAttMktEnabled = async () => {
+    try {
+      const res = await fetch('/api/marketing/enabled', { credentials: 'include' });
+      const d = await res.json();
+      setAttMktEnabled(!!d.enabled);
+    } catch { /* silent */ }
+  };
+
+  const saveAttMktSpend = async () => {
+    setAttMktSaving(true);
+    setAttMktStatus('Saving…');
+    try {
+      const entries = Object.entries(attMktAmounts).filter(([, v]) => v?.amount_dollars);
+      for (const [channel, v] of entries) {
+        const res = await fetch('/api/marketing/my-spend', {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ channel, month: attMktMonth, ...v }),
+        });
+        if (!res.ok) { const d = await res.json(); throw new Error(d.error || 'Save failed'); }
+      }
+      setAttMktStatus(`Saved ${entries.length} channel${entries.length === 1 ? '' : 's'} for ${attMktMonth}.`);
+      setAttMktAmounts({});
+      fetchAttMktReport();
+    } catch (e) { setAttMktStatus(`Error: ${e.message}`); }
+    finally { setAttMktSaving(false); }
+  };
+
+  const fetchAttMktReport = async () => {
+    setAttMktReportLoading(true);
+    try {
+      const res = await fetch('/api/marketing/my-report?months=6', { credentials: 'include' });
+      const d = await res.json();
+      setAttMktReport(d);
+    } catch { /* silent */ }
+    finally { setAttMktReportLoading(false); }
   };
 
   const runSeoAudit = async () => {
@@ -4816,6 +4889,9 @@ export default function AttorneyDashboard() {
     if (tab === 'recordings' && !recordingsFetched) fetchRecordings();
     if (tab === 'billing'    && !billingFetched)    fetchBillingStatus();
     if (tab === 'connectors' && attorney?.isOwner && !adSpendReport) fetchAdSpendReport();
+    if (tab === 'connectors' && attorney?.isOwner && !adSpendFirms.length) fetchAdSpendFirms();
+    if (tab === 'connectors' && !attorney?.isOwner) fetchAttMktEnabled();
+    if (tab === 'connectors' && attMktEnabled && !attMktReport) fetchAttMktReport();
     if (tab === 'fleet'    && !fleetFetched)         fetchFleet();
     if (tab === 'audit'    && !auditFetched)          fetchAudit();
     if (tab === 'audit'    && !activeFetched)         fetchActiveCases();
@@ -5857,7 +5933,7 @@ export default function AttorneyDashboard() {
             {/* Marketing Analytics Add-on — attorneys see a pricing/CTA card
                 only; the real input + report UI is owner-only below while
                 this is still being validated internally. */}
-            {!attorney?.isOwner && (
+            {!attorney?.isOwner && !attMktEnabled && (
               <div className="bg-gradient-to-br from-slate-900 to-indigo-950 rounded-2xl border border-indigo-900 shadow-sm p-5">
                 <div className="flex items-start justify-between gap-4 flex-wrap">
                   <div className="flex-1">
@@ -5890,6 +5966,109 @@ export default function AttorneyDashboard() {
               </div>
             )}
 
+            {/* Attorney-facing simple input list — only once the owner has
+                switched this on for the firm (see the owner panel below). */}
+            {!attorney?.isOwner && attMktEnabled && (() => {
+              const CHANNELS = [
+                { id: 'google_ads',      label: 'Google Ads (search ads you pay for)' },
+                { id: 'seo',              label: 'Search Engine Optimization (unpaid Google traffic)' },
+                { id: 'facebook_ads',     label: 'Facebook and Instagram Ads' },
+                { id: 'tiktok_ads',       label: 'TikTok and other social media ads' },
+                { id: 'tv',               label: 'Television advertising' },
+                { id: 'radio',            label: 'Radio advertising' },
+                { id: 'billboard_print',  label: 'Billboards and print advertising' },
+                { id: 'directory',        label: 'Lawyer directory websites (Avvo, FindLaw, and similar)' },
+                { id: 'referral_program', label: 'Referrals and word of mouth (no cost)' },
+                { id: 'other',            label: 'Any other advertising not listed above' },
+              ];
+              const fmt$ = n => n == null ? '—' : `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+              const setAmt = (channel, field, value) => setAttMktAmounts(prev => ({ ...prev, [channel]: { ...prev[channel], [field]: value } }));
+              return (
+                <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 space-y-4">
+                  <div>
+                    <p className="font-bold text-gray-900 text-sm">📊 Marketing Spend</p>
+                    <p className="text-xs text-gray-500 mt-1">Once a month, enter how much you spent on each type of advertising. Leave anything blank that you didn't use that month.</p>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold text-gray-700 block mb-1">Which month are you entering?</label>
+                    <input type="month" value={attMktMonth} onChange={e => setAttMktMonth(e.target.value)}
+                      className="text-sm border border-gray-200 rounded-lg px-3 py-2" />
+                  </div>
+
+                  <div className="divide-y divide-gray-100 border border-gray-100 rounded-xl overflow-hidden">
+                    <div className="grid grid-cols-[1fr_110px_90px_90px] gap-2 px-3 py-2 bg-gray-50 text-[10px] font-bold text-gray-500 uppercase">
+                      <span>Type of Advertising</span>
+                      <span>Amount Spent</span>
+                      <span>Clicks (optional)</span>
+                      <span>Views (optional)</span>
+                    </div>
+                    {CHANNELS.map(c => (
+                      <div key={c.id} className="grid grid-cols-[1fr_110px_90px_90px] gap-2 px-3 py-2 items-center">
+                        <span className="text-sm text-gray-800">{c.label}</span>
+                        <input type="number" placeholder="$0.00" value={attMktAmounts[c.id]?.amount_dollars || ''}
+                          onChange={e => setAmt(c.id, 'amount_dollars', e.target.value)}
+                          className="text-sm border border-gray-200 rounded-lg px-2 py-1.5 w-full" />
+                        <input type="number" placeholder="0" value={attMktAmounts[c.id]?.clicks || ''}
+                          onChange={e => setAmt(c.id, 'clicks', e.target.value)}
+                          className="text-sm border border-gray-200 rounded-lg px-2 py-1.5 w-full" />
+                        <input type="number" placeholder="0" value={attMktAmounts[c.id]?.impressions || ''}
+                          onChange={e => setAmt(c.id, 'impressions', e.target.value)}
+                          className="text-sm border border-gray-200 rounded-lg px-2 py-1.5 w-full" />
+                      </div>
+                    ))}
+                  </div>
+
+                  <button onClick={saveAttMktSpend} disabled={attMktSaving}
+                    className="px-5 py-2.5 bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold rounded-xl disabled:opacity-50">
+                    {attMktSaving ? 'Saving…' : 'Save This Month'}
+                  </button>
+                  {attMktStatus && <p className="text-xs text-gray-600">{attMktStatus}</p>}
+
+                  {/* Their own report + suggestions, once they've entered something */}
+                  {attMktReportLoading ? (
+                    <p className="text-xs text-gray-400">Loading your report…</p>
+                  ) : attMktReport?.rows?.length > 0 && (
+                    <div className="pt-4 border-t border-gray-100 space-y-4">
+                      <p className="text-sm font-bold text-gray-900">Your Results</p>
+                      <div className="grid grid-cols-3 gap-3 text-center">
+                        {[
+                          { label: 'Total Spent', val: fmt$(attMktReport.summary.total_spend) },
+                          { label: 'New Clients', val: attMktReport.summary.total_converted },
+                          { label: 'Average Cost Per Client', val: fmt$(attMktReport.summary.blended_cost_per_conversion) },
+                        ].map(s => (
+                          <div key={s.label} className="bg-gray-50 rounded-xl p-3">
+                            <p className="text-sm font-bold text-gray-900">{s.val}</p>
+                            <p className="text-[10px] text-gray-500">{s.label}</p>
+                          </div>
+                        ))}
+                      </div>
+                      {(attMktReport.suggestions?.increase?.length > 0 || attMktReport.suggestions?.decrease?.length > 0) && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {attMktReport.suggestions.increase?.length > 0 && (
+                            <div className="bg-green-50 border border-green-200 rounded-xl p-3">
+                              <p className="text-xs font-bold text-green-700 mb-1">Spend more here</p>
+                              <ul className="space-y-1">
+                                {attMktReport.suggestions.increase.map((s, i) => <li key={i} className="text-xs text-green-800"><strong>{s.label}:</strong> {s.reason}</li>)}
+                              </ul>
+                            </div>
+                          )}
+                          {attMktReport.suggestions.decrease?.length > 0 && (
+                            <div className="bg-red-50 border border-red-200 rounded-xl p-3">
+                              <p className="text-xs font-bold text-red-700 mb-1">Spend less here</p>
+                              <ul className="space-y-1">
+                                {attMktReport.suggestions.decrease.map((s, i) => <li key={i} className="text-xs text-red-800"><strong>{s.label}:</strong> {s.reason}</li>)}
+                              </ul>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
             {attorney?.isOwner && (() => {
               const CHANNELS = [
                 { id: 'google_ads',      label: 'Google Ads (PPC)' },
@@ -5912,6 +6091,25 @@ export default function AttorneyDashboard() {
                         📊 Marketing Analytics <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-semibold">Owner view — not shown to attorneys</span>
                       </p>
                       <p className="text-xs text-gray-500 mt-1">Internal validation. Attorneys only ever see the pricing card above.</p>
+                      <div className="flex items-center gap-2 mt-2">
+                        <label className="text-[10px] text-gray-500">Viewing firm:</label>
+                        <select value={adSpendViewingToken} onChange={e => { setAdSpendViewingToken(e.target.value); setAdSpendReport(null); }}
+                          className="text-xs border border-gray-200 rounded-lg px-2 py-1">
+                          <option value="">My firm ({attorney?.firmName || 'own account'})</option>
+                          {adSpendFirms.filter(f => f.client_token !== attorney.client_token).map(f => (
+                            <option key={f.client_token} value={f.client_token}>{f.firm_name || f.client_token}{f.marketing_analytics_enabled ? ' ✓ enabled' : ''}</option>
+                          ))}
+                        </select>
+                        <button onClick={() => fetchAdSpendReport()} className="text-xs text-violet-600 hover:underline">Refresh</button>
+                        {adSpendViewingToken && (
+                          <label className="flex items-center gap-1 text-[10px] text-gray-500 ml-2">
+                            <input type="checkbox"
+                              checked={!!adSpendFirms.find(f => f.client_token === adSpendViewingToken)?.marketing_analytics_enabled}
+                              onChange={e => toggleMarketingEnabledForFirm(adSpendViewingToken, e.target.checked)} />
+                            Enabled for this firm (they see the input list)
+                          </label>
+                        )}
+                      </div>
                     </div>
                     <div className="flex items-center gap-2">
                       {adSpendArmed && <span className="text-xs text-amber-600 font-medium">Click again to confirm</span>}
@@ -5976,6 +6174,32 @@ export default function AttorneyDashboard() {
                           </div>
                         ))}
                       </div>
+
+                      {adSpendReport.suggestions && (adSpendReport.suggestions.increase?.length > 0 || adSpendReport.suggestions.decrease?.length > 0) && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {adSpendReport.suggestions.increase?.length > 0 && (
+                            <div className="bg-green-50 border border-green-200 rounded-xl p-3">
+                              <p className="text-xs font-bold text-green-700 mb-1">↑ Consider spending more here</p>
+                              <ul className="space-y-1">
+                                {adSpendReport.suggestions.increase.map((s, i) => (
+                                  <li key={i} className="text-xs text-green-800"><strong>{s.label}:</strong> {s.reason}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                          {adSpendReport.suggestions.decrease?.length > 0 && (
+                            <div className="bg-red-50 border border-red-200 rounded-xl p-3">
+                              <p className="text-xs font-bold text-red-700 mb-1">↓ Consider spending less here</p>
+                              <ul className="space-y-1">
+                                {adSpendReport.suggestions.decrease.map((s, i) => (
+                                  <li key={i} className="text-xs text-red-800"><strong>{s.label}:</strong> {s.reason}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
                       <div className="overflow-x-auto">
                         <table className="w-full text-xs">
                           <thead>
