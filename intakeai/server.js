@@ -15703,6 +15703,11 @@ async function ensureSeoAuditTable() {
     );
     CREATE INDEX IF NOT EXISTS idx_seo_audits_client ON intakeai_seo_audits(client_token, created_at DESC);
   `);
+  // Added when arbitrary-URL audits (prospects, competitors) started saving
+  // under the caller's own client_token instead of a specific firm's — the
+  // history list needs its own label since it can no longer just show "the
+  // firm's name" for every row.
+  await dbPool.query(`ALTER TABLE intakeai_seo_audits ADD COLUMN IF NOT EXISTS firm_name TEXT`);
 }
 
 function analyzeOnPageSeo(html, loadTimeMs) {
@@ -15730,19 +15735,35 @@ function analyzeOnPageSeo(html, loadTimeMs) {
 // POST /api/admin/marketing/seo-audit — runs the audit and stores it
 app.post('/api/admin/marketing/seo-audit', requireAttorneyAuth, requireOwner, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
-  const { client_token, city, practice_area } = req.body || {};
-  if (!client_token) return res.status(400).json({ error: 'client_token required' });
+  // `url` audits ANY site — a prospect's site before they've signed, a
+  // competitor's, whatever — with no client_token needed. `client_token`
+  // alone still works the original way (checks that firm's own site on
+  // file). One of the two is required. Prospect audits (no client_token)
+  // are saved under the caller's OWN client_token so they still show up in
+  // "View past audits" instead of erroring on the NOT NULL column, tagged
+  // with whatever firm_name label was given so they're distinguishable from
+  // the firm's own audits in that same history list.
+  const { client_token, url, firm_name, city, practice_area } = req.body || {};
+  if (!client_token && !url) return res.status(400).json({ error: 'url or client_token required' });
   try {
-    const { rows: clientRows } = await dbPool.query(
-      `SELECT firm_name, website, practice_areas FROM intakeai_clients WHERE client_token=$1`, [client_token]
-    );
-    if (!clientRows.length) return res.status(404).json({ error: 'Firm not found' });
-    const firm = clientRows[0];
-    if (!firm.website) return res.status(400).json({ error: 'This firm has no website on file — add one in onboarding/settings first.' });
+    let firm = { firm_name: firm_name || '', website: url || '', practice_areas: '' };
+    if (client_token) {
+      const { rows: clientRows } = await dbPool.query(
+        `SELECT firm_name, website, practice_areas FROM intakeai_clients WHERE client_token=$1`, [client_token]
+      );
+      if (!clientRows.length) return res.status(404).json({ error: 'Firm not found' });
+      firm = { ...clientRows[0], website: url || clientRows[0].website };
+      if (firm_name) firm.firm_name = firm_name; // explicit label overrides the stored one
+    }
+    if (!firm.website) return res.status(400).json({ error: 'No URL given and this firm has no website on file — pass a url, or add one in onboarding/settings first.' });
 
     const website = firm.website.match(/^https?:\/\//i) ? firm.website : `https://${firm.website}`;
+    if (!firm.firm_name) {
+      try { firm.firm_name = new URL(website).hostname.replace(/^www\./, ''); } catch { firm.firm_name = website; }
+    }
     const targetCity = (city || '').trim();
     const targetPracticeArea = (practice_area || firm.practice_areas || 'personal injury').trim();
+    const saveUnderToken = client_token || req.attorney.client_token;
 
     // 1. On-page SEO — fetch the firm's own homepage HTML directly
     let onPageSeo = null, fetchError = null;
@@ -15796,23 +15817,25 @@ This is explicitly a best-guess ESTIMATE, not a literal test against any AI plat
     const report = { firm_name: firm.firm_name, website, city: targetCity, practice_area: targetPracticeArea, fetchError, onPageSeo, searchVisibility, aiAssessment };
 
     const { rows: saved } = await dbPool.query(
-      `INSERT INTO intakeai_seo_audits (client_token, website, city, practice_area, report, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, created_at`,
-      [client_token, website, targetCity || null, targetPracticeArea, JSON.stringify(report), req.attorney.name]
+      `INSERT INTO intakeai_seo_audits (client_token, website, firm_name, city, practice_area, report, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id, created_at`,
+      [saveUnderToken, website, firm.firm_name, targetCity || null, targetPracticeArea, JSON.stringify(report), req.attorney.name]
     );
-    logAuditReq(req, 'seo_audit_run', `client:${client_token}`, `city=${targetCity} area=${targetPracticeArea}`);
+    logAuditReq(req, 'seo_audit_run', `client:${saveUnderToken}`, `url=${website} area=${targetPracticeArea}`);
     res.json({ id: saved[0].id, created_at: saved[0].created_at, ...report });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// GET /api/admin/marketing/seo-audit?client_token=X — audit history
+// GET /api/admin/marketing/seo-audit?client_token=X — audit history.
+// client_token defaults to the caller's own — that's where prospect audits
+// (no client_token at save time) land, so they show up here without
+// needing to know to ask for the owner's own token specifically.
 app.get('/api/admin/marketing/seo-audit', requireAttorneyAuth, requireOwner, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
-  const ct = req.query.client_token;
-  if (!ct) return res.status(400).json({ error: 'client_token required' });
+  const ct = req.query.client_token || req.attorney.client_token;
   try {
     const { rows } = await dbPool.query(
-      `SELECT id, website, city, practice_area, report, created_at FROM intakeai_seo_audits
+      `SELECT id, website, firm_name, city, practice_area, report, created_at FROM intakeai_seo_audits
        WHERE client_token=$1 ORDER BY created_at DESC LIMIT 20`, [ct]
     );
     res.json({ audits: rows });

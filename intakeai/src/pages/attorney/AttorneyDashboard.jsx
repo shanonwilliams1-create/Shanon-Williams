@@ -436,6 +436,8 @@ export default function AttorneyDashboard() {
   const [adSpendArmed, setAdSpendArmed]         = useState(null); // 'seed' | 'delete' | null
 
   // SEO / AI Visibility Audit (same owner-only panel)
+  const [seoUrl, setSeoUrl]                     = useState('');
+  const [seoFirmName, setSeoFirmName]           = useState('');
   const [seoCity, setSeoCity]                   = useState('');
   const [seoPracticeArea, setSeoPracticeArea]   = useState('');
   const [seoRunning, setSeoRunning]             = useState(false);
@@ -1648,10 +1650,16 @@ export default function AttorneyDashboard() {
     setSeoStatus('Running audit — fetching the site, checking search visibility, and asking Claude to assess AI-recommendation likelihood. This can take up to 30 seconds…');
     setSeoResult(null);
     try {
+      // Typing a URL audits THAT site standalone (a prospect's, a competitor's
+      // — anything) and is saved under this account's history rather than a
+      // specific firm's; leaving it blank audits the logged-in firm's own
+      // site on file, exactly as before.
       const res = await fetch('/api/admin/marketing/seo-audit', {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ client_token: attorney.client_token, city: seoCity, practice_area: seoPracticeArea }),
+        body: JSON.stringify(seoUrl.trim()
+          ? { url: seoUrl.trim(), firm_name: seoFirmName.trim() || undefined, city: seoCity, practice_area: seoPracticeArea }
+          : { client_token: attorney.client_token, city: seoCity, practice_area: seoPracticeArea }),
       });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || 'Audit failed');
@@ -6028,14 +6036,24 @@ export default function AttorneyDashboard() {
 
                   <div className="flex flex-wrap gap-2 items-end">
                     <div>
+                      <label className="text-[10px] text-gray-500 block mb-1">Website URL <span className="text-gray-400">(any site — blank audits this firm's own)</span></label>
+                      <input type="text" value={seoUrl} onChange={e => setSeoUrl(e.target.value)} placeholder="e.g. a prospect's site — prospectlaw.com"
+                        className="text-xs border border-gray-200 rounded-lg px-2 py-2 w-64" />
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-gray-500 block mb-1">Label <span className="text-gray-400">(for history, if auditing a URL)</span></label>
+                      <input type="text" value={seoFirmName} onChange={e => setSeoFirmName(e.target.value)} placeholder="e.g. Prospect — Smith Law"
+                        className="text-xs border border-gray-200 rounded-lg px-2 py-2 w-40" />
+                    </div>
+                    <div>
                       <label className="text-[10px] text-gray-500 block mb-1">City (optional)</label>
                       <input type="text" value={seoCity} onChange={e => setSeoCity(e.target.value)} placeholder="e.g. Austin, TX"
-                        className="text-xs border border-gray-200 rounded-lg px-2 py-2 w-40" />
+                        className="text-xs border border-gray-200 rounded-lg px-2 py-2 w-32" />
                     </div>
                     <div>
                       <label className="text-[10px] text-gray-500 block mb-1">Practice area</label>
                       <input type="text" value={seoPracticeArea} onChange={e => setSeoPracticeArea(e.target.value)} placeholder="e.g. personal injury"
-                        className="text-xs border border-gray-200 rounded-lg px-2 py-2 w-40" />
+                        className="text-xs border border-gray-200 rounded-lg px-2 py-2 w-36" />
                     </div>
                     <button onClick={runSeoAudit} disabled={seoRunning}
                       className="px-4 py-2 bg-gray-900 text-white text-xs font-semibold rounded-lg disabled:opacity-50">
@@ -6056,7 +6074,7 @@ export default function AttorneyDashboard() {
                       ) : seoHistory.map(a => (
                         <button key={a.id} onClick={() => { setSeoResult(a.report); setSeoHistoryOpen(false); }}
                           className="w-full text-left text-xs px-3 py-2 hover:bg-gray-50 flex justify-between">
-                          <span>{new Date(a.created_at).toLocaleString()} — {a.practice_area}{a.city ? ` in ${a.city}` : ''}</span>
+                          <span>{new Date(a.created_at).toLocaleString()} — {a.firm_name || a.website} · {a.practice_area}{a.city ? ` in ${a.city}` : ''}</span>
                           <span className="text-violet-600">View →</span>
                         </button>
                       ))}
