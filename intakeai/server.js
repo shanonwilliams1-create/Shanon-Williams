@@ -7559,7 +7559,7 @@ app.post('/api/sms/inbound', async (req, res) => {
     }
 
     const { rows } = await dbPool.query(
-      `SELECT lead_token, name, email, referral_source, name_confirmed, claimed_by, client_token FROM intakeai_leads
+      `SELECT lead_token, name, email, referral_source, name_confirmed, claimed_by, client_token, source, case_type, description FROM intakeai_leads
        WHERE RIGHT(REGEXP_REPLACE(COALESCE(phone,''), '\\D', '', 'g'), 10) = $1
           OR RIGHT(REGEXP_REPLACE(COALESCE(caller_phone,''), '\\D', '', 'g'), 10) = $1
        ORDER BY created_at DESC LIMIT 1`,
@@ -7594,7 +7594,31 @@ app.post('/api/sms/inbound', async (req, res) => {
       ack = 'Got it — thanks!';
     }
 
-    if (isNameYes) {
+    // A call that got cut off (see /api/phone/status) asks for name and/or
+    // reason-for-call in one text, on a "Name - reason" format, rather than
+    // the post-call flow's separate "confirm your name" question — handle
+    // it first so it doesn't fall into that unrelated logic below, which
+    // would otherwise dump the whole reply into `name` untouched.
+    const isPartialLead = lead.source === 'phone-partial' && (!lead.name || !(lead.case_type || lead.description));
+    if (isPartialLead && remainder.length >= 2 && !isNonAnswer) {
+      const parts = remainder.split(/\s*[-–—,]\s*/).filter(Boolean);
+      let namePart = null, reasonPart = null;
+      if (!lead.name && !(lead.case_type || lead.description)) {
+        namePart   = parts[0] || null;
+        reasonPart = parts.length > 1 ? parts.slice(1).join(' — ') : null;
+      } else if (!lead.name) {
+        namePart = remainder;
+      } else {
+        reasonPart = remainder;
+      }
+      const cols = [], vals = [lead.lead_token];
+      if (namePart)   { vals.push(namePart);   cols.push(`name=$${vals.length}`);        updated.name = namePart; }
+      if (reasonPart) { vals.push(reasonPart); cols.push(`description=$${vals.length}`); updated.description = reasonPart; }
+      if (cols.length) {
+        await dbPool.query(`UPDATE intakeai_leads SET ${cols.join(', ')} WHERE lead_token=$1`, vals);
+        ack = 'Got it — thanks!';
+      }
+    } else if (isNameYes) {
       if (!lead.name_confirmed) await dbPool.query(`UPDATE intakeai_leads SET name_confirmed=TRUE WHERE lead_token=$1`, [lead.lead_token]);
       if (!ack) ack = 'Great, thanks!';
     } else if (!lead.name_confirmed && remainder.length >= 2 && !isNonAnswer) {
@@ -7614,17 +7638,18 @@ app.post('/api/sms/inbound', async (req, res) => {
     // let them know — the alert they already got is now out of date, and
     // there's otherwise no way for them to learn a caller texted in a
     // correction after the fact.
-    if ((updated.name || updated.email) && lead.claimed_by) {
+    if ((updated.name || updated.email || updated.description) && lead.claimed_by) {
       dbPool.query(`SELECT name, email FROM intakeai_attorneys WHERE attorney_token=$1`, [lead.claimed_by])
         .then(({ rows: attyRows }) => {
           const atty = attyRows[0];
           if (!atty?.email) return;
           const lines = [
-            updated.name  ? `Corrected name: ${updated.name}` : null,
-            updated.email ? `Corrected email: ${updated.email}` : null,
+            updated.name        ? `Name: ${updated.name}` : null,
+            updated.email       ? `Email: ${updated.email}` : null,
+            updated.description ? `Reason for call: ${updated.description}` : null,
           ].filter(Boolean).join('\n');
           return sendNotification(atty.email, `Update on lead — ${updated.name || lead.name || from}`,
-            `The client at ${from} texted back a correction after your intake alert:\n\n${lines}\n\nLead reference: ${lead.lead_token}`
+            `The client at ${from} texted back info after your intake alert:\n\n${lines}\n\nLead reference: ${lead.lead_token}`
           );
         }).catch(e => console.error('[sms/inbound] attorney update-notify error:', e.message));
     }
@@ -8252,10 +8277,12 @@ app.post('/api/phone/status', async (req, res) => {
   phoneSessions.delete(callSid);
 
   // Save whatever we have — a number without a name is still a lead.
-  // Fire-and-forget: this handler already replied 204, and awaiting the attorney
-  // email/SMS chain here only delays the follow-up SMS below.
+  // Awaited (this handler already replied 204, so there's no caller-facing
+  // latency) — the follow-up SMS below needs the lead to already exist so
+  // logLeadSms() and any reply through /api/sms/inbound can find it, rather
+  // than racing an un-awaited insert.
   if (phone && !isRestrictedLine(phone)) {
-    saveLead({
+    await saveLead({
       client_token:  session.clientToken || null,
       name:          name || null,
       phone,
@@ -8275,12 +8302,25 @@ app.post('/api/phone/status', async (req, res) => {
     return;
   }
 
-  const firmLine = session.firmName ? ` from ${session.firmName}` : '';
+  const fn      = session.firmName || 'Brantvale';
   const greeting = name ? `Hi ${name}` : 'Hi there';
-  const body = `${greeting} — we didn't get to finish your intake${firmLine}. Please reply with a brief description of what you need and an attorney will follow up within one business day. Reply STOP to opt out.`;
+  // Simple, one-shot: ask only for whatever's actually missing, using a
+  // format we can split on reply (see /api/sms/inbound's phone-partial
+  // branch), and send them back to the phone for scheduling rather than
+  // opening a back-and-forth text conversation to book an appointment —
+  // every extra text round-trip costs money, and appointment details
+  // (attorney availability, slot picking) aren't reliable over free-text SMS.
+  const needName = !name;
+  const needReason = !session.caseType && !session.description;
+  const ask = (needName && needReason) ? 'Reply with your name and reason for calling, like: John Smith - car accident.'
+    : needName   ? 'Reply with your name.'
+    : needReason ? 'Reply with the reason for your call.'
+    : '';
+  const body = `${fn}: ${greeting} — we got cut off before finishing your call. ${ask} To book an appointment, please call us back — we can't schedule one over text. An attorney will follow up either way. Reply STOP to opt out.`;
 
   const ok = await sendSMS(phone, body);
   console.log(`Phone status: follow-up SMS ${ok ? 'sent OK' : 'FAILED'} to ...${phone.slice(-4)}`);
+  logLeadSms(phone, 'outbound', body, ok ? 'sent' : 'failed').catch(() => {});
 });
 
 // ── Phone Route — does all DB routing after /api/phone/inbound responded instantly ──
