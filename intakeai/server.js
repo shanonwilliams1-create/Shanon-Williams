@@ -36437,6 +36437,11 @@ app.get('/m/*', (_req, res) => res.sendFile(join(MAX_DIST, 'index.html')));
 // Max-built business websites
 app.use('/biz', express.static(join(__dirname, 'public', 'biz')));
 
+// Square domain verification (Apple Pay via Square) — must be reachable at this exact path
+app.get('/.well-known/apple-developer-merchantid-domain-association', (_req, res) => {
+  res.type('text/plain').sendFile(join(__dirname, 'public', 'well-known', 'apple-developer-merchantid-domain-association'));
+});
+
 // Main brantvale SPA
 app.use(express.static(join(__dirname, 'dist')));
 app.get('*', (_req, res) => {
