@@ -519,6 +519,14 @@ export default function AttorneyDashboard() {
   const [fixOrdersLoading, setFixOrdersLoading]   = useState(false);
   const [fixOrderUpdating, setFixOrderUpdating]   = useState(null); // order id being updated
 
+  // Firm Settings — owner-only per-firm overrides (data retention, court
+  // reminder late-add threshold), backed by /api/admin/retention
+  const [firmSettings, setFirmSettings]                 = useState([]);
+  const [firmSettingsFetched, setFirmSettingsFetched]   = useState(false);
+  const [firmSettingsLoading, setFirmSettingsLoading]   = useState(false);
+  const [firmSettingsEdits, setFirmSettingsEdits]       = useState({}); // client_token → { retention_days?, court_reminder_late_hours? }
+  const [firmSettingsSaving, setFirmSettingsSaving]     = useState(null); // client_token currently saving
+
   // Intelligence Engine
   const [intelligenceView, setIntelligenceView]   = useState('rules'); // 'rules' | 'queue' | 'log'
   const [firmRules, setFirmRules]                 = useState([]);
@@ -1377,6 +1385,38 @@ export default function AttorneyDashboard() {
         setFixOrders(prev => prev.map(o => o.id === id ? { ...o, status, completed_at: status === 'completed' ? new Date().toISOString() : o.completed_at } : o));
       }
     } catch { /* ignore */ } finally { setFixOrderUpdating(null); }
+  };
+
+  const fetchFirmSettings = useCallback(async () => {
+    setFirmSettingsLoading(true);
+    try {
+      const res = await fetch('/api/admin/retention', { credentials: 'include' });
+      const data = await res.json();
+      setFirmSettings(data.clients || []);
+      setFirmSettingsFetched(true);
+    } catch { /* ignore */ } finally { setFirmSettingsLoading(false); }
+  }, []);
+
+  const saveFirmSettings = async (clientToken) => {
+    const edit = firmSettingsEdits[clientToken] || {};
+    const row = firmSettings.find(f => f.client_token === clientToken) || {};
+    const body = {
+      retention_days: edit.retention_days !== undefined ? edit.retention_days : row.retention_days,
+      court_reminder_late_hours: edit.court_reminder_late_hours !== undefined ? edit.court_reminder_late_hours : row.court_reminder_late_hours,
+    };
+    setFirmSettingsSaving(clientToken);
+    try {
+      const res = await fetch(`/api/admin/retention/${clientToken}`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setFirmSettings(prev => prev.map(f => f.client_token === clientToken ? data.client : f));
+        setFirmSettingsEdits(prev => { const n = { ...prev }; delete n[clientToken]; return n; });
+      }
+    } catch { /* ignore */ } finally { setFirmSettingsSaving(null); }
   };
 
   const fetchVoicemails = useCallback(async () => {
@@ -4966,6 +5006,7 @@ export default function AttorneyDashboard() {
     if (tab === 'connectors' && attMktEnabled && !attMktReport) fetchAttMktReport();
     if (tab === 'fleet'    && !fleetFetched)         fetchFleet();
     if (tab === 'fixorders' && !fixOrdersFetched)    fetchFixOrders();
+    if (tab === 'firmsettings' && !firmSettingsFetched) fetchFirmSettings();
     if (tab === 'audit'    && !auditFetched)          fetchAudit();
     if (tab === 'audit'    && !activeFetched)         fetchActiveCases();
     if (tab === 'outreach' && !emailHistoryFetched)  { fetchEmailHistory(); fetchEmailContacts(); }
@@ -5340,6 +5381,7 @@ export default function AttorneyDashboard() {
                 { id: 'intelligence', label: '⚡ Intelligence', badge: pendingCount },
                 ...(effectiveIsOwner ? [{ id: 'fleet', label: '🤖 Bot Fleet' }] : []),
                 ...(effectiveIsOwner ? [{ id: 'fixorders', label: '🛠️ Fix Orders' }] : []),
+                ...(effectiveIsOwner ? [{ id: 'firmsettings', label: '⚙️ Firm Settings' }] : []),
                 { id: 'billing',    label: 'Billing' },
                 { id: 'custom',     label: '💬 Custom' },
                 { id: 'probono',    label: '⚖️ Pro Bono' },
@@ -7970,6 +8012,84 @@ export default function AttorneyDashboard() {
                   ) : null)}
                 </div>
               </details>
+            )}
+          </div>
+          );
+        })()}
+
+        {/* ── Firm Settings — owner-only per-firm overrides ── */}
+        {tab === 'firmsettings' && (() => {
+          if (!effectiveIsOwner) {
+            return (
+              <div className="max-w-md mx-auto text-center py-20">
+                <div className="text-5xl mb-4">⚙️</div>
+                <h2 className="text-lg font-bold text-gray-900 mb-2">Firm Settings — Coming Soon</h2>
+                <p className="text-sm text-gray-500">We're still building this one out. It'll be ready soon.</p>
+              </div>
+            );
+          }
+          return (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-bold text-gray-900">⚙️ Firm Settings</h2>
+                <p className="text-sm text-gray-500">Per-firm overrides — data retention window and how close to a court date counts as a "late add" that triggers an immediate call and text.</p>
+              </div>
+              <button onClick={fetchFirmSettings}
+                className="flex items-center gap-1.5 text-xs text-gray-400 hover:text-gray-600 transition-colors">
+                <RefreshCw size={12} /> Refresh
+              </button>
+            </div>
+
+            {firmSettingsLoading && <p className="text-sm text-gray-400">Loading…</p>}
+
+            {!firmSettingsLoading && firmSettings.length === 0 && (
+              <div className="text-center py-16 text-gray-400 text-sm">No firms found.</div>
+            )}
+
+            {!firmSettingsLoading && firmSettings.length > 0 && (
+              <div className="overflow-x-auto bg-white rounded-xl border border-gray-200">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-gray-100 text-left text-xs text-gray-400 uppercase">
+                      <th className="px-4 py-3">Firm</th>
+                      <th className="px-4 py-3">Data Retention (days)</th>
+                      <th className="px-4 py-3">Court Reminder Late-Add (hours)</th>
+                      <th className="px-4 py-3"></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {firmSettings.map(f => {
+                      const edit = firmSettingsEdits[f.client_token] || {};
+                      const retentionVal = edit.retention_days !== undefined ? edit.retention_days : f.retention_days;
+                      const lateHoursVal = edit.court_reminder_late_hours !== undefined ? edit.court_reminder_late_hours : f.court_reminder_late_hours;
+                      const dirty = edit.retention_days !== undefined || edit.court_reminder_late_hours !== undefined;
+                      return (
+                        <tr key={f.client_token} className="border-b border-gray-50 last:border-0">
+                          <td className="px-4 py-3 font-semibold text-gray-900">{f.firm_name || '(unnamed firm)'}</td>
+                          <td className="px-4 py-3">
+                            <input type="number" min="1" value={retentionVal ?? ''}
+                              onChange={e => setFirmSettingsEdits(prev => ({ ...prev, [f.client_token]: { ...prev[f.client_token], retention_days: e.target.value === '' ? '' : parseInt(e.target.value, 10) } }))}
+                              className="w-20 border border-gray-200 rounded-lg px-2 py-1 text-sm" />
+                          </td>
+                          <td className="px-4 py-3">
+                            <input type="number" min="1" value={lateHoursVal ?? ''}
+                              onChange={e => setFirmSettingsEdits(prev => ({ ...prev, [f.client_token]: { ...prev[f.client_token], court_reminder_late_hours: e.target.value === '' ? '' : parseInt(e.target.value, 10) } }))}
+                              className="w-20 border border-gray-200 rounded-lg px-2 py-1 text-sm" />
+                          </td>
+                          <td className="px-4 py-3">
+                            <button onClick={() => saveFirmSettings(f.client_token)}
+                              disabled={!dirty || firmSettingsSaving === f.client_token}
+                              className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-violet-50 text-violet-700 hover:bg-violet-100 disabled:opacity-40 disabled:cursor-default">
+                              {firmSettingsSaving === f.client_token ? 'Saving…' : dirty ? 'Save' : 'Saved'}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
           );
