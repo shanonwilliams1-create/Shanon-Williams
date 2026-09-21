@@ -8229,6 +8229,25 @@ async function sendCourtReminderFollowupSms(reminderToken, r) {
   }
 }
 
+// Sent immediately when a reminder is added inside the firm's "late" window
+// (see the late-add check in POST /api/attorney/court-reminders) — a
+// same-time companion to the immediate call, not a replacement for it,
+// since the person might not answer a call from an unfamiliar number right
+// away but will likely see the text.
+async function sendCourtReminderLateAddSms(reminderToken, r) {
+  if (!dbPool) return;
+  const fullName = `${r.client_first_name} ${r.client_last_name}`.trim();
+  const body = `This is an urgent reminder from ${r.firm_name || 'the firm'}. ${fullName}, you have court coming up soon — ${fmtCourtDate(r.court_date)} at ${fmtCourtTime(r.court_time)} at ${r.courthouse_name}, ${r.courthouse_address}. We're also calling you now. Reply YES to confirm.`;
+  const ok = await sendSMS(r.phone, body);
+  if (ok) {
+    await dbPool.query(
+      `INSERT INTO intakeai_court_reminder_texts (reminder_token, direction, to_number, from_number, body, purpose)
+       VALUES ($1,'outbound',$2,$3,$4,'late_add_alert')`,
+      [reminderToken, r.phone, TWILIO_FROM, body]
+    ).catch(() => {});
+  }
+}
+
 // POST /api/phone/court-call-status — Twilio's completion callback. Only
 // acts when the call never connected at all (no-answer/busy/failed/canceled)
 // — if AMD already resolved to human or machine, court-call-twiml already
@@ -8290,8 +8309,13 @@ app.post('/api/attorney/court-reminders', requireAttorneyAuth, async (req, res) 
     if (!attyRows.length) return res.status(400).json({ error: 'Attorney not found at this firm' });
     const atty = attyRows[0];
 
-    const { rows: clientRows } = await dbPool.query(`SELECT timezone, firm_name FROM intakeai_clients WHERE client_token=$1`, [req.attorney.client_token]);
+    const { rows: clientRows } = await dbPool.query(
+      `SELECT timezone, firm_name, court_reminder_late_hours FROM intakeai_clients WHERE client_token=$1`,
+      [req.attorney.client_token]
+    );
     const timezone = clientRows[0]?.timezone || 'America/Chicago';
+    const firmName = clientRows[0]?.firm_name || 'the firm';
+    const lateHours = clientRows[0]?.court_reminder_late_hours ?? 24;
 
     const reminderToken = generateToken(16);
     await dbPool.query(
@@ -8303,6 +8327,13 @@ app.post('/api/attorney/court-reminders', requireAttorneyAuth, async (req, res) 
        courtDate, courtTime, courthouseName, courthouseAddress, timezone, req.attorney.attorney_token]
     );
 
+    // Parsed once, reused for both the calendar event's start time and the
+    // late-add check below.
+    const [h, m] = String(courtTime).match(/^(\d{1,2}):(\d{2})/)?.slice(1) || [];
+    const courtDateTimeUTC = h != null
+      ? zonedDateTimeToUTC(courtDate, parseInt(h, 10), parseInt(m, 10), timezone)
+      : null;
+
     // Put it on the assigned attorney's Google Calendar too. Awaited (not
     // fire-and-forget) so the create response can tell the caller whether it
     // actually synced and why not, rather than failing silently — targets
@@ -8312,31 +8343,28 @@ app.post('/api/attorney/court-reminders', requireAttorneyAuth, async (req, res) 
     let calendarSynced = false, calendarError = null;
     if (!atty.google_refresh_token) {
       calendarError = 'That attorney has not connected Google Calendar (Availability → My Settings).';
+    } else if (!courtDateTimeUTC) {
+      calendarError = `Could not parse court time "${courtTime}".`;
     } else {
       try {
-        const [h, m] = String(courtTime).match(/^(\d{1,2}):(\d{2})/)?.slice(1) || [];
-        if (h == null) {
-          calendarError = `Could not parse court time "${courtTime}".`;
+        // zonedDateTimeToUTC, not a naive `new Date(dateStr+'T'+timeStr)` —
+        // that gets parsed as the SERVER's local time, not the firm's.
+        const startISO = courtDateTimeUTC.toISOString();
+        const endISO   = new Date(courtDateTimeUTC.getTime() + 60 * 60 * 1000).toISOString();
+        const ev = await createGoogleCalendarEvent(attorneyToken, {
+          summary: `Court — ${clientFirstName} ${clientLastName}`,
+          description: `${courthouseName}\n${courthouseAddress}\nPhone: ${phone}`,
+          startISO, endISO, timeZone: timezone,
+          // Stamped on the event so runGoogleCalendarSync() can match a
+          // later edit/deletion on the Google side back to this row,
+          // without relying on parsing the title.
+          extendedProperties: { private: { reminderToken } },
+        });
+        if (ev) {
+          await dbPool.query(`UPDATE intakeai_court_reminders SET google_event_id=$1 WHERE reminder_token=$2`, [ev.id, reminderToken]).catch(() => {});
+          calendarSynced = true;
         } else {
-          // zonedDateTimeToUTC, not a naive `new Date(dateStr+'T'+timeStr)` —
-          // that gets parsed as the SERVER's local time, not the firm's.
-          const startISO = zonedDateTimeToUTC(courtDate, parseInt(h, 10), parseInt(m, 10), timezone).toISOString();
-          const endISO   = new Date(new Date(startISO).getTime() + 60 * 60 * 1000).toISOString();
-          const ev = await createGoogleCalendarEvent(attorneyToken, {
-            summary: `Court — ${clientFirstName} ${clientLastName}`,
-            description: `${courthouseName}\n${courthouseAddress}\nPhone: ${phone}`,
-            startISO, endISO, timeZone: timezone,
-            // Stamped on the event so runGoogleCalendarSync() can match a
-            // later edit/deletion on the Google side back to this row,
-            // without relying on parsing the title.
-            extendedProperties: { private: { reminderToken } },
-          });
-          if (ev) {
-            await dbPool.query(`UPDATE intakeai_court_reminders SET google_event_id=$1 WHERE reminder_token=$2`, [ev.id, reminderToken]).catch(() => {});
-            calendarSynced = true;
-          } else {
-            calendarError = 'Google Calendar rejected the event — check server logs ([google-cal]) for the exact error.';
-          }
+          calendarError = 'Google Calendar rejected the event — check server logs ([google-cal]) for the exact error.';
         }
       } catch (e) {
         console.error('[court-reminder] calendar sync error:', e.message);
@@ -8344,7 +8372,25 @@ app.post('/api/attorney/court-reminders', requireAttorneyAuth, async (req, res) 
       }
     }
 
-    res.json({ ok: true, reminderToken, calendarSynced, calendarError });
+    // Late add: this firm's window (default 24h, adjustable per firm via
+    // PATCH /api/admin/retention/:clientToken) has less time left than that
+    // before the court date — don't wait for the normal 9 AM-day-before
+    // schedule. Call right now AND text right now, instead of just one or
+    // the other.
+    let lateAdd = false;
+    if (courtDateTimeUTC && (courtDateTimeUTC.getTime() - Date.now()) < lateHours * 60 * 60 * 1000) {
+      lateAdd = true;
+      const reminderRow = {
+        reminder_token: reminderToken, phone, firm_name: firmName,
+        client_first_name: clientFirstName, client_last_name: clientLastName,
+        court_date: courtDate, court_time: courtTime,
+        courthouse_name: courthouseName, courthouse_address: courthouseAddress,
+      };
+      launchCourtReminderCall(reminderRow, 1).catch(e => console.error('[court-reminder] late-add call error:', e.message));
+      sendCourtReminderLateAddSms(reminderToken, reminderRow).catch(e => console.error('[court-reminder] late-add sms error:', e.message));
+    }
+
+    res.json({ ok: true, reminderToken, calendarSynced, calendarError, lateAdd, lateHoursThreshold: lateHours });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -13795,6 +13841,11 @@ async function initDb() {
       // firm's attorneys see the real spend-input list instead of the
       // pricing/CTA card (see the Connectors-tab JSX).
       `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS marketing_analytics_enabled BOOLEAN NOT NULL DEFAULT FALSE`,
+      // Per-firm "how close to the court date counts as too late to wait for
+      // the normal day-before call" — a reminder added inside this window
+      // triggers an immediate call + text instead of waiting for the normal
+      // schedule (see the late-add check in POST /api/attorney/court-reminders).
+      `ALTER TABLE intakeai_clients ADD COLUMN IF NOT EXISTS court_reminder_late_hours INTEGER NOT NULL DEFAULT 24`,
     ]) { await dbPool.query(col).catch(() => {}); }
 
     // Key-value store for caching Square plan IDs and other runtime config
@@ -14667,12 +14718,13 @@ function zonedDateTimeToUTC(dateStr, hour, minute, timezone) {
   return new Date(guess.getTime() + diffMinutes * 60000);
 }
 
-// "Noon, the day before court_date" in the reminder's own timezone.
-function courtReminderNoonTrigger(courtDate, timezone) {
+// "9:00 AM, the day before court_date" in the reminder's own timezone.
+// Was noon — moved earlier per owner request (2026-09-21).
+function courtReminderCallTrigger(courtDate, timezone) {
   const d = new Date(courtDate);
   d.setUTCDate(d.getUTCDate() - 1);
   const dateStr = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
-  return zonedDateTimeToUTC(dateStr, 12, 0, timezone);
+  return zonedDateTimeToUTC(dateStr, 9, 0, timezone);
 }
 
 // Places one outbound attempt and records it — shared by the first launch
@@ -14698,13 +14750,17 @@ async function launchCourtReminderCall(reminder, attemptNumber) {
   await dbPool.query(`UPDATE intakeai_court_reminders SET ${setClause} WHERE reminder_token=$1`, [reminder.reminder_token]);
 }
 
-// Runs every 10 min from startScheduler: launches the first call at noon the
+// Runs every 10 min from startScheduler: launches the first call at 9 AM the
 // day before court (per-row, in the reminder's own timezone), retries once
 // 2h after an unconfirmed attempt 1, and escalates to the attorney 30 min
 // after an unconfirmed attempt 2. Checking a per-row trigger time on every
 // tick (rather than a precise per-timezone cron) is simple, idempotent, and
 // self-healing if the server was briefly down — same style as the existing
-// SLA/escalation jobs below.
+// SLA/escalation jobs below. A reminder added late enough that this trigger
+// time has already passed skips straight to launchCourtReminderCall on the
+// very next tick — but see the explicit late-add check in the creation
+// route below, which additionally sends an immediate text and doesn't wait
+// for a scheduler tick at all.
 async function runCourtReminderScheduler() {
   if (!dbPool) return;
 
@@ -14713,7 +14769,7 @@ async function runCourtReminderScheduler() {
   ).catch(() => ({ rows: [] }));
   for (const r of pending) {
     try {
-      if (Date.now() < courtReminderNoonTrigger(r.court_date, r.timezone).getTime()) continue;
+      if (Date.now() < courtReminderCallTrigger(r.court_date, r.timezone).getTime()) continue;
       await launchCourtReminderCall(r, 1);
     } catch (e) { console.error('[court-reminder-scheduler] launch error:', e.message); }
   }
@@ -15342,23 +15398,43 @@ app.get('/api/admin/retention', requireAttorneyAuth, requireOwner, async (req, r
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   try {
     const { rows } = await dbPool.query(
-      `SELECT client_token, firm_name, retention_days FROM intakeai_clients ORDER BY firm_name`
+      `SELECT client_token, firm_name, retention_days, court_reminder_late_hours FROM intakeai_clients ORDER BY firm_name`
     );
     res.json({ clients: rows });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// Accepts either/both — retention_days (existing) and court_reminder_late_hours
+// (how close to the court date counts as "added late," per firm; see the
+// late-add check in POST /api/attorney/court-reminders).
 app.patch('/api/admin/retention/:clientToken', requireAttorneyAuth, requireOwner, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
-  const days = parseInt(req.body?.retention_days, 10);
-  if (!days || days < 1) return res.status(400).json({ error: 'retention_days must be a positive integer' });
+  const hasDays = req.body?.retention_days !== undefined;
+  const hasLateHours = req.body?.court_reminder_late_hours !== undefined;
+  if (!hasDays && !hasLateHours) return res.status(400).json({ error: 'Pass retention_days and/or court_reminder_late_hours' });
+
+  const sets = [], vals = [];
+  if (hasDays) {
+    const days = parseInt(req.body.retention_days, 10);
+    if (!days || days < 1) return res.status(400).json({ error: 'retention_days must be a positive integer' });
+    sets.push(`retention_days=$${sets.length + 1}`); vals.push(days);
+  }
+  if (hasLateHours) {
+    const lateHours = parseInt(req.body.court_reminder_late_hours, 10);
+    if (!lateHours || lateHours < 1) return res.status(400).json({ error: 'court_reminder_late_hours must be a positive integer' });
+    sets.push(`court_reminder_late_hours=$${sets.length + 1}`); vals.push(lateHours);
+  }
+  vals.push(req.params.clientToken);
+
   try {
     const { rows } = await dbPool.query(
-      `UPDATE intakeai_clients SET retention_days=$1 WHERE client_token=$2 RETURNING client_token, firm_name, retention_days`,
-      [days, req.params.clientToken]
+      `UPDATE intakeai_clients SET ${sets.join(', ')} WHERE client_token=$${vals.length}
+       RETURNING client_token, firm_name, retention_days, court_reminder_late_hours`,
+      vals
     );
     if (!rows.length) return res.status(404).json({ error: 'Firm not found' });
-    logAuditReq(req, 'retention_override_set', `client:${req.params.clientToken}`, `retention_days=${days}`);
+    logAuditReq(req, 'retention_override_set', `client:${req.params.clientToken}`,
+      `retention_days=${rows[0].retention_days} court_reminder_late_hours=${rows[0].court_reminder_late_hours}`);
     res.json({ client: rows[0] });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
