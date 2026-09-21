@@ -20658,6 +20658,7 @@ ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` :
   .fix-box h3{font-size:12px;font-weight:800;color:#111827;text-transform:uppercase;margin-bottom:6px}
   .fix-box pre{background:#1e1b4b;color:#a5b4fc;border-radius:8px;padding:12px;font-size:11px;overflow-x:auto;white-space:pre-wrap;word-break:break-all;margin-bottom:10px}
   .fix-box .copy{background:#7c3aed;color:#fff;border:none;border-radius:6px;padding:6px 12px;font-size:11px;font-weight:700;cursor:pointer;margin-bottom:14px}
+  .download-btn{width:100%;background:#059669;color:#fff;border:none;border-radius:10px;padding:12px;font-size:13px;font-weight:700;cursor:pointer;margin-top:6px}
 </style>
 </head>
 <body>
@@ -20706,7 +20707,7 @@ ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` :
 </div>
 
 <script>
-let payments, cardMethod, checkId, checkEmail;
+let payments, cardMethod, checkId, checkEmail, lastFix;
 
 function showErr(msg) {
   const el = document.getElementById('err-msg');
@@ -20788,13 +20789,15 @@ async function getFix() {
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || 'Could not generate fix');
     const f = data.fix;
+    lastFix = f;
     const box = document.getElementById('fix-box');
     box.style.display = 'block';
     box.innerHTML =
       '<h3>New Title Tag</h3><pre id="p1">' + (f.title_tag || '') + '</pre><button class="copy" onclick="copyBlock(\\'p1\\')">Copy</button>' +
       '<h3>New Meta Description</h3><pre id="p2">' + (f.meta_description || '') + '</pre><button class="copy" onclick="copyBlock(\\'p2\\')">Copy</button>' +
       '<h3>Schema Code (paste in your site\\'s &lt;head&gt;)</h3><pre id="p3">' + (f.schema_json_ld || '').replace(/</g,'&lt;').replace(/>/g,'&gt;') + '</pre><button class="copy" onclick="copyBlock(\\'p3\\')">Copy</button>' +
-      '<p style="font-size:12px;color:#6b7280;margin-top:8px">' + (f.instructions || '') + '</p>';
+      '<p style="font-size:12px;color:#6b7280;margin-top:8px">' + (f.instructions || '') + '</p>' +
+      '<button class="download-btn" onclick="downloadFix()">⬇️ Download Fix as a File</button>';
     btn.style.display = 'none';
   } catch (e) {
     showErr(e.message);
@@ -20804,6 +20807,38 @@ async function getFix() {
 
 function copyBlock(id) {
   navigator.clipboard.writeText(document.getElementById(id).textContent);
+}
+
+function downloadFix() {
+  if (!lastFix) return;
+  const parts = [
+    'YOUR WEBSITE FIX — ready to paste in',
+    '',
+    'NEW TITLE TAG',
+    '-------------',
+    lastFix.title_tag || '',
+    '',
+    'NEW META DESCRIPTION',
+    '---------------------',
+    lastFix.meta_description || '',
+    '',
+    'SCHEMA CODE (paste in the head section of your site)',
+    '------------------------------------------------------',
+    lastFix.schema_json_ld || '',
+    '',
+    'WHERE TO PASTE THIS',
+    '--------------------',
+    lastFix.instructions || '',
+  ];
+  const blob = new Blob([parts.join('\\n')], { type: 'text/plain' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'website-fix-' + checkId + '.txt';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 async function initSquare() {
