@@ -20843,6 +20843,8 @@ ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` :
   .hero{text-align:center;margin-bottom:24px}
   .hero h1{font-size:26px;font-weight:800;color:#111827;margin-bottom:6px;line-height:1.3}
   .hero p{font-size:14px;color:#6b7280;line-height:1.6;max-width:400px;margin:0 auto}
+  .hero-list{list-style:none;max-width:340px;margin:14px auto 0;text-align:left}
+  .hero-list li{font-size:13px;color:#374151;font-weight:600;padding:4px 0}
   .card{background:#fff;border-radius:20px;box-shadow:0 4px 24px rgba(0,0,0,.08);padding:28px 24px;margin-bottom:16px}
   .card h2{font-size:15px;font-weight:700;color:#111827;margin-bottom:16px}
   label{display:block;font-size:12px;font-weight:700;color:#374151;margin-bottom:4px;margin-top:14px}
@@ -20905,6 +20907,11 @@ ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` :
     <div style="font-size:44px;margin-bottom:10px">🔎</div>
     <h1>Is Your Website Actually Working — Or Just Sitting There?</h1>
     <p>$13.99. Real results in under a minute. We check your site, real Google visibility, and whether AI assistants like ChatGPT would even recommend you.</p>
+    <ul class="hero-list">
+      <li>✅ A free, step-by-step guide to fix it yourself</li>
+      <li>✅ A downloadable copy-paste file with the exact fixes</li>
+      <li>✅ Or have Brantvale fix it for you (pricing shown after your check)</li>
+    </ul>
   </div>
 
   <div class="card" id="form-card">
