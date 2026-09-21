@@ -12781,6 +12781,28 @@ app.get('/api/admin/square-plans', async (req, res) => {
   }
 });
 
+// TEMP DIAGNOSTIC — GET /api/admin/trusthub-diag?key=ADMIN_KEY
+// Read-only check of what Trust Hub objects already exist on this Twilio
+// account, to scope the CNAM/Business-Profile setup work. Remove once done.
+app.get('/api/admin/trusthub-diag', async (req, res) => {
+  const adminKey = process.env.ADMIN_KEY || `setup-${(SQUARE_APP_ID || 'sq').slice(-8)}`;
+  if (!req.query.key || req.query.key !== adminKey) {
+    return res.status(403).json({ error: `Forbidden — pass ?key=ADMIN_KEY (your key ends with: ...${adminKey.slice(-6)})` });
+  }
+  if (!TWILIO_SID || !TWILIO_TOKEN) return res.status(503).json({ error: 'Twilio not configured' });
+  const auth = Buffer.from(`${TWILIO_SID}:${TWILIO_TOKEN}`).toString('base64');
+  const out = {};
+  try {
+    const r = await fetch('https://trusthub.twilio.com/v1/CustomerProfiles', { headers: { Authorization: `Basic ${auth}` } });
+    out.customerProfiles = await r.json();
+  } catch (e) { out.customerProfilesError = e.message; }
+  try {
+    const r = await fetch('https://trusthub.twilio.com/v1/TrustProducts', { headers: { Authorization: `Basic ${auth}` } });
+    out.trustProducts = await r.json();
+  } catch (e) { out.trustProductsError = e.message; }
+  res.json(out);
+});
+
 // GET /api/admin/login-link?email=EMAIL&key=ADMIN_KEY
 // Returns a fresh password-setup URL for any attorney — useful when welcome email wasn't received
 // GET /api/max/set-password?pw=NEWPASSWORD — one-time owner password setter
