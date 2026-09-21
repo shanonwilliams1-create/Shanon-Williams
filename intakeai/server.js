@@ -12800,6 +12800,30 @@ app.get('/api/admin/trusthub-diag', async (req, res) => {
     const r = await fetch('https://trusthub.twilio.com/v1/TrustProducts', { headers: { Authorization: `Basic ${auth}` } });
     out.trustProducts = await r.json();
   } catch (e) { out.trustProductsError = e.message; }
+
+  // Extra detail when ?deep=1 — policy (tells us what TYPE each trust
+  // product/profile actually is) and any numbers already attached.
+  if (req.query.deep) {
+    out.policies = {};
+    out.channelAssignments = {};
+    const sids = new Set();
+    for (const p of (out.customerProfiles?.results || [])) sids.add(p.policy_sid);
+    for (const p of (out.trustProducts?.results || [])) sids.add(p.policy_sid);
+    for (const policySid of sids) {
+      if (!policySid) continue;
+      try {
+        const r = await fetch(`https://trusthub.twilio.com/v1/Policies/${policySid}`, { headers: { Authorization: `Basic ${auth}` } });
+        out.policies[policySid] = await r.json();
+      } catch (e) { out.policies[policySid] = { error: e.message }; }
+    }
+    for (const p of (out.trustProducts?.results || [])) {
+      try {
+        const r = await fetch(`https://trusthub.twilio.com/v1/TrustProducts/${p.sid}/ChannelEndpointAssignments`, { headers: { Authorization: `Basic ${auth}` } });
+        out.channelAssignments[p.friendly_name] = await r.json();
+      } catch (e) { out.channelAssignments[p.friendly_name] = { error: e.message }; }
+    }
+  }
+
   res.json(out);
 });
 
