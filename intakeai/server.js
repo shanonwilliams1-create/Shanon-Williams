@@ -12974,7 +12974,15 @@ app.post('/api/admin/cnam-evaluate', async (req, res) => {
       method: 'POST', headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ PolicySid: CNAM_POLICY_SID }),
     });
-    res.json(await evalRes.json());
+    const evaluation = await evalRes.json();
+    // The Evaluation is just a compliance dry-run — actually submitting for
+    // Twilio's review means moving the Trust Product's own status forward.
+    const statusRes = await fetch(`https://trusthub.twilio.com/v1/TrustProducts/${req.query.sid}`, {
+      method: 'POST', headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ Status: 'pending-review' }),
+    });
+    const trustProduct = await statusRes.json();
+    res.json({ evaluation, trustProduct });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
