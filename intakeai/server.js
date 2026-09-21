@@ -12834,10 +12834,22 @@ app.get('/api/admin/trusthub-diag', async (req, res) => {
       const list = await r.json();
       for (const ea of (list.results || [])) {
         try {
-          const er = await fetch(ea.object_sid.startsWith('IT')
-            ? `https://trusthub.twilio.com/v1/EndUsers/${ea.object_sid}`
-            : `https://trusthub.twilio.com/v1/CustomerProfiles/${req.query.entities}`, { headers: { Authorization: `Basic ${auth}` } });
-          out.entityAssignments.push({ assignment: ea, resolved: await er.json() });
+          const url = ea.object_sid.startsWith('IT') ? `https://trusthub.twilio.com/v1/EndUsers/${ea.object_sid}`
+            : ea.object_sid.startsWith('RD') ? `https://trusthub.twilio.com/v1/SupportingDocuments/${ea.object_sid}`
+            : `https://trusthub.twilio.com/v1/CustomerProfiles/${req.query.entities}`;
+          const er = await fetch(url, { headers: { Authorization: `Basic ${auth}` } });
+          const resolved = await er.json();
+          // A SupportingDocument's own attributes just hold address_sids —
+          // resolve those too so the actual street/city/etc. shows up.
+          if (ea.object_sid.startsWith('RD') && resolved.attributes?.address_sids) {
+            const ids = Array.isArray(resolved.attributes.address_sids) ? resolved.attributes.address_sids : [resolved.attributes.address_sids];
+            resolved.resolvedAddresses = [];
+            for (const addrSid of ids) {
+              const ar = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Addresses/${addrSid}.json`, { headers: { Authorization: `Basic ${auth}` } });
+              resolved.resolvedAddresses.push(await ar.json());
+            }
+          }
+          out.entityAssignments.push({ assignment: ea, resolved });
         } catch (e) { out.entityAssignments.push({ assignment: ea, error: e.message }); }
       }
     } catch (e) { out.entityAssignmentsError = e.message; }
