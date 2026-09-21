@@ -12735,30 +12735,6 @@ app.get('/api/admin/square-plans', async (req, res) => {
   }
 });
 
-// TEMP DIAGNOSTIC — GET /api/admin/square-diag?key=ADMIN_KEY
-// Checks the Square location + app status directly to debug payments.card() UnexpectedError.
-// Remove once the card-form issue is resolved.
-app.get('/api/admin/square-diag', async (req, res) => {
-  const adminKey = process.env.ADMIN_KEY || `setup-${(SQUARE_APP_ID || 'sq').slice(-8)}`;
-  if (!req.query.key || req.query.key !== adminKey) {
-    return res.status(403).json({ error: `Forbidden — pass ?key=ADMIN_KEY (your key ends with: ...${adminKey.slice(-6)})` });
-  }
-  if (!SQUARE_TOKEN) return res.status(503).json({ error: 'SQUARE_ACCESS_TOKEN not configured in Railway' });
-
-  const out = { appId: SQUARE_APP_ID, locationId: SQUARE_LOC_ID, base: SQUARE_BASE };
-  try {
-    out.location = await squareGet(`/locations/${SQUARE_LOC_ID}`);
-  } catch (e) {
-    out.locationError = e.message;
-  }
-  try {
-    out.merchant = await squareGet('/merchants');
-  } catch (e) {
-    out.merchantError = e.message;
-  }
-  res.json(out);
-});
-
 // GET /api/admin/login-link?email=EMAIL&key=ADMIN_KEY
 // Returns a fresh password-setup URL for any attorney — useful when welcome email wasn't received
 // GET /api/max/set-password?pw=NEWPASSWORD — one-time owner password setter
