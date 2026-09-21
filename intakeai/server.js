@@ -15900,7 +15900,12 @@ function detectPlatform(html) {
 // AI-recommendation estimate (Claude + live web search).
 async function runSeoAuditCore(website, firmName, city, practiceArea) {
   const targetCity = (city || '').trim();
-  const targetPracticeArea = (practiceArea || 'personal injury').trim();
+  // Only the owner's internal law-firm tool passes practiceArea explicitly.
+  // The public checker (any website, not just law firms) leaves it blank —
+  // in that case we don't assume an industry at all; the AI figures out
+  // what the site actually is instead of us guessing "lawyer" for everyone.
+  const isLawFirmMode = !!(practiceArea && practiceArea.trim());
+  const targetPracticeArea = isLawFirmMode ? practiceArea.trim() : '';
 
   let onPageSeo = null, fetchError = null, detectedPlatform = 'custom';
   try {
@@ -15912,9 +15917,11 @@ async function runSeoAuditCore(website, firmName, city, practiceArea) {
 
   let ownDomain = '';
   try { ownDomain = new URL(website).hostname.replace(/^www\./, ''); } catch {}
-  const queries = targetCity
-    ? [`${targetPracticeArea} lawyer ${targetCity}`, `${targetPracticeArea} attorney near ${targetCity}`]
-    : [`${targetPracticeArea} lawyer`, firmName];
+  const queries = isLawFirmMode
+    ? (targetCity
+        ? [`${targetPracticeArea} lawyer ${targetCity}`, `${targetPracticeArea} attorney near ${targetCity}`]
+        : [`${targetPracticeArea} lawyer`, firmName])
+    : (targetCity ? [firmName, `${firmName} ${targetCity}`] : [firmName]);
   const searchVisibility = [];
   for (const q of queries) {
     const results = await searchDuckDuckGo(q);
@@ -15929,7 +15936,8 @@ async function runSeoAuditCore(website, firmName, city, practiceArea) {
   let aiAssessment = null;
   if (ANTHROPIC_KEY) {
     try {
-      const prompt = `You are assessing a law firm's visibility to AI assistants (ChatGPT, Gemini, Perplexity, Claude, Google AI Overviews) when someone asks for a ${targetPracticeArea} lawyer${targetCity ? ` in ${targetCity}` : ''}.
+      const prompt = isLawFirmMode
+        ? `You are assessing a law firm's visibility to AI assistants (ChatGPT, Gemini, Perplexity, Claude, Google AI Overviews) when someone asks for a ${targetPracticeArea} lawyer${targetCity ? ` in ${targetCity}` : ''}.
 
 Firm: ${firmName}
 Website: ${website}
@@ -15937,8 +15945,21 @@ Website: ${website}
 Search the web for this firm's name, reviews, and online presence, and for what generally makes a local law firm show up in AI-generated answers (review count/recency on Google, presence on legal directories like Avvo/FindLaw/Justia, structured data, mentions on other reputable sites, Google Business Profile completeness, content that directly answers common questions in FAQ format).
 
 This is explicitly a best-guess ESTIMATE, not a literal test against any AI platform's own systems — say so plainly rather than overstating certainty. Respond with ONLY a JSON object, no markdown fences:
-{"likelihood": "Low" | "Medium" | "High", "reasoning": "2-4 sentences on why, citing what you actually found", "recommendations": ["3-5 specific, concrete action items, most impactful first"]}`;
-      const raw = await callWithWebSearch('You are a careful SEO/AI-visibility analyst for law firms. Always disclose that AI-platform-recommendation likelihood is an estimate, never a guarantee.', prompt, 2000);
+{"likelihood": "Low" | "Medium" | "High", "reasoning": "2-4 sentences on why, citing what you actually found", "recommendations": ["3-5 specific, concrete action items, most impactful first"]}`
+        : `You are assessing a WEBSITE's visibility to AI assistants (ChatGPT, Gemini, Perplexity, Claude, Google AI Overviews) when someone searches for whatever this site/business actually offers.
+
+Site/business name: ${firmName}
+Website: ${website}${targetCity ? `\nCity: ${targetCity}` : ''}
+
+First, search the web to figure out what this business or site actually does (its industry, products, or services) and where it's located if relevant. Then assess how likely an AI assistant would be to recommend or mention it for the kinds of searches a real person would make for that offering — based on review count/recency, structured data, mentions on other reputable sites, Google Business Profile completeness (if it's a local business), and content that directly answers common questions in FAQ format.
+
+This is explicitly a best-guess ESTIMATE, not a literal test against any AI platform's own systems — say so plainly rather than overstating certainty. Respond with ONLY a JSON object, no markdown fences:
+{"likelihood": "Low" | "Medium" | "High", "reasoning": "2-4 sentences on why, citing what you actually found, including what kind of business/site this is", "recommendations": ["3-5 specific, concrete action items, most impactful first"]}`;
+      const raw = await callWithWebSearch(
+        isLawFirmMode
+          ? 'You are a careful SEO/AI-visibility analyst for law firms. Always disclose that AI-platform-recommendation likelihood is an estimate, never a guarantee.'
+          : 'You are a careful SEO/AI-visibility analyst for any kind of website or business. Always disclose that AI-platform-recommendation likelihood is an estimate, never a guarantee.',
+        prompt, 2000);
       const cleaned = raw.replace(/```json\s*|```/g, '').trim();
       aiAssessment = JSON.parse(cleaned);
     } catch (e) {
@@ -20236,20 +20257,19 @@ app.post('/api/public/seo-check/:id/fix', async (req, res) => {
 
     const report = check.report;
     if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
-    const prompt = `A law firm's website has these on-page SEO gaps:
+    const prompt = `A website has these on-page SEO gaps:
 ${JSON.stringify(report.onPageSeo?.issues || [], null, 2)}
 
-Firm name: ${check.firm_name}
+Site/business name: ${check.firm_name}
 Website: ${check.website}
-Practice area: ${check.practice_area || 'general practice'}
 City: ${check.city || 'not specified'}
 
-Write the ACTUAL ready-to-paste fix content — not advice, the real text/code to paste in. Also write a true click-by-click walkthrough for a person with NO coding or website experience, covering the most common website platforms separately, since we don't know which one this visitor uses. Plain language only — no jargon, no abbreviations without explaining them first. Respond with ONLY a JSON object, no markdown fences:
-{"title_tag": "the full <title>...</title> tag text", "meta_description": "the full meta description content, under 160 characters", "schema_json_ld": "a complete <script type=application/ld+json> block with LegalService schema using the firm name, practice area, and city given — valid JSON inside", "find_your_platform": "one short plain-language paragraph on how a non-technical person can figure out which website builder they used (e.g. what to look for at the bottom of their homepage, or in the login page URL, or by checking a receipt/welcome email from when the site was built)", "platforms": [{"name": "WordPress", "steps": ["step 1 in plain language naming the exact menu/button to click", "step 2", "..."]}, {"name": "Wix", "steps": ["..."]}, {"name": "Squarespace", "steps": ["..."]}, {"name": "GoDaddy Website Builder", "steps": ["..."]}, {"name": "A custom-built site, or you're not sure", "steps": ["Explain in plain language that they should forward this exact file to whoever built or maintains their website and ask them to paste these three things in, and roughly what it should cost/take (this is a 5-minute job for a developer)"]}]}
+First, briefly figure out (from the name/URL/context) what kind of business or site this actually is. Then write the ACTUAL ready-to-paste fix content — not advice, the real text/code to paste in. Also write a true click-by-click walkthrough for a person with NO coding or website experience, covering the most common website platforms separately, since we don't know which one this visitor uses. Plain language only — no jargon, no abbreviations without explaining them first. Respond with ONLY a JSON object, no markdown fences:
+{"title_tag": "the full <title>...</title> tag text", "meta_description": "the full meta description content, under 160 characters", "schema_json_ld": "a complete <script type=application/ld+json> block with whichever schema.org type actually fits this site (Organization, LocalBusiness, Store, Restaurant, etc.) using the site name and city given — valid JSON inside", "find_your_platform": "one short plain-language paragraph on how a non-technical person can figure out which website builder they used (e.g. what to look for at the bottom of their homepage, or in the login page URL, or by checking a receipt/welcome email from when the site was built)", "platforms": [{"name": "WordPress", "steps": ["step 1 in plain language naming the exact menu/button to click", "step 2", "..."]}, {"name": "Wix", "steps": ["..."]}, {"name": "Squarespace", "steps": ["..."]}, {"name": "GoDaddy Website Builder", "steps": ["..."]}, {"name": "A custom-built site, or you're not sure", "steps": ["Explain in plain language that they should forward this exact file to whoever built or maintains their website and ask them to paste these three things in, and roughly what it should cost/take (this is a 5-minute job for a developer)"]}]}
 Each platform's "steps" must be the REAL menu path in that platform as of ${new Date().getFullYear()} (e.g. exact wording like "Settings" then "General" then "SEO", or whatever that platform actually calls it) — a person should be able to follow it with zero prior knowledge, one click at a time.`;
     let fix;
     try {
-      const raw = await callWithWebSearch('You write real, ready-to-paste HTML/schema fixes for law firm websites, plus true beginner-level click-by-click instructions for non-technical small business owners — actual content and actual steps, never vague advice.', prompt, 2500);
+      const raw = await callWithWebSearch('You write real, ready-to-paste HTML/schema fixes for any kind of website, plus true beginner-level click-by-click instructions for non-technical small business owners — actual content and actual steps, never vague advice.', prompt, 2500);
       fix = JSON.parse(raw.replace(/```json\s*|```/g, '').trim());
     } catch (e) {
       return res.status(500).json({ error: `Fix generation failed: ${e.message}` });
@@ -20814,7 +20834,7 @@ app.get('/seo-checker', (req, res) => {
 <html lang="en">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Is Your Law Firm Website Actually Working? — $2 AI Visibility Check</title>
+<title>Is Your Website Actually Working? — $13.99 AI Visibility Check</title>
 ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` : ''}
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
@@ -20890,13 +20910,11 @@ ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` :
   <div class="card" id="form-card">
     <h2>Check Your Website</h2>
     <label>Your Website</label>
-    <input id="fWebsite" placeholder="yourfirm.com" required />
+    <input id="fWebsite" placeholder="yourwebsite.com" required />
     <label>Your Email <span style="color:#9ca3af;font-weight:400">(we'll send your results here too)</span></label>
-    <input id="fEmail" type="email" placeholder="you@yourfirm.com" required />
+    <input id="fEmail" type="email" placeholder="you@yourwebsite.com" required />
     <label>City <span style="color:#9ca3af;font-weight:400">(optional)</span></label>
     <input id="fCity" placeholder="e.g. Austin, TX" />
-    <label>Practice Area <span style="color:#9ca3af;font-weight:400">(optional)</span></label>
-    <input id="fArea" placeholder="e.g. personal injury" />
 
     ${hasSquare ? `
     <div class="price-row"><span>One-time check</span><span>$13.99</span></div>
@@ -20981,7 +20999,6 @@ function getFormData() {
     website: document.getElementById('fWebsite').value.trim(),
     email: document.getElementById('fEmail').value.trim(),
     city: document.getElementById('fCity').value.trim(),
-    practice_area: document.getElementById('fArea').value.trim(),
   };
 }
 
