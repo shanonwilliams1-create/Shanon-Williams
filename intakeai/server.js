@@ -12859,9 +12859,22 @@ app.get('/api/admin/trusthub-diag', async (req, res) => {
   // find the CNAM one's SID (not discoverable any other way pre-registration).
   if (req.query.allpolicies) {
     try {
-      const r = await fetch('https://trusthub.twilio.com/v1/Policies', { headers: { Authorization: `Basic ${auth}` } });
-      const data = await r.json();
-      out.allPolicies = (data.results || []).map(p => ({ sid: p.sid, friendly_name: p.friendly_name }));
+      const matches = [];
+      let url = 'https://trusthub.twilio.com/v1/Policies?PageSize=200';
+      let pages = 0;
+      while (url && pages < 20) {
+        const r = await fetch(url, { headers: { Authorization: `Basic ${auth}` } });
+        const data = await r.json();
+        for (const p of (data.results || [])) {
+          if (new RegExp(req.query.allpolicies === '1' ? 'cnam' : req.query.allpolicies, 'i').test(p.friendly_name)) {
+            matches.push({ sid: p.sid, friendly_name: p.friendly_name });
+          }
+        }
+        url = data.meta?.next_page_url || null;
+        pages++;
+      }
+      out.allPolicies = matches;
+      out.allPoliciesPagesScanned = pages;
     } catch (e) { out.allPoliciesError = e.message; }
   }
 
