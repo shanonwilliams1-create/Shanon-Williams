@@ -20235,7 +20235,9 @@ app.post('/api/public/seo-check/:id/fix', async (req, res) => {
     if (!email || email.toLowerCase() !== check.email.toLowerCase()) {
       return res.status(403).json({ error: 'Email does not match this check' });
     }
-    if (check.fix_content) return res.json({ fix: check.fix_content }); // already generated once
+    if (check.fix_content && Array.isArray(check.fix_content.platforms)) {
+      return res.json({ fix: check.fix_content }); // already generated once, current format
+    }
 
     const report = check.report;
     if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
@@ -20247,11 +20249,12 @@ Website: ${check.website}
 Practice area: ${check.practice_area || 'general practice'}
 City: ${check.city || 'not specified'}
 
-Write the ACTUAL ready-to-paste fix content — not advice, the real text/code to paste in. Respond with ONLY a JSON object, no markdown fences:
-{"title_tag": "the full <title>...</title> tag text", "meta_description": "the full meta description content, under 160 characters", "schema_json_ld": "a complete <script type=application/ld+json> block with LegalService schema using the firm name, practice area, and city given — valid JSON inside", "instructions": "1-2 sentences on where in the site's <head> to paste these"}`;
+Write the ACTUAL ready-to-paste fix content — not advice, the real text/code to paste in. Also write a true click-by-click walkthrough for a person with NO coding or website experience, covering the most common website platforms separately, since we don't know which one this visitor uses. Plain language only — no jargon, no abbreviations without explaining them first. Respond with ONLY a JSON object, no markdown fences:
+{"title_tag": "the full <title>...</title> tag text", "meta_description": "the full meta description content, under 160 characters", "schema_json_ld": "a complete <script type=application/ld+json> block with LegalService schema using the firm name, practice area, and city given — valid JSON inside", "find_your_platform": "one short plain-language paragraph on how a non-technical person can figure out which website builder they used (e.g. what to look for at the bottom of their homepage, or in the login page URL, or by checking a receipt/welcome email from when the site was built)", "platforms": [{"name": "WordPress", "steps": ["step 1 in plain language naming the exact menu/button to click", "step 2", "..."]}, {"name": "Wix", "steps": ["..."]}, {"name": "Squarespace", "steps": ["..."]}, {"name": "GoDaddy Website Builder", "steps": ["..."]}, {"name": "A custom-built site, or you're not sure", "steps": ["Explain in plain language that they should forward this exact file to whoever built or maintains their website and ask them to paste these three things in, and roughly what it should cost/take (this is a 5-minute job for a developer)"]}]}
+Each platform's "steps" must be the REAL menu path in that platform as of ${new Date().getFullYear()} (e.g. exact wording like "Settings" then "General" then "SEO", or whatever that platform actually calls it) — a person should be able to follow it with zero prior knowledge, one click at a time.`;
     let fix;
     try {
-      const raw = await callWithWebSearch('You write real, ready-to-paste HTML/schema fixes for law firm websites — actual content, not descriptions of what to write.', prompt, 1500);
+      const raw = await callWithWebSearch('You write real, ready-to-paste HTML/schema fixes for law firm websites, plus true beginner-level click-by-click instructions for non-technical small business owners — actual content and actual steps, never vague advice.', prompt, 2500);
       fix = JSON.parse(raw.replace(/```json\s*|```/g, '').trim());
     } catch (e) {
       return res.status(500).json({ error: `Fix generation failed: ${e.message}` });
@@ -20659,6 +20662,11 @@ ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` :
   .fix-box pre{background:#1e1b4b;color:#a5b4fc;border-radius:8px;padding:12px;font-size:11px;overflow-x:auto;white-space:pre-wrap;word-break:break-all;margin-bottom:10px}
   .fix-box .copy{background:#7c3aed;color:#fff;border:none;border-radius:6px;padding:6px 12px;font-size:11px;font-weight:700;cursor:pointer;margin-bottom:14px}
   .download-btn{width:100%;background:#059669;color:#fff;border:none;border-radius:10px;padding:12px;font-size:13px;font-weight:700;cursor:pointer;margin-top:6px}
+  .platform-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+  .platform-tab{background:#e5e7eb;color:#374151;border:none;border-radius:20px;padding:7px 14px;font-size:12px;font-weight:700;cursor:pointer}
+  .platform-tab.active{background:#111827;color:#fff}
+  .platform-steps ol{padding-left:20px}
+  .platform-steps li{font-size:13px;color:#111827;margin-bottom:10px;line-height:1.5}
 </style>
 </head>
 <body>
@@ -20793,11 +20801,20 @@ async function getFix() {
     const box = document.getElementById('fix-box');
     box.style.display = 'block';
     box.innerHTML =
-      '<h3>New Title Tag</h3><pre id="p1">' + (f.title_tag || '') + '</pre><button class="copy" onclick="copyBlock(\\'p1\\')">Copy</button>' +
-      '<h3>New Meta Description</h3><pre id="p2">' + (f.meta_description || '') + '</pre><button class="copy" onclick="copyBlock(\\'p2\\')">Copy</button>' +
-      '<h3>Schema Code (paste in your site\\'s &lt;head&gt;)</h3><pre id="p3">' + (f.schema_json_ld || '').replace(/</g,'&lt;').replace(/>/g,'&gt;') + '</pre><button class="copy" onclick="copyBlock(\\'p3\\')">Copy</button>' +
-      '<p style="font-size:12px;color:#6b7280;margin-top:8px">' + (f.instructions || '') + '</p>' +
+      '<h3>New Title Tag</h3><pre id="p1"></pre><button class="copy" onclick="copyBlock(\\'p1\\')">Copy</button>' +
+      '<h3>New Meta Description</h3><pre id="p2"></pre><button class="copy" onclick="copyBlock(\\'p2\\')">Copy</button>' +
+      '<h3>Schema Code (paste in the head section of the website)</h3><pre id="p3"></pre><button class="copy" onclick="copyBlock(\\'p3\\')">Copy</button>' +
+      '<h3>Step By Step — How To Actually Do This</h3>' +
+      '<p id="find-platform-text" style="font-size:12px;color:#6b7280;margin-bottom:12px"></p>' +
+      '<p style="font-size:12px;font-weight:700;color:#111827;margin-bottom:6px">Tap the one that matches your website:</p>' +
+      '<div id="platform-tabs" class="platform-tabs"></div>' +
+      '<div id="platform-steps" class="platform-steps"></div>' +
       '<button class="download-btn" onclick="downloadFix()">⬇️ Download Fix as a File</button>';
+    document.getElementById('p1').textContent = f.title_tag || '';
+    document.getElementById('p2').textContent = f.meta_description || '';
+    document.getElementById('p3').textContent = f.schema_json_ld || '';
+    document.getElementById('find-platform-text').textContent = f.find_your_platform || '';
+    renderPlatformTabs(f.platforms || []);
     btn.style.display = 'none';
   } catch (e) {
     showErr(e.message);
@@ -20807,6 +20824,33 @@ async function getFix() {
 
 function copyBlock(id) {
   navigator.clipboard.writeText(document.getElementById(id).textContent);
+}
+
+function renderPlatformTabs(platforms) {
+  const tabsEl = document.getElementById('platform-tabs');
+  tabsEl.innerHTML = '';
+  platforms.forEach(function (p, i) {
+    const b = document.createElement('button');
+    b.className = 'platform-tab' + (i === 0 ? ' active' : '');
+    b.textContent = p.name || ('Option ' + (i + 1));
+    b.onclick = function () { showPlatformSteps(platforms, i); };
+    tabsEl.appendChild(b);
+  });
+  if (platforms.length) showPlatformSteps(platforms, 0);
+}
+
+function showPlatformSteps(platforms, i) {
+  const stepsEl = document.getElementById('platform-steps');
+  stepsEl.innerHTML = '';
+  const ol = document.createElement('ol');
+  (platforms[i].steps || []).forEach(function (s) {
+    const li = document.createElement('li');
+    li.textContent = s;
+    ol.appendChild(li);
+  });
+  stepsEl.appendChild(ol);
+  const tabs = document.querySelectorAll('.platform-tab');
+  tabs.forEach(function (t, idx) { t.classList.toggle('active', idx === i); });
 }
 
 function downloadFix() {
@@ -20822,14 +20866,21 @@ function downloadFix() {
     '---------------------',
     lastFix.meta_description || '',
     '',
-    'SCHEMA CODE (paste in the head section of your site)',
+    'SCHEMA CODE (paste in the head section of the website)',
     '------------------------------------------------------',
     lastFix.schema_json_ld || '',
     '',
-    'WHERE TO PASTE THIS',
-    '--------------------',
-    lastFix.instructions || '',
+    'HOW TO FIGURE OUT WHICH WEBSITE BUILDER YOU USE',
+    '--------------------------------------------------',
+    lastFix.find_your_platform || '',
+    '',
   ];
+  (lastFix.platforms || []).forEach(function (p) {
+    parts.push('IF YOUR WEBSITE IS: ' + (p.name || ''));
+    parts.push('--------------------------------------------------');
+    (p.steps || []).forEach(function (s, i) { parts.push((i + 1) + '. ' + s); });
+    parts.push('');
+  });
   const blob = new Blob([parts.join('\\n')], { type: 'text/plain' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
