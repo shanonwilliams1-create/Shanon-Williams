@@ -12824,6 +12824,25 @@ app.get('/api/admin/trusthub-diag', async (req, res) => {
     }
   }
 
+  // ?entities=<CustomerProfileSid> — resolve every EndUser/Address attached
+  // to that profile, so we can see its actual business info (EIN, address,
+  // reps) rather than just its status.
+  if (req.query.entities) {
+    out.entityAssignments = [];
+    try {
+      const r = await fetch(`https://trusthub.twilio.com/v1/CustomerProfiles/${req.query.entities}/EntityAssignments`, { headers: { Authorization: `Basic ${auth}` } });
+      const list = await r.json();
+      for (const ea of (list.results || [])) {
+        try {
+          const er = await fetch(ea.object_sid.startsWith('IT')
+            ? `https://trusthub.twilio.com/v1/EndUsers/${ea.object_sid}`
+            : `https://trusthub.twilio.com/v1/CustomerProfiles/${req.query.entities}`, { headers: { Authorization: `Basic ${auth}` } });
+          out.entityAssignments.push({ assignment: ea, resolved: await er.json() });
+        } catch (e) { out.entityAssignments.push({ assignment: ea, error: e.message }); }
+      }
+    } catch (e) { out.entityAssignmentsError = e.message; }
+  }
+
   res.json(out);
 });
 
