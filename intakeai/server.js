@@ -15881,6 +15881,18 @@ function analyzeOnPageSeo(html, loadTimeMs) {
   return { title, metaDescription: metaDesc, h1Count, hasSchema, hasViewport, hasAltText, loadTimeMs, issues };
 }
 
+// Detects the website platform from raw HTML so we can price and script the
+// "fix it for me" service without asking the visitor — 'custom' (no CMS
+// detected) is the safe fallback used for pricing when nothing matches.
+function detectPlatform(html) {
+  const h = html || '';
+  if (/wp-content|wp-includes|\/wp-json\/|name=["']generator["'][^>]*content=["'][^"']*WordPress/i.test(h)) return 'wordpress';
+  if (/cdn\.shopify\.com|Shopify\.theme|shopify-section|Shopify\.shop/i.test(h)) return 'shopify';
+  if (/static1\.squarespace\.com|squarespace-cdn\.com|name=["']generator["'][^>]*content=["'][^"']*Squarespace/i.test(h)) return 'squarespace';
+  if (/static\.wixstatic\.com|wix\.com\/api|name=["']generator["'][^>]*content=["'][^"']*Wix/i.test(h)) return 'wix';
+  return 'custom';
+}
+
 // POST /api/admin/marketing/seo-audit — runs the audit and stores it
 // Core audit logic, shared by the owner-only endpoint above and the public,
 // paid /api/public/seo-check endpoint below — same three checks either way:
@@ -15890,11 +15902,12 @@ async function runSeoAuditCore(website, firmName, city, practiceArea) {
   const targetCity = (city || '').trim();
   const targetPracticeArea = (practiceArea || 'personal injury').trim();
 
-  let onPageSeo = null, fetchError = null;
+  let onPageSeo = null, fetchError = null, detectedPlatform = 'custom';
   try {
     const t0 = Date.now();
     const html = await fetchHtml(website);
     onPageSeo = analyzeOnPageSeo(html, Date.now() - t0);
+    detectedPlatform = detectPlatform(html);
   } catch (e) { fetchError = e.message; }
 
   let ownDomain = '';
@@ -15933,7 +15946,7 @@ This is explicitly a best-guess ESTIMATE, not a literal test against any AI plat
     }
   }
 
-  return { firm_name: firmName, website, city: targetCity, practice_area: targetPracticeArea, fetchError, onPageSeo, searchVisibility, aiAssessment };
+  return { firm_name: firmName, website, city: targetCity, practice_area: targetPracticeArea, fetchError, onPageSeo, detectedPlatform, searchVisibility, aiAssessment };
 }
 
 app.post('/api/admin/marketing/seo-audit', requireAttorneyAuth, requireOwner, async (req, res) => {
@@ -20133,15 +20146,21 @@ async function ensurePublicSeoCheckTable() {
       practice_area    TEXT,
       report           JSONB,
       fix_content      JSONB,
-      amount_cents     INTEGER NOT NULL DEFAULT 200,
+      detected_platform TEXT,
+      access_guide     JSONB,
+      amount_cents     INTEGER NOT NULL DEFAULT 1399,
       square_payment_id TEXT,
       created_at       TIMESTAMPTZ DEFAULT NOW()
     );
     CREATE INDEX IF NOT EXISTS idx_public_seo_checks_created ON intakeai_public_seo_checks(created_at DESC);
+    ALTER TABLE intakeai_public_seo_checks ADD COLUMN IF NOT EXISTS detected_platform TEXT;
+    ALTER TABLE intakeai_public_seo_checks ADD COLUMN IF NOT EXISTS access_guide JSONB;
   `);
 }
 
-// POST /api/public/seo-check — charge $2, then run the audit
+const PUBLIC_SEO_CHECK_PRICE_CENTS = 1399; // $13.99
+
+// POST /api/public/seo-check — charge $13.99, then run the audit
 app.post('/api/public/seo-check', async (req, res) => {
   const { token, email, website: rawWebsite, city, practice_area } = req.body || {};
   if (!token)   return res.status(400).json({ error: 'Payment token required' });
@@ -20154,7 +20173,7 @@ app.post('/api/public/seo-check', async (req, res) => {
     try {
       const result = await squarePost('/payments', {
         idempotency_key:     `seocheck-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
-        amount_money:        { amount: 200, currency: 'USD' }, // $2.00
+        amount_money:        { amount: PUBLIC_SEO_CHECK_PRICE_CENTS, currency: 'USD' },
         source_id:           token,
         location_id:         SQUARE_LOC_ID,
         buyer_email_address: email,
@@ -20178,14 +20197,14 @@ app.post('/api/public/seo-check', async (req, res) => {
     const report = await runSeoAuditCore(website, firmName, city, practice_area);
 
     const { rows: saved } = await dbPool.query(
-      `INSERT INTO intakeai_public_seo_checks (email, website, firm_name, city, practice_area, report, amount_cents, square_payment_id)
-       VALUES ($1,$2,$3,$4,$5,$6,200,$7) RETURNING id, created_at`,
-      [email, website, firmName, report.city || null, report.practice_area, JSON.stringify(report), paymentId]
+      `INSERT INTO intakeai_public_seo_checks (email, website, firm_name, city, practice_area, report, detected_platform, amount_cents, square_payment_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, created_at`,
+      [email, website, firmName, report.city || null, report.practice_area, JSON.stringify(report), report.detectedPlatform || 'custom', PUBLIC_SEO_CHECK_PRICE_CENTS, paymentId]
     );
 
     if (NOTIFY_EMAIL && emailConfigured()) {
-      sendNotification(NOTIFY_EMAIL, `💰 New $2 SEO Check — ${email}`,
-        `New paid website check:\n\nEmail: ${email}\nWebsite: ${website}\nAI-recommendation likelihood: ${report.aiAssessment?.likelihood || 'n/a'}\nSquare payment: ${paymentId || 'n/a (Square not configured)'}\n\nFollow up — this is a real lead who just paid to find out their site needs work.`
+      sendNotification(NOTIFY_EMAIL, `💰 New $13.99 SEO Check — ${email}`,
+        `New paid website check:\n\nEmail: ${email}\nWebsite: ${website}\nDetected platform: ${fixOrderPlatformLabel(report.detectedPlatform)}\nAI-recommendation likelihood: ${report.aiAssessment?.likelihood || 'n/a'}\nSquare payment: ${paymentId || 'n/a (Square not configured)'}\n\nFollow up — this is a real lead who just paid to find out their site needs work.`
       ).catch(() => {});
     }
 
@@ -20196,7 +20215,7 @@ app.post('/api/public/seo-check', async (req, res) => {
 // POST /api/public/seo-check/:id/fix — generates the actual ready-to-paste
 // fix content (title tag, meta description, JSON-LD schema) from the
 // already-computed findings. No new web search needed — cheap, text-only
-// Claude call — so it's free to the visitor as part of the $2 they already
+// Claude call — so it's free to the visitor as part of what they already
 // paid, not a second charge. Requires the same email used at checkout so a
 // guessed id can't pull someone else's report.
 app.post('/api/public/seo-check/:id/fix', async (req, res) => {
@@ -20280,18 +20299,71 @@ function fixOrderPlatformLabel(platform) {
   return 'Custom-built / other';
 }
 
+// POST /api/public/seo-check/:id/access-guide — generates a short, plain-
+// language, one-page guide for how to add hello@brantvale.com as a LIMITED,
+// TEMPORARY user (never full admin/owner) on the visitor's site, matched to
+// the platform we auto-detected. For custom-built sites (no CMS detected),
+// also bundles the ready-to-paste fix sheet, since a generic access guide
+// may not apply and whoever maintains the site may need to paste it in
+// directly instead. Cached on the check row — generated once.
+app.post('/api/public/seo-check/:id/access-guide', async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const { email } = req.body || {};
+  try {
+    const { rows } = await dbPool.query(`SELECT * FROM intakeai_public_seo_checks WHERE id=$1`, [req.params.id]);
+    if (!rows.length) return res.status(404).json({ error: 'Check not found' });
+    const check = rows[0];
+    if (!email || email.toLowerCase() !== check.email.toLowerCase()) {
+      return res.status(403).json({ error: 'Email does not match this check' });
+    }
+    if (check.access_guide) return res.json({ guide: check.access_guide, platform: check.detected_platform, price_cents: fixOrderPriceCents(check.detected_platform) });
+
+    const platform = check.detected_platform || 'custom';
+    const isCustom = platform === 'custom';
+    const report = check.report || {};
+    if (!ANTHROPIC_KEY) return res.status(503).json({ error: 'AI not configured' });
+
+    const prompt = `A visitor just paid for a "fix my website" service on ${fixOrderPlatformLabel(platform)}${isCustom ? ' (no common website builder was detected — likely a custom-built or developer-built site)' : ''}.
+
+Website: ${check.website}
+
+Write a SHORT, ONE-PAGE, completely plain-language guide (no jargon, no abbreviations without explaining them) walking a non-technical person through giving "hello@brantvale.com" LIMITED, TEMPORARY access to their website so we can make three small changes (a page title, a meta description, and one small script tag) — explicitly NOT full admin or owner access, just enough to edit page settings. Name the exact real menu items/buttons as of ${new Date().getFullYear()} for ${fixOrderPlatformLabel(platform)}${isCustom ? '. Since this looks like a custom-built site, explain that if there is no such limited-access option, they should instead forward this to whoever manages their hosting/website and ask them to add hello@brantvale.com with edit-only access, or just paste in the fix content below themselves' : ''}.
+${isCustom ? `
+These are the on-page issues found on their site:
+${JSON.stringify(report.onPageSeo?.issues || [], null, 2)}
+` : ''}
+Respond with ONLY a JSON object, no markdown fences:
+{"steps": ["step 1", "step 2", "..."]${isCustom ? ', "title_tag": "the full <title>...</title> tag text", "meta_description": "the full meta description content, under 160 characters", "schema_json_ld": "a complete <script type=application/ld+json> block with LocalBusiness or Organization schema for this site — valid JSON inside"' : ''}}`;
+
+    let guide;
+    try {
+      const raw = await callWithWebSearch('You write short, plain-language, non-technical access-granting guides and (when needed) real ready-to-paste website fix content — never vague advice.', prompt, 2000);
+      guide = JSON.parse(raw.replace(/```json\s*|```/g, '').trim());
+    } catch (e) {
+      return res.status(500).json({ error: `Access guide generation failed: ${e.message}` });
+    }
+
+    await dbPool.query(`UPDATE intakeai_public_seo_checks SET access_guide=$1 WHERE id=$2`, [JSON.stringify(guide), req.params.id]);
+    res.json({ guide, platform, price_cents: fixOrderPriceCents(platform) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // POST /api/public/seo-check/:id/order-fix — pay us to fix it instead of
 // doing it yourself. $100 for WordPress/Shopify/Squarespace/Wix, $150 for
-// anything else (custom-built sites take more time to work in).
+// anything else (custom-built sites take more time to work in). Price is
+// always based on the platform WE auto-detected on this check (never
+// trusts a client-submitted platform) so it can't be gamed.
 app.post('/api/public/seo-check/:id/order-fix', async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'Service temporarily unavailable' });
-  const { token, name, email, phone, website, platform, access_instructions } = req.body || {};
+  const { token, name, email, phone, website, access_instructions } = req.body || {};
   if (!token)                          return res.status(400).json({ error: 'Payment token required' });
   if (!name || !name.trim())           return res.status(400).json({ error: 'Name is required' });
   if (!email || !email.includes('@'))  return res.status(400).json({ error: 'A valid email is required' });
   if (!phone || !phone.trim())         return res.status(400).json({ error: 'Phone number is required' });
   if (!website || !website.trim())     return res.status(400).json({ error: 'Website URL is required' });
 
+  const { rows: checkRows } = await dbPool.query(`SELECT detected_platform FROM intakeai_public_seo_checks WHERE id=$1`, [req.params.id]);
+  const platform = checkRows[0]?.detected_platform || 'custom';
   const priceCents = fixOrderPriceCents(platform);
 
   let paymentId = null;
@@ -20812,7 +20884,7 @@ ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` :
   <div class="hero">
     <div style="font-size:44px;margin-bottom:10px">🔎</div>
     <h1>Is Your Website Actually Working — Or Just Sitting There?</h1>
-    <p>$2. Real results in under a minute. We check your site, real Google visibility, and whether AI assistants like ChatGPT would even recommend you.</p>
+    <p>$13.99. Real results in under a minute. We check your site, real Google visibility, and whether AI assistants like ChatGPT would even recommend you.</p>
   </div>
 
   <div class="card" id="form-card">
@@ -20827,9 +20899,9 @@ ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` :
     <input id="fArea" placeholder="e.g. personal injury" />
 
     ${hasSquare ? `
-    <div class="price-row"><span>One-time check</span><span>$2.00</span></div>
+    <div class="price-row"><span>One-time check</span><span>$13.99</span></div>
     <div id="card-container"></div>
-    <button class="pay-btn" id="pay-btn" onclick="payAndCheck()">Pay $2 & Check My Site</button>
+    <button class="pay-btn" id="pay-btn" onclick="payAndCheck()">Pay $13.99 & Check My Site</button>
     ` : `
     <div style="margin-top:20px;background:#fef9c3;border-radius:10px;padding:12px 14px;font-size:13px;color:#92400e">
       Payment isn't configured yet — check back soon.
@@ -20853,24 +20925,33 @@ ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` :
     <div class="fixorder-card" id="fixorder-card">
       <h3>Prefer we just do it for you?</h3>
       <p class="sub">We'll make these exact changes on your live website ourselves — no copying, no pasting.</p>
-      <label>Your Name</label>
-      <input id="foName" placeholder="Jane Smith" />
-      <label>Your Phone Number</label>
-      <input id="foPhone" placeholder="(555) 123-4567" />
-      <label>What is your website built with?</label>
-      <select id="foPlatform" onchange="updateFixOrderPrice()">
-        <option value="wordpress">WordPress</option>
-        <option value="shopify">Shopify</option>
-        <option value="squarespace">Squarespace</option>
-        <option value="wix">Wix</option>
-        <option value="other">Custom-built, or I'm not sure</option>
-      </select>
-      <label>How can we access your site to make these changes? <span style="color:#9ca3af;font-weight:400">(a login, or who to contact)</span></label>
-      <textarea id="foAccess" rows="3" placeholder="e.g. your WordPress admin username/password, or the name and email of your web developer"></textarea>
+      <p style="font-size:12px;color:#6b7280;margin-bottom:10px">Detected platform: <strong id="fo-platform-label">—</strong></p>
       <div class="price-row"><span>We fix it for you</span><span id="fo-price">$100.00</span></div>
-      ${hasSquare ? `<div id="card-container-2"></div>
-      <button class="pay-btn" id="fixorder-btn" onclick="submitFixOrder()">Pay &amp; Have Us Fix It</button>` : ''}
+      <button class="pay-btn" id="fixorder-start-btn" onclick="startFixOrder()">Get This Fixed For Me</button>
       <div class="err" id="fo-err"></div>
+
+      <div id="fixorder-guide" style="display:none;margin-top:16px">
+        <h3 style="margin-top:0">How To Give Us Access</h3>
+        <p class="sub" id="fo-guide-sub">Follow these steps to add us as a limited, temporary helper — never a full admin or owner.</p>
+        <ol id="fo-guide-steps" style="padding-left:20px;font-size:13px;color:#111827;line-height:1.6;margin-bottom:14px"></ol>
+
+        <div id="fo-fix-sheet" style="display:none;margin-bottom:14px">
+          <p style="font-size:12px;font-weight:700;color:#111827;margin-bottom:6px">If that kind of limited access isn't available on your site, hand this to whoever manages it instead:</p>
+          <h3>New Title Tag</h3><pre id="fo-p1"></pre><button class="copy" onclick="copyBlock(\\'fo-p1\\')">Copy</button>
+          <h3>New Meta Description</h3><pre id="fo-p2"></pre><button class="copy" onclick="copyBlock(\\'fo-p2\\')">Copy</button>
+          <h3>Schema Code</h3><pre id="fo-p3"></pre><button class="copy" onclick="copyBlock(\\'fo-p3\\')">Copy</button>
+        </div>
+
+        <label>Your Name</label>
+        <input id="foName" placeholder="Jane Smith" />
+        <label>Your Phone Number</label>
+        <input id="foPhone" placeholder="(555) 123-4567" />
+        <label>Tell us what you set up above <span style="color:#9ca3af;font-weight:400">(or who we should contact instead)</span></label>
+        <textarea id="foAccess" rows="3" placeholder="e.g. Invited hello@brantvale.com as an Editor, or contact my web developer at ..."></textarea>
+        ${hasSquare ? `<div id="card-container-2"></div>
+        <button class="pay-btn" id="fixorder-btn" onclick="submitFixOrder()">Confirm &amp; Pay</button>` : ''}
+      </div>
+
       <div class="fixorder-done" id="fixorder-done">
         <div class="big">✅</div>
         <p style="font-size:14px;font-weight:700;color:#111827">Order received!</p>
@@ -20881,7 +20962,12 @@ ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` :
 </div>
 
 <script>
-let payments, cardMethod, checkId, checkEmail, checkWebsite, lastFix, fixOrderPayments, fixOrderCardMethod;
+let payments, cardMethod, checkId, checkEmail, checkWebsite, checkPlatform, lastFix, fixOrderPayments, fixOrderCardMethod;
+const FIXORDER_STANDARD = ['wordpress', 'shopify', 'squarespace', 'wix'];
+const FIXORDER_LABELS = { wordpress: 'WordPress', shopify: 'Shopify', squarespace: 'Squarespace', wix: 'Wix', custom: "Custom-built (no website builder detected)" };
+function fixOrderPriceFor(platform) {
+  return FIXORDER_STANDARD.indexOf(platform) !== -1 ? 10000 : 15000;
+}
 
 function showErr(msg) {
   const el = document.getElementById('err-msg');
@@ -20903,9 +20989,13 @@ function renderResults(d) {
   checkId = d.id;
   checkEmail = d.email || document.getElementById('fEmail').value.trim();
   checkWebsite = d.website || document.getElementById('fWebsite').value.trim();
+  checkPlatform = d.detectedPlatform || 'custom';
   document.getElementById('form-card').style.display = 'none';
   document.getElementById('loading-card').style.display = 'none';
   document.getElementById('results-card').style.display = 'block';
+
+  document.getElementById('fo-platform-label').textContent = FIXORDER_LABELS[checkPlatform] || 'Custom-built (no website builder detected)';
+  document.getElementById('fo-price').textContent = '$' + (fixOrderPriceFor(checkPlatform) / 100).toFixed(2);
 
   const lik = d.aiAssessment?.likelihood || 'Low';
   document.getElementById('likelihood-box').innerHTML =
@@ -20950,7 +21040,7 @@ async function payAndCheck() {
     document.getElementById('form-card').style.display = 'block';
     showErr(e.message);
   }
-  btn.disabled = false; btn.textContent = 'Pay $2 & Check My Site';
+  btn.disabled = false; btn.textContent = 'Pay $13.99 & Check My Site';
 }
 
 async function getFix() {
@@ -21059,17 +21149,49 @@ function downloadFix() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-const FIXORDER_STANDARD = ['wordpress', 'shopify', 'squarespace', 'wix'];
-function updateFixOrderPrice() {
-  const platform = document.getElementById('foPlatform').value;
-  const cents = FIXORDER_STANDARD.indexOf(platform) !== -1 ? 10000 : 15000;
-  document.getElementById('fo-price').textContent = '$' + (cents / 100).toFixed(2);
+async function startFixOrder() {
+  const btn = document.getElementById('fixorder-start-btn');
+  const errEl = document.getElementById('fo-err');
+  errEl.style.display = 'none';
+  btn.disabled = true; btn.textContent = 'Writing your access guide…';
+  try {
+    const r = await fetch('/api/public/seo-check/' + checkId + '/access-guide', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: checkEmail }),
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || 'Could not generate the access guide');
+    const g = data.guide;
+
+    const stepsEl = document.getElementById('fo-guide-steps');
+    stepsEl.innerHTML = '';
+    (g.steps || []).forEach(function (s) {
+      const li = document.createElement('li');
+      li.style.marginBottom = '8px';
+      li.textContent = s;
+      stepsEl.appendChild(li);
+    });
+
+    if (checkPlatform === 'custom' && (g.title_tag || g.schema_json_ld)) {
+      document.getElementById('fo-fix-sheet').style.display = 'block';
+      document.getElementById('fo-p1').textContent = g.title_tag || '';
+      document.getElementById('fo-p2').textContent = g.meta_description || '';
+      document.getElementById('fo-p3').textContent = g.schema_json_ld || '';
+    }
+
+    document.getElementById('fixorder-guide').style.display = 'block';
+    btn.style.display = 'none';
+    document.getElementById('fixorder-guide').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) {
+    errEl.textContent = e.message;
+    errEl.style.display = 'block';
+    btn.disabled = false; btn.textContent = 'Get This Fixed For Me';
+  }
 }
 
 async function submitFixOrder() {
   const name = document.getElementById('foName').value.trim();
   const phone = document.getElementById('foPhone').value.trim();
-  const platform = document.getElementById('foPlatform').value;
   const access_instructions = document.getElementById('foAccess').value.trim();
   const errEl = document.getElementById('fo-err');
   errEl.style.display = 'none';
@@ -21084,22 +21206,18 @@ async function submitFixOrder() {
     if (result.status !== 'OK') throw new Error(result.errors?.[0]?.message || 'Card declined');
     const r = await fetch('/api/public/seo-check/' + checkId + '/order-fix', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: result.token, name, email: checkEmail, phone, website: checkWebsite, platform, access_instructions }),
+      body: JSON.stringify({ token: result.token, name, email: checkEmail, phone, website: checkWebsite, access_instructions }),
     });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || 'Something went wrong');
     document.getElementById('fo-done-email').textContent = checkEmail;
-    ['foName','foPhone','foPlatform','foAccess','fo-price','card-container-2','fixorder-btn'].forEach(function (id) {
-      const el = document.getElementById(id);
-      if (el) el.style.display = 'none';
-    });
-    document.querySelectorAll('#fixorder-card label').forEach(function (l) { l.style.display = 'none'; });
+    document.getElementById('fixorder-guide').style.display = 'none';
     document.querySelector('#fixorder-card .price-row').style.display = 'none';
     document.getElementById('fixorder-done').style.display = 'block';
   } catch (e) {
     errEl.textContent = e.message;
     errEl.style.display = 'block';
-    btn.disabled = false; btn.textContent = 'Pay & Have Us Fix It';
+    btn.disabled = false; btn.textContent = 'Confirm & Pay';
   }
 }
 
