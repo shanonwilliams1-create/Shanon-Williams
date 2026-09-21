@@ -20241,6 +20241,160 @@ Each platform's "steps" must be the REAL menu path in that platform as of ${new 
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── "Fix It For Me" paid service — someone pays us to actually make the ──────
+// website changes instead of doing it themselves. Records are never purged
+// by the retention job (not in LEAD_CHILD_TABLES) — kept permanently for the
+// owner's own tracking and tax records, as requested.
+async function ensureFixOrdersTable() {
+  if (!dbPool) return;
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS intakeai_fix_orders (
+      id                   SERIAL PRIMARY KEY,
+      public_seo_check_id  INTEGER,
+      name                 TEXT NOT NULL,
+      email                TEXT NOT NULL,
+      phone                TEXT NOT NULL,
+      website              TEXT NOT NULL,
+      platform             TEXT NOT NULL,
+      access_instructions  TEXT,
+      price_cents          INTEGER NOT NULL,
+      square_payment_id    TEXT,
+      status               TEXT NOT NULL DEFAULT 'pending',
+      created_at           TIMESTAMPTZ DEFAULT NOW(),
+      completed_at         TIMESTAMPTZ
+    );
+    CREATE INDEX IF NOT EXISTS idx_fix_orders_created ON intakeai_fix_orders(created_at DESC);
+  `);
+}
+
+const FIX_ORDER_STANDARD_PLATFORMS = ['wordpress', 'shopify', 'squarespace', 'wix'];
+function fixOrderPriceCents(platform) {
+  return FIX_ORDER_STANDARD_PLATFORMS.includes((platform || '').toLowerCase().trim()) ? 10000 : 15000;
+}
+function fixOrderPlatformLabel(platform) {
+  const p = (platform || '').toLowerCase().trim();
+  if (p === 'wordpress')   return 'WordPress';
+  if (p === 'shopify')     return 'Shopify';
+  if (p === 'squarespace') return 'Squarespace';
+  if (p === 'wix')         return 'Wix';
+  return 'Custom-built / other';
+}
+
+// POST /api/public/seo-check/:id/order-fix — pay us to fix it instead of
+// doing it yourself. $100 for WordPress/Shopify/Squarespace/Wix, $150 for
+// anything else (custom-built sites take more time to work in).
+app.post('/api/public/seo-check/:id/order-fix', async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'Service temporarily unavailable' });
+  const { token, name, email, phone, website, platform, access_instructions } = req.body || {};
+  if (!token)                          return res.status(400).json({ error: 'Payment token required' });
+  if (!name || !name.trim())           return res.status(400).json({ error: 'Name is required' });
+  if (!email || !email.includes('@'))  return res.status(400).json({ error: 'A valid email is required' });
+  if (!phone || !phone.trim())         return res.status(400).json({ error: 'Phone number is required' });
+  if (!website || !website.trim())     return res.status(400).json({ error: 'Website URL is required' });
+
+  const priceCents = fixOrderPriceCents(platform);
+
+  let paymentId = null;
+  if (SQUARE_TOKEN && SQUARE_LOC_ID) {
+    try {
+      const result = await squarePost('/payments', {
+        idempotency_key:     `fixorder-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+        amount_money:        { amount: priceCents, currency: 'USD' },
+        source_id:           token,
+        location_id:         SQUARE_LOC_ID,
+        buyer_email_address: email,
+        note:                `Website Fix Service — ${website}`,
+        reference_id:        `fixorder-${Date.now()}`,
+      });
+      paymentId = result.payment?.id;
+    } catch (e) {
+      console.error('Fix order payment error:', e.message);
+      return res.status(402).json({ error: e.message || 'Payment failed' });
+    }
+  } else {
+    console.warn('Fix order: Square not configured — running without charging');
+  }
+
+  try {
+    const encryptedAccess = access_instructions ? vaultEncrypt(access_instructions) : null;
+    const { rows: saved } = await dbPool.query(
+      `INSERT INTO intakeai_fix_orders
+         (public_seo_check_id, name, email, phone, website, platform, access_instructions, price_cents, square_payment_id, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending') RETURNING id, created_at`,
+      [req.params.id || null, name.trim(), email.trim(), phone.trim(), website.trim(), (platform || 'other').toLowerCase(), encryptedAccess, priceCents, paymentId]
+    );
+
+    const priceStr = '$' + (priceCents / 100).toFixed(0);
+    const notifyText = `New Fix-It-For-Me order — ${priceStr}\n\nName: ${name}\nEmail: ${email}\nPhone: ${phone}\nWebsite: ${website}\nPlatform: ${fixOrderPlatformLabel(platform)}\n\nCheck the Fix Orders dashboard for access instructions.`;
+    if (NOTIFY_EMAIL && emailConfigured()) {
+      sendNotification(NOTIFY_EMAIL, `🛠️ New Fix-It-For-Me order (${priceStr}) — ${name}`, notifyText).catch(() => {});
+    }
+    if (OWNER_PHONE) {
+      sendSMS(OWNER_PHONE, notifyText.slice(0, 300)).catch(() => {});
+    }
+
+    res.json({ id: saved[0].id, created_at: saved[0].created_at, price_cents: priceCents });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/admin/fix-orders — owner-only, the permanent orders dashboard
+app.get('/api/admin/fix-orders', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { rows } = await dbPool.query(
+      `SELECT * FROM intakeai_fix_orders ORDER BY created_at DESC LIMIT 500`
+    );
+    const orders = rows.map(r => ({
+      id: r.id,
+      name: r.name,
+      email: r.email,
+      phone: r.phone,
+      website: r.website,
+      platform: fixOrderPlatformLabel(r.platform),
+      access_instructions: r.access_instructions ? vaultDecrypt(r.access_instructions) : '',
+      price_cents: r.price_cents,
+      status: r.status,
+      created_at: r.created_at,
+      completed_at: r.completed_at,
+    }));
+    res.json({ orders });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// PATCH /api/admin/fix-orders/:id — owner-only, update status. Marking
+// 'completed' auto-emails the customer from a Brantvale address.
+app.patch('/api/admin/fix-orders/:id', requireAttorneyAuth, requireOwner, async (req, res) => {
+  if (!dbPool) return res.status(503).json({ error: 'No database' });
+  const { status } = req.body || {};
+  if (!['pending', 'in_progress', 'completed'].includes(status)) {
+    return res.status(400).json({ error: 'Invalid status' });
+  }
+  try {
+    const { rows } = await dbPool.query(`SELECT * FROM intakeai_fix_orders WHERE id=$1`, [req.params.id]);
+    if (!rows.length) return res.status(404).json({ error: 'Order not found' });
+    const order = rows[0];
+
+    const completedAt = status === 'completed' ? new Date() : order.completed_at;
+    await dbPool.query(
+      `UPDATE intakeai_fix_orders SET status=$1, completed_at=$2 WHERE id=$3`,
+      [status, completedAt, req.params.id]
+    );
+
+    if (status === 'completed' && order.status !== 'completed') {
+      const html = `<div style="font-family:sans-serif;max-width:480px;margin:0 auto">
+        <h2 style="color:#111827">Your website fixes are done! ✅</h2>
+        <p>Hi ${order.name},</p>
+        <p>The changes to <strong>${order.website}</strong> are complete — the title tag, meta description, and schema code we discussed have all been put in place.</p>
+        <p>If anything looks off or you have questions, just reply to this email.</p>
+        <p>— The Brantvale Team</p>
+      </div>`;
+      sendHtmlEmail(order.email, 'Your website fixes are done ✅', html, `Hi ${order.name}, the changes to ${order.website} are complete. — Brantvale`).catch(() => {});
+    }
+
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // GET /api/admin/marketing/public-checks — owner-only lead list from the
 // public $2 checker
 app.get('/api/admin/marketing/public-checks', requireAttorneyAuth, requireOwner, async (req, res) => {
@@ -20606,7 +20760,7 @@ ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` :
   .price-row{background:#f5f3ff;border-radius:12px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;margin-top:18px}
   .price-row span:first-child{font-size:13px;color:#6b7280}
   .price-row span:last-child{font-size:22px;font-weight:800;color:#7c3aed}
-  #card-container{min-height:90px;border:1.5px solid #e5e7eb;border-radius:10px;padding:12px;background:#fafafa;margin-top:14px}
+  #card-container,#card-container-2{min-height:90px;border:1.5px solid #e5e7eb;border-radius:10px;padding:12px;background:#fafafa;margin-top:14px}
   .pay-btn{margin-top:16px;width:100%;background:#7c3aed;color:#fff;border:none;border-radius:12px;padding:14px;font-size:15px;font-weight:700;cursor:pointer;transition:background .15s}
   .pay-btn:hover{background:#6d28d9}
   .pay-btn:disabled{background:#c4b5fd;cursor:default}
@@ -20643,6 +20797,14 @@ ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` :
   .platform-tab.active{background:#111827;color:#fff}
   .platform-steps ol{padding-left:20px}
   .platform-steps li{font-size:13px;color:#111827;margin-bottom:10px;line-height:1.5}
+  select,textarea{width:100%;border:1.5px solid #e5e7eb;border-radius:10px;padding:10px 14px;font-size:14px;color:#111827;outline:none;font-family:inherit;background:#fafafa}
+  select:focus,textarea:focus{border-color:#7c3aed;background:#fff}
+  textarea{resize:vertical}
+  .fixorder-card{background:#fff;border:2px solid #7c3aed;border-radius:16px;padding:20px;margin-top:18px}
+  .fixorder-card h3{font-size:15px;font-weight:800;color:#111827;margin-bottom:4px}
+  .fixorder-card .sub{font-size:13px;color:#6b7280;margin-bottom:14px}
+  .fixorder-done{display:none;text-align:center;padding:10px}
+  .fixorder-done .big{font-size:32px;margin-bottom:8px}
 </style>
 </head>
 <body>
@@ -20687,11 +20849,39 @@ ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` :
     <div class="checklist" id="checklist-box"></div>
     <button class="fix-btn" id="fix-btn" onclick="getFix()">✨ Yes — Show Me The Fix (free, included)</button>
     <div class="fix-box" id="fix-box"></div>
+
+    <div class="fixorder-card" id="fixorder-card">
+      <h3>Prefer we just do it for you?</h3>
+      <p class="sub">We'll make these exact changes on your live website ourselves — no copying, no pasting.</p>
+      <label>Your Name</label>
+      <input id="foName" placeholder="Jane Smith" />
+      <label>Your Phone Number</label>
+      <input id="foPhone" placeholder="(555) 123-4567" />
+      <label>What is your website built with?</label>
+      <select id="foPlatform" onchange="updateFixOrderPrice()">
+        <option value="wordpress">WordPress</option>
+        <option value="shopify">Shopify</option>
+        <option value="squarespace">Squarespace</option>
+        <option value="wix">Wix</option>
+        <option value="other">Custom-built, or I'm not sure</option>
+      </select>
+      <label>How can we access your site to make these changes? <span style="color:#9ca3af;font-weight:400">(a login, or who to contact)</span></label>
+      <textarea id="foAccess" rows="3" placeholder="e.g. your WordPress admin username/password, or the name and email of your web developer"></textarea>
+      <div class="price-row"><span>We fix it for you</span><span id="fo-price">$100.00</span></div>
+      ${hasSquare ? `<div id="card-container-2"></div>
+      <button class="pay-btn" id="fixorder-btn" onclick="submitFixOrder()">Pay &amp; Have Us Fix It</button>` : ''}
+      <div class="err" id="fo-err"></div>
+      <div class="fixorder-done" id="fixorder-done">
+        <div class="big">✅</div>
+        <p style="font-size:14px;font-weight:700;color:#111827">Order received!</p>
+        <p style="font-size:13px;color:#6b7280;margin-top:4px">We'll email you at <span id="fo-done-email"></span> once your site is fixed.</p>
+      </div>
+    </div>
   </div>
 </div>
 
 <script>
-let payments, cardMethod, checkId, checkEmail, lastFix;
+let payments, cardMethod, checkId, checkEmail, checkWebsite, lastFix, fixOrderPayments, fixOrderCardMethod;
 
 function showErr(msg) {
   const el = document.getElementById('err-msg');
@@ -20712,6 +20902,7 @@ function getFormData() {
 function renderResults(d) {
   checkId = d.id;
   checkEmail = d.email || document.getElementById('fEmail').value.trim();
+  checkWebsite = d.website || document.getElementById('fWebsite').value.trim();
   document.getElementById('form-card').style.display = 'none';
   document.getElementById('loading-card').style.display = 'none';
   document.getElementById('results-card').style.display = 'block';
@@ -20868,6 +21059,50 @@ function downloadFix() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+const FIXORDER_STANDARD = ['wordpress', 'shopify', 'squarespace', 'wix'];
+function updateFixOrderPrice() {
+  const platform = document.getElementById('foPlatform').value;
+  const cents = FIXORDER_STANDARD.indexOf(platform) !== -1 ? 10000 : 15000;
+  document.getElementById('fo-price').textContent = '$' + (cents / 100).toFixed(2);
+}
+
+async function submitFixOrder() {
+  const name = document.getElementById('foName').value.trim();
+  const phone = document.getElementById('foPhone').value.trim();
+  const platform = document.getElementById('foPlatform').value;
+  const access_instructions = document.getElementById('foAccess').value.trim();
+  const errEl = document.getElementById('fo-err');
+  errEl.style.display = 'none';
+  if (!name)  { errEl.textContent = 'Enter your name.'; errEl.style.display = 'block'; return; }
+  if (!phone) { errEl.textContent = 'Enter your phone number.'; errEl.style.display = 'block'; return; }
+  if (!fixOrderCardMethod) { errEl.textContent = 'Payment form is still loading — try again in a moment.'; errEl.style.display = 'block'; return; }
+
+  const btn = document.getElementById('fixorder-btn');
+  btn.disabled = true; btn.textContent = 'Processing…';
+  try {
+    const result = await fixOrderCardMethod.tokenize();
+    if (result.status !== 'OK') throw new Error(result.errors?.[0]?.message || 'Card declined');
+    const r = await fetch('/api/public/seo-check/' + checkId + '/order-fix', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: result.token, name, email: checkEmail, phone, website: checkWebsite, platform, access_instructions }),
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || 'Something went wrong');
+    document.getElementById('fo-done-email').textContent = checkEmail;
+    ['foName','foPhone','foPlatform','foAccess','fo-price','card-container-2','fixorder-btn'].forEach(function (id) {
+      const el = document.getElementById(id);
+      if (el) el.style.display = 'none';
+    });
+    document.querySelectorAll('#fixorder-card label').forEach(function (l) { l.style.display = 'none'; });
+    document.querySelector('#fixorder-card .price-row').style.display = 'none';
+    document.getElementById('fixorder-done').style.display = 'block';
+  } catch (e) {
+    errEl.textContent = e.message;
+    errEl.style.display = 'block';
+    btn.disabled = false; btn.textContent = 'Pay & Have Us Fix It';
+  }
+}
+
 async function initSquare() {
   if (!${hasSquare ? 'true' : 'false'} || !window.Square) return;
   try {
@@ -20875,6 +21110,11 @@ async function initSquare() {
     cardMethod = await payments.card();
     await cardMethod.attach('#card-container');
   } catch (e) { console.error('Square init error:', e); }
+  try {
+    fixOrderPayments = window.Square.payments('${sqAppId}', '${sqLocId}');
+    fixOrderCardMethod = await fixOrderPayments.card();
+    await fixOrderCardMethod.attach('#card-container-2');
+  } catch (e) { console.error('Square fix-order init error:', e); }
 }
 initSquare();
 </script>
@@ -36561,6 +36801,7 @@ httpServer.listen(PORT, () => {
     .then(() => ensureAdSpendTable())
     .then(() => ensureSeoAuditTable())
     .then(() => ensurePublicSeoCheckTable())
+    .then(() => ensureFixOrdersTable())
     .then(() => ensureEvidenceTable())
     .then(() => ensureIntakeScriptsTable())
     .then(() => ensureProBonoTables())

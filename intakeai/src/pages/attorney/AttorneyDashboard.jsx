@@ -513,6 +513,12 @@ export default function AttorneyDashboard() {
   const [fleetRoamQR, setFleetRoamQR]             = useState({});  // clientId → { roamUrl, qrUrl }
   const [fleetRoamOpen, setFleetRoamOpen]         = useState(null); // clientId with QR panel open
 
+  // Fix Orders — owner-only "we fix it for you" purchase dashboard
+  const [fixOrders, setFixOrders]                 = useState([]);
+  const [fixOrdersFetched, setFixOrdersFetched]   = useState(false);
+  const [fixOrdersLoading, setFixOrdersLoading]   = useState(false);
+  const [fixOrderUpdating, setFixOrderUpdating]   = useState(null); // order id being updated
+
   // Intelligence Engine
   const [intelligenceView, setIntelligenceView]   = useState('rules'); // 'rules' | 'queue' | 'log'
   const [firmRules, setFirmRules]                 = useState([]);
@@ -1348,6 +1354,30 @@ export default function AttorneyDashboard() {
       setFleetFetched(true);
     } catch { /* ignore */ } finally { setFleetLoading(false); }
   }, []);
+
+  const fetchFixOrders = useCallback(async () => {
+    setFixOrdersLoading(true);
+    try {
+      const res = await fetch('/api/admin/fix-orders', { credentials: 'include' });
+      const data = await res.json();
+      setFixOrders(data.orders || []);
+      setFixOrdersFetched(true);
+    } catch { /* ignore */ } finally { setFixOrdersLoading(false); }
+  }, []);
+
+  const updateFixOrderStatus = async (id, status) => {
+    setFixOrderUpdating(id);
+    try {
+      const res = await fetch(`/api/admin/fix-orders/${id}`, {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      if (res.ok) {
+        setFixOrders(prev => prev.map(o => o.id === id ? { ...o, status, completed_at: status === 'completed' ? new Date().toISOString() : o.completed_at } : o));
+      }
+    } catch { /* ignore */ } finally { setFixOrderUpdating(null); }
+  };
 
   const fetchVoicemails = useCallback(async () => {
     try {
@@ -4935,6 +4965,7 @@ export default function AttorneyDashboard() {
     if (tab === 'connectors' && !effectiveIsOwner) fetchAttMktEnabled();
     if (tab === 'connectors' && attMktEnabled && !attMktReport) fetchAttMktReport();
     if (tab === 'fleet'    && !fleetFetched)         fetchFleet();
+    if (tab === 'fixorders' && !fixOrdersFetched)    fetchFixOrders();
     if (tab === 'audit'    && !auditFetched)          fetchAudit();
     if (tab === 'audit'    && !activeFetched)         fetchActiveCases();
     if (tab === 'outreach' && !emailHistoryFetched)  { fetchEmailHistory(); fetchEmailContacts(); }
@@ -5308,6 +5339,7 @@ export default function AttorneyDashboard() {
                 { id: 'audit',      label: '🔍 Case Audit', badge: auditCounts.high },
                 { id: 'intelligence', label: '⚡ Intelligence', badge: pendingCount },
                 ...(effectiveIsOwner ? [{ id: 'fleet', label: '🤖 Bot Fleet' }] : []),
+                ...(effectiveIsOwner ? [{ id: 'fixorders', label: '🛠️ Fix Orders' }] : []),
                 { id: 'billing',    label: 'Billing' },
                 { id: 'custom',     label: '💬 Custom' },
                 { id: 'probono',    label: '⚖️ Pro Bono' },
@@ -7823,6 +7855,121 @@ export default function AttorneyDashboard() {
                   );
                 })}
               </div>
+            )}
+          </div>
+          );
+        })()}
+
+        {/* ── Fix Orders — "we fix it for you" purchase dashboard ── */}
+        {tab === 'fixorders' && (() => {
+          if (!effectiveIsOwner) {
+            return (
+              <div className="max-w-md mx-auto text-center py-20">
+                <div className="text-5xl mb-4">🛠️</div>
+                <h2 className="text-lg font-bold text-gray-900 mb-2">Fix Orders — Coming Soon</h2>
+                <p className="text-sm text-gray-500">We're still building this one out. It'll be ready soon.</p>
+              </div>
+            );
+          }
+          const statusStyle = {
+            pending:     'bg-amber-100 text-amber-700',
+            in_progress: 'bg-blue-100 text-blue-700',
+            completed:   'bg-green-100 text-green-700',
+          };
+          const statusLabel = { pending: 'Pending', in_progress: 'In Progress', completed: 'Completed' };
+          return (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-bold text-gray-900">🛠️ Fix Orders</h2>
+                <p className="text-sm text-gray-500">Everyone who paid for the "fix it for me" website service — kept permanently for your records.</p>
+              </div>
+              <button onClick={fetchFixOrders}
+                className="flex items-center gap-1.5 text-xs text-gray-400 hover:text-gray-600 transition-colors">
+                <RefreshCw size={12} /> Refresh
+              </button>
+            </div>
+
+            {fixOrdersLoading && <p className="text-sm text-gray-400">Loading…</p>}
+
+            {!fixOrdersLoading && fixOrders.length === 0 && (
+              <div className="text-center py-16 text-gray-400 text-sm">No orders yet.</div>
+            )}
+
+            {!fixOrdersLoading && fixOrders.length > 0 && (
+              <div className="overflow-x-auto bg-white rounded-xl border border-gray-200">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-gray-100 text-left text-xs text-gray-400 uppercase">
+                      <th className="px-4 py-3">Customer</th>
+                      <th className="px-4 py-3">Website</th>
+                      <th className="px-4 py-3">Platform</th>
+                      <th className="px-4 py-3">Price</th>
+                      <th className="px-4 py-3">Ordered</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3"></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {fixOrders.map(o => (
+                      <tr key={o.id} className="border-b border-gray-50 last:border-0 align-top">
+                        <td className="px-4 py-3">
+                          <p className="font-semibold text-gray-900">{o.name}</p>
+                          <p className="text-xs text-gray-400">{o.email}</p>
+                          <p className="text-xs text-gray-400">{o.phone}</p>
+                        </td>
+                        <td className="px-4 py-3 text-gray-700 max-w-[180px] truncate">{o.website}</td>
+                        <td className="px-4 py-3 text-gray-700">{o.platform}</td>
+                        <td className="px-4 py-3 text-gray-700">${(o.price_cents / 100).toFixed(2)}</td>
+                        <td className="px-4 py-3 text-gray-500 text-xs">
+                          {new Date(o.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className={`px-2 py-1 rounded-full text-xs font-semibold ${statusStyle[o.status] || 'bg-gray-100 text-gray-600'}`}>
+                            {statusLabel[o.status] || o.status}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3">
+                          {o.status !== 'completed' ? (
+                            <div className="flex gap-1.5">
+                              {o.status === 'pending' && (
+                                <button onClick={() => updateFixOrderStatus(o.id, 'in_progress')}
+                                  disabled={fixOrderUpdating === o.id}
+                                  className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 disabled:opacity-50">
+                                  Start
+                                </button>
+                              )}
+                              <button onClick={() => updateFixOrderStatus(o.id, 'completed')}
+                                disabled={fixOrderUpdating === o.id}
+                                className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-green-50 text-green-700 hover:bg-green-100 disabled:opacity-50">
+                                {fixOrderUpdating === o.id ? '…' : 'Mark Completed'}
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-xs text-gray-400">
+                              Done {o.completed_at ? new Date(o.completed_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {!fixOrdersLoading && fixOrders.length > 0 && (
+              <details className="bg-gray-50 rounded-xl border border-gray-200 p-4">
+                <summary className="text-sm font-semibold text-gray-700 cursor-pointer">Site access instructions (click to expand)</summary>
+                <div className="mt-3 space-y-3">
+                  {fixOrders.map(o => o.access_instructions ? (
+                    <div key={o.id} className="text-xs">
+                      <p className="font-semibold text-gray-700">{o.name} — {o.website}</p>
+                      <p className="text-gray-500 whitespace-pre-wrap">{o.access_instructions}</p>
+                    </div>
+                  ) : null)}
+                </div>
+              </details>
             )}
           </div>
           );
