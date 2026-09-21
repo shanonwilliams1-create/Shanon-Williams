@@ -12943,9 +12943,10 @@ app.post('/api/admin/cnam-setup', async (req, res) => {
     });
     step.assignBusinessProfile = await a2Res.json();
 
-    // 4. Submit for Twilio review
+    // 4. Submit for Twilio review — PolicySid must be repeated here too.
     const evalRes = await fetch(`https://trusthub.twilio.com/v1/TrustProducts/${tp.sid}/Evaluations`, {
-      method: 'POST', headers: { Authorization: `Basic ${auth}` },
+      method: 'POST', headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ PolicySid: CNAM_POLICY_SID }),
     });
     step.evaluation = await evalRes.json();
 
@@ -12953,6 +12954,28 @@ app.post('/api/admin/cnam-setup', async (req, res) => {
   } catch (e) {
     res.status(500).json({ error: e.message, step });
   }
+});
+
+// ONE-TIME — POST /api/admin/cnam-evaluate?key=ADMIN_KEY&sid=BU...
+// Submits an already-built Trust Product for Twilio review (the Evaluations
+// endpoint needs PolicySid repeated in its own body, unlike the other Trust
+// Hub POSTs). Remove once run.
+app.post('/api/admin/cnam-evaluate', async (req, res) => {
+  const adminKey = process.env.ADMIN_KEY || `setup-${(SQUARE_APP_ID || 'sq').slice(-8)}`;
+  if (!req.query.key || req.query.key !== adminKey) {
+    return res.status(403).json({ error: `Forbidden — pass ?key=ADMIN_KEY (your key ends with: ...${adminKey.slice(-6)})` });
+  }
+  if (!TWILIO_SID || !TWILIO_TOKEN) return res.status(503).json({ error: 'Twilio not configured' });
+  if (!req.query.sid) return res.status(400).json({ error: 'Pass ?sid=<TrustProductSid>' });
+  const auth = Buffer.from(`${TWILIO_SID}:${TWILIO_TOKEN}`).toString('base64');
+  const CNAM_POLICY_SID = 'RNf3db3cd1fe25fcfd3c3ded065c8fea53';
+  try {
+    const evalRes = await fetch(`https://trusthub.twilio.com/v1/TrustProducts/${req.query.sid}/Evaluations`, {
+      method: 'POST', headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ PolicySid: CNAM_POLICY_SID }),
+    });
+    res.json(await evalRes.json());
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 // GET /api/admin/login-link?email=EMAIL&key=ADMIN_KEY
