@@ -12855,6 +12855,16 @@ app.get('/api/admin/trusthub-diag', async (req, res) => {
     } catch (e) { out.entityAssignmentsError = e.message; }
   }
 
+  // ?allpolicies=1 — list every policy Twilio exposes on this account, to
+  // find the CNAM one's SID (not discoverable any other way pre-registration).
+  if (req.query.allpolicies) {
+    try {
+      const r = await fetch('https://trusthub.twilio.com/v1/Policies', { headers: { Authorization: `Basic ${auth}` } });
+      const data = await r.json();
+      out.allPolicies = (data.results || []).map(p => ({ sid: p.sid, friendly_name: p.friendly_name }));
+    } catch (e) { out.allPoliciesError = e.message; }
+  }
+
   res.json(out);
 });
 
