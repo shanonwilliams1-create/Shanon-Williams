@@ -104,7 +104,7 @@ export default function PageNav({ current = '' }) {
           <div className="flex items-center gap-3">
             <div id="google_translate_element" className="hidden sm:block" />
             <a href="tel:+15126768893" className="hidden sm:block text-xs text-gray-500 hover:text-white transition-colors">(512) 676-8893</a>
-            <a href="/pricing"
+            <a href="/contact?subject=Free%20Consultation"
                className="hidden md:flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-lg transition-colors">
               Free Consultation
             </a>
@@ -127,7 +127,7 @@ export default function PageNav({ current = '' }) {
               </a>
             ))}
             <div className="pt-2">
-              <a href="/pricing" onClick={() => setOpen(false)}
+              <a href="/contact?subject=Free%20Consultation" onClick={() => setOpen(false)}
                  className="w-full py-3 rounded-xl text-sm font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 transition-colors text-center block">
                 Free Consultation
               </a>

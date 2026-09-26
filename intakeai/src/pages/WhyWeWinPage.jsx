@@ -129,7 +129,7 @@ export default function WhyWeWinPage() {
         <div className="max-w-xl mx-auto">
           <h2 className="text-3xl font-black mb-4">See it for your firm</h2>
           <p className="text-gray-400 mb-8">Free consultation. We'll show you exactly what Brantvale would catch that you're missing today.</p>
-          <a href="/pricing"
+          <a href="/contact?subject=Free%20Consultation"
              className="inline-flex items-center gap-2 px-8 py-4 font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl transition-colors">
             Book a Free Consultation →
           </a>

@@ -151,7 +151,7 @@ export default function HowItWorksPage() {
         <div className="max-w-xl mx-auto">
           <h2 className="text-3xl font-black mb-4">Ready to get started?</h2>
           <p className="text-gray-400 mb-8">The consultation is free. The conversation takes 30 minutes. The results last.</p>
-          <a href="/pricing"
+          <a href="/contact?subject=Free%20Consultation"
              className="inline-flex items-center gap-2 px-8 py-4 font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl transition-colors">
             Book Your Free Consultation →
           </a>
