@@ -142,7 +142,7 @@ export default function AttorneyLogin() {
         </div>
 
         <p className="text-center text-xs text-gray-400 mt-4">
-          Need help? <a href="mailto:hello@brantvale.com" className="text-violet-500">hello@brantvale.com</a>
+          Need help? <a href="/contact" className="text-violet-500">hello@brantvale.com</a>
         </p>
       </div>
     </div>

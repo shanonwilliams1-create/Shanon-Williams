@@ -102,7 +102,7 @@ export default function DemoPage() {
           <div className="flex gap-4 text-xs text-gray-600">
             <a href="tel:+15126768893" className="hover:text-white">(512) 676-8893</a>
             <a href="tel:+18445265845" className="hover:text-white">(844) 526-5845</a>
-            <a href="mailto:hello@brantvale.com" className="hover:text-white">hello@brantvale.com</a>
+            <a href="/contact" className="hover:text-white">hello@brantvale.com</a>
           </div>
         </div>
       </footer>

@@ -1342,31 +1342,45 @@ function parseOnboardInput(step, input, session) {
   }
 }
 
-// Specialty Sourcing contact form — emails the request to NOTIFY_EMAIL.
-app.post('/api/sourcing/request', chatRateLimit, async (req, res) => {
+// Public website forms (Contact page, Specialty Sourcing) — email the
+// submission to NOTIFY_EMAIL. Replaces mailto: links, which do nothing for
+// visitors without a desktop mail client.
+async function emailWebsiteForm(req, res, { heading, subject, required, fields }) {
   const clip = (v, n) => String(v || '').trim().slice(0, n);
-  const name    = clip(req.body?.name, 120);
-  const email   = clip(req.body?.email, 200);
-  const phone   = clip(req.body?.phone, 40);
-  const item    = clip(req.body?.item, 200);
-  const details = clip(req.body?.details, 5000);
   if (req.body?.website) return res.json({ ok: true }); // honeypot — silently drop bots
-  if (!name || !item || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return res.status(400).json({ error: 'Please include your name, a valid email, and what you are looking for.' });
+  const name  = clip(req.body?.name, 120);
+  const email = clip(req.body?.email, 200);
+  const extra = fields.map(([key, label, max]) => [label, clip(req.body?.[key], max)]);
+  const missing = required.some(key => !clip(req.body?.[key], 1));
+  if (!name || missing || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ error: 'Please fill in the required fields with a valid email.' });
   }
-  if (!emailConfigured()) return res.status(503).json({ error: 'Email is not configured on the server.' });
+  if (!emailConfigured()) return res.status(503).json({ error: 'Email is not configured on the server. Please call (512) 676-8893.' });
 
-  const rows = [['Name', name], ['Email', email], ['Phone', phone], ['Looking for', item], ['Details', details]]
-    .filter(([, v]) => v);
-  const html = `<h2 style="font-family:sans-serif">New Specialty Sourcing Request</h2>
+  const rows = [['Name', name], ['Email', email], ...extra].filter(([, v]) => v);
+  const html = `<h2 style="font-family:sans-serif">${escapeHtml(heading)}</h2>
     <table style="font-family:sans-serif;font-size:14px">${rows.map(([k, v]) =>
       `<tr><td style="padding:6px 12px 6px 0;font-weight:600;vertical-align:top">${k}</td><td style="padding:6px 0;white-space:pre-wrap">${escapeHtml(v)}</td></tr>`).join('')}</table>`;
   const text = rows.map(([k, v]) => `${k}: ${v}`).join('\n');
 
-  const sent = await sendHtmlEmail(NOTIFY_EMAIL, `Sourcing Request: ${item}`, html, text);
-  if (!sent) return res.status(502).json({ error: 'We could not send your request. Please email hello@brantvale.com directly.' });
+  const sent = await sendHtmlEmail(NOTIFY_EMAIL, subject(req.body, name), html, text);
+  if (!sent) return res.status(502).json({ error: 'We could not send your message. Please call (512) 676-8893.' });
   res.json({ ok: true });
-});
+}
+
+app.post('/api/sourcing/request', chatRateLimit, (req, res) => emailWebsiteForm(req, res, {
+  heading:  'New Specialty Sourcing Request',
+  subject:  b => `Sourcing Request: ${String(b.item || '').trim().slice(0, 120)}`,
+  required: ['item'],
+  fields:   [['phone', 'Phone', 40], ['item', 'Looking for', 200], ['details', 'Details', 5000]],
+}));
+
+app.post('/api/contact', chatRateLimit, (req, res) => emailWebsiteForm(req, res, {
+  heading:  'New Website Contact Message',
+  subject:  (b, name) => `${String(b.subject || 'Website Contact').trim().slice(0, 120)} — ${name}`,
+  required: ['message'],
+  fields:   [['phone', 'Phone', 40], ['company', 'Firm / Company', 200], ['subject', 'Topic', 120], ['message', 'Message', 5000]],
+}));
 
 app.post('/api/intake/sales/start', async (req, res) => {
   const id   = uid();

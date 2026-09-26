@@ -759,7 +759,7 @@ function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl, provisionedN
                 <p>✓ Confirmation email sent to <strong>{data.attorneys[0]?.email}</strong>.</p>
                 <p>✓ A member of our team will reach out within <strong>2 business days</strong> to schedule your custom onboarding call.</p>
                 <p>✓ We'll build your intake flow, configure per-seat bots for each attorney, and test end-to-end before go-live.</p>
-                <p className="text-xs text-gray-400 mt-2">Questions? <a href="mailto:hello@brantvale.com" className="text-violet-600">hello@brantvale.com</a> — we're here.</p>
+                <p className="text-xs text-gray-400 mt-2">Questions? <a href="/contact" className="text-violet-600">hello@brantvale.com</a> — we're here.</p>
               </div>
             </div>
           )}
@@ -769,7 +769,7 @@ function DoneScreenManaged({ plan, data, webhookUrl, statusPageUrl, provisionedN
               Go to your dashboard <ChevronRight size={15} />
             </a>
             <p className="text-xs text-gray-400 mt-3">
-              Questions? <a href="mailto:hello@brantvale.com" className="text-violet-600">hello@brantvale.com</a> · We reply same day.
+              Questions? <a href="/contact" className="text-violet-600">hello@brantvale.com</a> · We reply same day.
             </p>
           </div>
         </div>
@@ -1127,7 +1127,7 @@ export default function OnboardingPage() {
         </div>
 
         <p className="text-center text-xs text-gray-400 mt-6">
-          Questions? Email us at <a href="mailto:hello@brantvale.com" className="text-violet-500">hello@brantvale.com</a>
+          Questions? Email us at <a href="/contact" className="text-violet-500">hello@brantvale.com</a>
         </p>
       </div>
     </div>

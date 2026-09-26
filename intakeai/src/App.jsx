@@ -24,6 +24,7 @@ import StickerStorePage from './pages/StickerStorePage.jsx';
 import MaxPage from './pages/MaxPage.jsx';
 import PracticeAreaPage from './pages/PracticeAreaPage.jsx';
 import SpecialtySourcingPage from './pages/SpecialtySourcingPage.jsx';
+import ContactPage from './pages/ContactPage.jsx';
 
 export default function App() {
   return (
@@ -49,6 +50,7 @@ export default function App() {
         <Route path="/employment"       element={<PracticeAreaPage slug="employment" />} />
         <Route path="/bankruptcy"       element={<PracticeAreaPage slug="bankruptcy" />} />
         <Route path="/specialty-sourcing" element={<SpecialtySourcingPage />} />
+        <Route path="/contact"        element={<ContactPage />} />
         <Route path="/admin"         element={<ProspectTracker />} />
         <Route path="/onboarding"     element={<OnboardingPage />} />
         <Route path="/schedule"       element={<SchedulePage />} />

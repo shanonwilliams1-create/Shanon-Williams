@@ -6084,7 +6084,7 @@ export default function AttorneyDashboard() {
                     <p className="text-2xl font-extrabold text-white">$750<span className="text-slate-400 font-normal text-sm">/mo</span></p>
                     <p className="text-xs text-slate-500 mb-3">4-month commitment</p>
                     <button
-                      onClick={() => window.open('mailto:hello@brantvale.com?subject=Marketing%20Analytics%20Add-on', '_blank')}
+                      onClick={() => window.open('/contact?subject=Marketing%20Analytics%20Add-on', '_blank')}
                       className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-colors">
                       Request This Add-on
                     </button>
@@ -8343,7 +8343,7 @@ export default function AttorneyDashboard() {
                               <div className="text-xs font-semibold text-violet-600 py-1.5 text-center">Current plan</div>
                             ) : (
                               <button
-                                onClick={() => window.open(`mailto:hello@brantvale.com?subject=${encodeURIComponent(`Plan Inquiry — ${p.name}`)}`, '_blank')}
+                                onClick={() => window.open(`/contact?subject=${encodeURIComponent(`Plan Inquiry — ${p.name}`)}`, '_blank')}
                                 className="w-full py-1.5 text-xs font-semibold rounded-lg bg-violet-600 text-white hover:bg-violet-700 transition-colors">
                                 Contact us
                               </button>
@@ -8359,7 +8359,7 @@ export default function AttorneyDashboard() {
                             <p className="text-xs text-gray-400">{p.tagline}</p>
                           </div>
                           <button
-                            onClick={() => window.open('mailto:hello@brantvale.com?subject=Enterprise%20Inquiry', '_blank')}
+                            onClick={() => window.open('/contact?subject=Enterprise%20Inquiry', '_blank')}
                             className="px-4 py-2 text-xs font-semibold rounded-lg bg-gray-900 text-white hover:bg-gray-700 transition-colors">
                             Contact Sales
                           </button>

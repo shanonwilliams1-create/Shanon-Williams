@@ -154,7 +154,7 @@ export default function SpecialtySourcingPage() {
         <div className="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
           <span className="font-bold text-white">Brantvale</span>
           <p className="text-xs text-gray-600">© {new Date().getFullYear()} Brantvale. All rights reserved.</p>
-          <a href="mailto:hello@brantvale.com" className="text-xs text-gray-600 hover:text-white transition-colors">hello@brantvale.com</a>
+          <a href="/contact" className="text-xs text-gray-600 hover:text-white transition-colors">hello@brantvale.com</a>
         </div>
       </footer>
 

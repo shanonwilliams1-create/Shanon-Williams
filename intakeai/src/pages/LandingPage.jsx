@@ -178,7 +178,7 @@ export default function LandingPage() {
           <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-4">Get Started</p>
           <h2 className="text-3xl sm:text-4xl font-black tracking-tight mb-4">Book Your Free Consultation</h2>
           <p className="text-gray-400 text-lg mb-10">Tell us about your firm and we'll show you exactly how Brantvale would handle your calls and chats. Free, no obligation, no tech knowledge required.</p>
-          <a href="mailto:hello@brantvale.com"
+          <a href="/contact?subject=Free%20Consultation"
              className="inline-flex items-center gap-2 px-8 py-4 text-base font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl transition-colors shadow-lg shadow-cyan-900/30">
             Book My Free Consultation →
           </a>
@@ -203,7 +203,7 @@ export default function LandingPage() {
             <a href="/sms-consent" className="hover:text-white transition-colors">SMS Policy</a>
             <a href="tel:+15126768893" className="hover:text-white transition-colors">(512) 676-8893</a>
             <a href="tel:+18445265845" className="hover:text-white transition-colors">(844) 526-5845</a>
-            <a href="mailto:hello@brantvale.com" className="hover:text-white transition-colors">hello@brantvale.com</a>
+            <a href="/contact" className="hover:text-white transition-colors">hello@brantvale.com</a>
           </div>
         </div>
         <p className="max-w-6xl mx-auto px-5 mt-4 text-center text-xs text-gray-600">
