@@ -122,16 +122,43 @@ export default function LandingPage() {
       {/* Services */}
       <section id="services" className="px-5 py-20 scroll-mt-16">
         <div className="max-w-6xl mx-auto">
-          <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-3">Recovery Services</p>
-          <h2 className="text-3xl sm:text-4xl font-black tracking-tight mb-3">Can&rsquo;t Find It? We&rsquo;ll Track It Down.</h2>
-          <p className="text-gray-400 max-w-3xl mb-6">
-            Brantvale locates rare, discontinued, obsolete, and hard-to-find items worldwide. We search the places
-            most people can&rsquo;t reach, so you don&rsquo;t have to.
-          </p>
-          <div className="flex flex-wrap gap-2 mb-10">
-            {WHERE.map(w => (
-              <span key={w} className="px-3 py-1.5 bg-gray-900 border border-white/5 rounded-lg text-xs font-semibold text-gray-400">{w}</span>
-            ))}
+          {/* Specialty Sourcing & Recovery feature panel */}
+          <div className="relative rounded-3xl p-px bg-gradient-to-br from-cyan-400 via-cyan-600/40 to-violet-600 mb-14 shadow-2xl shadow-cyan-900/30">
+            <div className="relative overflow-hidden rounded-3xl bg-gray-950 px-6 py-10 sm:px-10 sm:py-14 lg:px-14">
+              <div className="absolute inset-0 pointer-events-none"
+                   style={{ background: 'radial-gradient(ellipse at top right, rgba(6,182,212,0.16) 0%, transparent 60%), radial-gradient(ellipse at bottom left, rgba(124,58,237,0.14) 0%, transparent 55%)' }} />
+              <div className="relative grid lg:grid-cols-5 gap-10 items-center">
+                <div className="lg:col-span-3 text-center lg:text-left">
+                  <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-cyan-950/80 border border-cyan-800/50 text-cyan-400 text-xs font-semibold tracking-wide mb-5">
+                    🔎 SPECIALTY SOURCING &amp; RECOVERY
+                  </div>
+                  <h2 className="text-4xl sm:text-5xl font-black tracking-tight leading-tight mb-5">
+                    Can&rsquo;t Find It?<br />
+                    <span className="text-cyan-400">Let Brantvale Find It.</span>
+                  </h2>
+                  <p className="text-lg text-gray-300 leading-relaxed mb-8 max-w-2xl mx-auto lg:mx-0">
+                    We help locate rare, discontinued, obsolete, and hard-to-find items, including vintage automotive
+                    and marine parts, antiques, collectibles, and specialty replacement components.
+                  </p>
+                  <a href="https://www.brantvale.com/specialty-sourcing"
+                     className="inline-flex w-full sm:w-auto items-center justify-center gap-2 px-10 py-4 text-lg font-black text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl transition-colors shadow-lg shadow-cyan-900/40">
+                    Find My Item →
+                  </a>
+                </div>
+
+                <div className="lg:col-span-2">
+                  <div className="bg-gray-900/80 border border-white/10 rounded-2xl p-7 text-center">
+                    <div className="text-6xl font-black text-white leading-none">$25</div>
+                    <div className="text-sm font-semibold text-cyan-400 mt-2 mb-6">per successfully located item</div>
+                    <ul className="space-y-3 text-left text-sm text-gray-300">
+                      <li className="flex gap-3"><span className="text-cyan-400 font-bold">✓</span><span><strong className="text-white">No find, no sourcing fee.</strong> You only pay when we locate it.</span></li>
+                      <li className="flex gap-3"><span className="text-cyan-400 font-bold">✓</span><span><strong className="text-white">Buy direct.</strong> You purchase directly from the seller.</span></li>
+                      <li className="flex gap-3"><span className="text-cyan-400 font-bold">✓</span><span><strong className="text-white">We search everywhere:</strong> {WHERE.join(', ').toLowerCase()}.</span></li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
 
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6 mb-14">
