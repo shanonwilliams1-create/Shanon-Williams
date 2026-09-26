@@ -157,6 +157,16 @@ function getSmtpTransport() {
 function emailConfigured() {
   return Boolean(RESEND_KEY || (SMTP_USER && SMTP_PASS) || SENDGRID_KEY);
 }
+// Google Analytics tag, injected into the <head> of every public server-rendered page.
+const GA_TAG = `<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-Q3CRJPYM48"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+
+  gtag('config', 'G-Q3CRJPYM48');
+</script>`;
 const APP_URL      = process.env.APP_URL || 'https://www.brantvale.com';
 const APOLLO_KEY   = process.env.APOLLO_API_KEY  || '';
 const HUNTER_KEY   = process.env.HUNTER_API_KEY  || '';
@@ -15256,6 +15266,7 @@ app.post('/api/outreach/unsubscribe', async (req, res) => {
 
 // ── Legal pages (served before static so they're always reachable) ───────────
 const LEGAL_STYLE = `
+  ${GA_TAG}
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <style>
     *{box-sizing:border-box;margin:0;padding:0}
@@ -20740,6 +20751,7 @@ app.get('/buy', (req, res) => {
   res.send(`<!DOCTYPE html>
 <html lang="en">
 <head>
+${GA_TAG}
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Get Max — Your Own AI Assistant</title>
 ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` : ''}
@@ -21061,6 +21073,7 @@ app.get('/seo-checker', (req, res) => {
   res.send(`<!DOCTYPE html>
 <html lang="en">
 <head>
+${GA_TAG}
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Is Your Website Actually Working? — $13.99 AI Visibility Check</title>
 ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` : ''}
@@ -21542,6 +21555,7 @@ app.get('/siri', (req, res) => {
   res.send(`<!DOCTYPE html>
 <html lang="en">
 <head>
+${GA_TAG}
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hey Siri, Ask Max — Setup Guide</title>
 <style>
@@ -22009,6 +22023,7 @@ app.get('/meet-max', (_req, res) => {
   res.send(`<!DOCTYPE html>
 <html lang="en">
 <head>
+${GA_TAG}
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Meet Max</title>
@@ -22339,6 +22354,7 @@ app.get('/email-capture', (req, res) => {
   res.type('text/html').send(`<!DOCTYPE html>
 <html lang="en">
 <head>
+${GA_TAG}
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Add Your Email — Brantvale</title>
 <style>
