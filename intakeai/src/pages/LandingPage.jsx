@@ -114,6 +114,25 @@ export default function LandingPage() {
         </div>
       </section>
 
+      {/* Services */}
+      <section id="services" className="px-5 py-20">
+        <div className="max-w-6xl mx-auto">
+          <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-3">Services</p>
+          <h2 className="text-3xl sm:text-4xl font-black tracking-tight mb-3">More From Brantvale</h2>
+          <p className="text-gray-400 mb-10">Beyond intake, Brantvale helps you get things done.</p>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            <a href="/specialty-sourcing"
+               className="bg-gray-900 border border-white/5 hover:border-cyan-700 rounded-2xl p-7 relative overflow-hidden transition-all group">
+              <div className="absolute top-0 left-0 right-0 h-0.5 bg-gradient-to-r from-cyan-500 to-violet-600" />
+              <div className="text-3xl mb-4">🔎</div>
+              <h3 className="text-lg font-bold mb-2 group-hover:text-cyan-400 transition-colors">Specialty Sourcing &amp; Research</h3>
+              <p className="text-sm text-gray-400 leading-relaxed">Can&rsquo;t find it? We can help. We locate rare, discontinued, and hard-to-find items worldwide.</p>
+              <span className="inline-block mt-4 text-sm font-semibold text-cyan-400">Learn more →</span>
+            </a>
+          </div>
+        </div>
+      </section>
+
       {/* How It Works */}
       <section id="how-it-works" className="px-5 py-20">
         <div className="max-w-6xl mx-auto">
