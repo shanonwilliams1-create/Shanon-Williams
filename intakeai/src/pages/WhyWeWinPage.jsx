@@ -2,6 +2,7 @@ import PageNav, { PagePrevNext } from '../components/PageNav.jsx';
 import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
 import useSEO from '../hooks/useSEO.js';
 
+import RecoveryCallout from '../components/RecoveryCallout.jsx';
 const COMPARISONS = [
   {
     option: 'Hire More Staff',
@@ -138,6 +139,9 @@ export default function WhyWeWinPage() {
           <PagePrevNext current="/why-we-win" />
         </div>
       </section>
+
+      <RecoveryCallout />
+
 
       <footer className="border-t border-white/5 py-6">
         <div className="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">

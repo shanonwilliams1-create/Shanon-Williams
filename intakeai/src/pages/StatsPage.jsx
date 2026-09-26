@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import PageNav from '../components/PageNav.jsx';
 import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
 
+import RecoveryCallout from '../components/RecoveryCallout.jsx';
 export default function StatsPage() {
   return (
     <div className="min-h-screen bg-gray-950 text-gray-100 font-sans flex flex-col">
@@ -75,6 +76,9 @@ export default function StatsPage() {
           </a>
         </div>
       </main>
+
+      <RecoveryCallout />
+
 
       <footer className="border-t border-white/5 py-4 mb-16 md:mb-0 flex-shrink-0">
         <div className="max-w-7xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-2">

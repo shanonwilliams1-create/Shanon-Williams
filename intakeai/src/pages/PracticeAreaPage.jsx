@@ -4,6 +4,7 @@ import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
 import useSEO from '../hooks/useSEO.js';
 import practiceAreas from '../data/practiceAreas.js';
 
+import RecoveryCallout from '../components/RecoveryCallout.jsx';
 export default function PracticeAreaPage({ slug }) {
   const area = practiceAreas[slug];
 
@@ -122,6 +123,9 @@ export default function PracticeAreaPage({ slug }) {
           </div>
         </div>
       </section>
+
+      <RecoveryCallout />
+
 
       <footer className="border-t border-white/5 py-6">
         <div className="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">

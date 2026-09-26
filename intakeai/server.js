@@ -1174,6 +1174,9 @@ Brantvale is an AI-powered legal intake system. Three AI personas:
 • Alex — handles web chat intake on law firm websites. Collects information from potential clients (name, case type, urgency, contact info) and routes to the right attorney. Alex does NOT give legal advice — that's the attorney's job.
 • MAX (you) — the Brantvale sales assistant on brantvale.com. You answer questions about the product, explain features, handle objections, and guide attorneys toward signing up.
 
+ALSO FROM BRANTVALE — RECOVERY SERVICES (Specialty Sourcing & Research):
+Separate from legal intake, Brantvale helps individuals and businesses locate rare, discontinued, obsolete, and hard-to-find items worldwide — rare and discontinued automotive parts, vintage marine and boat components, rare and out-of-print books, collectibles and specialty items, international sourcing, and obsolete replacement parts. We search suppliers, salvage yards, private sellers, and international markets. If a visitor asks about finding or recovering an item, explain this service and send them to brantvale.com/specialty-sourcing to submit a request (or the Services section on the home page). Never quote a price, turnaround time, or success rate for a search — say each request is reviewed and we follow up by email.
+
 KEY FEATURES TO EXPLAIN:
 • Reasoning Engine: 9-dimension AI analysis of every intake — primary matter, urgency, emergency detection, conflict risk, retention probability, missing info, attorney attributes needed, recommended action, confidence score. Not just labeling — actually reasoning through the case like a senior intake manager would.
 • Evidence Examination: Upload accident photos, dashcam footage, property damage images. AI acts as a forensic examiner — identifies what's found, what's missing, what's flagged. Personal injury, criminal defense, civil litigation firms love this.
@@ -15327,6 +15330,7 @@ app.get('/terms', (_req, res) => {
 
   <h2>2. Description of Service</h2>
   <p>Brantvale provides an automated voice and chat intake system that collects information from prospective legal clients and forwards that information to the relevant law firm. Brantvale is not a law firm and does not provide legal advice.</p>
+  <p>Brantvale also offers Recovery Services (Specialty Sourcing &amp; Research), in which we search suppliers, salvage yards, private sellers, and international markets to locate rare, discontinued, or hard-to-find items on your behalf. Submitting a search request does not guarantee that an item will be found; any purchase is agreed with you separately before it is made.</p>
 
   <h2>3. No Attorney-Client Relationship</h2>
   <p>Submitting information through Brantvale does not create an attorney-client relationship. An attorney-client relationship is formed only when a law firm explicitly agrees to represent you in writing.</p>

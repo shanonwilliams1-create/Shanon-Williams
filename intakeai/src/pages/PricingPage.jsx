@@ -4,6 +4,7 @@ import PageNav, { PagePrevNext } from '../components/PageNav.jsx';
 import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
 import useSEO from '../hooks/useSEO.js';
 
+import RecoveryCallout from '../components/RecoveryCallout.jsx';
 const FAQS = [
   {
     q: 'How much does Brantvale cost for my law firm?',
@@ -176,6 +177,9 @@ export default function PricingPage() {
           </div>
         </div>
       </section>
+
+      <RecoveryCallout note="Recovery is separate from intake pricing. Tell us what you need and we'll follow up." />
+
 
       <footer className="border-t border-white/5 py-6">
         <div className="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">

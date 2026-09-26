@@ -2,6 +2,7 @@ import PageNav, { PagePrevNext } from '../components/PageNav.jsx';
 import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
 import useSEO from '../hooks/useSEO.js';
 
+import RecoveryCallout from '../components/RecoveryCallout.jsx';
 const STEPS = [
   {
     n: '01',
@@ -160,6 +161,9 @@ export default function HowItWorksPage() {
           <PagePrevNext current="/how-it-works" />
         </div>
       </section>
+
+      <RecoveryCallout />
+
 
       <footer className="border-t border-white/5 py-6">
         <div className="max-w-6xl mx-auto px-5 flex flex-col sm:flex-row items-center justify-between gap-3">
