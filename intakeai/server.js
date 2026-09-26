@@ -1342,6 +1342,32 @@ function parseOnboardInput(step, input, session) {
   }
 }
 
+// Specialty Sourcing contact form — emails the request to NOTIFY_EMAIL.
+app.post('/api/sourcing/request', chatRateLimit, async (req, res) => {
+  const clip = (v, n) => String(v || '').trim().slice(0, n);
+  const name    = clip(req.body?.name, 120);
+  const email   = clip(req.body?.email, 200);
+  const phone   = clip(req.body?.phone, 40);
+  const item    = clip(req.body?.item, 200);
+  const details = clip(req.body?.details, 5000);
+  if (req.body?.website) return res.json({ ok: true }); // honeypot — silently drop bots
+  if (!name || !item || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ error: 'Please include your name, a valid email, and what you are looking for.' });
+  }
+  if (!emailConfigured()) return res.status(503).json({ error: 'Email is not configured on the server.' });
+
+  const rows = [['Name', name], ['Email', email], ['Phone', phone], ['Looking for', item], ['Details', details]]
+    .filter(([, v]) => v);
+  const html = `<h2 style="font-family:sans-serif">New Specialty Sourcing Request</h2>
+    <table style="font-family:sans-serif;font-size:14px">${rows.map(([k, v]) =>
+      `<tr><td style="padding:6px 12px 6px 0;font-weight:600;vertical-align:top">${k}</td><td style="padding:6px 0;white-space:pre-wrap">${escapeHtml(v)}</td></tr>`).join('')}</table>`;
+  const text = rows.map(([k, v]) => `${k}: ${v}`).join('\n');
+
+  const sent = await sendHtmlEmail(NOTIFY_EMAIL, `Sourcing Request: ${item}`, html, text);
+  if (!sent) return res.status(502).json({ error: 'We could not send your request. Please email hello@brantvale.com directly.' });
+  res.json({ ok: true });
+});
+
 app.post('/api/intake/sales/start', async (req, res) => {
   const id   = uid();
   const plan = req.body?.plan || null;

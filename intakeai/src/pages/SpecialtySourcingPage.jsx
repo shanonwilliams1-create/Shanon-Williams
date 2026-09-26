@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import PageNav from '../components/PageNav.jsx';
 import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
 import useSEO from '../hooks/useSEO.js';
@@ -12,6 +13,64 @@ const SERVICES = [
 ];
 
 const WHERE = ['Suppliers', 'Salvage yards', 'Private sellers', 'International markets'];
+
+const INPUT = 'w-full px-4 py-3 bg-gray-900 border border-white/10 focus:border-cyan-500 rounded-xl text-gray-100 placeholder-gray-500 outline-none transition-colors';
+
+function SourcingForm() {
+  const [form, setForm] = useState({ name: '', email: '', phone: '', item: '', details: '', website: '' });
+  const [status, setStatus] = useState('idle'); // idle | sending | sent | error
+  const [error, setError] = useState('');
+  const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }));
+
+  async function submit(e) {
+    e.preventDefault();
+    setStatus('sending');
+    setError('');
+    try {
+      const r = await fetch('/api/sourcing/request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(form),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error || 'Something went wrong. Please try again.');
+      setStatus('sent');
+    } catch (err) {
+      setError(err.message);
+      setStatus('error');
+    }
+  }
+
+  if (status === 'sent') {
+    return (
+      <div className="bg-gray-900 border border-cyan-700/40 rounded-2xl p-8">
+        <p className="text-xl font-bold text-white mb-2">Request received ✓</p>
+        <p className="text-gray-400">Thanks, {form.name.split(' ')[0]}. We&rsquo;ll start searching and reply to {form.email} soon.</p>
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={submit} className="text-left bg-gray-900/60 border border-white/5 rounded-2xl p-6 sm:p-8 space-y-4">
+      <div className="grid sm:grid-cols-2 gap-4">
+        <input className={INPUT} placeholder="Your name *" required value={form.name} onChange={set('name')} />
+        <input className={INPUT} type="email" placeholder="Email *" required value={form.email} onChange={set('email')} />
+      </div>
+      <input className={INPUT} type="tel" placeholder="Phone (optional)" value={form.phone} onChange={set('phone')} />
+      <input className={INPUT} placeholder="What are you looking for? *" required value={form.item} onChange={set('item')} />
+      <textarea className={INPUT} rows={5} placeholder="Details — make, model, year, part numbers, condition, budget, etc."
+                value={form.details} onChange={set('details')} />
+      {/* Honeypot: hidden from people, bots fill it in */}
+      <input type="text" name="website" tabIndex={-1} autoComplete="off" value={form.website} onChange={set('website')}
+             className="hidden" aria-hidden="true" />
+      {status === 'error' && <p className="text-sm text-red-400">{error}</p>}
+      <button type="submit" disabled={status === 'sending'}
+              className="w-full inline-flex items-center justify-center gap-2 px-8 py-4 text-base font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 disabled:opacity-60 rounded-xl transition-colors shadow-lg shadow-cyan-900/30">
+        {status === 'sending' ? 'Sending…' : 'Send Request →'}
+      </button>
+    </form>
+  );
+}
 
 export default function SpecialtySourcingPage() {
   useSEO({
@@ -84,12 +143,9 @@ export default function SpecialtySourcingPage() {
           <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-4">Start a Search</p>
           <h2 className="text-3xl sm:text-4xl font-black tracking-tight mb-4">Have Something You&rsquo;re Looking For?</h2>
           <p className="text-gray-400 text-lg mb-10">
-            Contact us at hello@brantvale.com and tell us what you&rsquo;re looking for.
+            Tell us what you&rsquo;re looking for and we&rsquo;ll get back to you by email.
           </p>
-          <a href="mailto:hello@brantvale.com?subject=Specialty%20Sourcing%20Request"
-             className="inline-flex items-center gap-2 px-8 py-4 text-base font-bold text-gray-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl transition-colors shadow-lg shadow-cyan-900/30">
-            Email hello@brantvale.com →
-          </a>
+          <SourcingForm />
         </div>
       </section>
 
