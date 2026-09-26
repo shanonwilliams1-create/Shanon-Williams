@@ -3,7 +3,7 @@ import PageNav from '../components/PageNav.jsx';
 import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
 import useSEO from '../hooks/useSEO.js';
 
-const SERVICES = [
+export const SERVICES = [
   { icon: '🚗', title: 'Rare & Discontinued Automotive Parts', body: 'Out-of-production parts for classic, imported, and hard-to-service vehicles.' },
   { icon: '⛵', title: 'Vintage Marine & Boat Components', body: 'Hardware, engines, and fittings for older boats where the manufacturer is long gone.' },
   { icon: '📚', title: 'Rare & Out-of-Print Books', body: 'Out-of-print titles, first editions, and books that never made it to a shelf near you.' },
@@ -12,11 +12,11 @@ const SERVICES = [
   { icon: '🔧', title: 'Obsolete Replacement Parts', body: 'Replacement components and specialty equipment parts that are no longer in production.' },
 ];
 
-const WHERE = ['Suppliers', 'Salvage yards', 'Private sellers', 'International markets'];
+export const WHERE = ['Suppliers', 'Salvage yards', 'Private sellers', 'International markets'];
 
 const INPUT = 'w-full px-4 py-3 bg-gray-900 border border-white/10 focus:border-cyan-500 rounded-xl text-gray-100 placeholder-gray-500 outline-none transition-colors';
 
-function SourcingForm() {
+export function SourcingForm() {
   const [form, setForm] = useState({ name: '', email: '', phone: '', item: '', details: '', website: '' });
   const [status, setStatus] = useState('idle'); // idle | sending | sent | error
   const [error, setError] = useState('');

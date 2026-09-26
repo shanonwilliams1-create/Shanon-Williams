@@ -3,6 +3,7 @@ import PageNav, { PagePrevNext } from '../components/PageNav.jsx';
 import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
 import SalesChatWidget from '../components/SalesChatWidget.jsx';
 import useSEO from '../hooks/useSEO.js';
+import { SERVICES, WHERE, SourcingForm } from './SpecialtySourcingPage.jsx';
 
 const PRACTICE_AREAS = [
   { id: 'personal-injury',  icon: '🚑', name: 'Personal Injury',  headline: 'Never miss a client call after an accident' },
@@ -59,6 +60,10 @@ export default function LandingPage() {
               See Practice Areas
             </a>
           </div>
+          <a href="#services"
+             className="inline-flex items-center gap-2 mt-8 px-4 py-2 rounded-full bg-gray-900 border border-white/10 hover:border-cyan-700 text-sm text-gray-300 hover:text-white transition-colors">
+            <span>🔎</span> Also from Brantvale: <span className="font-semibold text-cyan-400">Rare &amp; discontinued item recovery →</span>
+          </a>
         </div>
       </section>
 
@@ -115,20 +120,45 @@ export default function LandingPage() {
       </section>
 
       {/* Services */}
-      <section id="services" className="px-5 py-20">
+      <section id="services" className="px-5 py-20 scroll-mt-16">
         <div className="max-w-6xl mx-auto">
-          <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-3">Services</p>
-          <h2 className="text-3xl sm:text-4xl font-black tracking-tight mb-3">More From Brantvale</h2>
-          <p className="text-gray-400 mb-10">Beyond intake, Brantvale helps you get things done.</p>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            <a href="/specialty-sourcing"
-               className="bg-gray-900 border border-white/5 hover:border-cyan-700 rounded-2xl p-7 relative overflow-hidden transition-all group">
-              <div className="absolute top-0 left-0 right-0 h-0.5 bg-gradient-to-r from-cyan-500 to-violet-600" />
-              <div className="text-3xl mb-4">🔎</div>
-              <h3 className="text-lg font-bold mb-2 group-hover:text-cyan-400 transition-colors">Specialty Sourcing &amp; Research</h3>
-              <p className="text-sm text-gray-400 leading-relaxed">Can&rsquo;t find it? We can help. We locate rare, discontinued, and hard-to-find items worldwide.</p>
-              <span className="inline-block mt-4 text-sm font-semibold text-cyan-400">Learn more →</span>
-            </a>
+          <p className="text-xs font-bold tracking-widest text-cyan-400 uppercase mb-3">Recovery Services</p>
+          <h2 className="text-3xl sm:text-4xl font-black tracking-tight mb-3">Can&rsquo;t Find It? We&rsquo;ll Track It Down.</h2>
+          <p className="text-gray-400 max-w-3xl mb-6">
+            Brantvale locates rare, discontinued, obsolete, and hard-to-find items worldwide. We search the places
+            most people can&rsquo;t reach, so you don&rsquo;t have to.
+          </p>
+          <div className="flex flex-wrap gap-2 mb-10">
+            {WHERE.map(w => (
+              <span key={w} className="px-3 py-1.5 bg-gray-900 border border-white/5 rounded-lg text-xs font-semibold text-gray-400">{w}</span>
+            ))}
+          </div>
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6 mb-14">
+            {SERVICES.map(({ icon, title, body }) => (
+              <div key={title} className="bg-gray-900 border border-white/5 rounded-2xl p-7 relative overflow-hidden">
+                <div className="absolute top-0 left-0 right-0 h-0.5 bg-gradient-to-r from-cyan-500 to-violet-600" />
+                <div className="text-3xl mb-4">{icon}</div>
+                <h3 className="text-base font-bold mb-2">{title}</h3>
+                <p className="text-sm text-gray-400 leading-relaxed">{body}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="grid lg:grid-cols-5 gap-8 items-start">
+            <div className="lg:col-span-2">
+              <h3 className="text-2xl font-black mb-3">Start a Search</h3>
+              <p className="text-gray-400 leading-relaxed mb-4">
+                Tell us what you&rsquo;re looking for: make, model, year, part numbers, title, or anything that helps
+                identify it. We&rsquo;ll start searching and reply by email.
+              </p>
+              <a href="/specialty-sourcing" className="text-sm font-semibold text-cyan-400 hover:text-cyan-300">
+                Learn more about recovery services →
+              </a>
+            </div>
+            <div className="lg:col-span-3">
+              <SourcingForm />
+            </div>
           </div>
         </div>
       </section>
