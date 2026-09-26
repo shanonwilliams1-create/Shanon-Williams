@@ -21,6 +21,10 @@ const BOTTOM_TABS = [
   { href: '/pricing',      label: 'Pricing',    icon: '💰' },
 ];
 
+// Pages that don't render the Alex chat widget — the Demo tab (which opens
+// Alex) would do nothing there, so it's hidden.
+const NO_ALEX_PAGES = ['/specialty-sourcing', '/contact'];
+
 const SUPPORTED_LANGS = new Set([
   'es','fr','pt','de','zh','ko','ja','ar','ru','hi','it','vi',
   'pl','nl','tr','sv','da','fi','no','el','cs','ro','hu','sk',
@@ -150,12 +154,14 @@ export default function PageNav({ current = '' }) {
             </a>
           );
         })}
-        <button
-          onClick={() => window.dispatchEvent(new Event('brantvale:open'))}
-          className="flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-xl text-gray-500 hover:text-white hover:bg-white/5 transition-colors min-w-0">
-          <span className="text-base leading-none">💬</span>
-          <span className="text-[10px] font-semibold leading-none mt-0.5">Demo</span>
-        </button>
+        {!NO_ALEX_PAGES.includes(current) && (
+          <button
+            onClick={() => window.dispatchEvent(new Event('brantvale:open'))}
+            className="flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-xl text-gray-500 hover:text-white hover:bg-white/5 transition-colors min-w-0">
+            <span className="text-base leading-none">💬</span>
+            <span className="text-[10px] font-semibold leading-none mt-0.5">Demo</span>
+          </button>
+        )}
       </nav>
     </>
   );

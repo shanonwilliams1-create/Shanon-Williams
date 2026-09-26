@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import PageNav from '../components/PageNav.jsx';
-import IntakeChatWidget from '../components/IntakeChatWidget.jsx';
 import useSEO from '../hooks/useSEO.js';
 
 export const SERVICES = [
@@ -159,7 +158,6 @@ export default function SpecialtySourcingPage() {
       </footer>
 
       <div className="md:hidden h-16" />
-      <IntakeChatWidget />
     </div>
   );
 }
