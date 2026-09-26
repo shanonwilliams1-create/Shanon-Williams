@@ -7,7 +7,7 @@ const NAV_LINKS = [
   { href: '/how-it-works',    label: 'How It Works'   },
   { href: '/#practice-areas', label: 'Practice Areas' },
   { href: '/why-we-win',      label: 'Why Brantvale'  },
-  { href: '/#services',       label: 'Services'       },
+  { href: '/specialty-sourcing', label: 'Recovery Services' },
   { href: '/pricing',         label: 'Pricing'        },
 ];
 
