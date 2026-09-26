@@ -17,6 +17,7 @@ const BOTTOM_TABS = [
   { href: '/',              label: 'Home',      icon: '🏠' },
   { href: '/features',     label: 'What We Do', icon: '⚙️' },
   { href: '/how-it-works', label: 'Process',    icon: '📋' },
+  { href: '/specialty-sourcing', label: 'Recovery', icon: '🔎' },
   { href: '/pricing',      label: 'Pricing',    icon: '💰' },
 ];
 
@@ -142,7 +143,7 @@ export default function PageNav({ current = '' }) {
           const isActive = current === href;
           return (
             <a key={href} href={href}
-               className={`flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-xl transition-colors min-w-0
+               className={`flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-xl transition-colors min-w-0
                  ${isActive ? 'text-violet-400' : 'text-gray-500 hover:text-white hover:bg-white/5'}`}>
               <span className="text-base leading-none">{icon}</span>
               <span className="text-[10px] font-semibold leading-none mt-0.5">{label}</span>
@@ -151,7 +152,7 @@ export default function PageNav({ current = '' }) {
         })}
         <button
           onClick={() => window.dispatchEvent(new Event('brantvale:open'))}
-          className="flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-xl text-gray-500 hover:text-white hover:bg-white/5 transition-colors min-w-0">
+          className="flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-xl text-gray-500 hover:text-white hover:bg-white/5 transition-colors min-w-0">
           <span className="text-base leading-none">💬</span>
           <span className="text-[10px] font-semibold leading-none mt-0.5">Demo</span>
         </button>
