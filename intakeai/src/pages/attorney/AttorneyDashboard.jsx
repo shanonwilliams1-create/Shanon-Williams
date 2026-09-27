@@ -477,21 +477,6 @@ export default function AttorneyDashboard() {
   const [attMktReport, setAttMktReport]         = useState(null);
   const [attMktReportLoading, setAttMktReportLoading] = useState(false);
 
-  // SEO / AI Visibility Audit (same owner-only panel)
-  const [seoUrl, setSeoUrl]                     = useState('');
-  const [seoFirmName, setSeoFirmName]           = useState('');
-  const [seoCity, setSeoCity]                   = useState('');
-  const [seoPracticeArea, setSeoPracticeArea]   = useState('');
-  const [seoRunning, setSeoRunning]             = useState(false);
-  const [seoResult, setSeoResult]               = useState(null);
-  const [seoStatus, setSeoStatus]               = useState('');
-  const [seoHistory, setSeoHistory]             = useState([]);
-  const [seoHistoryOpen, setSeoHistoryOpen]     = useState(false);
-
-  // Leads captured through the public free SEO checker (brantvale.com/seo-checker)
-  const [publicChecks, setPublicChecks]         = useState(null);
-  const [publicChecksOpen, setPublicChecksOpen] = useState(false);
-
   const [billingFetched, setBillingFetched]   = useState(false);
   const [cancelling, setCancelling]           = useState(false);
   const [cancelConfirm, setCancelConfirm]     = useState(false);
@@ -512,12 +497,6 @@ export default function AttorneyDashboard() {
   const [fleetVisitsOpen, setFleetVisitsOpen]     = useState(null); // clientId with panel open
   const [fleetRoamQR, setFleetRoamQR]             = useState({});  // clientId → { roamUrl, qrUrl }
   const [fleetRoamOpen, setFleetRoamOpen]         = useState(null); // clientId with QR panel open
-
-  // Fix Orders — owner-only "we fix it for you" purchase dashboard
-  const [fixOrders, setFixOrders]                 = useState([]);
-  const [fixOrdersFetched, setFixOrdersFetched]   = useState(false);
-  const [fixOrdersLoading, setFixOrdersLoading]   = useState(false);
-  const [fixOrderUpdating, setFixOrderUpdating]   = useState(null); // order id being updated
 
   // Firm Settings — owner-only per-firm overrides (data retention, court
   // reminder late-add threshold), backed by /api/admin/retention
@@ -1363,30 +1342,6 @@ export default function AttorneyDashboard() {
     } catch { /* ignore */ } finally { setFleetLoading(false); }
   }, []);
 
-  const fetchFixOrders = useCallback(async () => {
-    setFixOrdersLoading(true);
-    try {
-      const res = await fetch('/api/admin/fix-orders', { credentials: 'include' });
-      const data = await res.json();
-      setFixOrders(data.orders || []);
-      setFixOrdersFetched(true);
-    } catch { /* ignore */ } finally { setFixOrdersLoading(false); }
-  }, []);
-
-  const updateFixOrderStatus = async (id, status) => {
-    setFixOrderUpdating(id);
-    try {
-      const res = await fetch(`/api/admin/fix-orders/${id}`, {
-        method: 'PATCH', credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status }),
-      });
-      if (res.ok) {
-        setFixOrders(prev => prev.map(o => o.id === id ? { ...o, status, completed_at: status === 'completed' ? new Date().toISOString() : o.completed_at } : o));
-      }
-    } catch { /* ignore */ } finally { setFixOrderUpdating(null); }
-  };
-
   const fetchFirmSettings = useCallback(async () => {
     setFirmSettingsLoading(true);
     try {
@@ -1820,47 +1775,6 @@ export default function AttorneyDashboard() {
       setAttMktReport(d);
     } catch { /* silent */ }
     finally { setAttMktReportLoading(false); }
-  };
-
-  const runSeoAudit = async () => {
-    setSeoRunning(true);
-    setSeoStatus('Running audit — fetching the site, checking search visibility, and asking Claude to assess AI-recommendation likelihood. This can take up to 30 seconds…');
-    setSeoResult(null);
-    try {
-      // Typing a URL audits THAT site standalone (a prospect's, a competitor's
-      // — anything) and is saved under this account's history rather than a
-      // specific firm's; leaving it blank audits the logged-in firm's own
-      // site on file, exactly as before.
-      const res = await fetch('/api/admin/marketing/seo-audit', {
-        method: 'POST', credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(seoUrl.trim()
-          ? { url: seoUrl.trim(), firm_name: seoFirmName.trim() || undefined, city: seoCity, practice_area: seoPracticeArea }
-          : { client_token: attorney.client_token, city: seoCity, practice_area: seoPracticeArea }),
-      });
-      const d = await res.json();
-      if (!res.ok) throw new Error(d.error || 'Audit failed');
-      setSeoResult(d);
-      setSeoStatus('');
-      fetchSeoHistory();
-    } catch (e) { setSeoStatus(`Error: ${e.message}`); }
-    finally { setSeoRunning(false); }
-  };
-
-  const fetchSeoHistory = async () => {
-    try {
-      const res = await fetch(`/api/admin/marketing/seo-audit?client_token=${encodeURIComponent(attorney.client_token)}`, { credentials: 'include' });
-      const d = await res.json();
-      setSeoHistory(d.audits || []);
-    } catch { /* silent */ }
-  };
-
-  const fetchPublicChecks = async () => {
-    try {
-      const res = await fetch('/api/admin/marketing/public-checks', { credentials: 'include' });
-      const d = await res.json();
-      setPublicChecks(d.checks || []);
-    } catch { /* silent */ }
   };
 
   const handleCancel = async () => {
@@ -5005,7 +4919,6 @@ export default function AttorneyDashboard() {
     if (tab === 'connectors' && !effectiveIsOwner) fetchAttMktEnabled();
     if (tab === 'connectors' && attMktEnabled && !attMktReport) fetchAttMktReport();
     if (tab === 'fleet'    && !fleetFetched)         fetchFleet();
-    if (tab === 'fixorders' && !fixOrdersFetched)    fetchFixOrders();
     if (tab === 'firmsettings' && !firmSettingsFetched) fetchFirmSettings();
     if (tab === 'audit'    && !auditFetched)          fetchAudit();
     if (tab === 'audit'    && !activeFetched)         fetchActiveCases();
@@ -5380,7 +5293,6 @@ export default function AttorneyDashboard() {
                 { id: 'audit',      label: '🔍 Case Audit', badge: auditCounts.high },
                 { id: 'intelligence', label: '⚡ Intelligence', badge: pendingCount },
                 ...(effectiveIsOwner ? [{ id: 'fleet', label: '🤖 Bot Fleet' }] : []),
-                ...(effectiveIsOwner ? [{ id: 'fixorders', label: '🛠️ Fix Orders' }] : []),
                 ...(effectiveIsOwner ? [{ id: 'firmsettings', label: '⚙️ Firm Settings' }] : []),
                 { id: 'billing',    label: 'Billing' },
                 { id: 'custom',     label: '💬 Custom' },
@@ -6367,184 +6279,6 @@ export default function AttorneyDashboard() {
                 </div>
               );
             })()}
-
-            {/* SEO / AI Visibility Audit — second pillar of the Marketing
-                Analytics pitch. Owner-only, same as the ad-spend panel above. */}
-            {effectiveIsOwner && (() => {
-              const CheckRow = ({ ok, label }) => (
-                <div className="flex items-start gap-2 text-xs py-1">
-                  <span className={ok ? 'text-green-600' : 'text-red-500'}>{ok ? '✓' : '✗'}</span>
-                  <span className="text-gray-700">{label}</span>
-                </div>
-              );
-              return (
-                <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 space-y-4">
-                  <div>
-                    <p className="font-bold text-gray-900 text-sm flex items-center gap-2">
-                      🔎 SEO / AI Visibility Audit <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-semibold">Owner view — not shown to attorneys</span>
-                    </p>
-                    <p className="text-xs text-gray-500 mt-1">Checks the firm's own site, real search visibility, and estimates AI-assistant recommendation likelihood. The AI-recommendation piece is a best-guess estimate grounded in a live web search — not a literal test against any AI platform's own systems.</p>
-                  </div>
-
-                  <div className="flex flex-wrap gap-2 items-end">
-                    <div>
-                      <label className="text-[10px] text-gray-500 block mb-1">Website URL <span className="text-gray-400">(any site — blank audits this firm's own)</span></label>
-                      <input type="text" value={seoUrl} onChange={e => setSeoUrl(e.target.value)} placeholder="e.g. a prospect's site — prospectlaw.com"
-                        className="text-xs border border-gray-200 rounded-lg px-2 py-2 w-64" />
-                    </div>
-                    <div>
-                      <label className="text-[10px] text-gray-500 block mb-1">Label <span className="text-gray-400">(for history, if auditing a URL)</span></label>
-                      <input type="text" value={seoFirmName} onChange={e => setSeoFirmName(e.target.value)} placeholder="e.g. Prospect — Smith Law"
-                        className="text-xs border border-gray-200 rounded-lg px-2 py-2 w-40" />
-                    </div>
-                    <div>
-                      <label className="text-[10px] text-gray-500 block mb-1">City (optional)</label>
-                      <input type="text" value={seoCity} onChange={e => setSeoCity(e.target.value)} placeholder="e.g. Austin, TX"
-                        className="text-xs border border-gray-200 rounded-lg px-2 py-2 w-32" />
-                    </div>
-                    <div>
-                      <label className="text-[10px] text-gray-500 block mb-1">Practice area</label>
-                      <input type="text" value={seoPracticeArea} onChange={e => setSeoPracticeArea(e.target.value)} placeholder="e.g. personal injury"
-                        className="text-xs border border-gray-200 rounded-lg px-2 py-2 w-36" />
-                    </div>
-                    <button onClick={runSeoAudit} disabled={seoRunning}
-                      className="px-4 py-2 bg-gray-900 text-white text-xs font-semibold rounded-lg disabled:opacity-50">
-                      {seoRunning ? 'Running…' : 'Run Audit'}
-                    </button>
-                    <button onClick={() => { setSeoHistoryOpen(o => !o); if (!seoHistory.length) fetchSeoHistory(); }}
-                      className="px-3 py-2 text-xs text-gray-500 hover:text-gray-700 underline">
-                      {seoHistoryOpen ? 'Hide history' : 'View past audits'}
-                    </button>
-                  </div>
-
-                  {seoStatus && <p className="text-xs text-gray-600 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">{seoStatus}</p>}
-
-                  {seoHistoryOpen && (
-                    <div className="border border-gray-100 rounded-xl divide-y divide-gray-50">
-                      {seoHistory.length === 0 ? (
-                        <p className="text-xs text-gray-400 p-3">No past audits yet.</p>
-                      ) : seoHistory.map(a => (
-                        <button key={a.id} onClick={() => { setSeoResult(a.report); setSeoHistoryOpen(false); }}
-                          className="w-full text-left text-xs px-3 py-2 hover:bg-gray-50 flex justify-between">
-                          <span>{new Date(a.created_at).toLocaleString()} — {a.firm_name || a.website} · {a.practice_area}{a.city ? ` in ${a.city}` : ''}</span>
-                          <span className="text-violet-600">View →</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {seoResult && (
-                    <div className="space-y-4 pt-2 border-t border-gray-100">
-                      <p className="text-xs text-gray-500">{seoResult.firm_name} — {seoResult.website}</p>
-
-                      {seoResult.fetchError ? (
-                        <p className="text-xs text-red-600">Couldn't fetch the site: {seoResult.fetchError}</p>
-                      ) : seoResult.onPageSeo && (
-                        <div>
-                          <p className="text-xs font-bold text-gray-700 mb-1">On-Page SEO</p>
-                          <CheckRow ok={!!seoResult.onPageSeo.title} label={`Title tag: ${seoResult.onPageSeo.title || 'missing'}`} />
-                          <CheckRow ok={!!seoResult.onPageSeo.metaDescription} label={`Meta description: ${seoResult.onPageSeo.metaDescription || 'missing'}`} />
-                          <CheckRow ok={seoResult.onPageSeo.h1Count === 1} label={`H1 headings: ${seoResult.onPageSeo.h1Count}`} />
-                          <CheckRow ok={seoResult.onPageSeo.hasSchema} label="Structured data (schema.org)" />
-                          <CheckRow ok={seoResult.onPageSeo.hasViewport} label="Mobile-friendly (viewport tag)" />
-                          <CheckRow ok={seoResult.onPageSeo.loadTimeMs < 3000} label={`Page load time: ${(seoResult.onPageSeo.loadTimeMs / 1000).toFixed(1)}s`} />
-                          {seoResult.onPageSeo.issues.length > 0 && (
-                            <div className="mt-2 bg-amber-50 border border-amber-200 rounded-lg p-3">
-                              <p className="text-[10px] font-bold text-amber-700 uppercase mb-1">Fix These</p>
-                              <ul className="space-y-1">
-                                {seoResult.onPageSeo.issues.map((iss, i) => <li key={i} className="text-xs text-amber-800">• {iss}</li>)}
-                              </ul>
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {seoResult.searchVisibility?.length > 0 && (
-                        <div>
-                          <p className="text-xs font-bold text-gray-700 mb-1">Real Search Visibility</p>
-                          {seoResult.searchVisibility.map((sv, i) => (
-                            <div key={i} className="text-xs mb-2">
-                              <p className="text-gray-700">"{sv.query}" — {sv.firm_found ? <span className="text-green-600 font-semibold">firm found in top results</span> : <span className="text-red-500 font-semibold">firm NOT found in top results</span>}</p>
-                              {sv.other_domains_ranking.length > 0 && (
-                                <p className="text-gray-400 mt-0.5">Ranking instead: {sv.other_domains_ranking.join(', ')}</p>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {seoResult.aiAssessment && !seoResult.aiAssessment.error && (
-                        <div className="bg-violet-50 border border-violet-200 rounded-xl p-3">
-                          <p className="text-xs font-bold text-violet-800 mb-1">
-                            AI-Recommendation Likelihood: <span className="uppercase">{seoResult.aiAssessment.likelihood}</span>
-                            <span className="text-[10px] text-violet-500 font-normal ml-1">(estimate, not a guarantee)</span>
-                          </p>
-                          <p className="text-xs text-violet-700 mb-2">{seoResult.aiAssessment.reasoning}</p>
-                          {seoResult.aiAssessment.recommendations?.length > 0 && (
-                            <ul className="space-y-1">
-                              {seoResult.aiAssessment.recommendations.map((r, i) => <li key={i} className="text-xs text-violet-700">• {r}</li>)}
-                            </ul>
-                          )}
-                        </div>
-                      )}
-                      {seoResult.aiAssessment?.error && (
-                        <p className="text-xs text-red-500">{seoResult.aiAssessment.error}</p>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
-
-            {/* Leads from the public free SEO checker — brantvale.com/seo-checker */}
-            {effectiveIsOwner && (
-              <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="font-bold text-gray-900 text-sm flex items-center gap-2">
-                      💰 Public $2 Checker Leads <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-semibold">Owner only</span>
-                    </p>
-                    <p className="text-xs text-gray-500 mt-1">Everyone who ran a free check at brantvale.com/seo-checker — real leads, follow up.</p>
-                  </div>
-                  <button onClick={() => { setPublicChecksOpen(o => !o); if (!publicChecks) fetchPublicChecks(); }}
-                    className="text-xs text-violet-600 hover:underline">
-                    {publicChecksOpen ? 'Hide' : 'View leads'}
-                  </button>
-                </div>
-                {publicChecksOpen && (
-                  publicChecks == null ? (
-                    <p className="text-xs text-gray-400">Loading…</p>
-                  ) : publicChecks.length === 0 ? (
-                    <p className="text-xs text-gray-400">No one has used it yet.</p>
-                  ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-xs">
-                        <thead>
-                          <tr className="text-left text-gray-400 border-b border-gray-100">
-                            <th className="py-1.5 pr-2">Date</th>
-                            <th className="py-1.5 pr-2">Email</th>
-                            <th className="py-1.5 pr-2">Website</th>
-                            <th className="py-1.5 pr-2">AI Likelihood</th>
-                            <th className="py-1.5 pr-2">Paid</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {publicChecks.map(c => (
-                            <tr key={c.id} className="border-b border-gray-50">
-                              <td className="py-1.5 pr-2 whitespace-nowrap">{new Date(c.created_at).toLocaleDateString()}</td>
-                              <td className="py-1.5 pr-2">{c.email}</td>
-                              <td className="py-1.5 pr-2">{c.website}</td>
-                              <td className="py-1.5 pr-2">{c.likelihood || '—'}</td>
-                              <td className="py-1.5 pr-2">{c.square_payment_id ? '✓' : '—'}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )
-                )}
-              </div>
-            )}
 
             {/* Inbound URL — receive leads FROM Lawyers.com, Avvo, FindLaw, etc. */}
             <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
@@ -7897,121 +7631,6 @@ export default function AttorneyDashboard() {
                   );
                 })}
               </div>
-            )}
-          </div>
-          );
-        })()}
-
-        {/* ── Fix Orders — "we fix it for you" purchase dashboard ── */}
-        {tab === 'fixorders' && (() => {
-          if (!effectiveIsOwner) {
-            return (
-              <div className="max-w-md mx-auto text-center py-20">
-                <div className="text-5xl mb-4">🛠️</div>
-                <h2 className="text-lg font-bold text-gray-900 mb-2">Fix Orders — Coming Soon</h2>
-                <p className="text-sm text-gray-500">We're still building this one out. It'll be ready soon.</p>
-              </div>
-            );
-          }
-          const statusStyle = {
-            pending:     'bg-amber-100 text-amber-700',
-            in_progress: 'bg-blue-100 text-blue-700',
-            completed:   'bg-green-100 text-green-700',
-          };
-          const statusLabel = { pending: 'Pending', in_progress: 'In Progress', completed: 'Completed' };
-          return (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-lg font-bold text-gray-900">🛠️ Fix Orders</h2>
-                <p className="text-sm text-gray-500">Everyone who paid for the "fix it for me" website service — kept permanently for your records.</p>
-              </div>
-              <button onClick={fetchFixOrders}
-                className="flex items-center gap-1.5 text-xs text-gray-400 hover:text-gray-600 transition-colors">
-                <RefreshCw size={12} /> Refresh
-              </button>
-            </div>
-
-            {fixOrdersLoading && <p className="text-sm text-gray-400">Loading…</p>}
-
-            {!fixOrdersLoading && fixOrders.length === 0 && (
-              <div className="text-center py-16 text-gray-400 text-sm">No orders yet.</div>
-            )}
-
-            {!fixOrdersLoading && fixOrders.length > 0 && (
-              <div className="overflow-x-auto bg-white rounded-xl border border-gray-200">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-gray-100 text-left text-xs text-gray-400 uppercase">
-                      <th className="px-4 py-3">Customer</th>
-                      <th className="px-4 py-3">Website</th>
-                      <th className="px-4 py-3">Platform</th>
-                      <th className="px-4 py-3">Price</th>
-                      <th className="px-4 py-3">Ordered</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3"></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {fixOrders.map(o => (
-                      <tr key={o.id} className="border-b border-gray-50 last:border-0 align-top">
-                        <td className="px-4 py-3">
-                          <p className="font-semibold text-gray-900">{o.name}</p>
-                          <p className="text-xs text-gray-400">{o.email}</p>
-                          <p className="text-xs text-gray-400">{o.phone}</p>
-                        </td>
-                        <td className="px-4 py-3 text-gray-700 max-w-[180px] truncate">{o.website}</td>
-                        <td className="px-4 py-3 text-gray-700">{o.platform}</td>
-                        <td className="px-4 py-3 text-gray-700">${(o.price_cents / 100).toFixed(2)}</td>
-                        <td className="px-4 py-3 text-gray-500 text-xs">
-                          {new Date(o.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className={`px-2 py-1 rounded-full text-xs font-semibold ${statusStyle[o.status] || 'bg-gray-100 text-gray-600'}`}>
-                            {statusLabel[o.status] || o.status}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3">
-                          {o.status !== 'completed' ? (
-                            <div className="flex gap-1.5">
-                              {o.status === 'pending' && (
-                                <button onClick={() => updateFixOrderStatus(o.id, 'in_progress')}
-                                  disabled={fixOrderUpdating === o.id}
-                                  className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 disabled:opacity-50">
-                                  Start
-                                </button>
-                              )}
-                              <button onClick={() => updateFixOrderStatus(o.id, 'completed')}
-                                disabled={fixOrderUpdating === o.id}
-                                className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-green-50 text-green-700 hover:bg-green-100 disabled:opacity-50">
-                                {fixOrderUpdating === o.id ? '…' : 'Mark Completed'}
-                              </button>
-                            </div>
-                          ) : (
-                            <span className="text-xs text-gray-400">
-                              Done {o.completed_at ? new Date(o.completed_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''}
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            {!fixOrdersLoading && fixOrders.length > 0 && (
-              <details className="bg-gray-50 rounded-xl border border-gray-200 p-4">
-                <summary className="text-sm font-semibold text-gray-700 cursor-pointer">Site access instructions (click to expand)</summary>
-                <div className="mt-3 space-y-3">
-                  {fixOrders.map(o => o.access_instructions ? (
-                    <div key={o.id} className="text-xs">
-                      <p className="font-semibold text-gray-700">{o.name} — {o.website}</p>
-                      <p className="text-gray-500 whitespace-pre-wrap">{o.access_instructions}</p>
-                    </div>
-                  ) : null)}
-                </div>
-              </details>
             )}
           </div>
           );
