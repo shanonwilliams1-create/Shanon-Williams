@@ -13864,11 +13864,13 @@ function findSubpageLinks(html, origin) {
     .filter(Boolean);
 }
 
-async function fetchHtml(url) {
+async function fetchHtml(url, { fresh = false } = {}) {
   const r = await fetch(url, {
     headers: {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
       'Accept': 'text/html,application/xhtml+xml,*/*;q=0.8',
+      // Ask CDNs/proxies for the live page rather than a stored copy.
+      ...(fresh ? { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' } : {}),
     },
     redirect: 'follow',
     signal: AbortSignal.timeout(7000),
@@ -16146,7 +16148,7 @@ async function runSeoAuditCore(website, firmName, city, practiceArea) {
   let onPageSeo = null, fetchError = null, detectedPlatform = 'custom';
   try {
     const t0 = Date.now();
-    const html = await fetchHtml(website);
+    const html = await fetchHtml(website, { fresh: true });
     onPageSeo = analyzeOnPageSeo(html, Date.now() - t0);
     detectedPlatform = detectPlatform(html);
   } catch (e) { fetchError = e.message; }
@@ -16204,6 +16206,281 @@ This is explicitly a best-guess ESTIMATE, not a literal test against any AI plat
   }
 
   return { firm_name: firmName, website, city: targetCity, practice_area: targetPracticeArea, fetchError, onPageSeo, detectedPlatform, searchVisibility, aiAssessment };
+}
+
+// ── Competitor analysis for the public SEO checker ───────────────────────────
+// Finds ~10 websites that compete with the checked site (Claude + live web
+// search), fetches each one fresh, pulls the on-page signals that drive search
+// visibility (keywords in title/headings/content, schema, reviews, FAQ, blog,
+// click-to-call, etc.), compares them against the checked site, and turns the
+// gaps into a plain-language action plan. Every run is live — nothing is read
+// from earlier checks.
+const SEO_STOPWORDS = new Set(`a about above after again all also am an and any are as at be because been before being below between both but by can could did do does doing down during each few for from further get got had has have having he her here hers him his how i if in into is it its just me more most my no nor not now of off on once only or other our ours out over own same she should so some such than that the their them then there these they this those through to too under until up very was we were what when where which while who whom why will with you your yours us one new home page site website welcome click read learn call contact menu skip content copyright rights reserved privacy policy terms cookie cookies login sign search view see find info information use using used best top free today like well make way need want just let know every many much may might must shall inc llc com www http https html amp nbsp`.split(/\s+/));
+
+const SEO_FACTOR_LABELS = {
+  titleTag:            'Title tag',
+  metaDescription:     'Meta description',
+  singleH1:            'One clear main heading (H1)',
+  structuredData:      'Structured data (schema.org)',
+  businessSchema:      'Business/organization schema',
+  reviewsShown:        'Reviews or testimonials on the page',
+  faqContent:          'FAQ section',
+  blogOrArticles:      'Blog, articles, or guides',
+  clickToCall:         'Click-to-call phone link',
+  socialSharingTags:   'Social sharing tags (Open Graph)',
+  mobileViewport:      'Mobile-friendly setup',
+  imageAltText:        'Image descriptions (alt text)',
+  substantialContent:  '500+ words of content on the homepage',
+};
+
+function seoTokens(text) {
+  return (String(text || '').toLowerCase().match(/[a-z][a-z'-]{2,}/g) || [])
+    .map(w => w.replace(/^['-]+|['-]+$/g, ''))
+    .filter(w => w.length > 2 && !SEO_STOPWORDS.has(w));
+}
+
+// Weighted 1- and 2-word phrase scores — text in the title/headings counts
+// far more than body copy, since that's what search engines weigh most.
+function seoKeywordScores(parts) {
+  const scores = new Map();
+  for (const [text, weight] of parts) {
+    const toks = seoTokens(text);
+    for (let i = 0; i < toks.length; i++) {
+      scores.set(toks[i], (scores.get(toks[i]) || 0) + weight);
+      if (i + 1 < toks.length && toks[i] !== toks[i + 1]) {
+        const bigram = `${toks[i]} ${toks[i + 1]}`;
+        scores.set(bigram, (scores.get(bigram) || 0) + weight * 1.5);
+      }
+    }
+  }
+  return scores;
+}
+
+function extractSeoSignals(html, loadTimeMs) {
+  const clean = html
+    .replace(/<script[\s\S]*?<\/script>/gi, m => (/application\/ld\+json/i.test(m) ? m : ' '))
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ');
+  const toText = s => String(s || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&')
+    .replace(/&#?\w+;/g, ' ').replace(/\s+/g, ' ').trim();
+  const meta = name => {
+    const a = html.match(new RegExp(`<meta[^>]+(?:name|property)=["']${name}["'][^>]+content=["']([^"']*)["']`, 'i'));
+    const b = html.match(new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]+(?:name|property)=["']${name}["']`, 'i'));
+    return ((a || b || [])[1] || '').trim();
+  };
+  const headings = tag => [...clean.matchAll(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'gi'))]
+    .map(m => toText(m[1])).filter(Boolean);
+
+  const title = toText((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1]);
+  const metaDescription = meta('description');
+  const h1 = headings('h1'), h2 = headings('h2'), h3 = headings('h3');
+
+  const schemaTypes = new Set();
+  const walk = o => {
+    if (Array.isArray(o)) return o.forEach(walk);
+    if (o && typeof o === 'object') {
+      const t = o['@type'];
+      (Array.isArray(t) ? t : [t]).filter(Boolean).forEach(x => schemaTypes.add(String(x)));
+      Object.values(o).forEach(walk);
+    }
+  };
+  for (const m of html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
+    try { walk(JSON.parse(m[1].trim())); } catch {}
+  }
+  const types = [...schemaTypes];
+  const hasType = re => types.some(t => re.test(t));
+
+  const bodyText = toText((clean.match(/<body[^>]*>([\s\S]*)<\/body>/i) || [null, clean])[1]);
+  const wordCount = bodyText ? bodyText.split(' ').length : 0;
+  const links = [...html.matchAll(/<a[^>]+href=["']([^"'#]+)["']/gi)].map(m => m[1]);
+  const imgs = html.match(/<img\b[^>]*>/gi) || [];
+  const imgsWithAlt = imgs.filter(i => /alt=["'][^"']+["']/i.test(i)).length;
+  const allHeadings = [...h1, ...h2, ...h3].join(' ');
+
+  const factors = {
+    titleTag:           !!title,
+    metaDescription:    !!metaDescription,
+    singleH1:           h1.length === 1,
+    structuredData:     types.length > 0,
+    businessSchema:     hasType(/LocalBusiness|Organization|Store|Restaurant|Service|Legal|Attorney|Dentist|Physician|Contractor|Plumber|Electrician|RealEstate|Automotive|AutoRepair|Medical|Hotel|Product/i),
+    reviewsShown:       hasType(/Review|AggregateRating/i) || /\b(reviews?|testimonials?)\b/i.test(allHeadings),
+    faqContent:         hasType(/FAQPage/i) || /\b(faqs?|frequently asked|questions)\b/i.test(allHeadings),
+    blogOrArticles:     links.some(l => /\/(blog|news|articles?|resources|guides?|insights|tips)(\/|$|\?)/i.test(l)),
+    clickToCall:        links.some(l => /^tel:/i.test(l)),
+    socialSharingTags:  !!(meta('og:title') || meta('og:description')),
+    mobileViewport:     /<meta[^>]+name=["']viewport["']/i.test(html),
+    imageAltText:       imgs.length === 0 || imgsWithAlt / imgs.length >= 0.7,
+    substantialContent: wordCount >= 500,
+  };
+
+  const scores = seoKeywordScores([
+    [title, 5], [metaDescription, 3], [h1.join(' . '), 4], [h2.join(' . '), 2], [h3.join(' . '), 1.5], [bodyText, 0.2],
+  ]);
+  const keywords = [...scores.entries()].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([k]) => k);
+
+  return {
+    title, metaDescription, h1: h1.slice(0, 3), h2: h2.slice(0, 10), schemaTypes: types.slice(0, 15),
+    wordCount, loadTimeMs, factors, keywords,
+    _text: `${title} ${metaDescription} ${allHeadings} ${bodyText}`.toLowerCase().slice(0, 80000),
+  };
+}
+
+async function fetchSeoSignals(url) {
+  const t0 = Date.now();
+  const html = await fetchHtml(url, { fresh: true });
+  return extractSeoSignals(html, Date.now() - t0);
+}
+
+function seoDomain(url) {
+  try { return new URL(url).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; }
+}
+
+const SEO_NOT_COMPETITORS = /(^|\.)(google|bing|yahoo|duckduckgo|facebook|instagram|twitter|x|linkedin|youtube|tiktok|pinterest|reddit|yelp|wikipedia|amazon|ebay|etsy|craigslist|nextdoor|angi|angieslist|thumbtack|homeadvisor|bbb|yellowpages|tripadvisor|avvo|findlaw|justia|lawyers|martindale|indeed|glassdoor)\.[a-z.]+$/i;
+
+// Plain Claude call (no tools) that must return JSON.
+async function callClaudeForJson(system, prompt, maxTokens = 3000) {
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+    body: JSON.stringify({ model: MAX_MODEL, max_tokens: maxTokens, system, messages: [{ role: 'user', content: prompt }] }),
+    signal: AbortSignal.timeout(90000),
+  });
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error?.message || 'AI error');
+  const txt = d.content?.find(b => b.type === 'text')?.text || '';
+  return JSON.parse(txt.replace(/```json\s*|```/g, '').trim());
+}
+
+async function findCompetitorSites(website, ownDomain, own, city) {
+  let found = { business_type: '', customer_searches: [], competitors: [] };
+  if (ANTHROPIC_KEY) {
+    const prompt = `Find 10 websites that compete with this one — businesses or sites offering the same kind of product or service${city ? ` in or near ${city}` : ' (in the same area, if it is a local business)'}.
+
+Website: ${website}
+Page title: ${own?.title || 'unknown'}
+Meta description: ${own?.metaDescription || 'unknown'}
+Main headings: ${[...(own?.h1 || []), ...(own?.h2 || [])].slice(0, 6).join(' | ') || 'unknown'}
+
+Search the web the way a real customer looking for this would. Rules: 10 different competitor websites, each on a different domain; each must be a real business's or organization's own website — not a directory, marketplace, review site, social network, or news article — and never ${ownDomain}. Prefer competitors that show up well in search results. Only include sites you actually found.
+Respond with ONLY a JSON object, no markdown fences:
+{"business_type": "short plain description of what this site offers", "customer_searches": ["3-5 searches a real customer would type to find this kind of business"], "competitors": [{"name": "Business name", "url": "https://their-homepage"}]}`;
+    try {
+      const raw = await callWithWebSearch('You find real competitor websites for SEO research. Only return sites you actually found in search results, as JSON.', prompt, 3000);
+      found = { ...found, ...JSON.parse(raw.replace(/```json\s*|```/g, '').trim()) };
+    } catch (e) {
+      console.error('Competitor discovery (AI) failed:', e.message);
+    }
+  }
+
+  const picked = new Map();
+  const add = (url, name) => {
+    if (picked.size >= 10 || !url) return;
+    const full = /^https?:\/\//i.test(url) ? url : `https://${url}`;
+    const dom = seoDomain(full);
+    if (!dom || dom === ownDomain || dom.endsWith(`.${ownDomain}`) || SEO_NOT_COMPETITORS.test(dom) || picked.has(dom)) return;
+    picked.set(dom, { name: name || dom, url: new URL(full).origin, domain: dom });
+  };
+  for (const c of found.competitors || []) add(c.url, c.name);
+
+  // Top up from live search results if the AI came back short.
+  const searches = (found.customer_searches || []).slice(0, 4);
+  if (!searches.length && own?.title) searches.push(own.title);
+  for (const q of searches) {
+    if (picked.size >= 10) break;
+    for (const origin of await searchDuckDuckGo(q)) add(origin);
+  }
+  return { business_type: found.business_type || '', customer_searches: found.customer_searches || [], competitors: [...picked.values()] };
+}
+
+async function runCompetitorAnalysis(website, city) {
+  const ownDomain = seoDomain(website);
+  let own = null, ownError = null;
+  try { own = await fetchSeoSignals(website); } catch (e) { ownError = e.message; }
+
+  const discovery = await findCompetitorSites(website, ownDomain, own, city);
+  const checked = await Promise.all(discovery.competitors.map(async c => {
+    try { return { ...c, reachable: true, ...(await fetchSeoSignals(c.url)) }; }
+    catch (e) { return { ...c, reachable: false, error: e.message }; }
+  }));
+  const ok = checked.filter(c => c.reachable);
+  if (!ok.length) {
+    return { business_type: discovery.business_type, competitors: checked.map(({ _text, ...c }) => c), checked: 0,
+             error: discovery.competitors.length ? "We found similar websites but couldn't load any of them to compare." : "We couldn't find similar websites to compare against." };
+  }
+
+  // Keywords several competitors lean on that the checked site never uses.
+  const ownText = own?._text || '';
+  const kwCounts = new Map();
+  for (const c of ok) for (const k of new Set(c.keywords)) kwCounts.set(k, (kwCounts.get(k) || 0) + 1);
+  const minUses = Math.max(2, Math.ceil(ok.length * 0.3));
+  const common = [...kwCounts.entries()].filter(([, n]) => n >= minUses)
+    .sort((a, b) => b[1] - a[1] || b[0].split(' ').length - a[0].split(' ').length);
+  const keywordGaps = common.filter(([k]) => !ownText.includes(k)).slice(0, 15).map(([keyword, used_by]) => ({ keyword, used_by }));
+  const sharedKeywords = common.filter(([k]) => ownText.includes(k)).slice(0, 10).map(([keyword, used_by]) => ({ keyword, used_by }));
+
+  const factorComparison = Object.entries(SEO_FACTOR_LABELS).map(([factor, label]) => ({
+    factor, label,
+    competitors_using: ok.filter(c => c.factors[factor]).length,
+    you: own ? !!own.factors[factor] : null,
+  })).sort((a, b) => b.competitors_using - a.competitors_using);
+
+  const avgWords = Math.round(ok.reduce((s, c) => s + c.wordCount, 0) / ok.length);
+  const base = {
+    business_type: discovery.business_type,
+    customer_searches: discovery.customer_searches,
+    checked: ok.length,
+    competitors: checked.map(({ _text, keywords, ...c }) => ({ ...c, keywords: (keywords || []).slice(0, 12) })),
+    keywordGaps, sharedKeywords, factorComparison,
+    avgCompetitorWordCount: avgWords,
+    yourWordCount: own?.wordCount ?? null,
+    ownFetchError: ownError,
+  };
+
+  // Fallback plan built straight from the data, used if the AI step fails.
+  const fallbackActions = [];
+  if (keywordGaps.length) fallbackActions.push({
+    priority: 'High', title: 'Add the words your competitors are ranking for',
+    competitors_doing: `${keywordGaps.length} phrases show up on ${minUses}+ of the ${ok.length} competitor sites but nowhere on yours.`,
+    what_to_do: 'Work these phrases naturally into your page title, main heading, and page text.',
+    keywords: keywordGaps.slice(0, 8).map(g => g.keyword),
+  });
+  for (const f of factorComparison) {
+    if (own && !f.you && f.competitors_using >= minUses && fallbackActions.length < 8) fallbackActions.push({
+      priority: f.competitors_using >= ok.length * 0.6 ? 'High' : 'Medium',
+      title: `Add: ${f.label}`,
+      competitors_doing: `${f.competitors_using} of ${ok.length} competitors have this; your site doesn't.`,
+      what_to_do: `Add ${f.label.toLowerCase()} to your homepage.`,
+    });
+  }
+
+  if (!ANTHROPIC_KEY) return { ...base, summary: '', actions: fallbackActions };
+  try {
+    const data = {
+      your_site: own ? { url: website, title: own.title, meta_description: own.metaDescription, h1: own.h1, h2: own.h2,
+                         schema_types: own.schemaTypes, word_count: own.wordCount, top_keywords: own.keywords.slice(0, 20), factors: own.factors }
+                     : { url: website, error: `Could not load the site: ${ownError}` },
+      business_type: discovery.business_type,
+      customer_searches: discovery.customer_searches,
+      competitors: ok.map(c => ({ name: c.name, domain: c.domain, title: c.title, meta_description: c.metaDescription, h1: c.h1,
+                                  h2: c.h2.slice(0, 6), schema_types: c.schemaTypes, word_count: c.wordCount, top_keywords: c.keywords.slice(0, 15), factors: c.factors })),
+      keyword_gaps: keywordGaps, factor_comparison: factorComparison, avg_competitor_word_count: avgWords,
+    };
+    const plan = await callClaudeForJson(
+      'You are an SEO analyst writing for a small-business owner with no technical background. Use only the data provided — never invent numbers, competitors, or findings. Plain language, no jargon without a short explanation.',
+      `Here is live data from a website and ${ok.length} competitor websites we just checked:
+
+${JSON.stringify(data)}
+
+Write an action plan that shows this owner what their competitors are doing to draw in search traffic, and exactly what to do about it. Cite the competitor counts and, where useful, competitor names from the data. Most impactful first.
+Respond with ONLY a JSON object, no markdown fences:
+{"summary": "2-3 sentences on how this site compares to its competitors", "actions": [{"priority": "High" | "Medium" | "Low", "title": "short action", "competitors_doing": "what the competitors are doing, with counts from the data", "what_to_do": "specific steps for this site", "keywords": ["exact phrases to use, if this action is about keywords — otherwise omit"]}]}
+Give 6-10 actions.`,
+      3000);
+    return { ...base, summary: plan.summary || '', actions: Array.isArray(plan.actions) && plan.actions.length ? plan.actions : fallbackActions };
+  } catch (e) {
+    console.error('Competitor action plan failed:', e.message);
+    return { ...base, summary: '', actions: fallbackActions };
+  }
 }
 
 app.post('/api/admin/marketing/seo-audit', requireAttorneyAuth, requireOwner, async (req, res) => {
@@ -20453,7 +20730,15 @@ app.post('/api/public/seo-check', async (req, res) => {
     let firmName;
     try { firmName = new URL(website).hostname.replace(/^www\./, ''); } catch { firmName = website; }
 
-    const report = await runSeoAuditCore(website, firmName, city, practice_area);
+    // Audit + live competitor comparison run side by side; a slow or failed
+    // competitor step never blocks the audit results.
+    const competitorTimeout = new Promise(resolve => setTimeout(
+      () => resolve({ error: 'Comparing competitors took too long this time. Please try again tomorrow.' }), 150000));
+    const [report, competitorAnalysis] = await Promise.all([
+      runSeoAuditCore(website, firmName, city, practice_area),
+      Promise.race([runCompetitorAnalysis(website, city).catch(e => ({ error: `Competitor comparison failed: ${e.message}` })), competitorTimeout]),
+    ]);
+    report.competitorAnalysis = competitorAnalysis;
 
     const { rows: saved } = await dbPool.query(
       `INSERT INTO intakeai_public_seo_checks (email, website, firm_name, city, practice_area, report, detected_platform, amount_cents, square_payment_id)
@@ -21141,6 +21426,33 @@ ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` :
   .fixorder-card .sub{font-size:13px;color:#6b7280;margin-bottom:14px}
   .fixorder-done{display:none;text-align:center;padding:10px}
   .fixorder-done .big{font-size:32px;margin-bottom:8px}
+  .competitor-box{border-top:1px solid #e5e7eb;margin-top:18px;padding-top:18px}
+  .competitor-box:empty{display:none}
+  .sec-title{font-size:17px;font-weight:800;color:#111827;margin-bottom:6px}
+  .sub-title{font-size:14px;font-weight:800;color:#111827;margin:18px 0 10px}
+  .muted{font-size:13px;color:#6b7280;margin-bottom:12px}
+  .comp-list{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+  .comp-chip{display:inline-flex;flex-direction:column;background:#f5f3ff;border:1px solid #ddd6fe;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700;color:#4c1d95;text-decoration:none;max-width:100%}
+  .comp-chip span{font-size:10px;font-weight:500;color:#7c3aed;word-break:break-all}
+  .actions{padding-left:0;list-style:none;counter-reset:act}
+  .actions li{background:#f9fafb;border:1px solid #e5e7eb;border-radius:12px;padding:12px 14px;margin-bottom:10px}
+  .actions p{font-size:13px;color:#374151;line-height:1.55;margin-top:6px}
+  .actions em{font-style:normal;font-weight:700;color:#111827}
+  .act-head{display:flex;align-items:flex-start;gap:8px;font-size:14px;color:#111827}
+  .prio{flex-shrink:0;font-size:10px;font-weight:800;text-transform:uppercase;border-radius:6px;padding:3px 7px;margin-top:1px}
+  .prio.High{background:#fee2e2;color:#b91c1c}
+  .prio.Medium{background:#fef3c7;color:#b45309}
+  .prio.Low{background:#e0f2fe;color:#0369a1}
+  .kw-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .kw{background:#eef2ff;color:#3730a3;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:600}
+  .kw.gap{background:#fff7ed;color:#9a3412;border:1px solid #fed7aa}
+  .kw small{font-weight:500;opacity:.75}
+  .cmp{width:100%;border-collapse:collapse;font-size:12px}
+  .cmp th{text-align:left;color:#6b7280;font-weight:700;padding:6px 4px;border-bottom:1px solid #e5e7eb}
+  .cmp td{padding:7px 4px;border-bottom:1px solid #f3f4f6;color:#374151;vertical-align:top}
+  .cmp td.n,.cmp th.n{text-align:center;white-space:nowrap}
+  .cmp .ok{color:#16a34a;font-weight:800}
+  .cmp .bad{color:#dc2626;font-weight:800}
 </style>
 </head>
 <body>
@@ -21148,8 +21460,9 @@ ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` :
   <div class="hero">
     <div style="font-size:44px;margin-bottom:10px">🔎</div>
     <h1>Is Your Website Actually Working — Or Just Sitting There?</h1>
-    <p>Free. Real results in under a minute. We check your site, real Google visibility, and whether AI assistants like ChatGPT would even recommend you.</p>
+    <p>Free. Real results in about two minutes. We check your site, real Google visibility, whether AI assistants like ChatGPT would even recommend you, and what 10 of your competitors are doing to get found.</p>
     <ul class="hero-list">
+      <li>✅ See the keywords and tactics 10 similar websites use to draw traffic</li>
       <li>✅ A free, step-by-step guide to fix it yourself</li>
       <li>✅ A downloadable copy-paste file with the exact fixes</li>
       <li>✅ Or have Brantvale fix it for you (pricing shown after your check)</li>
@@ -21172,13 +21485,14 @@ ${hasSquare ? `<script src="https://web.squarecdn.com/v1/square.js"></script>` :
 
   <div class="loading" id="loading-card">
     <div class="spin"></div>
-    <p>Checking your site, your real Google visibility, and asking AI what it thinks of you… (up to 30 seconds)</p>
+    <p>Checking your site, then finding and checking 10 competitor websites live… (this takes 1–2 minutes — please keep this page open)</p>
   </div>
 
   <div class="card results" id="results-card">
     <div id="likelihood-box"></div>
     <div class="reasoning" id="reasoning-text"></div>
     <div class="checklist" id="checklist-box"></div>
+    <div class="competitor-box" id="competitor-box"></div>
     <button class="fix-btn" id="fix-btn" onclick="getFix()">✨ Yes — Show Me The Fix (free, included)</button>
     <div class="fix-box" id="fix-box"></div>
 
@@ -21273,7 +21587,58 @@ function renderResults(d) {
     html += items.map(([ok, label]) => '<div class="check-row"><span class="mark ' + (ok ? 'ok' : 'bad') + '">' + (ok ? '✓' : '✗') + '</span>' + label + '</div>').join('');
   }
   document.getElementById('checklist-box').innerHTML = html;
+  renderCompetitors(d.competitorAnalysis);
   window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function esc(v) {
+  return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+
+function renderCompetitors(ca) {
+  const box = document.getElementById('competitor-box');
+  if (!ca) { box.innerHTML = ''; return; }
+  let h = '<h2 class="sec-title">What Your Competitors Are Doing</h2>';
+  if (!ca.checked) {
+    box.innerHTML = h + '<p class="muted">' + esc(ca.error || 'We could not compare competitors this time.') + '</p>';
+    return;
+  }
+  h += '<p class="muted">We just found and checked ' + ca.checked + ' similar website' + (ca.checked === 1 ? '' : 's') +
+       (ca.business_type ? ' offering ' + esc(ca.business_type) : '') + ', live.</p>';
+  if (ca.summary) h += '<p class="reasoning">' + esc(ca.summary) + '</p>';
+  h += '<div class="comp-list">' + (ca.competitors || []).filter(function (c) { return c.reachable; }).map(function (c) {
+    const href = /^https?:/i.test(c.url || '') ? c.url : '#';
+    return '<a class="comp-chip" href="' + esc(href) + '" target="_blank" rel="nofollow noopener noreferrer">' +
+           esc(c.name || c.domain) + '<span>' + esc(c.domain) + '</span></a>';
+  }).join('') + '</div>';
+
+  if (ca.actions && ca.actions.length) {
+    h += '<h3 class="sub-title">Your Action Plan</h3><ol class="actions">' + ca.actions.map(function (a) {
+      const p = ['High', 'Medium', 'Low'].indexOf(a.priority) !== -1 ? a.priority : 'Medium';
+      return '<li><div class="act-head"><span class="prio ' + p + '">' + p + '</span><strong>' + esc(a.title) + '</strong></div>' +
+        (a.competitors_doing ? '<p><em>Your competitors:</em> ' + esc(a.competitors_doing) + '</p>' : '') +
+        (a.what_to_do ? '<p><em>What to do:</em> ' + esc(a.what_to_do) + '</p>' : '') +
+        (a.keywords && a.keywords.length ? '<div class="kw-list">' + a.keywords.map(function (k) { return '<span class="kw">' + esc(k) + '</span>'; }).join('') + '</div>' : '') +
+        '</li>';
+    }).join('') + '</ol>';
+  }
+
+  if (ca.keywordGaps && ca.keywordGaps.length) {
+    h += '<h3 class="sub-title">Keywords your competitors use that you don&rsquo;t</h3><div class="kw-list">' +
+      ca.keywordGaps.map(function (g) { return '<span class="kw gap">' + esc(g.keyword) + ' <small>' + g.used_by + ' of ' + ca.checked + '</small></span>'; }).join('') + '</div>';
+  }
+
+  if (ca.factorComparison && ca.factorComparison.length) {
+    h += '<h3 class="sub-title">How you compare</h3><table class="cmp"><tr><th>What search engines look for</th><th class="n">Competitors</th><th class="n">You</th></tr>' +
+      ca.factorComparison.map(function (f) {
+        const you = f.you === null ? '<span>—</span>' : (f.you ? '<span class="ok">✓</span>' : '<span class="bad">✗</span>');
+        return '<tr><td>' + esc(f.label) + '</td><td class="n">' + f.competitors_using + ' of ' + ca.checked + '</td><td class="n">' + you + '</td></tr>';
+      }).join('') +
+      '<tr><td>Words of content on the homepage</td><td class="n">' + (ca.avgCompetitorWordCount || 0) + ' avg</td><td class="n">' + (ca.yourWordCount == null ? '—' : ca.yourWordCount) + '</td></tr></table>';
+  }
+  box.innerHTML = h;
 }
 
 async function runCheck() {
