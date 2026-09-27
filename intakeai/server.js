@@ -15391,7 +15391,7 @@ Brantvale fixes this. It's a 24/7 AI-powered intake system built specifically fo
 
 From the day Brantvale goes live, after-hours calls stop going to voicemail.
 
-We offer a 30-day free trial with no setup fee required. Onboarding takes about 30 days — we build, test, and launch everything for you.
+Onboarding takes about 30 days — we build, test, and launch everything for you.
 
 Would you have 10 minutes this week to see how it would work for ${firm.firm_name || 'your firm'}?
 
