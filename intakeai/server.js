@@ -1275,12 +1275,13 @@ function buildLeadAlertSms({ lead, attorney, APP }) {
     lead.preferred_contact ? `Best Contact: ${lead.preferred_contact}` : '',
     lead.preferred_attorney ? `Requested: ${lead.preferred_attorney} specifically` : '',
     reasoning?.missing_info?.length ? `Still need: ${reasoning.missing_info.join(', ')}` : '',
-    // Tap-to-contact "buttons" — colored dots match the email's button colors.
+    // Tap-to-contact "buttons". Plain labels, no emoji: a single emoji bills
+    // the whole text at the UCS-2 rate (see smsSafe()), doubling segments.
     '\nTAP TO CONTACT:',
-    lead.phone ? `🟢 CALL client: ${APP}/reach/${lead.lead_token}/call` : '',
-    lead.phone ? `🔵 TEXT client: ${APP}/reach/${lead.lead_token}/text` : '',
-    lead.email ? `🟠 EMAIL client: ${APP}/reach/${lead.lead_token}/email` : '',
-    `🟣 CLAIM lead: ${claimUrl}`,
+    lead.phone ? `[CALL] ${APP}/reach/${lead.lead_token}/call` : '',
+    lead.phone ? `[TEXT] ${APP}/reach/${lead.lead_token}/text` : '',
+    lead.email ? `[EMAIL] ${APP}/reach/${lead.lead_token}/email` : '',
+    `[CLAIM] ${claimUrl}`,
   ].filter(Boolean).join('\n');
 }
 
