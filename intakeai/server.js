@@ -482,7 +482,7 @@ async function flushChangeAlerts(clientToken) {
   if (dbPool) {
     try {
       const { rows } = await dbPool.query(
-        `SELECT firm_name, plan, subscription_status FROM intakeai_clients WHERE client_token=$1`, [clientToken]);
+        `SELECT firm_name, plan, subscription_status, receptionist_enabled FROM intakeai_clients WHERE client_token=$1`, [clientToken]);
       if (rows[0]) firm = rows[0];
     } catch (e) { console.error('[change-alert] firm lookup:', e.message); }
   }
@@ -519,7 +519,7 @@ async function flushChangeAlerts(clientToken) {
   const html = `<div style="font-family:-apple-system,Segoe UI,sans-serif;max-width:680px;margin:0 auto">
     <div style="padding:18px 20px;border-radius:14px 14px 0 0;background:${failed.length ? '#dc2626' : '#16a34a'};color:#fff">
       <div style="font-size:18px;font-weight:800">${failed.length ? '❌ Work needed' : '✅ All changes saved'}</div>
-      <div style="font-size:13px;opacity:.9;margin-top:2px">${escapeHtml(firmLabel)}${firm.plan ? ` · ${escapeHtml(firm.plan)} plan` : ''}${firm.subscription_status ? ` · ${escapeHtml(firm.subscription_status)}` : ''}</div>
+      <div style="font-size:13px;opacity:.9;margin-top:2px">${escapeHtml(firmLabel)}${firm.plan ? ` · ${escapeHtml(firm.plan)} plan` : ''}${firm.receptionist_enabled ? ' + Receptionist plan' : ''}${firm.subscription_status ? ` · ${escapeHtml(firm.subscription_status)}` : ''}</div>
     </div>
     <table style="width:100%;border-collapse:collapse;border:1px solid #e5e7eb;border-top:0">${rowsHtml}</table>
     <p style="font-size:11px;color:#9ca3af;margin-top:10px">Green = the system accepted and saved the change. Red = it did not, and the client's request still needs attention. Sensitive values are hidden.</p>
@@ -3801,7 +3801,7 @@ function attorneyUnavailableLine(session) {
 }
 
 // ── Live transfer: Rachel → attorney / paralegal ─────────────────────────────
-// Receptionist-tier feature (PLANS[plan].limits.live_transfer). During open
+// Receptionist plan feature (intakeai_clients.receptionist_enabled). During open
 // business hours, right after the caller says YES to confirmation texts,
 // Rachel offers to transfer them to the staff members marked "accepts live
 // transfers" in onboarding who are actually in the office right now.
@@ -4711,7 +4711,7 @@ async function processStreamIntake(session, speech, callSid) {
       if (session.clientToken && dbPool) {
         try {
           const { rows } = await dbPool.query(
-            `SELECT (appt_booking_enabled AND receptionist_enabled) AS appt_booking_enabled FROM intakeai_clients WHERE client_token=$1`, // booking is part of the Receptionist add-on
+            `SELECT (appt_booking_enabled AND receptionist_enabled) AS appt_booking_enabled FROM intakeai_clients WHERE client_token=$1`, // booking is part of the Receptionist plan
             [session.clientToken]
           );
           console.log(`[stream:${(callSid || '??????').slice(-6)}] appt-booking check: client_token=${session.clientToken} row_found=${!!rows[0]} enabled=${rows[0]?.appt_booking_enabled}`);
@@ -4803,7 +4803,7 @@ async function processStreamIntake(session, speech, callSid) {
       if (session.clientToken && dbPool) {
         try {
           const { rows: firmRows } = await dbPool.query(
-            `SELECT (appt_booking_enabled AND receptionist_enabled) AS appt_booking_enabled FROM intakeai_clients WHERE client_token=$1`, // booking is part of the Receptionist add-on
+            `SELECT (appt_booking_enabled AND receptionist_enabled) AS appt_booking_enabled FROM intakeai_clients WHERE client_token=$1`, // booking is part of the Receptionist plan
             [session.clientToken]
           );
           if (firmRows[0]?.appt_booking_enabled) {
@@ -5662,9 +5662,9 @@ function setupStreamWss(wss) {
               ]);
               session.firmName  = cr[0]?.firm_name || '';
               session.plan      = cr[0]?.plan || 'starter';
-              session.receptionist = !!cr[0]?.receptionist_enabled; // Receptionist add-on
+              session.receptionist = !!cr[0]?.receptionist_enabled; // Receptionist plan
               session.attorneys = ar || [];
-              // Live transfer (Receptionist add-on, open hours only): check who's
+              // Live transfer (Receptionist plan, open hours only): check who's
               // actually in the office while the greeting plays, so the answer
               // is ready by the time the caller agrees to texts.
               if (session.receptionist && PLANS[session.plan]?.limits?.phone_intake && session.officeOpen) {
@@ -8116,7 +8116,7 @@ app.post('/api/phone/inbound', async (req, res) => {
         }
 
         // Check each attorney's live calendar in parallel — sequential fetches can exceed Twilio's 15s webhook timeout.
-        // Calendar checking is part of the Receptionist add-on.
+        // Calendar checking is part of the Receptionist plan.
         const calendarChecks = await receptionistEnabled(clientToken);
         await Promise.all(attorneys.map(async atty => {
           if (!atty.calendar_url || !calendarChecks) return;
@@ -9285,7 +9285,7 @@ app.post('/api/phone/route', async (req, res) => {
             try { preferredAttyToken = await checkReturningClient(from, clientToken); } catch (_e) {}
           }
 
-          const calendarChecks = await receptionistEnabled(clientToken); // Receptionist add-on
+          const calendarChecks = await receptionistEnabled(clientToken); // Receptionist plan
           await Promise.all(attorneys.map(async atty => {
             if (!atty.calendar_url || !calendarChecks) return;
             try {
@@ -12843,7 +12843,7 @@ app.post('/api/firm/attorneys', requireAttorneyAuth, async (req, res) => {
     const seat = await checkSeatLimit(clientToken, 1);
     if (!seat.allowed) {
       const limits = await getClientPlanLimits(clientToken);
-      const currentPlan = Object.entries(PLANS).find(([, p]) => p.limits.max_attorneys === limits.max_attorneys)?.[0] || 'current';
+      const currentPlan = Object.entries(PLANS).find(([, p]) => p.limits?.max_attorneys === limits.max_attorneys)?.[0] || 'current';
       return res.status(403).json({
         error: `Seat limit reached. Your plan allows ${seat.max} attorney seat${seat.max === 1 ? '' : 's'} and you currently have ${seat.current}. Upgrade your plan to add more attorneys.`,
         current: seat.current,
@@ -13201,10 +13201,13 @@ const PLANS = {
       demo_attorneys: 25,
     },
   },
-  custom: {
-    key:           'custom',
-    name:          'Custom',
-    tagline:       "Your firm doesn't fit a standard plan? We'll build one that does.",
+  // Receptionist plan — added on top of a phone plan. Which firms have it is
+  // intakeai_clients.receptionist_enabled (switched on by Brantvale), since a
+  // firm keeps its phone plan (Pro/Elite/Enterprise) alongside it.
+  receptionist: {
+    key:           'receptionist',
+    name:          'Receptionist',
+    tagline:       'Rachel as your full receptionist — added on top of your phone plan.',
     price:         null,
     seat_price:    null,
     retainer:      null,
@@ -13213,24 +13216,24 @@ const PLANS = {
     square_plan_id:     '',
     square_retainer_id: '',
     stripe_price:       '',
-    badge:         'Custom Pricing',
+    badge:         'Receptionist',
     badge_style:   'purple',
     highlight:     false,
     cta:           'Contact Us',
     contact_sales: true,
+    requires_phone_plan: true,
     features: [
-      'Any number of attorneys',
-      'Tailored feature set',
-      'Custom onboarding & training',
-      'Flexible pricing',
-      'Dedicated account manager',
-      'SLA & priority support',
+      'Live transfer to your attorneys and paralegals',
+      'Calendar checking & writing',
+      'Appointment setting',
+      'Appointment reminders by text',
+      'Court reminders',
     ],
     limits: null,
     model: {
-      firm_size:   'Any size firm',
-      managed_by:  'Brantvale (custom)',
-      description: "If none of our standard plans fit your firm's size or needs, contact us and we'll customize a plan and pricing that works for you.",
+      firm_size:   'Any firm on a phone plan',
+      managed_by:  'Brantvale',
+      description: 'Rachel transfers live callers to whoever is in the office, books appointments on your calendar, sends appointment reminders, and runs court-date reminder calls. Added on top of your phone plan.',
       demo_attorneys: null,
     },
   },
@@ -16532,14 +16535,14 @@ app.patch('/api/admin/marketing/enable/:clientToken', requireAttorneyAuth, requi
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// ── Receptionist add-on ───────────────────────────────────────────────────────
-// Paid add-on on top of a phone plan (intakeai_clients.receptionist_enabled,
+// ── Receptionist plan ───────────────────────────────────────────────────────
+// Paid plan on top of a phone plan (intakeai_clients.receptionist_enabled,
 // switched on per firm by Brantvale). Phone lead capture alone has none of
-// these; the add-on turns on all of them:
+// these; the Receptionist plan turns on all of them:
 //   • live transfer to attorneys/paralegals      • appointment setting
 //   • calendar checking and writing              • appointment reminders
 //   • court reminders
-const RECEPTIONIST_ADDON_MSG = 'This is part of the Receptionist add-on — contact Brantvale to add it to your plan.';
+const RECEPTIONIST_ADDON_MSG = 'This is part of the Receptionist plan — contact Brantvale to add it to your account.';
 
 async function receptionistEnabled(clientToken) {
   if (!dbPool || !clientToken) return false;
@@ -16554,7 +16557,7 @@ async function requireReceptionist(req, res, next) {
   next();
 }
 
-// GET /api/admin/receptionist/firms — owner-only list for the add-on switch
+// GET /api/admin/receptionist/firms — owner-only list for the Receptionist plan switch
 app.get('/api/admin/receptionist/firms', requireAttorneyAuth, requireOwner, async (req, res) => {
   if (!dbPool) return res.status(503).json({ error: 'No database' });
   try {
@@ -16582,7 +16585,7 @@ app.patch('/api/admin/receptionist/enable/:clientToken', requireAttorneyAuth, re
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// ── Appointment reminders (Receptionist add-on) ──────────────────────────────
+// ── Appointment reminders (Receptionist plan) ──────────────────────────────
 // When Rachel books a slot for a caller who agreed to texts, queue text
 // reminders 24 hours and 1 hour before. A once-a-minute sweep sends whatever
 // is due. Reminders already inside their window at booking time are skipped.

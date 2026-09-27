@@ -446,7 +446,7 @@ function LiveTransferSettings() {
         <p className="text-sm text-red-600">{data.error}</p>
       ) : !data.live_transfer_enabled ? (
         <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-          Live transfer is part of the <strong>Receptionist add-on</strong> — contact Brantvale to add it to your plan.
+          Live transfer is part of the <strong>Receptionist plan</strong> — contact Brantvale to add it to your plan.
         </p>
       ) : !(data.attorneys || []).length ? (
         <p className="text-sm text-gray-400">No staff on your account yet.</p>
@@ -516,7 +516,7 @@ function LiveTransferSettings() {
   );
 }
 
-// ── Receptionist add-on switch (Brantvale owner only) ──────────────────────────
+// ── Receptionist plan switch (Brantvale owner only) ──────────────────────────
 // Turns on live transfer, calendar checking/writing, court reminders,
 // appointment setting, and appointment reminders for one firm.
 function OwnerReceptionistAddon() {
@@ -548,8 +548,8 @@ function OwnerReceptionistAddon() {
   return (
     <div className="bg-violet-50 border border-violet-200 rounded-xl p-5 space-y-3">
       <div>
-        <p className="text-sm font-bold text-violet-900">🛎️ Receptionist Add-on <span className="text-[10px] font-semibold text-violet-600 bg-white border border-violet-200 rounded px-1.5 py-0.5 ml-1">Brantvale only</span></p>
-        <p className="text-xs text-violet-700 mt-1">Paid add-on on top of a phone plan. Turns on live transfer, calendar checking &amp; writing, court reminders, appointment setting, and appointment reminders for that firm.</p>
+        <p className="text-sm font-bold text-violet-900">🛎️ Receptionist Plan <span className="text-[10px] font-semibold text-violet-600 bg-white border border-violet-200 rounded px-1.5 py-0.5 ml-1">Brantvale only</span></p>
+        <p className="text-xs text-violet-700 mt-1">Paid plan added on top of a phone plan. Turns on live transfer, calendar checking &amp; writing, court reminders, appointment setting, and appointment reminders for that firm.</p>
       </div>
       {error && <p className="text-xs text-red-600">{error}</p>}
       {!firms ? <p className="text-xs text-violet-500">Loading…</p> : (
@@ -5775,12 +5775,12 @@ export default function AttorneyDashboard() {
                 <div className="bg-white border border-gray-200 rounded-xl p-5">
                   <div className="flex items-center justify-between">
                     <div>
-                      <p className="text-sm font-semibold text-gray-700">Appointment Booking <span className="text-[10px] font-semibold text-violet-700 bg-violet-50 border border-violet-100 rounded px-1.5 py-0.5 ml-1">Receptionist add-on</span></p>
+                      <p className="text-sm font-semibold text-gray-700">Appointment Booking <span className="text-[10px] font-semibold text-violet-700 bg-violet-50 border border-violet-100 rounded px-1.5 py-0.5 ml-1">Receptionist plan</span></p>
                       <p className="text-xs text-gray-500 mt-1 max-w-md">
                         Rachel offers real open times and books a specific slot on the call, using each attorney's connected calendar (see Availability tab) where available, or a standard weekly pattern otherwise. Callers who agree to texts get reminders 24 hours and 1 hour before.
                       </p>
                       {!phoneSettings.receptionist_enabled && (
-                        <p className="text-xs text-amber-800 mt-2">Part of the Receptionist add-on — contact Brantvale to add it to your plan.</p>
+                        <p className="text-xs text-amber-800 mt-2">Part of the Receptionist plan — contact Brantvale to add it to your plan.</p>
                       )}
                     </div>
                     <button disabled={!phoneSettings.receptionist_enabled && !phoneSettings.appt_booking_enabled}
@@ -8151,7 +8151,7 @@ export default function AttorneyDashboard() {
                       <p className="font-semibold text-gray-900 text-sm">Change Plan</p>
                     </div>
                     <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(200px,1fr))' }}>
-                      {plans.filter(p => p.key !== 'enterprise' && p.key !== 'custom').map(p => {
+                      {plans.filter(p => p.key !== 'enterprise' && p.key !== 'custom' && p.key !== 'receptionist').map(p => {
                         const isCurrent = (billingStatus?.plan || attorney?.plan || 'starter') === p.key;
                         return (
                           <div key={p.key} className={`rounded-xl border p-4 transition-all ${isCurrent ? 'border-violet-400 bg-violet-50' : 'border-gray-200 hover:border-violet-300'}`}>
@@ -8175,6 +8175,25 @@ export default function AttorneyDashboard() {
                           </div>
                         );
                       })}
+                      {/* Receptionist plan — added on top of the phone plan */}
+                      {plans.filter(p => p.key === 'receptionist').map(p => (
+                        <div key={p.key} className="col-span-full rounded-xl border border-violet-200 bg-violet-50/60 p-4 flex items-center justify-between gap-4 flex-wrap">
+                          <div className="min-w-0">
+                            <p className="font-bold text-gray-900 text-sm">🛎️ {p.name} Plan <span className="text-xs font-normal text-gray-400">— added on top of your phone plan</span></p>
+                            <p className="text-xs text-gray-500">{p.tagline}</p>
+                            <p className="text-xs text-gray-400 mt-1">{(p.features || []).join(' · ')}</p>
+                          </div>
+                          {attorney?.receptionistEnabled ? (
+                            <div className="text-xs font-semibold text-violet-600">✓ Active on your account</div>
+                          ) : (
+                            <button
+                              onClick={() => window.open('/contact?subject=Receptionist%20Plan', '_blank')}
+                              className="px-4 py-2 text-xs font-semibold rounded-lg bg-violet-600 text-white hover:bg-violet-700 transition-colors">
+                              Contact us to add
+                            </button>
+                          )}
+                        </div>
+                      ))}
                       {/* Enterprise wide card */}
                       {plans.filter(p => p.key === 'enterprise').map(p => (
                         <div key={p.key} className="col-span-full rounded-xl border border-gray-200 p-4 flex items-center justify-between gap-4 flex-wrap">
@@ -15875,7 +15894,7 @@ export default function AttorneyDashboard() {
                           <p className="text-lg font-bold">Court Reminders</p>
                           <p className="text-teal-100 text-sm mt-0.5">Rachel calls clients the day before court to confirm they'll be there, and escalates to you if nobody confirms.</p>
                           {!attorney?.receptionistEnabled && !effectiveIsOwner && (
-                            <p className="text-xs mt-2 bg-white/15 rounded-lg px-2 py-1 inline-block">Adding court dates is part of the Receptionist add-on — contact Brantvale to add it.</p>
+                            <p className="text-xs mt-2 bg-white/15 rounded-lg px-2 py-1 inline-block">Adding court dates is part of the Receptionist plan — contact Brantvale to add it.</p>
                           )}
                         </div>
                         <button onClick={() => { setCourtFormOpen(o => !o); if (!allLeads.length) fetchAllLeads(); }}
