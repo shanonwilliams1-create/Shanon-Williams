@@ -182,13 +182,24 @@
 
     <!-- Google Translate -->
     <script>
-      function googleTranslateElementInit() {
+      // Google calls googleTranslateElementInit once, when its script loads —
+      // often before React has drawn the header, which left the picker empty.
+      // mountGoogleTranslate() is also called by the header (PageNav) whenever
+      // it mounts, so the picker fills in whichever happens last, and again
+      // after client-side page changes redraw the header.
+      function mountGoogleTranslate() {
+        var el = document.getElementById('google_translate_element');
+        if (!el || el.childElementCount || !(window.google && google.translate && google.translate.TranslateElement)) return;
         new google.translate.TranslateElement({
           pageLanguage: 'en',
           includedLanguages: 'es,zh-CN,zh-TW,pt,fr,de,ar,ko,ja,vi,ru,hi,tl,ht,it,pl,uk,fa',
           layout: google.translate.TranslateElement.InlineLayout.SIMPLE,
           autoDisplay: false,
         }, 'google_translate_element');
+      }
+      function googleTranslateElementInit() {
+        mountGoogleTranslate();
+        window.dispatchEvent(new Event('google-translate-ready'));
       }
     </script>
     <script src="//translate.google.com/translate_a/element.js?cb=googleTranslateElementInit"></script>

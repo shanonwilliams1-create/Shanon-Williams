@@ -59,6 +59,15 @@ export function PagePrevNext({ current }) {
 export default function PageNav({ current = '' }) {
   const [open, setOpen] = useState(false);
 
+  // Fill in the Google Translate picker now that the header exists (Google's
+  // own load callback may have fired before this component mounted).
+  useEffect(() => {
+    const mount = () => window.mountGoogleTranslate?.();
+    mount();
+    window.addEventListener('google-translate-ready', mount);
+    return () => window.removeEventListener('google-translate-ready', mount);
+  }, []);
+
   useEffect(() => {
     if (sessionStorage.getItem('lang_applied')) return;
     const lang = (navigator.language || navigator.userLanguage || '').split('-')[0].toLowerCase();
