@@ -114,7 +114,7 @@ export default function PricingPage() {
             {[
               { n: '1', title: 'Tell Us About Your Firm', body: "Book a free call or send us an email. Tell us your practice areas, how many attorneys need alerts, and where after-hours calls are going today." },
               { n: '2', title: 'We Scope Your Intake', body: "We map out exactly how Rachel and Alex would handle your calls and chats, and which practice-area questions they'd ask. You get a clear proposal — no hidden costs." },
-              { n: '3', title: 'We Build and Launch', body: "Once you say go, we configure, test, and launch. Most firms see it running within days, not weeks." },
+              { n: '3', title: 'We Build and Launch', body: "Once you say go, we configure, test, and launch. Onboarding takes about 30 days from start to go-live." },
             ].map(({ n, title, body }) => (
               <div key={n} className="bg-gray-900 border border-white/5 rounded-2xl p-6">
                 <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500 to-violet-600 flex items-center justify-center font-black text-white mb-4">{n}</div>

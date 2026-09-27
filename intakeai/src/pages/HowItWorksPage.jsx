@@ -22,7 +22,7 @@ const STEPS = [
     n: '03',
     title: 'We Connect Your Line',
     desc: 'Your firm\'s phone number is connected to Rachel, and Alex drops into your website with one line of code. No new phone number to hand out, no forwarding hassle.',
-    detail: 'You don\'t touch any code or configure anything. We handle all of it. Most firms go live within 1–2 business days.',
+    detail: 'You don\'t touch any code or configure anything. We handle all of it. Onboarding takes about 30 days from start to go-live.',
     color: '#059669',
   },
   {
