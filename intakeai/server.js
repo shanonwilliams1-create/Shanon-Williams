@@ -6608,7 +6608,7 @@ function findSmartAttorney(session) {
   const attorneys = session.attorneys || [];
   if (!attorneys.length) return null; // No attorneys configured — go straight to intake/scheduling
 
-  const limits = session.planLimits || PLANS.starter.limits;
+  const limits = session.planLimits || NO_PLAN_LIMITS;
 
   // 1. Returning client — route to their previous attorney (Elite+ only)
   if (limits.returning_client_routing && session.preferredAttyToken) {
@@ -9278,7 +9278,7 @@ app.post('/api/phone/route', async (req, res) => {
         const firmDnd   = clientRows[0]?.dnd_date === today;
 
         if (attorneys.length > 0) {
-          const planLimits = await getClientPlanLimits(clientToken).catch(() => PLANS.starter.limits);
+          const planLimits = await getClientPlanLimits(clientToken).catch(() => NO_PLAN_LIMITS);
 
           let preferredAttyToken = null;
           if (planLimits.returning_client_routing) {
@@ -11384,21 +11384,14 @@ app.post('/api/onboarding/save', async (req, res) => {
          apptBookingEnabled === true]
       );
 
-      // Enforce plan seat limit
-      const planLimitsCfg = PLANS[plan]?.limits || PLANS.starter.limits;
+      // Enforce plan seat limit (current plans have none, but keep the check)
+      const planLimitsCfg = PLANS[plan]?.limits || NO_PLAN_LIMITS;
       const maxAttorneys   = planLimitsCfg.max_attorneys;
       const validAttorneys = attorneys.filter(a => a.email || a.name);
       if (maxAttorneys !== null && validAttorneys.length > maxAttorneys) {
-        const upgradeMap = { 1: 'elite', 5: 'enterprise' };
-        const upgradeTo  = upgradeMap[maxAttorneys] || 'enterprise';
         return res.status(400).json({
-          error:      `Your ${PLANS[plan]?.name || plan} plan supports up to ${maxAttorneys} attorney seat${maxAttorneys === 1 ? '' : 's'}. You submitted ${validAttorneys.length}. Upgrade to ${PLANS[upgradeTo]?.name} to add more.`,
-          upgrade_to: upgradeTo,
+          error: `Your ${PLANS[plan]?.name || plan} plan supports up to ${maxAttorneys} attorney seat${maxAttorneys === 1 ? '' : 's'}. You submitted ${validAttorneys.length}.`,
         });
-      }
-      // Starter is self-serve — no AI intake management
-      if (plan === 'starter') {
-        console.log(`Onboard: Starter plan — dashboard-only, no AI intake management for ${firmName}`);
       }
 
       // Create attorney records for each person
@@ -11489,11 +11482,14 @@ app.post('/api/onboarding/save', async (req, res) => {
         }
         console.log(`[square] Customer ${customerId}, card ${cardId || '?'} saved for ${primaryAtty.email}`);
 
-        // Auto-start subscription with 30-day trial if plan variation ID is configured
+        // Auto-start the subscription if a plan variation ID is configured. Starts
+        // after the plan's trial_days — 0 for current plans, since free trials
+        // are arranged client by client.
         const planVarId = PLAN_SQUARE_IDS[plan];
         if (planVarId && cardId && SQUARE_LOC_ID) {
           try {
-            const trialEndDate = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+            const trialDays = PLANS[plan]?.trial_days || 0;
+            const trialEndDate = new Date(Date.now() + trialDays * 24 * 3600 * 1000).toISOString().slice(0, 10);
             const subRes = await squarePost('/subscriptions', {
               idempotency_key: `sub-${token}`,
               location_id:       SQUARE_LOC_ID,
@@ -11525,9 +11521,9 @@ app.post('/api/onboarding/save', async (req, res) => {
   const webhookUrl      = `${APP}/api/phone/inbound?forward=${encodeURIComponent(forwardNumber || '')}&tz=${encodeURIComponent(timezone || 'America/Chicago')}&open=${businessOpen || '09:00'}&close=${businessClose || '17:00'}&mode=${callMode || 'afterhours'}&token=${token}`;
   const statusCallbackUrl = `${APP}/api/phone/call-status`;
 
-  // Auto-provision a dedicated Twilio number for Pro / Elite clients
+  // Auto-provision a dedicated Twilio number for phone plans (not Alex-only)
   let provisionedNumber = null;
-  if (TWILIO_SID && TWILIO_TOKEN && plan !== 'starter' && plan !== 'enterprise') {
+  if (TWILIO_SID && TWILIO_TOKEN && PLANS[plan]?.limits?.phone_intake && plan !== 'enterprise') {
     try {
       const auth       = Buffer.from(`${TWILIO_SID}:${TWILIO_TOKEN}`).toString('base64');
       const areaCode   = (forwardNumber || '').replace(/\D/g, '').slice(0, 3);
@@ -13006,126 +13002,39 @@ const USE_SQUARE = !!SQUARE_TOKEN;
 //
 // limits: hard capability gates enforced server-side. null = unlimited.
 // managed: true means Brantvale actively runs intake. false = self-serve dashboard only.
+// Current lineup (Sep 2026): Phone Lead Capture, Alex Chat Bot, and the
+// Receptionist plan. Setup fee is $2,500 up front unless Brantvale agrees
+// otherwise; free trials are arranged client by client (trial_days: 0).
+// 'pro' stays the internal key for Phone Lead Capture so existing checkout,
+// Square catalog IDs, and phone-number provisioning keep working.
 const PLANS = {
-  starter: {
-    key:           'starter',
-    name:          'Lead Capture Widget',
-    tagline:       'Capture leads from your website — $99 setup, then $19.99/month.',
-    price:         99,
-    monthly_price: 19.99,
-    seat_price:    null,
-    retainer:      null,
-    interval:      'setup_plus_monthly',
-    trial_days:    0,
-    square_plan_id: '',
-    stripe_price:  process.env.STRIPE_PRICE_STARTER || process.env.STRIPE_PRICE_SELFSERVE || '',
-    badge:         '$99 Setup + $19.99/mo',
-    badge_style:   'gray',
-    highlight:     false,
-    cta:           'Get the Widget — $99',
-    contact_sales: false,
-    features: [
-      'Lead capture form for your website',
-      'Instant email + SMS alert on every submission',
-      'Optional appointment scheduling',
-      'Lead management dashboard',
-      'Embed on any website — copy & paste',
-      '$19.99/month after setup — cancel anytime',
-    ],
-    limits: {
-      max_attorneys:             1,
-      max_leads_per_month:       null,
-      managed:                   false,
-      phone_intake:              false,
-      bilingual:                 false,
-      vip_routing:               false,
-      smart_routing:             false,
-      returning_client_routing:  false,
-      case_logging:              false,
-      per_seat_bots:             false,
-      law_library:               false,
-      appointment_booking:       true,
-    },
-    model: {
-      firm_size:      'Any business with a website',
-      managed_by:     'Self-serve',
-      description:    'Lead capture form for any website. $99 one-time setup + $19.99/month. Every submission triggers instant email and SMS alerts.',
-      demo_attorneys: 1,
-    },
-  },
   pro: {
     key:           'pro',
-    name:          'Pro',
-    tagline:       'Brantvale manages your intake — you just show up for clients.',
+    name:          'Phone Lead Capture',
+    tagline:       'Rachel answers your phone 24/7 and captures every lead.',
     price:         299,
     seat_price:    null,
-    retainer:      500,
+    retainer:      2500, // setup fee, arranged at onboarding (not auto-charged)
     interval:      'month',
-    trial_days:    30,
+    trial_days:    0,
     square_plan_id: process.env.SQUARE_PLAN_PRO || '',
     square_retainer_id: process.env.SQUARE_RETAINER_PRO || '',
     stripe_price:  process.env.STRIPE_PRICE_PRO || process.env.STRIPE_PRICE_MANAGED || '',
-    badge:         'Most Popular',
+    badge:         'Phone',
     badge_style:   'yellow',
     highlight:     true,
-    cta:           'Get Started — Pro',
+    cta:           'Get Started',
     contact_sales: false,
     features: [
-      '1 attorney — fully managed by Brantvale',
-      'AI chat intake (Max) on your site',
-      'AI phone intake (Rachel) 24/7',
-      'Unlimited leads',
-      'SMS + email attorney alerts',
-      'Bilingual (English & Spanish)',
+      'Rachel answers your phone 24/7 — nights, weekends, holidays',
+      'Every caller qualified and captured',
+      'Instant text + email alerts to your attorneys',
+      'Bilingual — English & Spanish',
+      'VIP callers, call routing, and returning-client recognition',
+      'Lead dashboard with call log and recordings',
     ],
     limits: {
-      max_attorneys:             1,
-      max_leads_per_month:       null,
-      managed:                   true,
-      phone_intake:              true,
-      bilingual:                 true,
-      vip_routing:               true,
-      smart_routing:             false,
-      returning_client_routing:  false,
-      case_logging:              false,
-      per_seat_bots:             false,
-      law_library:               false,
-      appointment_booking:       true,
-    },
-    model: {
-      firm_size:      'Solo practitioner — 1 attorney, fully managed',
-      managed_by:     'Brantvale',
-      description:    '1 attorney seat. Brantvale manages all intake: Rachel handles phone 24/7 with appointment booking. Urgency detection, bilingual support, VIP caller direct-connect. You receive qualified, scheduled leads.',
-      demo_attorneys: 1,
-    },
-  },
-  elite: {
-    key:           'elite',
-    name:          'Elite',
-    tagline:       'Up to 5 attorneys. Brantvale routes every call to the right one.',
-    price:         499,
-    seat_price:    null,
-    retainer:      1500,
-    interval:      'month',
-    trial_days:    30,
-    square_plan_id: process.env.SQUARE_PLAN_ELITE || '',
-    square_retainer_id: process.env.SQUARE_RETAINER_ELITE || '',
-    stripe_price:  process.env.STRIPE_PRICE_ELITE || process.env.STRIPE_PRICE_FIRM || '',
-    badge:         'Multi-Attorney',
-    badge_style:   'indigo',
-    highlight:     false,
-    cta:           'Get Started — Elite',
-    contact_sales: false,
-    features: [
-      'Up to 5 attorneys — managed by Brantvale',
-      'Smart routing by practice area',
-      'Returning client recognition',
-      'Workload balancing across attorneys',
-      'Case log per attorney',
-      'Admin controls & reporting',
-    ],
-    limits: {
-      max_attorneys:             5,
+      max_attorneys:             null,
       max_leads_per_month:       null,
       managed:                   true,
       phone_intake:              true,
@@ -13136,17 +13045,65 @@ const PLANS = {
       case_logging:              true,
       per_seat_bots:             false,
       law_library:               false,
-      appointment_booking:       true,
+      appointment_booking:       false, // appointment setting is part of the Receptionist plan
     },
     model: {
-      firm_size:      'Small firm — up to 5 attorneys, fully managed',
+      firm_size:      'Any size firm',
       managed_by:     'Brantvale',
-      description:    'Up to 5 attorney seats. Brantvale manages all intake and routes new callers to the best-fit attorney by practice area and case load. Returning clients go back to their attorney. Full case history.',
-      demo_attorneys: 5,
+      description:    'Rachel answers every call 24/7, qualifies and captures each caller, and texts and emails your attorneys the moment a lead comes in. Bilingual.',
+      demo_attorneys: 1,
     },
   },
+  alex: {
+    key:           'alex',
+    name:          'Alex Chat Bot',
+    tagline:       'Alex answers your website chat 24/7 and captures every lead.',
+    price:         100,
+    seat_price:    null,
+    retainer:      2500, // setup fee, arranged at onboarding (not auto-charged)
+    interval:      'month',
+    trial_days:    0,
+    square_plan_id: process.env.SQUARE_PLAN_ALEX || '',
+    square_retainer_id: '',
+    stripe_price:  process.env.STRIPE_PRICE_ALEX || '',
+    badge:         'Website Chat',
+    badge_style:   'indigo',
+    highlight:     false,
+    cta:           'Get Started',
+    contact_sales: false,
+    features: [
+      'Alex answers your website chat 24/7',
+      'Every visitor qualified and captured',
+      'Instant text + email alerts to your attorneys',
+      'Bilingual — English & Spanish',
+      'Lead dashboard',
+    ],
+    limits: {
+      max_attorneys:             null,
+      max_leads_per_month:       null,
+      managed:                   true,
+      phone_intake:              false,
+      bilingual:                 true,
+      vip_routing:               false,
+      smart_routing:             false,
+      returning_client_routing:  false,
+      case_logging:              false,
+      per_seat_bots:             false,
+      law_library:               false,
+      appointment_booking:       false,
+    },
+    model: {
+      firm_size:      'Any size firm',
+      managed_by:     'Brantvale',
+      description:    'Alex answers your website chat 24/7, qualifies each visitor, and texts and emails your attorneys the moment a lead comes in. Bilingual.',
+      demo_attorneys: 1,
+    },
+  },
+  // Internal only — not offered or listed. Brantvale's own account uses it
+  // so the owner dashboard keeps every tab and feature.
   enterprise: {
     key:           'enterprise',
+    internal:      true,
     name:          'Enterprise',
     tagline:       'Custom Solutions for Large Law Firms',
     description:   'Every enterprise deployment is tailored to your firm\'s size, workflows, and technology.',
@@ -13240,19 +13197,27 @@ const PLANS = {
   // ── Add new tiers below this line ───────────────────────────────────────────
 };
 
+// Capabilities for a firm whose plan isn't in the lineup (e.g. a retired
+// plan name) — nothing is switched on.
+const NO_PLAN_LIMITS = {
+  max_attorneys: 1, max_leads_per_month: null, managed: false, phone_intake: false, bilingual: false,
+  vip_routing: false, smart_routing: false, returning_client_routing: false, case_logging: false,
+  per_seat_bots: false, law_library: false, appointment_booking: false,
+};
+
 // ── Plan enforcement helpers ──────────────────────────────────────────────────
 
 // Returns the capability limits for a client by reading their plan from the DB.
 // Falls back to starter limits if the plan is unknown or DB is unreachable.
 async function getClientPlanLimits(clientToken) {
-  const defaultLimits = PLANS.starter.limits;
+  const defaultLimits = NO_PLAN_LIMITS;
   if (!dbPool || !clientToken) return defaultLimits;
   try {
     const { rows } = await dbPool.query(
       `SELECT plan FROM intakeai_clients WHERE client_token=$1 LIMIT 1`,
       [clientToken]
     );
-    const plan = rows[0]?.plan || 'starter';
+    const plan = rows[0]?.plan || '';
     return PLANS[plan]?.limits || defaultLimits;
   } catch {
     return defaultLimits;
@@ -13297,7 +13262,7 @@ async function checkSeatLimit(clientToken, additionalSeats = 1) {
 // Public endpoint — pricing page reads from this (never exposes payment IDs)
 // Enterprise pricing stays null (custom quote). Starter / Pro / Elite prices are public.
 app.get('/api/plans', (_req, res) => {
-  const safe = Object.values(PLANS).map(p => ({
+  const safe = Object.values(PLANS).filter(p => !p.internal).map(p => ({
     ...p,
     price:              p.key === 'enterprise' ? null : p.price,
     seat_price:         p.key === 'enterprise' ? null : p.seat_price,
@@ -13363,9 +13328,9 @@ async function stripeGet(path) {
 
 // ── One-time Square subscription plan setup ───────────────────────────────────
 // GET /api/admin/square-plans?key=ADMIN_KEY
-// Creates Starter / Pro / Elite subscription plans in Square Catalog.
-// Call once after setting up Square credentials; paste the returned IDs into
-// Railway as SQUARE_PLAN_STARTER, SQUARE_PLAN_PRO, SQUARE_PLAN_ELITE.
+// Creates the Phone Lead Capture and Alex Chat Bot subscription plans in Square
+// Catalog. Call once after setting up Square credentials; paste the returned
+// IDs into Railway as SQUARE_PLAN_PRO and SQUARE_PLAN_ALEX.
 function buildSubPlan(tempId, name, cents) {
   return {
     type: 'SUBSCRIPTION_PLAN',
@@ -13389,9 +13354,8 @@ app.get('/api/admin/square-plans', async (req, res) => {
       idempotency_key: `create-intakeai-plans-${Date.now()}`,
       batches: [{
         objects: [
-          buildSubPlan('#starter', 'Brantvale Starter Widget', 1999),
-          buildSubPlan('#pro',     'Brantvale Pro',     29900),
-          buildSubPlan('#elite',   'Brantvale Elite',   49900),
+          buildSubPlan('#pro',  'Brantvale Phone Lead Capture', 29900),
+          buildSubPlan('#alex', 'Brantvale Alex Chat Bot',      10000),
         ],
       }],
     });
@@ -13401,9 +13365,8 @@ app.get('/api/admin/square-plans', async (req, res) => {
       if (obj.type !== 'SUBSCRIPTION_PLAN') continue;
       const name = obj.subscription_plan_data?.name || '';
       // The plan's own ID is the plan_variation_id used in POST /v2/subscriptions
-      if (name.includes('Starter')) envVars.SQUARE_PLAN_STARTER = obj.id;
-      else if (name.includes('Pro'))   envVars.SQUARE_PLAN_PRO   = obj.id;
-      else if (name.includes('Elite')) envVars.SQUARE_PLAN_ELITE = obj.id;
+      if (name.includes('Alex')) envVars.SQUARE_PLAN_ALEX = obj.id;
+      else if (name.includes('Phone Lead Capture')) envVars.SQUARE_PLAN_PRO = obj.id;
     }
 
     res.json({
@@ -13630,7 +13593,8 @@ async function ensureSquarePlans() {
   }
 
   // Which plans still need a Square catalog entry?
-  const priceMap = { starter: 14900, pro: 29900, elite: 49900 };
+  const priceMap = { pro: 29900, alex: 10000 };
+  const catalogNames = { pro: 'Brantvale Phone Lead Capture', alex: 'Brantvale Alex Chat Bot' };
   const missing = Object.keys(priceMap).filter(k => !PLAN_SQUARE_IDS[k]);
   if (missing.length === 0) {
     console.log('[square] Subscription plan IDs ready:', Object.entries(PLAN_SQUARE_IDS).filter(([k]) => priceMap[k]).map(([k,v]) => `${k}=${v}`).join(', '));
@@ -13641,13 +13605,13 @@ async function ensureSquarePlans() {
   try {
     const data = await squarePost('/catalog/batch-upsert', {
       idempotency_key: `create-intakeai-plans-${Date.now()}`,
-      batches: [{ objects: missing.map(k => buildSubPlan(`#${k}`, `Brantvale ${k.charAt(0).toUpperCase() + k.slice(1)}`, priceMap[k])) }],
+      batches: [{ objects: missing.map(k => buildSubPlan(`#${k}`, catalogNames[k], priceMap[k])) }],
     });
 
     for (const obj of (data.objects || [])) {
       if (obj.type !== 'SUBSCRIPTION_PLAN') continue;
       const name = obj.subscription_plan_data?.name || '';
-      const planKey = name.includes('Starter') ? 'starter' : name.includes('Pro') ? 'pro' : name.includes('Elite') ? 'elite' : null;
+      const planKey = name.includes('Alex') ? 'alex' : (name.includes('Phone Lead Capture') || name.includes('Pro')) ? 'pro' : null;
       if (!planKey) continue;
       PLAN_SQUARE_IDS[planKey] = obj.id;
       await dbPool.query(
@@ -22428,6 +22392,8 @@ app.post('/api/widget-activate', async (req, res) => {
 app.post('/api/pro-activate', async (req, res) => {
   const { client_token, plan } = req.body || {};
   if (!client_token) return res.status(400).json({ error: 'Missing client_token' });
+  // Only self-serve plans can be activated here — never an internal or contact-sales one.
+  const planKey = PLANS[plan] && !PLANS[plan].internal && !PLANS[plan].contact_sales ? plan : 'pro';
 
   const APP = process.env.APP_URL || 'https://www.brantvale.com';
   let clientRow = null;
@@ -22486,13 +22452,13 @@ app.post('/api/pro-activate', async (req, res) => {
       );
       await dbPool.query(
         `UPDATE intakeai_clients SET plan=$1 WHERE client_token=$2 AND plan NOT IN ('elite','enterprise')`,
-        [plan || 'pro', client_token]
+        [planKey, client_token]
       );
     } catch (e) { console.error('[pro-activate] DB error:', e.message); return res.status(500).json({ error: 'Server error' }); }
   }
 
-  const planLabel = plan === 'elite' ? 'Elite' : 'Pro';
-  const planPrice = plan === 'elite' ? '$499/month' : '$299/month';
+  const planLabel = PLANS[planKey].name;
+  const planPrice = PLANS[planKey].price ? `$${PLANS[planKey].price}/month` : '';
 
   // Send confirmation email to primary attorney
   if (clientRow?.attorney_email) {
