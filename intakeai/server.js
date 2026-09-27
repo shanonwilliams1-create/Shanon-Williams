@@ -769,7 +769,23 @@ function toE164(raw) {
   return raw; // unknown format — pass through and let Twilio reject with a clear error
 }
 
+// One non-GSM character (an em dash, a curly quote) switches the WHOLE text to
+// UCS-2 encoding: 70 chars per segment instead of 160, so a normal alert bills
+// as 4 segments instead of 2. Swap the common typographic ones for plain
+// equivalents on the way out. Emoji can't be swapped this way, so a text that
+// carries one (e.g. the attorney alert's colored dots) still sends as UCS-2.
+function smsSafe(body) {
+  return String(body || '')
+    .replace(/[—–‒―−]/g, '-')  // em/en/figure dashes, minus
+    .replace(/[‘’‚′]/g, "'")        // curly single quotes, prime
+    .replace(/[“”„″]/g, '"')        // curly double quotes
+    .replace(/…/g, '...')                          // ellipsis
+    .replace(/[•·]/g, '-')                    // bullets
+    .replace(/[   ]/g, ' ');             // non-breaking / thin spaces
+}
+
 async function sendSMS(to, body) {
+  body = smsSafe(body);
   if (!TWILIO_SID || !TWILIO_TOKEN) { console.error('SMS: missing TWILIO_ACCOUNT_SID or TWILIO_AUTH_TOKEN'); return false; }
   if (!TWILIO_FROM) { console.error('SMS: missing TWILIO_FROM_NUMBER env var'); return false; }
   if (!to) { console.error('SMS: no recipient number'); return false; }
@@ -800,6 +816,7 @@ async function sendSMS(to, body) {
 // attorney lead-alert SMS, where "sent" vs "actually delivered" is the whole
 // point of the call log.
 async function sendSMSTracked(to, body, statusCallbackUrl) {
+  body = smsSafe(body);
   if (!TWILIO_SID || !TWILIO_TOKEN || !TWILIO_FROM || !to) return { ok: false, sid: null };
   const normalized = toE164(to);
   try {
